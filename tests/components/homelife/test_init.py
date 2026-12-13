@@ -136,7 +136,9 @@ async def test_book_after_offline_lights_out(
     hass.services.async_register("light", "turn_on", turn_on)
     client = await hass_ws_client()
     result = await _command(client, "lights")
-    assert result["result"] == [{"entity_id": LIGHT, "name": "Study"}]
+    assert result["result"] == [
+        {"entity_id": LIGHT, "name": "Study", "state": "off", "area": None}
+    ]
     assert (await _command(client, "bind", entity_id=LIGHT))["success"]
 
     # Flicking the real light before the game sends an ON request does not qualify.
@@ -526,3 +528,102 @@ async def test_room_name_persists_and_room_can_be_deleted(hass, entry, hass_ws_c
         space["id"] != room_id
         for space in (await _room(await hass_ws_client()))["apartment"]["spaces"]
     )
+
+
+async def test_direct_real_fixture_creation_and_validation(hass, entry, hass_ws_client):
+    """Creation is atomic, requires no lamp and never calls the light service."""
+    calls = []
+
+    @callback
+    def turn_on(call):
+        calls.append(call.data["entity_id"])
+        hass.states.async_set(LIGHT, STATE_ON, context=call.context)
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    client = await hass_ws_client()
+    command = {"room_id": "home", "x": 50, "y": 50, "entity_id": LIGHT}
+    invalid = await _command(
+        client, "add_fixture", **{**command, "entity_id": "light.missing"}
+    )
+    assert not invalid["success"]
+    assert not entry.runtime_data.apartment.lights
+    created = await _command(client, "add_fixture", **command)
+    assert created["success"]
+    fixture_id = created["result"]["light_id"]
+    duplicate = await _command(client, "add_fixture", **command)
+    assert duplicate["error"]["message"] == "duplicate_room_light"
+    assert len(entry.runtime_data.apartment.lights) == 1
+    virtual = await _command(client, "add_fixture", room_id="home", x=20, y=20)
+    virtual_id = virtual["result"]["light_id"]
+    duplicate_bind = await _command(
+        client, "bind_fixture", light_id=virtual_id, entity_id=LIGHT
+    )
+    assert duplicate_bind["error"]["message"] == "duplicate_room_light"
+    assert entry.runtime_data.apartment.lights[virtual_id].entity_id is None
+    assert not (
+        await _command(
+            client, "set_fixture", light_id=fixture_id, entity_id="light.other", on=True
+        )
+    )["success"]
+    assert (await _command(client, "add_fixture", **{**command, "room_id": "hall"}))[
+        "success"
+    ]
+    assert calls == []
+    assert entry.runtime_data.room.light_id is None
+    assert (
+        await _command(
+            client, "set_fixture", light_id=fixture_id, entity_id=LIGHT, on=True
+        )
+    )["success"]
+    assert calls == [LIGHT]
+    assert (
+        await _command(client, "bind_fixture", light_id=fixture_id, entity_id=None)
+    )["success"]
+    assert calls == [LIGHT]
+    await client.close()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    fixtures = entry.runtime_data.apartment.lights
+    assert fixtures[fixture_id].entity_id is None
+    assert (
+        next(light for light in fixtures.values() if light.room_id == "hall").entity_id
+        == LIGHT
+    )
+
+
+async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
+    """Picker data includes entity area over device area and observed state."""
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    areas = ar.async_get(hass)
+    device_area = areas.async_create("Device room")
+    entity_area = areas.async_create("Entity room")
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, "device")},
+    )
+    dr.async_get(hass).async_update_device(device.id, area_id=device_area.id)
+    registry = er.async_get(hass)
+    registered = registry.async_get_or_create(
+        "light", DOMAIN, "picker", suggested_object_id="picker", device_id=device.id
+    )
+    hass.states.async_set(
+        registered.entity_id, "unavailable", {"friendly_name": "Picker"}
+    )
+    client = await hass_ws_client()
+    result = (await _command(client, "lights"))["result"]
+    assert (
+        next(light for light in result if light["entity_id"] == registered.entity_id)[
+            "area"
+        ]
+        == "Device room"
+    )
+    registry.async_update_entity(
+        registered.entity_id, name="Picker", area_id=entity_area.id
+    )
+    result = (await _command(client, "lights"))["result"]
+    item = next(light for light in result if light["entity_id"] == registered.entity_id)
+    assert item["area"] == "Entity room"
+    assert item["state"] == "unavailable"

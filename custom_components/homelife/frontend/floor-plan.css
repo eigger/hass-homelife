@@ -282,3 +282,11 @@
   .floor-plan .map-card { grid-column: 1; grid-row: 1; }
   .floor-plan .plan-toolbar { grid-column: 2; grid-row: 1; }
 }
+
+.plan-fixtures .connect-existing {
+  width: 100%;
+  margin-bottom: 10px;
+  background: var(--lime);
+  color: #27311f;
+  border-color: var(--lime);
+}

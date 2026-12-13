@@ -21,6 +21,7 @@ export const planLayout = `
       </form>
       <p class="remove-room-reason" role="status"></p>
       <section class="plan-fixtures">
+        <button class="connect-existing" type="button" data-plan-action="connect-existing" data-plan-text="connectExisting"></button>
         <div class="fixture-row">
           <label><span data-plan-text="ceilingLights"></span><select class="fixture-list"></select></label>
           <button type="button" data-plan-action="add-fixture" data-plan-text="addCeiling"></button>
@@ -42,6 +43,7 @@ export const planLayout = `
       </form>
       <button class="danger remove-room" type="button" data-plan-action="remove-space" data-plan-text="removeRoom"></button>
       <form class="plan-binding" hidden>
+        <label><span data-plan-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
         <label><span data-plan-text="choose"></span><select name="entity"></select></label>
         <p class="binding-status" role="status"></p>
         <button type="submit" data-plan-text="apply"></button>
@@ -105,7 +107,11 @@ export class FloorPlanView {
     this.find(".plan-binding").addEventListener("submit", (event) =>
       this.bindFixture(event),
     );
+    this.find(".plan-binding [name=search]").addEventListener("input", () => this.updateBindingOptions());
+    this.find(".plan-binding [name=entity]").addEventListener("change", () => this.updateBindingStatus());
     this.find(".fixture-list").addEventListener("change", (event) => {
+      this.bindingToken = (this.bindingToken ?? 0) + 1;
+      this.loadingBindings = false;
       this.lightId = event.currentTarget.value;
       this.mode = "";
       this.refresh();
@@ -224,9 +230,9 @@ export class FloorPlanView {
       toggle.disabled = this.pending || current.state === "unavailable";
     }
     this.find(".plan-placement").hidden = !["add", "move"].includes(this.mode);
-    this.find(".plan-binding").hidden = this.mode !== "bind" || !current;
+    this.find(".plan-binding").hidden = !["bind", "connect-existing"].includes(this.mode) || (this.mode === "bind" && !current);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit], [data-plan-action=add-fixture], [data-plan-action=move], [data-plan-action=bind]",
+      "form button[type=submit], [data-plan-action=add-fixture], [data-plan-action=connect-existing], [data-plan-action=move], [data-plan-action=bind]",
     )) {
       button.disabled =
         this.pending ||
@@ -235,6 +241,10 @@ export class FloorPlanView {
     }
     this.find("[data-plan-action=bind]").disabled =
       this.pending || this.loadingBindings;
+    if (!this.find(".plan-binding").hidden) {
+      if (this.bindingLights) this.updateBindingStatus();
+      else this.find(".plan-binding button[type=submit]").disabled = true;
+    }
     this.preview = this.mode === "create-room" ? this.roomPreview(selected) : null;
     this.find(".room-preview-status").textContent = this.preview?.occupied ? copy.room_overlap : this.preview ? copy.previewRoom : "";
     this.find(".plan-add-room button[type=submit]").disabled = this.pending || !this.preview || this.preview.occupied;
@@ -460,66 +470,101 @@ export class FloorPlanView {
     this.find(".fixture-list").focus();
   }
 
-  async showBindings() {
+  async showBindings(mode = "bind") {
     const light = this.fixture;
-    this.mode = "bind";
+    const roomId = this.roomId;
+    const token = this.bindingToken = (this.bindingToken ?? 0) + 1;
+    this.mode = mode;
     this.loadingBindings = true;
+    this.bindingLights = null;
     const status = this.find(".binding-status");
     const select = this.find(".plan-binding select");
+    this.find(".plan-binding [name=search]").value = "";
     select.disabled = true;
+    options(select, [["", this.copy.selectLight]], "");
     status.textContent = this.copy.loading;
     this.refresh();
     try {
       const lights = await this.listLights();
-      if (this.mode !== "bind" || this.lightId !== light.id) return;
-      const items = [
-        ["", this.copy.virtualLight],
-        ...lights.map(({ entity_id, name }) => [
-          entity_id,
-          name === entity_id ? name : `${name} · ${entity_id}`,
-        ]),
-      ];
-      if (
-        light.entity_id &&
-        !lights.some(({ entity_id }) => entity_id === light.entity_id)
-      ) {
-        items.push([
-          light.entity_id,
-          `${light.entity_id} · ${this.copy.unavailable}`,
-        ]);
+      if (this.bindingToken !== token || this.mode !== mode || this.roomId !== roomId || (mode === "bind" && this.lightId !== light.id)) return;
+      this.bindingLights = lights;
+      if (light?.entity_id && mode === "bind" && !lights.some(({ entity_id }) => entity_id === light.entity_id)) {
+        this.bindingLights = [...lights, { entity_id: light.entity_id, name: light.entity_id, state: "unavailable" }];
       }
-      options(select, items, light.entity_id ?? "");
-      status.textContent = lights.length ? "" : this.copy.noLights;
-      select.disabled = false;
-      select.focus();
-    } catch {
-      if (this.mode === "bind") status.textContent = this.copy.failed;
-    } finally {
       this.loadingBindings = false;
-      this.refresh();
+      this.updateBindingOptions(mode === "bind" ? light.entity_id ?? "__virtual__" : "");
+      this.find(".plan-binding [name=search]").focus();
+    } catch {
+      if (this.bindingToken === token && this.mode === mode && this.roomId === roomId) {
+        this.loadingBindings = false;
+        status.textContent = this.copy.failed;
+      }
+    } finally {
+      if (this.bindingToken === token && this.mode === mode && this.roomId === roomId) {
+        this.loadingBindings = false;
+        this.refresh();
+      }
     }
+  }
+
+  updateBindingOptions(preferred) {
+    if (!this.bindingLights) return;
+    const query = this.find(".plan-binding [name=search]").value.trim().toLocaleLowerCase();
+    const filtered = this.bindingLights.filter(({name, entity_id, area}) =>
+      [name, entity_id, area].some((value) => value?.toLocaleLowerCase().includes(query)),
+    );
+    const items = [["", this.copy.selectLight]];
+    if (this.mode === "bind") items.push(["__virtual__", this.copy.virtualLight]);
+    for (const light of filtered) {
+      const assigned = this.world.lights.filter((fixture) => fixture.entity_id === light.entity_id && (this.mode !== "bind" || fixture.id !== this.lightId))
+        .map((fixture) => this.world.spaces.find((room) => room.id === fixture.room_id))
+        .filter(Boolean).map((room) => this.roomName(room));
+      const label = [light.name, light.entity_id, light.area, this.copy[light.state] || this.copy.unavailable,
+        assigned.length ? `${this.copy.assignedTo}: ${[...new Set(assigned)].join(", ")}` : null].filter(Boolean).join(" · ");
+      items.push([light.entity_id, label]);
+    }
+    const select = this.find(".plan-binding select");
+    options(select, items, preferred);
+    select.disabled = this.pending || this.loadingBindings || (this.mode === "connect-existing" && !filtered.length);
+    this.updateBindingStatus();
+  }
+
+  updateBindingStatus() {
+    if (this.loadingBindings || !this.bindingLights) return;
+    const select = this.find(".plan-binding select");
+    const entityId = select.value;
+    select.disabled = this.pending || this.loadingBindings || (this.mode === "connect-existing" && select.options.length <= 1);
+    this.find(".plan-binding [name=search]").disabled = this.pending || this.loadingBindings;
+    const duplicate = entityId && this.world.lights.some((light) => light.room_id === this.roomId && light.entity_id === entityId && (this.mode !== "bind" || light.id !== this.lightId));
+    const noResults = select.options.length <= (this.mode === "bind" ? 2 : 1);
+    this.find(".binding-status").textContent = duplicate ? this.copy.duplicate_room_light : noResults ? (this.bindingLights.length ? this.copy.noMatchingLights : this.copy.noLights) : "";
+    this.find(".plan-binding button[type=submit]").disabled = this.pending || this.loadingBindings || Boolean(duplicate) || !entityId;
   }
 
   async bindFixture(event) {
     event.preventDefault();
-    if (this.mode !== "bind" || !this.fixture || this.loadingBindings) return;
+    const adding = this.mode === "connect-existing";
+    if ((!adding && (this.mode !== "bind" || !this.fixture)) || this.loadingBindings) return;
     const { entity } = event.currentTarget.elements;
-    if (entity.disabled) return;
-    if (
-      await this.request("bind_fixture", {
-        light_id: this.lightId,
-        entity_id: entity.value || null,
-      })
-    ) {
+    if (entity.disabled || (adding && !entity.value) || event.currentTarget.querySelector("button[type=submit]").disabled) return;
+    const result = await this.request(adding ? "add_fixture" : "bind_fixture", adding
+      ? { room_id: this.roomId, x: 50, y: 50, entity_id: entity.value }
+      : { light_id: this.lightId, entity_id: entity.value === "__virtual__" ? null : entity.value });
+    if (result) {
+      if (adding) this.nextLightId = result.light_id;
       this.mode = "";
       this.refresh();
-      this.find("[data-plan-action=bind]").focus();
+      this.find(adding ? "[data-plan-action=connect-existing]" : "[data-plan-action=bind]").focus();
     }
   }
 
   clicked(event) {
     const button = event.target.closest("[data-plan-action]");
     if (!button || this.pending) return;
+    if (["cancel", "space", "select-fixture", "create-room", "add-fixture", "move"].includes(button.dataset.planAction)) {
+      this.bindingToken = (this.bindingToken ?? 0) + 1;
+      this.loadingBindings = false;
+    }
     switch (button.dataset.planAction) {
       case "space": {
         const tile = button.closest(".plan-space");
@@ -576,6 +621,9 @@ export class FloorPlanView {
           this.mode = "";
           void this.request("remove_fixture", { light_id: this.lightId });
         }
+        return;
+      case "connect-existing":
+        void this.showBindings("connect-existing");
         return;
       case "bind":
         if (this.fixture) void this.showBindings();
