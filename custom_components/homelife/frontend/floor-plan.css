@@ -23,6 +23,21 @@
   isolation: isolate;
   max-height: none;
 }
+.floor-plan[data-editing="false"] .map-scroll {
+  padding: 6px;
+}
+.floor-plan[data-editing="false"] .apartment-map {
+  width: min(100%, calc((68dvh - 14px) * var(--plan-ratio, 1)));
+  margin-inline: auto;
+}
+.floor-plan[data-editing="false"] .ceiling-marker {
+  pointer-events: none;
+  min-width: 16px;
+  min-height: 16px;
+}
+.floor-plan[data-editing="false"] .ceiling-marker::after {
+  inset: 3px;
+}
 .plan-space {
   position: absolute;
   background:
@@ -201,8 +216,7 @@
   display: grid;
   gap: 14px;
 }
-.plan-navigation,
-.map-room-actions {
+.plan-navigation {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -220,17 +234,8 @@
   min-width: 0;
   width: 100%;
 }
-.map-room-actions {
-  margin-top: 10px;
-  justify-content: space-between;
-  align-items: center;
-}
-.map-selected-room {
-  overflow-wrap: anywhere;
-}
 .plan-navigation .open-room,
-.plan-navigation .create-room,
-.map-room-actions button {
+.plan-navigation .create-room {
   background: var(--lime);
   color: #27311f;
   border-color: var(--lime);
@@ -307,9 +312,9 @@
 .room-preview-status { grid-column: 1 / -1; }
 .remove-room-reason:empty { display: none; }
 @container room-content (min-width: 740px) {
-  .floor-plan .plan-navigation { grid-column: 1 / -1; }
-  .floor-plan .map-card { grid-column: 1; grid-row: 2; }
-  .floor-plan .plan-toolbar { grid-column: 2; grid-row: 2; }
+  .floor-plan[data-editing="true"] .plan-navigation { grid-column: 1 / -1; }
+  .floor-plan[data-editing="true"] .map-card { grid-column: 1; grid-row: 2; }
+  .floor-plan[data-editing="true"] .plan-toolbar { grid-column: 2; grid-row: 2; }
 }
 
 .plan-fixtures .connect-existing {

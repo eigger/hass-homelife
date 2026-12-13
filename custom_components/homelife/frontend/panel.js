@@ -5,7 +5,6 @@ import { lightPool } from "./lighting.js";
 import { themeFor } from "./themes.js";
 
 const WALK_TIME = 1250;
-const initialArt = themeFor().bedroomViews.close;
 const moduleVersion = import.meta.url.match(
   /\/homelife_frontend\/([^/]+)\//,
 )?.[1];
@@ -23,18 +22,18 @@ const layout = `
   <div class="room-content">
     <main>
       <div class="heading">
-        <h1 data-text="myRoom"></h1>
+        <h1 data-text="houseOverview" tabindex="-1"></h1>
         <div class="view-switch" role="group">
-          <button type="button" data-action="room" data-text="roomView" aria-pressed="true"></button>
-          <button type="button" data-action="plan" data-text="apartment" aria-pressed="false"></button>
+          <button type="button" data-action="plan" data-text="houseOverview" hidden></button>
+          <button type="button" data-action="edit-plan" data-text="editPlan"></button>
         </div>
       </div>
       <p class="error" role="alert" hidden></p>
       <p class="panel-status" role="status" hidden></p>
-      <div class="room-workspace">
+      <div class="room-workspace" hidden>
         <div class="stage">
           <div class="scene" data-camera="close" data-light="unavailable">
-            <img class="scene-art" src="${initialArt}" alt="" fetchpriority="high">
+            <img class="scene-art" alt="">
             <div class="tiles">
               <button class="prop lamp" type="button" data-action="lamp"><canvas class="sprite" aria-hidden="true"></canvas></button>
               <button class="prop chair" type="button" data-action="move"><canvas class="sprite" aria-hidden="true"></canvas></button>
@@ -96,7 +95,8 @@ class HomeLifePanel extends HTMLElement {
     this.attachShadow({ mode: "open" }).innerHTML = layout;
     this.find = (selector) => this.shadowRoot.querySelector(selector);
     this.panel = undefined;
-    this.camera = "close";
+    this.camera = "plan";
+    this.editingPlan = false;
     this.roomId = "home";
     this.bedroomCamera = "close";
     this.floorPlan = new FloorPlanView(
@@ -379,15 +379,17 @@ class HomeLifePanel extends HTMLElement {
         });
     } else if (action === "book") {
       this.reasonOpen = !this.reasonOpen;
-    } else if (action === "room" && this.camera === "plan") {
-      this.openRoom(this.floorPlan.roomId);
-      return;
-    } else if (action === "plan" && this.camera !== "plan") {
+    } else if (action === "plan") {
       this.floorPlan.roomId = this.roomId;
-      this.floorPlan.mode = "";
       this.changeCamera("plan");
       this.placing = false;
+      this.render();
       this.find(".room-content").scrollTop = 0;
+      this.floorPlan.focusRoom(this.roomId);
+      return;
+    } else if (action === "edit-plan") {
+      if (!this.live || this.pending) return;
+      this.editingPlan = !this.editingPlan;
     } else if (action === "close" || action === "overview") {
       this.changeCamera(action);
       this.placing = false;
@@ -419,10 +421,11 @@ class HomeLifePanel extends HTMLElement {
   openRoom(roomId) {
     this.roomId = roomId;
     this.placing = false;
+    this.editingPlan = false;
     this.changeCamera(this.bedroomCamera);
     this.render();
     this.find(".room-content").scrollTop = 0;
-    this.find("[data-action=room]").focus({ preventScroll: true });
+    this.find("h1").focus({ preventScroll: true });
   }
 
   changeCamera(camera) {
@@ -444,23 +447,39 @@ class HomeLifePanel extends HTMLElement {
     const { room, copy } = this;
     if (!copy) return;
     const scene = this.find(".scene");
-    const plan = this.camera === "plan";
     const world = room?.apartment;
     const homeId = room?.id ?? "home";
-    const space =
-      world?.spaces.find(({ id }) => id === this.roomId) ??
-      world?.spaces.find(({ id }) => id === homeId);
-    this.roomId = space?.id ?? homeId;
-    const bedroom = this.roomId === homeId;
+    const selected = world?.spaces.find(({ id }) => id === this.roomId);
+    if (world && !selected && this.camera !== "plan") {
+      this.changeCamera("plan");
+      this.placing = false;
+    }
+    const plan = this.camera === "plan";
+    const space = selected ?? world?.spaces.find(({ id }) => id === homeId);
+    if (space) this.roomId = space.id;
+    const bedroom = !space || space.id === homeId;
     this.find("h1").textContent = plan
-      ? copy.apartment
+      ? copy[this.editingPlan ? "apartment" : "houseOverview"]
       : bedroom
         ? space?.name || copy.myRoom
         : this.floorPlan.roomName(space, world, copy);
-    this.find(".room-workspace").hidden = plan;
+    this.find(".room-workspace").hidden = plan || !space;
+    this.find("[data-action=plan]").hidden = plan;
+    this.find("[data-action=plan]").disabled = !world;
+    const editPlan = this.find("[data-action=edit-plan]");
+    editPlan.hidden = !plan;
+    editPlan.disabled = !this.live || this.pending;
+    editPlan.textContent = copy[this.editingPlan ? "finishEditing" : "editPlan"];
+    const status = this.find(".panel-status");
+    const statusKey = this.loadError || (!room ? "loadingHome" : "");
+    status.textContent = statusKey ? copy[statusKey] : "";
+    status.hidden = !statusKey;
+    this.floorPlan.update(
+      room, copy, this.pending || !this.live, plan, this.editingPlan,
+    );
+    if (plan || !space) return;
     this.find(".bedroom-controls").hidden = !bedroom;
     this.find(".tiles").hidden = !bedroom;
-    this.floorPlan.update(room, copy, this.pending || !this.live, plan);
     const connected = Boolean(room?.lamp.entity_id);
     const done = room?.bedroom_ready ?? room?.tutorial === "done";
     const lamp = this.find(".lamp");
@@ -525,11 +544,10 @@ class HomeLifePanel extends HTMLElement {
     this.find(".chair").disabled = move.disabled;
     this.find(".chair").setAttribute("aria-label", copy.move);
     move.setAttribute("aria-pressed", String(Boolean(this.placing)));
-    this.find("[data-action=plan]").disabled = !room?.apartment;
-    for (const camera of ["close", "overview", "plan", "room"]) {
+    for (const camera of ["close", "overview"]) {
       this.find(`[data-action=${camera}]`).setAttribute(
         "aria-pressed",
-        String(camera === "room" ? !plan : this.camera === camera),
+        String(this.camera === camera),
       );
     }
     this.find("dialog [type=submit]").disabled =
@@ -544,33 +562,26 @@ class HomeLifePanel extends HTMLElement {
     const reason = this.find(".reason");
     reason.hidden = !(trace && this.reasonOpen);
     reason.textContent = trace ? copy[trace.reason] : "";
-    if (!plan) {
-      if (bedroom) this.renderRoomArt(room, activity);
-      this.renderFixtures(world, bedroom);
-    }
+    if (bedroom) this.renderRoomArt(room, activity);
+    this.renderFixtures(world, bedroom);
     targets.hidden = !(bedroom && done && this.placing);
     if (!targets.hidden) this.renderTargets(room.chair);
-    const status = this.find(".panel-status");
-    status.textContent = this.loadError ? copy[this.loadError] : "";
-    status.hidden = !this.loadError;
     const hint =
-      this.loadError || plan || !bedroom
+      this.loadError || !bedroom
         ? ""
-        : !room
-          ? copy.loading
-          : !done
-            ? copy[
-                room.tutorial === "connect"
-                  ? "connectHint"
-                  : room.tutorial === "game_on" && room.lamp.state === "on"
-                    ? "startOff"
-                    : room.tutorial
-              ]
-            : this.placing
-              ? copy.place
-              : !trace && activity === "desk"
-                ? copy.tryLeaving
-                : "";
+        : !done
+          ? copy[
+              room.tutorial === "connect"
+                ? "connectHint"
+                : room.tutorial === "game_on" && room.lamp.state === "on"
+                  ? "startOff"
+                  : room.tutorial
+            ]
+          : this.placing
+            ? copy.place
+            : !trace && activity === "desk"
+              ? copy.tryLeaving
+              : "";
     this.find(".hint").textContent = hint;
     this.find(".hint").hidden = !hint;
   }
