@@ -384,6 +384,8 @@ async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_cli
             "y": 40,
             "state": STATE_ON,
             "name": None,
+            "brightness": None,
+            "rgb_color": None,
             "on": True,
             "entity_id": None,
         }
@@ -627,3 +629,56 @@ async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
     item = next(light for light in result if light["entity_id"] == registered.entity_id)
     assert item["area"] == "Entity room"
     assert item["state"] == "unavailable"
+
+
+async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_client):
+    """Reflect light attributes and reject moves based on an outdated position."""
+    client = await hass_ws_client()
+    result = await _command(
+        client, "add_fixture", room_id="home", x=30, y=40, entity_id=LIGHT
+    )
+    light_id = result["result"]["light_id"]
+    watcher = await hass_ws_client()
+    await _room(watcher)
+    hass.states.async_set(
+        LIGHT, STATE_ON, {"brightness": 128, "rgb_color": (20, 90, 210)}
+    )
+    await hass.async_block_till_done()
+    light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
+    assert light["brightness"] == 128
+    assert light["rgb_color"] == [20, 90, 210]
+    hass.states.async_set(
+        LIGHT, STATE_ON, {"brightness": 40, "rgb_color": (240, 30, 10)}
+    )
+    await hass.async_block_till_done()
+    light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
+    assert (light["brightness"], light["rgb_color"]) == (40, [240, 30, 10])
+    hass.states.async_set(
+        LIGHT, STATE_ON, {"brightness": 999, "rgb_color": (1, 2, 999)}
+    )
+    await hass.async_block_till_done()
+    light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
+    assert light["brightness"] is None and light["rgb_color"] is None
+    assert (
+        await _command(
+            client,
+            "move_fixture",
+            light_id=light_id,
+            x=60,
+            y=70,
+            expected_x=30,
+            expected_y=40,
+        )
+    )["success"]
+    stale = await _command(
+        client,
+        "move_fixture",
+        light_id=light_id,
+        x=20,
+        y=20,
+        expected_x=30,
+        expected_y=40,
+    )
+    assert stale["error"]["message"] == "fixture_moved"
+    fixture = entry.runtime_data.apartment.lights[light_id]
+    assert (fixture.x, fixture.y) == (60, 70)

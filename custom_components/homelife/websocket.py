@@ -197,13 +197,20 @@ def websocket_remove_fixture(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/move_fixture",
         vol.Required("light_id"): str,
         **_POSITION,
+        vol.Inclusive("expected_x", "expected_position"): vol.All(
+            int, vol.Range(min=10, max=90)
+        ),
+        vol.Inclusive("expected_y", "expected_position"): vol.All(
+            int, vol.Range(min=10, max=90)
+        ),
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_move_fixture(hass, connection, msg) -> None:
     """Move a ceiling light to a new position within its room."""
-    _runtime(hass).async_move_fixture(msg["light_id"], msg["x"], msg["y"])
+    expected = (msg["expected_x"], msg["expected_y"]) if "expected_x" in msg else None
+    _runtime(hass).async_move_fixture(msg["light_id"], msg["x"], msg["y"], expected)
     connection.send_result(msg["id"])
 
 

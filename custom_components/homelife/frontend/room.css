@@ -312,9 +312,7 @@ button:not(:disabled):hover {
   background: #181521;
   opacity: 0.3;
 }
-.scene[data-bedroom="false"][data-room-lit="true"]::after {
-  opacity: 0;
-}
+/* Ceiling fixtures illuminate individual pools; the lamp keeps its original wash. */
 .scene-fixtures .ceiling-marker {
   z-index: 7;
 }
@@ -328,7 +326,7 @@ button:not(:disabled):hover {
   background: radial-gradient(ellipse at 47% 38%, transparent 23%, #31244968);
   transition: opacity 0.45s;
 }
-.scene[data-bedroom="true"][data-room-lit="true"]::after {
+.scene[data-bedroom="true"][data-light="on"]::after {
   opacity: 0.15;
 }
 .scene[data-bedroom="true"][data-light="unavailable"][data-room-lit="false"]::after {
@@ -581,3 +579,6 @@ dialog select {
     transition: none !important;
   }
 }
+
+.scene-light-pools { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.scene-light-pools .light-pool { position: absolute; inset: 0; mix-blend-mode: screen; }

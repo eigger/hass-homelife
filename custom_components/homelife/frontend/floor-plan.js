@@ -1,5 +1,6 @@
 import { drawSprite, scenePositions } from "./room-art.js";
 import { themeFor } from "./themes.js";
+import { lightPool } from "./lighting.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
@@ -36,6 +37,7 @@ export const planLayout = `
       </section>
       <form class="plan-placement" hidden>
         <p data-plan-text="placeLight"></p>
+        <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
         <label><span data-plan-text="horizontal"></span><input type="number" name="x" min="10" max="90" required></label>
         <label><span data-plan-text="vertical"></span><input type="number" name="y" min="10" max="90" required></label>
         <button type="submit" data-plan-text="apply"></button>
@@ -100,6 +102,14 @@ export class FloorPlanView {
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && await this.request("rename_space", { room_id: this.roomId, name })) this.refresh();
     });
+    this.find(".plan-placement").addEventListener("input", (event) => {
+      const { x, y } = event.currentTarget.elements;
+      if (this.draftTargetIsCurrent() && x.validity.valid && y.validity.valid && Number.isFinite(x.valueAsNumber) && Number.isFinite(y.valueAsNumber)) {
+        this.draft.x = x.valueAsNumber;
+        this.draft.y = y.valueAsNumber;
+        this.renderMap();
+      }
+    });
     this.find(".plan-placement").addEventListener("submit", (event) => {
       event.preventDefault();
       const { x, y } = event.currentTarget.elements;
@@ -141,6 +151,7 @@ export class FloorPlanView {
   }
 
   refresh() {
+    if (this.draft && this.mode !== this.draft.mode) this.draft = null;
     if (!this.world || this.root.hidden) return;
     const { copy, world } = this;
     const addedRoom = world.spaces.some(({ id }) => id === this.nextRoomId);
@@ -161,6 +172,10 @@ export class FloorPlanView {
     if (!fixtures.some(({ id }) => id === this.lightId))
       this.lightId = fixtures[0]?.id;
     const current = this.fixture;
+    if (["add", "move"].includes(this.mode) && !this.draftTargetIsCurrent()) {
+      this.draft = null;
+      this.mode = "";
+    }
     if (["bind", "connect-existing"].includes(this.mode) && !this.bindingTargetIsCurrent()) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
@@ -289,6 +304,7 @@ export class FloorPlanView {
       this.copy.apartment,
       this.pending,
       this.preview,
+      this.draft,
     ]);
     if (this.mapSignature === signature) return;
     this.mapSignature = signature;
@@ -314,6 +330,7 @@ export class FloorPlanView {
       tile.dataset.id = space.id;
       tile.dataset.kind = space.kind;
       tile.dataset.lit = String(space.lit);
+      tile.dataset.lampOn = String(space.id === room.id && room.lamp.state === "on");
       tile.dataset.selected = String(this.roomId === space.id);
       const lights = world.lights.filter((light) => light.room_id === space.id);
       tile.dataset.hasLight = String(
@@ -368,6 +385,16 @@ export class FloorPlanView {
         glow.textContent = "☀";
         glow.setAttribute("aria-label", this.copy.on);
         hit.append(glow);
+      }
+      for (const fixture of lights) {
+        if (fixture.state === "on" && !(this.mode === "move" && this.draft?.lightId === fixture.id)) tile.append(lightPool(fixture));
+      }
+      if (this.draft && this.draft.roomId === space.id) {
+        tile.append(lightPool(this.draft, false, true));
+        const draftMarker = element("span", "ceiling-marker draft-marker");
+        draftMarker.setAttribute("aria-hidden", "true");
+        position(draftMarker, this.draft.x, this.draft.y);
+        tile.append(draftMarker);
       }
       tile.append(hit);
       for (const fixture of lights) {
@@ -463,16 +490,35 @@ export class FloorPlanView {
     this.refresh();
   }
 
+  draftTargetIsCurrent() {
+    const draft = this.draft;
+    if (!draft || this.mode !== draft.mode || this.roomId !== draft.roomId || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
+    if (draft.mode !== "move") return true;
+    const light = this.world.lights.find((item) => item.id === draft.lightId);
+    return Boolean(light && light.room_id === draft.roomId && this.lightId === draft.lightId && light.x === draft.originalX && light.y === draft.originalY);
+  }
+
+  setDraft(x, y) {
+    if (!this.draftTargetIsCurrent()) return;
+    this.draft.x = limit(x);
+    this.draft.y = limit(y);
+    const inputs = this.find(".plan-placement").elements;
+    inputs.x.value = this.draft.x;
+    inputs.y.value = this.draft.y;
+    this.renderMap();
+  }
+
   async placeFixture(x, y) {
-    if (!this.mode || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    const moving = this.mode === "move";
+    if (!this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const draft = this.draft;
+    const moving = draft.mode === "move";
     const result = await this.request(moving ? "move_fixture" : "add_fixture", {
-      ...(moving ? { light_id: this.lightId } : { room_id: this.roomId }),
-      x: limit(x),
-      y: limit(y),
+      ...(moving ? { light_id: draft.lightId, expected_x: draft.originalX, expected_y: draft.originalY } : { room_id: draft.roomId }),
+      x: limit(x), y: limit(y),
     });
     if (!result) return;
     if (!moving) this.nextLightId = result.light_id;
+    this.draft = null;
     this.mode = "";
     this.refresh();
     this.find(".fixture-list").focus();
@@ -495,6 +541,7 @@ export class FloorPlanView {
     this.loadingBindings = true;
     this.bindingLights = null;
     const status = this.find(".binding-status");
+    this.find(".binding-details").textContent = "";
     const select = this.find(".plan-binding select");
     this.find(".plan-binding [name=search]").value = "";
     select.disabled = true;
@@ -608,7 +655,7 @@ export class FloorPlanView {
         if (this.mode === "add" || this.mode === "move") {
           if (tile.dataset.id !== this.roomId || event.detail === 0) return;
           const bounds = tile.getBoundingClientRect();
-          void this.placeFixture(
+          this.setDraft(
             ((event.clientX - bounds.left) * 100) / bounds.width,
             ((event.clientY - bounds.top) * 100) / bounds.height,
           );
@@ -636,6 +683,11 @@ export class FloorPlanView {
         const { x, y } = this.find(".plan-placement").elements;
         x.value = this.mode === "move" ? this.fixture.x : 50;
         y.value = this.mode === "move" ? this.fixture.y : 50;
+        this.draft = { mode: this.mode, roomId: this.roomId, lightId: this.mode === "move" ? this.lightId : null,
+          originalX: this.mode === "move" ? this.fixture.x : null, originalY: this.mode === "move" ? this.fixture.y : null,
+          x: Number(x.value), y: Number(y.value),
+          brightness: this.mode === "move" ? this.fixture.brightness : null,
+          rgb_color: this.mode === "move" ? this.fixture.rgb_color : null };
         break;
       }
       case "toggle":
@@ -666,6 +718,7 @@ export class FloorPlanView {
         if (this.fixture) void this.showBindings();
         return;
       case "cancel":
+        this.draft = null;
         this.mode = "";
         break;
     }

@@ -65,9 +65,8 @@
     inset 0 0 0 4px var(--plan-wall),
     inset 0 0 0 7px var(--plan-trim);
 }
-.plan-space[data-lit="true"] .space-hit {
-  background: #ffe7a91a;
-}
+/* The original lamp retains its ambient wash; ceiling pools are local. */
+.plan-space[data-id="home"][data-lamp-on="true"] .space-hit { background: #ffe7a91a; }
 .plan-space[data-has-light="true"][data-lit="false"] .space-hit {
   background: #1b15395c;
 }
@@ -291,3 +290,9 @@
   color: #27311f;
   border-color: var(--lime);
 }
+
+.plan-space .light-pool { position: absolute; inset: 0; z-index: 1; mix-blend-mode: screen; pointer-events: none; }
+.plan-space .draft-pool { opacity: .8; }
+.plan-space .draft-marker { z-index: 5; pointer-events: none; border: 2px dashed #fff4bd; background: #e9ad48; box-shadow: 0 0 0 2px #332515; }
+.plan-placement [data-plan-action="view-plan"] { grid-column: 1 / -1; }
+.ceiling-marker::before { content: ""; position: absolute; inset: -10px; }
