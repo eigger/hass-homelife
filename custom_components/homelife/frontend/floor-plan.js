@@ -45,6 +45,7 @@ export const planLayout = `
       <form class="plan-binding" hidden>
         <label><span data-plan-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
         <label><span data-plan-text="choose"></span><select name="entity"></select></label>
+        <p class="binding-details"></p>
         <p class="binding-status" role="status"></p>
         <button type="submit" data-plan-text="apply"></button>
         <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
@@ -160,6 +161,13 @@ export class FloorPlanView {
     if (!fixtures.some(({ id }) => id === this.lightId))
       this.lightId = fixtures[0]?.id;
     const current = this.fixture;
+    if (["bind", "connect-existing"].includes(this.mode) && !this.bindingTargetIsCurrent()) {
+      this.bindingToken = (this.bindingToken ?? 0) + 1;
+      this.loadingBindings = false;
+      this.bindingLights = null;
+      this.bindingTarget = null;
+      this.mode = "";
+    }
     const litCount = world.spaces.filter((space) => space.lit).length;
     const linkedRooms = new Set(
       world.lights
@@ -470,9 +478,18 @@ export class FloorPlanView {
     this.find(".fixture-list").focus();
   }
 
+  bindingTargetIsCurrent() {
+    const target = this.bindingTarget;
+    return Boolean(target && this.world?.spaces.some((room) => room.id === target.roomId) &&
+      this.roomId === target.roomId &&
+      (target.mode !== "bind" || (this.lightId === target.lightId &&
+        this.world.lights.some((light) => light.id === target.lightId && light.room_id === target.roomId))));
+  }
+
   async showBindings(mode = "bind") {
     const light = this.fixture;
     const roomId = this.roomId;
+    this.bindingTarget = { mode, roomId, lightId: mode === "bind" ? light.id : null };
     const token = this.bindingToken = (this.bindingToken ?? 0) + 1;
     this.mode = mode;
     this.loadingBindings = true;
@@ -535,6 +552,18 @@ export class FloorPlanView {
     const entityId = select.value;
     select.disabled = this.pending || this.loadingBindings || (this.mode === "connect-existing" && select.options.length <= 1);
     this.find(".plan-binding [name=search]").disabled = this.pending || this.loadingBindings;
+    const selected = this.bindingLights.find((light) => light.entity_id === entityId);
+    const rooms = selected ? this.world.lights.filter((light) => light.entity_id === entityId)
+      .map((light) => this.world.spaces.find((room) => room.id === light.room_id))
+      .filter(Boolean).map((room) => this.roomName(room)) : [];
+    if (selected && this.room.lamp.entity_id === entityId) {
+      const bedroom = this.world.spaces.find((room) => room.id === this.room.id);
+      if (bedroom) rooms.push(`${this.roomName(bedroom)} (${this.copy.lamp})`);
+    }
+    this.find(".binding-details").textContent = selected
+      ? [selected.name, selected.entity_id, selected.area, this.copy[selected.state] || this.copy.unavailable,
+        rooms.length ? `${this.copy.assignedTo}: ${[...new Set(rooms)].join(", ")}` : null].filter(Boolean).join(" · ")
+      : "";
     const duplicate = entityId && this.world.lights.some((light) => light.room_id === this.roomId && light.entity_id === entityId && (this.mode !== "bind" || light.id !== this.lightId));
     const noResults = select.options.length <= (this.mode === "bind" ? 2 : 1);
     this.find(".binding-status").textContent = duplicate ? this.copy.duplicate_room_light : noResults ? (this.bindingLights.length ? this.copy.noMatchingLights : this.copy.noLights) : "";
@@ -544,12 +573,20 @@ export class FloorPlanView {
   async bindFixture(event) {
     event.preventDefault();
     const adding = this.mode === "connect-existing";
+    if (!this.bindingTargetIsCurrent()) {
+      this.bindingToken = (this.bindingToken ?? 0) + 1;
+      this.loadingBindings = false;
+      this.bindingTarget = null;
+      this.mode = "";
+      this.refresh();
+      return;
+    }
     if ((!adding && (this.mode !== "bind" || !this.fixture)) || this.loadingBindings) return;
     const { entity } = event.currentTarget.elements;
     if (entity.disabled || (adding && !entity.value) || event.currentTarget.querySelector("button[type=submit]").disabled) return;
     const result = await this.request(adding ? "add_fixture" : "bind_fixture", adding
-      ? { room_id: this.roomId, x: 50, y: 50, entity_id: entity.value }
-      : { light_id: this.lightId, entity_id: entity.value === "__virtual__" ? null : entity.value });
+      ? { room_id: this.bindingTarget.roomId, x: 50, y: 50, entity_id: entity.value }
+      : { light_id: this.bindingTarget.lightId, entity_id: entity.value === "__virtual__" ? null : entity.value });
     if (result) {
       if (adding) this.nextLightId = result.light_id;
       this.mode = "";
