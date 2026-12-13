@@ -289,9 +289,13 @@ class RoomRuntime:
         self._changed(now)
 
     @callback
-    def async_move_fixture(self, light_id: str, x: int, y: int) -> None:
-        """Move a ceiling light within its own room."""
+    def async_move_fixture(
+        self, light_id: str, x: int, y: int, expected: tuple[int, int] | None = None
+    ) -> None:
+        """Move a ceiling light unless its position changed while editing."""
         light = self.apartment.get_light(light_id)
+        if expected is not None and (light.x, light.y) != expected:
+            raise HomeAssistantError("fixture_moved")
         light.x, light.y = x, y
         self._changed(dt_util.utcnow().timestamp())
 
@@ -393,7 +397,22 @@ class RoomRuntime:
             entity = (
                 self.hass.states.get(fixture.entity_id) if fixture.entity_id else None
             )
-            item.update(state=state, name=entity.name if entity else fixture.entity_id)
+            brightness = entity.attributes.get("brightness") if entity else None
+            rgb = entity.attributes.get("rgb_color") if entity else None
+            if type(brightness) is not int or not 0 <= brightness <= 255:
+                brightness = None
+            if not (
+                isinstance(rgb, (list, tuple))
+                and len(rgb) == 3
+                and all(type(channel) is int and 0 <= channel <= 255 for channel in rgb)
+            ):
+                rgb = None
+            item.update(
+                state=state,
+                name=entity.name if entity else fixture.entity_id,
+                brightness=brightness,
+                rgb_color=rgb,
+            )
         for space in data["spaces"]:
             space["lit"] = space["id"] in lit_rooms
         return data

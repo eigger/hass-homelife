@@ -1,6 +1,7 @@
 import { messages } from "./strings.js";
 import { cameras, drawSprite, scenePositions } from "./room-art.js";
 import { FloorPlanView, planLayout } from "./floor-plan.js";
+import { lightPool } from "./lighting.js";
 import { themeFor } from "./themes.js";
 
 const WALK_TIME = 1250;
@@ -44,6 +45,7 @@ const layout = `
               <div class="reason" role="status" hidden></div>
               <div class="targets" hidden></div>
             </div>
+            <div class="scene-light-pools" aria-hidden="true"></div>
             <div class="scene-fixtures"></div>
           </div>
         </div>
@@ -580,6 +582,7 @@ class HomeLifePanel extends HTMLElement {
     const signature = JSON.stringify([
       lights,
       showMarkers,
+      this.camera,
       this.live,
       this.pending,
       this.language,
@@ -588,6 +591,8 @@ class HomeLifePanel extends HTMLElement {
     this.fixtureSignature = signature;
     const active = this.shadowRoot.activeElement;
     const markers = this.find(".scene-fixtures");
+    const pools = this.find(".scene-light-pools");
+    pools.replaceChildren(...lights.filter((light) => light.state === "on").map((light) => lightPool(light, bedroom && this.camera === "close")));
     const switches = this.find(".fixture-switches");
     markers.replaceChildren();
     switches.replaceChildren();
