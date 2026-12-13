@@ -6,6 +6,7 @@ import pytest
 from homeassistant.components import frontend
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -55,21 +56,24 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     panel = hass.data[frontend.DATA_PANELS][DOMAIN]
     assert panel.require_admin
     assert panel.sidebar_title == "HomeLife"
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    frontend_path = f"/homelife_frontend/{version}"
     module_url = panel.config["_panel_custom"]["module_url"]
-    assert module_url == "/homelife_frontend/0.2.0/panel.js"
-    assert panel.config["version"] == "0.2.0"
+    assert module_url == f"{frontend_path}/panel.js"
+    assert panel.config["version"] == version
 
     client = await hass_client()
     response = await client.get(module_url)
     assert response.status == 200
     assert "homelife-panel" in await response.text()
     for asset in (
+        "lighting.js",
         "room-sprites.webp",
         "themes/korean-apartment/bedroom-close.webp",
         "themes/korean-apartment/bedroom-overhead.webp",
         "themes/korean-apartment/kitchen.webp",
     ):
-        assert (await client.get(f"/homelife_frontend/0.2.0/{asset}")).status == 200
+        assert (await client.get(f"{frontend_path}/{asset}")).status == 200
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert DOMAIN not in hass.data[frontend.DATA_PANELS]
