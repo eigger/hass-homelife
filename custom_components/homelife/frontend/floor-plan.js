@@ -294,8 +294,27 @@ export class FloorPlanView {
     this.find(".room-preview-status").textContent = this.preview?.occupied ? copy.room_overlap : this.preview ? copy.previewRoom : "";
     this.find(".plan-add-room button[type=submit]").disabled = this.pending || !this.preview || this.preview.occupied;
     this.renderMap();
-    if (addedRoom)
-      this.find(`.plan-space[data-id="${this.roomId}"] .space-hit`)?.focus();
+    if (this.mapRoomId !== selected.id) {
+      this.mapRoomId = selected.id;
+      this.revealRoom();
+    }
+    if (addedRoom) {
+      this.find('.plan-space[data-selected="true"] .space-hit')?.focus({ preventScroll: true });
+    }
+  }
+
+  revealRoom() {
+    const scroll = this.find(".map-scroll");
+    const room = this.find('.plan-space[data-selected="true"]').getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    const left = viewport.left + scroll.clientLeft;
+    const top = viewport.top + scroll.clientTop;
+    scroll.scrollLeft += room.left < left
+      ? room.left - left
+      : Math.max(0, room.right - left - scroll.clientWidth);
+    scroll.scrollTop += room.top < top
+      ? room.top - top
+      : Math.max(0, room.bottom - top - scroll.clientHeight);
   }
 
   roomPreview(anchor) {
