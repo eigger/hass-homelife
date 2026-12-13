@@ -183,6 +183,9 @@ h2 {
   border-top: 1px solid var(--line);
 }
 .room-tools button:not(.cameras button),
+.plan-navigation button,
+.plan-navigation select,
+.map-room-actions button,
 .plan-toolbar button,
 .plan-toolbar select,
 .plan-toolbar input,

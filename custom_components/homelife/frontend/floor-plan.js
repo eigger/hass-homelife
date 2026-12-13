@@ -4,10 +4,16 @@ import { lightPool } from "./lighting.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
-    <div class="plan-toolbar">
-      <h2 class="selected-room"></h2>
+    <div class="plan-navigation">
+      <div class="plan-room-picker">
+        <label for="plan-room-list" data-plan-text="selectRoom"></label>
+        <select id="plan-room-list" class="plan-room-list"></select>
+      </div>
       <button class="open-room" type="button" data-plan-action="open-room" data-plan-text="openRoom"></button>
       <button class="create-room" type="button" data-plan-action="create-room" data-plan-text="addRoom"></button>
+    </div>
+    <div class="plan-toolbar">
+      <h2 class="selected-room"></h2>
       <form class="plan-add-room" hidden>
         <label><span data-plan-text="roomType"></span><select name="kind"></select></label>
         <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
@@ -56,6 +62,10 @@ export const planLayout = `
     <div class="map-card">
       <p class="plan-summary" aria-live="polite"></p>
       <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
+      <div class="map-room-actions">
+        <span class="map-selected-room"></span>
+        <button type="button" data-plan-action="enter-room" data-plan-text="enterRoom"></button>
+      </div>
     </div>
   </section>
 `;
@@ -97,6 +107,9 @@ export class FloorPlanView {
       this.addRoom(event),
     );
     this.find(".plan-add-room").addEventListener("change", () => this.refresh());
+    this.find(".plan-room-list").addEventListener("change", (event) => {
+      if (!this.pending) this.selectRoom(event.currentTarget.value);
+    });
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
       event.preventDefault();
       const name = event.currentTarget.elements.roomName.value.trim();
@@ -208,7 +221,16 @@ export class FloorPlanView {
       node.textContent = copy[node.dataset.planText];
     });
     this.find(".map-scroll").setAttribute("aria-label", copy.apartment);
-    this.find(".selected-room").textContent = this.roomName(selected);
+    const selectedName = this.roomName(selected);
+    this.find(".selected-room").textContent = selectedName;
+    this.find(".map-selected-room").textContent = selectedName;
+    const roomList = this.find(".plan-room-list");
+    options(
+      roomList,
+      world.spaces.map((space) => [space.id, this.roomName(space)]),
+      selected.id,
+    );
+    roomList.disabled = this.pending;
     const protectedRoom = selected.id === this.room.id;
     const connected = world.doors.filter((door) => door.rooms.includes(selected.id)).length > 1;
     this.find(".remove-room-reason").textContent = protectedRoom ? copy.protectedRoom : connected ? copy.room_connects_spaces : "";
@@ -222,7 +244,7 @@ export class FloorPlanView {
     nameInput.disabled = this.pending;
     this.find(".plan-add-room").hidden = this.mode !== "create-room";
     this.find(".create-room").disabled = this.pending;
-    for (const action of ["open-room", "remove-fixture"]) {
+    for (const action of ["open-room", "enter-room", "remove-fixture"]) {
       this.find(`[data-plan-action=${action}]`).disabled = this.pending;
     }
     options(
@@ -272,8 +294,27 @@ export class FloorPlanView {
     this.find(".room-preview-status").textContent = this.preview?.occupied ? copy.room_overlap : this.preview ? copy.previewRoom : "";
     this.find(".plan-add-room button[type=submit]").disabled = this.pending || !this.preview || this.preview.occupied;
     this.renderMap();
-    if (addedRoom)
-      this.find(`.plan-space[data-id="${this.roomId}"] .space-hit`)?.focus();
+    if (this.mapRoomId !== selected.id) {
+      this.mapRoomId = selected.id;
+      this.revealRoom();
+    }
+    if (addedRoom) {
+      this.find('.plan-space[data-selected="true"] .space-hit')?.focus({ preventScroll: true });
+    }
+  }
+
+  revealRoom() {
+    const scroll = this.find(".map-scroll");
+    const room = this.find('.plan-space[data-selected="true"]').getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    const left = viewport.left + scroll.clientLeft;
+    const top = viewport.top + scroll.clientTop;
+    scroll.scrollLeft += room.left < left
+      ? room.left - left
+      : Math.max(0, room.right - left - scroll.clientWidth);
+    scroll.scrollTop += room.top < top
+      ? room.top - top
+      : Math.max(0, room.bottom - top - scroll.clientHeight);
   }
 
   roomPreview(anchor) {
@@ -642,18 +683,32 @@ export class FloorPlanView {
     }
   }
 
+  selectRoom(roomId, lightId) {
+    this.bindingToken = (this.bindingToken ?? 0) + 1;
+    this.loadingBindings = false;
+    this.roomId = roomId;
+    this.lightId = lightId;
+    this.nextRoomId = null;
+    this.nextLightId = null;
+    this.mode = "";
+    this.refresh();
+  }
+
   clicked(event) {
     const button = event.target.closest("[data-plan-action]");
     if (!button || this.pending) return;
-    if (["cancel", "space", "select-fixture", "create-room", "add-fixture", "move"].includes(button.dataset.planAction)) {
+    if (["cancel", "create-room", "add-fixture", "move"].includes(button.dataset.planAction)) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
     }
     switch (button.dataset.planAction) {
       case "space": {
         const tile = button.closest(".plan-space");
-        if (this.mode === "add" || this.mode === "move") {
-          if (tile.dataset.id !== this.roomId || event.detail === 0) return;
+        if (
+          tile.dataset.id === this.roomId &&
+          (this.mode === "add" || this.mode === "move")
+        ) {
+          if (event.detail === 0) return;
           const bounds = tile.getBoundingClientRect();
           this.setDraft(
             ((event.clientX - bounds.left) * 100) / bounds.width,
@@ -661,15 +716,12 @@ export class FloorPlanView {
           );
           return;
         }
-        this.roomId = tile.dataset.id;
-        this.mode = "";
-        break;
+        this.selectRoom(tile.dataset.id, this.lightId);
+        return;
       }
       case "select-fixture":
-        this.roomId = button.closest(".plan-space").dataset.id;
-        this.lightId = button.dataset.id;
-        this.mode = "";
-        break;
+        this.selectRoom(button.closest(".plan-space").dataset.id, button.dataset.id);
+        return;
       case "view-plan":
         this.find(".map-scroll").focus();
         this.find(".map-scroll").scrollIntoView({ block: "nearest" });
@@ -699,6 +751,7 @@ export class FloorPlanView {
           });
         return;
       case "open-room":
+      case "enter-room":
         this.openRoom(this.roomId);
         return;
       case "remove-space":
