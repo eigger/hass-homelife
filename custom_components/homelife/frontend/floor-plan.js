@@ -3,10 +3,6 @@ import { themeFor } from "./themes.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
-    <div class="map-card">
-      <p class="plan-summary" aria-live="polite"></p>
-      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
-    </div>
     <div class="plan-toolbar">
       <h2 class="selected-room"></h2>
       <button class="open-room" type="button" data-plan-action="open-room" data-plan-text="openRoom"></button>
@@ -15,6 +11,7 @@ export const planLayout = `
         <label><span data-plan-text="roomType"></span><select name="kind"></select></label>
         <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
         <p class="room-preview-status" role="status"></p>
+        <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
         <button type="submit" data-plan-text="saveRoom"></button>
         <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
       </form>
@@ -50,6 +47,10 @@ export const planLayout = `
         <button type="submit" data-plan-text="apply"></button>
         <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
       </form>
+    </div>
+    <div class="map-card">
+      <p class="plan-summary" aria-live="polite"></p>
+      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
     </div>
   </section>
 `;
@@ -401,10 +402,15 @@ export class FloorPlanView {
     const hall = world.spaces.find(({ id }) => id === "hall");
     const hallBelow =
       hall &&
-      world.doors.some(
+      (world.doors.some(
         ({ x, y, rooms }) =>
           rooms.includes("hall") && y === hall.y + hall.height && x > hall.x,
-      );
+      ) ||
+        (this.roomId === hall.id &&
+          this.preview &&
+          !this.preview.occupied &&
+          this.preview.door.y === hall.y + hall.height &&
+          this.preview.door.axis === "horizontal"));
     if (hall && !hallBelow) {
       const entrance = element("span", "apartment-entry");
       position(
@@ -535,6 +541,10 @@ export class FloorPlanView {
         this.lightId = button.dataset.id;
         this.mode = "";
         break;
+      case "view-plan":
+        this.find(".map-scroll").focus();
+        this.find(".map-scroll").scrollIntoView({ block: "nearest" });
+        return;
       case "create-room":
         this.mode = "create-room";
         break;
