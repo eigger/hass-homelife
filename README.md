@@ -23,14 +23,16 @@ A room simulation that reacts to a real Home Assistant light.
 
 1. Copy `custom_components/homelife` into the `custom_components` directory of your Home Assistant configuration. Use Home Assistant 2026.9.3 or later.
 2. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and choose **HomeLife**.
-3. As an administrator, open **HomeLife** from the sidebar. Connect one light, click the lamp to turn the real light on, then use the real switch to turn it off.
-4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return and click the book.
+3. As an administrator, open **HomeLife** from the sidebar and select the bedroom on the floor plan. Connect one light, click the lamp to turn the real light on, then use the real switch to turn it off.
+4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return to the bedroom and click the book.
 
 Manual installation is available from this repository. HACS ZIP installation requires a published release.
 
 ## Apartment floor plan
 
-Open **Floor plan** to see the bedroom, entrance hallway and kitchen in the default Korean apartment theme. Select a space and choose **+ Add room**, then choose its type and wall. The plan previews the room and shared doorway. A new room is selected automatically. Choose **Open room** at the top or **Enter selected room** below the map to enter it. You can also switch rooms using the room selector or the map. Select a room to save a name or delete it along with its ceiling lights. The original bedroom and rooms connecting other rooms cannot be deleted.
+HomeLife opens to a floor plan of the whole home. Select a room on the map to see its interior and lighting. Use **Whole home** to go back.
+
+Choose **Edit floor plan** to add rooms, save names, manage ceiling-light connections or delete rooms. Select a space and choose **+ Add room**, then choose its type and wall. The plan previews the room and shared doorway and selects the new room after saving. The original bedroom and rooms connecting other rooms cannot be deleted.
 
 To connect a real light directly, select a room and choose **Connect an existing Home Assistant light**. Search by name, entity ID or area, then select a light to create a connected ceiling fixture at the room center. The same light can be used in other rooms; within one room, manage its existing fixture instead. Use **Light connection** on a fixture to replace its light or select **Game light** to unlink it. To place a virtual fixture manually, choose **Add ceiling light**. Click or tap a position in the room, or enter its coordinates, to preview the fixture and light pool; choose **Apply** to save or **Cancel** to discard. Select a fixture to preview a move, turn it on or off, or connect it to a Home Assistant light. Lit fixtures show independent pools in the plan and room view. Linked light brightness and RGB color are reflected when Home Assistant reports them. One Home Assistant light can be linked to several rooms. State updates appear on the floor plan, and the bedroom lighting also affects Mori's routine.
 
