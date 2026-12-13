@@ -14,7 +14,6 @@ jobs:
   current:
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
-      standards-ref: 39463345df66063305065891c32b184c41cfadc4
       domain: homelife
       python-versions: '["3.14"]'
       requirements: requirements_test.txt
@@ -24,7 +23,6 @@ jobs:
   minimum:
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
-      standards-ref: 39463345df66063305065891c32b184c41cfadc4
       domain: homelife
       python-versions: '["3.14"]'
       requirements: requirements_test_min.txt
