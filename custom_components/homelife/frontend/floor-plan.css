@@ -260,3 +260,25 @@
 .plan-toolbar .danger {
   color: #ffc5b2;
 }
+
+.plan-preview {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 3px dashed #f8d886;
+  color: #fff4d8;
+  background: #a88a4555;
+  pointer-events: none;
+}
+.preview-door { background: #f8d886; }
+.plan-toolbar .create-room { background: var(--lime); color: #27311f; border-color: var(--lime); }
+.plan-rename-room { display: grid; gap: 8px; }
+.room-preview-status, .remove-room-reason { margin: 0; color: var(--muted); }
+.room-preview-status { grid-column: 1 / -1; }
+.remove-room-reason:empty { display: none; }
+.floor-plan .plan-toolbar { order: -1; }
+@container room-content (min-width: 740px) {
+  .floor-plan .plan-toolbar { order: 0; }
+}

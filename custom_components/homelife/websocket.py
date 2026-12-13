@@ -119,6 +119,21 @@ def websocket_add_space(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/rename_space",
+        vol.Required("room_id"): str,
+        vol.Required("name"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_rename_space(hass, connection, msg) -> None:
+    """Rename a room."""
+    _runtime(hass).async_rename_space(msg["room_id"], msg["name"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/add_fixture",
         vol.Required("room_id"): str,
         **_POSITION,
@@ -215,6 +230,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_light,
         websocket_chair,
         websocket_add_space,
+        websocket_rename_space,
         websocket_add_fixture,
         websocket_remove_space,
         websocket_remove_fixture,
