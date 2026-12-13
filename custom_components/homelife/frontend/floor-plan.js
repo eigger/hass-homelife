@@ -3,18 +3,23 @@ import { themeFor } from "./themes.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
-    <div class="map-card">
-      <p class="plan-summary" aria-live="polite"></p>
-      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
-    </div>
     <div class="plan-toolbar">
       <h2 class="selected-room"></h2>
       <button class="open-room" type="button" data-plan-action="open-room" data-plan-text="openRoom"></button>
-      <form class="plan-add-room">
+      <button class="create-room" type="button" data-plan-action="create-room" data-plan-text="addRoom"></button>
+      <form class="plan-add-room" hidden>
         <label><span data-plan-text="roomType"></span><select name="kind"></select></label>
         <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
-        <button type="submit" data-plan-text="addRoom"></button>
+        <p class="room-preview-status" role="status"></p>
+        <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
+        <button type="submit" data-plan-text="saveRoom"></button>
+        <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
       </form>
+      <form class="plan-rename-room">
+        <label><span data-plan-text="roomName"></span><input name="roomName" maxlength="60" required></label>
+        <button type="submit" data-plan-text="renameRoom"></button>
+      </form>
+      <p class="remove-room-reason" role="status"></p>
       <section class="plan-fixtures">
         <div class="fixture-row">
           <label><span data-plan-text="ceilingLights"></span><select class="fixture-list"></select></label>
@@ -42,6 +47,10 @@ export const planLayout = `
         <button type="submit" data-plan-text="apply"></button>
         <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
       </form>
+    </div>
+    <div class="map-card">
+      <p class="plan-summary" aria-live="polite"></p>
+      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
     </div>
   </section>
 `;
@@ -82,6 +91,12 @@ export class FloorPlanView {
     this.find(".plan-add-room").addEventListener("submit", (event) =>
       this.addRoom(event),
     );
+    this.find(".plan-add-room").addEventListener("change", () => this.refresh());
+    this.find(".plan-rename-room").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = event.currentTarget.elements.roomName.value.trim();
+      if (name && await this.request("rename_space", { room_id: this.roomId, name })) this.refresh();
+    });
     this.find(".plan-placement").addEventListener("submit", (event) => {
       event.preventDefault();
       const { x, y } = event.currentTarget.elements;
@@ -112,6 +127,7 @@ export class FloorPlanView {
   }
 
   roomName(space, world = this.world, copy = this.copy) {
+    if (space.name) return space.name;
     const rooms = world.spaces.filter((room) => room.kind === space.kind);
     const index = rooms.findIndex((room) => room.id === space.id);
     return index ? `${copy[space.kind]} ${index + 1}` : copy[space.kind];
@@ -164,8 +180,20 @@ export class FloorPlanView {
     });
     this.find(".map-scroll").setAttribute("aria-label", copy.apartment);
     this.find(".selected-room").textContent = this.roomName(selected);
-    this.find(".remove-room").hidden = selected.id === this.room.id;
-    for (const action of ["open-room", "remove-space", "remove-fixture"]) {
+    const protectedRoom = selected.id === this.room.id;
+    const connected = world.doors.filter((door) => door.rooms.includes(selected.id)).length > 1;
+    this.find(".remove-room-reason").textContent = protectedRoom ? copy.protectedRoom : connected ? copy.room_connects_spaces : "";
+    this.find(".remove-room").disabled = this.pending || protectedRoom || connected;
+    const nameInput = this.find("[name=roomName]");
+    if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && this.root.getRootNode().activeElement !== nameInput)) {
+      nameInput.value = this.roomName(selected);
+      this.nameRoomId = selected.id;
+      this.nameValue = selected.name;
+    }
+    nameInput.disabled = this.pending;
+    this.find(".plan-add-room").hidden = this.mode !== "create-room";
+    this.find(".create-room").disabled = this.pending;
+    for (const action of ["open-room", "remove-fixture"]) {
       this.find(`[data-plan-action=${action}]`).disabled = this.pending;
     }
     options(
@@ -207,9 +235,25 @@ export class FloorPlanView {
     }
     this.find("[data-plan-action=bind]").disabled =
       this.pending || this.loadingBindings;
+    this.preview = this.mode === "create-room" ? this.roomPreview(selected) : null;
+    this.find(".room-preview-status").textContent = this.preview?.occupied ? copy.room_overlap : this.preview ? copy.previewRoom : "";
+    this.find(".plan-add-room button[type=submit]").disabled = this.pending || !this.preview || this.preview.occupied;
     this.renderMap();
     if (addedRoom)
       this.find(`.plan-space[data-id="${this.roomId}"] .space-hit`)?.focus();
+  }
+
+  roomPreview(anchor) {
+    const kind = this.find("[name=kind]").value;
+    const side = this.find("[name=side]").value;
+    const [width, height] = this.world.room_sizes[kind];
+    const x = anchor.x + (side === "east" ? anchor.width : side === "west" ? -width : 0);
+    const y = anchor.y + (side === "south" ? anchor.height : side === "north" ? -height : 0);
+    const occupied = this.world.spaces.some((room) => x < room.x + room.width && room.x < x + width && y < room.y + room.height && room.y < y + height);
+    const vertical = side === "east" || side === "west";
+    return { x, y, width, height, occupied, kind, door: vertical
+      ? { x: Math.max(anchor.x, x), y: anchor.y + Math.min(anchor.height, height) / 2, axis: "vertical" }
+      : { x: anchor.x + Math.min(anchor.width, width) / 2, y: Math.max(anchor.y, y), axis: "horizontal" } };
   }
 
   renderMap() {
@@ -226,16 +270,18 @@ export class FloorPlanView {
       this.mode,
       this.copy.apartment,
       this.pending,
+      this.preview,
     ]);
     if (this.mapSignature === signature) return;
     this.mapSignature = signature;
     const focused = this.root.getRootNode().activeElement?.dataset.planKey;
-    const minX = Math.min(...world.spaces.map(({ x }) => x));
-    const minY = Math.min(...world.spaces.map(({ y }) => y));
+    const bounds = this.preview && !this.preview.occupied ? [...world.spaces, this.preview] : world.spaces;
+    const minX = Math.min(...bounds.map(({ x }) => x));
+    const minY = Math.min(...bounds.map(({ y }) => y));
     const width =
-      Math.max(...world.spaces.map((space) => space.x + space.width)) - minX;
+      Math.max(...bounds.map((space) => space.x + space.width)) - minX;
     const height =
-      Math.max(...world.spaces.map((space) => space.y + space.height)) - minY;
+      Math.max(...bounds.map((space) => space.y + space.height)) - minY;
     map.style.aspectRatio = `${width} / ${height}`;
     map.style.minWidth = `${width * 51}px`;
     map.dataset.mode = this.mode;
@@ -327,9 +373,20 @@ export class FloorPlanView {
       }
       return tile;
     });
-    const openings = world.doors.map((door) => {
+    if (this.preview && !this.preview.occupied) {
+      const preview = element("div", "plan-preview");
+      position(preview, ((this.preview.x - minX) / width) * 100, ((this.preview.y - minY) / height) * 100);
+      preview.style.width = `${this.preview.width / width * 100}%`;
+      preview.style.height = `${this.preview.height / height * 100}%`;
+      preview.textContent = this.copy[this.preview.kind];
+      preview.setAttribute("aria-hidden", "true");
+      tiles.push(preview);
+    }
+    const doors = this.preview && !this.preview.occupied ? [...world.doors, { ...this.preview.door, preview: true }] : world.doors;
+    const openings = doors.map((door) => {
       const node = element("span", "shared-door");
       node.dataset.axis = door.axis;
+      if (door.preview) node.classList.add("preview-door");
       position(
         node,
         ((door.x - minX) / width) * 100,
@@ -345,10 +402,15 @@ export class FloorPlanView {
     const hall = world.spaces.find(({ id }) => id === "hall");
     const hallBelow =
       hall &&
-      world.doors.some(
+      (world.doors.some(
         ({ x, y, rooms }) =>
           rooms.includes("hall") && y === hall.y + hall.height && x > hall.x,
-      );
+      ) ||
+        (this.roomId === hall.id &&
+          this.preview &&
+          !this.preview.occupied &&
+          this.preview.door.y === hall.y + hall.height &&
+          this.preview.door.axis === "horizontal"));
     if (hall && !hallBelow) {
       const entrance = element("span", "apartment-entry");
       position(
@@ -369,6 +431,7 @@ export class FloorPlanView {
 
   async addRoom(event) {
     event.preventDefault();
+    if (this.mode !== "create-room" || this.preview?.occupied) return;
     const { kind, side } = event.currentTarget.elements;
     const result = await this.request("add_space", {
       anchor: this.roomId,
@@ -477,6 +540,13 @@ export class FloorPlanView {
         this.roomId = button.closest(".plan-space").dataset.id;
         this.lightId = button.dataset.id;
         this.mode = "";
+        break;
+      case "view-plan":
+        this.find(".map-scroll").focus();
+        this.find(".map-scroll").scrollIntoView({ block: "nearest" });
+        return;
+      case "create-room":
+        this.mode = "create-room";
         break;
       case "add-fixture":
       case "move": {

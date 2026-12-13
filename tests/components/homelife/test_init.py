@@ -95,6 +95,7 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("light", {"entity_id": LIGHT, "on": True}),
         ("chair", {"spot": "window"}),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
+        ("rename_space", {"room_id": "home", "name": "Study"}),
         ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
         ("remove_space", {"room_id": "kitchen"}),
         ("remove_fixture", {"light_id": "test"}),
@@ -494,3 +495,34 @@ async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_clien
         "hallway",
         "kitchen",
     ]
+
+
+async def test_room_name_persists_and_room_can_be_deleted(hass, entry, hass_ws_client):
+    """Create, rename, reload, find and remove a room through the admin API."""
+    client = await hass_ws_client()
+    created = await _command(
+        client, "add_space", anchor="hall", kind="living", side="north"
+    )
+    room_id = created["result"]["room_id"]
+    assert (await _command(client, "rename_space", room_id=room_id, name="  Study  "))[
+        "success"
+    ]
+    assert not (await _command(client, "rename_space", room_id=room_id, name="  "))[
+        "success"
+    ]
+    assert not (await _command(client, "rename_space", room_id=room_id, name="x" * 61))[
+        "success"
+    ]
+    await client.close()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client()
+    spaces = (await _room(client))["apartment"]["spaces"]
+    assert next(space for space in spaces if space["id"] == room_id)["name"] == "Study"
+    await client.close()
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_space", room_id=room_id))["success"]
+    assert all(
+        space["id"] != room_id
+        for space in (await _room(await hass_ws_client()))["apartment"]["spaces"]
+    )

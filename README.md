@@ -30,7 +30,7 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## Apartment floor plan
 
-Open **Floor plan** to see the bedroom, entrance hallway and kitchen in the default Korean apartment theme. Select a space, choose the room type and the wall to attach it to, then choose **Add room**. The new space shares that wall and has a doorway to the selected space. The plan rejects overlapping placements.
+Open **Floor plan** to see the bedroom, entrance hallway and kitchen in the default Korean apartment theme. Select a space and choose **+ Add room**, then choose its type and wall. The plan previews the room and shared doorway; occupied placements cannot be created. Select a room to save a name or delete it along with its ceiling lights. The original bedroom and rooms connecting other rooms cannot be deleted.
 
 To place room-wide lighting, select a space and choose **Add ceiling light**. Click a position in the room or enter its coordinates. Select the fixture to move it, turn it on or off, or connect it to a Home Assistant light. One Home Assistant light can be linked to several rooms. State updates appear on the floor plan, and the bedroom lighting also affects Mori's routine.
 

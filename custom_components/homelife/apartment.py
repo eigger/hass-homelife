@@ -28,6 +28,7 @@ class Space:
     y: int
     width: int
     height: int
+    name: str = ""
 
     def overlaps(self, other: Space) -> bool:
         """Treat shared edges as adjacent, not overlapping."""
@@ -141,6 +142,15 @@ class Apartment:
         self.spaces[space.id] = space
         self.doors.append(Door((anchor_id, space.id), door_x, door_y, axis))
         return space.id
+
+    def rename_space(self, room_id: str, name: str) -> None:
+        """Persist a short, non-empty room name."""
+        if room_id not in self.spaces:
+            raise HomeAssistantError("invalid_space")
+        name = name.strip()
+        if not name or len(name) > 60:
+            raise HomeAssistantError("invalid_room_name")
+        self.spaces[room_id].name = name
 
     def get_light(self, light_id: str) -> CeilingLight:
         """Resolve a fixture identifier from a client request."""

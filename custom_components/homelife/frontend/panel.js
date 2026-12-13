@@ -453,7 +453,7 @@ class HomeLifePanel extends HTMLElement {
     this.find("h1").textContent = plan
       ? copy.apartment
       : bedroom
-        ? copy.myRoom
+        ? space?.name || copy.myRoom
         : this.floorPlan.roomName(space, world, copy);
     this.find(".room-workspace").hidden = plan;
     this.find(".bedroom-controls").hidden = !bedroom;

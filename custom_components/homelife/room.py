@@ -24,7 +24,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .apartment import Apartment, CeilingLight
+from .apartment import ROOM_SIZES, Apartment, CeilingLight
 from .const import DOMAIN, SIGNAL_ROOM
 from .simulation import (
     CHAIR_SPOTS,
@@ -236,6 +236,12 @@ class RoomRuntime:
         return room_id
 
     @callback
+    def async_rename_space(self, room_id: str, name: str) -> None:
+        """Rename a room and notify subscribers."""
+        self.apartment.rename_space(room_id, name)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
     def async_add_fixture(self, room_id: str, x: int, y: int) -> str:
         """Place a ceiling light in the apartment."""
         light = self.apartment.add_light(room_id, x, y)
@@ -354,6 +360,7 @@ class RoomRuntime:
     @callback
     def _apartment_snapshot(self) -> dict:
         data = self.apartment.dump()
+        data["room_sizes"] = ROOM_SIZES
         lit_rooms = {ROOM_ID} if self.light == STATE_ON else set()
         for item in data["lights"]:
             fixture = self.apartment.lights[item["id"]]
