@@ -148,6 +148,21 @@ class Apartment:
             raise HomeAssistantError("invalid_fixture")
         return light
 
+    def remove_space(self, room_id: str) -> None:
+        """Remove a room at the end of a branch and its fixtures."""
+        if room_id not in self.spaces or room_id == ROOM_ID:
+            raise HomeAssistantError("invalid_space")
+        connections = [door for door in self.doors if room_id in door.rooms]
+        if len(connections) > 1:
+            raise HomeAssistantError("room_connects_spaces")
+        del self.spaces[room_id]
+        self.doors = [door for door in self.doors if room_id not in door.rooms]
+        self.lights = {
+            light_id: light
+            for light_id, light in self.lights.items()
+            if light.room_id != room_id
+        }
+
     def add_light(self, room_id: str, x: int, y: int) -> CeilingLight:
         """Add a virtual ceiling light to a valid position in the room."""
         if room_id not in self.spaces:

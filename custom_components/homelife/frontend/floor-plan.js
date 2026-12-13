@@ -3,10 +3,13 @@ import { themeFor } from "./themes.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
-    <p class="plan-summary" aria-live="polite"></p>
-    <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
+    <div class="map-card">
+      <p class="plan-summary" aria-live="polite"></p>
+      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
+    </div>
     <div class="plan-toolbar">
       <h2 class="selected-room"></h2>
+      <button class="open-room" type="button" data-plan-action="open-room" data-plan-text="openRoom"></button>
       <form class="plan-add-room">
         <label><span data-plan-text="roomType"></span><select name="kind"></select></label>
         <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
@@ -22,6 +25,7 @@ export const planLayout = `
           <button type="button" data-plan-action="toggle"></button>
           <button type="button" data-plan-action="move" data-plan-text="moveLight"></button>
           <button type="button" data-plan-action="bind" data-plan-text="lightBinding"></button>
+          <button class="danger" type="button" data-plan-action="remove-fixture" data-plan-text="removeFixture"></button>
         </div>
       </section>
       <form class="plan-placement" hidden>
@@ -31,6 +35,7 @@ export const planLayout = `
         <button type="submit" data-plan-text="apply"></button>
         <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
       </form>
+      <button class="danger remove-room" type="button" data-plan-action="remove-space" data-plan-text="removeRoom"></button>
       <form class="plan-binding" hidden>
         <label><span data-plan-text="choose"></span><select name="entity"></select></label>
         <p class="binding-status" role="status"></p>
@@ -66,10 +71,11 @@ function options(select, items, preferred) {
 }
 
 export class FloorPlanView {
-  constructor(root, request, listLights) {
+  constructor(root, request, listLights, openRoom) {
     this.root = root;
     this.request = request;
     this.listLights = listLights;
+    this.openRoom = openRoom;
     this.find = (selector) => root.querySelector(selector);
     this.roomId = "home";
     this.mode = "";
@@ -105,12 +111,10 @@ export class FloorPlanView {
     if (!this.root.hidden) this.refresh();
   }
 
-  roomName(space) {
-    const rooms = this.world.spaces.filter((room) => room.kind === space.kind);
+  roomName(space, world = this.world, copy = this.copy) {
+    const rooms = world.spaces.filter((room) => room.kind === space.kind);
     const index = rooms.findIndex((room) => room.id === space.id);
-    return index
-      ? `${this.copy[space.kind]} ${index + 1}`
-      : this.copy[space.kind];
+    return index ? `${copy[space.kind]} ${index + 1}` : copy[space.kind];
   }
 
   refresh() {
@@ -160,6 +164,10 @@ export class FloorPlanView {
     });
     this.find(".map-scroll").setAttribute("aria-label", copy.apartment);
     this.find(".selected-room").textContent = this.roomName(selected);
+    this.find(".remove-room").hidden = selected.id === this.room.id;
+    for (const action of ["open-room", "remove-space", "remove-fixture"]) {
+      this.find(`[data-plan-action=${action}]`).disabled = this.pending;
+    }
     options(
       this.find("[name=kind]"),
       kinds.map((kind) => [kind, copy[kind]]),
@@ -485,6 +493,19 @@ export class FloorPlanView {
             entity_id: this.fixture.entity_id,
             on: this.fixture.state !== "on",
           });
+        return;
+      case "open-room":
+        this.openRoom(this.roomId);
+        return;
+      case "remove-space":
+        if (window.confirm(this.copy.confirmRoom))
+          void this.request("remove_space", { room_id: this.roomId });
+        return;
+      case "remove-fixture":
+        if (this.fixture && window.confirm(this.copy.confirmFixture)) {
+          this.mode = "";
+          void this.request("remove_fixture", { light_id: this.lightId });
+        }
         return;
       case "bind":
         if (this.fixture) void this.showBindings();

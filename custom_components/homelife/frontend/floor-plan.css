@@ -1,8 +1,9 @@
-main[data-mode="plan"] {
-  width: min(100%, 1130px);
-}
-.floor-plan {
-  margin-bottom: 12px;
+.map-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #2a3026;
 }
 .plan-summary {
   color: #e2ceaa;
@@ -12,9 +13,8 @@ main[data-mode="plan"] {
 .map-scroll {
   overflow: auto;
   max-height: 68dvh;
-  padding: 12px;
   border: 1px solid #5d5341;
-  border-radius: 13px;
+  border-radius: 8px;
   background: #262325;
 }
 .apartment-map {
@@ -89,7 +89,6 @@ main[data-mode="plan"] {
   outline-offset: -5px;
 }
 .space-name,
-.space-lit,
 .space-mori {
   position: absolute;
   padding: 2px 5px;
@@ -106,6 +105,7 @@ main[data-mode="plan"] {
   text-overflow: ellipsis;
 }
 .space-lit {
+  position: absolute;
   right: 7px;
   top: 7px;
   color: #ffd777;
@@ -186,14 +186,9 @@ main[data-mode="plan"] {
 }
 .ceiling-marker[data-state="on"]::after {
   background: #ffe6a2;
-  box-shadow: 0 0 9px 3px #ffd26291;
 }
 .ceiling-marker[data-state="unavailable"]::after {
   background: #8e8294;
-}
-.ceiling-marker[aria-pressed="true"] {
-  outline: 2px solid #fff0b6;
-  outline-offset: 2px;
 }
 .apartment-map[data-mode="add"] .plan-space[data-selected="true"] .space-hit,
 .apartment-map[data-mode="move"] .plan-space[data-selected="true"] .space-hit {
@@ -204,69 +199,64 @@ main[data-mode="plan"] {
   pointer-events: none;
 }
 .plan-toolbar {
-  padding: 13px 14px;
-  margin-top: 11px;
-  border: 1px solid #504835;
-  border-radius: 12px;
-  background: #2c3025;
+  display: grid;
+  gap: 14px;
 }
-.selected-room {
-  margin: 0 0 12px;
-  font-size: 21px;
+.plan-toolbar .open-room {
+  background: var(--lime);
+  color: #27311f;
+  border-color: var(--lime);
 }
 .plan-add-room,
-.fixture-row,
-.fixture-controls,
-.plan-placement,
-.plan-binding {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
+.plan-placement {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
   gap: 8px;
 }
-.plan-fixtures,
-.fixture-controls {
-  margin-top: 8px;
-}
-.fixture-controls {
-  align-items: center;
-}
-.plan-placement,
-.plan-binding {
-  margin-top: 12px;
-}
+.plan-add-room button,
 .plan-placement p,
-.binding-status {
-  flex-basis: 100%;
-  margin: 0;
-  color: #ded0b0;
+.fixture-state {
+  grid-column: 1 / -1;
+}
+.plan-toolbar label,
+.fixture-row,
+.plan-binding {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
 }
 .plan-toolbar label {
-  display: grid;
-  gap: 3px;
-  font-size: 12px;
+  font-size: 13px;
   color: #e1d1b4;
 }
-.plan-toolbar button,
 .plan-toolbar select,
 .plan-toolbar input {
-  min-height: 36px;
-  max-width: 100%;
-  border: 1px solid #6d634e;
-  border-radius: 5px;
-  padding: 5px 8px;
-  background: #3b3d2d;
-  color: #fff1d5;
-  font: inherit;
-  font-size: 13px;
+  width: 100%;
+  min-width: 0;
 }
-.plan-toolbar button:disabled {
-  opacity: 0.5;
+.plan-fixtures,
+.plan-placement,
+.plan-binding {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
-.plan-toolbar input {
-  width: 62px;
+.fixture-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
 }
-.fixture-state {
-  font-size: 13px;
-  color: #e1d1b4;
+.fixture-state,
+.plan-placement p,
+.binding-status {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.binding-status:empty {
+  display: none;
+}
+.plan-toolbar .danger {
+  color: #ffc5b2;
 }
