@@ -242,9 +242,22 @@ class RoomRuntime:
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
-    def async_add_fixture(self, room_id: str, x: int, y: int) -> str:
-        """Place a ceiling light in the apartment."""
+    def async_add_fixture(
+        self, room_id: str, x: int, y: int, entity_id: str | None = None
+    ) -> str:
+        """Place a ceiling light, optionally connected to a real light."""
+        if room_id not in self.apartment.spaces:
+            raise HomeAssistantError("invalid_space")
+        if entity_id:
+            if self._command_running:
+                raise HomeAssistantError("light_busy")
+            self._validate_fixture_binding(room_id, entity_id)
+        before = self._bedroom_lit()
         light = self.apartment.add_light(room_id, x, y)
+        light.entity_id = entity_id
+        if entity_id:
+            self._watch_light()
+            self._update_bedroom(before, dt_util.utcnow().timestamp(), lights_out=False)
         self._changed(dt_util.utcnow().timestamp())
         return light.id
 
@@ -288,18 +301,28 @@ class RoomRuntime:
         light = self.apartment.get_light(light_id)
         if self._command_running:
             raise HomeAssistantError("light_busy")
-        if entity_id:
-            state = self.hass.states.get(entity_id)
-            if state is None or state.domain != LIGHT_DOMAIN:
-                raise HomeAssistantError("invalid_light")
         if light.entity_id == entity_id:
             return
+        if entity_id:
+            self._validate_fixture_binding(light.room_id, entity_id)
         before = self._bedroom_lit()
         light.entity_id, light.on = entity_id, False
         self._watch_light()
         now = dt_util.utcnow().timestamp()
         self._update_bedroom(before, now, lights_out=False)
         self._changed(now)
+
+    @callback
+    def _validate_fixture_binding(self, room_id: str, entity_id: str) -> None:
+        """Check a real light before mutating a fixture or creating one."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.domain != LIGHT_DOMAIN:
+            raise HomeAssistantError("invalid_light")
+        if any(
+            light.room_id == room_id and light.entity_id == entity_id
+            for light in self.apartment.lights.values()
+        ):
+            raise HomeAssistantError("duplicate_room_light")
 
     async def async_set_fixture(
         self, light_id: str, *, entity_id: str | None, turn_on: bool, context: Context

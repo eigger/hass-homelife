@@ -5,7 +5,10 @@ from homeassistant.components import websocket_api
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
@@ -46,10 +49,27 @@ def websocket_subscribe(hass, connection, msg) -> None:
 def websocket_lights(hass, connection, msg) -> None:
     """List the actual Home Assistant lights available for binding."""
     _runtime(hass)
-    lights = [
-        {"entity_id": light.entity_id, "name": light.name}
-        for light in hass.states.async_all(LIGHT_DOMAIN)
-    ]
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    areas = ar.async_get(hass)
+    lights = []
+    for light in hass.states.async_all(LIGHT_DOMAIN):
+        entity = entities.async_get(light.entity_id)
+        device = (
+            devices.async_get(entity.device_id) if entity and entity.device_id else None
+        )
+        area_id = (entity.area_id if entity else None) or (
+            device.area_id if device else None
+        )
+        area = areas.async_get_area(area_id) if area_id else None
+        lights.append(
+            {
+                "entity_id": light.entity_id,
+                "name": light.name,
+                "state": light.state if light.state in ("on", "off") else "unavailable",
+                "area": area.name if area else None,
+            }
+        )
     connection.send_result(
         msg["id"], sorted(lights, key=lambda item: item["name"].casefold())
     )
@@ -137,13 +157,16 @@ def websocket_rename_space(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/add_fixture",
         vol.Required("room_id"): str,
         **_POSITION,
+        vol.Optional("entity_id"): _BINDING,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_add_fixture(hass, connection, msg) -> None:
     """Place a new ceiling light."""
-    light_id = _runtime(hass).async_add_fixture(msg["room_id"], msg["x"], msg["y"])
+    light_id = _runtime(hass).async_add_fixture(
+        msg["room_id"], msg["x"], msg["y"], msg.get("entity_id")
+    )
     connection.send_result(msg["id"], {"light_id": light_id})
 
 
