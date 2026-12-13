@@ -104,7 +104,7 @@ export class FloorPlanView {
     });
     this.find(".plan-placement").addEventListener("input", (event) => {
       const { x, y } = event.currentTarget.elements;
-      if (this.draft && x.validity.valid && y.validity.valid && Number.isFinite(x.valueAsNumber) && Number.isFinite(y.valueAsNumber)) {
+      if (this.draftTargetIsCurrent() && x.validity.valid && y.validity.valid && Number.isFinite(x.valueAsNumber) && Number.isFinite(y.valueAsNumber)) {
         this.draft.x = x.valueAsNumber;
         this.draft.y = y.valueAsNumber;
         this.renderMap();
@@ -151,6 +151,7 @@ export class FloorPlanView {
   }
 
   refresh() {
+    if (this.draft && this.mode !== this.draft.mode) this.draft = null;
     if (!this.world || this.root.hidden) return;
     const { copy, world } = this;
     const addedRoom = world.spaces.some(({ id }) => id === this.nextRoomId);
@@ -491,7 +492,7 @@ export class FloorPlanView {
 
   draftTargetIsCurrent() {
     const draft = this.draft;
-    if (!draft || this.roomId !== draft.roomId || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
+    if (!draft || this.mode !== draft.mode || this.roomId !== draft.roomId || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
     if (draft.mode !== "move") return true;
     const light = this.world.lights.find((item) => item.id === draft.lightId);
     return Boolean(light && light.room_id === draft.roomId && this.lightId === draft.lightId && light.x === draft.originalX && light.y === draft.originalY);
@@ -684,7 +685,9 @@ export class FloorPlanView {
         y.value = this.mode === "move" ? this.fixture.y : 50;
         this.draft = { mode: this.mode, roomId: this.roomId, lightId: this.mode === "move" ? this.lightId : null,
           originalX: this.mode === "move" ? this.fixture.x : null, originalY: this.mode === "move" ? this.fixture.y : null,
-          x: Number(x.value), y: Number(y.value), brightness: this.fixture?.brightness, rgb_color: this.fixture?.rgb_color };
+          x: Number(x.value), y: Number(y.value),
+          brightness: this.mode === "move" ? this.fixture.brightness : null,
+          rgb_color: this.mode === "move" ? this.fixture.rgb_color : null };
         break;
       }
       case "toggle":
