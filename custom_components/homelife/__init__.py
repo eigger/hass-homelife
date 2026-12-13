@@ -24,11 +24,16 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the module path and API once per Home Assistant process."""
     integration = await async_get_integration(hass, DOMAIN)
-    url = f"/{DOMAIN}_frontend/{integration.version}"
+    version = str(integration.version)
+    url = f"/{DOMAIN}_frontend/{version}"
     await hass.http.async_register_static_paths(
         [StaticPathConfig(url, str(Path(__file__).parent / "frontend"), False)]
     )
-    hass.data[DOMAIN] = {"module_url": f"{url}/panel.js", "room": None}
+    hass.data[DOMAIN] = {
+        "module_url": f"{url}/panel.js",
+        "version": version,
+        "room": None,
+    }
     async_register_commands(hass)
     return True
 
@@ -47,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> 
         sidebar_title=TITLE,
         sidebar_icon="mdi:home-heart",
         module_url=data["module_url"],
+        config={"version": data["version"]},
         require_admin=True,
     )
     entry.runtime_data = data["room"] = runtime

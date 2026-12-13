@@ -157,8 +157,6 @@ class RoomRuntime:
             raise HomeAssistantError("light_unavailable")
         if entity_id != self.room.light_id:
             raise HomeAssistantError("light_changed")
-        if self.room.tutorial == Tutorial.EXTERNAL_OFF and not turn_on:
-            raise HomeAssistantError("external_off")
         if self.light == (STATE_ON if turn_on else STATE_OFF):
             return
         verify_on = turn_on and self.room.tutorial == Tutorial.GAME_ON
@@ -243,6 +241,33 @@ class RoomRuntime:
         light = self.apartment.add_light(room_id, x, y)
         self._changed(dt_util.utcnow().timestamp())
         return light.id
+
+    @callback
+    def async_remove_space(self, room_id: str) -> None:
+        """Remove a room and stop watching its former light bindings."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        self.apartment.remove_space(room_id)
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_fixture(self, light_id: str) -> None:
+        """Remove a fixture without changing its Home Assistant entity."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        fixture = self.apartment.get_light(light_id)
+        before = self._bedroom_lit()
+        was_ready = self._bedroom_ready()
+        del self.apartment.lights[fixture.id]
+        self._watch_light()
+        now = dt_util.utcnow().timestamp()
+        if was_ready and not self._bedroom_ready():
+            self.room.resident.begin(Activity.REST, now)
+            self.room.resident.due_at = None
+        else:
+            self._update_bedroom(before, now, lights_out=False)
+        self._changed(now)
 
     @callback
     def async_move_fixture(self, light_id: str, x: int, y: int) -> None:

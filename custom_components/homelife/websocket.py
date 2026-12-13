@@ -133,6 +133,28 @@ def websocket_add_fixture(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/remove_space", vol.Required("room_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def websocket_remove_space(hass, connection, msg) -> None:
+    """Remove an end room and its ceiling fixtures."""
+    _runtime(hass).async_remove_space(msg["room_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/remove_fixture", vol.Required("light_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def websocket_remove_fixture(hass, connection, msg) -> None:
+    """Remove a ceiling fixture from the plan."""
+    _runtime(hass).async_remove_fixture(msg["light_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/move_fixture",
         vol.Required("light_id"): str,
@@ -194,6 +216,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_chair,
         websocket_add_space,
         websocket_add_fixture,
+        websocket_remove_space,
+        websocket_remove_fixture,
         websocket_move_fixture,
         websocket_bind_fixture,
         websocket_set_fixture,

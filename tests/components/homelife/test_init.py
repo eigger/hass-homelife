@@ -57,6 +57,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert panel.sidebar_title == "HomeLife"
     module_url = panel.config["_panel_custom"]["module_url"]
     assert module_url == "/homelife_frontend/0.2.0/panel.js"
+    assert panel.config["version"] == "0.2.0"
 
     client = await hass_client()
     response = await client.get(module_url)
@@ -95,6 +96,8 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("chair", {"spot": "window"}),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
         ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
+        ("remove_space", {"room_id": "kitchen"}),
+        ("remove_fixture", {"light_id": "test"}),
         ("move_fixture", {"light_id": "test", "x": 60, "y": 60}),
         ("bind_fixture", {"light_id": "test", "entity_id": LIGHT}),
         ("set_fixture", {"light_id": "test", "entity_id": None, "on": True}),
@@ -145,7 +148,6 @@ async def test_book_after_offline_lights_out(
     assert (await _command(client, "light", entity_id=LIGHT, on=True))["success"]
     assert calls == [LIGHT]
     assert entry.runtime_data.room.tutorial == "external_off"
-    assert not (await _command(client, "light", entity_id=LIGHT, on=False))["success"]
     await _set_state(hass, STATE_OFF)
     assert entry.runtime_data.room.tutorial == "done"
     assert (await _command(client, "chair", spot="window"))["success"]
@@ -253,6 +255,78 @@ async def test_tutorial_waits_for_delayed_state_without_sending_again(
     assert len(calls) == 1
     await _set_state(hass, STATE_ON)
     assert entry.runtime_data.room.tutorial == Tutorial.EXTERNAL_OFF
+
+
+async def test_linked_lamp_and_fixture_follow_repeated_changes(
+    hass, entry, hass_ws_client
+):
+    """HomeLife and external changes update both representations of a light."""
+    calls = []
+
+    @callback
+    def set_light(call):
+        state = STATE_ON if call.service == "turn_on" else STATE_OFF
+        calls.append(state)
+        hass.states.async_set(LIGHT, state, context=call.context)
+
+    hass.services.async_register("light", "turn_on", set_light)
+    hass.services.async_register("light", "turn_off", set_light)
+    controller = await hass_ws_client()
+    observer = await hass_ws_client()
+    assert (await _command(controller, "bind", entity_id=LIGHT))["success"]
+    fixture = await _command(controller, "add_fixture", room_id="home", x=55, y=35)
+    fixture_id = fixture["result"]["light_id"]
+    assert (
+        await _command(controller, "bind_fixture", light_id=fixture_id, entity_id=LIGHT)
+    )["success"]
+    await _room(observer)
+    for output, state in (
+        ("light", STATE_ON),
+        ("light", STATE_OFF),
+        ("set_fixture", STATE_ON),
+    ):
+        data = {"light_id": fixture_id} if output == "set_fixture" else {}
+        assert (
+            await _command(
+                controller, output, entity_id=LIGHT, on=state == STATE_ON, **data
+            )
+        )["success"]
+        snapshot = (await observer.receive_json())["event"]
+        assert (
+            snapshot["lamp"]["state"]
+            == snapshot["apartment"]["lights"][0]["state"]
+            == state
+        )
+    await _set_state(hass, STATE_OFF)
+    snapshot = (await observer.receive_json())["event"]
+    assert (
+        snapshot["lamp"]["state"]
+        == snapshot["apartment"]["lights"][0]["state"]
+        == STATE_OFF
+    )
+    assert calls == [STATE_ON, STATE_OFF, STATE_ON]
+    assert snapshot["tutorial"] == "done"
+
+
+async def test_remove_fixture_and_end_room(hass, entry, hass_ws_client):
+    """Deletes persist and connected rooms and the simulation bedroom are protected."""
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_space", room_id="hall"))["error"][
+        "message"
+    ] == "room_connects_spaces"
+    assert not (await _command(client, "remove_space", room_id="home"))["success"]
+    fixture = await _command(client, "add_fixture", room_id="home", x=35, y=20)
+    fixture_id = fixture["result"]["light_id"]
+    assert (await _command(client, "remove_fixture", light_id=fixture_id))["success"]
+    fixture = await _command(client, "add_fixture", room_id="kitchen", x=65, y=55)
+    assert fixture["success"]
+    assert (await _command(client, "remove_space", room_id="kitchen"))["success"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["lights"] == []
+    assert [space["id"] for space in apartment["spaces"]] == ["home", "hall"]
+    assert [door["rooms"] for door in apartment["doors"]] == [["home", "hall"]]
 
 
 async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_client):

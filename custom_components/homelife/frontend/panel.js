@@ -4,47 +4,77 @@ import { FloorPlanView, planLayout } from "./floor-plan.js";
 import { themeFor } from "./themes.js";
 
 const WALK_TIME = 1250;
+const initialArt = themeFor().bedroomViews.close;
+const moduleVersion = import.meta.url.match(
+  /\/homelife_frontend\/([^/]+)\//,
+)?.[1];
 
 const layout = `
   <link rel="stylesheet" href="${new URL("./room.css", import.meta.url)}">
   <link rel="stylesheet" href="${new URL("./floor-plan.css", import.meta.url)}">
   <header class="bar">
     <ha-menu-button></ha-menu-button>
-    <div class="brand"><span class="brand-icon" aria-hidden="true">⌂</span> HomeLife</div>
-  </header>
-  <main>
-    <div class="heading">
-      <h1 data-text="myRoom"></h1>
-      <button class="connection" type="button" data-action="lights">
-        <i aria-hidden="true"></i><span></span>
-      </button>
+    <div class="bar-title">
+      <span class="brand">HomeLife</span>
+      <span class="version" hidden></span>
     </div>
-    <div class="stage">
-      <div class="scene" data-camera="close" data-light="unavailable">
-        <div class="tiles">
-          <button class="prop lamp" type="button" data-action="lamp"><canvas class="sprite" aria-hidden="true"></canvas></button>
-          <button class="prop chair" type="button" data-action="move"><canvas class="sprite" aria-hidden="true"></canvas></button>
-          <div class="resident" role="img" data-activity="rest">
-            <canvas class="sprite" aria-hidden="true"></canvas>
-          </div>
-          <button class="prop book" type="button" data-action="book" aria-expanded="false"><canvas class="sprite" aria-hidden="true"></canvas></button>
-          <div class="reason" role="status" hidden></div>
-          <div class="targets" hidden></div>
+  </header>
+  <div class="room-content">
+    <main>
+      <div class="heading">
+        <h1 data-text="myRoom"></h1>
+        <div class="view-switch" role="group">
+          <button type="button" data-action="room" data-text="roomView" aria-pressed="true"></button>
+          <button type="button" data-action="plan" data-text="apartment" aria-pressed="false"></button>
         </div>
       </div>
-    </div>
-    ${planLayout}
-    <div class="controls">
-      <div class="cameras" role="group">
-        <button type="button" data-action="close" data-text="close" aria-pressed="true"></button>
-        <button type="button" data-action="overview" data-text="overview" aria-pressed="false"></button>
-        <button type="button" data-action="plan" data-text="apartment" aria-pressed="false"></button>
+      <p class="error" role="alert" hidden></p>
+      <p class="panel-status" role="status" hidden></p>
+      <div class="room-workspace">
+        <div class="stage">
+          <div class="scene" data-camera="close" data-light="unavailable">
+            <img class="scene-art" src="${initialArt}" alt="" fetchpriority="high">
+            <div class="tiles">
+              <button class="prop lamp" type="button" data-action="lamp"><canvas class="sprite" aria-hidden="true"></canvas></button>
+              <button class="prop chair" type="button" data-action="move"><canvas class="sprite" aria-hidden="true"></canvas></button>
+              <div class="resident" role="img" data-activity="rest">
+                <canvas class="sprite" aria-hidden="true"></canvas>
+              </div>
+              <button class="prop book" type="button" data-action="book" aria-expanded="false"><canvas class="sprite" aria-hidden="true"></canvas></button>
+              <div class="reason" role="status" hidden></div>
+              <div class="targets" hidden></div>
+            </div>
+            <div class="scene-fixtures"></div>
+          </div>
+        </div>
+        <aside class="room-tools">
+          <div class="bedroom-controls">
+            <div class="cameras" role="group">
+              <button type="button" data-action="close" data-text="close" aria-pressed="true"></button>
+              <button type="button" data-action="overview" data-text="overview" aria-pressed="false"></button>
+            </div>
+            <div class="lamp-controls">
+              <div class="device">
+                <i aria-hidden="true"></i>
+                <div><strong data-text="lamp"></strong><span class="lamp-state"></span></div>
+              </div>
+              <button class="connection" type="button" data-action="lights"></button>
+              <button class="lamp-toggle" type="button" data-action="lamp" hidden></button>
+            </div>
+            <button type="button" class="move" data-action="move" data-text="move" aria-pressed="false"></button>
+            <p class="resident-status"></p>
+          </div>
+          <section class="room-lighting">
+            <h2 data-text="ceilingLights"></h2>
+            <div class="fixture-switches"></div>
+            <p class="no-fixtures" data-text="noFixtures"></p>
+          </section>
+          <p class="hint" aria-live="polite"></p>
+        </aside>
       </div>
-      <button type="button" class="move" data-action="move" data-text="move" aria-pressed="false"></button>
-    </div>
-    <p class="hint" aria-live="polite"></p>
-    <p class="error" role="alert" hidden></p>
-  </main>
+      ${planLayout}
+    </main>
+  </div>
   <dialog aria-labelledby="light-title">
     <form method="dialog">
       <h2 id="light-title" data-text="connect"></h2>
@@ -63,11 +93,15 @@ class HomeLifePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = layout;
     this.find = (selector) => this.shadowRoot.querySelector(selector);
+    this.panel = undefined;
     this.camera = "close";
+    this.roomId = "home";
+    this.bedroomCamera = "close";
     this.floorPlan = new FloorPlanView(
       this.find(".floor-plan"),
       (command, payload) => this.request(command, payload),
       () => this._hass.callWS({ type: "homelife/lights" }),
+      (roomId) => this.openRoom(roomId),
     );
     this.language = "en";
     this.connectRoom = () => this.subscribe();
@@ -111,15 +145,38 @@ class HomeLifePanel extends HTMLElement {
   }
 
   set narrow(value) {
+    this.toggleAttribute("narrow", Boolean(value));
     this.find("ha-menu-button").narrow = value;
   }
 
+  set panel(panel) {
+    const version = panel?.config?.version || moduleVersion;
+    const badge = this.find(".version");
+    badge.textContent = version ? `v${version}` : "";
+    badge.hidden = !version;
+  }
+
+  resizePanel = () => {
+    const height = Math.max(
+      0,
+      window.innerHeight - this.getBoundingClientRect().top,
+    );
+    this.style.setProperty("--homelife-panel-height", `${height}px`);
+  };
+
   connectedCallback() {
+    // HA's custom panel wrapper can size itself to its content.
+    this.panelObserver = new ResizeObserver(this.resizePanel);
+    this.panelObserver.observe(this);
+    window.addEventListener("resize", this.resizePanel);
+    this.resizePanel();
     this.translate(this.language);
     if (this._hass) this.watchConnection();
   }
 
   disconnectedCallback() {
+    this.panelObserver.disconnect();
+    window.removeEventListener("resize", this.resizePanel);
     this.endSubscription();
     this.unwatchConnection();
   }
@@ -153,6 +210,7 @@ class HomeLifePanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-text]").forEach((node) => {
       node.textContent = this.copy[node.dataset.text];
     });
+    this.find(".view-switch").setAttribute("aria-label", this.copy.view);
     this.find(".cameras").setAttribute("aria-label", this.copy.view);
     this.render();
   }
@@ -175,7 +233,7 @@ class HomeLifePanel extends HTMLElement {
           this.live = Boolean(room);
           this.loadError = room ? "" : "room_unavailable";
           this.render();
-          if (animate && this.camera !== "plan")
+          if (animate && this.camera !== "plan" && this.roomId === room.id)
             this.animateRoomChange(previous, room);
         },
         { type: "homelife/subscribe" },
@@ -263,6 +321,7 @@ class HomeLifePanel extends HTMLElement {
     } catch (error) {
       status.textContent = this.copy[this.errorKey(error)];
       status.hidden = false;
+      if (destination === "room") status.scrollIntoView({ block: "nearest" });
       return false;
     } finally {
       this.pending = false;
@@ -302,7 +361,8 @@ class HomeLifePanel extends HTMLElement {
   }
 
   async clicked(event) {
-    const { action, spot } = event.target.closest("button")?.dataset ?? {};
+    const { action, spot, lightId } =
+      event.target.closest("button")?.dataset ?? {};
     if (!action) return;
     if (action === "cancel") {
       this.find("dialog").close();
@@ -317,13 +377,29 @@ class HomeLifePanel extends HTMLElement {
         });
     } else if (action === "book") {
       this.reasonOpen = !this.reasonOpen;
-    } else if (
-      action === "close" ||
-      action === "overview" ||
-      action === "plan"
-    ) {
+    } else if (action === "room" && this.camera === "plan") {
+      this.openRoom(this.floorPlan.roomId);
+      return;
+    } else if (action === "plan" && this.camera !== "plan") {
+      this.floorPlan.roomId = this.roomId;
+      this.floorPlan.mode = "";
+      this.changeCamera("plan");
+      this.placing = false;
+      this.find(".room-content").scrollTop = 0;
+    } else if (action === "close" || action === "overview") {
       this.changeCamera(action);
       this.placing = false;
+    } else if (action === "fixture") {
+      const light = this.room?.apartment?.lights.find(
+        ({ id }) => id === lightId,
+      );
+      if (light && light.state !== "unavailable") {
+        await this.request("set_fixture", {
+          light_id: light.id,
+          entity_id: light.entity_id,
+          on: light.state === "off",
+        });
+      }
     } else if (action === "move") {
       this.placing = !this.placing;
       if (this.placing) this.changeCamera("overview");
@@ -334,6 +410,17 @@ class HomeLifePanel extends HTMLElement {
       }
     }
     this.render();
+    if (action === "move" && this.placing)
+      this.find(".stage").scrollIntoView({ block: "nearest" });
+  }
+
+  openRoom(roomId) {
+    this.roomId = roomId;
+    this.placing = false;
+    this.changeCamera(this.bedroomCamera);
+    this.render();
+    this.find(".room-content").scrollTop = 0;
+    this.find("[data-action=room]").focus({ preventScroll: true });
   }
 
   changeCamera(camera) {
@@ -342,6 +429,7 @@ class HomeLifePanel extends HTMLElement {
       for (const animation of node.getAnimations()) animation.cancel();
     }
     this.camera = camera;
+    if (camera !== "plan") this.bedroomCamera = camera;
   }
 
   place(selector, [x, y]) {
@@ -355,9 +443,21 @@ class HomeLifePanel extends HTMLElement {
     if (!copy) return;
     const scene = this.find(".scene");
     const plan = this.camera === "plan";
-    this.find("main").dataset.mode = this.camera;
-    this.find("h1").textContent = plan ? copy.apartment : copy.myRoom;
-    this.find(".stage").hidden = plan;
+    const world = room?.apartment;
+    const homeId = room?.id ?? "home";
+    const space =
+      world?.spaces.find(({ id }) => id === this.roomId) ??
+      world?.spaces.find(({ id }) => id === homeId);
+    this.roomId = space?.id ?? homeId;
+    const bedroom = this.roomId === homeId;
+    this.find("h1").textContent = plan
+      ? copy.apartment
+      : bedroom
+        ? copy.myRoom
+        : this.floorPlan.roomName(space, world, copy);
+    this.find(".room-workspace").hidden = plan;
+    this.find(".bedroom-controls").hidden = !bedroom;
+    this.find(".tiles").hidden = !bedroom;
     this.floorPlan.update(room, copy, this.pending || !this.live, plan);
     const connected = Boolean(room?.lamp.entity_id);
     const done = room?.bedroom_ready ?? room?.tutorial === "done";
@@ -368,20 +468,25 @@ class HomeLifePanel extends HTMLElement {
     const connection = this.find(".connection");
     const activity = room?.resident.activity ?? "rest";
     scene.inert = !this.live;
+    scene.dataset.bedroom = String(bedroom);
+    scene.dataset.kind = space?.kind ?? "bedroom";
     this.find(".stage").setAttribute(
       "aria-busy",
       String(!room && !this.loadError),
     );
-    scene.dataset.camera = plan ? "overview" : this.camera;
-    scene.dataset.roomLit = String(
-      room?.apartment?.spaces.find(({ id }) => id === "home")?.lit ??
-        room?.lamp.state === "on",
-    );
-    const theme = themeFor(room?.apartment?.theme);
-    scene.style.setProperty(
-      "--scene-art",
-      `url("${theme.bedroomViews[scene.dataset.camera]}")`,
-    );
+    scene.dataset.camera = bedroom ? this.bedroomCamera : "overview";
+    scene.dataset.roomLit = String(space?.lit ?? room?.lamp.state === "on");
+    const theme = themeFor(world?.theme);
+    const art = bedroom
+      ? theme.bedroomViews[scene.dataset.camera]
+      : theme.rooms[space.kind];
+    const image = this.find(".scene-art");
+    if (art && image.src !== art) image.src = art;
+    image.hidden = !art;
+    const scale = bedroom ? 4 / 3 : space.width / space.height;
+    this.find(".stage").style.setProperty("--art-scale", scale);
+    scene.style.setProperty("--room-ratio", scale);
+    scene.style.setProperty("--room-floor", theme.floor);
     scene.dataset.light = room?.lamp.state ?? "unavailable";
     this.find(".resident").dataset.activity = activity;
     this.find(".resident").dataset.sleepy = String(
@@ -391,40 +496,38 @@ class HomeLifePanel extends HTMLElement {
       "aria-label",
       copy[activity + "Activity"],
     );
-    connection.hidden = plan;
     connection.disabled = !this.live || this.pending;
-    connection.dataset.light = scene.dataset.light;
-    connection.querySelector("span").textContent = connected
+    connection.textContent = copy[connected ? "changeLight" : "connect"];
+    const lampState = this.find(".lamp-state");
+    lampState.textContent = connected
       ? `${room.lamp.name} · ${copy[room.lamp.state]}`
-      : copy.connect;
-    connection.setAttribute(
-      "aria-label",
-      connected
-        ? `${connection.textContent.trim()}. ${copy.changeLight}`
-        : copy.connect,
-    );
+      : copy.notConnected;
+    this.find(".device").dataset.light = scene.dataset.light;
+    const lampLabel = !connected
+      ? copy.connect
+      : copy[room.lamp.state === "on" ? "lampOff" : "lampOn"];
     lamp.disabled =
-      !room ||
+      !this.live ||
       this.pending ||
-      (connected &&
-        (room.lamp.state === "unavailable" ||
-          room.tutorial === "external_off"));
-    lamp.setAttribute(
-      "aria-label",
-      !connected
-        ? copy.connect
-        : copy[room.lamp.state === "on" ? "lampOff" : "lampOn"],
-    );
-    move.hidden = plan;
+      (connected && room.lamp.state === "unavailable");
+    lamp.setAttribute("aria-label", lampLabel);
+    const lampToggle = this.find(".lamp-toggle");
+    lampToggle.hidden = !connected;
+    lampToggle.disabled = lamp.disabled;
+    lampToggle.textContent =
+      copy[room?.lamp.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
+    this.find(".resident-status").textContent = room
+      ? copy[activity + "Activity"]
+      : "";
     move.disabled = !this.live || !done || this.pending;
     this.find(".chair").disabled = move.disabled;
     this.find(".chair").setAttribute("aria-label", copy.move);
     move.setAttribute("aria-pressed", String(Boolean(this.placing)));
     this.find("[data-action=plan]").disabled = !room?.apartment;
-    for (const camera of ["close", "overview", "plan"]) {
+    for (const camera of ["close", "overview", "plan", "room"]) {
       this.find(`[data-action=${camera}]`).setAttribute(
         "aria-pressed",
-        String(this.camera === camera),
+        String(camera === "room" ? !plan : this.camera === camera),
       );
     }
     this.find("dialog [type=submit]").disabled =
@@ -439,12 +542,17 @@ class HomeLifePanel extends HTMLElement {
     const reason = this.find(".reason");
     reason.hidden = !(trace && this.reasonOpen);
     reason.textContent = trace ? copy[trace.reason] : "";
-    if (!plan) this.renderRoomArt(room, activity);
-    targets.hidden = !(done && this.placing);
+    if (!plan) {
+      if (bedroom) this.renderRoomArt(room, activity);
+      this.renderFixtures(world, bedroom);
+    }
+    targets.hidden = !(bedroom && done && this.placing);
     if (!targets.hidden) this.renderTargets(room.chair);
-    const hint = this.loadError
-      ? copy[this.loadError]
-      : plan
+    const status = this.find(".panel-status");
+    status.textContent = this.loadError ? copy[this.loadError] : "";
+    status.hidden = !this.loadError;
+    const hint =
+      this.loadError || plan || !bedroom
         ? ""
         : !room
           ? copy.loading
@@ -462,6 +570,58 @@ class HomeLifePanel extends HTMLElement {
                 ? copy.tryLeaving
                 : "";
     this.find(".hint").textContent = hint;
+    this.find(".hint").hidden = !hint;
+  }
+
+  renderFixtures(world, bedroom) {
+    const lights =
+      world?.lights.filter(({ room_id }) => room_id === this.roomId) ?? [];
+    const showMarkers = !bedroom || this.camera === "overview";
+    const signature = JSON.stringify([
+      lights,
+      showMarkers,
+      this.live,
+      this.pending,
+      this.language,
+    ]);
+    if (this.fixtureSignature === signature) return;
+    this.fixtureSignature = signature;
+    const active = this.shadowRoot.activeElement;
+    const markers = this.find(".scene-fixtures");
+    const switches = this.find(".fixture-switches");
+    markers.replaceChildren();
+    switches.replaceChildren();
+    this.find(".no-fixtures").hidden = lights.length > 0;
+    lights.forEach((light, index) => {
+      const name = light.name ?? `${this.copy.ceilingLight} ${index + 1}`;
+      const status = this.copy[light.state];
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.dataset.action = "fixture";
+      toggle.dataset.lightId = light.id;
+      toggle.dataset.state = light.state;
+      toggle.disabled = !this.live || light.state === "unavailable";
+      toggle.setAttribute(
+        "aria-disabled",
+        String(this.pending || toggle.disabled),
+      );
+      toggle.setAttribute("aria-label", `${name} · ${status}`);
+      toggle.setAttribute("aria-pressed", String(light.state === "on"));
+      const marker = toggle.cloneNode();
+      toggle.textContent = `${name} · ${status}`;
+      switches.append(toggle);
+      if (showMarkers) {
+        marker.className = "ceiling-marker";
+        marker.style.left = `${light.x}%`;
+        marker.style.top = `${light.y}%`;
+        markers.append(marker);
+      }
+      if (active?.dataset.lightId === light.id)
+        (active.matches(".ceiling-marker") && showMarkers
+          ? marker
+          : toggle
+        ).focus({ preventScroll: true });
+    });
   }
 
   renderRoomArt(room, activity) {
