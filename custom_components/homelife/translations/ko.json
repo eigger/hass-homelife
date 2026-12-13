@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HomeLife 설정",
+        "description": "방을 만들고 사이드바에서 HomeLife를 열어 조명을 연결하세요."
+      }
+    },
+    "abort": {
+      "already_configured": "HomeLife를 이미 설정했어요."
+    }
+  }
+}

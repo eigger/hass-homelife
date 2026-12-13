@@ -1,0 +1,34 @@
+name: Tests
+'on':
+  push:
+    branches:
+    - main
+  pull_request: null
+  workflow_dispatch: null
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  current:
+    uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
+    with:
+      standards-ref: 39463345df66063305065891c32b184c41cfadc4
+      domain: homelife
+      python-versions: '["3.14"]'
+      requirements: requirements_test.txt
+      test-profile: ha
+      ha-components: frontend http light panel_custom websocket_api
+      pytest-args: tests/components/homelife/ -v
+  minimum:
+    uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
+    with:
+      standards-ref: 39463345df66063305065891c32b184c41cfadc4
+      domain: homelife
+      python-versions: '["3.14"]'
+      requirements: requirements_test_min.txt
+      test-profile: ha
+      ha-components: frontend http light panel_custom websocket_api
+      pytest-args: tests/components/homelife/ -v
+      expected-ha-version: 2026.9.3

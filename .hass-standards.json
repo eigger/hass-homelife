@@ -1,0 +1,35 @@
+{
+  "categories_review": {
+    "integration_type": "system",
+    "source": "HA system integration that hosts a simulation and uses an existing Home Assistant light; no external product or device integration.",
+    "value": []
+  },
+  "default_branch": "main",
+  "readme": {
+    "descriptions": {
+      "en": "A room simulation that reacts to a real Home Assistant light.",
+      "ko": "실제 Home Assistant 조명에 반응하는 방 생활 시뮬레이션입니다."
+    },
+    "discussions": false,
+    "issues": true,
+    "license_name": "MIT License",
+    "license_notices": {
+      "en": [],
+      "ko": []
+    },
+    "related_projects": [],
+    "title": "HomeLife for Home Assistant"
+  },
+  "readmes": [
+    "README.md",
+    "README.ko.md"
+  ],
+  "repository": "eigger/hass-homelife",
+  "standards": {
+    "kind": "release",
+    "resolved_sha": "39463345df66063305065891c32b184c41cfadc4",
+    "tag": "v1.3.3"
+  },
+  "tests_workflow": "tests.yml",
+  "validate_workflow": "validate.yml"
+}

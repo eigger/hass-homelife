@@ -1,0 +1,22 @@
+{
+  "domain": "homelife",
+  "name": "HomeLife",
+  "after_dependencies": [],
+  "codeowners": [
+    "@eigger"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "light",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/eigger/hass-homelife",
+  "integration_type": "system",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/eigger/hass-homelife/issues",
+  "requirements": [],
+  "version": "0.2.0"
+}

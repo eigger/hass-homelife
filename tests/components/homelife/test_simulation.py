@@ -1,0 +1,41 @@
+"""Rules that can be verified without a lighting event source."""
+
+from custom_components.homelife.simulation import Activity, Resident, Room
+
+
+def test_same_lights_out_time_reflects_previous_rest():
+    """Two residents can be reading at the same instant with different fatigue."""
+    lights_out = 500
+    continuously_reading = Room(
+        resident=Resident(Activity.DESK, fatigue=24, updated_at=200),
+    )
+    recently_rested = Room(
+        chair_spot="corner",
+        resident=Resident(Activity.REST, fatigue=25, updated_at=300),
+    )
+    recently_rested.resident.begin(Activity.DESK, 440)
+
+    for room in (continuously_reading, recently_rested):
+        room.lights_out(lights_out)
+
+    assert continuously_reading.resident.activity == Activity.SLEEP
+    assert continuously_reading.trace.location == "desk"
+    assert recently_rested.resident.activity == Activity.CHAIR
+    assert recently_rested.trace.location == "chair"
+    assert recently_rested.position() == (70, 72)
+    assert recently_rested.book_position() == (78, 75)
+
+
+def test_dark_room_keeps_going_without_erasing_the_trace():
+    """The resident takes breaks in the dark and keeps the book until reading again."""
+    room = Room(resident=Resident(Activity.DESK, updated_at=120))
+    room.lights_out(130)
+    trace = room.trace
+    room.advance(700, lamp_on=False)
+    assert room.resident.activity in (Activity.REST, Activity.SLEEP)
+    assert room.resident.due_at > 700
+    assert room.trace == trace
+
+    room.advance(900, lamp_on=True)
+    assert room.resident.activity == Activity.DESK
+    assert room.trace is None

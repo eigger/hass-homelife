@@ -1,0 +1,272 @@
+main[data-mode="plan"] {
+  width: min(100%, 1130px);
+}
+.floor-plan {
+  margin-bottom: 12px;
+}
+.plan-summary {
+  color: #e2ceaa;
+  font-size: 14px;
+  margin: 0 0 9px;
+}
+.map-scroll {
+  overflow: auto;
+  max-height: 68dvh;
+  padding: 12px;
+  border: 1px solid #5d5341;
+  border-radius: 13px;
+  background: #262325;
+}
+.apartment-map {
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+  max-height: none;
+}
+.plan-space {
+  position: absolute;
+  background:
+    var(--plan-art) center / 100% 100% no-repeat,
+    var(--plan-floor);
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 4px var(--plan-wall),
+    inset 0 0 0 7px var(--plan-trim);
+  image-rendering: pixelated;
+}
+.apartment-map[data-theme="korean-apartment"] .plan-space[data-kind="hallway"] {
+  background:
+    repeating-linear-gradient(0deg, #7f4e3745 0 1px, transparent 1px 13px),
+    var(--plan-floor);
+}
+.apartment-map[data-theme="korean-apartment"]
+  .plan-space[data-kind="hallway"]::before {
+  content: "";
+  position: absolute;
+  inset: 17% 25% 21%;
+  background:
+    repeating-linear-gradient(0deg, #e4ad664a 0 2px, transparent 2px 12px),
+    #a65339;
+  border: 3px double #e6a95b;
+}
+.apartment-map[data-theme="korean-apartment"]
+  .plan-space[data-id="hall"]::after {
+  content: "";
+  position: absolute;
+  inset: 80% 6px 6px;
+  background:
+    linear-gradient(0deg, #5842464d, #5842464d),
+    conic-gradient(#b49e87 25%, #978779 0 50%, #b49e87 0 75%, #978779 0) 0 0 /
+      18px 18px;
+  border-top: 4px solid #895a3b;
+}
+.plan-space[data-has-light="true"][data-lit="false"] {
+  box-shadow:
+    inset 0 0 0 4px var(--plan-wall),
+    inset 0 0 0 7px var(--plan-trim);
+}
+.plan-space[data-lit="true"] .space-hit {
+  background: #ffe7a91a;
+}
+.plan-space[data-has-light="true"][data-lit="false"] .space-hit {
+  background: #1b15395c;
+}
+.space-hit {
+  z-index: 2;
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+}
+.space-hit:focus-visible {
+  outline: 3px solid var(--plan-accent);
+  outline-offset: -5px;
+}
+.plan-space[data-selected="true"] .space-hit {
+  outline: 2px solid var(--plan-accent);
+  outline-offset: -5px;
+}
+.space-name,
+.space-lit,
+.space-mori {
+  position: absolute;
+  padding: 2px 5px;
+  font-size: clamp(10px, 2vw, 13px);
+  background: #29251fe8;
+  color: #f8edcf;
+  white-space: nowrap;
+}
+.space-name {
+  left: 7px;
+  bottom: 7px;
+  max-width: calc(100% - 15px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.space-lit {
+  right: 7px;
+  top: 7px;
+  color: #ffd777;
+}
+.space-mori {
+  left: 7px;
+  top: 7px;
+  color: #c5dc90;
+  font-size: 11px;
+}
+.map-prop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  image-rendering: pixelated;
+  pointer-events: none;
+  width: 22%;
+  height: auto;
+}
+.map-resident {
+  width: 15%;
+}
+.map-book {
+  width: 13%;
+}
+.shared-door,
+.apartment-entry {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background: var(--plan-floor);
+}
+.shared-door[data-axis="vertical"] {
+  width: clamp(17px, 2.5vw, 30px);
+  height: var(--door-size);
+  border-block: 3px solid var(--plan-wall);
+}
+.shared-door[data-axis="horizontal"] {
+  width: var(--door-size);
+  height: clamp(17px, 2.5vw, 30px);
+  border-inline: 3px solid var(--plan-wall);
+}
+.apartment-entry {
+  height: 10px;
+  background: #9c8071;
+}
+.apartment-map[data-theme="korean-apartment"] .apartment-entry::after {
+  content: "";
+  position: absolute;
+  bottom: 15px;
+  left: 45%;
+  width: 11px;
+  height: 18px;
+  background: #e0cfa7;
+  border: 2px solid #765246;
+  border-radius: 5px 5px 3px 3px;
+  box-shadow: 10px 2px #d6c19c;
+  transform: rotate(8deg);
+}
+.ceiling-marker {
+  position: absolute;
+  z-index: 6;
+  transform: translate(-50%, -50%);
+  min-width: 25px;
+  min-height: 25px;
+  padding: 0;
+  border: 2px solid #3c322a;
+  background: #625b5c;
+  box-shadow: 0 0 0 1px #e4b573;
+  border-radius: 6px;
+}
+.ceiling-marker::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  background: #dfd5c0;
+  border-radius: 2px;
+}
+.ceiling-marker[data-state="on"]::after {
+  background: #ffe6a2;
+  box-shadow: 0 0 9px 3px #ffd26291;
+}
+.ceiling-marker[data-state="unavailable"]::after {
+  background: #8e8294;
+}
+.ceiling-marker[aria-pressed="true"] {
+  outline: 2px solid #fff0b6;
+  outline-offset: 2px;
+}
+.apartment-map[data-mode="add"] .plan-space[data-selected="true"] .space-hit,
+.apartment-map[data-mode="move"] .plan-space[data-selected="true"] .space-hit {
+  cursor: crosshair;
+}
+.apartment-map[data-mode="add"] .ceiling-marker,
+.apartment-map[data-mode="move"] .ceiling-marker {
+  pointer-events: none;
+}
+.plan-toolbar {
+  padding: 13px 14px;
+  margin-top: 11px;
+  border: 1px solid #504835;
+  border-radius: 12px;
+  background: #2c3025;
+}
+.selected-room {
+  margin: 0 0 12px;
+  font-size: 21px;
+}
+.plan-add-room,
+.fixture-row,
+.fixture-controls,
+.plan-placement,
+.plan-binding {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plan-fixtures,
+.fixture-controls {
+  margin-top: 8px;
+}
+.fixture-controls {
+  align-items: center;
+}
+.plan-placement,
+.plan-binding {
+  margin-top: 12px;
+}
+.plan-placement p,
+.binding-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: #ded0b0;
+}
+.plan-toolbar label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: #e1d1b4;
+}
+.plan-toolbar button,
+.plan-toolbar select,
+.plan-toolbar input {
+  min-height: 36px;
+  max-width: 100%;
+  border: 1px solid #6d634e;
+  border-radius: 5px;
+  padding: 5px 8px;
+  background: #3b3d2d;
+  color: #fff1d5;
+  font: inherit;
+  font-size: 13px;
+}
+.plan-toolbar button:disabled {
+  opacity: 0.5;
+}
+.plan-toolbar input {
+  width: 62px;
+}
+.fixture-state {
+  font-size: 13px;
+  color: #e1d1b4;
+}

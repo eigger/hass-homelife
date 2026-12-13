@@ -1,0 +1,3 @@
+# Home Assistant minimum support environment.
+homeassistant==2026.9.3
+pytest-homeassistant-custom-component==0.13.366

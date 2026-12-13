@@ -1,0 +1,422 @@
+"""Exercise the panel lifecycle and room through actual Home Assistant APIs."""
+
+from datetime import timedelta
+
+import pytest
+from homeassistant.components import frontend
+from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.core import Context, callback
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.homelife.const import DOMAIN
+from custom_components.homelife.simulation import DURATION, Activity, Tutorial
+
+LIGHT = "light.study"
+
+
+async def _command(client, action, **data):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{action}", **data})
+    return await client.receive_json()
+
+
+async def _room(client):
+    assert (await _command(client, "subscribe"))["success"]
+    return (await client.receive_json())["event"]
+
+
+async def _set_state(hass, state):
+    hass.states.async_set(LIGHT, state, {"friendly_name": "Study"})
+    await hass.async_block_till_done()
+
+
+async def _advance(hass, freezer, seconds):
+    freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+
+
+@pytest.fixture
+async def entry(hass):
+    """Load the config entry with a mocked physical light boundary."""
+    config_entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+    await _set_state(hass, STATE_OFF)
+    return config_entry
+
+
+async def test_panel_lifecycle(hass, entry, hass_client):
+    """The versioned module is served and the admin panel survives a reload."""
+    panel = hass.data[frontend.DATA_PANELS][DOMAIN]
+    assert panel.require_admin
+    assert panel.sidebar_title == "HomeLife"
+    module_url = panel.config["_panel_custom"]["module_url"]
+    assert module_url == "/homelife_frontend/0.2.0/panel.js"
+
+    client = await hass_client()
+    response = await client.get(module_url)
+    assert response.status == 200
+    assert "homelife-panel" in await response.text()
+    for asset in (
+        "room-sprites.webp",
+        "themes/korean-apartment/bedroom-close.webp",
+        "themes/korean-apartment/bedroom-overhead.webp",
+        "themes/korean-apartment/kitchen.webp",
+    ):
+        assert (await client.get(f"/homelife_frontend/0.2.0/{asset}")).status == 200
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert DOMAIN not in hass.data[frontend.DATA_PANELS]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert list(hass.data[frontend.DATA_PANELS]).count(DOMAIN) == 1
+
+
+async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_token):
+    """Home Assistant publishes the sidebar entry exclusively to admins."""
+    for token in ({}, {"access_token": hass_read_only_access_token}):
+        client = await hass_ws_client(**token)
+        await client.send_json_auto_id({"type": "get_panels"})
+        assert (DOMAIN in (await client.receive_json())["result"]) == (not token)
+        await client.close()
+
+
+@pytest.mark.parametrize(
+    ("action", "data"),
+    [
+        ("subscribe", {}),
+        ("lights", {}),
+        ("bind", {"entity_id": LIGHT}),
+        ("light", {"entity_id": LIGHT, "on": True}),
+        ("chair", {"spot": "window"}),
+        ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
+        ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
+        ("move_fixture", {"light_id": "test", "x": 60, "y": 60}),
+        ("bind_fixture", {"light_id": "test", "entity_id": LIGHT}),
+        ("set_fixture", {"light_id": "test", "entity_id": None, "on": True}),
+    ],
+)
+async def test_regular_user_cannot_access_room(
+    entry, hass_ws_client, hass_read_only_access_token, action, data
+):
+    """Every room operation checks administrator permissions in the API."""
+    client = await hass_ws_client(access_token=hass_read_only_access_token)
+    result = await _command(client, action, **data)
+    assert not result["success"]
+    assert result["error"]["code"] == "unauthorized"
+    assert entry.runtime_data.room.light_id is None
+
+
+@pytest.mark.parametrize(
+    ("read_seconds", "activity", "location", "reason"),
+    [
+        (8, Activity.CHAIR, "chair", "rested"),
+        (365, Activity.SLEEP, "desk", "tired"),
+    ],
+)
+async def test_book_after_offline_lights_out(
+    hass, entry, hass_ws_client, freezer, read_seconds, activity, location, reason
+):
+    """Pair a light, move the chair, close the panel, and discover the book."""
+    calls = []
+
+    @callback
+    def turn_on(call):
+        calls.append(call.data["entity_id"])
+        hass.states.async_set(LIGHT, STATE_ON, context=call.context)
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    client = await hass_ws_client()
+    result = await _command(client, "lights")
+    assert result["result"] == [{"entity_id": LIGHT, "name": "Study"}]
+    assert (await _command(client, "bind", entity_id=LIGHT))["success"]
+
+    # Flicking the real light before the game sends an ON request does not qualify.
+    await _set_state(hass, STATE_ON)
+    await _set_state(hass, STATE_OFF)
+    assert entry.runtime_data.room.tutorial == "game_on"
+    assert not (await _command(client, "light", entity_id="light.other", on=True))[
+        "success"
+    ]
+    assert (await _command(client, "light", entity_id=LIGHT, on=True))["success"]
+    assert calls == [LIGHT]
+    assert entry.runtime_data.room.tutorial == "external_off"
+    assert not (await _command(client, "light", entity_id=LIGHT, on=False))["success"]
+    await _set_state(hass, STATE_OFF)
+    assert entry.runtime_data.room.tutorial == "done"
+    assert (await _command(client, "chair", spot="window"))["success"]
+    assert not (await _command(client, "chair", spot="desk"))["success"]
+
+    await _set_state(hass, STATE_ON)
+    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
+    assert (await _room(client))["resident"]["activity"] == Activity.DESK
+    await client.close()
+    await _advance(hass, freezer, read_seconds)
+    await _set_state(hass, STATE_OFF)
+
+    # Reconnecting is an observation. It cannot generate another OFF event.
+    client = await hass_ws_client()
+    room = await _room(client)
+    assert room["resident"]["activity"] == activity
+    assert room["book"]["trace"]["location"] == location
+    assert room["book"]["trace"]["reason"] == reason
+    if activity == Activity.CHAIR:
+        assert room["resident"]["position"] == room["chair"]["spots"]["window"]
+        assert room["book"]["position"] == [67, 29]
+    assert room["lamp"]["state"] == STATE_OFF
+    assert calls == [LIGHT]
+    await client.close()
+
+    # A reload reads the real off state and restores the original trace.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await _advance(hass, freezer, 900)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client()
+    restored = await _room(client)
+    assert restored == room
+    await client.close()
+
+    # Let the next reading begin before observing another physical lights-out.
+    await _set_state(hass, STATE_ON)
+    await _advance(hass, freezer, DURATION[activity] + DURATION[Activity.REST] + 2)
+    assert entry.runtime_data.room.trace is None
+    await _set_state(hass, STATE_OFF)
+    assert entry.runtime_data.room.trace.at > room["book"]["trace"]["at"]
+
+
+async def test_unknown_to_off_does_not_create_trace(hass, entry, freezer):
+    """The previous light state must be known ON to count as lights-out."""
+    runtime = entry.runtime_data
+    runtime.async_bind(LIGHT)
+    runtime.room.tutorial = Tutorial.DONE
+    await _set_state(hass, STATE_ON)
+    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
+    assert runtime.room.resident.activity == Activity.DESK
+    await _set_state(hass, "unavailable")
+    await _set_state(hass, STATE_OFF)
+    assert runtime.room.trace is None
+    assert runtime.room.resident.activity == Activity.DESK
+
+
+async def test_room_updates_in_an_open_panel(hass, entry, hass_ws_client):
+    """Observers receive real state changes without commands back to the light."""
+    runtime = entry.runtime_data
+    runtime.async_bind(LIGHT)
+    connection = await hass_ws_client()
+    assert (await _room(connection))["lamp"]["state"] == STATE_OFF
+    hass.states.async_set(LIGHT, STATE_ON, context=Context())
+    await hass.async_block_till_done()
+    event = await connection.receive_json()
+    assert event["event"]["lamp"]["state"] == STATE_ON
+
+
+async def test_subscribe_during_reload(hass, entry, hass_ws_client):
+    """A reconnect during reload receives the room as soon as it is ready."""
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    client = await hass_ws_client()
+    assert await _room(client) is None
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert (await client.receive_json())["event"]["id"] == "home"
+
+
+async def test_tutorial_restarts_confirmation_if_light_is_already_off(hass, entry):
+    """Mirroring an off lamp at startup keeps the unfinished tutorial usable."""
+    entry.runtime_data.async_bind(LIGHT)
+    entry.runtime_data.room.tutorial = Tutorial.EXTERNAL_OFF
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.runtime_data.room.tutorial == Tutorial.GAME_ON
+    assert entry.runtime_data.room.trace is None
+
+
+async def test_tutorial_waits_for_delayed_state_without_sending_again(
+    hass, entry, hass_ws_client
+):
+    """Cloud light acknowledgements do not substitute for real state feedback."""
+    calls = []
+
+    @callback
+    def turn_on(call):
+        calls.append(call)
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    entry.runtime_data.async_bind(LIGHT)
+    client = await hass_ws_client()
+    assert (await _command(client, "light", entity_id=LIGHT, on=True))["success"]
+    assert entry.runtime_data.room.tutorial == Tutorial.GAME_ON
+    repeated = await _command(client, "light", entity_id=LIGHT, on=True)
+    assert repeated["error"]["message"] == "light_busy"
+    assert len(calls) == 1
+    await _set_state(hass, STATE_ON)
+    assert entry.runtime_data.room.tutorial == Tutorial.EXTERNAL_OFF
+
+
+async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_client):
+    """Room geometry and ceiling fixtures survive a config-entry reload."""
+    client = await hass_ws_client()
+    result = await _command(
+        client, "add_space", anchor="hall", kind="living", side="north"
+    )
+    assert result["success"]
+    living = result["result"]["room_id"]
+    bathroom = await _command(
+        client, "add_space", anchor=living, kind="bathroom", side="east"
+    )
+    assert bathroom["success"]
+    collision = await _command(
+        client, "add_space", anchor="hall", kind="bathroom", side="east"
+    )
+    assert collision["error"]["message"] == "room_overlap"
+
+    light = await _command(client, "add_fixture", room_id=living, x=45, y=35)
+    assert light["success"]
+    light_id = light["result"]["light_id"]
+    assert not (await _command(client, "move_fixture", light_id=light_id, x=0, y=50))[
+        "success"
+    ]
+    assert (await _command(client, "move_fixture", light_id=light_id, x=65, y=40))[
+        "success"
+    ]
+    assert (
+        await _command(
+            client, "set_fixture", light_id=light_id, entity_id=None, on=True
+        )
+    )["success"]
+
+    before = await _room(client)
+    await client.close()
+    apartment = before["apartment"]
+    assert apartment["theme"] == "korean-apartment"
+    assert {space["kind"] for space in apartment["spaces"]} == {
+        "bedroom",
+        "hallway",
+        "kitchen",
+        "living",
+        "bathroom",
+    }
+    assert apartment["doors"][-1]["rooms"] == [living, bathroom["result"]["room_id"]]
+    assert apartment["lights"] == [
+        {
+            "id": light_id,
+            "room_id": living,
+            "x": 65,
+            "y": 40,
+            "state": STATE_ON,
+            "name": None,
+            "on": True,
+            "entity_id": None,
+        }
+    ]
+    assert [space["lit"] for space in apartment["spaces"] if space["id"] == living] == [
+        True
+    ]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    restored = await _room(await hass_ws_client())
+    assert restored["apartment"] == apartment
+
+
+async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
+    """One Home Assistant light can update multiple rooms with a single call."""
+    calls = []
+
+    @callback
+    def turn_on(call):
+        calls.append(call.data["entity_id"])
+        hass.states.async_set(LIGHT, STATE_ON, context=call.context)
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    client = await hass_ws_client()
+    fixtures = []
+    for room_id in ("kitchen", "hall"):
+        result = await _command(client, "add_fixture", room_id=room_id, x=50, y=50)
+        light_id = result["result"]["light_id"]
+        fixtures.append(light_id)
+        assert (
+            await _command(client, "bind_fixture", light_id=light_id, entity_id=LIGHT)
+        )["success"]
+    assert not (
+        await _command(
+            client, "set_fixture", light_id=fixtures[0], entity_id=None, on=True
+        )
+    )["success"]
+    assert (
+        await _command(
+            client, "set_fixture", light_id=fixtures[0], entity_id=LIGHT, on=True
+        )
+    )["success"]
+    assert calls == [LIGHT]
+    await _set_state(hass, STATE_OFF)
+    watcher = await hass_ws_client()
+    assert [
+        item["state"] for item in (await _room(watcher))["apartment"]["lights"]
+    ] == [STATE_OFF, STATE_OFF]
+    await _set_state(hass, STATE_ON)
+    updated = (await watcher.receive_json())["event"]["apartment"]
+    assert {space["id"] for space in updated["spaces"] if space["lit"]} == {
+        "kitchen",
+        "hall",
+    }
+    assert [item["state"] for item in updated["lights"]] == [STATE_ON, STATE_ON]
+    assert calls == [LIGHT]
+
+
+async def test_mori_reads_by_a_ceiling_light_without_pairing_a_lamp(
+    hass, entry, hass_ws_client, freezer
+):
+    """A room-wide fixture alone can light up the bedroom and trigger a trace."""
+    client = await hass_ws_client()
+    created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
+    request = {"light_id": created["result"]["light_id"], "entity_id": None}
+    assert (await _command(client, "set_fixture", on=True, **request))["success"]
+    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
+    assert entry.runtime_data.room.resident.activity == Activity.DESK
+    assert (await _command(client, "set_fixture", on=False, **request))["success"]
+    assert entry.runtime_data.room.trace is not None
+    assert entry.runtime_data.room.trace.location == "chair"
+
+
+async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_client):
+    """The V1 chair, trace and light survive insertion into the floor plan."""
+    now = dt_util.utcnow().timestamp()
+    hass_storage["homelife.room"] = {
+        "key": "homelife.room",
+        "version": 1,
+        "minor_version": 1,
+        "data": {
+            "saved_at": now - 2,
+            "light_id": LIGHT,
+            "tutorial": "done",
+            "chair_spot": "corner",
+            "resident": {
+                "activity": "sleep",
+                "fatigue": 62,
+                "updated_at": now - 10,
+                "due_at": now + 80,
+            },
+            "trace": {
+                "location": "desk",
+                "activity": "sleep",
+                "reason": "tired",
+                "at": now - 10,
+            },
+        },
+    }
+    await _set_state(hass, STATE_OFF)
+    entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    room = await _room(await hass_ws_client())
+    assert room["lamp"]["entity_id"] == LIGHT
+    assert room["chair"]["spot"] == "corner"
+    assert room["book"]["trace"]["reason"] == "tired"
+    assert [space["kind"] for space in room["apartment"]["spaces"]] == [
+        "bedroom",
+        "hallway",
+        "kitchen",
+    ]
