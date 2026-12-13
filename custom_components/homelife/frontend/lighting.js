@@ -15,6 +15,7 @@ export function lightPool(light, close = false, preview = false) {
     ? light.rgb_color : [255, 209, 133];
   const brightness = Number.isInteger(light.brightness) && light.brightness >= 0 && light.brightness <= 255
     ? light.brightness / 255 : 1;
-  pool.style.background = `radial-gradient(ellipse at ${x}% ${y}%, rgba(${rgb.join(",")},${0.72 * brightness}) 0%, rgba(${rgb.join(",")},${0.32 * brightness}) 25%, transparent 62%)`;
+  const visibleBrightness = preview ? Math.max(brightness, 0.35) : brightness;
+  pool.style.background = `radial-gradient(ellipse at ${x}% ${y}%, rgba(${rgb.join(",")},${0.72 * visibleBrightness}) 0%, rgba(${rgb.join(",")},${0.32 * visibleBrightness}) 25%, transparent 62%)`;
   return pool;
 }
