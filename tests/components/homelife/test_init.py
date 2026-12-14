@@ -82,6 +82,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "journal-filter.js",
         "render-policy.js",
         "resident-diff.js",
+        "resident-routing.js",
         "vendor/three.module.min.js",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200

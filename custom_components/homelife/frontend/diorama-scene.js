@@ -2,6 +2,7 @@ import * as THREE from "./vendor/three.module.min.js";
 import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./diorama-materials.js";
 import { shouldCutWall } from "./camera-walls.js";
 import { planResidentUpdates } from "./resident-diff.js";
+import { residentRoute } from "./resident-routing.js";
 
 const WALL_T = 0.14;
 const WALL_H = 1.54;
@@ -1568,6 +1569,11 @@ export class Diorama3DRenderer {
 
   setRoom(room, selection) {
     const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
+    const previousResidents = new Map([...this.residentGroups].filter(([id]) => id !== "mori").map(([id, info]) => [id, {
+      x: info.group.position.x + this.worldOrigin.cx,
+      y: info.group.position.z + this.worldOrigin.cz,
+      roomId: info.currentRoomId,
+    }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
     this.houseRoot.clear();
     disposeObjectTree(this.residentRoot, this.sharedMaterials);
@@ -2063,7 +2069,7 @@ export class Diorama3DRenderer {
       }
     }
 
-    this.setResidents(room);
+    this.setResidents(room, previousResidents);
 
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
@@ -2122,7 +2128,7 @@ export class Diorama3DRenderer {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  setResidents(room) {
+  setResidents(room, previousResidents = new Map()) {
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
@@ -2131,6 +2137,7 @@ export class Diorama3DRenderer {
     const { cx, cz } = this.worldOrigin;
     for (const change of changes) {
       const existing = this.residentGroups.get(change.id);
+      const oldPosition = existing ? { x: existing.group.position.x + cx, y: existing.group.position.z + cz, roomId: existing.currentRoomId } : previousResidents.get(change.id);
       if (existing && change.kind !== "move") {
         this.residentRoot.remove(existing.group);
         disposeObjectTree(existing.group, this.sharedMaterials);
@@ -2153,8 +2160,15 @@ export class Diorama3DRenderer {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
       if (!built) { next.delete(change.id); continue; }
       built.activity = member.activity;
-      built.group.position.set(rx, built.baseY, rz);
-      built.worldPos.set(rx, built.baseY + (["cat", "dog"].includes(member.kind) ? 0.34 : 0.48), rz);
+      const goal = { x: rx + cx, y: rz + cz, roomId: space.id };
+      const changedPosition = oldPosition && (oldPosition.roomId !== goal.roomId || Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.02);
+      const route = changedPosition ? residentRoute(world, oldPosition, goal) : null;
+      const start = oldPosition ?? goal;
+      built.currentRoomId = start.roomId;
+      built.walk = route?.length ? { points: route, index: 0, goalRoomId: space.id } : null;
+      const initial = changedPosition ? start : goal;
+      built.group.position.set(initial.x - cx, built.baseY, initial.y - cz);
+      built.worldPos.set(initial.x - cx, built.baseY + (["cat", "dog"].includes(member.kind) ? 0.34 : 0.48), initial.y - cz);
       built.group.rotation.y = 0;
       if (["read", "cook", "play"].includes(member.activity)) {
         for (const arm of built.group.userData.arms ?? []) arm.rotation.x = -0.65;
@@ -2167,12 +2181,51 @@ export class Diorama3DRenderer {
         built.group.rotation.y = !sitting && !sleeping && Math.hypot(dx, dz) > 0.01
           ? Math.atan2(dx, dz) : -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
       }
-      this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: space.id });
+      built.finalRotation = built.group.rotation.y;
+      if (built.walk) {
+        built.group.rotation.x = 0;
+        built.group.scale.setScalar(1);
+      }
+      this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
     this.residentVisuals = next;
     this.pickResidentTargets = [...this.residentRoot.children];
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  advanceResidentWalk(info, dt, animateMotion) {
+    const walk = info.walk;
+    if (!walk) return false;
+    const { cx, cz } = this.worldOrigin;
+    let remaining = animateMotion ? dt * 0.85 : Infinity;
+    while (walk.index < walk.points.length) {
+      const point = walk.points[walk.index];
+      const dx = point.x - cx - info.group.position.x;
+      const dz = point.y - cz - info.group.position.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > 0.001) info.group.rotation.y = Math.atan2(dx, dz);
+      if (distance > remaining) {
+        info.group.position.x += dx * remaining / distance;
+        info.group.position.z += dz * remaining / distance;
+        return true;
+      }
+      info.group.position.x = point.x - cx;
+      info.group.position.z = point.y - cz;
+      remaining -= distance;
+      if (info.currentRoomId !== point.roomId) {
+        info.currentRoomId = point.roomId;
+        const pick = info.group.userData.pick;
+        if (pick) this._tagPick(info.group, { ...pick, roomId: point.roomId });
+      }
+      walk.index++;
+    }
+    info.walk = null;
+    info.group.rotation.x = info.sleeping ? -Math.PI / 2 : 0;
+    info.group.rotation.y = info.finalRotation;
+    info.group.position.y = info.baseY;
+    this.renderer.shadowMap.needsUpdate = true;
+    return false;
   }
 
   setSelection({ roomId, lightId = null, itemId = null, openingId = null, doorKey = null, lampSelected = false } = {}) {
@@ -2816,6 +2869,9 @@ export class Diorama3DRenderer {
     this.camera.lookAt(this.lookTarget);
     this.updateWallCutaways();
 
+    for (const [id, info] of this.residentGroups) {
+      if (id !== "mori" && info.walk) this.advanceResidentWalk(info, dt, animateMotion);
+    }
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         if (id === "mori") continue;
@@ -2850,7 +2906,9 @@ export class Diorama3DRenderer {
       let idx = 0;
       for (const [id, info] of this.residentGroups) {
         if (id === "mori") continue;
-        if (info.sleeping) {
+        if (info.walk) {
+          info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
+        } else if (info.sleeping) {
           info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
         } else {
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * 0.01;

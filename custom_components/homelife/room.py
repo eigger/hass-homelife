@@ -1330,10 +1330,19 @@ class RoomRuntime:
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
         previous = self.room.resident.updated_at
         self.room.advance(now, lamp_on=self._bedroom_lit())
-        if self.room.resident.updated_at != previous or self.apartment.residents:
+        if self.room.resident.updated_at != previous:
             self._changed(now)
         else:
+            previous_needs = {
+                member.id: member.needs_updated_at
+                for member in self.apartment.residents.values()
+            }
             self._schedule_and_publish(now)
+            if any(
+                member.needs_updated_at != previous_needs[member.id]
+                for member in self.apartment.residents.values()
+            ):
+                self.store.async_delay_save(self._storage_data, 1)
 
     def _resident_visit(self, now: float) -> tuple[dict[str, Any] | None, float | None]:
         """Fit a short visit through an actual doorway into the existing rest period."""
@@ -1387,8 +1396,12 @@ class RoomRuntime:
                 wake_at = min(wake_at, sleepy_at + 0.001)
         if self.apartment.residents:
             routine_wake = (int(now // STEP) + 1) * STEP
+            movement_wake = (int(now // 55) + 1) * 55
+            next_resident_wake = min(routine_wake, movement_wake)
             wake_at = (
-                min(wake_at, routine_wake) if wake_at is not None else routine_wake
+                min(wake_at, next_resident_wake)
+                if wake_at is not None
+                else next_resident_wake
             )
         if wake_at is not None:
             self._timer = async_track_point_in_utc_time(
