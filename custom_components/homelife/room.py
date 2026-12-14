@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
@@ -122,6 +122,7 @@ class RoomRuntime:
         self.lamp_hidden: bool = False
         self.journal: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
+        self.season_marker: str | None = None
         self.unlocks: set[str] = set()
         self.mori_player: dict[str, Any] = {
             "bond": 0,
@@ -168,6 +169,7 @@ class RoomRuntime:
             self.lamp_hidden = bool(saved.get("lamp_hidden", False))
             self.journal = list(saved.get("journal", []))[-MAX_JOURNAL_ENTRIES:]
             self.memories = list(saved.get("memories", []))[-MAX_MEMORIES:]
+            self.season_marker = saved.get("season_marker")
             self.mori_player.update(saved.get("mori_player", {}))
             self.unlocks = set(saved.get("unlocks", [])) & {"blush", "lavender", "gold"}
             # Existing memories and bonds count when upgrading an older save.
@@ -727,14 +729,42 @@ class RoomRuntime:
             if schedule_save:
                 self.store.async_delay_save(self._storage_data, 1)
 
+    def _season(self, now: float) -> tuple[str, str]:
+        """Use Home Assistant local time and latitude for meteorological seasons."""
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        names = ("winter", "spring", "summer", "autumn")
+        index = (local.month % 12) // 3
+        if (self.hass.config.latitude or 0) < 0:
+            index = (index + 2) % 4
+        season = names[index]
+        # December and the following January/February form one season.
+        year = local.year + (1 if local.month == 12 else 0)
+        return season, f"{year}:{season}"
+
+    def _record_season(self, now: float) -> str:
+        season, marker = self._season(now)
+        if marker != self.season_marker:
+            self.season_marker = marker
+            self._log_journal(
+                now,
+                resident_id=RESIDENT_ID,
+                resident_name="Mori",
+                room_id=ROOM_ID,
+                event=f"season_{season}",
+            )
+            self.store.async_delay_save(self._storage_data, 1)
+        return season
+
     @callback
     def snapshot(self, now: float) -> dict[str, Any]:
         """Read the authoritative room for both camera views."""
         room = self.room
         resident = room.resident
         state = self.hass.states.get(room.light_id) if room.light_id else None
+        season = self._record_season(now)
         return {
             "id": ROOM_ID,
+            "season": season,
             "weather_entity_id": self.weather_entity_id,
             "apartment": self._apartment_snapshot(now),
             "lamp": {
@@ -1721,6 +1751,11 @@ class RoomRuntime:
                     wake_at = (
                         min(wake_at, deadline) if wake_at is not None else deadline
                     )
+        # Refresh the local date even in homes without additional residents.
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        tomorrow = local.date() + timedelta(days=1)
+        midnight = datetime.combine(tomorrow, time.min, tzinfo=local.tzinfo).timestamp()
+        wake_at = min(wake_at, midnight) if wake_at is not None else midnight
         if wake_at is not None:
             self._timer = async_track_point_in_utc_time(
                 self.hass, self._tick, datetime.fromtimestamp(wake_at, UTC)
@@ -1756,6 +1791,7 @@ class RoomRuntime:
             "lamp_hidden": self.lamp_hidden,
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "season_marker": self.season_marker,
             "unlocks": sorted(self.unlocks),
             "mori_player": dict(self.mori_player),
             **room,

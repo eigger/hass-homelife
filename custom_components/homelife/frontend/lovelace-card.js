@@ -74,7 +74,7 @@ export class HomeLifeCard extends HTMLElement {
     const room = this.room, world = room.apartment;
     const signature = JSON.stringify([world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes, world.lights, world.bindings, world.rotations, world.labels, room.lamp, room.chair, room.resident.position, room.resident.activity, room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id, room.book.trace?.location, room.book.trace?.at, room.tutorial]);
     if (signature !== this.signature) { this.signature = signature; this.renderer.setRoom(room, { roomId: this.focus || room.id }); this.applyFocus(); } else this.renderer.setResidents(room);
-    this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
+    this.renderer.setSeason(room.season); this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
   }
   drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const id = this.room?.weather_entity_id || Object.keys(states).find((key) => key.startsWith("weather.")); const condition = states[id]?.state; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); this.wake(); } }
   renderInfo() {
