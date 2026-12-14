@@ -1437,7 +1437,7 @@ async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_clie
     assert after_remove["lamp"]["entity_id"] is None
 
 
-async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client, freezer):
+async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client):
     """Objects and openings can link HA sensors/devices, reflect live updates, toggle and prune."""
     sensor = "sensor.living_temp"
     cover = "cover.bedroom_blind"
@@ -1507,7 +1507,7 @@ async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client, fre
     assert snap["bindings"]["furniture:starter_fridge"]["unit"] == "°C"
     assert snap["bindings"]["opening:starter_win_bed_n"]["state"] == "closed"
 
-    # Sensor state changes stream shortly (debounced) without reload
+    # Sensor state changes stream immediately without reload
     hass.states.async_set(
         sensor,
         "24.1",
@@ -1517,7 +1517,7 @@ async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client, fre
             "device_class": "temperature",
         },
     )
-    await _advance(hass, freezer, 1.5)
+    await hass.async_block_till_done()
     pushed = (await watcher.receive_json())["event"]["apartment"]
     assert pushed["bindings"]["furniture:starter_fridge"]["state"] == "24.1"
 
@@ -1530,7 +1530,7 @@ async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client, fre
             target_id="starter_win_bed_n",
         )
     )["success"]
-    await _advance(hass, freezer, 1.5)
+    await hass.async_block_till_done()
     assert cover_calls == ["open_cover"]
     toggled = (await watcher.receive_json())["event"]["apartment"]
     assert toggled["bindings"]["opening:starter_win_bed_n"]["state"] == "open"
@@ -2378,12 +2378,19 @@ async def test_bound_sensor_updates_are_coalesced(hass, entry, hass_ws_client, f
         for value in range(2, 8):
             hass.states.async_set(sensor, str(value), {"unit_of_measurement": "W"})
         await hass.async_block_till_done()
-        assert snapshot.call_count == 0
-        await _advance(hass, freezer, 1.5)
+        # The first update is pushed at once; the rest wait for one trailing push.
         assert snapshot.call_count == 1
-        before = snapshot.call_count
+        await _advance(hass, freezer, 1.5)
+        assert snapshot.call_count == 2
+        pushed = [await client.receive_json() for _ in range(2)]
+        assert (
+            pushed[-1]["event"]["apartment"]["bindings"]["furniture:starter_fridge"][
+                "state"
+            ]
+            == "7"
+        )
         hass.states.async_set(
             sensor, "7", {"unit_of_measurement": "W", "last_seen": "x"}
         )
         await _advance(hass, freezer, 1.5)
-        assert snapshot.call_count == before
+        assert snapshot.call_count == 2

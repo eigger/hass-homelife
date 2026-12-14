@@ -181,6 +181,7 @@ class RoomRuntime:
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self._publish_timer: Callable[[], None] | None = None
+        self._last_bound_publish = 0.0
         self.light = "unavailable"
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
@@ -1671,7 +1672,7 @@ class RoomRuntime:
             if entity_id in self._bound_entities and _bound_state_changed(
                 event.data["old_state"], event.data["new_state"]
             ):
-                self._debounce_publish()
+                self._throttle_publish()
             return
         bedroom_was_lit = self._bedroom_lit()
         old = _light_value(event.data["old_state"])
@@ -1818,17 +1819,25 @@ class RoomRuntime:
             async_dispatcher_send(self.hass, SIGNAL_ROOM, self.snapshot(now))
 
     @callback
-    def _debounce_publish(self) -> None:
-        """Coalesce bursts of bound-entity updates into one publish."""
+    def _throttle_publish(self) -> None:
+        """Publish bound-entity changes at once, then at most once per window."""
         if self._publish_timer is not None or not _subscribers(self.hass):
+            return
+        now = dt_util.utcnow().timestamp()
+        wait = self._last_bound_publish + PUBLISH_DEBOUNCE - now
+        if wait <= 0:
+            self._last_bound_publish = now
+            self._schedule_and_publish(now)
             return
 
         @callback
         def publish(_now: datetime) -> None:
             self._publish_timer = None
-            self._schedule_and_publish(dt_util.utcnow().timestamp())
+            current = dt_util.utcnow().timestamp()
+            self._last_bound_publish = current
+            self._schedule_and_publish(current)
 
-        self._publish_timer = async_call_later(self.hass, PUBLISH_DEBOUNCE, publish)
+        self._publish_timer = async_call_later(self.hass, wait, publish)
 
     @callback
     def _changed(self, now: float) -> None:
