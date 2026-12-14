@@ -64,15 +64,68 @@ def websocket_subscribe(hass, connection, msg) -> None:
     forward(runtime.snapshot(dt_util.utcnow().timestamp()) if runtime else None)
 
 
+def _optional_registry(getter, hass):
+    """Keep entity lists usable if a registry is temporarily unavailable."""
+    try:
+        return getter(hass)
+    except KeyError, RuntimeError:
+        return None
+
+
+def _entity_area(entity_id, entities, devices, areas):
+    entity = entities.async_get(entity_id) if entities else None
+    device = (
+        devices.async_get(entity.device_id)
+        if devices and entity and entity.device_id
+        else None
+    )
+    area_id = (entity.area_id if entity else None) or (
+        device.area_id if device else None
+    )
+    area = areas.async_get_area(area_id) if areas and area_id else None
+    return (area.id, area.name) if area else (None, None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/areas"})
+@websocket_api.require_admin
+@callback
+def websocket_areas(hass, connection, msg) -> None:
+    """List areas for explicit room linking."""
+    registry = _optional_registry(ar.async_get, hass)
+    if registry is None:
+        raise HomeAssistantError("area_unavailable")
+    areas = [{"id": area.id, "name": area.name} for area in registry.async_list_areas()]
+    connection.send_result(
+        msg["id"], sorted(areas, key=lambda area: area["name"].casefold())
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_room_area",
+        vol.Required("room_id"): str,
+        vol.Required("area_id"): vol.Any(
+            None, vol.All(str, vol.Length(min=1, max=255))
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_room_area(hass, connection, msg) -> None:
+    """Set or clear the Home Assistant area linked to a room."""
+    _runtime(hass).async_set_room_area(msg["room_id"], msg["area_id"])
+    connection.send_result(msg["id"])
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/lights"})
 @websocket_api.require_admin
 @callback
 def websocket_lights(hass, connection, msg) -> None:
     """List the lights and switches available for lighting bindings."""
     _runtime(hass)
-    entities = er.async_get(hass)
-    devices = dr.async_get(hass)
-    areas = ar.async_get(hass)
+    entities = _optional_registry(er.async_get, hass)
+    devices = _optional_registry(dr.async_get, hass)
+    areas = _optional_registry(ar.async_get, hass)
     lights = []
     states = (
         state
@@ -80,14 +133,7 @@ def websocket_lights(hass, connection, msg) -> None:
         for state in hass.states.async_all(domain)
     )
     for state in states:
-        entity = entities.async_get(state.entity_id)
-        device = (
-            devices.async_get(entity.device_id) if entity and entity.device_id else None
-        )
-        area_id = (entity.area_id if entity else None) or (
-            device.area_id if device else None
-        )
-        area = areas.async_get_area(area_id) if area_id else None
+        area_id, area_name = _entity_area(state.entity_id, entities, devices, areas)
         lights.append(
             {
                 "entity_id": state.entity_id,
@@ -95,7 +141,8 @@ def websocket_lights(hass, connection, msg) -> None:
                 "state": state.state
                 if state.state in (STATE_ON, STATE_OFF)
                 else STATE_UNAVAILABLE,
-                "area": area.name if area else None,
+                "area": area_name,
+                **({"area_id": area_id} if area_id else {}),
             }
         )
     connection.send_result(
@@ -379,23 +426,14 @@ def websocket_remove_lamp(hass, connection, msg) -> None:
 def websocket_entities(hass, connection, msg) -> None:
     """List Home Assistant entities and sensors eligible for object linking."""
     _runtime(hass)
-    entities = er.async_get(hass)
-    devices = dr.async_get(hass)
-    areas = ar.async_get(hass)
+    entities = _optional_registry(er.async_get, hass)
+    devices = _optional_registry(dr.async_get, hass)
+    areas = _optional_registry(ar.async_get, hass)
     domains = (msg["domain"],) if "domain" in msg else ENTITY_LINK_DOMAINS
     items = []
     for domain in domains:
         for state in hass.states.async_all(domain):
-            entity = entities.async_get(state.entity_id)
-            device = (
-                devices.async_get(entity.device_id)
-                if entity and entity.device_id
-                else None
-            )
-            area_id = (entity.area_id if entity else None) or (
-                device.area_id if device else None
-            )
-            area = areas.async_get_area(area_id) if area_id else None
+            area_id, area_name = _entity_area(state.entity_id, entities, devices, areas)
             items.append(
                 {
                     "entity_id": state.entity_id,
@@ -404,7 +442,8 @@ def websocket_entities(hass, connection, msg) -> None:
                     "state": state.state,
                     "unit": state.attributes.get(ATTR_UNIT_OF_MEASUREMENT),
                     "device_class": state.attributes.get("device_class"),
-                    "area": area.name if area else None,
+                    "area": area_name,
+                    **({"area_id": area_id} if area_id else {}),
                 }
             )
     connection.send_result(
@@ -796,6 +835,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
     for handler in (
         websocket_subscribe,
         websocket_lights,
+        websocket_areas,
+        websocket_set_room_area,
         websocket_set_weather_source,
         websocket_bind,
         websocket_light,

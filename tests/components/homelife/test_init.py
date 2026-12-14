@@ -87,6 +87,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "hud-icons.js",
         "interior-finishes.js",
         "editor-gestures.js",
+        "ha-area.js",
         "vendor/three.module.min.js",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
@@ -112,6 +113,8 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("subscribe", {}),
         ("interact_resident", {"resident_id": "mori", "interaction": "greet"}),
         ("lights", {}),
+        ("areas", {}),
+        ("set_room_area", {"room_id": "home", "area_id": None}),
         ("set_weather_source", {"entity_id": None}),
         ("bind", {"entity_id": LIGHT}),
         ("light", {"entity_id": LIGHT, "on": True}),
@@ -1085,12 +1088,31 @@ async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
         ]
         == "Device room"
     )
+    inherited = next(
+        light for light in result if light["entity_id"] == registered.entity_id
+    )
+    assert inherited["area_id"] == device_area.id
+    entity_items = (await _command(client, "entities", domain="light"))["result"]
+    assert (
+        next(
+            item for item in entity_items if item["entity_id"] == registered.entity_id
+        )["area_id"]
+        == device_area.id
+    )
     registry.async_update_entity(
         registered.entity_id, name="Picker", area_id=entity_area.id
     )
     result = (await _command(client, "lights"))["result"]
     item = next(light for light in result if light["entity_id"] == registered.entity_id)
     assert item["area"] == "Entity room"
+    assert item["area_id"] == entity_area.id
+    entities = (await _command(client, "entities", domain="light"))["result"]
+    assert (
+        next(item for item in entities if item["entity_id"] == registered.entity_id)[
+            "area_id"
+        ]
+        == entity_area.id
+    )
     assert item["state"] == "unavailable"
 
 
@@ -2110,3 +2132,62 @@ async def test_play_raises_awake_resident_fun(
     assert result["success"] and result["result"]["reaction"] == "play"
     assert resident.fun == pytest.approx(48)
     assert resident.player_bond == 1
+
+
+async def test_room_area_link_persists_and_stale_area_can_be_cleared(
+    hass, entry, hass_ws_client
+):
+    """Area links are explicit, validated, persisted and clearable after deletion."""
+    from homeassistant.helpers import area_registry as ar
+
+    areas = ar.async_get(hass)
+    area = areas.async_create("Living area")
+    client = await hass_ws_client()
+    choices = (await _command(client, "areas"))["result"]
+    assert {"id": area.id, "name": "Living area"} in choices
+    assert (await _command(client, "set_room_area", room_id="home", area_id=area.id))[
+        "success"
+    ]
+    await entry.runtime_data.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snapshot = (await _room(await hass_ws_client()))["apartment"]
+    assert (
+        next(room for room in snapshot["spaces"] if room["id"] == "home")["area_id"]
+        == area.id
+    )
+    areas.async_delete(area.id)
+    client = await hass_ws_client()
+    invalid = await _command(client, "set_room_area", room_id="home", area_id=area.id)
+    assert invalid["error"]["message"] == "area_not_found"
+    assert (await _command(client, "set_room_area", room_id="home", area_id=None))[
+        "success"
+    ]
+    snapshot = (await _room(await hass_ws_client()))["apartment"]
+    assert "area_id" not in next(
+        room for room in snapshot["spaces"] if room["id"] == "home"
+    )
+
+
+async def test_area_registry_unavailable_keeps_entity_picker_usable(
+    hass, entry, hass_ws_client, monkeypatch
+):
+    """Registry outages are reported without breaking ordinary entity discovery."""
+    from custom_components.homelife import websocket
+
+    client = await hass_ws_client()
+    monkeypatch.setattr(websocket.ar, "async_get", lambda hass: None)
+    areas = await _command(client, "areas")
+    assert areas["error"]["message"] == "area_unavailable"
+    lights = await _command(client, "lights")
+    assert lights["success"]
+    assert all(item.get("area_id") is None for item in lights["result"])
+    entities = await _command(client, "entities", domain="light")
+    assert entities["success"] and all(
+        item.get("area_id") is None for item in entities["result"]
+    )
+    failed = await _command(client, "set_room_area", room_id="home", area_id="missing")
+    assert failed["error"]["message"] == "area_unavailable"
+    assert (await _command(client, "set_room_area", room_id="home", area_id=None))[
+        "success"
+    ]

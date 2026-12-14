@@ -1,6 +1,7 @@
 import { messages } from "./strings.js";
 import { DioramaView, dioramaLayout } from "./diorama.js";
 import { lightingEntityType } from "./lighting.js";
+import { rankAreaMatches } from "./ha-area.js";
 
 const moduleVersion = import.meta.url.match(
   /\/homelife_frontend\/([^/]+)\//,
@@ -64,6 +65,7 @@ class HomeLifePanel extends HTMLElement {
     this.diorama = new DioramaView(this.find(".diorama-workspace"), {
       request: (command, payload) => this.request(command, payload),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
+      listAreas: () => this._hass.callWS({ type: "homelife/areas" }),
       listEntities: (domain) =>
         this._hass.callWS({
           type: "homelife/entities",
@@ -260,11 +262,14 @@ class HomeLifePanel extends HTMLElement {
     dialog.showModal();
     status.textContent = this.copy.loading;
     try {
-      const lights = await this._hass.callWS({ type: "homelife/lights" });
+      const areaId = this.room?.apartment?.spaces?.find((space) => space.id === (this.room?.lamp?.room_id || this.room?.id))?.area_id;
+      const lights = rankAreaMatches(await this._hass.callWS({ type: "homelife/lights" }), areaId);
       for (const light of lights) {
         const label = [
+          areaId && light.area_id === areaId ? this.copy.areaRecommended : null,
           lightingEntityType(light.entity_id, this.copy),
           light.name,
+          light.area,
           light.name === light.entity_id ? null : light.entity_id,
         ]
           .filter(Boolean)

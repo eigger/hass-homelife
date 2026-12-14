@@ -66,6 +66,7 @@ class Space:
     name: str = ""
     wallpaper: str = "default"
     floor: str = "default"
+    area_id: str | None = None
 
     def overlaps(self, other: Space) -> bool:
         """Treat shared edges as adjacent, not overlapping."""
@@ -296,7 +297,8 @@ class Apartment:
                 {
                     key: value
                     for key, value in asdict(space).items()
-                    if key not in ("wallpaper", "floor") or value != "default"
+                    if (key not in ("wallpaper", "floor") or value != "default")
+                    and (key != "area_id" or value is not None)
                 }
                 for space in self.spaces.values()
             ],
