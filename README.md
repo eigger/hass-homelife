@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Additional residents adopt poses for activities such as sitting, sleeping, reading, cooking and play near their chosen furniture. Animation follows your reduced-motion preference.
+
 Added residents follow a daily routine based on local time, energy, fullness and fun. They choose furniture for their activities without controlling Home Assistant devices. Their needs appear in the Live resident card and persist across restarts; up to seven days of offline time is simulated. Mori keeps the original reading routine.
 
 On phones and wall panels, **Editor tools** expands or collapses the bottom editor panel. Drag to orbit, pinch or use the zoom buttons to zoom. In Live mode, **Viewing mode** hides the scene controls and ignores taps on objects; use **Exit viewing mode** to restore them.
