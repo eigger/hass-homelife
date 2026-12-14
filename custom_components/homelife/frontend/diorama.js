@@ -2,6 +2,7 @@ import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { lightingEntityType } from "./lighting.js";
 import { residentThought } from "./resident-thought.js";
 import { ALBUM_LIMIT, readAlbum, savePhoto, deletePhoto } from "./memory-album.js";
+import { journalParticipants, matchesParticipant } from "./journal-filter.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -45,6 +46,7 @@ export const dioramaLayout = `
             <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
           </div>
           <label class="journal-filter"><span data-diorama-text="journalFilter"></span><select class="journal-filter-select"></select></label>
+          <label class="journal-filter"><span data-diorama-text="journalResident"></span><select class="journal-resident-select"></select></label>
           <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
           <ul class="journal-list"></ul>
           <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
@@ -466,6 +468,7 @@ export class DioramaView {
     this.journalOpen = false;
     this.journalFilter = "all";
     this.journalDate = "";
+    this.journalResident = "";
     this.editingResidentId = null;
     this.residentColor = RESIDENT_COLORS[0];
     this.undoMoves = [];
@@ -494,6 +497,10 @@ export class DioramaView {
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
     this.find(".journal-filter-select").addEventListener("change", (event) => {
       this.journalFilter = event.target.value;
+      this.refreshJournalDrawer();
+    });
+    this.find(".journal-resident-select").addEventListener("change", (event) => {
+      this.journalResident = event.target.value;
       this.refreshJournalDrawer();
     });
     this.find(".journal-date").addEventListener("change", (event) => {
@@ -2719,18 +2726,22 @@ export class DioramaView {
     if (!visible) return;
     const filter = this.find(".journal-filter-select");
     options(filter, [["all", this.copy.journalAll], ["residents", this.copy.journalResidents], ["memories", this.copy.journalMemories]], this.journalFilter);
+    const participants = journalParticipants(this.room?.journal ?? [], this.room?.memories ?? [], this.copy.residentName);
+    if (this.journalResident && !participants.some(([id]) => id === this.journalResident)) this.journalResident = "";
+    options(this.find(".journal-resident-select"), [["", this.copy.journalAllResidents], ...participants], this.journalResident);
     const source = this.journalFilter === "memories" ? (this.room?.memories ?? []) : (this.room?.journal ?? []);
     const entries = [...source].reverse().filter((entry) => {
       const date = new Date(entry.at * 1000);
       const localDate = Number.isFinite(date.getTime())
         ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
       return (!this.journalDate || localDate === this.journalDate)
-        && (this.journalFilter !== "residents" || entry.event.startsWith("resident_"));
+        && (this.journalFilter !== "residents" || entry.event.startsWith("resident_"))
+        && matchesParticipant(entry, this.journalResident);
     });
     const emptyEl = this.find(".journal-empty");
     const listEl = this.find(".journal-list");
     emptyEl.hidden = entries.length > 0;
-    emptyEl.textContent = this.journalDate || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
+    emptyEl.textContent = this.journalDate || this.journalResident || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
     const sig = JSON.stringify([this.copy.journalTitle, entries]);
     if (listEl.dataset.sig !== sig) {
       listEl.dataset.sig = sig;

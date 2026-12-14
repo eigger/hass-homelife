@@ -321,16 +321,21 @@ def test_milestones_persist_once_after_reload(hass, monkeypatch):
 
     runtime = RoomRuntime(hass)
     a = ResidentMember(
-        "a", "A", "cat", "home", habits={"play": 8}, affinity={"b": 3600}
+        "a", "A", "cat", "home", habits={"play": 3}, affinity={"b": 3600}
     )
     b = ResidentMember("b", "B", "dog", "home", affinity={"a": 3600})
     runtime.apartment.residents = {"a": a, "b": b}
     monkeypatch.setattr(runtime.store, "async_delay_save", lambda *args: None)
+    runtime._collect_memories(99)
+    assert [entry["event"] for entry in runtime.memories] == ["friend_memory"]
+    a.habits["play"] = 4
     runtime._collect_memories(100)
     assert [entry["event"] for entry in runtime.memories] == [
-        "habit_memory",
         "friend_memory",
+        "habit_memory",
     ]
+    assert runtime.memories[0]["peer_id"] == "b"
+    assert runtime.memories[0]["peer_name"] == "B"
     runtime.journal.clear()
     runtime._collect_memories(101)
     assert runtime.journal == []

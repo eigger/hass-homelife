@@ -463,6 +463,8 @@ class RoomRuntime:
         room_id: str,
         event: str,
         detail: str | None = None,
+        peer_id: str | None = None,
+        peer_name: str | None = None,
     ) -> None:
         self.journal.append(
             {
@@ -472,6 +474,7 @@ class RoomRuntime:
                 "room_id": room_id,
                 "event": event,
                 "detail": detail,
+                **({"peer_id": peer_id, "peer_name": peer_name} if peer_id else {}),
             }
         )
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
@@ -485,7 +488,7 @@ class RoomRuntime:
             for activity in ("sleep", "cook", "play"):
                 marker = f"habit:{activity}"
                 if (
-                    member.habits.get(activity, 0) >= 8
+                    member.habits.get(activity, 0) >= 4
                     and marker not in member.memory_marks
                 ):
                     member.memory_marks.append(marker)
@@ -514,6 +517,8 @@ class RoomRuntime:
                         room_id=member.room_id,
                         event="friend_memory",
                         detail=other.name,
+                        peer_id=other.id,
+                        peer_name=other.name,
                     )
                     self.memories.append(dict(self.journal[-1]))
                     created = True
