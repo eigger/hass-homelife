@@ -271,7 +271,9 @@ class RoomRuntime:
         expected_room_id: str | None = None,
     ) -> None:
         """Update the placed item and the resident's seat when it is moved."""
-        self.apartment.move_furniture(item_id, x, y, expected, room_id, expected_room_id)
+        self.apartment.move_furniture(
+            item_id, x, y, expected, room_id, expected_room_id
+        )
         now = dt_util.utcnow().timestamp()
         if item_id == READING_CHAIR_ID:
             self.room.chair_spot = None
