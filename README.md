@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Additional residents walk toward reachable activities through room doors, navigating around furniture. If no route is available, they stay in place. Reduced motion moves them to the reachable destination without walking animation.
+
 Residents update independently as they move or change activity, keeping the home responsive during live updates.
 
 A first-run guide helps connect a light and find Edit mode. The camera bar offers 15, 30 or 60 frames per second (30 by default); lower rates can reduce work on wall tablets. The scene pauses when hidden or off-screen.

@@ -118,6 +118,10 @@ def test_adding_resident_schedules_routine_tick(hass, monkeypatch):
     runtime.async_add_resident("A", "cat", "home")
     assert calls
     assert runtime._timer is not None
+    now = calls[-1][2].timestamp()
+    runtime._schedule_and_publish(1000)
+    assert calls[-1][2].timestamp() == 1045
+    assert now > 0
 
 
 def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatch):
