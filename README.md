@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Quick start: open HomeLife as an administrator, connect a light if desired, and use Live to explore or Edit to arrange the home. Camera settings contain graphics and sound controls; the journal holds seasonal events and challenges. If graphics are interrupted, the scene resumes when the browser restores its graphics context. For local frontend checks run `npm ci`, `npm test`, `npx playwright install chromium`, and `npm run test:browser`.
+
 Camera settings offer persistent Low, Balanced and High graphics presets. Low reduces resolution and disables shadows and weather particles; Balanced keeps shadows and weather particles; High adds night particles and higher resolution.
 
 The garden changes with the local season and Home Assistant’s configured latitude, including southern hemisphere seasons. The journal records each season once. Open camera settings to opt in to a quiet synthesized breeze; use the same control to mute it. Sound pauses when the scene is hidden and is off when the panel is reopened.
@@ -39,7 +41,7 @@ Open the journal to see three gentle challenges: interact with a resident, help 
 Add a read-only dashboard card by registering the versioned JavaScript module in **Settings → Dashboards → Resources** as a JavaScript module. Update the version in the resource URL after upgrading HomeLife. The card requires an administrator because it uses the same admin-only live subscription as the sidebar.
 
 ```yaml
-# Resource URL (JavaScript module): /homelife_frontend/1.13.0/lovelace-card.js
+# Resource URL (JavaScript module): /homelife_frontend/2.0.0/lovelace-card.js
 type: custom:homelife-card
 mini: true             # optional; compact card
 quality: low           # optional: low, balanced (default), high

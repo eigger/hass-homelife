@@ -12,6 +12,8 @@ function card() {
   instance.isConnected = true;
   instance.visible = true;
   instance.status = (value) => { instance.error = value; };
+  instance.showLive = () => {};
+  instance.pointers = new Map();
   instance.drawRoom = () => { instance.draws = (instance.draws ?? 0) + 1; };
   return instance;
 }

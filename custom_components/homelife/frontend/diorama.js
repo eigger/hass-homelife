@@ -687,7 +687,7 @@ export class DioramaView {
     this.renderFrame = this.renderFrame.bind(this);
     this.onVisibilityChange = () => {
       void this.ambient.setVisible(!document.hidden && this.stageVisible && !this.root.hidden).catch(() => {});
-      if (document.hidden) { this.cancelLongPress?.(); this.stop(); }
+      if (document.hidden) { this.resetGesture?.(); this.stop(); }
       else if (!this.root.hidden) this.wake();
     };
     this.weather = weatherScene();
@@ -712,6 +712,11 @@ export class DioramaView {
       }
     });
     this.cancelLongPress = () => press.cancel();
+    this.resetGesture = () => {
+      press.cancel(); pointers.clear(); pinchDist = 0; hadPinch = false;
+      draggingDraft = false; dragCandidate = null; movedDist = 0;
+      this.canvas.classList.remove("is-dragging");
+    };
 
     const pointerDistance = () => {
       const [a, b] = [...pointers.values()];
@@ -829,6 +834,7 @@ export class DioramaView {
     };
     this.canvas.addEventListener("pointerup", (event) => endDrag(event, false));
     this.canvas.addEventListener("pointercancel", (event) => endDrag(event, true));
+    this.canvas.addEventListener("lostpointercapture", (event) => { if (pointers.has(event.pointerId)) endDrag(event, true); });
 
     this.canvas.addEventListener("contextmenu", (event) => { if (!this.editing) event.preventDefault(); });
     this.canvas.addEventListener("dblclick", (event) => {
@@ -854,32 +860,44 @@ export class DioramaView {
     this.canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.contextLost = true;
+      this.resetGesture();
       this.stop();
+      if (this.fallbackEl) { this.fallbackEl.textContent = this.copy?.contextLost ?? ""; this.fallbackEl.hidden = false; }
     });
 
     this.canvas.addEventListener("webglcontextrestored", () => {
-      this.contextLost = false;
-      this.renderer?.dispose();
-      this.renderer = undefined;
-      this.signature = undefined;
-      this.condition = undefined;
-      if (this.root.hidden) return;
-      const renderer = this.ensureRenderer();
-      if (renderer && this.room?.apartment) {
-        renderer.setRoom(this.room, {
-          roomId: this.roomId,
-          lightId: this.lightId,
-          itemId: this.itemId,
-          openingId: this.openingId,
-          doorKey: this.doorSelection?.key ?? null,
-          lampSelected: this.lampSelected,
-        });
-        renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
-        renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
-        renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
-        renderer.setWeather(this.weather);
-        this.wake();
-      }
+      queueMicrotask(() => {
+        if (!this.contextLost) return;
+        this.contextLost = false;
+        this.signature = undefined;
+        this.condition = undefined;
+        this.season = undefined;
+        this.restoreCamera = true;
+        if (!this.root.isConnected || this.root.hidden) return;
+        const renderer = this.ensureRenderer();
+        if (renderer && this.room?.apartment) {
+          renderer.setRoom(this.room, {
+            roomId: this.roomId,
+            lightId: this.lightId,
+            itemId: this.itemId,
+            openingId: this.openingId,
+            doorKey: this.doorSelection?.key ?? null,
+            lampSelected: this.lampSelected,
+          });
+          renderer.setSeason(this.room.season);
+          this.season = this.room.season;
+          renderer.setEditMode(this.editing);
+          if (this.focused) renderer.focusRoom(this.roomId);
+          if (this.topView) renderer.setTopView(true);
+          this.restoreCamera = false;
+          renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
+          renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
+          renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+          renderer.setWeather(this.weather);
+          if (this.fallbackEl) this.fallbackEl.hidden = true;
+          this.wake();
+        }
+      });
     });
   }
 
@@ -1079,7 +1097,7 @@ export class DioramaView {
   }
 
   disconnect() {
-    this.cancelLongPress?.();
+    this.resetGesture?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
     ambientButton?.setAttribute("aria-pressed", "false");
@@ -1241,7 +1259,7 @@ export class DioramaView {
     if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }
     const world = room?.apartment;
 
-    if (room !== this.room) {
+    if (room !== this.room || (world && renderer && !this.signature)) {
       this.room = room;
       this.world = world;
       if (world && !world.spaces.some(({ id }) => id === this.roomId)) {
@@ -1267,6 +1285,11 @@ export class DioramaView {
             doorKey: this.doorSelection?.key ?? null,
             lampSelected: this.lampSelected,
           });
+          if (this.restoreCamera) {
+            if (this.focused) renderer.focusRoom(this.roomId);
+            if (this.topView) renderer.setTopView(true);
+            this.restoreCamera = false;
+          }
         }
       } else if (world && renderer) {
         renderer.setResidents(room);
@@ -3632,7 +3655,10 @@ export class DioramaView {
     const dt = this.prevTime ? Math.min(0.1, (time - this.prevTime) / 1000) : 0.016;
     this.prevTime = time;
     this.lastRenderTime = time;
-    this.renderer.render(time, dt, !this.reducedMotion.matches);
+    const gl = this.renderer.renderer.getContext();
+    if (gl.isContextLost()) return;
+    try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
+    catch (error) { if (gl.isContextLost()) return; throw error; }
     this.updateFloatingOverlays(time);
     if (!this.reducedMotion.matches || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);
