@@ -4,31 +4,32 @@ import { residentThought, localizedHabit } from "./resident-thought.js";
 import { ALBUM_LIMIT, readAlbum, savePhoto, deletePhoto } from "./memory-album.js";
 import { journalParticipants, matchesParticipant } from "./journal-filter.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
+import { hudIcon, portraitIcon } from "./hud-icons.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
     <div class="diorama-main">
-      <section class="live-residents" aria-labelledby="live-residents-title" data-diorama-title="residentLiveHint" hidden>
-        <label id="live-residents-title" for="live-resident-select" data-diorama-text="liveResidentPicker"></label>
-        <select id="live-resident-select"></select>
-        <div class="live-resident-detail" aria-live="polite">
-          <strong class="live-resident-name"></strong>
-          <span class="live-resident-kind"></span>
-          <span class="live-resident-room"></span>
-          <span class="live-resident-activity"></span>
-          <span class="live-resident-temperature"></span>
-          <span class="live-resident-needs"></span>
-          <span class="live-resident-personality"></span>
-          <span class="live-resident-habit"></span>
-          <span class="live-resident-affinity"></span>
-        </div>
-        <button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button>
-        <button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button>
-      </section>
       <div class="diorama-stage">
         <canvas aria-hidden="true"></canvas>
+        <section class="live-residents" aria-label="Residents" data-diorama-label="liveResidentPicker" hidden>
+          <div class="resident-portraits" role="group" data-diorama-label="liveResidentPicker"></div>
+          <div id="resident-card" class="live-resident-card" hidden>
+            <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
+            <div class="live-resident-detail" aria-live="polite">
+              <span class="live-resident-kind"></span><span class="live-resident-room"></span>
+              <span class="live-resident-activity"></span><span class="live-resident-temperature"></span>
+              <span class="live-resident-personality"></span><span class="live-resident-habit"></span><span class="live-resident-affinity"></span>
+            </div>
+            <div class="live-resident-needs" hidden>
+              <label><span data-diorama-text="needEnergy"></span><meter min="0" max="100" class="need-energy"></meter><output class="need-energy-value"></output></label>
+              <label><span data-diorama-text="needHunger"></span><meter min="0" max="100" class="need-hunger"></meter><output class="need-hunger-value"></output></label>
+              <label><span data-diorama-text="needFun"></span><meter min="0" max="100" class="need-fun"></meter><output class="need-fun-value"></output></label>
+            </div>
+            <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
+          </div>
+        </section>
         <button type="button" class="viewing-toggle" data-diorama-action="viewing-mode" aria-pressed="false"></button>
-        <div class="diorama-weather" data-diorama-title="lightingWeatherHint">
+        <div class="diorama-weather" role="status" data-diorama-title="lightingWeatherHint">
           <span class="weather-indicator" aria-hidden="true"></span>
           <div>
             <strong class="weather-current"></strong>
@@ -57,16 +58,21 @@ export const dioramaLayout = `
           <div class="album-photos"></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
-        <div class="diorama-camera-bar">
-          <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select" aria-label="Frame rate"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
-          <button type="button" data-diorama-action="zoom-in" data-diorama-text="zoomIn"></button>
-          <button type="button" data-diorama-action="zoom-out" data-diorama-text="zoomOut"></button>
-          <button type="button" data-diorama-action="show-sensors" data-diorama-text="showSensors" aria-pressed="false"></button>
-          <button type="button" data-diorama-action="journal" data-diorama-text="journalButton" aria-pressed="false"></button>
-          <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
-          <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
-          <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
-          <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
+        <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
+          <button type="button" data-diorama-action="zoom-in" data-diorama-label="zoomIn" data-diorama-title="zoomIn">${hudIcon("zoomIn")}</button>
+          <button type="button" data-diorama-action="zoom-out" data-diorama-label="zoomOut" data-diorama-title="zoomOut">${hudIcon("zoomOut")}</button>
+          <button type="button" data-diorama-action="show-sensors" data-diorama-label="showSensors" data-diorama-title="showSensors" aria-pressed="false">${hudIcon("sensors")}</button>
+          <button type="button" data-diorama-action="journal" data-diorama-label="journalButton" data-diorama-title="journalButton" aria-pressed="false">${hudIcon("journal")}</button>
+          <details class="camera-settings">
+            <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("camera")}</summary>
+            <div class="camera-menu">
+              <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
+              <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
+              <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
+              <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
+              <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
+            </div>
+          </details>
         </div>
         <p class="diorama-fallback" data-text="dioramaUnavailable" hidden></p>
       </div>
@@ -483,6 +489,8 @@ export class DioramaView {
     this.undoMoves = [];
     this.redoMoves = [];
     this.selectedResidentId = "mori";
+    this.residentCardOpen = false;
+    this.portraitButtons = new Map();
     this.draft = null;
     this.preview = null;
     this.liveEntityTarget = null;
@@ -523,11 +531,6 @@ export class DioramaView {
     this.find(".journal-date").addEventListener("change", (event) => {
       this.journalDate = event.target.value;
       this.refreshJournalDrawer();
-    });
-    this.find("#live-resident-select").addEventListener("change", (event) => {
-      this.selectedResidentId = event.target.value;
-      this.refreshLiveResident();
-      this.wake();
     });
     this.find(".plan-add-room").addEventListener("submit", (event) => void this.addRoom(event));
     this.find(".plan-add-room").addEventListener("change", (event) => {
@@ -576,6 +579,22 @@ export class DioramaView {
     this.find(".object-rename-form").addEventListener("submit", (event) => void this.renameSelectedObject(event));
     this.find(".plan-resident-form").addEventListener("submit", (event) => void this.saveResident(event));
     root.addEventListener("click", (event) => void this.clicked(event));
+    root.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      const camera = this.find(".camera-settings");
+      if (camera.open && camera.contains(event.target)) {
+        camera.open = false;
+        camera.querySelector("summary").focus();
+        event.preventDefault();
+      } else if (this.residentCardOpen && this.find(".live-residents").contains(event.target)) {
+        this.residentCardOpen = false;
+        this.refreshLiveResident();
+        this.portraitButtons.get(this.selectedResidentId)?.focus();
+        this.overlayCache = null;
+        this.wake();
+        event.preventDefault();
+      }
+    });
 
     this._initCanvasInput();
 
@@ -844,6 +863,7 @@ export class DioramaView {
       if (hit.type === "resident") {
         if (hit.roomId) this.selectRoom(hit.roomId);
         this.selectedResidentId = hit.isMori ? "mori" : hit.id;
+        this.residentCardOpen = true;
         this.refreshLiveResident();
         this.liveEntityTarget = { type: "resident", id: hit.id, isMori: hit.isMori };
         this.updateEntityBadge();
@@ -1156,7 +1176,8 @@ export class DioramaView {
       ? copy.weatherConditions[condition] ?? condition
       : entities.length || preference ? copy.weatherUnavailable : copy.weatherMissing;
     const summary = [status, Number.isFinite(temperature) ? `${temperature}${unit}` : ""].filter(Boolean).join(" · ");
-    this.setText(".weather-current", summary);
+    this.setText(".weather-current", condition ? summary : copy.weatherCompact);
+    this.find(".diorama-weather").setAttribute("aria-label", summary);
     this.setText(".weather-place", state?.attributes?.friendly_name ?? id ?? "");
 
     const choices = entities.map((key) => [key, hass.states[key].attributes?.friendly_name || key]);
@@ -2577,13 +2598,49 @@ export class DioramaView {
     const { copy, world, room } = this;
     const hud = this.find(".live-residents");
     hud.hidden = this.editing || !world || !room;
-    if (hud.hidden || !copy) return;
+    if (hud.hidden || !copy) {
+      this.find(".diorama-stage").removeAttribute("data-resident-open");
+      return;
+    }
     const residents = world.residents ?? [];
     if (this.selectedResidentId !== "mori" && !residents.some((r) => r.id === this.selectedResidentId)) {
       this.selectedResidentId = "mori";
     }
-    const picker = this.find("#live-resident-select");
-    options(picker, [["mori", copy.residentName], ...residents.map((r) => [r.id, r.name])], this.selectedResidentId);
+    const portraits = this.find(".resident-portraits");
+    const members = [{ id: "mori", name: copy.residentName, kind: "mori", color: "#98bd5e" }, ...residents];
+    const ids = new Set(members.map((item) => item.id));
+    for (const [id, button] of this.portraitButtons) {
+      if (!ids.has(id)) { button.remove(); this.portraitButtons.delete(id); }
+    }
+    for (const item of members) {
+      let button = this.portraitButtons.get(item.id);
+      if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = "resident-portrait";
+        button.dataset.dioramaAction = "select-live-resident";
+        button.dataset.residentId = item.id;
+        button.setAttribute("aria-controls", "resident-card");
+        this.portraitButtons.set(item.id, button);
+        portraits.append(button);
+      }
+      if (button.dataset.kind !== item.kind) {
+        button.dataset.kind = item.kind;
+        button.innerHTML = portraitIcon(item.kind);
+        const initial = document.createElement("span");
+        initial.className = "portrait-initial";
+        initial.setAttribute("aria-hidden", "true");
+        button.append(initial);
+      }
+      button.querySelector(".portrait-initial").textContent = Array.from(item.name || "?")[0].toLocaleUpperCase();
+      button.style.setProperty("--resident-color", item.color || "#6c92b8");
+      button.setAttribute("aria-label", `${item.name} · ${copy[`char_${item.kind}`] ?? item.kind}`);
+      button.title = item.name;
+      button.setAttribute("aria-pressed", String(item.id === this.selectedResidentId));
+      button.setAttribute("aria-expanded", String(item.id === this.selectedResidentId && this.residentCardOpen));
+    }
+    this.find(".live-resident-card").hidden = !this.residentCardOpen;
+    this.find(".diorama-stage").toggleAttribute("data-resident-open", this.residentCardOpen);
     const member = residents.find((r) => r.id === this.selectedResidentId);
     const visit = room.resident?.visit;
     const roomId = member ? member.current_room_id : (visit?.room_id || room.id);
@@ -2598,9 +2655,13 @@ export class DioramaView {
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.find(".live-resident-activity").title = copy.residentActivityLabel;
     this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${temperature}°C` : "");
-    this.setText(".live-resident-needs", member?.needs
-      ? `${copy.needEnergy}: ${member.needs.energy}% · ${copy.needHunger}: ${member.needs.hunger}% · ${copy.needFun}: ${member.needs.fun}%`
-      : "");
+    const needs = this.find(".live-resident-needs");
+    needs.hidden = !["energy", "hunger", "fun"].every((key) => Number.isFinite(member?.needs?.[key]));
+    for (const key of ["energy", "hunger", "fun"]) {
+      const value = Number.isFinite(member?.needs?.[key]) ? Math.max(0, Math.min(100, member.needs[key])) : 0;
+      needs.querySelector(`.need-${key}`).value = value;
+      needs.querySelector(`.need-${key}-value`).textContent = `${value}%`;
+    }
     this.setText(".live-resident-personality", member ? `${copy.personality}: ${copy[`personality_${member.personality}`] ?? copy.liveResidentUnknown}` : "");
     const habit = member && Object.entries(member.habits ?? {}).filter(([key, count]) => key !== "rest" && count >= 4).sort((a, b) => b[1] - a[1])[0];
     this.setText(".live-resident-habit", habit ? `${copy.habit}: ${localizedHabit(copy, habit[0])}` : "");
@@ -2890,6 +2951,23 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "select-live-resident") {
+      const id = button.dataset.residentId;
+      this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;
+      this.selectedResidentId = id;
+      this.refreshLiveResident();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
+    if (action === "close-resident") {
+      this.residentCardOpen = false;
+      this.refreshLiveResident();
+      this.portraitButtons.get(this.selectedResidentId)?.focus();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
     if (action === "capture-photo") {
       this.capturePhoto();
       return;
@@ -3189,7 +3267,7 @@ export class DioramaView {
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
-      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
         .filter((el) => !el.hidden && el.getClientRects().length)
         .map((el) => {
           const rect = el.getBoundingClientRect();
