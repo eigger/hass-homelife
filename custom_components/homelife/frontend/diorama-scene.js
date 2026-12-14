@@ -1,5 +1,4 @@
 import * as THREE from "./vendor/three.module.min.js";
-import { planEntrance } from "./floor-plan-geometry.js";
 import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./diorama-materials.js";
 
 const WALL_T = 0.14;
@@ -182,23 +181,15 @@ function edgesFor(spaces) {
   return [...edges.values()];
 }
 
-function chooseRearBalcony(edges) {
-  const freeRear = edges.filter(
-    (e) => !e.shared && e.rear && !e.occluded && e.axis === "horizontal" && e.room.kind !== "bathroom" && e.room.kind !== "kitchen"
-  );
-  const hall = freeRear.filter((e) => e.room.kind === "hallway");
-  const pool = hall.length ? hall : freeRear;
-  if (!pool.length) return null;
-  const edge = pool[0];
-  const span = pool.some((c) => c.room === edge.room && c.fixed === edge.fixed && c.along === edge.along + 1) ? 1.4 : 1.0;
-  return {
-    room: edge.room,
-    x: edge.along + (span === 1 ? 0.04 : 0.25),
-    y: edge.fixed - 0.85,
-    wallY: edge.fixed,
-    width: Math.min(span, edge.room.width) - 0.08,
-    depth: 0.85,
-  };
+function wallCellOf(space, side, offset) {
+  if (side === "north") return { axis: "horizontal", fixed: space.y, along: space.x + offset, rear: true };
+  if (side === "south") return { axis: "horizontal", fixed: space.y + space.height, along: space.x + offset, rear: false };
+  if (side === "west") return { axis: "vertical", fixed: space.x, along: space.y + offset, rear: true };
+  return { axis: "vertical", fixed: space.x + space.width, along: space.y + offset, rear: false };
+}
+
+function doorKeyOf(door) {
+  return `${door.axis},${Number(door.x).toFixed(2)},${Number(door.y).toFixed(2)}`;
 }
 
 function findVisibleMoriSpot(room, apartment) {
@@ -260,7 +251,6 @@ export class Diorama3DRenderer {
       this.kit.matTurf, this.kit.matPlinth, this.kit.matPlinthTrim,
       this.kit.matSteppingStone, this.kit.matWoodLight, this.kit.matWoodMid,
       this.kit.matMetalDark, this.kit.matStainless, this.kit.matSnow, this.kit.matGlass,
-      ...Object.values(this.kit.cityMaterials),
     ]);
 
     this.hemiLight = new THREE.HemisphereLight("#cfe0ee", "#6d747c", 1.0);
@@ -289,15 +279,38 @@ export class Diorama3DRenderer {
     this.scene.add(this.studioGround);
 
     this.houseRoot = new THREE.Group();
+    this.draftGroup = new THREE.Group();
+    this.previewGroup = new THREE.Group();
+    this.openingSlotsGroup = new THREE.Group();
     this.skyFxGroup = new THREE.Group();
     this.weatherFxGroup = new THREE.Group();
-    this.scene.add(this.houseRoot, this.skyFxGroup, this.weatherFxGroup);
+    this.scene.add(
+      this.houseRoot,
+      this.draftGroup,
+      this.previewGroup,
+      this.openingSlotsGroup,
+      this.skyFxGroup,
+      this.weatherFxGroup
+    );
 
     this.interactiveFloors = [];
+    this.pickWallSlotTargets = [];
+    this.pickDraftTargets = [];
+    this.pickFixtureTargets = [];
+    this.pickPropTargets = [];
+    this.pickOpeningTargets = [];
+    this.pickFurnitureTargets = [];
+    this.fixtureGroups = new Map();
+    this.furnitureGroups = new Map();
+    this.openingGroups = new Map();
+    this.doorGroups = new Map();
+    this.spacesById = new Map();
+    this.allDoorsList = [];
+    this.allOpeningsList = [];
+    this.worldOrigin = { cx: 0, cz: 0 };
     this.practicalLights = [];
     this.emissiveBulbs = [];
     this.exteriorSconces = [];
-    this.windowBackdrops = [];
     this.flowerMeshes = [];
     this.splashInstances = [];
     this.sunbeams = [];
@@ -316,14 +329,40 @@ export class Diorama3DRenderer {
     this.phi = 0.86;
     this.radius = 13.4;
     this.lookTarget = new THREE.Vector3(0, 0.24, -0.08);
+    this.targetLookTarget = new THREE.Vector3(0, 0.24, -0.08);
+    this.focusedRoomId = null;
+    this.isTopView = false;
+    this.savedCamera = null;
     this.skyTexture = null;
     this.weather = weatherScene();
     this.selectedRoomId = null;
+    this.selectedLightId = null;
+    this.editMode = false;
+    this.selectedItemId = null;
+    this.selectedOpeningId = null;
+    this.selectedDoorKey = null;
+    this.activeDraft = null;
+    this.hiddenDraftTarget = null;
+    this.activePreview = null;
+    this.activeOpeningKind = null;
+    this.bookWorldPos = null;
+    this.moriVisit = null;
+    this.moriSleeping = false;
+    this.lampPulseMat = null;
 
+    this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
 
     this._buildSkyAndWeatherFX();
+  }
+
+  _tagPick(root, pick) {
+    root.userData.pick = pick;
+    root.traverse((obj) => {
+      if (obj.isMesh || obj.isLine) obj.userData.pick = pick;
+    });
+    return root;
   }
 
   _addBox(parent, w, h, d, x, y, z, mat, cast = true, receive = true) {
@@ -393,7 +432,7 @@ export class Diorama3DRenderer {
     const g = new THREE.Group();
     g.position.set(x, baseY, z);
     g.scale.setScalar(scale);
-    this._addShadowBlob(parent, 0.38 * scale, 0.38 * scale, x, z, 0.56, baseY + 0.004);
+    this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, 0.004);
 
     const pot = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.085, 0.19, 14),
@@ -426,6 +465,7 @@ export class Diorama3DRenderer {
       g.add(leaf);
     }
     parent.add(g);
+    return g;
   }
 
   _addFramedArt(parent, x, y, z, rotY, w, h, accentColor) {
@@ -438,7 +478,7 @@ export class Diorama3DRenderer {
     parent.add(g);
   }
 
-  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, withBackdrop = true) {
+  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H) {
     const group = new THREE.Group();
     group.position.set(wx, 0, wz);
     if (axis === "vertical") group.rotation.y = -Math.PI / 2;
@@ -460,16 +500,14 @@ export class Diorama3DRenderer {
     glass.position.set(0, sillH + winH / 2, 0);
     group.add(glass);
 
-    if (withBackdrop) {
-      const back = new THREE.Mesh(
-        new THREE.PlaneGeometry(len - 0.04, winH - 0.04),
-        this.kit.cityMaterials[this.weather.sky] ?? this.kit.cityMaterials.neutral
-      );
-      back.position.set(0, sillH + winH / 2, -WALL_T * 0.48);
-      group.add(back);
-      this.windowBackdrops.push(back);
-    }
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(len, Math.max(winH + sillH, 1.0), 0.3),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.set(0, Math.max(sillH + winH / 2, 0.55), 0);
+    group.add(hit);
     parent.add(group);
+    return group;
   }
 
   _addSolidRun(parent, length, x, z, axis, height) {
@@ -495,7 +533,14 @@ export class Diorama3DRenderer {
     this._addBox(g, 0.042, doorH, WALL_T + 0.02, -doorW / 2 + 0.021, doorH / 2, 0, this.kit.matWoodMid);
     this._addBox(g, 0.042, doorH, WALL_T + 0.02, doorW / 2 - 0.021, doorH / 2, 0, this.kit.matWoodMid);
     this._addBox(g, doorW, 0.042, WALL_T + 0.02, 0, doorH - 0.021, 0, this.kit.matWoodMid);
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(doorW, 0.56), doorH, 0.34),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.set(0, doorH / 2, 0);
+    g.add(hit);
     parent.add(g);
+    return g;
   }
 
   _addGardenTree(parent, x, z, scale = 1) {
@@ -743,240 +788,373 @@ export class Diorama3DRenderer {
     return { baseW, baseD, baseZ };
   }
 
-  _buildFurnitureItem(parent, kind, x, z, targetW, targetD, lit = true) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    this._addShadowBlob(parent, Math.max(0.35, targetW * 1.15), Math.max(0.35, targetD * 1.15), x, z, kind === "rug" ? 0 : 0.62);
-
-    if (kind === "rug") {
-      this._addBox(
-        g,
-        targetW,
-        0.016,
-        targetD,
-        0,
-        0.008,
-        0,
-        new THREE.MeshStandardMaterial({ map: this.kit.texCreamRug, roughness: 0.95 }),
-        false,
-        true
-      );
-      parent.add(g);
-      return;
-    }
-
+  _buildFurnitureItem(parent, kind, x, z, targetW, targetD, lit = true, ghost = false) {
+    let g;
     if (kind === "plant") {
-      parent.remove(g);
-      this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)));
-      return;
-    }
-
-    if (kind === "chair") {
-      const coral = new THREE.MeshStandardMaterial({ color: "#d57a62", roughness: 0.85 });
-      const cushion = new THREE.MeshStandardMaterial({ color: "#e39179", roughness: 0.85 });
-      this._addBox(g, 0.54, 0.18, 0.52, 0, 0.15, 0, coral);
-      this._addBox(g, 0.54, 0.4, 0.13, 0, 0.38, -0.19, coral);
-      this._addBox(g, 0.1, 0.24, 0.46, -0.23, 0.28, 0.02, coral);
-      this._addBox(g, 0.1, 0.24, 0.46, 0.23, 0.28, 0.02, coral);
-      this._addBox(g, 0.36, 0.08, 0.36, 0, 0.27, 0.04, cushion);
-      g.scale.set(targetW / 0.58, 1, targetD / 0.56);
-    } else if (kind === "sofa") {
-      const olive = new THREE.MeshStandardMaterial({ color: "#768658", roughness: 0.88 });
-      const seat = new THREE.MeshStandardMaterial({ color: "#879867", roughness: 0.88 });
-      this._addBox(g, 1.18, 0.2, 0.58, 0, 0.16, 0, olive);
-      this._addBox(g, 1.18, 0.4, 0.14, 0, 0.35, -0.22, olive);
-      this._addBox(g, 0.12, 0.28, 0.52, -0.53, 0.28, 0.02, olive);
-      this._addBox(g, 0.12, 0.28, 0.52, 0.53, 0.28, 0.02, olive);
-      this._addBox(g, 0.92, 0.09, 0.4, 0, 0.28, 0.05, seat);
-      this._addBox(g, 0.22, 0.18, 0.12, -0.32, 0.39, -0.07, new THREE.MeshStandardMaterial({ color: "#e9e0d2", roughness: 0.9 }));
-      this._addBox(g, 0.28, 0.06, 0.34, 0.32, 0.32, 0.14, new THREE.MeshStandardMaterial({ color: "#ebe1d3", roughness: 0.92 }));
-      g.scale.set(targetW / 1.2, 1, targetD / 0.62);
-    } else if (kind === "bed") {
-      this._addBox(g, 1.0, 0.6, 0.1, 0, 0.32, -0.56, new THREE.MeshStandardMaterial({ color: "#8c847c", roughness: 0.85 }));
-      this._addBox(g, 0.98, 0.2, 1.16, 0, 0.12, 0.02, new THREE.MeshStandardMaterial({ color: "#f6f2eb", roughness: 0.85 }));
-      this._addBox(g, 1.0, 0.13, 0.82, 0, 0.2, 0.19, new THREE.MeshStandardMaterial({ color: "#587385", roughness: 0.88 }));
-      this._addBox(g, 1.02, 0.055, 0.28, 0, 0.27, 0.44, new THREE.MeshStandardMaterial({ color: "#e8dfd0", roughness: 0.9 }));
-      this._addBox(g, 0.38, 0.11, 0.24, -0.22, 0.28, -0.37, new THREE.MeshStandardMaterial({ color: "#f5efe6", roughness: 0.9 }));
-      this._addBox(g, 0.38, 0.11, 0.24, 0.22, 0.28, -0.37, new THREE.MeshStandardMaterial({ color: "#3d5566", roughness: 0.9 }));
-      g.scale.set(targetW / 1.04, 1, targetD / 1.24);
-    } else if (kind === "bookcase" || kind === "dresser") {
-      const shelf = kind === "bookcase";
-      if (shelf) {
-        this._addBox(g, 0.9, 1.1, 0.04, 0, 0.56, -0.14, this.kit.matWoodMid);
-        for (const lx of [-0.43, 0.43]) this._addBox(g, 0.035, 1.12, 0.32, lx, 0.56, 0, this.kit.matMetalDark);
-        for (let row = 0; row < 4; row++) {
-          const sy = 0.12 + row * 0.32;
-          this._addBox(g, 0.86, 0.03, 0.3, 0, sy, 0, this.kit.matWoodLight);
-          if (row < 3) {
-            for (let b = 0; b < 4; b++) {
-              this._addBox(
-                g,
-                0.06,
-                0.17 + (b % 2) * 0.04,
-                0.2,
-                -0.3 + b * 0.09,
-                sy + 0.1,
-                0,
-                new THREE.MeshStandardMaterial({ color: ["#d68b72", "#698796", "#e4c98c", "#749272"][b], roughness: 0.8 })
-              );
-            }
-          }
-        }
-        g.scale.set(targetW / 0.92, 1, targetD / 0.38);
-      } else {
-        this._addBox(g, 0.78, 0.48, 0.42, 0, 0.25, 0, this.kit.matWoodLight);
-        this._addBox(g, 0.72, 0.18, 0.03, 0, 0.35, 0.22, this.kit.matWoodMid);
-        this._addBox(g, 0.72, 0.18, 0.03, 0, 0.14, 0.22, this.kit.matWoodMid);
-        g.scale.set(targetW / 0.82, 1, targetD / 0.46);
-      }
+      g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)));
     } else {
-      // table or side_table
-      const round = kind === "side_table";
-      if (round) {
-        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 20), this.kit.matWoodLight);
-        top.position.y = 0.36;
+      g = new THREE.Group();
+      g.position.set(x, 0, z);
+
+      if (kind === "rug" || kind === "runner_rug") {
+        this._addBox(
+          g,
+          targetW,
+          0.016,
+          targetD,
+          0,
+          0.008,
+          0,
+          new THREE.MeshStandardMaterial({
+            map: kind === "runner_rug" ? this.kit.texRunnerRug : this.kit.texCreamRug,
+            roughness: 0.95,
+          }),
+          false,
+          true
+        );
+      } else if (kind === "chair") {
+        if (!ghost) this._addShadowBlob(g, 0.58 * 1.15, 0.56 * 1.15, 0, 0, 0.62);
+        const coral = new THREE.MeshStandardMaterial({ color: "#d57a62", roughness: 0.85 });
+        const cushion = new THREE.MeshStandardMaterial({ color: "#e39179", roughness: 0.85 });
+        this._addBox(g, 0.54, 0.18, 0.52, 0, 0.15, 0, coral);
+        this._addBox(g, 0.54, 0.4, 0.13, 0, 0.38, -0.19, coral);
+        this._addBox(g, 0.1, 0.24, 0.46, -0.23, 0.28, 0.02, coral);
+        this._addBox(g, 0.1, 0.24, 0.46, 0.23, 0.28, 0.02, coral);
+        this._addBox(g, 0.36, 0.08, 0.36, 0, 0.27, 0.04, cushion);
+        g.scale.set(targetW / 0.58, 1, targetD / 0.56);
+      } else if (kind === "sofa") {
+        if (!ghost) this._addShadowBlob(g, 1.2 * 1.15, 0.62 * 1.15, 0, 0, 0.62);
+        const olive = new THREE.MeshStandardMaterial({ color: "#768658", roughness: 0.88 });
+        const seat = new THREE.MeshStandardMaterial({ color: "#879867", roughness: 0.88 });
+        this._addBox(g, 1.18, 0.2, 0.58, 0, 0.16, 0, olive);
+        this._addBox(g, 1.18, 0.4, 0.14, 0, 0.35, -0.22, olive);
+        this._addBox(g, 0.12, 0.28, 0.52, -0.53, 0.28, 0.02, olive);
+        this._addBox(g, 0.12, 0.28, 0.52, 0.53, 0.28, 0.02, olive);
+        this._addBox(g, 0.92, 0.09, 0.4, 0, 0.28, 0.05, seat);
+        this._addBox(g, 0.22, 0.18, 0.12, -0.32, 0.39, -0.07, new THREE.MeshStandardMaterial({ color: "#e9e0d2", roughness: 0.9 }));
+        this._addBox(g, 0.28, 0.06, 0.34, 0.32, 0.32, 0.14, new THREE.MeshStandardMaterial({ color: "#ebe1d3", roughness: 0.92 }));
+        g.scale.set(targetW / 1.2, 1, targetD / 0.62);
+      } else if (kind === "bed") {
+        if (!ghost) this._addShadowBlob(g, 1.04 * 1.15, 1.24 * 1.15, 0, 0, 0.62);
+        this._addBox(g, 1.0, 0.6, 0.1, 0, 0.32, -0.56, new THREE.MeshStandardMaterial({ color: "#8c847c", roughness: 0.85 }));
+        this._addBox(g, 0.98, 0.2, 1.16, 0, 0.12, 0.02, new THREE.MeshStandardMaterial({ color: "#f6f2eb", roughness: 0.85 }));
+        this._addBox(g, 1.0, 0.13, 0.82, 0, 0.2, 0.19, new THREE.MeshStandardMaterial({ color: "#587385", roughness: 0.88 }));
+        this._addBox(g, 1.02, 0.055, 0.28, 0, 0.27, 0.44, new THREE.MeshStandardMaterial({ color: "#e8dfd0", roughness: 0.9 }));
+        this._addBox(g, 0.38, 0.11, 0.24, -0.22, 0.28, -0.37, new THREE.MeshStandardMaterial({ color: "#f5efe6", roughness: 0.9 }));
+        this._addBox(g, 0.38, 0.11, 0.24, 0.22, 0.28, -0.37, new THREE.MeshStandardMaterial({ color: "#3d5566", roughness: 0.9 }));
+        g.scale.set(targetW / 1.04, 1, targetD / 1.24);
+      } else if (kind === "desk") {
+        if (!ghost) this._addShadowBlob(g, 0.96, 0.55, 0, 0, 0.62);
+        this._addBox(g, 0.88, 0.04, 0.46, 0, 0.48, 0, this.kit.matWoodLight);
+        for (const [lx, lz] of [[-0.38, -0.18], [0.38, -0.18], [-0.38, 0.18], [0.38, 0.18]]) {
+          this._addBox(g, 0.036, 0.48, 0.036, lx, 0.24, lz, this.kit.matMetalDark);
+        }
+        this._addBox(g, 0.24, 0.016, 0.18, 0.12, 0.51, 0, this.kit.matStainless);
+        const scr = this._addBox(g, 0.24, 0.16, 0.014, 0.12, 0.58, -0.085, this.kit.matMetalDark);
+        scr.rotation.x = -0.22;
+        g.scale.set(targetW / 0.9, 1, targetD / 0.52);
+      } else if (kind === "console") {
+        if (!ghost) this._addShadowBlob(g, 0.36, 0.72, 0, 0, 0.55);
+        this._addBox(g, 0.28, 0.48, 0.68, 0, 0.25, 0, this.kit.matWoodLight);
+        this._addBox(g, 0.3, 0.03, 0.7, 0, 0.5, 0, this.kit.matWoodMid);
+        if (lit && !ghost) this._addPracticalLamp(g, 0, 0.57, 0.16, "#ffc175", 1.25, 3.4, 0.075, lit);
+        g.scale.set(targetW / 0.32, 1, targetD / 0.72);
+      } else if (kind === "kitchen_counter") {
+        if (!ghost) this._addShadowBlob(g, 1.12, 0.58, 0, 0, 0.62);
+        this._addBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, new THREE.MeshStandardMaterial({ color: "#9c9186", roughness: 0.72 }));
+        this._addBox(g, 1.08, 0.05, 0.52, 0, 0.565, 0, new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.42 }));
+        this._addBox(g, 0.26, 0.015, 0.28, -0.28, 0.595, 0, this.kit.matMetalDark);
+        this._addBox(g, 0.26, 0.015, 0.28, 0.24, 0.595, 0, this.kit.matStainless);
+        this._addBox(g, 0.03, 0.15, 0.03, 0.24, 0.67, -0.11, this.kit.matStainless);
+        this._addBox(g, 0.42, 0.16, 0.3, -0.28, 1.15, -0.04, this.kit.matStainless);
+        if (lit && !ghost) this._addPracticalLamp(g, 0, 1.0, -0.05, "#ffcf8c", 1.45, 3.6, 0.04, lit);
+        g.scale.set(targetW / 1.1, 1, targetD / 0.54);
+      } else if (kind === "fridge") {
+        if (!ghost) this._addShadowBlob(g, 0.58, 0.54, 0, 0, 0.68);
+        this._addBox(g, 0.52, 1.2, 0.48, 0, 0.6, 0, this.kit.matStainless);
+        this._addBox(g, 0.53, 0.02, 0.49, 0, 0.72, 0, this.kit.matMetalDark);
+        this._addBox(g, 0.025, 0.32, 0.025, 0.2, 0.94, 0.25, this.kit.matMetalDark);
+        this._addBox(g, 0.025, 0.38, 0.025, 0.2, 0.46, 0.25, this.kit.matMetalDark);
+        g.scale.set(targetW / 0.56, 1, targetD / 0.52);
+      } else if (kind === "dining_table") {
+        if (!ghost) this._addShadowBlob(g, 0.98, 0.72, 0, 0, 0.58);
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.038, 22), this.kit.matWoodLight);
+        top.position.y = 0.46;
         top.castShadow = true;
         g.add(top);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.34, 12), this.kit.matWoodMid);
-        leg.position.y = 0.17;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.44, 12), this.kit.matWoodMid);
+        leg.position.y = 0.22;
         g.add(leg);
-        if (lit) this._addPracticalLamp(g, 0, 0.45, 0, "#ffba6b", 1.1, 3.0, 0.08, lit);
-        g.scale.set(targetW / 0.5, 1, targetD / 0.5);
-      } else {
-        this._addBox(g, 0.78, 0.045, 0.56, 0, 0.42, 0, this.kit.matWoodLight);
-        for (const [lx, lz] of [[-0.33, -0.22], [0.33, -0.22], [-0.33, 0.22], [0.33, 0.22]]) {
-          this._addBox(g, 0.04, 0.41, 0.04, lx, 0.205, lz, this.kit.matWoodMid);
+        const teal = new THREE.MeshStandardMaterial({ color: "#5e8392", roughness: 0.82 });
+        for (const offset of [-0.38, 0.38]) {
+          this._addBox(g, 0.24, 0.055, 0.24, offset, 0.27, 0, teal);
+          this._addBox(g, 0.045, 0.25, 0.24, offset + (offset < 0 ? -0.1 : 0.1), 0.4, 0, teal);
+          this._addBox(g, 0.035, 0.24, 0.035, offset, 0.13, 0, this.kit.matMetalDark);
         }
-        g.scale.set(targetW / 0.82, 1, targetD / 0.6);
+        g.scale.set(targetW / 1.04, 1, targetD / 0.68);
+      } else if (kind === "bathtub") {
+        if (!ghost) this._addShadowBlob(g, 1.02, 0.78, 0, 0, 0.58);
+        const whiteCer = new THREE.MeshStandardMaterial({ color: "#f6f8f8", roughness: 0.35 });
+        this._addBox(g, 0.94, 0.4, 0.56, 0, 0.2, -0.06, whiteCer);
+        this._addBox(g, 0.78, 0.08, 0.42, 0, 0.38, -0.06, new THREE.MeshStandardMaterial({ color: "#bee1ea", roughness: 0.25 }));
+        this._addBox(g, 0.04, 0.12, 0.04, -0.4, 0.44, -0.06, this.kit.matStainless);
+        this._addBox(g, 0.58, 0.018, 0.26, 0, 0.011, 0.38, new THREE.MeshStandardMaterial({ color: "#ecc1ac", roughness: 0.95 }));
+        g.scale.set(targetW / 0.98, 1, targetD / 0.8);
+      } else if (kind === "tv") {
+        if (!ghost) this._addShadowBlob(g, 1.02, 0.44, 0, 0, 0.6);
+        this._addBox(g, 0.96, 0.34, 0.34, 0, 0.17, 0, this.kit.matWoodLight);
+        this._addBox(g, 0.06, 0.1, 0.06, 0, 0.39, -0.04, this.kit.matMetalDark);
+        this._addBox(g, 0.86, 0.48, 0.035, 0, 0.64, -0.04, this.kit.matMetalDark);
+        this._addBox(
+          g,
+          0.8,
+          0.42,
+          0.01,
+          0,
+          0.64,
+          -0.018,
+          new THREE.MeshStandardMaterial({
+            color: "#1c2430",
+            emissive: lit ? "#2c4664" : "#000000",
+            emissiveIntensity: lit ? 0.55 : 0,
+            roughness: 0.25,
+          }),
+          false,
+          false
+        );
+        g.scale.set(targetW / 1.0, 1, targetD / 0.4);
+      } else if (kind === "air_conditioner") {
+        if (!ghost) this._addShadowBlob(g, 0.44, 0.4, 0, 0, 0.58);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: "#f4f6f8", roughness: 0.38 });
+        this._addBox(g, 0.34, 1.24, 0.28, 0, 0.62, 0, bodyMat);
+        this._addBox(g, 0.24, 0.44, 0.02, 0, 0.9, 0.14, new THREE.MeshStandardMaterial({ color: "#36404a", roughness: 0.5 }));
+        this._addBox(g, 0.05, 0.02, 0.01, 0.08, 0.56, 0.145, new THREE.MeshStandardMaterial({
+          color: lit ? "#74e4ff" : "#89949e",
+          emissive: lit ? "#5cd8ff" : "#000000",
+          emissiveIntensity: lit ? 0.9 : 0,
+        }), false, false);
+        g.scale.set(targetW / 0.38, 1, targetD / 0.32);
+      } else if (kind === "air_purifier") {
+        if (!ghost) this._addShadowBlob(g, 0.42, 0.42, 0, 0, 0.55);
+        const cyl = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.17, 0.56, 18),
+          new THREE.MeshStandardMaterial({ color: "#f3f5f6", roughness: 0.45 })
+        );
+        cyl.position.y = 0.28;
+        cyl.castShadow = true;
+        g.add(cyl);
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.166, 0.172, 0.18, 18),
+          new THREE.MeshStandardMaterial({ color: "#4e565e", roughness: 0.7 })
+        );
+        band.position.y = 0.16;
+        g.add(band);
+        const topRing = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.12, 0.02, 16),
+          this.kit.matMetalDark
+        );
+        topRing.position.y = 0.565;
+        g.add(topRing);
+        g.scale.set(targetW / 0.38, 1, targetD / 0.38);
+      } else if (kind === "washer") {
+        if (!ghost) this._addShadowBlob(g, 0.62, 0.58, 0, 0, 0.62);
+        this._addBox(g, 0.54, 0.68, 0.52, 0, 0.34, 0, new THREE.MeshStandardMaterial({ color: "#f2f4f5", roughness: 0.42 }));
+        const rim = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.16, 0.04, 18),
+          this.kit.matStainless
+        );
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(0, 0.31, 0.26);
+        g.add(rim);
+        const glassDoor = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16),
+          new THREE.MeshStandardMaterial({ color: "#283542", roughness: 0.2 })
+        );
+        glassDoor.rotation.x = Math.PI / 2;
+        glassDoor.position.set(0, 0.31, 0.265);
+        g.add(glassDoor);
+        this._addBox(g, 0.46, 0.08, 0.02, 0, 0.59, 0.265, this.kit.matMetalDark);
+        g.scale.set(targetW / 0.58, 1, targetD / 0.56);
+      } else if (kind === "floor_lamp") {
+        if (!ghost) this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.5);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.03, 16), this.kit.matMetalDark);
+        base.position.y = 0.015;
+        g.add(base);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.96, 10), this.kit.matWoodMid);
+        pole.position.y = 0.49;
+        pole.castShadow = true;
+        g.add(pole);
+        const shade = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.15, 0.22, 16),
+          new THREE.MeshStandardMaterial({
+            color: lit ? "#fff3db" : "#d9d2c5",
+            emissive: "#ffbe6b",
+            emissiveIntensity: lit ? 0.65 : 0,
+            roughness: 0.6,
+          })
+        );
+        shade.position.y = 1.03;
+        shade.castShadow = true;
+        g.add(shade);
+        if (lit && !ghost) this._addPracticalLamp(g, 0, 1.0, 0, "#ffbe6f", 1.35, 3.6, 0.05, lit);
+        g.scale.set(targetW / 0.36, 1, targetD / 0.36);
+      } else if (kind === "bookcase" || kind === "dresser") {
+        const shelf = kind === "bookcase";
+        if (shelf) {
+          if (!ghost) this._addShadowBlob(g, 0.92 * 1.15, 0.38 * 1.15, 0, 0, 0.62);
+          this._addBox(g, 0.9, 1.1, 0.04, 0, 0.56, -0.14, this.kit.matWoodMid);
+          for (const lx of [-0.43, 0.43]) this._addBox(g, 0.035, 1.12, 0.32, lx, 0.56, 0, this.kit.matMetalDark);
+          for (let row = 0; row < 4; row++) {
+            const sy = 0.12 + row * 0.32;
+            this._addBox(g, 0.86, 0.03, 0.3, 0, sy, 0, this.kit.matWoodLight);
+            if (row < 3) {
+              for (let b = 0; b < 4; b++) {
+                this._addBox(
+                  g,
+                  0.06,
+                  0.17 + (b % 2) * 0.04,
+                  0.2,
+                  -0.3 + b * 0.09,
+                  sy + 0.1,
+                  0,
+                  new THREE.MeshStandardMaterial({ color: ["#d68b72", "#698796", "#e4c98c", "#749272"][b], roughness: 0.8 })
+                );
+              }
+            }
+          }
+          g.scale.set(targetW / 0.92, 1, targetD / 0.38);
+        } else {
+          if (!ghost) this._addShadowBlob(g, 0.82 * 1.15, 0.46 * 1.15, 0, 0, 0.62);
+          this._addBox(g, 0.78, 0.48, 0.42, 0, 0.25, 0, this.kit.matWoodLight);
+          this._addBox(g, 0.72, 0.18, 0.03, 0, 0.35, 0.22, this.kit.matWoodMid);
+          this._addBox(g, 0.72, 0.18, 0.03, 0, 0.14, 0.22, this.kit.matWoodMid);
+          g.scale.set(targetW / 0.82, 1, targetD / 0.46);
+        }
+      } else {
+        // table or side_table
+        const round = kind === "side_table";
+        if (round) {
+          if (!ghost) this._addShadowBlob(g, 0.5 * 1.15, 0.5 * 1.15, 0, 0, 0.62);
+          const top = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 20), this.kit.matWoodLight);
+          top.position.y = 0.36;
+          top.castShadow = true;
+          g.add(top);
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.34, 12), this.kit.matWoodMid);
+          leg.position.y = 0.17;
+          g.add(leg);
+          if (lit && !ghost) this._addPracticalLamp(g, 0, 0.45, 0, "#ffba6b", 1.1, 3.0, 0.08, lit);
+          g.scale.set(targetW / 0.5, 1, targetD / 0.5);
+        } else {
+          if (!ghost) this._addShadowBlob(g, 0.82 * 1.15, 0.6 * 1.15, 0, 0, 0.62);
+          this._addBox(g, 0.78, 0.045, 0.56, 0, 0.42, 0, this.kit.matWoodLight);
+          for (const [lx, lz] of [[-0.33, -0.22], [0.33, -0.22], [-0.33, 0.22], [0.33, 0.22]]) {
+            this._addBox(g, 0.04, 0.41, 0.04, lx, 0.205, lz, this.kit.matWoodMid);
+          }
+          g.scale.set(targetW / 0.82, 1, targetD / 0.6);
+        }
       }
+      parent.add(g);
     }
-    parent.add(g);
+
+    if (ghost) {
+      g.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const oldMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of oldMats) {
+          if (!this.sharedMaterials.has(m)) m.dispose();
+        }
+        obj.material = new THREE.MeshStandardMaterial({
+          color: "#b6eb7a",
+          emissive: "#7ec84b",
+          emissiveIntensity: 0.35,
+          transparent: true,
+          opacity: 0.72,
+          roughness: 0.5,
+          depthWrite: false,
+        });
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      });
+    }
+    return g;
   }
 
-  _populateStarterProps(world, room, home, hall, kitchen, cx, cz) {
-    const overlapsUserItem = (space, rx, ry, halfW, halfD) =>
-      (world.furniture ?? []).some((item) => {
-        if (item.room_id !== space.id || item.kind === "rug") return false;
-        const size = world.furniture_sizes?.[item.kind];
-        if (!size) return false;
-        return Math.abs(item.x - rx) < size[0] * 0.5 + halfW && Math.abs(item.y - ry) < size[1] * 0.5 + halfD;
-      });
-
+  _buildBedroomSimProps(world, room, home, cx, cz) {
+    if (!home) return;
+    const ox = home.x - cx;
+    const oz = home.y - cz;
+    const desk = (world.furniture ?? []).find((item) => item.room_id === home.id && item.kind === "desk");
     const lampOn = room.lamp.state === "on";
 
-    if (home) {
-      const ox = home.x - cx;
-      const oz = home.y - cz;
-      // Plush bedroom rug if user did not place a rug in home
-      if (!(world.furniture ?? []).some((f) => f.room_id === home.id && f.kind === "rug")) {
-        this._buildFurnitureItem(this.houseRoot, "rug", ox + home.width * 0.48, oz + home.height * 0.58, home.width * 0.55, home.height * 0.44);
+    if (desk || room.lamp.entity_id || room.tutorial !== "done") {
+      const dx = desk ? ox + (home.width * desk.x) / 100 : ox + home.width * 0.24;
+      const dz = desk ? oz + (home.height * desk.y) / 100 : oz + home.height * 0.2;
+      const onDesk = Boolean(desk);
+      const lampGroup = new THREE.Group();
+      lampGroup.position.set(dx - (onDesk ? 0.24 : 0), onDesk ? 0.5 : 0, dz);
+      if (!onDesk) this._addShadowBlob(lampGroup, 0.28, 0.28, 0, 0, 0.5);
+      this._addBox(lampGroup, 0.08, onDesk ? 0.1 : 0.48, 0.08, 0, onDesk ? 0.05 : 0.24, 0, this.kit.matWoodMid);
+      this._addPracticalLamp(lampGroup, 0, onDesk ? 0.13 : 0.52, 0, "#ffbe6f", 2.0, 4.4, 0.105, lampOn);
+      if (!room.lamp.entity_id || room.tutorial !== "done") {
+        this.lampPulseMat = new THREE.MeshBasicMaterial({
+          color: "#ffd875", transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false,
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.11, 0.145, 22), this.lampPulseMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.008;
+        lampGroup.add(ring);
       }
-      // Starter bed on right side if clear
-      if (!overlapsUserItem(home, 80, 42, 16, 22)) {
-        this._buildFurnitureItem(this.houseRoot, "bed", ox + home.width * 0.81, oz + home.height * 0.42, home.width * 0.34, home.height * 0.44);
-      }
-      // Desk + laptop + lamp on rear-left if clear
-      if (!overlapsUserItem(home, 23, 21, 15, 11)) {
-        const dx = ox + home.width * 0.24;
-        const dz = oz + home.height * 0.2;
-        this._addShadowBlob(this.houseRoot, 0.96, 0.55, dx, dz, 0.62);
-        this._addBox(this.houseRoot, 0.88, 0.04, 0.46, dx, 0.48, dz, this.kit.matWoodLight);
-        for (const [lx, lz] of [[-0.38, -0.18], [0.38, -0.18], [-0.38, 0.18], [0.38, 0.18]]) {
-          this._addBox(this.houseRoot, 0.036, 0.48, 0.036, dx + lx, 0.24, dz + lz, this.kit.matMetalDark);
-        }
-        this._addBox(this.houseRoot, 0.24, 0.016, 0.18, dx + 0.12, 0.51, dz, this.kit.matStainless);
-        const scr = this._addBox(this.houseRoot, 0.24, 0.16, 0.014, dx + 0.12, 0.58, dz - 0.085, this.kit.matMetalDark);
-        scr.rotation.x = -0.22;
-        this._addBox(this.houseRoot, 0.08, 0.1, 0.08, dx - 0.24, 0.55, dz, this.kit.matWoodMid);
-        this._addPracticalLamp(this.houseRoot, dx - 0.24, 0.63, dz, "#ffbe6f", 2.0, 4.4, 0.105, lampOn);
-      }
-      // Framed patchwork art on bedroom rear wall
-      this._addFramedArt(this.houseRoot, ox + home.width * 0.52, 1.0, oz + 0.09, 0, 0.38, 0.44, "#738b87");
-    }
-
-    if (hall) {
-      const ox = hall.x - cx;
-      const oz = hall.y - cz;
-      this._addBox(
-        this.houseRoot,
-        Math.min(0.62, hall.width * 0.58),
-        0.014,
-        Math.min(1.5, hall.height * 0.5),
-        ox + hall.width * 0.52,
-        0.007,
-        oz + hall.height * 0.48,
-        new THREE.MeshStandardMaterial({ map: this.kit.texRunnerRug, roughness: 0.95 }),
-        false,
-        true
+      const lampHit = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.MeshBasicMaterial({ visible: false })
       );
-      if (!overlapsUserItem(hall, 28, 42, 20, 20) && hall.width >= 1) {
-        const cbX = ox + 0.24;
-        const cbZ = oz + hall.height * 0.36;
-        this._addShadowBlob(this.houseRoot, 0.36, 0.72, cbX, cbZ, 0.55);
-        this._addBox(this.houseRoot, 0.28, 0.48, 0.68, cbX, 0.25, cbZ, this.kit.matWoodLight);
-        this._addPracticalLamp(this.houseRoot, cbX, 0.56, cbZ + 0.16, "#ffc175", 1.25, 3.4, 0.08, this._roomIsLit(world, room, hall));
-      }
+      lampHit.position.y = onDesk ? 0.13 : 0.45;
+      lampGroup.add(lampHit);
+      this.houseRoot.add(lampGroup);
+      this.pickPropTargets.push(this._tagPick(lampGroup, { type: "lamp" }));
     }
 
-    if (kitchen) {
-      const ox = kitchen.x - cx;
-      const oz = kitchen.y - cz;
-      const counterW = Math.max(1.2, kitchen.width - 0.95);
-      const kX = ox + 0.16 + counterW / 2;
-      const kZ = oz + 0.32;
-      this._addShadowBlob(this.houseRoot, counterW + 0.1, 0.58, kX, kZ, 0.62);
-      this._addBox(this.houseRoot, counterW, 0.54, 0.48, kX, 0.27, kZ, new THREE.MeshStandardMaterial({ color: "#9c9186", roughness: 0.72 }));
-      this._addBox(this.houseRoot, counterW + 0.04, 0.05, 0.52, kX, 0.565, kZ, new THREE.MeshStandardMaterial({ color: "#f3efe8", roughness: 0.42 }));
-      this._addBox(this.houseRoot, counterW * 0.24, 0.015, 0.28, kX - counterW * 0.26, 0.595, kZ, this.kit.matMetalDark);
-      this._addBox(this.houseRoot, counterW * 0.24, 0.015, 0.28, kX + counterW * 0.22, 0.595, kZ, this.kit.matStainless);
-      this._addBox(this.houseRoot, 0.03, 0.15, 0.03, kX + counterW * 0.22, 0.67, kZ - 0.11, this.kit.matStainless);
-      this._addBox(this.houseRoot, 0.42, 0.16, 0.3, kX - counterW * 0.26, 1.15, kZ - 0.04, this.kit.matStainless);
-      this._addPracticalLamp(this.houseRoot, kX, 1.0, kZ - 0.05, "#ffcf8c", 1.45, 3.6, 0.04, this._roomIsLit(world, room, kitchen));
-
-      // Stainless refrigerator on right rear corner of kitchen
-      const frX = ox + kitchen.width - 0.42;
-      const frZ = oz + 0.36;
-      this._addShadowBlob(this.houseRoot, 0.56, 0.54, frX, frZ, 0.68);
-      this._addBox(this.houseRoot, 0.52, 1.2, 0.48, frX, 0.6, frZ, this.kit.matStainless);
-      this._addBox(this.houseRoot, 0.53, 0.02, 0.49, frX, 0.72, frZ, this.kit.matMetalDark);
-
-      if (kitchen.height >= 2 && !overlapsUserItem(kitchen, 56, 65, 18, 18)) {
-        const dtX = ox + kitchen.width * 0.56;
-        const dtZ = oz + kitchen.height * 0.64;
-        this._addShadowBlob(this.houseRoot, 0.68, 0.68, dtX, dtZ, 0.58);
-        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.038, 22), this.kit.matWoodLight);
-        top.position.set(dtX, 0.46, dtZ);
-        top.castShadow = true;
-        this.houseRoot.add(top);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.44, 12), this.kit.matWoodMid);
-        leg.position.set(dtX, 0.22, dtZ);
-        this.houseRoot.add(leg);
-        const teal = new THREE.MeshStandardMaterial({ color: "#5e8392", roughness: 0.82 });
-        for (const offset of [-0.4, 0.4]) {
-          this._addBox(this.houseRoot, 0.24, 0.055, 0.24, dtX + offset, 0.27, dtZ, teal);
-          this._addBox(this.houseRoot, 0.045, 0.25, 0.24, dtX + offset + (offset < 0 ? -0.1 : 0.1), 0.4, dtZ, teal);
-          this._addBox(this.houseRoot, 0.035, 0.24, 0.035, dtX + offset, 0.13, dtZ, this.kit.matMetalDark);
-        }
+    if (room.book?.trace || desk) {
+      const onChair = room.book?.trace?.location === "chair" && room.chair?.position;
+      const [bxPct, bzPct] = onChair
+        ? room.chair.position
+        : desk ? [desk.x, desk.y] : [28, 25];
+      const bx = ox + (home.width * bxPct) / 100 + (onChair ? 0.18 : 0.02);
+      const bz = oz + (home.height * bzPct) / 100 + (onChair ? 0.06 : 0.06);
+      const by = onChair ? 0.26 : desk ? 0.505 : 0.02;
+      const bookGroup = new THREE.Group();
+      bookGroup.position.set(bx, by, bz);
+      this._addBox(bookGroup, 0.19, 0.026, 0.14, 0, 0.013, 0, new THREE.MeshStandardMaterial({ color: "#b66439", roughness: 0.75 }));
+      this._addBox(bookGroup, 0.165, 0.028, 0.115, 0, 0.018, 0, new THREE.MeshStandardMaterial({ color: "#faf4e5", roughness: 0.9 }));
+      this._addBox(bookGroup, 0.012, 0.032, 0.125, 0, 0.02, 0, new THREE.MeshStandardMaterial({ color: "#d65848", roughness: 0.6 }));
+      if (room.book?.trace) {
+        const bookGlow = new THREE.Mesh(
+          new THREE.RingGeometry(0.11, 0.15, 20),
+          new THREE.MeshBasicMaterial({ color: "#ffd875", transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+        );
+        bookGlow.rotation.x = -Math.PI / 2;
+        bookGlow.position.y = 0.004;
+        bookGroup.add(bookGlow);
       }
-    }
-
-    for (const s of world.spaces) {
-      if (s.kind !== "bathroom" || s.width < 1.5 || s.height < 1.5) continue;
-      const ox = s.x - cx;
-      const oz = s.y - cz;
-      const whiteCer = new THREE.MeshStandardMaterial({ color: "#f6f8f8", roughness: 0.35 });
-      this._addShadowBlob(this.houseRoot, 1.05, 0.65, ox + 0.68, oz + 0.54, 0.58);
-      this._addBox(this.houseRoot, 0.94, 0.4, 0.56, ox + 0.68, 0.2, oz + 0.54, whiteCer);
-      this._addBox(this.houseRoot, 0.78, 0.08, 0.42, ox + 0.68, 0.38, oz + 0.54, new THREE.MeshStandardMaterial({ color: "#bee1ea", roughness: 0.25 }));
-      this._addBox(this.houseRoot, 0.58, 0.018, 0.32, ox + 0.68, 0.011, oz + 1.08, new THREE.MeshStandardMaterial({ color: "#ecc1ac", roughness: 0.95 }));
+      const bookHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.26, 0.28),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      bookHit.position.y = 0.08;
+      bookGroup.add(bookHit);
+      this.houseRoot.add(bookGroup);
+      this.pickPropTargets.push(this._tagPick(bookGroup, { type: "book" }));
+      this.bookWorldPos = new THREE.Vector3(bx, by + 0.16, bz);
     }
   }
 
-  _buildMori(x, z, sitting) {
+  _buildMori(x, z, sitting, sleeping = false) {
     this.moriGroup = new THREE.Group();
-    this.moriBaseY = sitting ? 0.31 : 0.02;
+    this.moriSleeping = sleeping;
+    this.moriBaseY = sleeping ? 0.28 : sitting ? 0.31 : 0.02;
     this.moriGroup.position.set(x, this.moriBaseY, z);
-    if (!sitting) this._addShadowBlob(this.houseRoot, 0.34, 0.34, x, z, 0.58);
+    if (sleeping) this.moriGroup.rotation.x = -Math.PI / 2;
+    if (!sitting && !sleeping) this._addShadowBlob(this.moriGroup, 0.34, 0.34, 0, 0, 0.58, -this.moriBaseY + 0.004);
 
     const moriGreen = new THREE.MeshStandardMaterial({ color: "#98bd5e", roughness: 0.65 });
     const moriDark = new THREE.MeshStandardMaterial({ color: "#2d3b27", roughness: 0.3 });
@@ -1162,29 +1340,80 @@ export class Diorama3DRenderer {
     });
   }
 
-  setRoom(room, selectedRoomId) {
+  setRoom(room, selection) {
+    const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
     this.houseRoot.clear();
     this.interactiveFloors = [];
+    this.pickFixtureTargets = [];
+    this.pickPropTargets = [];
+    this.pickOpeningTargets = [];
+    this.pickFurnitureTargets = [];
+    this.fixtureGroups.clear();
+    this.furnitureGroups.clear();
+    this.openingGroups.clear();
+    this.doorGroups.clear();
+    this.spacesById.clear();
     this.practicalLights = [];
     this.emissiveBulbs = [];
     this.exteriorSconces = [];
-    this.windowBackdrops = [];
     this.flowerMeshes = [];
     this.splashInstances = [];
     this.sunbeams = [];
     this.moriGroup = null;
+    this.moriVisit = null;
+    this.moriSleeping = false;
+    this.lampPulseMat = null;
+    this.bookWorldPos = null;
+    this.hiddenDraftTarget = null;
+    this.objectSelectionMesh = null;
+    this.openingSelectionMesh = null;
 
     if (!room?.apartment?.spaces?.length) return;
     const world = room.apartment;
     const spaces = world.spaces;
+    for (const s of spaces) this.spacesById.set(s.id, s);
+    this.allDoorsList = world.doors ?? [];
+    this.allOpeningsList = world.openings ?? [];
     const layoutSig = JSON.stringify(spaces.map(({ x, y, width, height }) => [x, y, width, height]));
     const layoutChanged = layoutSig !== this.layoutBoundsSignature;
     this.layoutBoundsSignature = layoutSig;
     const byId = new Map(spaces.map((s) => [s.id, s]));
-    const entrance = planEntrance(spaces);
     const edges = edgesFor(spaces);
-    const balcony = chooseRearBalcony(edges);
+
+    const openingsByCell = new Map();
+    let entrySpec = null;
+    let balcony = null;
+    for (const op of world.openings ?? []) {
+      const sp = byId.get(op.room_id);
+      if (!sp) continue;
+      const cell = wallCellOf(sp, op.side, op.offset);
+      const cellKey = `${cell.axis},${cell.fixed},${cell.along}`;
+      openingsByCell.set(cellKey, { ...op, space: sp, cell });
+      if (op.kind === "entry_door" && !entrySpec) {
+        const horiz = cell.axis === "horizontal";
+        entrySpec = {
+          x: horiz ? cell.along + 0.5 : cell.fixed,
+          y: horiz ? cell.fixed : cell.along + 0.5,
+          axis: cell.axis,
+          cellKey,
+        };
+      }
+      if (op.kind === "patio_door" && !balcony && op.side === "north") {
+        const matchingEdge = edges.find((e) => `${e.axis},${e.fixed},${e.along}` === cellKey);
+        if (matchingEdge && !matchingEdge.shared && !matchingEdge.occluded) {
+          balcony = {
+            room: sp,
+            x: cell.along + 0.04,
+            y: cell.fixed - 0.85,
+            wallY: cell.fixed,
+            width: 0.92,
+            depth: 0.85,
+            cellKey,
+          };
+        }
+      }
+    }
 
     const minX = Math.min(...spaces.map((s) => s.x));
     const maxX = Math.max(...spaces.map((s) => s.x + s.width));
@@ -1192,12 +1421,13 @@ export class Diorama3DRenderer {
     const maxY = Math.max(...spaces.map((s) => s.y + s.height));
     const cx = (minX + maxX) / 2;
     const cz = (minY + maxY) / 2;
+    this.worldOrigin = { cx, cz };
 
     this.snowGroup = new THREE.Group();
     this.puddleGroup = new THREE.Group();
     this.houseRoot.add(this.snowGroup, this.puddleGroup);
 
-    const baseMetrics = this._buildDioramaBase(spaces, balcony, entrance, minX, maxX, minY, maxY, cx, cz);
+    const baseMetrics = this._buildDioramaBase(spaces, balcony, entrySpec, minX, maxX, minY, maxY, cx, cz);
     this.bounds = { width: baseMetrics.baseW, depth: baseMetrics.baseD, baseZ: baseMetrics.baseZ };
     this._positionFireflies();
 
@@ -1242,22 +1472,22 @@ export class Diorama3DRenderer {
       this._addBox(this.snowGroup, balcony.width + 0.04, 0.035, 0.06, bx, 0.485, bz - balcony.depth / 2 + 0.02, this.kit.matSnow, true, true);
     }
 
-    // Dynamic walls, doorways, windows, and front entrance door
+    // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
     const allDoors = world.doors ?? [];
     for (const edge of edges) {
-      const { axis, fixed, along, rear, occluded, index, room: sp, shared } = edge;
+      const { axis, fixed, along, rear, occluded, room: sp, shared } = edge;
       const horizontal = axis === "horizontal";
       const alongAxis = horizontal ? "x" : "y";
       const fixedAxis = horizontal ? "y" : "x";
+      const cellKey = `${axis},${fixed},${along}`;
+      const opening = openingsByCell.get(cellKey);
 
       const isFrontCurb = !shared && horizontal && !rear;
-      const hasEntrance = !shared && entrance && entrance.axis === axis && entrance[fixedAxis] === fixed
-        && entrance[alongAxis] >= along && entrance[alongAxis] <= along + 1;
 
-      if (hasEntrance) {
+      if (opening?.kind === "entry_door" && !shared) {
         const rotY = horizontal ? (rear ? Math.PI : 0) : (rear ? -Math.PI / 2 : Math.PI / 2);
-        const fdX = entrance.x - cx;
-        const fdZ = entrance.y - cz;
+        const fdX = (horizontal ? along + 0.5 : fixed) - cx;
+        const fdZ = (horizontal ? fixed : along + 0.5) - cz;
         const doorGroup = new THREE.Group();
         doorGroup.position.set(fdX, 0, fdZ);
         doorGroup.rotation.y = rotY;
@@ -1268,7 +1498,13 @@ export class Diorama3DRenderer {
         this._addBox(doorGroup, 1.0, 0.14, 0.44, 0, -0.07, 0.22, this.kit.matSlab, true, true);
         this._addBox(doorGroup, 0.08, 0.11, 0.055, 0.27, 0.7, 0.08, this.kit.matMetalDark);
         this._addExteriorSconce(doorGroup, 0.27, 0.66, 0.11);
+        const hit = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.04, 0.36), new THREE.MeshBasicMaterial({ visible: false }));
+        hit.position.set(0, 0.5, 0.04);
+        doorGroup.add(hit);
         this.houseRoot.add(doorGroup);
+        this._tagPick(doorGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
+        this.pickOpeningTargets.push(doorGroup);
+        this.openingGroups.set(opening.id, { group: doorGroup, axis, height: 1.0, length: 0.96 });
 
         const snowDoorGroup = new THREE.Group();
         snowDoorGroup.position.set(fdX, 0, fdZ);
@@ -1279,23 +1515,19 @@ export class Diorama3DRenderer {
         continue;
       }
 
-      if (isFrontCurb) {
-        const wx = (along + 0.5) - cx;
-        const wz = fixed - cz;
-        this._addBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb);
-        continue;
-      }
-
-      const height = occluded ? MID_H : WALL_H;
+      const height = isFrontCurb ? CURB_H : occluded ? MID_H : WALL_H;
       const crossingDoors = allDoors.filter(
-        (d) => d.axis === axis && d[fixedAxis] === fixed && d[alongAxis] + 0.34 > along && d[alongAxis] - 0.34 < along + 1
+        (d) => d.axis === axis && Math.abs(d[fixedAxis] - fixed) < 0.05 && d[alongAxis] + 0.34 > along && d[alongAxis] - 0.34 < along + 1
       );
 
-      if (crossingDoors.length) {
+      if (crossingDoors.length || opening?.kind === "door") {
+        const doorEntries = crossingDoors.length
+          ? crossingDoors.map((d) => ({ kind: "door", door: d, alongVal: d[alongAxis] }))
+          : [{ kind: "opening", opening, alongVal: along + 0.5 }];
         let cursor = along;
-        for (const d of crossingDoors.sort((a, b) => a[alongAxis] - b[alongAxis])) {
-          const dStart = Math.max(along, d[alongAxis] - 0.34);
-          const dEnd = Math.min(along + 1, d[alongAxis] + 0.34);
+        for (const entry of doorEntries.sort((a, b) => a.alongVal - b.alongVal)) {
+          const dStart = Math.max(along, entry.alongVal - 0.34);
+          const dEnd = Math.min(along + 1, entry.alongVal + 0.34);
           if (dStart - cursor > 0.02) {
             const segLen = dStart - cursor;
             const segCenter = (cursor + dStart) / 2;
@@ -1310,15 +1542,28 @@ export class Diorama3DRenderer {
           }
           const openW = dEnd - dStart;
           const openCenter = (dStart + dEnd) / 2;
-          this._addDoorwayFrame(
+          const doorH = Math.min(1.24, height - 0.1);
+          const frame = this._addDoorwayFrame(
             this.houseRoot,
             openW,
-            Math.min(1.24, height - 0.1),
+            doorH,
             horizontal ? openCenter - cx : fixed - cx,
             horizontal ? fixed - cz : openCenter - cz,
             axis,
             height
           );
+          if (entry.kind === "opening") {
+            const op = entry.opening;
+            this._tagPick(frame, { type: "opening", id: op.id, roomId: op.room_id, kind: op.kind });
+            this.pickOpeningTargets.push(frame);
+            this.openingGroups.set(op.id, { group: frame, axis, height: doorH, length: openW });
+          } else {
+            const d = entry.door;
+            const dKey = doorKeyOf(d);
+            this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
+            this.pickOpeningTargets.push(frame);
+            this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
+          }
           cursor = dEnd;
         }
         if (along + 1 - cursor > 0.02) {
@@ -1340,17 +1585,24 @@ export class Diorama3DRenderer {
       const wx = horizontal ? centerPos - cx : fixed - cx;
       const wz = horizontal ? fixed - cz : centerPos - cz;
 
-      const patioWall = !shared && balcony && balcony.room === sp && horizontal && rear && fixed === balcony.wallY
-        && along + 1 > balcony.x && along < balcony.x + balcony.width;
-      const tallRearWindow = !shared && !occluded && rear && sp.kind !== "hallway"
-        && (horizontal ? (sp.kind === "kitchen" ? index >= 1 : index % 2 === 1) : index % 2 === 0 || sp.kind === "bedroom");
-
-      if (patioWall) {
-        this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, 1.38, height, false);
-      } else if (tallRearWindow) {
-        const sillH = sp.kind === "kitchen" || sp.kind === "bathroom" ? 0.68 : sp.kind === "bedroom" && !horizontal ? 0.14 : 0.34;
-        const winH = sp.kind === "kitchen" || sp.kind === "bathroom" ? 0.72 : sp.kind === "bedroom" && !horizontal ? 1.26 : 1.06;
-        this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, height, true);
+      if (opening?.kind === "patio_door" && !shared) {
+        const pH = isFrontCurb ? CURB_H : height;
+        const winH = Math.max(0.28, pH - 0.14);
+        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, winH, pH);
+        this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
+        this.pickOpeningTargets.push(wGroup);
+        this.openingGroups.set(opening.id, { group: wGroup, axis, height: pH, length: 1.0 });
+      } else if (opening?.kind === "window" && !shared) {
+        const wH = Math.max(0.54, height);
+        const sillH = wH <= 0.65 ? 0.08 : (sp.kind === "kitchen" || sp.kind === "bathroom" ? 0.68 : 0.28);
+        const winH = Math.max(0.36, wH - sillH - 0.12);
+        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, wH);
+        this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
+        this.pickOpeningTargets.push(wGroup);
+        this.openingGroups.set(opening.id, { group: wGroup, axis, height: wH, length: 1.0 });
+      } else if (isFrontCurb) {
+        this._addBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb);
+        continue;
       } else {
         this._addSolidRun(this.houseRoot, 1.02, wx, wz, axis, height);
       }
@@ -1363,7 +1615,7 @@ export class Diorama3DRenderer {
       }
     }
 
-    // User furniture
+    // User furniture (interactive 3D groups)
     for (const item of world.furniture ?? []) {
       const space = byId.get(item.room_id);
       const size = world.furniture_sizes?.[item.kind];
@@ -1372,29 +1624,129 @@ export class Diorama3DRenderer {
       const targetD = (size[1] * space.height) / 100;
       const fx = space.x + (space.width * item.x) / 100 - cx;
       const fz = space.y + (space.height * item.y) / 100 - cz;
-      this._buildFurnitureItem(this.houseRoot, item.kind, fx, fz, targetW, targetD, this._roomIsLit(world, room, space));
+      const group = this._buildFurnitureItem(
+        this.houseRoot,
+        item.kind,
+        fx,
+        fz,
+        targetW,
+        targetD,
+        this._roomIsLit(world, room, space)
+      );
+      if (group) {
+        const hitPad = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(0.38, targetW), 0.35, Math.max(0.38, targetD)),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitPad.position.set(fx, 0.18, fz);
+        this.houseRoot.add(hitPad);
+        const pick = { type: "furniture", id: item.id, roomId: item.room_id, kind: item.kind };
+        this._tagPick(group, pick);
+        this._tagPick(hitPad, pick);
+        this.pickFurnitureTargets.push(group, hitPad);
+        this.furnitureGroups.set(item.id, { group, width: targetW, depth: targetD, roomId: item.room_id });
+      }
     }
 
-    // Overlap-safe starter details
-    this._populateStarterProps(world, room, byId.get(room.id), byId.get("hall"), spaces.find((s) => s.kind === "kitchen"), cx, cz);
+    // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
+    this._buildBedroomSimProps(world, room, byId.get(room.id), cx, cz);
 
-    // HA ceiling lights -> real Three.js PointLights
+    // HA ceiling lights -> visible, clickable 3D pendants + real PointLights
     for (const light of world.lights ?? []) {
       const space = byId.get(light.room_id);
-      if (!space || light.state !== "on") continue;
+      if (!space) continue;
       const lx = space.x + (space.width * light.x) / 100 - cx;
       const lz = space.y + (space.height * light.y) / 100 - cz;
+      const on = light.state === "on";
       const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
       const col = rgbToHex(light.rgb_color, "#ffd396");
-      const pt = new THREE.PointLight(col, 2.2 * strength, Math.max(space.width, space.height) * 1.65, 1.5);
-      pt.position.set(lx, 1.18, lz);
-      this.houseRoot.add(pt);
-      this.practicalLights.push({ light: pt, baseIntensity: 2.2 * strength });
+
+      const fg = new THREE.Group();
+      fg.position.set(lx, 1.18, lz);
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8),
+        this.kit.matMetalDark
+      );
+      cord.position.y = 0.15;
+      fg.add(cord);
+
+      const shade = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.105, 0.075, 16),
+        this.kit.matMetalDark
+      );
+      shade.position.y = 0.03;
+      fg.add(shade);
+
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: on ? "#fff7e5" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab",
+        emissive: col,
+        emissiveIntensity: on ? 1.55 : 0,
+        roughness: 0.35,
+      });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), bulbMat);
+      bulb.position.y = -0.01;
+      fg.add(bulb);
+      if (on) this.emissiveBulbs.push({ mat: bulbMat, baseEmissive: 1.55 });
+
+      const halo = new THREE.Mesh(
+        new THREE.CircleGeometry(0.32, 20),
+        new THREE.MeshBasicMaterial({
+          color: on ? col : "#aab4be",
+          transparent: true,
+          opacity: on ? 0.16 : 0.07,
+          depthWrite: false,
+        })
+      );
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = -1.164;
+      fg.add(halo);
+
+      if (on) {
+        const pt = new THREE.PointLight(col, 2.2 * strength, Math.max(space.width, space.height) * 1.65, 1.5);
+        fg.add(pt);
+        this.practicalLights.push({ light: pt, baseIntensity: 2.2 * strength });
+      }
+
+      const hit = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 8),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      fg.add(hit);
+      this.houseRoot.add(fg);
+      this._tagPick(fg, { type: "fixture", id: light.id, roomId: light.room_id });
+      this.pickFixtureTargets.push(fg);
+      this.fixtureGroups.set(light.id, fg);
     }
 
-    // Mori
-    const mori = findVisibleMoriSpot(room, world);
-    this._buildMori(mori.x - cx, mori.y - cz, mori.sitting);
+    // Mori (sleeping in bed, reading in chair/desk, or walking between rooms)
+    const home = byId.get(room.id);
+    const visit = room.resident.visit;
+    const sleeping = !visit && room.resident.activity === "sleep";
+    if (sleeping && home) {
+      const userBed = (world.furniture ?? []).find((f) => f.room_id === home.id && f.kind === "bed");
+      const [bxPct, byPct] = userBed ? [userBed.x, userBed.y] : [81, 42];
+      this._buildMori(home.x + (home.width * bxPct) / 100 - cx, home.y + (home.height * byPct) / 100 - cz, false, true);
+    } else {
+      const mori = findVisibleMoriSpot(room, world);
+      this._buildMori(mori.x - cx, mori.y - cz, mori.sitting, false);
+      if (visit && visit.phase !== "visit" && home) {
+        const [rx, ry] = room.resident.position ?? [47, 67];
+        const homePt = [home.x + (home.width * rx) / 100, home.y + (home.height * ry) / 100];
+        const guestRoom = byId.get(visit.room_id);
+        const guestPt = guestRoom
+          ? [guestRoom.x + guestRoom.width * 0.5, guestRoom.y + guestRoom.height * 0.68]
+          : homePt;
+        const doorPt = visit.door ?? [(homePt[0] + guestPt[0]) / 2, (homePt[1] + guestPt[1]) / 2];
+        this.moriVisit = {
+          steps: visit.phase === "back" ? [guestPt, doorPt, homePt] : [homePt, doorPt, guestPt],
+          duration: Math.max(0.2, visit.duration || 1.25),
+          elapsed: visit.elapsed || 0,
+          receivedAt: performance.now(),
+          cx,
+          cz,
+        };
+      }
+    }
 
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
@@ -1407,7 +1759,7 @@ export class Diorama3DRenderer {
       this.sunbeams.push(beamMat);
     }
 
-    // Flat selection border
+    // Flat selection border (selected room + selected fixture/furniture)
     this.selectionMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ color: "#ffd875", transparent: true, opacity: 0.11, depthWrite: false })
@@ -1420,12 +1772,80 @@ export class Diorama3DRenderer {
     );
     border.position.z = 0.002;
     this.selectionMesh.add(border);
+    this.selectionMesh.visible = false;
     this.houseRoot.add(this.selectionMesh);
 
+    this.objectSelectionMesh = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+      new THREE.LineBasicMaterial({ color: "#8ee6ff", transparent: true, opacity: 0.95 })
+    );
+    this.objectSelectionMesh.rotation.x = -Math.PI / 2;
+    this.objectSelectionMesh.visible = false;
+    this.houseRoot.add(this.objectSelectionMesh);
+
+    this.openingSelectionMesh = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      new THREE.LineBasicMaterial({ color: "#8ee6ff", transparent: true, opacity: 0.96 })
+    );
+    this.openingSelectionMesh.visible = false;
+    this.houseRoot.add(this.openingSelectionMesh);
+
     this._updateDefaultFraming(layoutChanged);
-    this.setSelectedRoom(selectedRoomId);
+    this.setSelection({
+      roomId: sel.roomId ?? this.selectedRoomId,
+      lightId: sel.lightId ?? this.selectedLightId,
+      itemId: sel.itemId ?? this.selectedItemId,
+      openingId: sel.openingId ?? this.selectedOpeningId,
+      doorKey: sel.doorKey ?? this.selectedDoorKey,
+    });
+    if (this.activeDraft) this.setDraft(this.activeDraft);
+    if (this.activeOpeningKind) this.setOpeningDraft(this.activeOpeningKind);
     this.setWeather(this.weather);
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setSelection({ roomId, lightId = null, itemId = null, openingId = null, doorKey = null } = {}) {
+    this.selectedRoomId = roomId ?? this.selectedRoomId;
+    this.selectedLightId = lightId;
+    this.selectedItemId = itemId;
+    this.selectedOpeningId = openingId;
+    this.selectedDoorKey = doorKey;
+    this.setSelectedRoom(this.selectedRoomId);
+    if (this.objectSelectionMesh) {
+      if (itemId && this.furnitureGroups.has(itemId)) {
+        const info = this.furnitureGroups.get(itemId);
+        this.objectSelectionMesh.position.set(info.group.position.x, 0.022, info.group.position.z);
+        this.objectSelectionMesh.scale.set(info.width + 0.14, info.depth + 0.14, 1);
+        this.objectSelectionMesh.visible = true;
+      } else if (lightId && this.fixtureGroups.has(lightId)) {
+        const fg = this.fixtureGroups.get(lightId);
+        this.objectSelectionMesh.position.set(fg.position.x, 0.024, fg.position.z);
+        this.objectSelectionMesh.scale.set(0.68, 0.68, 1);
+        this.objectSelectionMesh.visible = true;
+      } else {
+        this.objectSelectionMesh.visible = false;
+      }
+    }
+    if (this.openingSelectionMesh) {
+      const target = (openingId && this.openingGroups.get(openingId))
+        || (doorKey && this.doorGroups.get(doorKey));
+      if (target) {
+        const h = Math.max(0.6, target.height);
+        this.openingSelectionMesh.position.set(target.group.position.x, h / 2, target.group.position.z);
+        this.openingSelectionMesh.rotation.y = target.axis === "vertical" ? -Math.PI / 2 : 0;
+        this.openingSelectionMesh.scale.set(target.length + 0.06, h + 0.06, WALL_T + 0.14);
+        this.openingSelectionMesh.visible = true;
+      } else {
+        this.openingSelectionMesh.visible = false;
+      }
+    }
+  }
+
+  setEditMode(enabled) {
+    this.editMode = Boolean(enabled);
+    if (this.selectionMesh) {
+      this.selectionMesh.visible = this.editMode && Boolean(this.interactiveFloors.length);
+    }
   }
 
   setSelectedRoom(roomId) {
@@ -1435,6 +1855,144 @@ export class Diorama3DRenderer {
     const s = floor.userData.space;
     this.selectionMesh.position.set(floor.position.x, 0.014, floor.position.z);
     this.selectionMesh.scale.set(s.width - 0.14, s.height - 0.14, 1);
+    this.selectionMesh.visible = this.editMode && Boolean(this.interactiveFloors.length);
+  }
+
+  setDraft(draft) {
+    if (this.hiddenDraftTarget) {
+      this.hiddenDraftTarget.visible = true;
+      this.hiddenDraftTarget = null;
+    }
+    disposeObjectTree(this.draftGroup, this.sharedMaterials);
+    this.draftGroup.clear();
+    this.pickDraftTargets = [];
+    this.activeDraft = draft ? { ...draft } : null;
+
+    const space = draft ? this.spacesById.get(draft.roomId) : null;
+    if (!draft || !space) {
+      this.renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+
+    if (draft.objectId) {
+      const existing = draft.kind
+        ? this.furnitureGroups.get(draft.objectId)?.group
+        : this.fixtureGroups.get(draft.objectId);
+      if (existing) {
+        existing.visible = false;
+        this.hiddenDraftTarget = existing;
+      }
+    }
+
+    if (draft.kind && draft.size) {
+      const targetW = (draft.size[0] * space.width) / 100;
+      const targetD = (draft.size[1] * space.height) / 100;
+      const ghostMesh = this._buildFurnitureItem(this.draftGroup, draft.kind, 0, 0, targetW, targetD, true, true);
+      const boxBorder = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(targetW + 0.08, targetD + 0.08)),
+        new THREE.LineBasicMaterial({ color: "#b6eb7a", transparent: true, opacity: 0.95 })
+      );
+      boxBorder.rotation.x = -Math.PI / 2;
+      boxBorder.position.y = 0.025;
+      this.draftGroup.add(boxBorder);
+      const grabPad = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.55, targetW + 0.16), 0.45, Math.max(0.55, targetD + 0.16)),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      grabPad.position.y = 0.22;
+      this.draftGroup.add(grabPad);
+      this._tagPick(ghostMesh, { type: "draft" });
+      this._tagPick(grabPad, { type: "draft" });
+      this.pickDraftTargets.push(ghostMesh, grabPad);
+    } else {
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 14, 12),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.92 })
+      );
+      bulb.position.y = 1.18;
+      this.draftGroup.add(bulb);
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 1.16, 8),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.45 })
+      );
+      stem.position.y = 0.59;
+      this.draftGroup.add(stem);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.18, 0.28, 22),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.025;
+      this.draftGroup.add(ring);
+      const grabDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 1.25, 14),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      grabDisc.position.y = 0.62;
+      this.draftGroup.add(grabDisc);
+      this._tagPick(this.draftGroup, { type: "draft" });
+      this.pickDraftTargets.push(this.draftGroup);
+    }
+
+    this.updateDraftPosition(draft.x, draft.y);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  updateDraftPosition(x, y) {
+    if (!this.activeDraft) return;
+    const space = this.spacesById.get(this.activeDraft.roomId);
+    if (!space) return;
+    this.activeDraft.x = x;
+    this.activeDraft.y = y;
+    const fx = space.x + (space.width * x) / 100 - this.worldOrigin.cx;
+    const fz = space.y + (space.height * y) / 100 - this.worldOrigin.cz;
+    this.draftGroup.position.set(fx, 0, fz);
+  }
+
+  setRoomPreview(preview) {
+    disposeObjectTree(this.previewGroup, this.sharedMaterials);
+    this.previewGroup.clear();
+    this.activePreview = preview;
+    if (!preview || !this.spacesById.size) return;
+
+    const { cx, cz } = this.worldOrigin;
+    const color = preview.occupied ? "#ff7668" : "#a4eb82";
+    const px = preview.x - cx + preview.width / 2;
+    const pz = preview.y - cz + preview.height / 2;
+    const h = 1.05;
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(preview.width, preview.height),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(px, 0.02, pz);
+    this.previewGroup.add(floor);
+
+    const wallMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(preview.width, h, preview.height), wallMat);
+    box.position.set(px, h / 2, pz);
+    this.previewGroup.add(box);
+
+    const wire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 })
+    );
+    wire.position.set(px, h / 2, pz);
+    this.previewGroup.add(wire);
+
+    if (preview.door) {
+      const dx = preview.door.x - cx;
+      const dz = preview.door.y - cz;
+      const dw = preview.door.axis === "horizontal" ? 0.68 : 0.16;
+      const dd = preview.door.axis === "horizontal" ? 0.16 : 0.68;
+      const doorMarker = new THREE.Mesh(
+        new THREE.BoxGeometry(dw, 1.08, dd),
+        new THREE.MeshBasicMaterial({ color: "#ffe58f", transparent: true, opacity: 0.85 })
+      );
+      doorMarker.position.set(dx, 0.54, dz);
+      this.previewGroup.add(doorMarker);
+    }
   }
 
   setWeather(weather) {
@@ -1468,7 +2026,6 @@ export class Diorama3DRenderer {
       s.shadeMat.emissiveIntensity = sconceOn ? 1.45 : 0;
       s.shadeMat.color.set(sconceOn ? "#fff4df" : "#c8c2b8");
     }
-    for (const wb of this.windowBackdrops) wb.material = this.kit.cityMaterials[this.weather.sky] ?? this.kit.cityMaterials.neutral;
     for (const sb of this.sunbeams) sb.opacity = this.weather.sky === "day" ? 0.14 : 0.0;
     for (const fl of this.flowerMeshes) fl.visible = this.weather.sky !== "snow";
 
@@ -1504,7 +2061,9 @@ export class Diorama3DRenderer {
     const distH = halfH / Math.tan(fovRad / 2);
     this.defaultRadius = Math.max(10.8, Math.max(distW, distH) * 1.15);
     if (snap || !this.hasFramed) {
-      this.targetRadius = this.radius = this.defaultRadius;
+      if (!this.focusedRoomId && !this.savedCamera) {
+        this.targetRadius = this.radius = this.defaultRadius;
+      }
       this.hasFramed = true;
     }
   }
@@ -1521,21 +2080,84 @@ export class Diorama3DRenderer {
 
   orbit(dx, dy) {
     this.targetTheta -= dx * 0.0085;
-    this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.007, 0.3, 1.18);
+    this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.007, 0.12, 1.18);
+    if (this.targetPhi > 0.35) this.isTopView = false;
   }
 
   zoom(deltaY) {
     this.targetRadius = THREE.MathUtils.clamp(
       this.targetRadius + deltaY * 0.006,
-      this.defaultRadius * 0.52,
+      Math.min(3.6, this.defaultRadius * 0.34),
       this.defaultRadius * 1.65
     );
   }
 
-  resetCamera() {
+  focusRoom(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
+    if (!floor) return;
+    const s = floor.userData.space;
+    this.focusedRoomId = roomId;
+    this.isTopView = false;
+    this.targetLookTarget.set(floor.position.x, 0.28, floor.position.z);
+    this.targetRadius = Math.max(4.6, Math.max(s.width, s.height) * 1.92);
+    this.targetPhi = 0.76;
+  }
+
+  showWholeHome() {
+    this.focusedRoomId = null;
+    this.isTopView = false;
+    this.targetLookTarget.set(0, 0.24, -0.08);
     this.targetTheta = 0;
     this.targetPhi = 0.86;
     this.targetRadius = this.defaultRadius;
+  }
+
+  setTopView(enabled) {
+    this.isTopView = Boolean(enabled);
+    if (this.isTopView) {
+      this.targetPhi = 0.14;
+      this.targetTheta = 0;
+    } else {
+      this.targetPhi = this.focusedRoomId ? 0.76 : 0.86;
+    }
+  }
+
+  enterPlacementCamera(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
+    if (!floor) return;
+    if (!this.savedCamera) {
+      this.savedCamera = {
+        lookTarget: this.targetLookTarget.clone(),
+        theta: this.targetTheta,
+        phi: this.targetPhi,
+        radius: this.targetRadius,
+        focusedRoomId: this.focusedRoomId,
+        isTopView: this.isTopView,
+      };
+    }
+    const s = floor.userData.space;
+    this.isTopView = true;
+    this.targetLookTarget.set(floor.position.x, 0.1, floor.position.z);
+    this.targetPhi = 0.16;
+    this.targetTheta = 0;
+    this.targetRadius = Math.max(5.2, Math.max(s.width, s.height) * 2.15);
+  }
+
+  exitPlacementCamera() {
+    if (!this.savedCamera) return;
+    const saved = this.savedCamera;
+    this.savedCamera = null;
+    this.targetLookTarget.copy(saved.lookTarget);
+    this.targetTheta = saved.theta;
+    this.targetPhi = saved.phi;
+    this.targetRadius = saved.radius;
+    this.focusedRoomId = saved.focusedRoomId;
+    this.isTopView = saved.isTopView;
+  }
+
+  resetCamera() {
+    if (this.focusedRoomId) this.focusRoom(this.focusedRoomId);
+    else this.showWholeHome();
   }
 
   isSettling() {
@@ -1543,28 +2165,175 @@ export class Diorama3DRenderer {
       Math.abs(this.targetTheta - this.theta)
       + Math.abs(this.targetPhi - this.phi)
       + Math.abs(this.targetRadius - this.radius)
-    ) > 0.0015;
+      + this.lookTarget.distanceTo(this.targetLookTarget)
+    ) > 0.002;
   }
 
-  projectRoomLabel(roomId) {
-    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
+  _projectWorldPoint(worldVec) {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
-    if (!floor || !w || !h) return null;
-    const v = new THREE.Vector3(floor.position.x, 0.92, floor.position.z).project(this.camera);
+    if (!worldVec || !w || !h) return null;
+    const v = worldVec.clone().project(this.camera);
     if (v.z < -1 || v.z > 1) return { x: 0, y: 0, visible: false };
     const x = (v.x * 0.5 + 0.5) * w;
     const y = (-v.y * 0.5 + 0.5) * h;
     return { x, y, visible: x >= 12 && x <= w - 12 && y >= 24 && y <= h - 12 };
   }
 
-  roomAt(clientX, clientY) {
-    if (!this.interactiveFloors.length) return undefined;
+  projectRoomLabel(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
+    if (!floor) return null;
+    return this._projectWorldPoint(new THREE.Vector3(floor.position.x, 0.92, floor.position.z));
+  }
+
+  projectBookLabel() {
+    return this._projectWorldPoint(this.bookWorldPos);
+  }
+
+  _setRay(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return undefined;
+    if (!rect.width || !rect.height) return false;
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
+    return true;
+  }
+
+  _isCellShared(cell) {
+    const spaces = [...this.spacesById.values()];
+    if (cell.axis === "horizontal") {
+      return spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
+        && spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
+    }
+    return spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
+      && spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
+  }
+
+  _isCellOccupied(cell) {
+    for (const d of this.allDoorsList) {
+      if (d.axis !== cell.axis) continue;
+      const dFixed = cell.axis === "horizontal" ? d.y : d.x;
+      const dAlong = cell.axis === "horizontal" ? d.x : d.y;
+      if (Math.abs(dFixed - cell.fixed) < 0.05 && dAlong > cell.along - 0.01 && dAlong < cell.along + 1.01) {
+        return true;
+      }
+    }
+    for (const op of this.allOpeningsList) {
+      const sp = this.spacesById.get(op.room_id);
+      if (!sp) continue;
+      const other = wallCellOf(sp, op.side, op.offset);
+      if (other.axis === cell.axis && other.fixed === cell.fixed && other.along === cell.along) return true;
+    }
+    return false;
+  }
+
+  setOpeningDraft(kind) {
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
+    this.openingSlotsGroup.clear();
+    this.pickWallSlotTargets = [];
+    this.activeOpeningKind = kind || null;
+    if (!kind || !this.spacesById.size) return;
+
+    const { cx, cz } = this.worldOrigin;
+    const seen = new Set();
+    const slotFillMat = new THREE.MeshBasicMaterial({
+      color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });
+
+    for (const sp of this.spacesById.values()) {
+      for (const side of ["north", "east", "south", "west"]) {
+        const limit = side === "east" || side === "west" ? sp.height : sp.width;
+        for (let offset = 0; offset < limit; offset++) {
+          const cell = wallCellOf(sp, side, offset);
+          const key = `${cell.axis},${cell.fixed},${cell.along}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const shared = this._isCellShared(cell);
+          if ((kind === "door") !== shared || this._isCellOccupied(cell)) continue;
+
+          const horizontal = cell.axis === "horizontal";
+          const wx = (horizontal ? cell.along + 0.5 : cell.fixed) - cx;
+          const wz = (horizontal ? cell.fixed : cell.along + 0.5) - cz;
+          const h = kind === "door" || kind === "patio_door" ? 1.24 : 1.05;
+          const sg = new THREE.Group();
+          sg.position.set(wx, h / 2 + 0.04, wz);
+          if (!horizontal) sg.rotation.y = -Math.PI / 2;
+
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14), slotFillMat.clone());
+          const wire = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14)),
+            slotWireMat.clone()
+          );
+          sg.add(box, wire);
+          this._tagPick(sg, { type: "wall_slot", roomId: sp.id, side, offset, kind });
+          this.openingSlotsGroup.add(sg);
+          this.pickWallSlotTargets.push(sg);
+        }
+      }
+    }
+  }
+
+  updateDraftRoom(roomId, size) {
+    if (!this.activeDraft) return;
+    this.activeDraft.roomId = roomId;
+    if (size) this.activeDraft.size = size;
+  }
+
+  pickAt(clientX, clientY) {
+    if (!this._setRay(clientX, clientY)) return null;
+    for (const list of [
+      this.pickWallSlotTargets,
+      this.pickDraftTargets,
+      this.pickFixtureTargets,
+      this.pickPropTargets,
+      this.pickOpeningTargets,
+      this.pickFurnitureTargets,
+    ]) {
+      if (!list.length) continue;
+      const hits = this.raycaster.intersectObjects(list, true);
+      if (hits[0]?.object.userData.pick) return hits[0].object.userData.pick;
+    }
+    if (this.interactiveFloors.length) {
+      const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
+      if (hits[0]?.object.userData.roomId) {
+        return { type: "room", roomId: hits[0].object.userData.roomId };
+      }
+    }
+    return null;
+  }
+
+  floorPointAtAny(clientX, clientY) {
+    if (!this.interactiveFloors.length || !this._setRay(clientX, clientY)) return null;
+    const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
+    const hitFloor = hits[0]?.object;
+    const hitPoint = hits[0]?.point;
+    if (!hitFloor || !hitPoint) return null;
+    const space = hitFloor.userData.space;
+    const worldX = hitPoint.x + this.worldOrigin.cx;
+    const worldZ = hitPoint.z + this.worldOrigin.cz;
+    return {
+      roomId: space.id,
+      x: ((worldX - space.x) / space.width) * 100,
+      y: ((worldZ - space.y) / space.height) * 100,
+    };
+  }
+
+  floorPointAt(clientX, clientY, roomId) {
+    const space = this.spacesById.get(roomId);
+    if (!space || !this._setRay(clientX, clientY)) return null;
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.floorPlane, hit)) return null;
+    const worldX = hit.x + this.worldOrigin.cx;
+    const worldZ = hit.z + this.worldOrigin.cz;
+    return {
+      x: ((worldX - space.x) / space.width) * 100,
+      y: ((worldZ - space.y) / space.height) * 100,
+    };
+  }
+
+  roomAt(clientX, clientY) {
+    if (!this.interactiveFloors.length || !this._setRay(clientX, clientY)) return undefined;
     const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
     return hits[0]?.object.userData.roomId;
   }
@@ -1573,6 +2342,7 @@ export class Diorama3DRenderer {
     this.theta += (this.targetTheta - this.theta) * 0.14;
     this.phi += (this.targetPhi - this.phi) * 0.14;
     this.radius += (this.targetRadius - this.radius) * 0.14;
+    this.lookTarget.lerp(this.targetLookTarget, 0.14);
 
     this.camera.position.set(
       this.lookTarget.x + this.radius * Math.sin(this.phi) * Math.sin(this.theta),
@@ -1583,7 +2353,27 @@ export class Diorama3DRenderer {
 
     if (animateMotion) {
       const t = now / 1000;
-      if (this.moriGroup) this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * 0.012;
+      if (this.moriGroup) {
+        if (this.moriVisit) {
+          const { steps, duration, elapsed, receivedAt, cx, cz } = this.moriVisit;
+          const totalSec = elapsed + (performance.now() - receivedAt) / 1000;
+          const progress = Math.max(0, Math.min(1, totalSec / duration));
+          const seg = progress < 0.5 ? 0 : 1;
+          const localT = progress < 0.5 ? progress * 2 : (progress - 0.5) * 2;
+          const [ax, az] = steps[seg];
+          const [bx, bz] = steps[seg + 1];
+          const wx = ax + (bx - ax) * localT - cx;
+          const wz = az + (bz - az) * localT - cz;
+          this.moriGroup.position.set(wx, this.moriBaseY + Math.abs(Math.sin(t * 10)) * 0.035, wz);
+        } else if (this.moriSleeping) {
+          this.moriGroup.scale.setScalar(1 + Math.sin(t * 2.1) * 0.035);
+        } else {
+          this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * 0.012;
+        }
+      }
+      if (this.lampPulseMat) {
+        this.lampPulseMat.opacity = 0.42 + 0.42 * (0.5 + 0.5 * Math.sin(t * 3.4));
+      }
 
       if (this.cloudGroup.visible) {
         for (const c of this.cloudMeshes) {
@@ -1658,6 +2448,9 @@ export class Diorama3DRenderer {
 
   dispose() {
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
+    disposeObjectTree(this.draftGroup, this.sharedMaterials);
+    disposeObjectTree(this.previewGroup, this.sharedMaterials);
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
     disposeObjectTree(this.skyFxGroup, this.sharedMaterials);
     disposeObjectTree(this.weatherFxGroup, this.sharedMaterials);
     if (this.skyTexture) this.skyTexture.dispose();

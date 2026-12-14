@@ -23,26 +23,22 @@ A room simulation that reacts to a real Home Assistant light.
 
 1. Copy `custom_components/homelife` into the `custom_components` directory of your Home Assistant configuration. Use Home Assistant 2026.9.3 or later.
 2. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and choose **HomeLife**.
-3. As an administrator, open **HomeLife** from the sidebar. Select the bedroom and choose **Open room**. Connect one light, click the lamp to turn the real light on, then use the real switch to turn it off.
-4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return and click the book.
+3. As an administrator, open **HomeLife** from the sidebar. The full-width 3D diorama opens directly in **Live** mode. Switch to **Edit** at the top right to select the bedroom and connect a light to the bedside lamp, then return to **Live** (or click the bedside lamp / 3D fixtures directly) to toggle the real light and test turning it off with your physical switch.
+4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return and click the glowing 3D book (or **Look at the book**).
 
 Manual installation is available from this repository. HACS ZIP installation requires a published release.
 
-## Apartment floor plan
+## 3D diorama home and layout
 
-HomeLife opens on the floor plan. The default Korean apartment has a bedroom, entrance hallway and kitchen. Select a space on the map to open it. Choose **Edit layout** to add, rename or delete a room. When adding a room, choose its type and the wall it shares with the selected room. The plan previews the room and its doorway.
+HomeLife renders the entire house inside a single interactive 3D cutaway diorama on a garden base with separate **Live** and **Edit** modes at the top. **Live** mode presents an uncluttered full-width 3D view with only the weather badge, a compact Mori/lighting status pill, and camera controls: click any 3D ceiling light or the bedside lamp to toggle your Home Assistant light or switch in 1 click while external Home Assistant changes reflect in real time, drag to rotate 360°, scroll or pinch to zoom, switch between **Top view** and **Front view**, or double-click a room to zoom smoothly inside. Open **3D** wall-cutout windows reveal the real 3D yard and sky behind them. Switch to **Edit** mode to reveal the sidebar and management controls for adding, renaming, moving, or deleting rooms, objects, windows, doors, and weather sources with live 3D previews.
 
-Use **Move room** to attach an end room to a different wall. Choose the neighboring room and wall, then adjust the position along the wall. **Apply** saves the room, doorway and existing lights together. **Cancel** discards the preview. The original bedroom and rooms that connect other spaces are protected. Once the bedroom is ready, Mori briefly visits an adjacent room during a rest and returns through the same doorway.
+Use **Move room** to attach an end room to a different wall, adjusting its position along the shared wall with live 3D previews. **Apply** saves the room, doorway, furniture, and lights together. Once the bedroom is ready, Mori briefly visits an adjacent room during a rest and returns through the same doorway.
 
-To connect a real light directly, select a room, open **Edit layout** and choose **Connect a Home Assistant light or switch**. Search by name, entity ID, area, or type and choose an entity to place a linked ceiling light at the room center. The same light can be used in other rooms; within one room, manage its existing fixture instead. Use **Light connection** to change the device or select **Game light** to unlink it. The bedside lamp also accepts both lights and switches. Choose **Add ceiling light**, or select a light on the plan and choose **Move light**, to preview its position. Drag it or tap a position in the room, then choose **Place** to save. Selecting a light also lets you switch it, connect it to Home Assistant or delete it. Lit fixtures show independent pools in the plan and room view. Linked light brightness and RGB color are reflected when Home Assistant reports them. A switch provides on/off control and uses the default light color. The same device can be linked to several rooms. State updates appear on the floor plan, and the bedroom lighting also affects Mori's routine.
+Select any ceiling light directly in 3D or from **Room lighting** to switch it on/off, reposition it with a 3D top-down drag preview, or bind it to any Home Assistant `light` or `switch` entity. Use **Add ceiling light** or **Connect a Home Assistant light or switch** to place new fixtures. **Add object** organizes furniture, appliances, props, and windows/doors into tabs: drag 3D objects freely within or across rooms (switching smoothly to an overhead view), place windows and doors onto highlighted 3D wall slots, or delete any starter item, window, or door to customize every room from scratch.
 
-Choose **Add furniture** to pick an armchair, bed, table, sofa, bookcase, potted plant, dresser, rug, or side table. Drag it anywhere the item fits inside the room and choose **Place**. Select placed furniture on the plan to move or delete it. Furniture stays in the room when the room moves and retains its coordinates across a restart.
+Existing HomeLife installations keep their bedroom, lamp, chair, furniture, and book trace on upgrade, opening into the starter apartment diorama.
 
-Existing HomeLife installations keep their bedroom, lamp, chair and book trace on upgrade. The floor plan opens with the starter hall and kitchen. Theme artwork and colors are registered in [themes.js](custom_components/homelife/frontend/themes.js) separately from the floor plan, fixture coordinates and Home Assistant entities.
-
-## Diorama and outdoor weather
-
-Switch between **Floor plan** and **Diorama** at the top. Both read the saved house layout: adding, moving, or deleting rooms, furniture, and lights on the floor plan appears in the 3D cutaway diorama on a garden base. Drag to rotate 360°, scroll or pinch to zoom, use **Reset view** to return to the front angle, and click any room to select or open it.
+## Outdoor weather
 
 The diorama reads current conditions from an available Home Assistant [weather entity](https://www.home-assistant.io/integrations/weather/), displaying sunny beams and clouds, gentle rain with yard puddles, falling snow with snow accumulation, cloudy overcast skies, or clear night stars and fireflies. The **Home Assistant weather** selector saves your preferred source for the home. Leave it on **Automatic** to use the first available weather entity. The scene uses neutral lighting when no weather data is available.
 

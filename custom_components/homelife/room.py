@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from .apartment import (
     FURNITURE_SIZES,
+    OPENING_KINDS,
     READING_CHAIR_ID,
     READING_CHAIR_SPOTS,
     ROOM_SIZES,
@@ -230,13 +231,46 @@ class RoomRuntime:
 
     @callback
     def async_move_furniture(
-        self, item_id: str, x: int, y: int, expected: tuple[int, int]
+        self,
+        item_id: str,
+        x: int,
+        y: int,
+        expected: tuple[int, int],
+        room_id: str | None = None,
     ) -> None:
         """Update the placed item and the resident's seat when it is moved."""
-        self.apartment.move_furniture(item_id, x, y, expected)
+        self.apartment.move_furniture(item_id, x, y, expected, room_id)
+        now = dt_util.utcnow().timestamp()
         if item_id == READING_CHAIR_ID:
             self.room.chair_spot = None
-            self.room.chair_position = x, y
+            item = self.apartment.get_furniture(item_id)
+            if item.room_id == ROOM_ID:
+                self.room.chair_position = x, y
+            else:
+                self.room.chair_position = None
+                if self.room.resident.activity == Activity.CHAIR:
+                    self.room.resident.begin(Activity.REST, now)
+        self._changed(now)
+
+    @callback
+    def async_add_opening(
+        self, room_id: str, side: str, offset: int, kind: str
+    ) -> str:
+        """Add a window or door opening to a room wall."""
+        opening = self.apartment.add_opening(room_id, side, offset, kind)
+        self._changed(dt_util.utcnow().timestamp())
+        return opening.id
+
+    @callback
+    def async_remove_opening(self, opening_id: str) -> None:
+        """Remove a window or door opening from the layout."""
+        self.apartment.remove_opening(opening_id)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_door(self, x: float, y: float, axis: str) -> None:
+        """Remove a structural shared-wall door opening."""
+        self.apartment.remove_door(x, y, axis)
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -496,6 +530,7 @@ class RoomRuntime:
         data = self.apartment.dump()
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
+        data["opening_kinds"] = list(OPENING_KINDS)
         lit_rooms = {ROOM_ID} if self.light == STATE_ON else set()
         for item in data["lights"]:
             fixture = self.apartment.lights[item["id"]]

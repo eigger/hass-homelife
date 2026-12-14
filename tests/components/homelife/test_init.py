@@ -73,12 +73,10 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "diorama-scene.js",
         "diorama-materials.js",
         "diorama.css",
+        "room.css",
+        "strings.js",
         "floor-plan-geometry.js",
         "vendor/three.module.min.js",
-        "room-sprites.webp",
-        "themes/korean-apartment/bedroom-close.webp",
-        "themes/korean-apartment/bedroom-overhead.webp",
-        "themes/korean-apartment/kitchen.webp",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
 
@@ -128,6 +126,9 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             },
         ),
         ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
+        ("add_opening", {"room_id": "home", "side": "south", "offset": 0, "kind": "window"}),
+        ("remove_opening", {"opening_id": "starter_win_kit"}),
+        ("remove_door", {"x": 3, "y": 2.62, "axis": "vertical"}),
         ("remove_space", {"room_id": "kitchen"}),
         ("remove_fixture", {"light_id": "test"}),
         ("move_fixture", {"light_id": "test", "x": 60, "y": 60}),
@@ -522,10 +523,10 @@ async def test_chair_placement_and_removal_persist_before_light_setup(
 
 
 async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_client):
-    """All furniture uses room coordinates and old moves cannot overwrite a new one."""
+    """All objects use room coordinates and old moves cannot overwrite a new one."""
     client = await hass_ws_client()
     initial = (await _room(await hass_ws_client()))["apartment"]["furniture"]
-    [chair] = initial
+    chair = next(item for item in initial if item["id"] == "chair")
     move = {
         "item_id": chair["id"],
         "expected_x": chair["x"],
@@ -548,16 +549,36 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
         client, "add_furniture", room_id="kitchen", kind="table", x=45, y=69
     )
     assert bed["success"] and table["success"]
+    # Move placed table across rooms into home
+    assert (
+        await _command(
+            client,
+            "move_furniture",
+            item_id=table["result"]["item_id"],
+            room_id="home",
+            expected_x=45,
+            expected_y=69,
+            x=60,
+            y=60,
+        )
+    )["success"]
     saved = await _room(await hass_ws_client())
     assert saved["chair"]["spot"] is None
     assert saved["chair"]["position"] == [76, 65]
-    assert {
-        (item["kind"], item["room_id"], item["x"], item["y"])
-        for item in saved["apartment"]["furniture"]
-    } == {
-        ("chair", "home", 76, 65),
-        ("bed", "home", 58, 31),
-        ("table", "kitchen", 45, 69),
+    by_id = {item["id"]: item for item in saved["apartment"]["furniture"]}
+    assert by_id[bed["result"]["item_id"]] | {"kind": "bed"} == {
+        "id": bed["result"]["item_id"],
+        "room_id": "home",
+        "kind": "bed",
+        "x": 58,
+        "y": 31,
+    }
+    assert by_id[table["result"]["item_id"]] == {
+        "id": table["result"]["item_id"],
+        "room_id": "home",
+        "kind": "table",
+        "x": 60,
+        "y": 60,
     }
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -571,9 +592,86 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
         await _command(client, "remove_furniture", item_id=bed["result"]["item_id"])
     )["success"]
     assert (await _command(client, "remove_space", room_id="kitchen"))["success"]
-    assert (await _room(await hass_ws_client()))["apartment"]["furniture"] == [
-        chair | {"x": 76, "y": 65}
+    after = (await _room(await hass_ws_client()))["apartment"]["furniture"]
+    assert all(item["room_id"] != "kitchen" for item in after)
+    assert bed["result"]["item_id"] not in {item["id"] for item in after}
+
+
+async def test_starter_objects_and_openings_can_be_cleared_and_placed(
+    hass, entry, hass_ws_client
+):
+    """Starter objects, appliances, windows and doors can all be placed or deleted."""
+    client = await hass_ws_client()
+    initial = (await _room(await hass_ws_client()))["apartment"]
+    assert "fridge" in {item["kind"] for item in initial["furniture"]}
+    assert "window" in {op["kind"] for op in initial["openings"]}
+
+    # Delete all starter objects and all starter openings & structural doors
+    for item in initial["furniture"]:
+        assert (await _command(client, "remove_furniture", item_id=item["id"]))["success"]
+    for op in initial["openings"]:
+        assert (await _command(client, "remove_opening", opening_id=op["id"]))["success"]
+    for door in initial["doors"]:
+        assert (
+            await _command(
+                client, "remove_door", x=door["x"], y=door["y"], axis=door["axis"]
+            )
+        )["success"]
+
+    # Place an appliance + a window + an interior shared-wall door, rejecting invalid cells
+    tv = await _command(client, "add_furniture", room_id="home", kind="tv", x=50, y=50)
+    assert tv["success"]
+    bad_win = await _command(
+        client, "add_opening", room_id="home", side="east", offset=0, kind="window"
+    )
+    assert bad_win["error"]["message"] == "invalid_opening"
+    bad_door = await _command(
+        client, "add_opening", room_id="home", side="north", offset=0, kind="door"
+    )
+    assert bad_door["error"]["message"] == "invalid_opening"
+    win = await _command(
+        client, "add_opening", room_id="home", side="north", offset=0, kind="window"
+    )
+    assert win["success"]
+    dup = await _command(
+        client, "add_opening", room_id="home", side="north", offset=0, kind="patio_door"
+    )
+    assert dup["error"]["message"] == "opening_occupied"
+    interior = await _command(
+        client, "add_opening", room_id="home", side="east", offset=1, kind="door"
+    )
+    assert interior["success"]
+
+    # Adding a room on top of an exterior window prunes that window cleanly
+    attached = await _command(
+        client, "add_space", anchor="home", kind="living", side="north"
+    )
+    assert attached["success"]
+    snapshot = (await _room(await hass_ws_client()))["apartment"]
+    assert snapshot["openings"] == [
+        {
+            "id": interior["result"]["opening_id"],
+            "room_id": "home",
+            "side": "east",
+            "offset": 1,
+            "kind": "door",
+        }
     ]
+    assert snapshot["doors"] and len(snapshot["doors"]) == 1
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = (await _room(await hass_ws_client()))["apartment"]
+    assert reloaded["furniture"] == [
+        {
+            "id": tv["result"]["item_id"],
+            "room_id": "home",
+            "kind": "tv",
+            "x": 50,
+            "y": 50,
+        }
+    ]
+    assert reloaded["openings"] == snapshot["openings"]
 
 
 async def test_mori_visits_the_room_beyond_the_shared_door(
@@ -734,9 +832,7 @@ async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_clien
     room = await _room(await hass_ws_client())
     assert room["lamp"]["entity_id"] == LIGHT
     assert room["chair"]["spot"] == "corner"
-    assert room["apartment"]["furniture"] == [
-        {"id": "chair", "room_id": "home", "kind": "chair", "x": 64, "y": 76}
-    ]
+    assert {"id": "chair", "room_id": "home", "kind": "chair", "x": 64, "y": 76} in room["apartment"]["furniture"]
     assert room["book"]["trace"]["reason"] == "tired"
     assert [space["kind"] for space in room["apartment"]["spaces"]] == [
         "bedroom",

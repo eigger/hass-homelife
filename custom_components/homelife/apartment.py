@@ -21,14 +21,27 @@ READING_CHAIR_SPOTS = {"rug": (42, 51), "window": (52, 34), "corner": (64, 76)}
 FURNITURE_SIZES = {
     "chair": (22, 22),
     "bed": (28, 42),
-    "table": (31, 26),
     "sofa": (42, 24),
+    "desk": (30, 18),
+    "table": (31, 26),
+    "dining_table": (34, 26),
     "bookcase": (30, 15),
-    "plant": (16, 16),
     "dresser": (25, 19),
-    "rug": (40, 33),
+    "console": (28, 24),
     "side_table": (16, 16),
+    "rug": (40, 33),
+    "runner_rug": (54, 46),
+    "fridge": (24, 18),
+    "kitchen_counter": (56, 18),
+    "tv": (38, 16),
+    "air_conditioner": (22, 16),
+    "air_purifier": (16, 16),
+    "washer": (22, 22),
+    "bathtub": (42, 26),
+    "plant": (16, 16),
+    "floor_lamp": (14, 14),
 }
+OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
 
 
 @dataclass
@@ -87,6 +100,17 @@ class Furniture:
 
 
 @dataclass
+class Opening:
+    """One window or door opening placed on a 1-unit wall cell of a room."""
+
+    id: str
+    room_id: str
+    side: str
+    offset: int
+    kind: str
+
+
+@dataclass
 class Apartment:
     """The connected floor plan, independent of the bedroom's simulation."""
 
@@ -95,40 +119,78 @@ class Apartment:
     lights: dict[str, CeilingLight] = field(default_factory=dict)
     theme: str = DEFAULT_THEME
     furniture: dict[str, Furniture] = field(default_factory=dict)
+    openings: dict[str, Opening] = field(default_factory=dict)
+
+    @classmethod
+    def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
+        candidates = (
+            Opening("starter_win_bed_n", ROOM_ID, "north", 1, "window"),
+            Opening("starter_win_bed_w1", ROOM_ID, "west", 0, "window"),
+            Opening("starter_win_bed_w2", ROOM_ID, "west", 2, "window"),
+            Opening("starter_patio_hall", "hall", "north", 0, "patio_door"),
+            Opening("starter_entry_hall", "hall", "south", 0, "entry_door"),
+            Opening("starter_win_kit", "kitchen", "north", 1, "window"),
+        )
+        return {op.id: op for op in candidates if op.room_id in spaces}
 
     @classmethod
     def starter(cls) -> Apartment:
-        """Create the original bedroom, center hall and kitchen."""
+        """Create the original bedroom, center hall and kitchen with starter objects."""
+        spaces = {
+            ROOM_ID: Space(ROOM_ID, "bedroom", 0, 0, 3, 3),
+            "hall": Space("hall", "hallway", 3, 0, 1, 3),
+            "kitchen": Space("kitchen", "kitchen", 4, 0, 2, 3),
+        }
+        starter_furniture = [
+            Furniture(
+                READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]
+            ),
+            Furniture("starter_rug", ROOM_ID, "rug", 48, 58),
+            Furniture("starter_bed", ROOM_ID, "bed", 81, 42),
+            Furniture("starter_desk", ROOM_ID, "desk", 24, 20),
+            Furniture("starter_runner", "hall", "runner_rug", 52, 48),
+            Furniture("starter_console", "hall", "console", 24, 36),
+            Furniture("starter_counter", "kitchen", "kitchen_counter", 38, 13),
+            Furniture("starter_fridge", "kitchen", "fridge", 82, 14),
+            Furniture("starter_dining", "kitchen", "dining_table", 56, 64),
+        ]
         return cls(
-            spaces={
-                ROOM_ID: Space(ROOM_ID, "bedroom", 0, 0, 3, 3),
-                "hall": Space("hall", "hallway", 3, 0, 1, 3),
-                "kitchen": Space("kitchen", "kitchen", 4, 0, 2, 3),
-            },
+            spaces=spaces,
             doors=[
                 Door((ROOM_ID, "hall"), 3, 2.62, "vertical"),
                 Door(("hall", "kitchen"), 4, 1.62, "vertical"),
             ],
-            furniture={
-                READING_CHAIR_ID: Furniture(
-                    READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]
-                )
-            },
+            furniture={item.id: item for item in starter_furniture},
+            openings=cls._default_openings_for(spaces),
         )
 
     @classmethod
     def restore(cls, data: dict) -> Apartment:
         """Restore the geometry and fixture bindings."""
-        return cls(
-            {item["id"]: Space(**item) for item in data["spaces"]},
-            [
-                Door(tuple(item["rooms"]), item["x"], item["y"], item["axis"])
-                for item in data["doors"]
-            ],
-            {item["id"]: CeilingLight(**item) for item in data["lights"]},
-            data.get("theme", DEFAULT_THEME),
-            {item["id"]: Furniture(**item) for item in data.get("furniture", [])},
+        spaces = {item["id"]: Space(**item) for item in data["spaces"]}
+        doors = [
+            Door(tuple(item["rooms"]), item["x"], item["y"], item["axis"])
+            for item in data["doors"]
+        ]
+        lights = {item["id"]: CeilingLight(**item) for item in data["lights"]}
+        furniture = {
+            item["id"]: Furniture(**item) for item in data.get("furniture", [])
+        }
+        openings = (
+            {item["id"]: Opening(**item) for item in data["openings"]}
+            if "openings" in data
+            else cls._default_openings_for(spaces)
         )
+        apartment = cls(
+            spaces,
+            doors,
+            lights,
+            data.get("theme", DEFAULT_THEME),
+            furniture,
+            openings,
+        )
+        apartment._prune_invalid_openings()
+        return apartment
 
     def dump(self) -> dict:
         """Get a stable representation for storage and the panel."""
@@ -138,6 +200,7 @@ class Apartment:
             "doors": [asdict(door) for door in self.doors],
             "lights": [asdict(light) for light in self.lights.values()],
             "furniture": [asdict(item) for item in self.furniture.values()],
+            "openings": [asdict(op) for op in self.openings.values()],
         }
 
     def add_space(self, anchor_id: str, kind: str, side: str) -> str:
@@ -151,6 +214,7 @@ class Apartment:
         space, door = self._placement(space, anchor, side, 0)
         self.spaces[space.id] = space
         self.doors.append(door)
+        self._prune_invalid_openings()
         return space.id
 
     def move_space(
@@ -177,6 +241,7 @@ class Apartment:
             raise HomeAssistantError("room_moved")
         self.spaces[room_id] = placed
         self.doors[self.doors.index(connections[0])] = door
+        self._prune_invalid_openings()
 
     def _placement(
         self, space: Space, anchor: Space, side: str, offset: int
@@ -254,6 +319,108 @@ class Apartment:
             for item_id, item in self.furniture.items()
             if item.room_id != room_id
         }
+        self._prune_invalid_openings()
+
+    @staticmethod
+    def _wall_cell(space: Space, side: str, offset: int) -> tuple[str, int, int]:
+        if side not in SIDES:
+            raise HomeAssistantError("invalid_opening")
+        vertical = side in ("east", "west")
+        limit = space.height if vertical else space.width
+        if not 0 <= offset < limit:
+            raise HomeAssistantError("invalid_opening")
+        if side == "north":
+            return ("horizontal", space.y, space.x + offset)
+        if side == "south":
+            return ("horizontal", space.y + space.height, space.x + offset)
+        if side == "west":
+            return ("vertical", space.x, space.y + offset)
+        return ("vertical", space.x + space.width, space.y + offset)
+
+    def _is_shared_cell(self, axis: str, fixed: int, along: int) -> bool:
+        if axis == "horizontal":
+            above = any(
+                s.y + s.height == fixed and s.x <= along < s.x + s.width
+                for s in self.spaces.values()
+            )
+            below = any(
+                s.y == fixed and s.x <= along < s.x + s.width
+                for s in self.spaces.values()
+            )
+            return above and below
+        left = any(
+            s.x + s.width == fixed and s.y <= along < s.y + s.height
+            for s in self.spaces.values()
+        )
+        right = any(
+            s.x == fixed and s.y <= along < s.y + s.height
+            for s in self.spaces.values()
+        )
+        return left and right
+
+    def _door_on_cell(self, axis: str, fixed: int, along: int) -> bool:
+        for door in self.doors:
+            if door.axis != axis:
+                continue
+            door_fixed = door.y if axis == "horizontal" else door.x
+            door_along = door.x if axis == "horizontal" else door.y
+            if abs(door_fixed - fixed) < 0.05 and along - 0.01 < door_along < along + 1.01:
+                return True
+        return False
+
+    def _prune_invalid_openings(self) -> None:
+        kept: dict[str, Opening] = {}
+        seen_cells: set[tuple[str, int, int]] = set()
+        for op_id, op in self.openings.items():
+            space = self.spaces.get(op.room_id)
+            if space is None or op.kind not in OPENING_KINDS:
+                continue
+            try:
+                cell = self._wall_cell(space, op.side, op.offset)
+            except HomeAssistantError:
+                continue
+            shared = self._is_shared_cell(*cell)
+            if (op.kind == "door") != shared:
+                continue
+            if self._door_on_cell(*cell) or cell in seen_cells:
+                continue
+            seen_cells.add(cell)
+            kept[op_id] = op
+        self.openings = kept
+
+    def add_opening(self, room_id: str, side: str, offset: int, kind: str) -> Opening:
+        """Add a window or door opening to a valid wall cell."""
+        if (space := self.spaces.get(room_id)) is None:
+            raise HomeAssistantError("invalid_space")
+        if kind not in OPENING_KINDS:
+            raise HomeAssistantError("invalid_opening")
+        cell = self._wall_cell(space, side, offset)
+        shared = self._is_shared_cell(*cell)
+        if (kind == "door") != shared:
+            raise HomeAssistantError("invalid_opening")
+        if self._door_on_cell(*cell) or any(
+            (s := self.spaces.get(op.room_id)) is not None
+            and self._wall_cell(s, op.side, op.offset) == cell
+            for op in self.openings.values()
+        ):
+            raise HomeAssistantError("opening_occupied")
+        opening = Opening(uuid4().hex, room_id, side, offset, kind)
+        self.openings[opening.id] = opening
+        return opening
+
+    def remove_opening(self, opening_id: str) -> None:
+        """Remove a stored wall opening."""
+        if opening_id not in self.openings:
+            raise HomeAssistantError("invalid_opening")
+        del self.openings[opening_id]
+
+    def remove_door(self, x: float, y: float, axis: str) -> None:
+        """Remove a structural shared-wall door opening."""
+        for index, door in enumerate(self.doors):
+            if door.axis == axis and abs(door.x - x) < 0.05 and abs(door.y - y) < 0.05:
+                del self.doors[index]
+                return
+        raise HomeAssistantError("invalid_opening")
 
     def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:
         """Put an item in a room and designate its first bedroom chair for reading."""
@@ -271,13 +438,22 @@ class Apartment:
         return item
 
     def move_furniture(
-        self, item_id: str, x: int, y: int, expected: tuple[int, int]
+        self,
+        item_id: str,
+        x: int,
+        y: int,
+        expected: tuple[int, int],
+        room_id: str | None = None,
     ) -> None:
-        """Move an item after checking that its previous position still matches."""
+        """Move an item within or across rooms after checking its previous position."""
         item = self.get_furniture(item_id)
         if (item.x, item.y) != expected:
             raise HomeAssistantError("furniture_moved")
+        target_room = item.room_id if room_id is None else room_id
+        if target_room not in self.spaces:
+            raise HomeAssistantError("invalid_space")
         self._check_furniture_position(item.kind, x, y)
+        item.room_id = target_room
         item.x, item.y = x, y
 
     def get_furniture(self, item_id: str) -> Furniture:

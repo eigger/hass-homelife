@@ -1,16 +1,38 @@
-.diorama {
+.diorama-workspace {
+  display: grid;
+  align-items: start;
+  gap: 14px;
   color: #f2ebda;
-  border: 1px solid var(--line, #505743);
-  border-radius: 16px;
-  overflow: hidden;
-  background: #2a3026;
+}
+.diorama-workspace [hidden] {
+  display: none;
+}
+.diorama-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
 }
 .diorama-stage {
   position: relative;
   isolation: isolate;
-  min-height: 310px;
+  min-height: 320px;
   height: min(53vw, 68dvh, 720px);
+  border: 1px solid var(--line, #505743);
+  border-radius: 16px;
+  overflow: hidden;
   background: #61768c;
+  box-shadow: 0 12px 32px #0d120e7a;
+}
+.diorama-workspace[data-editing] .diorama-stage {
+  border-color: #a4d17a;
+  box-shadow: 0 0 0 1px #a4d17a55, 0 12px 32px #0d120e7a;
+}
+.diorama-workspace:not([data-editing]):not([data-fallback]) .diorama-stage {
+  height: min(62vw, 76dvh, 780px);
+}
+.diorama-workspace[data-editing] .diorama-hint {
+  border-color: #a4d17a88;
+  color: #e8f8d6;
 }
 .diorama-stage canvas {
   display: block;
@@ -24,14 +46,15 @@
 }
 .diorama-weather,
 .diorama-hint,
-.diorama-reset {
-  position: absolute;
+.diorama-live-status,
+.diorama-camera-bar button {
   border: 1px solid #d8e3ef38;
   color: #f3f7fb;
   background: #262c35d9;
   backdrop-filter: blur(4px);
 }
 .diorama-weather {
+  position: absolute;
   top: 12px;
   left: 12px;
   display: flex;
@@ -65,6 +88,7 @@
 [data-sky="day"] .weather-indicator { background: #ffd269; }
 [data-sky="night"] .weather-indicator { background: #b7c4ff; }
 .diorama-hint {
+  position: absolute;
   top: 12px;
   right: 12px;
   padding: 5px 10px;
@@ -75,17 +99,40 @@
   transition: opacity 0.4s ease;
 }
 .diorama-hint.is-faded { opacity: 0.4; }
-.diorama-reset {
+.diorama-live-status {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 260px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 3px 12px #1c242e38;
+  pointer-events: none;
+}
+.diorama-camera-bar {
+  position: absolute;
   right: 12px;
   bottom: 12px;
-  min-height: 34px;
-  padding: 5px 12px;
-  border-radius: 9px;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
-.diorama-reset:disabled { opacity: 0.55; cursor: default; }
+.diorama-camera-bar button {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.diorama-camera-bar button[aria-pressed="true"] {
+  background: var(--lime, #d3dfad);
+  color: #27311f;
+  border-color: transparent;
+  font-weight: 600;
+}
+.diorama-camera-bar button:disabled { opacity: 0.55; }
 .diorama-room-badge {
   position: absolute;
   top: 0;
@@ -103,6 +150,23 @@
   box-shadow: 0 3px 10px #151b234d;
   will-change: transform;
 }
+.diorama-book-reason {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  max-width: min(65%, 280px);
+  padding: 9px 13px;
+  border: 2px solid #6f3f29;
+  border-radius: 9px;
+  background: #fff2d8;
+  color: #342921;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 6px 16px #181c2266;
+  pointer-events: none;
+  will-change: transform;
+}
 .diorama-fallback {
   position: absolute;
   inset: 0;
@@ -114,62 +178,236 @@
   color: #dce5ee;
   background: #262c35cc;
 }
-.diorama-fallback[hidden] { display: none; }
-.diorama-controls,
-.diorama-room {
-  display: flex;
+
+.diorama-context-bar {
+  display: grid;
   gap: 10px;
-  align-items: end;
-  flex-wrap: wrap;
-}
-.diorama-controls {
   padding: 12px 14px;
-  justify-content: space-between;
-  border-top: 1px solid var(--line, #505743);
+  border: 1px solid var(--line, #505743);
+  border-radius: 14px;
+  background: #2a3026;
 }
-.diorama-controls label {
-  display: block;
+.plan-summary {
+  margin: 0;
   color: var(--muted, #c4c4ae);
   font-size: 13px;
 }
-.diorama-room label,
-.diorama-source label {
-  width: 100%;
-}
-.diorama-room {
+.object-actions,
+.furniture-picker,
+.plan-placement,
+.opening-placement {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
-  min-width: 0;
+  gap: 10px;
 }
-.diorama-room label { grid-column: 1 / -1; }
-.diorama-source {
-  min-width: 0;
-  display: grid;
+.furniture-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.furniture-tabs {
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
-.diorama-controls select,
-.diorama-open {
+.furniture-tabs button {
+  min-height: 32px !important;
+  padding: 4px 10px !important;
+  font-size: 13px !important;
+}
+.furniture-tabs button[aria-selected="true"] {
+  background: var(--lime, #d3dfad);
+  color: #27311f;
+  border-color: transparent;
+  font-weight: 600;
+}
+.opening-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.opening-status:empty { display: none; }
+.opening-status {
+  margin: 0;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+}
+.object-actions > div,
+.placement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.furniture-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 8px;
+}
+.furniture-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: start;
+  font-size: 13px;
+}
+.furniture-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.placement-hint {
+  margin: 0;
+  color: var(--lime, #d3dfad);
+  font-size: 13px;
+}
+.placement-coordinates summary {
+  cursor: pointer;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+}
+.placement-coordinates > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.confirm-placement {
+  background: var(--lime, #d3dfad) !important;
+  color: #27311f !important;
+  border-color: transparent !important;
+  font-weight: 600;
+}
+
+.diorama-sidebar {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 14px;
+  background: #2a3026;
+  font-size: 14px;
+}
+.diorama-sidebar label,
+.placement-coordinates label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+}
+.diorama-sidebar button,
+.diorama-sidebar select,
+.diorama-sidebar input,
+.diorama-context-bar button,
+.diorama-context-bar select,
+.diorama-context-bar input {
   min-height: 40px;
   min-width: 0;
   max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--line, #505743);
-  border-radius: 7px;
-  background: #333a2e;
+  border-radius: 8px;
+  background: #333b2e;
   color: #f2ebda;
   font: inherit;
 }
-.diorama-open {
+.diorama-sidebar button:disabled,
+.diorama-context-bar button:disabled {
+  opacity: 0.55;
+}
+.diorama-sidebar .danger,
+.diorama-context-bar .danger {
+  border-color: #9e534a;
+  color: #ffd5cf;
+}
+.room-select-row,
+.bedroom-row,
+.room-decor-actions,
+.plan-navigation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.bedroom-row,
+.room-decor-actions,
+.plan-navigation {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.room-select-row [aria-pressed="true"] {
   background: var(--lime, #d3dfad);
-  border-color: transparent;
   color: #27311f;
+  border-color: transparent;
   font-weight: 600;
 }
-.diorama-controls :disabled { opacity: .58; }
+.bedroom-card,
+.room-lighting,
+.plan-edit,
+.plan-add-room,
+.plan-rename-room,
+.plan-fixtures,
+.plan-binding {
+  display: grid;
+  gap: 10px;
+}
+.bedroom-card,
+.room-lighting,
+.plan-edit,
+.diorama-source {
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #505743);
+}
+.tutorial-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #343d2f;
+  color: var(--lime, #d3dfad);
+  font-size: 13px;
+}
+.offset-buttons {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.room-preview-status,
+.remove-room-reason,
+.binding-details,
+.binding-status {
+  margin: 0;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.room-preview-status:empty,
+.remove-room-reason:empty,
+.binding-details:empty,
+.binding-status:empty {
+  display: none;
+}
+
+@container room-content (min-width: 820px) {
+  .diorama-workspace[data-editing],
+  .diorama-workspace[data-fallback] {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 31%);
+    gap: clamp(14px, 2vw, 22px);
+  }
+}
 @container room-content (max-width: 560px) {
-  .diorama-stage { height: min(92vw, 57dvh); }
+  .diorama-stage { height: min(88vw, 54dvh); }
+  .diorama-workspace:not([data-editing]):not([data-fallback]) .diorama-stage {
+    height: min(92vw, 62dvh);
+  }
   .diorama-hint { display: none; }
   .diorama-weather { max-width: calc(100% - 24px); }
-  .diorama-controls > div { flex: 1 1 100%; }
+  .diorama-live-status {
+    bottom: 54px;
+    max-width: calc(100% - 24px);
+  }
 }

@@ -37,9 +37,10 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
-select:focus-visible {
+select:focus-visible,
+input:focus-visible {
   outline: 3px solid #fbdb99;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 .bar {
   display: flex;
@@ -91,9 +92,9 @@ select:focus-visible {
   scrollbar-gutter: stable;
 }
 main {
-  width: min(100%, 1130px);
+  width: min(100%, 1180px);
   margin-inline: auto;
-  padding: clamp(14px, 2.6vw, 30px) clamp(12px, 3vw, 30px) 24px;
+  padding: clamp(14px, 2.4vw, 28px) clamp(12px, 3vw, 28px) 24px;
 }
 .heading {
   display: flex;
@@ -109,116 +110,69 @@ h2 {
   font-weight: 600;
   line-height: 1.2;
 }
-h1,
-.selected-room {
+h1 {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-h1 {
   font-size: clamp(24px, 3vw, 34px);
   letter-spacing: -0.03em;
 }
 h2 {
   font-size: 16px;
 }
-.view-switch,
-.cameras {
+.heading-actions {
   display: flex;
-  gap: 3px;
+  align-items: center;
+  gap: 8px;
+}
+.heading-whole {
+  min-height: 44px;
+  padding: 6px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #2c3329;
+  white-space: nowrap;
+}
+.view-switch {
+  display: flex;
+  gap: 4px;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #1e241d;
 }
-.view-switch button,
-.cameras button {
+.view-switch button {
   flex: 1;
   min-height: 38px;
-  padding: 6px 12px;
+  padding: 6px 13px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   white-space: nowrap;
 }
-.view-switch button[aria-pressed="true"],
-.cameras button[aria-pressed="true"] {
+.view-switch button[aria-pressed="true"] {
   background: var(--lime);
   color: #27311f;
+  font-weight: 600;
 }
-.room-workspace,
-.floor-plan {
-  display: grid;
-  align-items: start;
-  gap: 14px;
+.view-switch button:disabled,
+dialog button:disabled {
+  opacity: 0.55;
 }
-@container room-content (min-width: 740px) {
-  .room-workspace,
-  .floor-plan {
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 29%);
-    gap: clamp(14px, 2.3vw, 24px);
-  }
+button:not(:disabled):hover {
+  filter: brightness(1.13);
 }
-.room-tools,
-.plan-toolbar {
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #2a3026;
-  font-size: 14px;
-}
-.room-tools > *,
-.bedroom-controls {
-  margin: 0;
-}
-.bedroom-controls,
 .room-lighting,
 .fixture-switches {
   display: grid;
   gap: 10px;
-}
-.bedroom-controls:not([hidden]) + .room-lighting {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.room-tools button:not(.cameras button),
-.plan-toolbar button,
-.plan-toolbar select,
-.plan-toolbar input,
-.object-actions button,
-.furniture-options button,
-.plan-placement button,
-.plan-placement select,
-.plan-placement input,
-dialog button,
-dialog select {
-  min-height: 40px;
-  max-width: 100%;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #333b2e;
-  color: inherit;
-  font: inherit;
-}
-.room-tools .move[aria-pressed="true"] {
-  background: var(--lime);
-  color: #27311f;
-}
-.room-tools button:disabled,
-.room-tools button[aria-disabled="true"],
-.view-switch button:disabled,
-.plan-toolbar button:disabled,
-dialog button:disabled {
-  opacity: 0.55;
 }
 .lamp-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
   gap: 8px;
 }
-.lamp-controls:has(.lamp-toggle[hidden]) .connection {
+.lamp-controls:has(.lamp-toggle[hidden]) .connection,
+.lamp-controls:has(.connection[hidden]) .lamp-toggle {
   grid-column: 1 / -1;
 }
 .device {
@@ -248,275 +202,26 @@ dialog button:disabled {
 }
 .lamp-state,
 .resident-status,
-.no-fixtures,
-.hint {
+.no-fixtures {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
 }
-.room-tools .hint {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.room-tools .fixture-switches button {
+.fixture-switches button {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   text-align: start;
   overflow-wrap: anywhere;
 }
+.fixture-switches button[aria-pressed="true"] {
+  border-color: #ffd87580;
+}
 .fixture-switches button::before {
   content: "";
 }
 .fixture-switches:empty {
   display: none;
-}
-button:not(:disabled):hover {
-  filter: brightness(1.13);
-}
-.stage {
-  border: 1px solid #62664e;
-  width: min(
-    100%,
-    calc(max(280px, 100dvh - 155px) * var(--art-scale, 1.3333) + 14px)
-  );
-  justify-self: center;
-  border-radius: 15px;
-  padding: 6px;
-  background: #191e18;
-  box-shadow: 0 13px 34px #0e110e80;
-}
-
-.scene {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  container-type: inline-size;
-  aspect-ratio: 4 / 3;
-  border-radius: 9px;
-  background: #47372a;
-  image-rendering: pixelated;
-}
-.scene-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.scene[data-camera="overview"] {
-  aspect-ratio: var(--room-ratio, 4 / 3);
-}
-.scene[data-kind="hallway"] {
-  background:
-    repeating-linear-gradient(0deg, #7f4e3745 0 1px, transparent 1px 13px),
-    var(--room-floor);
-}
-.scene[data-bedroom="false"]::after {
-  background: #181521;
-  opacity: 0.3;
-}
-/* Ceiling fixtures illuminate individual pools; the lamp keeps its original wash. */
-.scene-fixtures .ceiling-marker {
-  z-index: 7;
-}
-.scene::after {
-  content: "";
-  position: absolute;
-  z-index: 6;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 47% 38%, transparent 23%, #31244968);
-  transition: opacity 0.45s;
-}
-.scene[data-bedroom="true"][data-light="on"]::after {
-  opacity: 0.15;
-}
-.scene[data-bedroom="true"][data-light="unavailable"][data-room-lit="false"]::after {
-  opacity: 0.65;
-}
-.scene-furniture {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.scene-furniture > span {
-  position: absolute;
-  transform: translate(-50%, -50%);
-}
-.tiles {
-  position: absolute;
-  inset: 0;
-}
-.prop,
-.resident,
-.reason {
-  position: absolute;
-  left: var(--x);
-  top: var(--y);
-  transform: translate(-50%, -50%);
-}
-.prop {
-  display: grid;
-  place-items: center;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.sprite {
-  display: block;
-  width: 100%;
-  height: auto;
-  pointer-events: none;
-  image-rendering: pixelated;
-}
-.lamp {
-  --x: 13%;
-  --y: 32%;
-  width: 11%;
-  z-index: 4;
-}
-.lamp .sprite {
-  position: relative;
-}
-.chair {
-  width: 34%;
-  z-index: 2;
-}
-.resident {
-  z-index: 3;
-  width: 19.5%;
-  pointer-events: none;
-}
-.resident[data-activity="desk"] {
-  width: 15%;
-}
-.resident[data-activity="desk"] .sprite {
-  animation: reading 3.8s steps(3, end) infinite;
-}
-.resident[data-sleepy="true"][data-activity="desk"] .sprite {
-  animation: nodding 3.7s steps(3, end) infinite;
-}
-.resident[data-activity="sleep"] {
-  width: 15.5%;
-}
-.resident[data-activity="sleep"] .sprite {
-  animation: breathing 3.5s steps(3, end) infinite;
-}
-@keyframes reading {
-  42%,
-  62% {
-    transform: translateY(-4%);
-  }
-}
-@keyframes nodding {
-  56%,
-  72% {
-    transform: translateY(9%) rotate(7deg);
-  }
-}
-@keyframes breathing {
-  50% {
-    transform: scaleY(1.035);
-  }
-}
-.book {
-  z-index: 5;
-  width: 13%;
-}
-.book[data-location="chair"] {
-  width: 17%;
-}
-.book[data-location="chair"]:not([data-carrying])::before {
-  position: absolute;
-  content: "";
-  z-index: -1;
-  inset: 39% -8% -20%;
-  background: linear-gradient(#ad612b 0 64%, #793b1c 65%);
-  clip-path: polygon(
-    8% 23%,
-    16% 23%,
-    16% 10%,
-    32% 10%,
-    32% 0,
-    68% 0,
-    68% 10%,
-    84% 10%,
-    84% 23%,
-    92% 23%,
-    92% 40%,
-    100% 40%,
-    100% 65%,
-    92% 65%,
-    92% 80%,
-    77% 80%,
-    77% 100%,
-    69% 100%,
-    69% 90%,
-    31% 90%,
-    31% 100%,
-    23% 100%,
-    23% 80%,
-    8% 80%,
-    8% 65%,
-    0 65%,
-    0 40%,
-    8% 40%
-  );
-}
-.book:not(:disabled):hover .sprite {
-  filter: drop-shadow(0 0 0.6cqw #ffe6aaad);
-}
-.reason {
-  z-index: 8;
-  width: max-content;
-  max-width: min(40cqw, 270px);
-  --message-x: -52%;
-  top: calc(var(--y) + 8%);
-  transform: translateX(var(--message-x));
-  padding: 8px 12px;
-  border: 2px solid #6f3f29;
-  border-radius: 4px;
-  background: #fff1d5;
-  color: #362c23;
-  font-size: clamp(11px, 1.65cqw, 15px);
-  box-shadow: 0 5px #47332165;
-}
-.reason[data-edge="right"] {
-  --message-x: -88%;
-}
-.reason[data-side="above"] {
-  top: calc(var(--y) - 8%);
-  transform: translate(var(--message-x), -100%);
-}
-[data-camera="overview"] .chair {
-  width: 25%;
-}
-[data-camera="overview"] .resident {
-  width: 14.5%;
-}
-[data-camera="overview"] .resident[data-activity="desk"] {
-  width: 12%;
-}
-[data-camera="overview"] .book {
-  width: 12%;
-}
-[data-camera="overview"] .book[data-location="chair"] {
-  width: 14%;
-}
-[data-camera="overview"] .lamp {
-  --x: 16%;
-  --y: 21%;
-  width: 9%;
-}
-dialog button[type="submit"]:not(:disabled) {
-  background: var(--lime);
-  border-color: var(--lime);
-  color: #27311f;
 }
 .error,
 .panel-status {
@@ -539,8 +244,17 @@ dialog::backdrop {
   background: #151917a8;
 }
 dialog h2 {
-  font-size: 27px;
-  margin: 0 0 18px;
+  font-size: 24px;
+  margin: 0 0 16px;
+}
+dialog button,
+dialog select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #333b2e;
+  color: inherit;
 }
 dialog select {
   display: block;
@@ -548,10 +262,14 @@ dialog select {
   margin-top: 7px;
   min-height: 42px;
   padding-inline: 8px;
-  color: inherit;
   border: 1px solid #676d56;
-  border-radius: 7px;
   background: #21281e;
+}
+dialog button[type="submit"]:not(:disabled) {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #27311f;
+  font-weight: 600;
 }
 .dialog-status {
   min-height: 1.5em;
@@ -563,13 +281,9 @@ dialog select {
   gap: 8px;
 }
 @media (max-width: 490px) {
-  .view-switch button,
-  .cameras button {
+  .view-switch button {
     padding-inline: 9px;
     font-size: 13px;
-  }
-  .reason {
-    max-width: min(47cqw, 165px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -580,6 +294,3 @@ dialog select {
     transition: none !important;
   }
 }
-
-.scene-light-pools { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
-.scene-light-pools .light-pool { position: absolute; inset: 0; mix-blend-mode: screen; }
