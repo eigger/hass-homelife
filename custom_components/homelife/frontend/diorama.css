@@ -665,7 +665,6 @@
   border-color: transparent;
   font-weight: 600;
 }
-.bedroom-card,
 .room-lighting,
 .plan-add-room,
 .plan-rename-room,
@@ -674,21 +673,12 @@
   display: grid;
   gap: 10px;
 }
-.bedroom-card,
 .room-lighting,
 .plan-rename-room,
 .plan-resize-room,
 .plan-binding {
   padding-top: 12px;
   border-top: 1px solid var(--line, #505743);
-}
-.tutorial-hint {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #343d2f;
-  color: var(--lime, #d3dfad);
-  font-size: 13px;
 }
 .offset-buttons {
   display: grid;

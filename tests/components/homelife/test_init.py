@@ -1695,6 +1695,11 @@ async def test_multi_residents_environment_and_journal(
     assert residents[alice_id]["name"] == "Alice Kim"
     assert residents[alice_id]["kind"] == "person_cozy"
     assert residents[alice_id]["room_id"] == "home"
+    if residents[coco_id]["current_room_id"] != "home":
+        await _advance(hass, freezer, 55)
+        snap = await _room(await hass_ws_client())
+        residents = {r["id"]: r for r in snap["apartment"]["residents"]}
+    assert residents[coco_id]["current_room_id"] == "home"
     assert residents[coco_id]["comfort"] == "cold"
 
     events = [item["event"] for item in snap["journal"]]
