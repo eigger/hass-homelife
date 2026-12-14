@@ -278,3 +278,38 @@ def test_residents_socialize_after_shared_time(hass, monkeypatch):
         residents[1]["x"],
         residents[1]["y"],
     )
+
+
+def test_periodic_shared_time_matches_slot_reference():
+    """Cycle counting matches a direct integration including partial slots."""
+    from custom_components.homelife.routine import _shared_seconds, resident_room
+
+    first = ResidentMember("resident-abc", "A", "cat", "home")
+    second = ResidentMember("resident-xyz", "B", "dog", "kitchen")
+    for spaces in ([], ["home"], ["home", "kitchen"], ["home", "kitchen", "hall"]):
+        for start, end in ((0, 900), (13, 97), (899, 7201), (165, 100000)):
+            cursor = start
+            expected = 0
+            while cursor < end:
+                next_slot = min(end, (cursor // 55 + 1) * 55)
+                if resident_room(first, spaces, cursor) == resident_room(
+                    second, spaces, cursor
+                ):
+                    expected += next_slot - cursor
+                cursor = next_slot
+            assert _shared_seconds(first, second, spaces, start, end) == expected
+
+
+def test_staggered_join_affinity_is_symmetric():
+    """A pair starts accumulating together on the later aligned step."""
+    from custom_components.homelife.routine import advance_social
+
+    first = ResidentMember("a", "A", "cat", "home", joined_at=0, social_updated_at=0)
+    second = ResidentMember(
+        "b", "B", "dog", "home", joined_at=901, social_updated_at=901
+    )
+    members = {"a": first, "b": second}
+    advance_social(members, ["home"], 3600)
+    assert first.affinity["b"] == second.affinity["a"] == 1800
+    advance_social(members, ["home"], 3601)
+    assert first.affinity["b"] == second.affinity["a"] == 1800

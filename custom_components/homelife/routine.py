@@ -78,34 +78,65 @@ def resident_room(member, space_ids: list[str], now: float) -> str:
     return space_ids[(slot // 2) % len(space_ids)]
 
 
+def _shared_seconds(first, second, space_ids: list[str], start: int, end: int) -> int:
+    """Count shared time with one room-schedule cycle and two partial intervals."""
+    cycle_slots = 2 * max(1, len(space_ids))
+    seeds = [sum(map(ord, member.id)) for member in (first, second)]
+
+    def room_at_slot(member, seed, slot):
+        if member.room_id not in space_ids or not space_ids:
+            return "home"
+        shifted = slot + seed
+        return (
+            member.room_id
+            if shifted % 2 == 0
+            else space_ids[(shifted // 2) % len(space_ids)]
+        )
+
+    matches = [
+        room_at_slot(first, seeds[0], slot) == room_at_slot(second, seeds[1], slot)
+        for slot in range(cycle_slots)
+    ]
+    prefix = [0]
+    for match in matches:
+        prefix.append(prefix[-1] + int(match) * 55)
+    cycle_seconds = cycle_slots * 55
+
+    def elapsed(timestamp):
+        cycles, remainder = divmod(timestamp, cycle_seconds)
+        slot, partial = divmod(remainder, 55)
+        return cycles * prefix[-1] + prefix[slot] + int(matches[slot]) * partial
+
+    return elapsed(end) - elapsed(start)
+
+
 def advance_social(members, space_ids: list[str], now: float) -> None:
-    """Accumulate shared seconds once per aligned step, bounded during downtime."""
+    """Accumulate symmetric shared time once per aligned step, with bounded catch-up."""
     boundary = int(now // STEP) * STEP
-    for member in members.values():
+    residents = list(members.values())
+    for member in residents:
         if member.joined_at is None:
             member.joined_at = now
         if member.social_updated_at is None:
             member.social_updated_at = math.ceil(now / STEP) * STEP
-    for member in members.values():
-        start = max(
-            math.ceil(member.social_updated_at / STEP) * STEP, boundary - MAX_OFFLINE
-        )
-        while start < boundary:
-            end = start + STEP
-            cursor = start
-            while cursor < end:
-                next_slot = min(end, (int(cursor // 55) + 1) * 55)
-                here = resident_room(member, space_ids, cursor)
-                for other in members.values():
-                    if (
-                        other.id != member.id
-                        and other.joined_at <= cursor
-                        and resident_room(other, space_ids, cursor) == here
-                    ):
-                        member.affinity[other.id] = min(
-                            604800,
-                            member.affinity.get(other.id, 0) + int(next_slot - cursor),
-                        )
-                cursor = next_slot
-            start = end
+    for index, first in enumerate(residents):
+        for second in residents[index + 1 :]:
+            start = max(
+                math.ceil(first.social_updated_at / STEP) * STEP,
+                math.ceil(second.social_updated_at / STEP) * STEP,
+                math.ceil(first.joined_at / STEP) * STEP,
+                math.ceil(second.joined_at / STEP) * STEP,
+                boundary - MAX_OFFLINE,
+            )
+            if start >= boundary:
+                continue
+            shared = _shared_seconds(first, second, space_ids, start, boundary)
+            if shared:
+                first.affinity[second.id] = min(
+                    MAX_OFFLINE, first.affinity.get(second.id, 0) + shared
+                )
+                second.affinity[first.id] = min(
+                    MAX_OFFLINE, second.affinity.get(first.id, 0) + shared
+                )
+    for member in residents:
         member.social_updated_at = max(member.social_updated_at, boundary)
