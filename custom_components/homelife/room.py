@@ -23,6 +23,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
@@ -785,6 +786,24 @@ class RoomRuntime:
     def async_rename_space(self, room_id: str, name: str) -> None:
         """Rename a room and notify subscribers."""
         self.apartment.rename_space(room_id, name)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_room_area(self, room_id: str, area_id: str | None) -> None:
+        """Link a room explicitly to an existing Home Assistant area."""
+        space = self.apartment.spaces.get(room_id)
+        if space is None:
+            raise HomeAssistantError("invalid_space")
+        if area_id is not None:
+            try:
+                registry = ar.async_get(self.hass)
+            except (KeyError, RuntimeError) as err:
+                raise HomeAssistantError("area_unavailable") from err
+            if registry is None:
+                raise HomeAssistantError("area_unavailable")
+            if registry.async_get_area(area_id) is None:
+                raise HomeAssistantError("area_not_found")
+        space.area_id = area_id
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

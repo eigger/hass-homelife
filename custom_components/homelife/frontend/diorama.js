@@ -6,6 +6,7 @@ import { journalParticipants, matchesParticipant } from "./journal-filter.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
 import { hudIcon, portraitIcon } from "./hud-icons.js";
 import { snapToEdges, furnitureHistoryState, canStartFurnitureDrag } from "./editor-gestures.js";
+import { rankAreaMatches, linkedEntityForHit, createLongPress } from "./ha-area.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -174,6 +175,7 @@ export const dioramaLayout = `
             </div>
             <p class="inspector-ha-slot"></p>
             <div class="inspector-ha-actions">
+              <button type="button" data-diorama-action="open-more-info" data-diorama-text="openMoreInfo" hidden></button>
               <button type="button" data-diorama-action="link-entity"></button>
               <button type="button" data-diorama-action="unlink-entity" data-diorama-text="haUnlink" hidden></button>
               <button type="button" data-diorama-action="toggle-linked" hidden></button>
@@ -250,6 +252,11 @@ export const dioramaLayout = `
         <form class="plan-rename-room">
           <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
           <button type="submit" data-diorama-text="renameRoom"></button>
+        </form>
+        <form class="room-area-form">
+          <label><span data-diorama-text="roomArea"></span><select name="area"></select></label>
+          <p class="room-area-status" role="status"></p>
+          <div class="room-area-actions"><button type="submit" data-diorama-text="saveArea"></button><button type="button" data-diorama-action="import-area-name" data-diorama-text="importAreaName"></button><button type="button" data-diorama-action="refresh-areas" data-diorama-text="refreshAreas"></button></div>
         </form>
         <form class="room-finish-form">
           <strong data-diorama-text="roomFinishes"></strong>
@@ -464,13 +471,18 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
 }
 
 export class DioramaView {
-  constructor(root, { request, listLights, listEntities, openLampDialog, onHeadingChange }) {
+  constructor(root, { request, listLights, listEntities, listAreas, openLampDialog, onHeadingChange }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
     this.request = request;
     this.listLights = listLights;
     this.listEntities = listEntities;
+    this.listAreas = listAreas;
+    this.areas = null;
+    this.areaLoading = false;
+    this.areaError = false;
+    this.areaToken = 0;
     this.openLampDialog = openLampDialog;
     this.onHeadingChange = onHeadingChange;
 
@@ -575,6 +587,14 @@ export class DioramaView {
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && (await this.request("rename_space", { room_id: this.roomId, name }))) this.refresh();
     });
+    this.find(".room-area-form [name=area]").addEventListener("change", () => {
+      const space = this.world?.spaces.find((item) => item.id === this.roomId);
+      if (space) this.refreshRoomArea(space);
+    });
+    this.find(".room-area-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await this.request("set_room_area", { room_id: this.roomId, area_id: event.currentTarget.elements.area.value || null });
+    });
     this.find(".room-finish-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const { wallpaper, floor } = event.currentTarget.elements;
@@ -649,7 +669,7 @@ export class DioramaView {
     this.onMotionChange = () => this.wake();
     this.renderFrame = this.renderFrame.bind(this);
     this.onVisibilityChange = () => {
-      if (document.hidden) this.stop();
+      if (document.hidden) { this.cancelLongPress?.(); this.stop(); }
       else if (!this.root.hidden) this.wake();
     };
     this.weather = weatherScene();
@@ -667,6 +687,13 @@ export class DioramaView {
     let dragCandidate = null;
     let movedDist = 0;
     let hintFaded = false;
+    const press = createLongPress(({ hit, entityId }) => {
+      if (!this.editing && !this.viewingMode && !this.pending && this.live
+          && linkedEntityForHit(hit, this.room, this.world) === entityId) {
+        this.openMoreInfo(entityId);
+      }
+    });
+    this.cancelLongPress = () => press.cancel();
 
     const pointerDistance = () => {
       const [a, b] = [...pointers.values()];
@@ -681,18 +708,22 @@ export class DioramaView {
     };
 
     this.canvas.addEventListener("pointerdown", (event) => {
-      if (!this.renderer) return;
+      if (!this.renderer || event.button !== 0) return;
       if (pointers.size === 0) {
         movedDist = 0;
         hadPinch = false;
         draggingDraft = false;
         dragCandidate = null;
+        press.start(null);
         if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
+          const entityId = !this.editing && !this.viewingMode && this.live ? linkedEntityForHit(hit, this.room, this.world) : null;
+          if (entityId) press.start({ hit, entityId });
           if (this.draft && hit?.type === "draft") draggingDraft = true;
           else if (canStartFurnitureDrag({ editing: this.editing, pending: this.pending, draft: this.draft, openingDraft: this.openingDraftKind, hit })) dragCandidate = hit;
         }
       } else {
+        press.cancel();
         draggingDraft = false;
         dragCandidate = null;
       }
@@ -718,6 +749,8 @@ export class DioramaView {
       prev.y = event.clientY;
       if (pointers.size === 1 && !hadPinch) {
         movedDist += Math.hypot(dx, dy);
+        press.move(movedDist);
+        if (press.fired) return;
         if (dragCandidate && movedDist >= 6) {
           const item = this.world?.furniture?.find((entry) => entry.id === dragCandidate.id);
           if (item) {
@@ -762,13 +795,15 @@ export class DioramaView {
 
     const endDrag = (event, cancelled = false) => {
       const existed = pointers.delete(event.pointerId);
+      const held = pointers.size === 0 ? press.finish() : false;
+      if (cancelled) press.cancel();
       if (pointers.size < 2) pinchDist = 0;
       if (pointers.size === 0) {
         this.canvas.classList.remove("is-dragging");
         const wasDraftDrag = draggingDraft;
         draggingDraft = false;
         dragCandidate = null;
-        if (!cancelled && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
+        if (!cancelled && !held && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
           this.handleCanvasTap(event.clientX, event.clientY);
         }
         hadPinch = false;
@@ -777,6 +812,7 @@ export class DioramaView {
     this.canvas.addEventListener("pointerup", (event) => endDrag(event, false));
     this.canvas.addEventListener("pointercancel", (event) => endDrag(event, true));
 
+    this.canvas.addEventListener("contextmenu", (event) => { if (!this.editing) event.preventDefault(); });
     this.canvas.addEventListener("dblclick", (event) => {
       if (this.draft || this.mode === "move-space" || this.pending) return;
       const id = this.renderer?.roomAt(event.clientX, event.clientY);
@@ -1024,6 +1060,9 @@ export class DioramaView {
   }
 
   disconnect() {
+    this.cancelLongPress?.();
+    this.areaToken++;
+    this.areaLoading = false;
     this.resize.disconnect();
     this.stageObserver?.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
@@ -1112,6 +1151,7 @@ export class DioramaView {
 
   setEditing(editing) {
     this.editing = Boolean(editing);
+    if (this.editing) void this.loadAreas();
     if (this.editing) this.viewingMode = false;
     this.renderer?.setEditMode(this.editing);
     this.liveEntityTarget = null;
@@ -1540,6 +1580,8 @@ export class DioramaView {
       domainBadge.hidden = !info.domainLabel;
       domainBadge.textContent = info.domainLabel ?? "";
       this.find(".inspector-ha-slot").textContent = info.haText;
+      const moreInfo = this.find('[data-diorama-action="open-more-info"]');
+      moreInfo.hidden = !linkedEntityForHit({ type: info.targetType, id: info.id }, this.room, this.world);
       const linkBtn = this.find("[data-diorama-action=link-entity]");
       linkBtn.hidden = !info.canLink;
       linkBtn.textContent = copy[info.hasLink ? "haLinkChange" : "haLinkAdd"];
@@ -1564,6 +1606,7 @@ export class DioramaView {
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }
+    this.refreshRoomArea(selected);
     if (bindingOpen) {
       if (this.bindingLights) this.updateBindingStatus();
       else this.find(".plan-binding button[type=submit]").disabled = true;
@@ -1580,6 +1623,39 @@ export class DioramaView {
     this.updateBookReason();
     this.updateEntityBadge();
     this.wake();
+  }
+
+  async loadAreas() {
+    if (this.areaLoading || !this.listAreas) return;
+    const token = ++this.areaToken;
+    this.areaLoading = true;
+    this.areaError = false;
+    this.refresh();
+    try {
+      const areas = await this.listAreas();
+      if (token === this.areaToken) this.areas = areas;
+    } catch {
+      if (token === this.areaToken) { this.areas = []; this.areaError = true; }
+    } finally {
+      if (token === this.areaToken) { this.areaLoading = false; this.refresh(); }
+    }
+  }
+
+  refreshRoomArea(room) {
+    const form = this.find(".room-area-form");
+    const available = this.areas ?? [];
+    const saved = room.area_id ?? "";
+    const entries = [["", this.copy.noArea], ...available.map((area) => [area.id, area.name])];
+    if (saved && !available.some((area) => area.id === saved)) entries.push([saved, `${this.copy.areaMissing}: ${saved}`]);
+    options(form.elements.area, entries);
+    const signature = `${room.id}:${saved}`;
+    if (form.dataset.saved !== signature) { form.elements.area.value = saved; form.dataset.saved = signature; }
+    const missing = saved && !this.areaLoading && !this.areaError && !available.some((area) => area.id === saved);
+    this.find(".room-area-status").textContent = this.areaLoading ? this.copy.loading : this.areaError ? this.copy.areaUnavailable : missing ? this.copy.areaMissing : "";
+    form.elements.area.disabled = this.pending || this.areaLoading;
+    form.querySelector('[type="submit"]').disabled = this.pending || this.areaLoading;
+    form.querySelector('[data-diorama-action="import-area-name"]').disabled = this.pending || this.areaLoading || !available.some((area) => area.id === form.elements.area.value);
+    form.querySelector('[data-diorama-action="refresh-areas"]').disabled = this.pending || this.areaLoading;
   }
 
   refreshFinishForms(room, info, bindingOpen) {
@@ -2201,6 +2277,10 @@ export class DioramaView {
     else if (this.opening || this.doorSelection) void this.removeSelectedOpening();
   }
 
+  openMoreInfo(entityId) {
+    if (entityId) this.root.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+  }
+
   domainLabel(domain) {
     if (!domain) return "";
     return this.copy[`domain_${domain}`] ?? domain;
@@ -2512,10 +2592,12 @@ export class DioramaView {
         value?.toLocaleLowerCase().includes(query),
       );
     });
+    const areaId = this.world.spaces.find((room) => room.id === this.roomId)?.area_id;
+    const ranked = rankAreaMatches(filtered, areaId);
     const items = [["", this.copy[isObjectMode ? "selectEntity" : "selectLight"]]];
     if (this.mode === "bind") items.push(["__virtual__", this.copy.haVirtualLight]);
     if (isObjectMode) items.push(["__virtual__", this.copy.haUnlinked]);
-    for (const item of filtered) {
+    for (const item of ranked) {
       const domain = item.domain || item.entity_id.split(".")[0];
       const typeLabel = isObjectMode ? this.domainLabel(domain) : lightingEntityType(item.entity_id, this.copy);
       const stateLabel = isObjectMode
@@ -2529,6 +2611,7 @@ export class DioramaView {
             .map((room) => this.roomName(room))
         : [];
       const label = [
+        areaId && item.area_id === areaId ? this.copy.areaRecommended : null,
         typeLabel,
         item.name,
         item.entity_id,
@@ -3051,6 +3134,17 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "open-more-info") {
+      const info = this.selectedObjectInfo();
+      if (info) this.openMoreInfo(linkedEntityForHit({ type: info.targetType, id: info.id }, this.room, this.world));
+      return;
+    }
+    if (action === "refresh-areas") { void this.loadAreas(); return; }
+    if (action === "import-area-name") {
+      const area = this.areas?.find((item) => item.id === this.find(".room-area-form [name=area]").value);
+      if (area && !this.pending) await this.request("rename_space", { room_id: this.roomId, name: area.name });
+      return;
+    }
     if (action === "interact-resident") {
       if (!this.editing && this.live && !this.pending) {
         await this.request("interact_resident", { resident_id: this.selectedResidentId, interaction: button.dataset.interaction });
