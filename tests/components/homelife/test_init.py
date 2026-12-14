@@ -93,6 +93,9 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
 
+    finishes = await client.get(f"{frontend_path}/interior-finishes.js")
+    assert "lavender" in await finishes.text()
+
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert DOMAIN not in hass.data[frontend.DATA_PANELS]
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -2192,3 +2195,73 @@ async def test_area_registry_unavailable_keeps_entity_picker_usable(
     assert (await _command(client, "set_room_area", room_id="home", area_id=None))[
         "success"
     ]
+
+
+async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(
+    hass, entry, hass_ws_client
+):
+    """Gameplay unlocks persist independently of their original residents."""
+    client = await hass_ws_client()
+    runtime = entry.runtime_data
+    blocked = await _command(
+        client, "set_room_finishes", room_id="home", wallpaper="blush", floor="default"
+    )
+    assert blocked["error"]["message"] == "finish_locked"
+    a = (
+        await _command(
+            client, "add_resident", name="A", kind="person_casual", room_id="home"
+        )
+    )["result"]["resident_id"]
+    b = (
+        await _command(
+            client, "add_resident", name="B", kind="person_casual", room_id="home"
+        )
+    )["result"]["resident_id"]
+    assert (
+        await _command(client, "interact_resident", resident_id=a, interaction="greet")
+    )["success"]
+    first = runtime.apartment.residents[a]
+    first.habits["play"] = 4
+    first.affinity[b] = 3600
+    runtime._collect_memories(dt_util.utcnow().timestamp())
+    assert runtime.unlocks == {"blush", "lavender", "gold"}
+    assert (
+        await _command(
+            client,
+            "set_room_finishes",
+            room_id="home",
+            wallpaper="gold",
+            floor="default",
+        )
+    )["success"]
+    assert (await _command(client, "remove_resident", resident_id=a))["success"]
+    assert (await _command(client, "remove_resident", resident_id=b))["success"]
+    await runtime.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    result = await _room(await hass_ws_client())
+    assert result["unlocks"] == ["blush", "gold", "lavender"]
+    assert (
+        next(room for room in result["apartment"]["spaces"] if room["id"] == "home")[
+            "wallpaper"
+        ]
+        == "gold"
+    )
+
+
+async def test_collectibles_migrate_previous_memories_and_bonds(
+    hass, entry, monkeypatch
+):
+    """Older saves retain credit for accomplishments made before collections."""
+    runtime = entry.runtime_data
+    saved = runtime._storage_data()
+    saved.pop("unlocks")
+    saved["mori_player"]["bond"] = 1
+    saved["memories"] = [{"event": "habit_memory"}, {"event": "friend_memory"}]
+
+    async def load():
+        return saved
+
+    monkeypatch.setattr(runtime.store, "async_load", load)
+    await runtime.async_load()
+    assert runtime.unlocks == {"blush", "lavender", "gold"}

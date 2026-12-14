@@ -63,6 +63,7 @@ export const dioramaLayout = `
           <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
           <ul class="journal-list"></ul>
           <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
+          <section class="collection"><strong data-diorama-text="collectionTitle"></strong><ul class="collection-goals"></ul></section>
           <div class="album-head"><strong data-diorama-text="albumTitle"></strong><button type="button" data-diorama-action="capture-photo" data-diorama-text="capturePhoto"></button></div>
           <p class="album-note" data-diorama-text="albumLocalNote"></p>
           <p class="album-status" role="status"></p>
@@ -1672,7 +1673,7 @@ export class DioramaView {
         form.dataset.saved = sig;
       }
     };
-    setup(this.find(".room-finish-form"), room, [["wallpaper", ["default", "cream", "sage", "blue"]], ["floor", ["default", "oak", "tile", "dark"]]]);
+    setup(this.find(".room-finish-form"), room, [["wallpaper", ["default", "cream", "sage", "blue", ...["blush", "lavender", "gold"].filter((finish) => this.room?.unlocks?.includes(finish))]], ["floor", ["default", "oak", "tile", "dark"]]]);
     const furnitureForm = this.find(".furniture-finish-form");
     furnitureForm.hidden = bindingOpen || info?.targetType !== "furniture";
     if (!furnitureForm.hidden && this.furniture) {
@@ -3044,6 +3045,29 @@ export class DioramaView {
   }
 
   refreshAlbum() {
+    const goals = this.find(".collection-goals");
+    const unlocked = this.room?.unlocks ?? [];
+    const members = this.world?.residents ?? [];
+    const repetitions = Math.max(0, ...members.flatMap((m) => ["sleep", "cook", "play"].map((key) => m.habits?.[key] ?? 0)));
+    const shared = Math.max(0, ...members.flatMap((m) => Object.values(m.affinity ?? {})));
+    const progress = { blush: [0, 1], lavender: [repetitions, 4], gold: [Math.floor(shared / 60), 60] };
+    const goalSignature = JSON.stringify([this.copy.collectionTitle, unlocked, progress]);
+    if (goals.dataset.signature !== goalSignature) {
+      goals.dataset.signature = goalSignature;
+      goals.replaceChildren();
+      for (const finish of ["blush", "lavender", "gold"]) {
+        const item = document.createElement("li");
+        const earned = unlocked.includes(finish);
+        item.textContent = `${earned ? "✓" : "○"} ${this.copy[`goal_${finish}`]} — ${this.copy[`finish_${finish}`]} (${earned ? this.copy.collectionEarned : this.copy.collectionLocked})`;
+        const [value, max] = progress[finish];
+        const meter = document.createElement("progress");
+        meter.max = max;
+        meter.value = earned ? max : Math.min(max, value);
+        meter.setAttribute("aria-label", this.copy[`goal_${finish}`]);
+        item.append(document.createElement("br"), meter, ` ${meter.value}/${max}${finish === "gold" ? " " + this.copy.minutes : ""}`);
+        goals.append(item);
+      }
+    }
     const container = this.find(".album-photos");
     try {
       const photos = readAlbum(localStorage);
