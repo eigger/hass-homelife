@@ -69,6 +69,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert "homelife-panel" in await response.text()
     for asset in (
         "lovelace-card.js",
+        "ambient-sound.js",
         "lighting.js",
         "diorama.js",
         "diorama-scene.js",
@@ -2265,3 +2266,38 @@ async def test_collectibles_migrate_previous_memories_and_bonds(
     monkeypatch.setattr(runtime.store, "async_load", load)
     await runtime.async_load()
     assert runtime.unlocks == {"blush", "lavender", "gold"}
+
+
+async def test_season_uses_local_date_hemisphere_and_persists_once(
+    hass, entry, monkeypatch
+):
+    """Season changes use HA local date, and journal entries survive reload once."""
+    from datetime import UTC, datetime
+    from zoneinfo import ZoneInfo
+
+    runtime = entry.runtime_data
+    monkeypatch.setattr(
+        dt_util, "as_local", lambda value: value.astimezone(ZoneInfo("Asia/Seoul"))
+    )
+    timestamp = datetime(2026, 2, 28, 16, 0, tzinfo=UTC).timestamp()
+    monkeypatch.setattr(hass.config, "latitude", 37.5)
+    assert runtime._season(timestamp)[0] == "spring"
+    monkeypatch.setattr(hass.config, "latitude", -33.8)
+    assert runtime._season(timestamp)[0] == "autumn"
+    runtime.season_marker = None
+    runtime._record_season(timestamp)
+    runtime._record_season(timestamp + 10)
+    assert sum(event["event"] == "season_autumn" for event in runtime.journal) == 1
+    data = runtime._storage_data()
+    assert data["season_marker"] == "2026:autumn"
+
+    async def load():
+        return data
+
+    monkeypatch.setattr(runtime.store, "async_load", load)
+    await runtime.async_load()
+    runtime._record_season(timestamp + 20)
+    assert sum(event["event"] == "season_autumn" for event in runtime.journal) == 1
+    december = datetime(2026, 12, 20, tzinfo=UTC).timestamp()
+    january = datetime(2027, 1, 20, tzinfo=UTC).timestamp()
+    assert runtime._season(december)[1] == runtime._season(january)[1]

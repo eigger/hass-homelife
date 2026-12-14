@@ -324,6 +324,7 @@ export class Diorama3DRenderer {
     this.emissiveBulbs = [];
     this.exteriorSconces = [];
     this.flowerMeshes = [];
+    this.gardenBushes = [];
     this.splashInstances = [];
     this.sunbeams = [];
     this.breezeFX = [];
@@ -349,6 +350,7 @@ export class Diorama3DRenderer {
     this.savedCamera = null;
     this.skyTexture = null;
     this.weather = weatherScene();
+    this.season = "spring";
     this.selectedRoomId = null;
     this.selectedLightId = null;
     this.selectedLamp = false;
@@ -636,6 +638,7 @@ export class Diorama3DRenderer {
       bush.position.set(px, py, pz);
       bush.castShadow = true;
       g.add(bush);
+      this.gardenBushes.push({ mesh: bush, color: col });
 
       const cap = new THREE.Mesh(
         new THREE.SphereGeometry(r * 0.96, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.46),
@@ -1622,6 +1625,7 @@ export class Diorama3DRenderer {
     this.emissiveBulbs = [];
     this.exteriorSconces = [];
     this.flowerMeshes = [];
+    this.gardenBushes = [];
     this.splashInstances = [];
     this.sunbeams = [];
     this.breezeFX = [];
@@ -2504,6 +2508,21 @@ export class Diorama3DRenderer {
     }
   }
 
+  setSeason(season) {
+    this.season = ["spring", "summer", "autumn", "winter"].includes(season) ? season : "spring";
+    this.updateGarden();
+  }
+
+  updateGarden() {
+    const autumn = ["#c58345", "#ce9953", "#d7a95f"];
+    this.gardenBushes.forEach(({ mesh, color }, index) => {
+      mesh.material.color.set(this.season === "autumn" ? autumn[index % 3] : color);
+      if (this.season === "winter") mesh.material.color.multiplyScalar(0.72);
+    });
+    for (const flower of this.flowerMeshes) flower.visible = this.weather.sky !== "snow" && this.season !== "winter" && this.season !== "autumn";
+    if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+  }
+
   setWeather(weather) {
     this.weather = weather ?? weatherScene();
     const t = WEATHER_THEMES[this.weather.sky] ?? WEATHER_THEMES.neutral;
@@ -2536,7 +2555,7 @@ export class Diorama3DRenderer {
       s.shadeMat.color.set(sconceOn ? "#fff4df" : "#c8c2b8");
     }
     for (const sb of this.sunbeams) sb.opacity = this.weather.sky === "day" ? 0.14 : 0.0;
-    for (const fl of this.flowerMeshes) fl.visible = this.weather.sky !== "snow";
+    this.updateGarden();
 
     if (this.snowGroup) this.snowGroup.visible = this.weather.sky === "snow";
     if (this.puddleGroup) this.puddleGroup.visible = this.weather.sky === "rain";

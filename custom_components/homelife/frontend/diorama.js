@@ -1,3 +1,4 @@
+import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { lightingEntityType } from "./lighting.js";
 import { residentThought, localizedHabit } from "./resident-thought.js";
@@ -78,6 +79,8 @@ export const dioramaLayout = `
           <details class="camera-settings">
             <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("camera")}</summary>
             <div class="camera-menu">
+              <button type="button" data-diorama-action="ambient-sound" data-diorama-text="ambientEnable" aria-pressed="false"></button>
+              <span class="ambient-status" role="status"></span>
               <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
               <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
               <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
@@ -516,6 +519,7 @@ export class DioramaView {
       if ([15, 30, 60].includes(savedRate)) this.frameRate = savedRate;
     } catch { /* The default still works when browser storage is unavailable. */ }
     this.stageVisible = true;
+    this.ambient = new AmbientSound();
     this.overlayCache = null;
     this.journalFilter = "all";
     this.journalDate = "";
@@ -662,6 +666,7 @@ export class DioramaView {
     this.stageObserver = typeof IntersectionObserver === "function"
       ? new IntersectionObserver((entries) => {
           this.stageVisible = entries[0]?.isIntersecting ?? false;
+          void this.ambient.setVisible(this.stageVisible && !document.hidden && !this.root.hidden).catch(() => {});
           if (this.stageVisible) this.wake();
           else this.stop();
         })
@@ -670,6 +675,7 @@ export class DioramaView {
     this.onMotionChange = () => this.wake();
     this.renderFrame = this.renderFrame.bind(this);
     this.onVisibilityChange = () => {
+      void this.ambient.setVisible(!document.hidden && this.stageVisible && !this.root.hidden).catch(() => {});
       if (document.hidden) { this.cancelLongPress?.(); this.stop(); }
       else if (!this.root.hidden) this.wake();
     };
@@ -1062,6 +1068,10 @@ export class DioramaView {
 
   disconnect() {
     this.cancelLongPress?.();
+    void this.ambient.dispose().catch(() => {});
+    const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
+    ambientButton?.setAttribute("aria-pressed", "false");
+    if (ambientButton && this.copy) ambientButton.textContent = this.copy.ambientEnable;
     this.areaToken++;
     this.areaLoading = false;
     this.resize.disconnect();
@@ -1077,6 +1087,7 @@ export class DioramaView {
     this.condition = undefined;
     this.rendererFailed = false;
     this.contextLost = false;
+    this.season = undefined;
   }
 
   stop() {
@@ -1215,6 +1226,7 @@ export class DioramaView {
     this.pending = pending || !live;
 
     const renderer = this.ensureRenderer();
+    if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }
     const world = room?.apartment;
 
     if (room !== this.room) {
@@ -1299,6 +1311,7 @@ export class DioramaView {
       this.root.querySelectorAll("[data-diorama-text]").forEach((node) => {
         node.textContent = copy[node.dataset.dioramaText];
       });
+      this.find('[data-diorama-action="ambient-sound"]').textContent = copy[this.ambient.enabled ? "ambientMute" : "ambientEnable"];
       this.find(".frame-rate-select").setAttribute("aria-label", copy.frameRate);
       this.root.querySelectorAll("[data-diorama-title]").forEach((node) => {
         node.title = copy[node.dataset.dioramaTitle];
@@ -3036,7 +3049,7 @@ export class DioramaView {
         let text = this.copy[`journal_${entry.event}`] ?? entry.event;
         if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
         if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
-        textEl.textContent = `${who}${this.copy.residentName === "모리" ? "" : " "}${text}`;
+        textEl.textContent = entry.event.startsWith("season_") ? text : `${who}${this.copy.residentName === "모리" ? "" : " "}${text}`;
         li.append(timeEl, textEl);
         return li;
       }));
@@ -3158,6 +3171,20 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "ambient-sound") {
+      const status = this.find(".ambient-status");
+      try {
+        if (this.ambient.enabled) await this.ambient.mute();
+        else await this.ambient.enable(!document.hidden && this.stageVisible && !this.root.hidden);
+        status.textContent = "";
+      } catch {
+        void this.ambient.dispose().catch(() => {});
+        status.textContent = this.copy.ambientUnavailable;
+      }
+      button.setAttribute("aria-pressed", String(this.ambient.enabled));
+      button.textContent = this.copy[this.ambient.enabled ? "ambientMute" : "ambientEnable"];
+      return;
+    }
     if (action === "open-more-info") {
       const info = this.selectedObjectInfo();
       if (info) this.openMoreInfo(linkedEntityForHit({ type: info.targetType, id: info.id }, this.room, this.world));
