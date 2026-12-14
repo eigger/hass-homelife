@@ -68,6 +68,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert response.status == 200
     assert "homelife-panel" in await response.text()
     for asset in (
+        "lovelace-card.js",
         "lighting.js",
         "diorama.js",
         "diorama-scene.js",

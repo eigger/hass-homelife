@@ -30,6 +30,17 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Add a read-only dashboard card by registering the versioned JavaScript module in **Settings → Dashboards → Resources** as a JavaScript module. Update the version in the resource URL after upgrading HomeLife. The card requires an administrator because it uses the same admin-only live subscription as the sidebar.
+
+```yaml
+# Resource URL (JavaScript module): /homelife_frontend/1.10.0/lovelace-card.js
+type: custom:homelife-card
+mini: true             # optional; compact card
+room: bedroom          # optional virtual room ID; omit for whole home
+```
+
+The room selector changes the camera view, and the card shows resident activities. Drag to orbit; use the zoom buttons or mouse wheel. It pauses rendering and unsubscribes while hidden or off-screen. It never edits the home or controls devices.
+
 In Edit mode, explicitly link a virtual room to a Home Assistant area and optionally use its name. Entity pickers suggest matches from that area, including entities that inherit their area from a device. In Live mode, hold a linked object to open its Home Assistant details without toggling it; Edit mode also offers a details button.
 
 Open a resident card to greet or play with them; cats and dogs can also be petted. Interactions build a persistent bond, and awake companions gain fun from play or petting. Each resident has a short cooldown, and sleeping or reading residents respond appropriately without changing Mori’s reading routine or controlling devices.
