@@ -23,20 +23,28 @@ A room simulation that reacts to a real Home Assistant light.
 
 1. Copy `custom_components/homelife` into the `custom_components` directory of your Home Assistant configuration. Use Home Assistant 2026.9.3 or later.
 2. Restart Home Assistant. Go to **Settings → Devices & services → Add integration** and choose **HomeLife**.
-3. As an administrator, open **HomeLife** from the sidebar and select the bedroom on the floor plan. Connect one light, click the lamp to turn the real light on, then use the real switch to turn it off.
-4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return to the bedroom and click the book.
+3. As an administrator, open **HomeLife** from the sidebar. Select the bedroom and choose **Open room**. Connect one light, click the lamp to turn the real light on, then use the real switch to turn it off.
+4. Turn the light back on. After about 45 seconds the resident starts reading at the desk. Leave the panel, turn the light off at home, then return and click the book.
 
 Manual installation is available from this repository. HACS ZIP installation requires a published release.
 
 ## Apartment floor plan
 
-HomeLife opens to a floor plan of the whole home. Select a room on the map to see its interior and lighting. Use **Whole home** to go back.
+HomeLife opens on the floor plan. The default Korean apartment has a bedroom, entrance hallway and kitchen. Select a space on the map to open it. Choose **Edit layout** to add, rename or delete a room. When adding a room, choose its type and the wall it shares with the selected room. The plan previews the room and its doorway.
 
-Choose **Edit floor plan** to add rooms, save names, manage ceiling-light connections or delete rooms. Select a space and choose **+ Add room**, then choose its type and wall. The plan previews the room and shared doorway and selects the new room after saving. The original bedroom and rooms connecting other rooms cannot be deleted.
+Use **Move room** to attach an end room to a different wall. Choose the neighboring room and wall, then adjust the position along the wall. **Apply** saves the room, doorway and existing lights together. **Cancel** discards the preview. The original bedroom and rooms that connect other spaces are protected. Once the bedroom is ready, Mori briefly visits an adjacent room during a rest and returns through the same doorway.
 
-To connect a real light directly, select a room and choose **Connect an existing Home Assistant light**. Search by name, entity ID or area, then select a light to create a connected ceiling fixture at the room center. The same light can be used in other rooms; within one room, manage its existing fixture instead. Use **Light connection** on a fixture to replace its light or select **Game light** to unlink it. To place a virtual fixture manually, choose **Add ceiling light**. Click or tap a position in the room, or enter its coordinates, to preview the fixture and light pool; choose **Apply** to save or **Cancel** to discard. Select a fixture to preview a move, turn it on or off, or connect it to a Home Assistant light. Lit fixtures show independent pools in the plan and room view. Linked light brightness and RGB color are reflected when Home Assistant reports them. One Home Assistant light can be linked to several rooms. State updates appear on the floor plan, and the bedroom lighting also affects Mori's routine.
+To connect a real light directly, select a room, open **Edit layout** and choose **Connect a Home Assistant light or switch**. Search by name, entity ID, area, or type and choose an entity to place a linked ceiling light at the room center. The same light can be used in other rooms; within one room, manage its existing fixture instead. Use **Light connection** to change the device or select **Game light** to unlink it. The bedside lamp also accepts both lights and switches. Choose **Add ceiling light**, or select a light on the plan and choose **Move light**, to preview its position. Drag it or tap a position in the room, then choose **Place** to save. Selecting a light also lets you switch it, connect it to Home Assistant or delete it. Lit fixtures show independent pools in the plan and room view. Linked light brightness and RGB color are reflected when Home Assistant reports them. A switch provides on/off control and uses the default light color. The same device can be linked to several rooms. State updates appear on the floor plan, and the bedroom lighting also affects Mori's routine.
+
+Choose **Add furniture** to pick an armchair, bed, table, sofa, bookcase, potted plant, dresser, rug, or side table. Drag it anywhere the item fits inside the room and choose **Place**. Select placed furniture on the plan to move or delete it. Furniture stays in the room when the room moves and retains its coordinates across a restart.
 
 Existing HomeLife installations keep their bedroom, lamp, chair and book trace on upgrade. The floor plan opens with the starter hall and kitchen. Theme artwork and colors are registered in [themes.js](custom_components/homelife/frontend/themes.js) separately from the floor plan, fixture coordinates and Home Assistant entities.
+
+## Diorama and outdoor weather
+
+Switch between **Floor plan** and **Diorama** at the top. Both read the saved house layout: adding, moving, or deleting rooms, furniture, and lights on the floor plan appears in the 3D cutaway diorama on a garden base. Drag to rotate 360°, scroll or pinch to zoom, use **Reset view** to return to the front angle, and click any room to select or open it.
+
+The diorama reads current conditions from an available Home Assistant [weather entity](https://www.home-assistant.io/integrations/weather/), displaying sunny beams and clouds, gentle rain with yard puddles, falling snow with snow accumulation, cloudy overcast skies, or clear night stars and fireflies. The **Home Assistant weather** selector saves your preferred source for the home. Leave it on **Automatic** to use the first available weather entity. The scene uses neutral lighting when no weather data is available.
 
 ## Game design
 
@@ -53,7 +61,7 @@ One resident lives in a furnished room in the Home Assistant sidebar. Connect a 
 The resident can be a person, a small monster or another kind of character.
 
 1. **Connect a light.** Select a Home Assistant light in the tutorial and bind it to the lamp. The lamp controls the real light and reflects changes made at home.
-2. **Move the chair.** Use **Overhead** to move the reading chair and **Close up** to observe the resident. The resident walks to wherever you place the chair.
+2. **Move the chair.** Use the **Floor plan** to move the reading chair and **Close up** to observe the resident. The resident walks to wherever you place the chair.
 3. **Life goes on away from the screen.** Time spent awake, napping or resting affects tiredness. The resident can respond differently to lights-out at the same time on two different days.
 4. **Two responses to lights-out.** A tired resident leaves the book open on the desk and goes to bed. A rested resident who wants to keep reading takes it to the chair.
 5. **Find the book.** Click the book on the desk or by the chair to read why it was left there.

@@ -1,0 +1,175 @@
+.diorama {
+  color: #f2ebda;
+  border: 1px solid var(--line, #505743);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #2a3026;
+}
+.diorama-stage {
+  position: relative;
+  isolation: isolate;
+  min-height: 310px;
+  height: min(53vw, 68dvh, 720px);
+  background: #61768c;
+}
+.diorama-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.diorama-stage canvas.is-dragging {
+  cursor: grabbing;
+}
+.diorama-weather,
+.diorama-hint,
+.diorama-reset {
+  position: absolute;
+  border: 1px solid #d8e3ef38;
+  color: #f3f7fb;
+  background: #262c35d9;
+  backdrop-filter: blur(4px);
+}
+.diorama-weather {
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 140px);
+  padding: 8px 13px;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px #1c242e38;
+  pointer-events: none;
+}
+.diorama-weather strong,
+.diorama-weather .weather-place {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.diorama-weather .weather-place {
+  color: #c4d0de;
+  font-size: 12px;
+}
+.diorama-weather .weather-place:empty { display: none; }
+.weather-indicator {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: #c6d0d5;
+}
+[data-sky="rain"] .weather-indicator { background: #7fcdf2; }
+[data-sky="snow"] .weather-indicator { background: #eff7ff; }
+[data-sky="day"] .weather-indicator { background: #ffd269; }
+[data-sky="night"] .weather-indicator { background: #b7c4ff; }
+.diorama-hint {
+  top: 12px;
+  right: 12px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #d6e1ec;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+.diorama-hint.is-faded { opacity: 0.4; }
+.diorama-reset {
+  right: 12px;
+  bottom: 12px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.diorama-reset:disabled { opacity: 0.55; cursor: default; }
+.diorama-room-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #ffd87570;
+  background: #262c35e6;
+  color: #fff6dc;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 3px 10px #151b234d;
+  will-change: transform;
+}
+.diorama-fallback {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  color: #dce5ee;
+  background: #262c35cc;
+}
+.diorama-fallback[hidden] { display: none; }
+.diorama-controls,
+.diorama-room {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.diorama-controls {
+  padding: 12px 14px;
+  justify-content: space-between;
+  border-top: 1px solid var(--line, #505743);
+}
+.diorama-controls label {
+  display: block;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+}
+.diorama-room label,
+.diorama-source label {
+  width: 100%;
+}
+.diorama-room {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.diorama-room label { grid-column: 1 / -1; }
+.diorama-source {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.diorama-controls select,
+.diorama-open {
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 7px;
+  background: #333a2e;
+  color: #f2ebda;
+  font: inherit;
+}
+.diorama-open {
+  background: var(--lime, #d3dfad);
+  border-color: transparent;
+  color: #27311f;
+  font-weight: 600;
+}
+.diorama-controls :disabled { opacity: .58; }
+@container room-content (max-width: 560px) {
+  .diorama-stage { height: min(92vw, 57dvh); }
+  .diorama-hint { display: none; }
+  .diorama-weather { max-width: calc(100% - 24px); }
+  .diorama-controls > div { flex: 1 1 100%; }
+}

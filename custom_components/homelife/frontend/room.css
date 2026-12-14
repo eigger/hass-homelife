@@ -153,7 +153,7 @@ h2 {
 }
 @container room-content (min-width: 740px) {
   .room-workspace,
-  .floor-plan[data-editing="true"] {
+  .floor-plan {
     grid-template-columns: minmax(0, 1fr) minmax(240px, 29%);
     gap: clamp(14px, 2.3vw, 24px);
   }
@@ -183,11 +183,14 @@ h2 {
   border-top: 1px solid var(--line);
 }
 .room-tools button:not(.cameras button),
-.plan-navigation button,
-.plan-navigation select,
 .plan-toolbar button,
 .plan-toolbar select,
 .plan-toolbar input,
+.object-actions button,
+.furniture-options button,
+.plan-placement button,
+.plan-placement select,
+.plan-placement input,
 dialog button,
 dialog select {
   min-height: 40px;
@@ -334,14 +337,22 @@ button:not(:disabled):hover {
 .scene[data-bedroom="true"][data-light="unavailable"][data-room-lit="false"]::after {
   opacity: 0.65;
 }
+.scene-furniture {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.scene-furniture > span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
 .tiles {
   position: absolute;
   inset: 0;
 }
 .prop,
 .resident,
-.reason,
-.targets button {
+.reason {
   position: absolute;
   left: var(--x);
   top: var(--y);
@@ -481,18 +492,6 @@ button:not(:disabled):hover {
 .reason[data-side="above"] {
   top: calc(var(--y) - 8%);
   transform: translate(var(--message-x), -100%);
-}
-.targets button {
-  z-index: 9;
-  min-height: 34px;
-  border: 2px dashed #594b35;
-  border-radius: 4px;
-  background: #f8e4b5;
-  color: #30392b;
-  padding: 4px clamp(5px, 1cqw, 12px);
-  font-size: clamp(11px, 1.7cqw, 15px);
-  white-space: nowrap;
-  box-shadow: 0 3px #5a472e60;
 }
 [data-camera="overview"] .chair {
   width: 25%;

@@ -1,74 +1,101 @@
-import { drawSprite, scenePositions } from "./room-art.js";
+import { drawSprite, furnitureArt, scenePositions } from "./room-art.js";
+import { planEntrance } from "./floor-plan-geometry.js";
 import { themeFor } from "./themes.js";
-import { lightPool } from "./lighting.js";
+import { lightingEntityType, lightPool } from "./lighting.js";
 
 export const planLayout = `
   <section class="floor-plan" hidden>
-    <div class="plan-navigation" hidden>
-      <div class="plan-room-picker">
-        <label for="plan-room-list" data-plan-text="selectRoom"></label>
-        <select id="plan-room-list" class="plan-room-list"></select>
-      </div>
-      <button class="open-room" type="button" data-plan-action="open-room" data-plan-text="openRoom"></button>
-      <button class="create-room" type="button" data-plan-action="create-room" data-plan-text="addRoom"></button>
-    </div>
-    <div class="plan-toolbar" hidden>
-      <h2 class="selected-room"></h2>
-      <form class="plan-add-room" hidden>
-        <label><span data-plan-text="roomType"></span><select name="kind"></select></label>
-        <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
-        <p class="room-preview-status" role="status"></p>
-        <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
-        <button type="submit" data-plan-text="saveRoom"></button>
-        <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
-      </form>
-      <form class="plan-rename-room">
-        <label><span data-plan-text="roomName"></span><input name="roomName" maxlength="60" required></label>
-        <button type="submit" data-plan-text="renameRoom"></button>
-      </form>
-      <p class="remove-room-reason" role="status"></p>
-      <section class="plan-fixtures">
-        <button class="connect-existing" type="button" data-plan-action="connect-existing" data-plan-text="connectExisting"></button>
-        <div class="fixture-row">
-          <label><span data-plan-text="ceilingLights"></span><select class="fixture-list"></select></label>
-          <button type="button" data-plan-action="add-fixture" data-plan-text="addCeiling"></button>
-        </div>
-        <div class="fixture-controls" hidden>
-          <span class="fixture-state" role="status"></span>
-          <button type="button" data-plan-action="toggle"></button>
+    <div class="map-card">
+      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
+      <div class="object-actions" hidden>
+        <strong class="object-name"></strong>
+        <div>
           <button type="button" data-plan-action="move" data-plan-text="moveLight"></button>
+          <button type="button" data-plan-action="move-furniture" data-plan-text="moveFurniture"></button>
+          <button type="button" data-plan-action="toggle"></button>
           <button type="button" data-plan-action="bind" data-plan-text="lightBinding"></button>
           <button class="danger" type="button" data-plan-action="remove-fixture" data-plan-text="removeFixture"></button>
+          <button class="danger" type="button" data-plan-action="remove-furniture" data-plan-text="removeFurniture"></button>
         </div>
-      </section>
+      </div>
+      <div class="furniture-picker" hidden>
+        <strong data-plan-text="chooseFurniture"></strong>
+        <div class="furniture-options"></div>
+      </div>
       <form class="plan-placement" hidden>
-        <p data-plan-text="placeLight"></p>
-        <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
-        <label><span data-plan-text="horizontal"></span><input type="number" name="x" min="10" max="90" required></label>
-        <label><span data-plan-text="vertical"></span><input type="number" name="y" min="10" max="90" required></label>
-        <button type="submit" data-plan-text="apply"></button>
-        <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
+        <p class="placement-hint"></p>
+        <details class="placement-coordinates">
+          <summary data-plan-text="positionCoordinates"></summary>
+          <div>
+            <label><span data-plan-text="horizontal"></span><input type="number" name="x" min="10" max="90" required></label>
+            <label><span data-plan-text="vertical"></span><input type="number" name="y" min="10" max="90" required></label>
+          </div>
+        </details>
+        <div class="placement-actions">
+          <button class="confirm-placement" type="submit" data-plan-text="placeObject"></button>
+          <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
+          <button class="danger" type="button" data-plan-action="remove-placement" data-plan-text="deleteObject" hidden></button>
+        </div>
       </form>
-      <button class="danger remove-room" type="button" data-plan-action="remove-space" data-plan-text="removeRoom"></button>
-      <form class="plan-binding" hidden>
-        <label><span data-plan-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
-        <label><span data-plan-text="choose"></span><select name="entity"></select></label>
-        <p class="binding-details"></p>
-        <p class="binding-status" role="status"></p>
-        <button type="submit" data-plan-text="apply"></button>
-        <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
-      </form>
-    </div>
-    <div class="map-card">
       <p class="plan-summary" aria-live="polite"></p>
-      <div class="map-scroll" tabindex="0"><div class="apartment-map"></div></div>
     </div>
+    <aside class="plan-toolbar">
+      <div class="plan-selection">
+        <h2 class="selected-room"></h2>
+        <div class="map-room-actions">
+          <button type="button" data-plan-action="enter-room" data-plan-text="openRoom"></button>
+          <button type="button" data-plan-action="edit-plan" data-plan-text="editPlan" aria-controls="plan-edit" aria-expanded="false"></button>
+          <button type="button" data-plan-action="add-fixture" data-plan-text="addCeiling"></button>
+          <button type="button" data-plan-action="add-furniture" data-plan-text="addFurniture" aria-expanded="false" hidden></button>
+        </div>
+      </div>
+      <div class="plan-edit" id="plan-edit" hidden>
+        <div class="plan-navigation">
+          <button type="button" data-plan-action="create-room" data-plan-text="addRoom"></button>
+          <button type="button" data-plan-action="move-space" data-plan-text="moveRoom"></button>
+        </div>
+        <form class="plan-add-room" hidden>
+          <label class="room-kind"><span data-plan-text="roomType"></span><select name="kind"></select></label>
+          <label class="room-anchor" hidden><span data-plan-text="anchorRoom"></span><select name="anchor"></select></label>
+          <label><span data-plan-text="sharedWall"></span><select name="side"></select></label>
+          <div class="room-offset" hidden>
+            <label for="room-offset" data-plan-text="wallOffset"></label>
+            <div class="offset-buttons">
+              <button type="button" data-plan-action="offset-down" data-offset="-1" data-plan-label="offsetDown">−</button>
+              <input id="room-offset" type="number" name="offset" value="0" required>
+              <button type="button" data-plan-action="offset-up" data-offset="1" data-plan-label="offsetUp">+</button>
+            </div>
+          </div>
+          <p class="room-preview-status" role="status"></p>
+          <button type="button" data-plan-action="view-plan" data-plan-text="viewPlan"></button>
+          <button type="submit" data-plan-text="saveRoom"></button>
+          <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
+        </form>
+        <form class="plan-rename-room">
+          <label><span data-plan-text="roomName"></span><input name="roomName" maxlength="60" required></label>
+          <button type="submit" data-plan-text="renameRoom"></button>
+        </form>
+        <p class="remove-room-reason" role="status"></p>
+        <section class="plan-fixtures">
+          <button class="connect-existing" type="button" data-plan-action="connect-existing" data-plan-text="connectExisting"></button>
+          <label class="fixture-picker"><span data-plan-text="ceilingLights"></span><select class="fixture-list"></select></label>
+        </section>
+        <button class="danger remove-room" type="button" data-plan-action="remove-space" data-plan-text="removeRoom"></button>
+        <form class="plan-binding" hidden>
+          <label><span data-plan-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
+          <label><span data-plan-text="choose"></span><select name="entity"></select></label>
+          <p class="binding-details"></p>
+          <p class="binding-status" role="status"></p>
+          <button type="submit" data-plan-text="apply"></button>
+          <button type="button" data-plan-action="cancel" data-plan-text="cancel"></button>
+        </form>
+      </div>
+    </aside>
   </section>
 `;
 
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
 const sides = ["north", "east", "south", "west"];
-const limit = (percent) => Math.max(10, Math.min(90, Math.round(percent)));
 const element = (tag, classes) =>
   Object.assign(document.createElement(tag), { className: classes });
 
@@ -102,39 +129,40 @@ export class FloorPlanView {
     this.find(".plan-add-room").addEventListener("submit", (event) =>
       this.addRoom(event),
     );
-    this.find(".plan-add-room").addEventListener("change", () => this.refresh());
-    this.find(".plan-room-list").addEventListener("change", (event) => {
-      if (!this.pending) this.selectRoom(event.currentTarget.value);
+    this.find(".plan-add-room").addEventListener("change", (event) => {
+      if (event.target.name === "anchor") this.moveAnchor = event.target.value;
+      this.refresh();
     });
+    this.find("[name=offset]").addEventListener("input", () => this.refresh());
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
       event.preventDefault();
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && await this.request("rename_space", { room_id: this.roomId, name })) this.refresh();
     });
-    this.find(".plan-placement").addEventListener("input", (event) => {
-      const { x, y } = event.currentTarget.elements;
-      if (this.draftTargetIsCurrent() && x.validity.valid && y.validity.valid && Number.isFinite(x.valueAsNumber) && Number.isFinite(y.valueAsNumber)) {
-        this.draft.x = x.valueAsNumber;
-        this.draft.y = y.valueAsNumber;
-        this.renderMap();
+    const placement = this.find(".plan-placement");
+    placement.addEventListener("input", (event) => {
+      const { x, y } = placement.elements;
+      if (x.validity.valid && y.validity.valid) {
+        this.setDraft(x.valueAsNumber, y.valueAsNumber);
       }
     });
-    this.find(".plan-placement").addEventListener("submit", (event) => {
+    placement.addEventListener("submit", (event) => {
       event.preventDefault();
-      const { x, y } = event.currentTarget.elements;
-      this.placeFixture(x.valueAsNumber, y.valueAsNumber);
+      void this.confirmPlacement();
     });
+    const map = this.find(".apartment-map");
+    map.addEventListener("pointerdown", (event) => this.startDrag(event));
+    map.addEventListener("pointermove", (event) => this.dragObject(event));
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      map.addEventListener(type, (event) => this.finishDrag(event));
+    }
     this.find(".plan-binding").addEventListener("submit", (event) =>
       this.bindFixture(event),
     );
     this.find(".plan-binding [name=search]").addEventListener("input", () => this.updateBindingOptions());
     this.find(".plan-binding [name=entity]").addEventListener("change", () => this.updateBindingStatus());
     this.find(".fixture-list").addEventListener("change", (event) => {
-      this.bindingToken = (this.bindingToken ?? 0) + 1;
-      this.loadingBindings = false;
-      this.lightId = event.currentTarget.value;
-      this.mode = "";
-      this.refresh();
+      this.selectRoom(this.roomId, event.currentTarget.value || undefined);
     });
     root.addEventListener("click", (event) => this.clicked(event));
   }
@@ -143,22 +171,16 @@ export class FloorPlanView {
     return this.world?.lights.find((light) => light.id === this.lightId);
   }
 
-  update(room, copy, pending, visible, editing) {
+  get furniture() {
+    return this.world?.furniture?.find((item) => item.id === this.itemId);
+  }
+
+  update(room, copy, pending, visible) {
+    if (room !== this.room) this.snapshotReceivedAt = performance.now();
     this.room = room;
     this.world = room?.apartment;
     this.copy = copy;
     this.pending = pending;
-    if (editing !== this.editing) {
-      this.editing = editing;
-      this.mode = "";
-      this.draft = null;
-      this.bindingToken = (this.bindingToken ?? 0) + 1;
-      this.loadingBindings = false;
-      this.mapRoomId = null;
-      this.root.dataset.editing = String(editing);
-      this.find(".plan-navigation").hidden = !editing;
-      this.find(".plan-toolbar").hidden = !editing;
-    }
     this.root.hidden = !visible || !this.world;
     if (!this.root.hidden) this.refresh();
   }
@@ -189,10 +211,14 @@ export class FloorPlanView {
     const fixtures = world.lights.filter(
       (light) => light.room_id === selected.id,
     );
-    if (!fixtures.some(({ id }) => id === this.lightId))
-      this.lightId = fixtures[0]?.id;
+    if (!fixtures.some(({ id }) => id === this.lightId)) this.lightId = undefined;
+    if (world.furniture?.some(({ id }) => id === this.nextItemId)) {
+      this.itemId = this.nextItemId;
+      this.nextItemId = null;
+    }
+    if (this.furniture?.room_id !== selected.id) this.itemId = undefined;
     const current = this.fixture;
-    if (["add", "move"].includes(this.mode) && !this.draftTargetIsCurrent()) {
+    if (this.draft && !this.draftTargetIsCurrent()) {
       this.draft = null;
       this.mode = "";
     }
@@ -228,18 +254,21 @@ export class FloorPlanView {
       node.textContent = copy[node.dataset.planText];
     });
     this.find(".map-scroll").setAttribute("aria-label", copy.apartment);
-    this.find(".selected-room").textContent = this.roomName(selected);
-    const roomList = this.find(".plan-room-list");
-    options(
-      roomList,
-      world.spaces.map((space) => [space.id, this.roomName(space)]),
-      selected.id,
-    );
-    roomList.disabled = this.pending;
+    const selectedName = this.roomName(selected);
+    this.find(".selected-room").textContent = selectedName;
+    this.root.querySelectorAll("[data-plan-label]").forEach((node) => {
+      node.setAttribute("aria-label", copy[node.dataset.planLabel]);
+    });
+    this.find(".plan-edit").hidden = !this.editing;
+    this.root.toggleAttribute("data-editing", Boolean(this.editing));
+    const edit = this.find("[data-plan-action=edit-plan]");
+    edit.textContent = copy[this.editing ? "finishEditing" : "editPlan"];
+    edit.setAttribute("aria-expanded", String(Boolean(this.editing)));
     const protectedRoom = selected.id === this.room.id;
-    const connected = world.doors.filter((door) => door.rooms.includes(selected.id)).length > 1;
-    this.find(".remove-room-reason").textContent = protectedRoom ? copy.protectedRoom : connected ? copy.room_connects_spaces : "";
-    this.find(".remove-room").disabled = this.pending || protectedRoom || connected;
+    const doorCount = world.doors.filter((door) => door.rooms.includes(selected.id)).length;
+    this.find(".remove-room-reason").textContent = protectedRoom ? copy.protectedRoom : doorCount > 1 ? copy.room_connects_spaces : "";
+    this.find(".remove-room").disabled = this.pending || protectedRoom || doorCount > 1;
+    this.find("[data-plan-action=move-space]").disabled = this.pending || protectedRoom || doorCount !== 1;
     const nameInput = this.find("[name=roomName]");
     if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && this.root.getRootNode().activeElement !== nameInput)) {
       nameInput.value = this.roomName(selected);
@@ -247,9 +276,7 @@ export class FloorPlanView {
       this.nameValue = selected.name;
     }
     nameInput.disabled = this.pending;
-    this.find(".plan-add-room").hidden = this.mode !== "create-room";
-    this.find(".create-room").disabled = this.pending;
-    for (const action of ["open-room", "remove-fixture"]) {
+    for (const action of ["enter-room", "edit-plan", "create-room", "remove-fixture"]) {
       this.find(`[data-plan-action=${action}]`).disabled = this.pending;
     }
     options(
@@ -262,27 +289,38 @@ export class FloorPlanView {
     );
     options(
       this.find(".fixture-list"),
-      fixtures.map((light, index) => [
-        light.id,
-        `${copy.ceilingLight} ${index + 1}${light.name ? " · " + light.name : ""}`,
-      ]),
-      this.lightId,
+      [["", copy.selectFixture], ...fixtures.map((light, index) => [
+        light.id, light.name ?? `${copy.ceilingLight} ${index + 1}`,
+      ])],
+      this.lightId ?? "",
     );
     this.find(".fixture-list").disabled = !fixtures.length || this.pending;
-    this.find(".fixture-list").closest("label").hidden = fixtures.length === 0;
-    this.find(".fixture-controls").hidden = !current;
-    if (current) {
-      this.find(".fixture-state").textContent =
-        `${copy[current.state]} · ${current.name ?? copy.virtualLight}`;
-      const toggle = this.find("[data-plan-action=toggle]");
-      toggle.textContent =
-        copy[current.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
-      toggle.disabled = this.pending || current.state === "unavailable";
-    }
-    this.find(".plan-placement").hidden = !["add", "move"].includes(this.mode);
+    this.find(".fixture-picker").hidden = fixtures.length === 0;
+    this.refreshFurniturePicker();
+    const placing = Boolean(this.draft);
+    this.root.toggleAttribute("data-placing", placing);
+    this.find(".plan-placement").hidden = !placing;
+    this.find(".placement-hint").textContent = copy[this.draft?.kind ? "placeFurniture" : "placeLight"];
+    const removeDraft = this.find("[data-plan-action=remove-placement]");
+    removeDraft.hidden = !this.draft?.objectId;
+    removeDraft.disabled = this.pending;
+    for (const input of this.find(".plan-placement").querySelectorAll("input")) input.disabled = this.pending;
+    this.find(".plan-summary").hidden = placing || this.mode === "furniture-picker";
+    const item = this.furniture;
+    this.find(".object-actions").hidden = placing || this.mode === "furniture-picker" || (!current && !item);
+    this.find(".object-name").textContent = current
+      ? `${current.name ?? copy.ceilingLight} · ${copy[current.state]}`
+      : item ? this.furnitureName(item.kind) : "";
+    for (const action of ["toggle", "move", "bind", "remove-fixture"])
+      this.find(`[data-plan-action=${action}]`).hidden = !current;
+    for (const action of ["move-furniture", "remove-furniture"])
+      this.find(`[data-plan-action=${action}]`).hidden = !item;
+    const toggle = this.find("[data-plan-action=toggle]");
+    toggle.textContent = copy[current?.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
+    toggle.disabled = this.pending || current?.state === "unavailable";
     this.find(".plan-binding").hidden = !["bind", "connect-existing"].includes(this.mode) || (this.mode === "bind" && !current);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit], [data-plan-action=add-fixture], [data-plan-action=connect-existing], [data-plan-action=move], [data-plan-action=bind]",
+      "form button[type=submit], [data-plan-action=add-fixture], [data-plan-action=connect-existing], [data-plan-action=move], [data-plan-action=bind], [data-plan-action=move-furniture], [data-plan-action=add-furniture], [data-plan-action=remove-furniture]",
     )) {
       button.disabled =
         this.pending ||
@@ -295,27 +333,27 @@ export class FloorPlanView {
       if (this.bindingLights) this.updateBindingStatus();
       else this.find(".plan-binding button[type=submit]").disabled = true;
     }
-    this.preview = this.mode === "create-room" ? this.roomPreview(selected) : null;
-    this.find(".room-preview-status").textContent = this.preview?.occupied ? copy.room_overlap : this.preview ? copy.previewRoom : "";
-    this.find(".plan-add-room button[type=submit]").disabled = this.pending || !this.preview || this.preview.occupied;
+    this.refreshRoomPlacement(selected);
     this.renderMap();
-    if (this.editing && this.mapRoomId !== selected.id) {
-      this.mapRoomId = selected.id;
-      this.revealRoom();
+    const previewKey = this.preview && !this.preview.occupied
+      ? `${this.preview.x},${this.preview.y},${this.preview.width},${this.preview.height}`
+      : null;
+    const roomKey = `${selected.id}:${selected.x},${selected.y}`;
+    if (this.mapRoomKey !== roomKey || this.previewKey !== previewKey) {
+      this.mapRoomKey = roomKey;
+      this.previewKey = previewKey;
+      this.revealRoom(previewKey ? ".preview-door" : '.plan-space[data-selected="true"]');
     }
     if (addedRoom) {
-      this.focusRoom(selected.id);
+      this.find('.plan-space[data-selected="true"] .space-hit')?.focus({ preventScroll: true });
     }
   }
 
-  focusRoom(roomId) {
-    this.find(`.plan-space[data-id="${CSS.escape(roomId)}"] .space-hit`)
-      ?.focus({ preventScroll: true });
-  }
-
-  revealRoom() {
+  revealRoom(selector) {
     const scroll = this.find(".map-scroll");
-    const room = this.find('.plan-space[data-selected="true"]').getBoundingClientRect();
+    const target = this.find(selector);
+    if (!target) return;
+    const room = target.getBoundingClientRect();
     const viewport = scroll.getBoundingClientRect();
     const left = viewport.left + scroll.clientLeft;
     const top = viewport.top + scroll.clientTop;
@@ -327,32 +365,83 @@ export class FloorPlanView {
       : Math.max(0, room.bottom - top - scroll.clientHeight);
   }
 
-  roomPreview(anchor) {
-    const kind = this.find("[name=kind]").value;
-    const side = this.find("[name=side]").value;
-    const [width, height] = this.world.room_sizes[kind];
-    const x = anchor.x + (side === "east" ? anchor.width : side === "west" ? -width : 0);
-    const y = anchor.y + (side === "south" ? anchor.height : side === "north" ? -height : 0);
-    const occupied = this.world.spaces.some((room) => x < room.x + room.width && room.x < x + width && y < room.y + room.height && room.y < y + height);
+  refreshRoomPlacement(selected) {
+    const form = this.find(".plan-add-room");
+    const moving = this.mode === "move-space";
+    const visible = moving || this.mode === "create-room";
+    form.hidden = !visible;
+    this.preview = null;
+    if (!visible) return;
+
+    const { anchor, kind, side, offset } = form.elements;
+    this.find(".room-kind").hidden = moving;
+    this.find(".room-anchor").hidden = !moving;
+    this.find(".room-offset").hidden = !moving;
+    offset.disabled = !moving;
+    let origin = selected;
+    if (moving) {
+      const targets = this.world.spaces.filter(({ id }) => id !== selected.id);
+      options(anchor, targets.map((space) => [space.id, this.roomName(space)]),
+        targets.some(({ id }) => id === this.moveAnchor) ? this.moveAnchor : targets[0]?.id);
+      origin = targets.find(({ id }) => id === anchor.value);
+    }
+    if (origin) {
+      const vertical = side.value === "east" || side.value === "west";
+      const [width, height] = moving
+        ? [selected.width, selected.height] : this.world.room_sizes[kind.value];
+      const min = 1 - (vertical ? height : width);
+      const max = (vertical ? origin.height : origin.width) - 1;
+      offset.min = min;
+      offset.max = max;
+      if (moving && Number.isFinite(offset.valueAsNumber) && !offset.validity.valid) {
+        offset.value = Math.max(min, Math.min(max, offset.valueAsNumber));
+      }
+      if (!moving || offset.validity.valid) {
+        this.preview = this.roomPreview(origin, side.value, moving ? offset.valueAsNumber : 0,
+          width, height, moving ? selected.kind : kind.value, moving ? selected.id : null);
+      }
+      this.find("[data-offset='-1']").disabled = this.pending || offset.valueAsNumber <= min;
+      this.find("[data-offset='1']").disabled = this.pending || offset.valueAsNumber >= max;
+    }
+    this.find(".room-preview-status").textContent = this.preview?.occupied
+      ? this.copy.room_overlap : this.preview
+        ? this.copy[moving ? "previewMoveRoom" : "previewRoom"] : "";
+    const submit = form.querySelector("[type=submit]");
+    submit.textContent = this.copy[moving ? "apply" : "saveRoom"];
+    submit.disabled = this.pending || !this.preview || this.preview.occupied;
+  }
+
+  roomPreview(anchor, side, offset, width, height, kind, roomId) {
     const vertical = side === "east" || side === "west";
-    return { x, y, width, height, occupied, kind, door: vertical
-      ? { x: Math.max(anchor.x, x), y: anchor.y + Math.min(anchor.height, height) / 2, axis: "vertical" }
-      : { x: anchor.x + Math.min(anchor.width, width) / 2, y: Math.max(anchor.y, y), axis: "horizontal" } };
+    const x = anchor.x + (side === "east" ? anchor.width : side === "west" ? -width : 0)
+      + (vertical ? 0 : offset);
+    const y = anchor.y + (side === "south" ? anchor.height : side === "north" ? -height : 0)
+      + (vertical ? offset : 0);
+    const occupied = this.world.spaces.some((room) => room.id !== roomId
+      && x < room.x + room.width && room.x < x + width
+      && y < room.y + room.height && room.y < y + height);
+    const door = vertical
+      ? { x: Math.max(anchor.x, x), y: (Math.max(anchor.y, y) + Math.min(anchor.y + anchor.height, y + height)) / 2, axis: "vertical" }
+      : { x: (Math.max(anchor.x, x) + Math.min(anchor.x + anchor.width, x + width)) / 2, y: Math.max(anchor.y, y), axis: "horizontal" };
+    return { x, y, width, height, occupied, kind, door, roomId };
   }
 
   renderMap() {
     const { world, room } = this;
     const map = this.find(".apartment-map");
+    const visit = room.resident.visit;
     const signature = JSON.stringify([
       world,
       room.lamp,
       room.chair.spot,
       room.resident.activity,
+      visit?.started_at,
+      visit?.room_id,
       room.book.trace?.location,
       this.roomId,
       this.lightId,
+      this.itemId,
       this.mode,
-      this.editing,
       this.copy.apartment,
       this.pending,
       this.preview,
@@ -361,7 +450,9 @@ export class FloorPlanView {
     if (this.mapSignature === signature) return;
     this.mapSignature = signature;
     const focused = this.root.getRootNode().activeElement?.dataset.planKey;
-    const bounds = this.preview && !this.preview.occupied ? [...world.spaces, this.preview] : world.spaces;
+    const preview = this.preview && !this.preview.occupied ? this.preview : null;
+    const spaces = preview ? world.spaces.filter(({ id }) => id !== preview.roomId) : world.spaces;
+    const bounds = preview ? [...spaces, preview] : spaces;
     const minX = Math.min(...bounds.map(({ x }) => x));
     const minY = Math.min(...bounds.map(({ y }) => y));
     const width =
@@ -369,8 +460,8 @@ export class FloorPlanView {
     const height =
       Math.max(...bounds.map((space) => space.y + space.height)) - minY;
     map.style.aspectRatio = `${width} / ${height}`;
+    map.style.minWidth = `${width * 47}px`;
     map.style.setProperty("--plan-ratio", width / height);
-    map.style.minWidth = this.editing ? `${width * 51}px` : "";
     map.dataset.mode = this.mode;
     const palette = themeFor(world.theme);
     map.dataset.theme = palette.id;
@@ -378,13 +469,13 @@ export class FloorPlanView {
       map.style.setProperty(`--plan-${key}`, palette[key]);
     }
 
-    const tiles = world.spaces.map((space) => {
+    const tiles = spaces.map((space) => {
       const tile = element("div", "plan-space");
       tile.dataset.id = space.id;
       tile.dataset.kind = space.kind;
       tile.dataset.lit = String(space.lit);
       tile.dataset.lampOn = String(space.id === room.id && room.lamp.state === "on");
-      tile.dataset.selected = String(this.editing && this.roomId === space.id);
+      tile.dataset.selected = String(this.roomId === space.id);
       const lights = world.lights.filter((light) => light.room_id === space.id);
       tile.dataset.hasLight = String(
         Boolean(lights.length || (space.id === "home" && room.lamp.entity_id)),
@@ -406,29 +497,25 @@ export class FloorPlanView {
       hit.disabled = this.pending;
       hit.dataset.planAction = "space";
       hit.dataset.planKey = `space-${space.id}`;
-      if (this.editing) hit.setAttribute("aria-pressed", String(this.roomId === space.id));
+      hit.setAttribute("aria-pressed", String(this.roomId === space.id));
       const label = element("span", "space-name");
       label.textContent = this.roomName(space);
-      hit.setAttribute("aria-label", label.textContent);
       hit.append(label);
-      if (space.id === "home") {
+      if (space.id === room.id) {
         const positions = scenePositions("overview", room);
-        for (const [prop, sprite] of [
-          ["chair", "chair"],
-          ["book", "book"],
-          [
-            "resident",
-            room.resident.activity === "sleep" ? "sleep" : "resident",
-          ],
-        ]) {
+        const props = [["book", "book"]];
+        if (!visit) props.push(["resident", room.resident.activity === "sleep" ? "sleep" : "resident"]);
+        for (const [prop, sprite] of props) {
           const canvas = element("canvas", `map-prop map-${prop}`);
           canvas.setAttribute("aria-hidden", "true");
           position(canvas, ...positions[prop]);
           tile.append(canvas);
           void drawSprite(canvas, "overview", sprite);
         }
+      }
+      if (space.id === (visit?.room_id ?? room.id) && (!visit || visit.phase === "visit")) {
         const marker = element("span", "space-mori");
-        const activity = this.copy[room.resident.activity + "Activity"];
+        const activity = this.copy[visit ? "visitActivity" : room.resident.activity + "Activity"];
         marker.textContent = this.copy.residentName;
         marker.title = activity;
         marker.setAttribute("aria-label", activity);
@@ -441,88 +528,113 @@ export class FloorPlanView {
         hit.append(glow);
       }
       for (const fixture of lights) {
-        if (fixture.state === "on" && !(this.mode === "move" && this.draft?.lightId === fixture.id)) tile.append(lightPool(fixture));
+        if (fixture.state === "on" && this.draft?.objectId !== fixture.id) tile.append(lightPool(fixture));
       }
-      if (this.draft && this.draft.roomId === space.id) {
-        tile.append(lightPool(this.draft, false, true));
-        const draftMarker = element("span", "ceiling-marker draft-marker");
-        draftMarker.setAttribute("aria-hidden", "true");
-        position(draftMarker, this.draft.x, this.draft.y);
-        tile.append(draftMarker);
+      for (const item of world.furniture ?? []) {
+        if (item.room_id !== space.id || this.draft?.objectId === item.id) continue;
+        tile.append(this.furnitureMarker(item, false));
+      }
+      if (this.draft?.roomId === space.id) {
+        if (this.draft.kind) {
+          tile.append(this.furnitureMarker(this.draft, true));
+        } else {
+          tile.append(lightPool(this.draft, false, true));
+          const marker = element("button", "ceiling-marker draft-marker");
+          marker.type = "button";
+          marker.disabled = this.pending;
+          marker.dataset.state = "on";
+          marker.dataset.planAction = "drag-object";
+          marker.dataset.planKey = "placement";
+          marker.setAttribute("aria-label", this.copy.dragLightHandle);
+          position(marker, this.draft.x, this.draft.y);
+          tile.append(marker);
+        }
       }
       tile.append(hit);
       for (const fixture of lights) {
-        const marker = element(this.editing ? "button" : "span", "ceiling-marker");
+        if (this.draft?.objectId === fixture.id) continue;
+        const marker = element("button", "ceiling-marker");
+        marker.type = "button";
+        marker.disabled = this.pending;
+        marker.dataset.planAction = "select-fixture";
+        marker.dataset.planKey = `light-${fixture.id}`;
+        marker.dataset.id = fixture.id;
         marker.dataset.state = fixture.state;
         position(marker, fixture.x, fixture.y);
-        if (this.editing) {
-          marker.type = "button";
-          marker.disabled = this.pending;
-          marker.dataset.planAction = "select-fixture";
-          marker.dataset.planKey = `light-${fixture.id}`;
-          marker.dataset.id = fixture.id;
-          marker.setAttribute(
-            "aria-label",
-            `${fixture.name ?? this.copy.ceilingLight} · ${this.copy[fixture.state]}`,
-          );
-          marker.setAttribute("aria-pressed", String(fixture.id === this.lightId));
-        } else {
-          marker.setAttribute("aria-hidden", "true");
-        }
+        marker.setAttribute(
+          "aria-label",
+          `${fixture.name ?? this.copy.ceilingLight} · ${this.copy[fixture.state]}`,
+        );
+        marker.setAttribute(
+          "aria-pressed",
+          String(fixture.id === this.lightId),
+        );
         tile.append(marker);
       }
       return tile;
     });
-    if (this.preview && !this.preview.occupied) {
-      const preview = element("div", "plan-preview");
-      position(preview, ((this.preview.x - minX) / width) * 100, ((this.preview.y - minY) / height) * 100);
-      preview.style.width = `${this.preview.width / width * 100}%`;
-      preview.style.height = `${this.preview.height / height * 100}%`;
-      preview.textContent = this.copy[this.preview.kind];
-      preview.setAttribute("aria-hidden", "true");
-      tiles.push(preview);
+    if (preview) {
+      const node = element("div", "plan-preview");
+      position(node, ((preview.x - minX) / width) * 100, ((preview.y - minY) / height) * 100);
+      node.style.width = `${preview.width / width * 100}%`;
+      node.style.height = `${preview.height / height * 100}%`;
+      const art = palette.rooms[preview.kind];
+      if (art) node.style.setProperty("--plan-art", `url("${art}")`);
+      node.textContent = this.copy[preview.kind];
+      node.setAttribute("aria-hidden", "true");
+      tiles.push(node);
     }
-    const doors = this.preview && !this.preview.occupied ? [...world.doors, { ...this.preview.door, preview: true }] : world.doors;
+    const doors = preview
+      ? [...world.doors.filter(({ rooms }) => !rooms.includes(preview.roomId)),
+        { ...preview.door, preview: true }]
+      : world.doors;
     const openings = doors.map((door) => {
-      const node = element("span", "shared-door");
+      const node = element("span", door.preview ? "shared-door preview-door" : "shared-door");
       node.dataset.axis = door.axis;
-      if (door.preview) node.classList.add("preview-door");
-      position(
-        node,
-        ((door.x - minX) / width) * 100,
-        ((door.y - minY) / height) * 100,
-      );
-      node.style.setProperty(
-        "--door-size",
-        `${66 / (door.axis === "vertical" ? height : width)}%`,
-      );
+      position(node, ((door.x - minX) / width) * 100, ((door.y - minY) / height) * 100);
+      node.style.setProperty("--door-span", `${65 / (door.axis === "vertical" ? height : width)}%`);
       node.setAttribute("aria-hidden", "true");
       return node;
     });
-    const hall = world.spaces.find(({ id }) => id === "hall");
-    const hallBelow =
-      hall &&
-      (world.doors.some(
-        ({ x, y, rooms }) =>
-          rooms.includes("hall") && y === hall.y + hall.height && x > hall.x,
-      ) ||
-        (this.roomId === hall.id &&
-          this.preview &&
-          !this.preview.occupied &&
-          this.preview.door.y === hall.y + hall.height &&
-          this.preview.door.axis === "horizontal"));
-    if (hall && !hallBelow) {
-      const entrance = element("span", "apartment-entry");
-      position(
-        entrance,
-        ((hall.x + hall.width / 2 - minX) / width) * 100,
-        ((hall.y + hall.height - minY) / height) * 100,
-      );
-      entrance.style.width = `${65 / width}%`;
-      entrance.setAttribute("aria-hidden", "true");
-      openings.push(entrance);
+    const entry = planEntrance(bounds);
+    if (entry) {
+      const node = element("span", "apartment-entry");
+      node.dataset.axis = entry.axis;
+      position(node, ((entry.x - minX) / width) * 100, ((entry.y - minY) / height) * 100);
+      node.style.setProperty("--door-span", `${65 / (entry.axis === "vertical" ? height : width)}%`);
+      node.title = this.copy.entryDoor;
+      node.setAttribute("role", "img");
+      node.setAttribute("aria-label", this.copy.entryDoor);
+      openings.push(node);
     }
     map.replaceChildren(...tiles, ...openings);
+    if (visit && !preview) {
+      const home = world.spaces.find(({ id }) => id === room.id);
+      const guestRoom = world.spaces.find(({ id }) => id === visit.room_id);
+      if (home && guestRoom) {
+        const [bedroomX, bedroomY] = scenePositions("overview", room).resident;
+        const start = [home.x + home.width * bedroomX / 100, home.y + home.height * bedroomY / 100];
+        const stop = [guestRoom.x + guestRoom.width / 2, guestRoom.y + guestRoom.height / 2];
+        const steps = visit.phase === "back" ? [stop, visit.door, start] : [start, visit.door, stop];
+        const frames = steps.map(([x, y]) => ({
+          left: `${(x - minX) * 100 / width}%`,
+          top: `${(y - minY) * 100 / height}%`,
+        }));
+        const sprite = element("canvas", "map-prop map-walker");
+        sprite.style.width = `${45 / width}%`;
+        sprite.style.left = frames[2].left;
+        sprite.style.top = frames[2].top;
+        sprite.setAttribute("role", "img");
+        sprite.setAttribute("aria-label", this.copy[visit.phase === "visit" ? "visitActivity" : "walkActivity"]);
+        map.append(sprite);
+        void drawSprite(sprite, "overview", "resident");
+        if (visit.phase !== "visit" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const duration = visit.duration * 1000;
+          const motion = sprite.animate(frames, { duration, fill: "both" });
+          motion.currentTime = Math.min(duration, visit.elapsed * 1000 + performance.now() - this.snapshotReceivedAt);
+        }
+      }
+    }
     if (focused)
       [...map.querySelectorAll("[data-plan-key]")]
         .find((node) => node.dataset.planKey === focused)
@@ -531,52 +643,196 @@ export class FloorPlanView {
 
   async addRoom(event) {
     event.preventDefault();
-    if (this.mode !== "create-room" || this.preview?.occupied) return;
-    const { kind, side } = event.currentTarget.elements;
-    const result = await this.request("add_space", {
-      anchor: this.roomId,
-      kind: kind.value,
-      side: side.value,
-    });
-    if (!result) return;
-    this.nextRoomId = result.room_id;
-    this.lightId = null;
+    if (!this.preview || this.preview.occupied || !["create-room", "move-space"].includes(this.mode)) return;
+    const { anchor, kind, side, offset } = event.currentTarget.elements;
+    const moving = this.mode === "move-space";
+    if (moving) {
+      const result = await this.request("move_space", {
+        room_id: this.roomId,
+        anchor: anchor.value,
+        side: side.value,
+        offset: offset.valueAsNumber,
+        expected_x: this.moveOrigin.x,
+        expected_y: this.moveOrigin.y,
+        target_x: this.preview.x,
+        target_y: this.preview.y,
+      });
+      if (!result) return;
+    } else {
+      const result = await this.request("add_space", {
+        anchor: this.roomId,
+        kind: kind.value,
+        side: side.value,
+      });
+      if (!result) return;
+      this.nextRoomId = result.room_id;
+      this.lightId = null;
+    }
     this.mode = "";
     this.refresh();
+    if (moving)
+      this.find('.plan-space[data-selected="true"] .space-hit')?.focus({ preventScroll: true });
+  }
+
+  furnitureName(kind) {
+    return this.copy[`furniture_${kind}`];
+  }
+
+  refreshFurniturePicker() {
+    const toggle = this.find("[data-plan-action=add-furniture]");
+    toggle.hidden = !this.world.furniture_sizes;
+    const open = this.mode === "furniture-picker";
+    toggle.setAttribute("aria-expanded", String(open));
+    this.find(".furniture-picker").hidden = !open;
+    if (!open || !this.world.furniture_sizes) return;
+    const list = this.find(".furniture-options");
+    if (list.dataset.language === this.copy.chooseFurniture && list.childElementCount) return;
+    list.dataset.language = this.copy.chooseFurniture;
+    list.replaceChildren(...Object.keys(this.world.furniture_sizes).map((kind) => {
+      const button = element("button", "furniture-option");
+      button.type = "button";
+      button.dataset.planAction = "furniture-kind";
+      button.dataset.kind = kind;
+      button.append(furnitureArt(kind), document.createTextNode(this.furnitureName(kind)));
+      return button;
+    }));
+  }
+
+  furnitureMarker(item, dragging) {
+    const node = element("button", `furniture-marker${dragging ? " draft-marker" : ""}`);
+    const [width, height] = this.world.furniture_sizes[item.kind];
+    node.type = "button";
+    node.disabled = this.pending;
+    node.dataset.planAction = dragging ? "drag-object" : "select-furniture";
+    node.dataset.kind = item.kind;
+    node.dataset.planKey = dragging ? "placement" : `furniture-${item.id}`;
+    node.dataset.id = item.id ?? "";
+    node.style.width = `${width}%`;
+    node.style.height = `${height}%`;
+    node.setAttribute("aria-label", this.furnitureName(item.kind));
+    if (!dragging) node.setAttribute("aria-pressed", String(this.itemId === item.id));
+    position(node, item.x, item.y);
+    node.append(furnitureArt(item.kind));
+    return node;
   }
 
   draftTargetIsCurrent() {
     const draft = this.draft;
     if (!draft || this.mode !== draft.mode || this.roomId !== draft.roomId || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
-    if (draft.mode !== "move") return true;
-    const light = this.world.lights.find((item) => item.id === draft.lightId);
-    return Boolean(light && light.room_id === draft.roomId && this.lightId === draft.lightId && light.x === draft.originalX && light.y === draft.originalY);
+    if (!draft.objectId) return true;
+    const item = draft.kind ? this.furniture : this.fixture;
+    return Boolean(item && item.room_id === draft.roomId && item.id === draft.objectId
+      && item.x === draft.originalX && item.y === draft.originalY);
+  }
+
+  startDrag(event) {
+    if (this.pending || !event.isPrimary || event.button !== 0 || !this.draftTargetIsCurrent()
+      || !event.target.closest('[data-plan-action="drag-object"]')) return;
+    const bounds = event.target.closest(".plan-space").getBoundingClientRect();
+    const x = (event.clientX - bounds.left) * 100 / bounds.width;
+    const y = (event.clientY - bounds.top) * 100 / bounds.height;
+    this.drag = {
+      pointerId: event.pointerId, draft: this.draft,
+      x: this.draft.x, y: this.draft.y,
+      dx: x - this.draft.x, dy: y - this.draft.y,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  dragObject(event) {
+    if (this.drag?.pointerId !== event.pointerId || this.draft !== this.drag.draft) return;
+    const tile = this.find('.plan-space[data-selected="true"]');
+    if (!tile) return;
+    const bounds = tile.getBoundingClientRect();
+    this.setDraft((event.clientX - bounds.left) * 100 / bounds.width - this.drag.dx,
+      (event.clientY - bounds.top) * 100 / bounds.height - this.drag.dy);
+  }
+
+  finishDrag(event) {
+    const drag = this.drag;
+    if (drag?.pointerId !== event.pointerId) return;
+    this.drag = null;
+    if (this.draft !== drag.draft) return;
+    if (event.type === "pointerup") this.find(".draft-marker")?.focus({ preventScroll: true });
+    else this.setDraft(drag.x, drag.y);
   }
 
   setDraft(x, y) {
-    if (!this.draftTargetIsCurrent()) return;
-    this.draft.x = limit(x);
-    this.draft.y = limit(y);
-    const inputs = this.find(".plan-placement").elements;
-    inputs.x.value = this.draft.x;
-    inputs.y.value = this.draft.y;
-    this.renderMap();
+    if (this.pending || !this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const { elements } = this.find(".plan-placement");
+    this.draft.x = Math.max(Number(elements.x.min), Math.min(Number(elements.x.max), Math.round(x)));
+    this.draft.y = Math.max(Number(elements.y.min), Math.min(Number(elements.y.max), Math.round(y)));
+    elements.x.value = this.draft.x;
+    elements.y.value = this.draft.y;
+    const pool = this.find(".draft-pool");
+    pool?.style.setProperty("--light-x", `${this.draft.x}%`);
+    pool?.style.setProperty("--light-y", `${this.draft.y}%`);
+    const marker = this.find(".draft-marker");
+    if (marker) position(marker, this.draft.x, this.draft.y);
   }
 
-  async placeFixture(x, y) {
-    if (!this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
-    const draft = this.draft;
-    const moving = draft.mode === "move";
-    const result = await this.request(moving ? "move_fixture" : "add_fixture", {
-      ...(moving ? { light_id: draft.lightId, expected_x: draft.originalX, expected_y: draft.originalY } : { room_id: draft.roomId }),
-      x: limit(x), y: limit(y),
-    });
+  beginPlacement(mode, kind) {
+    this.mode = mode;
+    const object = mode === "move" ? this.fixture : mode === "move-furniture" ? this.furniture : null;
+    const [width, height] = kind ? this.world.furniture_sizes[kind] : [20, 20];
+    if (kind) this.lightId = undefined;
+    else this.itemId = undefined;
+    const x = object?.x ?? 50;
+    const y = object?.y ?? 50;
+    this.draft = {
+      mode, roomId: this.roomId, x, y, kind, objectId: object?.id,
+      originalX: object?.x, originalY: object?.y, brightness: object?.brightness, rgb_color: object?.rgb_color,
+    };
+    const { elements } = this.find(".plan-placement");
+    for (const [input, size, value] of [[elements.x, width, x], [elements.y, height, y]]) {
+      input.min = Math.ceil(size / 2);
+      input.max = 100 - Number(input.min);
+      input.value = value;
+    }
+    this.refresh();
+    this.find(".map-card").scrollIntoView({ block: "nearest" });
+    this.revealRoom('.plan-space[data-selected="true"]');
+    this.revealRoom(".draft-marker");
+    this.find(".draft-marker")?.focus({ preventScroll: true });
+  }
+
+  async confirmPlacement() {
+    if (this.pending || !this.draftTargetIsCurrent()) return;
+    const { kind, objectId, roomId, x, y, originalX, originalY } = this.draft;
+    const type = kind ? "furniture" : "fixture";
+    const target = objectId
+      ? { [kind ? "item_id" : "light_id"]: objectId, expected_x: originalX, expected_y: originalY }
+      : { room_id: roomId, ...(kind ? { kind } : {}) };
+    const result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
     if (!result) return;
-    if (!moving) this.nextLightId = result.light_id;
+    if (!objectId) {
+      if (kind) this.nextItemId = result.item_id;
+      else this.nextLightId = result.light_id;
+    }
     this.draft = null;
     this.mode = "";
     this.refresh();
-    this.find(".fixture-list").focus();
+    this.focusObject();
+  }
+
+  focusObject() {
+    const marker = this.itemId
+      ? this.find('.furniture-marker[aria-pressed="true"]')
+      : this.find('.ceiling-marker[aria-pressed="true"]');
+    (marker ?? this.find('.plan-space[data-selected="true"] .space-hit'))?.focus({ preventScroll: true });
+  }
+
+  async removeObject(furniture) {
+    const target = furniture ? this.furniture : this.fixture;
+    if (!target || !window.confirm(this.copy[furniture ? "confirmFurniture" : "confirmFixture"])) return;
+    const result = await (furniture ? this.request("remove_furniture", { item_id: target.id })
+      : this.request("remove_fixture", { light_id: target.id }));
+    if (!result) return;
+    this.draft = null;
+    this.mode = "";
+    this.refresh();
+    this.find(`[data-plan-action=${furniture ? "add-furniture" : "add-fixture"}]`)?.focus({ preventScroll: true });
   }
 
   bindingTargetIsCurrent() {
@@ -630,7 +886,8 @@ export class FloorPlanView {
     if (!this.bindingLights) return;
     const query = this.find(".plan-binding [name=search]").value.trim().toLocaleLowerCase();
     const filtered = this.bindingLights.filter(({name, entity_id, area}) =>
-      [name, entity_id, area].some((value) => value?.toLocaleLowerCase().includes(query)),
+      [name, entity_id, area, lightingEntityType(entity_id, this.copy)]
+        .some((value) => value?.toLocaleLowerCase().includes(query)),
     );
     const items = [["", this.copy.selectLight]];
     if (this.mode === "bind") items.push(["__virtual__", this.copy.virtualLight]);
@@ -638,7 +895,7 @@ export class FloorPlanView {
       const assigned = this.world.lights.filter((fixture) => fixture.entity_id === light.entity_id && (this.mode !== "bind" || fixture.id !== this.lightId))
         .map((fixture) => this.world.spaces.find((room) => room.id === fixture.room_id))
         .filter(Boolean).map((room) => this.roomName(room));
-      const label = [light.name, light.entity_id, light.area, this.copy[light.state] || this.copy.unavailable,
+      const label = [lightingEntityType(light.entity_id, this.copy), light.name, light.entity_id, light.area, this.copy[light.state] || this.copy.unavailable,
         assigned.length ? `${this.copy.assignedTo}: ${[...new Set(assigned)].join(", ")}` : null].filter(Boolean).join(" · ");
       items.push([light.entity_id, label]);
     }
@@ -663,7 +920,7 @@ export class FloorPlanView {
       if (bedroom) rooms.push(`${this.roomName(bedroom)} (${this.copy.lamp})`);
     }
     this.find(".binding-details").textContent = selected
-      ? [selected.name, selected.entity_id, selected.area, this.copy[selected.state] || this.copy.unavailable,
+      ? [lightingEntityType(selected.entity_id, this.copy), selected.name, selected.entity_id, selected.area, this.copy[selected.state] || this.copy.unavailable,
         rooms.length ? `${this.copy.assignedTo}: ${[...new Set(rooms)].join(", ")}` : null].filter(Boolean).join(" · ")
       : "";
     const duplicate = entityId && this.world.lights.some((light) => light.room_id === this.roomId && light.entity_id === entityId && (this.mode !== "bind" || light.id !== this.lightId));
@@ -697,13 +954,15 @@ export class FloorPlanView {
     }
   }
 
-  selectRoom(roomId, lightId) {
+  selectRoom(roomId, lightId, itemId) {
     this.bindingToken = (this.bindingToken ?? 0) + 1;
     this.loadingBindings = false;
     this.roomId = roomId;
     this.lightId = lightId;
+    this.itemId = itemId;
     this.nextRoomId = null;
     this.nextLightId = null;
+    this.nextItemId = null;
     this.mode = "";
     this.refresh();
   }
@@ -711,55 +970,88 @@ export class FloorPlanView {
   clicked(event) {
     const button = event.target.closest("[data-plan-action]");
     if (!button || this.pending) return;
-    if (["cancel", "create-room", "add-fixture", "move"].includes(button.dataset.planAction)) {
+    if (["cancel", "edit-plan", "create-room", "move-space", "add-fixture", "move", "add-furniture", "move-furniture", "furniture-kind"].includes(button.dataset.planAction)) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
     }
     switch (button.dataset.planAction) {
       case "space": {
         const tile = button.closest(".plan-space");
-        if (!this.editing) {
-          this.openRoom(tile.dataset.id);
+        if (this.draft) {
+          if (tile.dataset.id === this.roomId && event.detail) {
+            const bounds = tile.getBoundingClientRect();
+            this.setDraft((event.clientX - bounds.left) * 100 / bounds.width,
+              (event.clientY - bounds.top) * 100 / bounds.height);
+          }
           return;
         }
-        if (
-          tile.dataset.id === this.roomId &&
-          (this.mode === "add" || this.mode === "move")
-        ) {
-          if (event.detail === 0) return;
-          const bounds = tile.getBoundingClientRect();
-          this.setDraft(
-            ((event.clientX - bounds.left) * 100) / bounds.width,
-            ((event.clientY - bounds.top) * 100) / bounds.height,
-          );
-          return;
+        if (this.mode === "move-space" && tile.dataset.id !== this.roomId) {
+          this.moveAnchor = tile.dataset.id;
+          this.refresh();
+        } else if (this.mode !== "move-space") {
+          this.selectRoom(tile.dataset.id);
         }
-        this.selectRoom(tile.dataset.id, this.lightId);
         return;
       }
       case "select-fixture":
-        this.selectRoom(button.closest(".plan-space").dataset.id, button.dataset.id);
+        if (!this.draft) this.selectRoom(button.closest(".plan-space").dataset.id, button.dataset.id);
+        return;
+      case "select-furniture":
+        if (!this.draft) this.selectRoom(button.closest(".plan-space").dataset.id, undefined, button.dataset.id);
+        return;
+      case "drag-object":
         return;
       case "view-plan":
-        this.find(".map-scroll").focus();
+        if (this.preview && !this.preview.occupied) this.revealRoom(".preview-door");
+        this.find(".map-scroll").focus({ preventScroll: true });
         this.find(".map-scroll").scrollIntoView({ block: "nearest" });
         return;
+      case "edit-plan":
+        this.editing = !this.editing;
+        this.mode = "";
+        break;
       case "create-room":
         this.mode = "create-room";
         break;
-      case "add-fixture":
-      case "move": {
-        this.mode = button.dataset.planAction === "move" ? "move" : "add";
-        const { x, y } = this.find(".plan-placement").elements;
-        x.value = this.mode === "move" ? this.fixture.x : 50;
-        y.value = this.mode === "move" ? this.fixture.y : 50;
-        this.draft = { mode: this.mode, roomId: this.roomId, lightId: this.mode === "move" ? this.lightId : null,
-          originalX: this.mode === "move" ? this.fixture.x : null, originalY: this.mode === "move" ? this.fixture.y : null,
-          x: Number(x.value), y: Number(y.value),
-          brightness: this.mode === "move" ? this.fixture.brightness : null,
-          rgb_color: this.mode === "move" ? this.fixture.rgb_color : null };
+      case "move-space": {
+        const form = this.find(".plan-add-room");
+        this.mode = "move-space";
+        this.moveOrigin = this.world.spaces.find(({ id }) => id === this.roomId);
+        const door = this.world.doors.find(({ rooms }) => rooms.includes(this.roomId));
+        this.moveAnchor = door.rooms.find((id) => id !== this.roomId);
+        const anchor = this.world.spaces.find(({ id }) => id === this.moveAnchor);
+        if (door.axis === "vertical") {
+          form.elements.side.value = this.moveOrigin.x < anchor.x ? "west" : "east";
+          form.elements.offset.value = this.moveOrigin.y - anchor.y;
+        } else {
+          form.elements.side.value = this.moveOrigin.y < anchor.y ? "north" : "south";
+          form.elements.offset.value = this.moveOrigin.x - anchor.x;
+        }
         break;
       }
+      case "offset-down":
+      case "offset-up": {
+        const input = this.find("[name=offset]");
+        input.stepUp(Number(button.dataset.offset));
+        break;
+      }
+      case "add-fixture":
+        this.beginPlacement("add");
+        return;
+      case "move":
+        if (this.fixture) this.beginPlacement("move");
+        return;
+      case "add-furniture":
+        this.mode = this.mode === "furniture-picker" ? "" : "furniture-picker";
+        this.refresh();
+        if (this.mode) this.find(".furniture-option")?.focus();
+        return;
+      case "furniture-kind":
+        this.beginPlacement("add-furniture", button.dataset.kind);
+        return;
+      case "move-furniture":
+        if (this.furniture) this.beginPlacement("move-furniture", this.furniture.kind);
+        return;
       case "toggle":
         if (this.fixture)
           void this.request("set_fixture", {
@@ -768,7 +1060,7 @@ export class FloorPlanView {
             on: this.fixture.state !== "on",
           });
         return;
-      case "open-room":
+      case "enter-room":
         this.openRoom(this.roomId);
         return;
       case "remove-space":
@@ -776,21 +1068,40 @@ export class FloorPlanView {
           void this.request("remove_space", { room_id: this.roomId });
         return;
       case "remove-fixture":
-        if (this.fixture && window.confirm(this.copy.confirmFixture)) {
-          this.mode = "";
-          void this.request("remove_fixture", { light_id: this.lightId });
-        }
+        void this.removeObject(false);
+        return;
+      case "remove-furniture":
+        void this.removeObject(true);
+        return;
+      case "remove-placement":
+        void this.removeObject(Boolean(this.draft?.kind));
         return;
       case "connect-existing":
         void this.showBindings("connect-existing");
         return;
       case "bind":
-        if (this.fixture) void this.showBindings();
+        if (this.fixture) {
+          this.editing = true;
+          void this.showBindings();
+        }
         return;
-      case "cancel":
+      case "cancel": {
+        const placing = Boolean(this.draft);
+        const startAction = {
+          "create-room": "create-room",
+          "move-space": "move-space",
+          add: "add-fixture",
+          move: "move",
+          bind: "bind",
+          "connect-existing": "connect-existing",
+        }[this.mode];
         this.draft = null;
         this.mode = "";
-        break;
+        this.refresh();
+        if (placing) this.focusObject();
+        else this.find(`[data-plan-action="${startAction}"]`)?.focus({ preventScroll: true });
+        return;
+      }
     }
     this.refresh();
   }

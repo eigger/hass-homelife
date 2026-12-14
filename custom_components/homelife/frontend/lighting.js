@@ -1,3 +1,7 @@
+export function lightingEntityType(entityId, copy) {
+  return copy[entityId.startsWith("switch.") ? "switchEntity" : "lightEntity"];
+}
+
 // The close camera crops the room around its center; overhead uses plan coordinates.
 export function lightPosition(light, close = false) {
   return close
@@ -16,6 +20,6 @@ export function lightPool(light, close = false, preview = false) {
   const brightness = Number.isInteger(light.brightness) && light.brightness >= 0 && light.brightness <= 255
     ? light.brightness / 255 : 1;
   const visibleBrightness = preview ? Math.max(brightness, 0.35) : brightness;
-  pool.style.background = `radial-gradient(ellipse at ${x}% ${y}%, rgba(${rgb.join(",")},${0.72 * visibleBrightness}) 0%, rgba(${rgb.join(",")},${0.32 * visibleBrightness}) 25%, transparent 62%)`;
+  pool.style.background = `radial-gradient(ellipse at var(--light-x, ${x}%) var(--light-y, ${y}%), rgba(${rgb.join(",")},${0.72 * visibleBrightness}) 0%, rgba(${rgb.join(",")},${0.32 * visibleBrightness}) 25%, transparent 62%)`;
   return pool;
 }

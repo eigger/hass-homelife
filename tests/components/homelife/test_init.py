@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.simulation import DURATION, Activity, Tutorial
 
@@ -68,6 +69,12 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert "homelife-panel" in await response.text()
     for asset in (
         "lighting.js",
+        "diorama.js",
+        "diorama-scene.js",
+        "diorama-materials.js",
+        "diorama.css",
+        "floor-plan-geometry.js",
+        "vendor/three.module.min.js",
         "room-sprites.webp",
         "themes/korean-apartment/bedroom-close.webp",
         "themes/korean-apartment/bedroom-overhead.webp",
@@ -95,11 +102,31 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
     [
         ("subscribe", {}),
         ("lights", {}),
+        ("set_weather_source", {"entity_id": None}),
         ("bind", {"entity_id": LIGHT}),
         ("light", {"entity_id": LIGHT, "on": True}),
         ("chair", {"spot": "window"}),
+        ("add_furniture", {"room_id": "home", "kind": "bed", "x": 50, "y": 50}),
+        (
+            "move_furniture",
+            {"item_id": "chair", "x": 50, "y": 50, "expected_x": 42, "expected_y": 51},
+        ),
+        ("remove_furniture", {"item_id": "chair"}),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
         ("rename_space", {"room_id": "home", "name": "Study"}),
+        (
+            "move_space",
+            {
+                "room_id": "kitchen",
+                "anchor": "hall",
+                "side": "south",
+                "offset": 0,
+                "expected_x": 4,
+                "expected_y": 0,
+                "target_x": 3,
+                "target_y": 3,
+            },
+        ),
         ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
         ("remove_space", {"room_id": "kitchen"}),
         ("remove_fixture", {"light_id": "test"}),
@@ -404,6 +431,184 @@ async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_cli
     assert restored["apartment"] == apartment
 
 
+async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_client):
+    """The room, fixtures and one real doorway move together across a reload."""
+    client = await hass_ws_client()
+    assert (await _command(client, "rename_space", room_id="kitchen", name="Galley"))[
+        "success"
+    ]
+    created = await _command(
+        client, "add_fixture", room_id="kitchen", x=65, y=35, entity_id=LIGHT
+    )
+    before = (await _room(await hass_ws_client()))["apartment"]
+    request = {"room_id": "kitchen", "anchor": "hall", "expected_x": 4, "expected_y": 0}
+    for side, offset, error in (
+        ("south", 1, "invalid_room_offset"),
+        ("west", 0, "room_overlap"),
+    ):
+        failed = await _command(
+            client,
+            "move_space",
+            **request,
+            side=side,
+            offset=offset,
+            target_x=2,
+            target_y=3,
+        )
+        assert failed["error"]["message"] == error
+    blocked = await _command(
+        client,
+        "move_space",
+        room_id="hall",
+        anchor="home",
+        side="south",
+        offset=0,
+        expected_x=3,
+        expected_y=0,
+        target_x=0,
+        target_y=3,
+    )
+    assert blocked["error"]["message"] == "room_connects_spaces"
+    assert (await _room(await hass_ws_client()))["apartment"] == before
+
+    shifted_anchor = await _command(
+        client, "move_space", **request, side="south", offset=-1, target_x=3, target_y=3
+    )
+    assert shifted_anchor["error"]["message"] == "room_moved"
+    moved = await _command(
+        client, "move_space", **request, side="south", offset=-1, target_x=2, target_y=3
+    )
+    assert moved["success"]
+    after = (await _room(await hass_ws_client()))["apartment"]
+    kitchen = next(room for room in after["spaces"] if room["id"] == "kitchen")
+    assert (kitchen["name"], kitchen["x"], kitchen["y"]) == ("Galley", 2, 3)
+    assert after["doors"][-1] == {
+        "rooms": ["hall", "kitchen"],
+        "x": 3.5,
+        "y": 3,
+        "axis": "horizontal",
+    }
+    assert after["lights"] == before["lights"]
+    assert after["lights"][0]["id"] == created["result"]["light_id"]
+    stale = await _command(
+        client, "move_space", **request, side="east", offset=0, target_x=4, target_y=0
+    )
+    assert stale["error"]["message"] == "room_moved"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert (await _room(await hass_ws_client()))["apartment"] == after
+
+
+async def test_chair_placement_and_removal_persist_before_light_setup(
+    hass, entry, hass_ws_client
+):
+    """Furniture placement can be used independently of the light tutorial."""
+    client = await hass_ws_client()
+    assert (await _command(client, "chair", spot="window"))["success"]
+    assert (await _command(client, "chair", spot=None))["success"]
+    chair = (await _room(await hass_ws_client()))["chair"]
+    assert chair["spot"] is None
+    assert chair["position"] is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert (await _room(await hass_ws_client()))["chair"] == chair
+    client = await hass_ws_client()
+    assert (await _command(client, "chair", spot="corner"))["success"]
+    assert (await _room(await hass_ws_client()))["chair"]["position"] == chair["spots"][
+        "corner"
+    ]
+
+
+async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_client):
+    """All furniture uses room coordinates and old moves cannot overwrite a new one."""
+    client = await hass_ws_client()
+    initial = (await _room(await hass_ws_client()))["apartment"]["furniture"]
+    [chair] = initial
+    move = {
+        "item_id": chair["id"],
+        "expected_x": chair["x"],
+        "expected_y": chair["y"],
+        "x": 76,
+        "y": 65,
+    }
+    assert (await _command(client, "move_furniture", **move))["success"]
+    stale = await _command(client, "move_furniture", **(move | {"x": 67}))
+    assert stale["error"]["message"] == "furniture_moved"
+
+    invalid = await _command(
+        client, "add_furniture", room_id="home", kind="bed", x=50, y=10
+    )
+    assert invalid["error"]["message"] == "furniture_outside_room"
+    bed = await _command(
+        client, "add_furniture", room_id="home", kind="bed", x=58, y=31
+    )
+    table = await _command(
+        client, "add_furniture", room_id="kitchen", kind="table", x=45, y=69
+    )
+    assert bed["success"] and table["success"]
+    saved = await _room(await hass_ws_client())
+    assert saved["chair"]["spot"] is None
+    assert saved["chair"]["position"] == [76, 65]
+    assert {
+        (item["kind"], item["room_id"], item["x"], item["y"])
+        for item in saved["apartment"]["furniture"]
+    } == {
+        ("chair", "home", 76, 65),
+        ("bed", "home", 58, 31),
+        ("table", "kitchen", 45, 69),
+    }
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    restored = await _room(await hass_ws_client())
+    assert restored["chair"] == saved["chair"]
+    assert restored["apartment"]["furniture"] == saved["apartment"]["furniture"]
+
+    client = await hass_ws_client()
+    assert (
+        await _command(client, "remove_furniture", item_id=bed["result"]["item_id"])
+    )["success"]
+    assert (await _command(client, "remove_space", room_id="kitchen"))["success"]
+    assert (await _room(await hass_ws_client()))["apartment"]["furniture"] == [
+        chair | {"x": 76, "y": 65}
+    ]
+
+
+async def test_mori_visits_the_room_beyond_the_shared_door(
+    hass, entry, hass_ws_client, freezer
+):
+    """The plan receives outbound, visiting and return phases during a rest."""
+    client = await hass_ws_client()
+    created = await _command(client, "add_fixture", room_id="home", x=50, y=50)
+    assert (
+        await _command(
+            client,
+            "set_fixture",
+            light_id=created["result"]["light_id"],
+            entity_id=None,
+            on=True,
+        )
+    )["success"]
+    watcher = await hass_ws_client()
+    assert (await _room(watcher))["resident"]["visit"] is None
+    for seconds, phase in ((7, "out"), (3, "visit"), (12, "back")):
+        await _advance(hass, freezer, seconds)
+        resident = (await watcher.receive_json())["event"]["resident"]
+        assert resident["activity"] == Activity.REST
+        assert resident["visit"]["phase"] == phase
+        assert resident["visit"]["room_id"] == "hall"
+        assert resident["visit"]["door"] == [3, 2.62]
+
+    await _advance(hass, freezer, 3)
+    assert (await watcher.receive_json())["event"]["resident"]["visit"] is None
+    await _advance(hass, freezer, DURATION[Activity.REST] - 25)
+    assert (await watcher.receive_json())["event"]["resident"][
+        "activity"
+    ] == Activity.DESK
+
+
 async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
     """One Home Assistant light can update multiple rooms with a single call."""
     calls = []
@@ -464,6 +669,38 @@ async def test_mori_reads_by_a_ceiling_light_without_pairing_a_lamp(
     assert entry.runtime_data.room.trace.location == "chair"
 
 
+@pytest.mark.parametrize("spot", [None, "window"])
+async def test_v2_chair_migrates_to_furniture(hass, hass_storage, hass_ws_client, spot):
+    """A missing or previously moved chair retains its placement across the upgrade."""
+    apartment = Apartment.starter().dump()
+    del apartment["furniture"]
+    now = dt_util.utcnow().timestamp()
+    hass_storage["homelife.room"] = {
+        "key": "homelife.room",
+        "version": 2,
+        "minor_version": 1,
+        "data": {
+            "saved_at": now,
+            "apartment": apartment,
+            "light_id": None,
+            "tutorial": "connect",
+            "chair_spot": spot,
+            "resident": {"activity": "rest", "updated_at": now},
+            "trace": None,
+        },
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    room = await _room(await hass_ws_client())
+    assert room["chair"]["spot"] == spot
+    assert room["apartment"]["furniture"] == (
+        [{"id": "chair", "room_id": "home", "kind": "chair", "x": 52, "y": 34}]
+        if spot
+        else []
+    )
+
+
 async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_client):
     """The V1 chair, trace and light survive insertion into the floor plan."""
     now = dt_util.utcnow().timestamp()
@@ -497,6 +734,9 @@ async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_clien
     room = await _room(await hass_ws_client())
     assert room["lamp"]["entity_id"] == LIGHT
     assert room["chair"]["spot"] == "corner"
+    assert room["apartment"]["furniture"] == [
+        {"id": "chair", "room_id": "home", "kind": "chair", "x": 64, "y": 76}
+    ]
     assert room["book"]["trace"]["reason"] == "tired"
     assert [space["kind"] for space in room["apartment"]["spaces"]] == [
         "bedroom",
@@ -633,6 +873,108 @@ async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
     item = next(light for light in result if light["entity_id"] == registered.entity_id)
     assert item["area"] == "Entity room"
     assert item["state"] == "unavailable"
+
+
+async def test_switch_binding_controls_lamp_and_ceiling_fixture(
+    hass, entry, hass_ws_client
+):
+    """A linked switch uses switch services, mirrors external changes and survives reload."""
+    switch = "switch.bedroom_relay"
+    unsupported = "input_boolean.other"
+    attributes = {
+        "friendly_name": "Bedroom relay",
+        "brightness": 82,
+        "rgb_color": (1, 2, 3),
+    }
+    hass.states.async_set(switch, STATE_OFF, attributes)
+    hass.states.async_set(unsupported, STATE_ON)
+    calls = []
+
+    @callback
+    def set_switch(call):
+        calls.append((call.service, call.data["entity_id"]))
+        hass.states.async_set(
+            switch,
+            STATE_ON if call.service == "turn_on" else STATE_OFF,
+            attributes,
+            context=call.context,
+        )
+
+    hass.services.async_register("switch", "turn_on", set_switch)
+    hass.services.async_register("switch", "turn_off", set_switch)
+    client = await hass_ws_client()
+    candidates = (await _command(client, "lights"))["result"]
+    assert {item["entity_id"] for item in candidates} == {LIGHT, switch}
+    assert (await _command(client, "bind", entity_id=unsupported))["error"][
+        "message"
+    ] == "invalid_light"
+    assert (await _command(client, "bind", entity_id=switch))["success"]
+    added = await _command(
+        client, "add_fixture", room_id="kitchen", x=55, y=35, entity_id=switch
+    )
+    assert added["success"]
+    fixture_id = added["result"]["light_id"]
+    assert (await _command(client, "light", entity_id=switch, on=True))["success"]
+    await hass.async_block_till_done()
+    room = await _room(await hass_ws_client())
+    assert room["tutorial"] == "external_off"
+    assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_ON
+    assert room["apartment"]["lights"][0]["brightness"] is None
+    assert room["apartment"]["lights"][0]["rgb_color"] is None
+
+    hass.states.async_set(switch, STATE_OFF, attributes)
+    await hass.async_block_till_done()
+    room = await _room(await hass_ws_client())
+    assert room["tutorial"] == "done"
+    assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_OFF
+    assert calls == [("turn_on", switch)]
+    for on in (True, False):
+        assert (
+            await _command(
+                client, "set_fixture", light_id=fixture_id, entity_id=switch, on=on
+            )
+        )["success"]
+        await hass.async_block_till_done()
+    assert calls == [("turn_on", switch), ("turn_on", switch), ("turn_off", switch)]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    room = await _room(await hass_ws_client())
+    assert (
+        room["lamp"]["entity_id"]
+        == room["apartment"]["lights"][0]["entity_id"]
+        == switch
+    )
+    assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_OFF
+
+
+async def test_weather_source_is_validated_saved_and_reset(hass, entry, hass_ws_client):
+    """Weather preferences can be shared by panels and reset to automatic."""
+    source = "weather.home"
+    hass.states.async_set(
+        source, "rainy", {"temperature": 13, "temperature_unit": "°C"}
+    )
+    client = await hass_ws_client()
+    assert (await _command(client, "set_weather_source", entity_id=LIGHT))["error"][
+        "message"
+    ] == "invalid_weather"
+    assert (await _command(client, "set_weather_source", entity_id="weather.missing"))[
+        "error"
+    ]["message"] == "invalid_weather"
+    watcher = await hass_ws_client()
+    before = await _room(watcher)
+    assert before["weather_entity_id"] is None
+    assert (await _command(client, "set_weather_source", entity_id=source))["success"]
+    after = (await watcher.receive_json())["event"]
+    assert after["weather_entity_id"] == source
+    assert after["apartment"] == before["apartment"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client()
+    assert (await _room(await hass_ws_client()))["weather_entity_id"] == source
+    assert (await _command(client, "set_weather_source", entity_id=None))["success"]
+    assert (await _room(await hass_ws_client()))["weather_entity_id"] is None
 
 
 async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_client):

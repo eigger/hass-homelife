@@ -1,6 +1,6 @@
 """Persistent rooms, shared-wall doors and room-local ceiling lights."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
@@ -16,6 +16,19 @@ ROOM_SIZES = {
 }
 SIDES = ("north", "east", "south", "west")
 DEFAULT_THEME = "korean-apartment"
+READING_CHAIR_ID = "chair"
+READING_CHAIR_SPOTS = {"rug": (42, 51), "window": (52, 34), "corner": (64, 76)}
+FURNITURE_SIZES = {
+    "chair": (22, 22),
+    "bed": (28, 42),
+    "table": (31, 26),
+    "sofa": (42, 24),
+    "bookcase": (30, 15),
+    "plant": (16, 16),
+    "dresser": (25, 19),
+    "rug": (40, 33),
+    "side_table": (16, 16),
+}
 
 
 @dataclass
@@ -63,6 +76,17 @@ class CeilingLight:
 
 
 @dataclass
+class Furniture:
+    """One furniture item in room-local percentage coordinates."""
+
+    id: str
+    room_id: str
+    kind: str
+    x: int
+    y: int
+
+
+@dataclass
 class Apartment:
     """The connected floor plan, independent of the bedroom's simulation."""
 
@@ -70,6 +94,7 @@ class Apartment:
     doors: list[Door]
     lights: dict[str, CeilingLight] = field(default_factory=dict)
     theme: str = DEFAULT_THEME
+    furniture: dict[str, Furniture] = field(default_factory=dict)
 
     @classmethod
     def starter(cls) -> Apartment:
@@ -84,6 +109,11 @@ class Apartment:
                 Door((ROOM_ID, "hall"), 3, 2.62, "vertical"),
                 Door(("hall", "kitchen"), 4, 1.62, "vertical"),
             ],
+            furniture={
+                READING_CHAIR_ID: Furniture(
+                    READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]
+                )
+            },
         )
 
     @classmethod
@@ -97,6 +127,7 @@ class Apartment:
             ],
             {item["id"]: CeilingLight(**item) for item in data["lights"]},
             data.get("theme", DEFAULT_THEME),
+            {item["id"]: Furniture(**item) for item in data.get("furniture", [])},
         )
 
     def dump(self) -> dict:
@@ -106,6 +137,7 @@ class Apartment:
             "spaces": [asdict(space) for space in self.spaces.values()],
             "doors": [asdict(door) for door in self.doors],
             "lights": [asdict(light) for light in self.lights.values()],
+            "furniture": [asdict(item) for item in self.furniture.values()],
         }
 
     def add_space(self, anchor_id: str, kind: str, side: str) -> str:
@@ -115,6 +147,47 @@ class Apartment:
             width, height = ROOM_SIZES[kind]
         except KeyError as exc:
             raise HomeAssistantError("invalid_space") from exc
+        space = Space(uuid4().hex, kind, 0, 0, width, height)
+        space, door = self._placement(space, anchor, side, 0)
+        self.spaces[space.id] = space
+        self.doors.append(door)
+        return space.id
+
+    def move_space(
+        self,
+        room_id: str,
+        anchor_id: str,
+        side: str,
+        offset: int,
+        expected: tuple[int, int],
+        destination: tuple[int, int],
+    ) -> None:
+        """Reattach an end room without changing its identity or its fixtures."""
+        space = self.spaces.get(room_id)
+        anchor = self.spaces.get(anchor_id)
+        if space is None or anchor is None or room_id in (ROOM_ID, anchor_id):
+            raise HomeAssistantError("invalid_space")
+        if (space.x, space.y) != expected:
+            raise HomeAssistantError("room_moved")
+        connections = [door for door in self.doors if room_id in door.rooms]
+        if len(connections) != 1:
+            raise HomeAssistantError("room_connects_spaces")
+        placed, door = self._placement(space, anchor, side, offset)
+        if (placed.x, placed.y) != destination:
+            raise HomeAssistantError("room_moved")
+        self.spaces[room_id] = placed
+        self.doors[self.doors.index(connections[0])] = door
+
+    def _placement(
+        self, space: Space, anchor: Space, side: str, offset: int
+    ) -> tuple[Space, Door]:
+        """Calculate a collision-free placement and center the door on its shared wall."""
+        width, height = space.width, space.height
+        vertical = side in ("east", "west")
+        extent = anchor.height if vertical else anchor.width
+        size = height if vertical else width
+        if not 1 - size <= offset <= extent - 1:
+            raise HomeAssistantError("invalid_room_offset")
         x, y = anchor.x, anchor.y
         match side:
             case "north":
@@ -127,21 +200,25 @@ class Apartment:
                 x -= width
             case _:
                 raise HomeAssistantError("invalid_space")
-        space = Space(uuid4().hex, kind, x, y, width, height)
-        if any(space.overlaps(existing) for existing in self.spaces.values()):
+        x += 0 if vertical else offset
+        y += offset if vertical else 0
+        placed = replace(space, x=x, y=y)
+        if any(
+            placed.overlaps(existing)
+            for existing in self.spaces.values()
+            if existing.id != space.id
+        ):
             raise HomeAssistantError("room_overlap")
 
-        if side in ("east", "west"):
-            door_x = max(anchor.x, space.x)
-            door_y = anchor.y + min(anchor.height, height) / 2
+        if vertical:
+            door_x = max(anchor.x, x)
+            door_y = (max(anchor.y, y) + min(anchor.y + anchor.height, y + height)) / 2
             axis = "vertical"
         else:
-            door_x = anchor.x + min(anchor.width, width) / 2
-            door_y = max(anchor.y, space.y)
+            door_x = (max(anchor.x, x) + min(anchor.x + anchor.width, x + width)) / 2
+            door_y = max(anchor.y, y)
             axis = "horizontal"
-        self.spaces[space.id] = space
-        self.doors.append(Door((anchor_id, space.id), door_x, door_y, axis))
-        return space.id
+        return placed, Door((anchor.id, space.id), door_x, door_y, axis)
 
     def rename_space(self, room_id: str, name: str) -> None:
         """Persist a short, non-empty room name."""
@@ -172,6 +249,48 @@ class Apartment:
             for light_id, light in self.lights.items()
             if light.room_id != room_id
         }
+        self.furniture = {
+            item_id: item
+            for item_id, item in self.furniture.items()
+            if item.room_id != room_id
+        }
+
+    def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:
+        """Put an item in a room and designate its first bedroom chair for reading."""
+        if room_id not in self.spaces:
+            raise HomeAssistantError("invalid_space")
+        self._check_furniture_position(kind, x, y)
+        item_id = (
+            READING_CHAIR_ID
+            if kind == "chair"
+            and room_id == ROOM_ID
+            and READING_CHAIR_ID not in self.furniture
+            else uuid4().hex
+        )
+        item = self.furniture[item_id] = Furniture(item_id, room_id, kind, x, y)
+        return item
+
+    def move_furniture(
+        self, item_id: str, x: int, y: int, expected: tuple[int, int]
+    ) -> None:
+        """Move an item after checking that its previous position still matches."""
+        item = self.get_furniture(item_id)
+        if (item.x, item.y) != expected:
+            raise HomeAssistantError("furniture_moved")
+        self._check_furniture_position(item.kind, x, y)
+        item.x, item.y = x, y
+
+    def get_furniture(self, item_id: str) -> Furniture:
+        """Resolve a stored furniture ID."""
+        if (item := self.furniture.get(item_id)) is None:
+            raise HomeAssistantError("invalid_furniture")
+        return item
+
+    @staticmethod
+    def _check_furniture_position(kind: str, x: int, y: int) -> None:
+        width, height = FURNITURE_SIZES[kind]
+        if not (width <= 2 * x <= 200 - width and height <= 2 * y <= 200 - height):
+            raise HomeAssistantError("furniture_outside_room")
 
     def add_light(self, room_id: str, x: int, y: int) -> CeilingLight:
         """Add a virtual ceiling light to a valid position in the room."""

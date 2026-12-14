@@ -1,10 +1,12 @@
 import { messages } from "./strings.js";
-import { cameras, drawSprite, scenePositions } from "./room-art.js";
+import { drawSprite, furnitureArt, furniturePosition, scenePositions } from "./room-art.js";
 import { FloorPlanView, planLayout } from "./floor-plan.js";
-import { lightPool } from "./lighting.js";
+import { DioramaView, dioramaLayout } from "./diorama.js";
+import { lightingEntityType, lightPool } from "./lighting.js";
 import { themeFor } from "./themes.js";
 
 const WALK_TIME = 1250;
+const initialArt = themeFor().bedroomViews.close;
 const moduleVersion = import.meta.url.match(
   /\/homelife_frontend\/([^/]+)\//,
 )?.[1];
@@ -12,6 +14,7 @@ const moduleVersion = import.meta.url.match(
 const layout = `
   <link rel="stylesheet" href="${new URL("./room.css", import.meta.url)}">
   <link rel="stylesheet" href="${new URL("./floor-plan.css", import.meta.url)}">
+  <link rel="stylesheet" href="${new URL("./diorama.css", import.meta.url)}">
   <header class="bar">
     <ha-menu-button></ha-menu-button>
     <div class="bar-title">
@@ -22,18 +25,19 @@ const layout = `
   <div class="room-content">
     <main>
       <div class="heading">
-        <h1 data-text="houseOverview" tabindex="-1"></h1>
+        <h1 data-text="myRoom" tabindex="-1"></h1>
         <div class="view-switch" role="group">
-          <button type="button" data-action="plan" data-text="houseOverview" hidden></button>
-          <button type="button" data-action="edit-plan" data-text="editPlan"></button>
+          <button type="button" data-action="plan" data-text="apartment" aria-pressed="true"></button>
+          <button type="button" data-action="diorama" data-text="diorama" aria-pressed="false"></button>
         </div>
       </div>
       <p class="error" role="alert" hidden></p>
       <p class="panel-status" role="status" hidden></p>
-      <div class="room-workspace" hidden>
+      <div class="room-workspace">
         <div class="stage">
           <div class="scene" data-camera="close" data-light="unavailable">
-            <img class="scene-art" alt="">
+            <img class="scene-art" src="${initialArt}" alt="" fetchpriority="high">
+            <div class="scene-furniture" aria-hidden="true"></div>
             <div class="tiles">
               <button class="prop lamp" type="button" data-action="lamp"><canvas class="sprite" aria-hidden="true"></canvas></button>
               <button class="prop chair" type="button" data-action="move"><canvas class="sprite" aria-hidden="true"></canvas></button>
@@ -42,7 +46,6 @@ const layout = `
               </div>
               <button class="prop book" type="button" data-action="book" aria-expanded="false"><canvas class="sprite" aria-hidden="true"></canvas></button>
               <div class="reason" role="status" hidden></div>
-              <div class="targets" hidden></div>
             </div>
             <div class="scene-light-pools" aria-hidden="true"></div>
             <div class="scene-fixtures"></div>
@@ -74,6 +77,7 @@ const layout = `
         </aside>
       </div>
       ${planLayout}
+      ${dioramaLayout}
     </main>
   </div>
   <dialog aria-labelledby="light-title">
@@ -96,7 +100,6 @@ class HomeLifePanel extends HTMLElement {
     this.find = (selector) => this.shadowRoot.querySelector(selector);
     this.panel = undefined;
     this.camera = "plan";
-    this.editingPlan = false;
     this.roomId = "home";
     this.bedroomCamera = "close";
     this.floorPlan = new FloorPlanView(
@@ -104,6 +107,12 @@ class HomeLifePanel extends HTMLElement {
       (command, payload) => this.request(command, payload),
       () => this._hass.callWS({ type: "homelife/lights" }),
       (roomId) => this.openRoom(roomId),
+    );
+    this.diorama = new DioramaView(
+      this.find(".diorama"),
+      (entity_id) => this.request("set_weather_source", { entity_id }),
+      (roomId) => this.openRoom(roomId),
+      (space, world, copy) => this.floorPlan.roomName(space, world, copy),
     );
     this.language = "en";
     this.connectRoom = () => this.subscribe();
@@ -131,6 +140,7 @@ class HomeLifePanel extends HTMLElement {
     if (!hass) {
       this.endSubscription();
       this.unwatchConnection();
+      this.updateDiorama();
       return;
     }
     const language = (
@@ -144,6 +154,7 @@ class HomeLifePanel extends HTMLElement {
     this.find("ha-menu-button").hass = hass;
     if (languageChanged) this.translate(language);
     if (connectionChanged && this.isConnected) this.watchConnection();
+    this.updateDiorama();
   }
 
   set narrow(value) {
@@ -170,6 +181,7 @@ class HomeLifePanel extends HTMLElement {
     // HA's custom panel wrapper can size itself to its content.
     this.panelObserver = new ResizeObserver(this.resizePanel);
     this.panelObserver.observe(this);
+    this.diorama.connect();
     window.addEventListener("resize", this.resizePanel);
     this.resizePanel();
     this.translate(this.language);
@@ -178,6 +190,7 @@ class HomeLifePanel extends HTMLElement {
 
   disconnectedCallback() {
     this.panelObserver.disconnect();
+    this.diorama.disconnect();
     window.removeEventListener("resize", this.resizePanel);
     this.endSubscription();
     this.unwatchConnection();
@@ -235,7 +248,7 @@ class HomeLifePanel extends HTMLElement {
           this.live = Boolean(room);
           this.loadError = room ? "" : "room_unavailable";
           this.render();
-          if (animate && this.camera !== "plan" && this.roomId === room.id)
+          if (animate && (this.camera === "close" || this.camera === "overview") && this.roomId === room.id)
             this.animateRoomChange(previous, room);
         },
         { type: "homelife/subscribe" },
@@ -343,10 +356,11 @@ class HomeLifePanel extends HTMLElement {
     try {
       const lights = await this._hass.callWS({ type: "homelife/lights" });
       for (const light of lights) {
-        const label =
-          light.name === light.entity_id
-            ? light.name
-            : `${light.name} · ${light.entity_id}`;
+        const label = [
+          lightingEntityType(light.entity_id, this.copy),
+          light.name,
+          light.name === light.entity_id ? null : light.entity_id,
+        ].filter(Boolean).join(" · ");
         select.add(new Option(label, light.entity_id));
       }
       if (
@@ -363,7 +377,7 @@ class HomeLifePanel extends HTMLElement {
   }
 
   async clicked(event) {
-    const { action, spot, lightId } =
+    const { action, lightId } =
       event.target.closest("button")?.dataset ?? {};
     if (!action) return;
     if (action === "cancel") {
@@ -379,20 +393,11 @@ class HomeLifePanel extends HTMLElement {
         });
     } else if (action === "book") {
       this.reasonOpen = !this.reasonOpen;
-    } else if (action === "plan") {
-      this.floorPlan.roomId = this.roomId;
-      this.changeCamera("plan");
-      this.placing = false;
-      this.render();
-      this.find(".room-content").scrollTop = 0;
-      this.floorPlan.focusRoom(this.roomId);
+    } else if (action === "plan" || action === "diorama") {
+      this.showLayout(action);
       return;
-    } else if (action === "edit-plan") {
-      if (!this.live || this.pending) return;
-      this.editingPlan = !this.editingPlan;
     } else if (action === "close" || action === "overview") {
       this.changeCamera(action);
-      this.placing = false;
     } else if (action === "fixture") {
       const light = this.room?.apartment?.lights.find(
         ({ id }) => id === lightId,
@@ -404,24 +409,59 @@ class HomeLifePanel extends HTMLElement {
           on: light.state === "off",
         });
       }
-    } else if (action === "move") {
-      this.placing = !this.placing;
-      if (this.placing) this.changeCamera("overview");
-    } else if (action === "spot") {
-      if (await this.request("chair", { spot })) {
-        this.placing = false;
-        this.find(".move").focus();
-      }
+    } else if (action === "move" && this.live && !this.pending) {
+      this.showLayout("plan");
+      const chair = this.room.apartment?.furniture?.find(({ id }) => id === this.room.chair.id);
+      this.floorPlan.selectRoom(this.roomId, undefined, chair?.id);
+      this.floorPlan.beginPlacement(chair ? "move-furniture" : "add-furniture", "chair");
+      return;
     }
     this.render();
-    if (action === "move" && this.placing)
-      this.find(".stage").scrollIntoView({ block: "nearest" });
+  }
+
+  rememberPlanPosition() {
+    const viewport = this.find(".map-scroll");
+    this.planPosition = {
+      pageTop: this.find(".room-content").scrollTop,
+      left: viewport.scrollLeft,
+      top: viewport.scrollTop,
+    };
+  }
+
+  showLayout(camera) {
+    if (this.camera === camera) return;
+    if (this.camera === "plan") {
+      this.rememberPlanPosition();
+    } else if (this.camera === "diorama") {
+      if (!this.floorPlan.mode && this.diorama.selectedRoom) {
+        this.floorPlan.selectRoom(this.diorama.selectedRoom);
+      }
+    } else {
+      this.floorPlan.roomId = this.roomId;
+    }
+    this.roomId = this.floorPlan.roomId;
+    this.changeCamera(camera);
+    this.render();
+    if (camera === "diorama") {
+      this.find(".room-content").scrollTop = 0;
+      return;
+    }
+    const viewport = this.find(".map-scroll");
+    if (this.planPosition) {
+      this.find(".room-content").scrollTop = this.planPosition.pageTop;
+      viewport.scrollTo(this.planPosition.left, this.planPosition.top);
+    }
+    (this.find('.plan-space[data-selected="true"] .space-hit') ?? viewport)
+      .focus({ preventScroll: true });
   }
 
   openRoom(roomId) {
+    if (this.camera === "plan") {
+      this.rememberPlanPosition();
+      this.floorPlan.editing = false;
+      this.floorPlan.selectRoom(roomId);
+    }
     this.roomId = roomId;
-    this.placing = false;
-    this.editingPlan = false;
     this.changeCamera(this.bedroomCamera);
     this.render();
     this.find(".room-content").scrollTop = 0;
@@ -434,7 +474,15 @@ class HomeLifePanel extends HTMLElement {
       for (const animation of node.getAnimations()) animation.cancel();
     }
     this.camera = camera;
-    if (camera !== "plan") this.bedroomCamera = camera;
+    if (camera === "close" || camera === "overview") this.bedroomCamera = camera;
+  }
+
+  updateDiorama() {
+    if (!this.copy) return;
+    this.diorama.update(
+      this.room, this._hass, this.copy, this.camera === "diorama",
+      this.live, this.pending, this.floorPlan.roomId,
+    );
   }
 
   place(selector, [x, y]) {
@@ -447,44 +495,30 @@ class HomeLifePanel extends HTMLElement {
     const { room, copy } = this;
     if (!copy) return;
     const scene = this.find(".scene");
+    const plan = this.camera === "plan";
+    const diorama = this.camera === "diorama";
+    const layoutView = plan || diorama;
     const world = room?.apartment;
     const homeId = room?.id ?? "home";
-    const selected = world?.spaces.find(({ id }) => id === this.roomId);
-    if (world && !selected && this.camera !== "plan") {
-      this.changeCamera("plan");
-      this.placing = false;
-    }
-    const plan = this.camera === "plan";
-    const space = selected ?? world?.spaces.find(({ id }) => id === homeId);
-    if (space) this.roomId = space.id;
-    const bedroom = !space || space.id === homeId;
-    this.find("h1").textContent = plan
-      ? copy[this.editingPlan ? "apartment" : "houseOverview"]
+    const space =
+      world?.spaces.find(({ id }) => id === this.roomId) ??
+      world?.spaces.find(({ id }) => id === homeId);
+    this.roomId = space?.id ?? homeId;
+    const bedroom = this.roomId === homeId;
+    this.find("h1").textContent = layoutView
+      ? copy.homeLayout
       : bedroom
         ? space?.name || copy.myRoom
         : this.floorPlan.roomName(space, world, copy);
-    this.find(".room-workspace").hidden = plan || !space;
-    this.find("[data-action=plan]").hidden = plan;
-    this.find("[data-action=plan]").disabled = !world;
-    const editPlan = this.find("[data-action=edit-plan]");
-    editPlan.hidden = !plan;
-    editPlan.disabled = !this.live || this.pending;
-    editPlan.textContent = copy[this.editingPlan ? "finishEditing" : "editPlan"];
-    const status = this.find(".panel-status");
-    const statusKey = this.loadError || (!room ? "loadingHome" : "");
-    status.textContent = statusKey ? copy[statusKey] : "";
-    status.hidden = !statusKey;
-    this.floorPlan.update(
-      room, copy, this.pending || !this.live, plan, this.editingPlan,
-    );
-    if (plan || !space) return;
+    this.find(".room-workspace").hidden = layoutView;
     this.find(".bedroom-controls").hidden = !bedroom;
     this.find(".tiles").hidden = !bedroom;
+    this.floorPlan.update(room, copy, this.pending || !this.live, plan);
+    this.updateDiorama();
     const connected = Boolean(room?.lamp.entity_id);
     const done = room?.bedroom_ready ?? room?.tutorial === "done";
     const lamp = this.find(".lamp");
     const book = this.find(".book");
-    const targets = this.find(".targets");
     const move = this.find(".move");
     const connection = this.find(".connection");
     const activity = room?.resident.activity ?? "rest";
@@ -537,13 +571,22 @@ class HomeLifePanel extends HTMLElement {
     lampToggle.disabled = lamp.disabled;
     lampToggle.textContent =
       copy[room?.lamp.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
+    const visit = room?.resident.visit;
+    this.find(".resident").hidden = Boolean(visit);
     this.find(".resident-status").textContent = room
-      ? copy[activity + "Activity"]
+      ? copy[visit ? "awayActivity" : activity + "Activity"]
       : "";
-    move.disabled = !this.live || !done || this.pending;
-    this.find(".chair").disabled = move.disabled;
-    this.find(".chair").setAttribute("aria-label", copy.move);
-    move.setAttribute("aria-pressed", String(Boolean(this.placing)));
+    const chair = this.find(".chair");
+    chair.hidden = Boolean(room && !room.chair.position);
+    chair.disabled = !this.live || this.pending;
+    chair.setAttribute("aria-label", copy.move);
+    move.disabled = chair.disabled;
+    move.textContent = copy[chair.hidden ? "addChair" : "move"];
+    for (const camera of ["plan", "diorama"]) {
+      const button = this.find(`[data-action=${camera}]`);
+      button.disabled = !world;
+      button.setAttribute("aria-pressed", String(this.camera === camera));
+    }
     for (const camera of ["close", "overview"]) {
       this.find(`[data-action=${camera}]`).setAttribute(
         "aria-pressed",
@@ -562,26 +605,29 @@ class HomeLifePanel extends HTMLElement {
     const reason = this.find(".reason");
     reason.hidden = !(trace && this.reasonOpen);
     reason.textContent = trace ? copy[trace.reason] : "";
-    if (bedroom) this.renderRoomArt(room, activity);
-    this.renderFixtures(world, bedroom);
-    targets.hidden = !(bedroom && done && this.placing);
-    if (!targets.hidden) this.renderTargets(room.chair);
+    if (!layoutView) {
+      if (bedroom) this.renderRoomArt(room, activity);
+      this.renderFixtures(world, bedroom);
+      this.renderFurniture(room, scene.dataset.camera);
+    }
+    const status = this.find(".panel-status");
+    status.textContent = this.loadError ? copy[this.loadError]
+      : layoutView && !room ? copy.loadingPlan : "";
+    status.hidden = !status.textContent;
     const hint =
-      this.loadError || !bedroom
+      this.loadError || layoutView || !bedroom
         ? ""
-        : !done
-          ? copy[
-              room.tutorial === "connect"
-                ? "connectHint"
-                : room.tutorial === "game_on" && room.lamp.state === "on"
-                  ? "startOff"
-                  : room.tutorial
-            ]
-          : this.placing
-            ? copy.place
-            : !trace && activity === "desk"
-              ? copy.tryLeaving
-              : "";
+        : !room
+          ? copy.loading
+          : !done
+            ? copy[
+                room.tutorial === "connect"
+                  ? "connectHint"
+                  : room.tutorial === "game_on" && room.lamp.state === "on"
+                    ? "startOff"
+                    : room.tutorial
+              ]
+            : !trace && activity === "desk" ? copy.tryLeaving : "";
     this.find(".hint").textContent = hint;
     this.find(".hint").hidden = !hint;
   }
@@ -667,27 +713,27 @@ class HomeLifePanel extends HTMLElement {
     }
   }
 
-  renderTargets(chair) {
-    const targets = this.find(".targets");
-    for (const spot of Object.keys(chair.spots)) {
-      const position = cameras[this.camera].chair[spot];
-      let button = [...targets.children].find(
-        (child) => child.dataset.spot === spot,
-      );
-      if (!button) {
-        button = document.createElement("button");
-        button.type = "button";
-        button.dataset.action = "spot";
-        button.dataset.spot = spot;
-        targets.append(button);
-      }
-      button.hidden = spot === chair.spot;
-      button.style.setProperty("--x", `${position[0]}%`);
-      button.style.setProperty("--y", `${position[1]}%`);
-      button.textContent = this.copy[spot];
-      button.disabled = this.pending || !this.live;
-    }
+  renderFurniture(room, camera) {
+    const world = room?.apartment;
+    const items = world?.furniture
+      ?.filter(({ id, room_id }) => room_id === this.roomId && id !== room.chair.id)
+      .sort((first, second) => Number(second.kind === "rug") - Number(first.kind === "rug")) ?? [];
+    const signature = JSON.stringify([items, camera]);
+    if (this.furnitureSignature === signature) return;
+    this.furnitureSignature = signature;
+    this.find(".scene-furniture").replaceChildren(...items.map((item) => {
+      const node = document.createElement("span");
+      const [width, height] = world.furniture_sizes[item.kind];
+      const [x, y] = furniturePosition(item, camera);
+      node.style.width = `${width}%`;
+      node.style.height = `${height}%`;
+      node.style.left = `${x}%`;
+      node.style.top = `${y}%`;
+      node.append(furnitureArt(item.kind, camera));
+      return node;
+    }));
   }
+
 }
 
 if (!customElements.get("homelife-panel")) {
