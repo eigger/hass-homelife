@@ -65,3 +65,13 @@ test("built human and pet rigs are attached to their disposable character trees"
   assert.equal(disposed, 1);
   assert.equal(renderer.residentRoot.children.length, 0);
 });
+
+test("interaction waves only with motion and without disturbing sleep", () => {
+  const rig = makeRig();
+  applyCharacterMotion(rig, { reaction: "greet", motion: true, time: 1 });
+  assert.ok(rig.arms[1].rotation.x < -0.7);
+  applyCharacterMotion(rig, { reaction: "greet", motion: false, time: 1 });
+  assert.equal(rig.arms[1].rotation.x, 0);
+  applyCharacterMotion(rig, { reaction: "greet", sleeping: true, motion: true, time: 1 });
+  assert.equal(rig.arms[1].rotation.x, 0);
+});

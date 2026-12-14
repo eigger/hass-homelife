@@ -15,11 +15,11 @@ test("resident portraits and controls use original decorative SVG icons", () => 
 test("resident card has accessible meters and camera options retain controls", () => {
   assert.match(dioramaLayout, /id="resident-card"[^>]*hidden/);
   assert.equal((dioramaLayout.match(/<meter /g) ?? []).length, 3);
-  for (const action of ["focus-resident", "toggle-thought", "zoom-in", "zoom-out", "show-sensors", "journal", "auto-cutaway", "top-view", "whole-home", "reset-view"]) {
+  for (const action of ["focus-resident", "toggle-thought", "interact-resident", "zoom-in", "zoom-out", "show-sensors", "journal", "auto-cutaway", "top-view", "whole-home", "reset-view"]) {
     assert.ok(dioramaLayout.includes(`data-diorama-action="${action}"`));
   }
   assert.ok(dioramaLayout.indexOf("frame-rate-select") > dioramaLayout.indexOf("camera-menu"));
   for (const language of ["en", "ko"]) {
-    for (const key of ["closeResident", "cameraControls", "weatherCompact", "needEnergy", "needHunger", "needFun"]) assert.ok(messages[language][key]);
+    for (const key of ["closeResident", "cameraControls", "weatherCompact", "interactionGreet", "interactionPlay", "interactionPet", "needEnergy", "needHunger", "needFun"]) assert.ok(messages[language][key]);
   }
 });

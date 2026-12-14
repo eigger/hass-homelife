@@ -18,3 +18,6 @@ assert.equal(localizedHabit({ act_music: "음악 듣기", liveResidentUnknown: "
 assert.equal(localizedHabit({ liveResidentUnknown: "알 수 없음" }, "unexpected"), "알 수 없음");
 assert.equal(residentThought({ activity: "nap" }, null), "sleepy");
 assert.equal(residentThought({ activity: "snack" }, null), "snack");
+assert.equal(residentThought({ player: { reaction: "pet_cat" } }, null), "interaction_pet_cat");
+assert.equal(residentThought(null, { player: { reaction: "reading" } }), "reading");
+assert.equal(residentThought({ activity: "rest", player: { reaction: null } }, { player: { reaction: "greet" } }), "resting");
