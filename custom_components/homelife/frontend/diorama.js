@@ -8,7 +8,7 @@ import { frameDue, bubbleFits } from "./render-policy.js";
 export const dioramaLayout = `
   <section class="diorama-workspace">
     <div class="diorama-main">
-      <section class="live-residents" aria-labelledby="live-residents-title" hidden>
+      <section class="live-residents" aria-labelledby="live-residents-title" data-diorama-title="residentLiveHint" hidden>
         <label id="live-residents-title" for="live-resident-select" data-diorama-text="liveResidentPicker"></label>
         <select id="live-resident-select"></select>
         <div class="live-resident-detail" aria-live="polite">
@@ -1115,7 +1115,7 @@ export class DioramaView {
       const signature = world
         ? JSON.stringify([
             world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes,
-            world.lights, world.bindings, world.rotations, world.labels, world.residents,
+            world.lights, world.bindings, world.rotations, world.labels,
             room.lamp, room.chair, room.resident.position, room.resident.activity,
             room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id,
             room.book.trace?.location, room.book.trace?.at, room.tutorial,
@@ -1133,6 +1133,8 @@ export class DioramaView {
             lampSelected: this.lampSelected,
           });
         }
+      } else if (world && renderer) {
+        renderer.setResidents(room);
       }
     }
 
