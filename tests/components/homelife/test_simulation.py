@@ -39,3 +39,14 @@ def test_dark_room_keeps_going_without_erasing_the_trace():
     room.advance(900, lamp_on=True)
     assert room.resident.activity == Activity.DESK
     assert room.trace is None
+
+
+def test_lights_out_with_no_chair_leaves_the_book_on_the_desk():
+    """Removing the chair rules out reading in it on the next lights-out."""
+    room = Room(chair_spot=None, resident=Resident(Activity.DESK, updated_at=120))
+    room.lights_out(130)
+
+    assert room.resident.activity == Activity.REST
+    assert room.trace.location == "desk"
+    assert room.trace.reason == "noChair"
+    assert room.book_position() == (24, 31)

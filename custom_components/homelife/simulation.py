@@ -90,9 +90,14 @@ class Room:
 
     light_id: str | None = None
     tutorial: Tutorial = Tutorial.CONNECT
-    chair_spot: str = "rug"
+    chair_spot: str | None = "rug"
     resident: Resident = field(default_factory=Resident)
     trace: Trace | None = None
+    chair_position: tuple[int, int] | None = None
+
+    def seat_position(self) -> tuple[int, int] | None:
+        """Return a freely placed seat or a legacy named position."""
+        return self.chair_position or CHAIR_SPOTS.get(self.chair_spot)
 
     def light_on(self, now: float) -> None:
         """Let an idle resident prepare for the next reading session."""
@@ -107,6 +112,9 @@ class Room:
         if resident.fatigue_at(now) >= SLEEPY:
             resident.begin(Activity.SLEEP, now)
             self.trace = Trace("desk", Activity.SLEEP, "tired", now)
+        elif self.seat_position() is None:
+            resident.begin(Activity.REST, now)
+            self.trace = Trace("desk", Activity.REST, "noChair", now)
         else:
             resident.begin(Activity.CHAIR, now)
             self.trace = Trace("chair", Activity.CHAIR, "rested", now)
@@ -134,14 +142,18 @@ class Room:
         """Locate the resident in the shared room coordinates."""
         return {
             Activity.DESK: DESK_SEAT,
-            Activity.CHAIR: CHAIR_SPOTS[self.chair_spot],
+            Activity.CHAIR: self.seat_position() or REST_SPOT,
             Activity.REST: REST_SPOT,
             Activity.SLEEP: BED,
         }[self.resident.activity]
 
     def book_position(self) -> tuple[int, int]:
         """Locate the single book on the desk or beside the current chair."""
-        if self.trace and self.trace.location == "chair":
-            x, y = CHAIR_SPOTS[self.chair_spot]
+        if (
+            self.trace
+            and self.trace.location == "chair"
+            and (seat := self.seat_position())
+        ):
+            x, y = seat
             return x + 8, y + 3
         return DESK

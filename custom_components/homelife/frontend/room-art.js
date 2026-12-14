@@ -48,9 +48,32 @@ function offset([x, y], [dx, dy]) {
   return [x + dx, y + dy];
 }
 
+export function furniturePosition(item, camera = "overview") {
+  const { x, y } = item;
+  return camera === "close" ? [50 + (x - 50) * 1.23, 56 + (y - 50) * 1.08] : [x, y];
+}
+
+export function furnitureArt(kind, camera = "overview") {
+  if (kind === "chair") {
+    const canvas = document.createElement("canvas");
+    canvas.className = "furniture-art";
+    canvas.setAttribute("aria-hidden", "true");
+    void drawSprite(canvas, camera, "chair");
+    return canvas;
+  }
+  const art = document.createElement("span");
+  art.className = `furniture-art furniture-${kind}`;
+  art.setAttribute("aria-hidden", "true");
+  art.append(document.createElement("i"));
+  return art;
+}
+
 export function scenePositions(camera, room) {
   const anchors = cameras[camera];
-  const chair = anchors.chair[room?.chair.spot ?? "rug"];
+  const item = room?.apartment?.furniture?.find(({ id }) => id === room.chair.id);
+  const chair = room?.chair.spot
+    ? anchors.chair[room.chair.spot]
+    : item ? furniturePosition(item, camera) : anchors.chair.rug;
   const activity = room?.resident.activity ?? "rest";
   return {
     chair,
