@@ -123,6 +123,10 @@ class ResidentMember:
     kind: str
     room_id: str
     color: str = "#6c92b8"
+    energy: float = 80.0
+    hunger: float = 80.0
+    fun: float = 80.0
+    needs_updated_at: float | None = None
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -215,6 +219,10 @@ class Apartment:
                 kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
                 room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
                 color=item.get("color", "#6c92b8"),
+                energy=item.get("energy", 80.0),
+                hunger=item.get("hunger", 80.0),
+                fun=item.get("fun", 80.0),
+                needs_updated_at=item.get("needs_updated_at"),
             )
             for item in data.get("residents", [])
         }
