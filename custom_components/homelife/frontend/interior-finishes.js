@@ -1,0 +1,31 @@
+const COLORS = { cream: "#e8ddc8", sage: "#8ca481", navy: "#5c7792", clay: "#c47e67" };
+export const WALL_COLORS = { cream: "#f6e7cf", sage: "#bed0b5", blue: "#c2d2df" };
+
+// Recolor one primary surface, never shared materials or animated/emissive effects.
+export function applyFurnitureFinish(group, finish, sharedMaterials) {
+  if (!finish || ((finish.color ?? "default") === "default" && (finish.material ?? "default") === "default")) return null;
+  let original = null;
+  group.traverse((object) => {
+    const mat = object.material;
+    if (!original && object.isMesh && mat?.isMeshStandardMaterial && !mat.transparent
+      && (!mat.emissive || mat.emissive.getHex() === 0)) original = mat;
+  });
+  if (!original) return null;
+  const replacement = original.clone();
+  if (COLORS[finish.color]) replacement.color.set(COLORS[finish.color]);
+  if (finish.material === "matte") replacement.roughness = 0.95;
+  if (finish.material === "satin") replacement.roughness = 0.4;
+  group.traverse((object) => { if (object.material === original) object.material = replacement; });
+  if (!sharedMaterials.has(original)) original.dispose();
+  return replacement;
+}
+
+export function sharedWallMaterials(axis, fixed, along, spaces, materials, fallback) {
+  const horizontal = axis === "horizontal";
+  const touching = spaces.filter((room) => horizontal
+    ? along + 0.5 > room.x && along + 0.5 < room.x + room.width && (room.y === fixed || room.y + room.height === fixed)
+    : along + 0.5 > room.y && along + 0.5 < room.y + room.height && (room.x === fixed || room.x + room.width === fixed));
+  const positive = touching.find((room) => horizontal ? room.y === fixed : room.x + room.width === fixed);
+  const negative = touching.find((room) => horizontal ? room.y + room.height === fixed : room.x === fixed);
+  return [fallback, fallback, fallback, fallback, materials.get(positive?.id) ?? fallback, materials.get(negative?.id) ?? fallback];
+}

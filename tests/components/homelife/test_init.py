@@ -85,6 +85,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "resident-routing.js",
         "character-motion.js",
         "hud-icons.js",
+        "interior-finishes.js",
         "vendor/three.module.min.js",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
@@ -121,6 +122,11 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("remove_furniture", {"item_id": "chair"}),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
         ("rename_space", {"room_id": "home", "name": "Study"}),
+        ("set_room_finishes", {"room_id": "home", "wallpaper": "sage", "floor": "oak"}),
+        (
+            "set_furniture_finish",
+            {"item_id": "chair", "color": "sage", "material": "matte"},
+        ),
         (
             "move_space",
             {
@@ -1726,3 +1732,106 @@ async def test_multi_residents_environment_and_journal(
     assert "resident_joined" in events
     assert "resident_left" in events
     assert "rested" in events or "tired" in events
+
+
+async def test_interior_finishes_persist_reset_and_follow_deletion(
+    hass, entry, hass_ws_client
+):
+    """Room and furniture finishes validate, persist, reset, and disappear with targets."""
+    client = await hass_ws_client()
+    assert (
+        await _command(
+            client, "set_room_finishes", room_id="home", wallpaper="sage", floor="tile"
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "set_furniture_finish",
+            item_id="starter_bed",
+            color="navy",
+            material="satin",
+        )
+    )["success"]
+    invalid = await _command(
+        client, "set_room_finishes", room_id="home", wallpaper="bad", floor="tile"
+    )
+    assert not invalid["success"]
+    invalid_color = await _command(
+        client,
+        "set_furniture_finish",
+        item_id="starter_bed",
+        color="invalid",
+        material="matte",
+    )
+    assert not invalid_color["success"]
+    invalid = await _command(
+        client,
+        "set_furniture_finish",
+        item_id="missing",
+        color="sage",
+        material="matte",
+    )
+    assert not invalid["success"]
+    runtime = entry.runtime_data
+    await runtime.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snap = (await _room(await hass_ws_client()))["apartment"]
+    home = next(space for space in snap["spaces"] if space["id"] == "home")
+    bed = next(item for item in snap["furniture"] if item["id"] == "starter_bed")
+    assert (home["wallpaper"], home["floor"]) == ("sage", "tile")
+    assert (bed["color"], bed["material"]) == ("navy", "satin")
+    client = await hass_ws_client()
+    assert (
+        await _command(
+            client,
+            "set_room_finishes",
+            room_id="home",
+            wallpaper="default",
+            floor="default",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "set_furniture_finish",
+            item_id="starter_bed",
+            color="default",
+            material="default",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "set_room_finishes",
+            room_id="kitchen",
+            wallpaper="blue",
+            floor="oak",
+        )
+    )["success"]
+    placed = await _command(
+        client, "add_furniture", room_id="kitchen", kind="chair", x=50, y=50
+    )
+    item_id = placed["result"]["item_id"]
+    assert (
+        await _command(
+            client,
+            "set_furniture_finish",
+            item_id=item_id,
+            color="clay",
+            material="matte",
+        )
+    )["success"]
+    assert (await _command(client, "remove_space", room_id="kitchen"))["success"]
+    snap = (await _room(await hass_ws_client()))["apartment"]
+    home = next(space for space in snap["spaces"] if space["id"] == "home")
+    bed = next(item for item in snap["furniture"] if item["id"] == "starter_bed")
+    assert (
+        home.get("wallpaper", "default"),
+        home.get("floor", "default"),
+        bed.get("color", "default"),
+        bed.get("material", "default"),
+    ) == ("default",) * 4
+    assert not any(space["id"] == "kitchen" for space in snap["spaces"])
+    assert not any(item["id"] == item_id for item in snap["furniture"])

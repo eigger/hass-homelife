@@ -47,6 +47,10 @@ FURNITURE_SIZES = {
     "floor_lamp": (14, 14),
 }
 OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
+WALL_FINISHES = ("default", "cream", "sage", "blue")
+FLOOR_FINISHES = ("default", "oak", "tile", "dark")
+FURNITURE_COLORS = ("default", "cream", "sage", "navy", "clay")
+FURNITURE_MATERIALS = ("default", "matte", "satin")
 
 
 @dataclass
@@ -60,6 +64,8 @@ class Space:
     width: int
     height: int
     name: str = ""
+    wallpaper: str = "default"
+    floor: str = "default"
 
     def overlaps(self, other: Space) -> bool:
         """Treat shared edges as adjacent, not overlapping."""
@@ -102,6 +108,8 @@ class Furniture:
     kind: str
     x: int
     y: int
+    color: str = "default"
+    material: str = "default"
 
 
 @dataclass
@@ -276,10 +284,24 @@ class Apartment:
         """Get a stable representation for storage and the panel."""
         return {
             "theme": self.theme,
-            "spaces": [asdict(space) for space in self.spaces.values()],
+            "spaces": [
+                {
+                    key: value
+                    for key, value in asdict(space).items()
+                    if key not in ("wallpaper", "floor") or value != "default"
+                }
+                for space in self.spaces.values()
+            ],
             "doors": [asdict(door) for door in self.doors],
             "lights": [asdict(light) for light in self.lights.values()],
-            "furniture": [asdict(item) for item in self.furniture.values()],
+            "furniture": [
+                {
+                    key: value
+                    for key, value in asdict(item).items()
+                    if key not in ("color", "material") or value != "default"
+                }
+                for item in self.furniture.values()
+            ],
             "openings": [asdict(op) for op in self.openings.values()],
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
@@ -475,6 +497,21 @@ class Apartment:
         if (light := self.lights.get(light_id)) is None:
             raise HomeAssistantError("invalid_fixture")
         return light
+
+    def set_room_finishes(self, room_id: str, wallpaper: str, floor: str) -> None:
+        """Set validated room finishes, including the default reset."""
+        if (space := self.spaces.get(room_id)) is None:
+            raise HomeAssistantError("invalid_space")
+        if wallpaper not in WALL_FINISHES or floor not in FLOOR_FINISHES:
+            raise HomeAssistantError("invalid_finish")
+        space.wallpaper, space.floor = wallpaper, floor
+
+    def set_furniture_finish(self, item_id: str, color: str, material: str) -> None:
+        """Set validated appearance without changing linked device state."""
+        item = self.get_furniture(item_id)
+        if color not in FURNITURE_COLORS or material not in FURNITURE_MATERIALS:
+            raise HomeAssistantError("invalid_finish")
+        item.color, item.material = color, material
 
     def remove_space(self, room_id: str) -> None:
         """Remove a room at the end of a branch and its fixtures."""

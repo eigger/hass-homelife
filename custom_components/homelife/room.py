@@ -609,6 +609,20 @@ class RoomRuntime:
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
+    def async_set_room_finishes(self, room_id: str, wallpaper: str, floor: str) -> None:
+        """Apply room finishes and publish the updated home."""
+        self.apartment.set_room_finishes(room_id, wallpaper, floor)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_furniture_finish(
+        self, item_id: str, color: str, material: str
+    ) -> None:
+        """Apply a furniture finish and publish the updated home."""
+        self.apartment.set_furniture_finish(item_id, color, material)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
     def async_move_space(
         self,
         room_id: str,
