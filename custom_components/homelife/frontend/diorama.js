@@ -4,6 +4,18 @@ import { lightingEntityType } from "./lighting.js";
 export const dioramaLayout = `
   <section class="diorama-workspace">
     <div class="diorama-main">
+      <section class="live-residents" aria-labelledby="live-residents-title" hidden>
+        <label id="live-residents-title" for="live-resident-select" data-diorama-text="liveResidentPicker"></label>
+        <select id="live-resident-select"></select>
+        <div class="live-resident-detail" aria-live="polite">
+          <strong class="live-resident-name"></strong>
+          <span class="live-resident-kind"></span>
+          <span class="live-resident-room"></span>
+          <span class="live-resident-activity"></span>
+          <span class="live-resident-temperature"></span>
+        </div>
+        <button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button>
+      </section>
       <div class="diorama-stage">
         <canvas aria-hidden="true"></canvas>
         <div class="diorama-weather">
@@ -425,6 +437,7 @@ export class DioramaView {
     this.journalOpen = false;
     this.editingResidentId = null;
     this.residentColor = RESIDENT_COLORS[0];
+    this.selectedResidentId = "mori";
     this.draft = null;
     this.preview = null;
     this.liveEntityTarget = null;
@@ -445,6 +458,10 @@ export class DioramaView {
       this.request("set_weather_source", { entity_id: this.source.value || null }),
     );
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
+    this.find("#live-resident-select").addEventListener("change", (event) => {
+      this.selectedResidentId = event.target.value;
+      this.refreshLiveResident();
+    });
     this.find(".plan-add-room").addEventListener("submit", (event) => void this.addRoom(event));
     this.find(".plan-add-room").addEventListener("change", (event) => {
       if (event.target.name === "anchor") this.moveAnchor = event.target.value;
@@ -750,6 +767,8 @@ export class DioramaView {
       this.updateEntityBadge();
       if (hit.type === "resident") {
         if (hit.roomId) this.selectRoom(hit.roomId);
+        this.selectedResidentId = hit.isMori ? "mori" : hit.id;
+        this.refreshLiveResident();
         this.liveEntityTarget = { type: "resident", id: hit.id, isMori: hit.isMori };
         this.updateEntityBadge();
         return;
@@ -1380,6 +1399,7 @@ export class DioramaView {
       else this.find(".plan-binding button[type=submit]").disabled = true;
     }
 
+    this.refreshLiveResident();
     this.refreshResidentsPanel();
     this.refreshJournalDrawer();
     this.syncStageButtons();
@@ -2426,6 +2446,33 @@ export class DioramaView {
     });
   }
 
+  refreshLiveResident() {
+    const { copy, world, room } = this;
+    const hud = this.find(".live-residents");
+    hud.hidden = this.editing || !world || !room;
+    if (hud.hidden || !copy) return;
+    const residents = world.residents ?? [];
+    if (this.selectedResidentId !== "mori" && !residents.some((r) => r.id === this.selectedResidentId)) {
+      this.selectedResidentId = "mori";
+    }
+    const picker = this.find("#live-resident-select");
+    options(picker, [["mori", copy.residentName], ...residents.map((r) => [r.id, r.name])], this.selectedResidentId);
+    const member = residents.find((r) => r.id === this.selectedResidentId);
+    const visit = room.resident?.visit;
+    const roomId = member ? member.current_room_id : (visit?.room_id || room.id);
+    const space = world.spaces.find((s) => s.id === roomId);
+    const activity = member
+      ? (copy[`act_${member.activity}`] ?? member.activity)
+      : copy[visit ? "awayActivity" : `${room.resident?.activity ?? "rest"}Activity`];
+    const temperature = room.environment?.room_temperatures?.[roomId];
+    this.setText(".live-resident-name", member?.name ?? copy.residentName);
+    this.setText(".live-resident-kind", copy[`char_${member?.kind ?? "mori"}`] ?? member?.kind ?? "");
+    this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
+    this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
+    this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${temperature}°C` : "");
+    this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
+  }
+
   refreshResidentsPanel() {
     const { copy, world, room } = this;
     if (!copy || !world || !room) return;
@@ -2645,6 +2692,16 @@ export class DioramaView {
     const button = event.target.closest("[data-diorama-action]");
     if (!button) return;
     const action = button.dataset.dioramaAction;
+
+    if (action === "focus-resident") {
+      const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
+      const roomId = member ? member.current_room_id : (this.room?.resident?.visit?.room_id || this.room?.id);
+      if (roomId && this.world?.spaces.some((space) => space.id === roomId)) {
+        this.selectRoom(roomId);
+        this.focusRoomView(roomId);
+      }
+      return;
+    }
 
     if (["top-view", "whole-home", "reset-view", "focus-room", "show-sensors", "journal", "close-journal"].includes(action)) {
       if (action === "top-view") {

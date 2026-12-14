@@ -117,3 +117,6 @@ A short journal can show what happened, such as reading by the window during the
 
 Released under the [MIT License](LICENSE).
 <!-- hass-standards:license:end -->
+
+
+In Live mode, choose a resident to see their current room, activity and available room temperature. Use **Focus on resident’s room** to move the camera to that room. Clicking a resident in the scene also selects them.

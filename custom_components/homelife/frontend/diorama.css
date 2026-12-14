@@ -724,3 +724,28 @@
     max-width: calc(100% - 24px);
   }
 }
+
+.live-residents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 12px;
+  background: #262c35;
+  color: #f3f7fb;
+}
+.live-residents select,
+.live-residents button {
+  min-height: 36px;
+}
+.live-resident-detail {
+  display: flex;
+  flex: 1 1 250px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.live-resident-detail strong { font-size: 14px; }
+.live-resident-detail span { color: #d6e1ec; }
