@@ -3,6 +3,7 @@ import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./dioram
 import { shouldCutWall } from "./camera-walls.js";
 import { planResidentUpdates } from "./resident-diff.js";
 import { residentRoute } from "./resident-routing.js";
+import { applyCharacterMotion } from "./character-motion.js";
 
 const WALL_T = 0.14;
 const WALL_H = 1.54;
@@ -1242,7 +1243,8 @@ export class Diorama3DRenderer {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, floorSleeping = false) {
     const g = new THREE.Group();
     const isPet = kind === "cat" || kind === "dog";
-    const baseY = sleeping ? (floorSleeping ? 0.1 : 0.28) : sitting ? (isPet ? 0.22 : 0.26) : 0.02;
+    const baseY = sleeping ? (floorSleeping ? 0.1 : 0.28) : sitting ? (isPet ? 0.22 : 0.17) : 0.02;
+    g.userData.rig = { legs: [], arms: [], eyes: [], pet: isPet };
     g.position.set(x, baseY, z);
     if (sleeping) g.rotation.x = -Math.PI / 2;
     if (!sitting && !sleeping) {
@@ -1250,8 +1252,8 @@ export class Diorama3DRenderer {
     }
 
     const accentColor = color || (kind === "mori" ? "#98bd5e" : kind === "cat" ? "#e5a365" : kind === "dog" ? "#c98b55" : kind === "robot" ? "#6bb7d8" : "#6c92b8");
-    const darkMat = new THREE.MeshStandardMaterial({ color: "#2d3b27", roughness: 0.3 });
-    const cheekMat = new THREE.MeshStandardMaterial({ color: "#f39d89", roughness: 0.7 });
+    const darkMat = kind === "robot" ? null : new THREE.MeshStandardMaterial({ color: "#2d3b27", roughness: 0.3 });
+    const cheekMat = ["mori", "person_casual", "person_cozy"].includes(kind) ? new THREE.MeshStandardMaterial({ color: "#f39d89", roughness: 0.7 }) : null;
 
     if (kind === "mori") {
       const moriMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
@@ -1264,6 +1266,7 @@ export class Diorama3DRenderer {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), darkMat);
         eye.position.set(ex, 0.16, 0.132);
         g.add(eye);
+        g.userData.rig.eyes.push({ mesh: eye, x: ex });
         const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.019, 8, 8), cheekMat);
         cheek.scale.set(1.2, 0.7, 0.5);
         cheek.position.set(ex * 1.6, 0.13, 0.128);
@@ -1294,9 +1297,14 @@ export class Diorama3DRenderer {
       const pantMat = new THREE.MeshStandardMaterial({ color: kind === "person_cozy" ? "#504b48" : "#3a4d66", roughness: 0.85 });
       const hairMat = new THREE.MeshStandardMaterial({ color: kind === "person_cozy" ? "#5b3b2c" : "#2f2a28", roughness: 0.8 });
 
-      const legH = sitting ? 0.06 : 0.15;
+      const legH = 0.15;
       for (const lx of [-0.04, 0.04]) {
-        this._addBox(g, 0.055, legH, 0.06, lx, legH / 2, sitting ? 0.05 : 0, pantMat);
+        const hip = new THREE.Group();
+        hip.position.set(lx, legH, 0);
+        this._addBox(hip, 0.055, legH, 0.06, 0, -legH / 2, 0, pantMat);
+        this._addBox(hip, 0.06, 0.03, 0.085, 0, -legH + 0.015, 0.012, this.kit.matMetalDark);
+        g.add(hip);
+        g.userData.rig.legs.push(hip);
       }
       const torsoY = legH + 0.095;
       const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.075, kind === "person_cozy" ? 0.095 : 0.082, 0.19, 14), outfitMat);
@@ -1304,10 +1312,12 @@ export class Diorama3DRenderer {
       torso.castShadow = true;
       g.add(torso);
       for (const ax of [-0.098, 0.098]) {
-        const arm = this._addBox(g, 0.04, 0.14, 0.045, ax, torsoY + 0.01, 0, outfitMat);
-        arm.rotation.z = ax < 0 ? 0.18 : -0.18;
-        if (!g.userData.arms) g.userData.arms = [];
-        g.userData.arms.push(arm);
+        const shoulder = new THREE.Group();
+        shoulder.position.set(ax, torsoY + 0.08, 0);
+        shoulder.rotation.z = ax < 0 ? 0.18 : -0.18;
+        this._addBox(shoulder, 0.04, 0.14, 0.045, 0, -0.07, 0, outfitMat);
+        g.add(shoulder);
+        g.userData.rig.arms.push(shoulder);
       }
       const headY = torsoY + 0.175;
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 14), skinMat);
@@ -1321,6 +1331,7 @@ export class Diorama3DRenderer {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), darkMat);
         eye.position.set(ex, headY - 0.005, 0.084);
         g.add(eye);
+        g.userData.rig.eyes.push({ mesh: eye, x: ex });
         const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), cheekMat);
         cheek.scale.set(1.2, 0.65, 0.5);
         cheek.position.set(ex * 1.5, headY - 0.024, 0.08);
@@ -1328,14 +1339,18 @@ export class Diorama3DRenderer {
       }
     } else if (kind === "cat" || kind === "dog") {
       const furMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.78 });
-      const bellyMat = new THREE.MeshStandardMaterial({ color: "#f6efe4", roughness: 0.85 });
+      const bellyMat = kind === "dog" ? new THREE.MeshStandardMaterial({ color: "#f6efe4", roughness: 0.85 }) : null;
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 12), furMat);
       body.scale.set(0.88, 0.82, 1.28);
       body.position.set(0, 0.09, -0.015);
       body.castShadow = true;
       g.add(body);
       for (const [lx, lz] of [[-0.045, 0.055], [0.045, 0.055], [-0.045, -0.065], [0.045, -0.065]]) {
-        this._addBox(g, 0.032, 0.065, 0.032, lx, 0.032, lz, furMat);
+        const joint = new THREE.Group();
+        joint.position.set(lx, 0.065, lz);
+        this._addBox(joint, 0.032, 0.065, 0.032, 0, -0.032, 0, furMat);
+        g.add(joint);
+        g.userData.rig.legs.push(joint);
       }
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 12), furMat);
       head.position.set(0, 0.175, 0.082);
@@ -1362,7 +1377,11 @@ export class Diorama3DRenderer {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 8), darkMat);
         eye.position.set(ex, 0.184, 0.146);
         g.add(eye);
+        g.userData.rig.eyes.push({ mesh: eye, x: ex });
       }
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), darkMat);
+      nose.position.set(0, 0.16, kind === "dog" ? 0.175 : 0.151);
+      g.add(nose);
       const tailPivot = new THREE.Group();
       tailPivot.position.set(0, 0.11, -0.115);
       const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.13, 8), furMat);
@@ -1389,6 +1408,7 @@ export class Diorama3DRenderer {
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), eyeMat);
         eye.position.set(ex, 0.282, 0.08);
         g.add(eye);
+        g.userData.rig.eyes.push({ mesh: eye, x: ex });
       }
       this._addBox(g, 0.014, 0.06, 0.014, 0, 0.37, 0, this.kit.matMetalDark);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: "#8ff2be" }));
@@ -1404,7 +1424,9 @@ export class Diorama3DRenderer {
       this._addBox(book, 0.18, 0.02, 0.12, 0, 0, 0, new THREE.MeshStandardMaterial({ color: "#4e779a", roughness: 0.7 }));
       this._addBox(book, 0.16, 0.012, 0.10, 0, 0.015, 0, new THREE.MeshStandardMaterial({ color: "#f7f1e3", roughness: 0.9 }));
       g.add(book);
+      g.userData.rig.book = book;
     }
+    applyCharacterMotion(g.userData.rig, { sitting, sleeping, motion: false });
 
     const hitPad = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.18, 0.44, 10),
@@ -2160,6 +2182,7 @@ export class Diorama3DRenderer {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, member.activity === "nap");
       if (!built) { next.delete(change.id); continue; }
       built.activity = member.activity;
+      built.sitting = sitting;
       const goal = { x: rx + cx, y: rz + cz, roomId: space.id };
       const changedPosition = oldPosition && (oldPosition.roomId !== goal.roomId || Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.02);
       const route = changedPosition ? residentRoute(world, oldPosition, goal) : null;
@@ -2170,9 +2193,6 @@ export class Diorama3DRenderer {
       built.group.position.set(initial.x - cx, built.baseY, initial.y - cz);
       built.worldPos.set(initial.x - cx, built.baseY + (["cat", "dog"].includes(member.kind) ? 0.34 : 0.48), initial.y - cz);
       built.group.rotation.y = 0;
-      if (["read", "cook", "play"].includes(member.activity)) {
-        for (const arm of built.group.userData.arms ?? []) arm.rotation.x = -0.65;
-      }
       if (furniture) {
         const fx = space.x + (space.width * furniture.x) / 100 - cx;
         const fz = space.y + (space.height * furniture.y) / 100 - cz;
@@ -2186,6 +2206,7 @@ export class Diorama3DRenderer {
         built.group.rotation.x = 0;
         built.group.scale.setScalar(1);
       }
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting, sleeping, activity: member.activity, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -2224,6 +2245,7 @@ export class Diorama3DRenderer {
     info.group.rotation.x = info.sleeping ? -Math.PI / 2 : 0;
     info.group.rotation.y = info.finalRotation;
     info.group.position.y = info.baseY;
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }
@@ -2877,10 +2899,9 @@ export class Diorama3DRenderer {
         if (id === "mori") continue;
         info.group.position.y = info.baseY;
         info.group.scale.setScalar(1);
-        for (const arm of info.group.userData.arms ?? []) {
-          arm.rotation.x = ["read", "cook", "play"].includes(info.activity) ? -0.65 : 0;
-        }
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
       }
+      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: false });
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
     }
     if (animateMotion) {
@@ -2912,15 +2933,11 @@ export class Diorama3DRenderer {
           info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
         } else {
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * 0.01;
-          const arms = info.group.userData.arms ?? [];
-          if (["read", "cook", "play"].includes(info.activity)) {
-            arms.forEach((arm, armIndex) => {
-              arm.rotation.x = -0.65 + Math.sin(t * 2.8 + idx + armIndex) * 0.16;
-            });
-          }
         }
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: true, time: t, phase: idx });
         idx++;
       }
+      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t });
       for (const tail of this.animatedTails) {
         tail.pivot.rotation.z = Math.sin(t * 4.5 + tail.phase) * 0.36;
       }

@@ -1,0 +1,20 @@
+// Update existing joints only; no allocations, timers, or independent animation loop.
+export function applyCharacterMotion(rig, { walking = false, sleeping = false, sitting = false, activity = "", motion = true, time = 0, phase = 0 } = {}) {
+  if (!rig) return;
+  const swing = motion && walking ? Math.sin(time * 9 + phase) : 0;
+  for (const [index, leg] of (rig.legs ?? []).entries()) {
+    const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
+    leg.rotation.x = walking ? swing * 0.55 * direction : sitting && !rig.pet ? -Math.PI / 2 : 0;
+  }
+  for (const [index, arm] of (rig.arms ?? []).entries()) {
+    arm.rotation.x = walking ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : ["read", "cook", "play"].includes(activity) ? -0.65 + (motion ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
+  }
+  if (rig.book) rig.book.visible = !walking;
+  const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);
+  const gaze = motion && !sleeping && !walking ? Math.sin(time * 0.65 + phase) * 0.004 : 0;
+  for (const eye of rig.eyes ?? []) {
+    eye.mesh.scale.y = sleeping && !walking || blink ? 0.12 : 1;
+    eye.mesh.position.x = eye.x + gaze;
+  }
+}
