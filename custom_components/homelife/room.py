@@ -26,6 +26,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
@@ -105,6 +106,53 @@ class ApartmentStore(Store[dict[str, Any]]):
         )
 
 
+PUBLISH_DEBOUNCE = 1.0
+_SNAPSHOT_ATTRIBUTES = (
+    ATTR_UNIT_OF_MEASUREMENT,
+    "device_class",
+    "friendly_name",
+    "brightness",
+    "rgb_color",
+    "current_temperature",
+    "temperature",
+    "hvac_action",
+)
+
+
+def _bound_state_changed(old: State | None, new: State | None) -> bool:
+    """Return whether a bound entity changed in a way the snapshot shows."""
+    if old is None or new is None or old.state != new.state:
+        return True
+    return any(
+        old.attributes.get(key) != new.attributes.get(key)
+        for key in _SNAPSHOT_ATTRIBUTES
+    )
+
+
+def _subscribers(hass: HomeAssistant) -> int:
+    return hass.data.get(DOMAIN, {}).get("subscribers", 0)
+
+
+@callback
+def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
+    """Count a live subscriber; the returned remover is idempotent.
+
+    The counter lives in hass.data so a subscription survives a runtime reload.
+    """
+    data = hass.data[DOMAIN]
+    data["subscribers"] = data.get("subscribers", 0) + 1
+    active = True
+
+    @callback
+    def remove() -> None:
+        nonlocal active
+        if active:
+            active = False
+            data["subscribers"] = max(0, data["subscribers"] - 1)
+
+    return remove
+
+
 class RoomRuntime:
     """Run one room independently of connected browsers."""
 
@@ -132,6 +180,8 @@ class RoomRuntime:
         }
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
+        self._publish_timer: Callable[[], None] | None = None
+        self._last_bound_publish = 0.0
         self.light = "unavailable"
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
@@ -222,6 +272,9 @@ class RoomRuntime:
         if self._timer is not None:
             self._timer()
             self._timer = None
+        if self._publish_timer is not None:
+            self._publish_timer()
+            self._publish_timer = None
         await self.async_save()
 
     async def async_save(self, _event: Event | None = None) -> None:
@@ -1616,8 +1669,10 @@ class RoomRuntime:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
         if entity_id not in self._light_states:
-            if entity_id in self._bound_entities:
-                self._schedule_and_publish(now)
+            if entity_id in self._bound_entities and _bound_state_changed(
+                event.data["old_state"], event.data["new_state"]
+            ):
+                self._throttle_publish()
             return
         bedroom_was_lit = self._bedroom_lit()
         old = _light_value(event.data["old_state"])
@@ -1760,7 +1815,29 @@ class RoomRuntime:
             self._timer = async_track_point_in_utc_time(
                 self.hass, self._tick, datetime.fromtimestamp(wake_at, UTC)
             )
-        async_dispatcher_send(self.hass, SIGNAL_ROOM, self.snapshot(now))
+        if _subscribers(self.hass):
+            async_dispatcher_send(self.hass, SIGNAL_ROOM, self.snapshot(now))
+
+    @callback
+    def _throttle_publish(self) -> None:
+        """Publish bound-entity changes at once, then at most once per window."""
+        if self._publish_timer is not None or not _subscribers(self.hass):
+            return
+        now = dt_util.utcnow().timestamp()
+        wait = self._last_bound_publish + PUBLISH_DEBOUNCE - now
+        if wait <= 0:
+            self._last_bound_publish = now
+            self._schedule_and_publish(now)
+            return
+
+        @callback
+        def publish(_now: datetime) -> None:
+            self._publish_timer = None
+            current = dt_util.utcnow().timestamp()
+            self._last_bound_publish = current
+            self._schedule_and_publish(current)
+
+        self._publish_timer = async_call_later(self.hass, wait, publish)
 
     @callback
     def _changed(self, now: float) -> None:

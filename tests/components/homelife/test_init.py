@@ -1,6 +1,7 @@
 """Exercise the panel lifecycle and room through actual Home Assistant APIs."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components import frontend
@@ -15,6 +16,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.const import DOMAIN
+from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.simulation import DURATION, Activity, Tutorial
 
 LIGHT = "light.study"
@@ -2305,3 +2307,90 @@ async def test_season_uses_local_date_hemisphere_and_persists_once(
     december = datetime(2026, 12, 20, tzinfo=UTC).timestamp()
     january = datetime(2027, 1, 20, tzinfo=UTC).timestamp()
     assert runtime._season(december)[1] == runtime._season(january)[1]
+
+
+async def test_no_snapshot_without_subscribers(hass, entry, freezer):
+    """An idle room does not build or send snapshots."""
+    runtime = entry.runtime_data
+    with patch.object(RoomRuntime, "snapshot", autospec=True) as snapshot:
+        await _set_state(hass, STATE_ON)
+        await _advance(hass, freezer, 120)
+        assert snapshot.call_count == 0
+    assert hass.data[DOMAIN]["subscribers"] == 0
+    assert runtime._timer is not None
+
+
+async def test_subscribers_receive_updates_and_unsubscribe_counts(
+    hass, entry, hass_ws_client
+):
+    """Each subscription counts once and releases on unsubscribe."""
+    client = await hass_ws_client()
+    await _room(client)
+    other = await hass_ws_client()
+    await _room(other)
+    assert hass.data[DOMAIN]["subscribers"] == 2
+    entry.runtime_data.async_bind(LIGHT)
+    await _set_state(hass, STATE_ON)
+    assert (await client.receive_json())["type"] == "event"
+    assert (await other.receive_json())["type"] == "event"
+    await client.send_json_auto_id({"type": "unsubscribe_events", "subscription": 1})
+    while "success" not in (response := await client.receive_json()):
+        pass
+    assert response["success"]
+    assert hass.data[DOMAIN]["subscribers"] == 1
+    await other.close()
+    await hass.async_block_till_done()
+    assert hass.data[DOMAIN]["subscribers"] == 0
+
+
+async def test_subscription_survives_reload_with_correct_count(
+    hass, entry, hass_ws_client
+):
+    """Unload does not drop or double-count a live subscription."""
+    client = await hass_ws_client()
+    await _room(client)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert (await client.receive_json())["event"] is None
+    assert hass.data[DOMAIN]["subscribers"] == 1
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert (await client.receive_json())["event"]["id"] == "home"
+    assert hass.data[DOMAIN]["subscribers"] == 1
+
+
+async def test_bound_sensor_updates_are_coalesced(hass, entry, hass_ws_client, freezer):
+    """Rapid bound-sensor updates publish once; unrelated attributes are ignored."""
+    sensor = "sensor.desk_power"
+    hass.states.async_set(sensor, "1", {"unit_of_measurement": "W"})
+    client = await hass_ws_client()
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_fridge",
+            entity_id=sensor,
+        )
+    )["success"]
+    await _room(client)
+    with patch.object(
+        RoomRuntime, "snapshot", autospec=True, side_effect=RoomRuntime.snapshot
+    ) as snapshot:
+        for value in range(2, 8):
+            hass.states.async_set(sensor, str(value), {"unit_of_measurement": "W"})
+        await hass.async_block_till_done()
+        # The first update is pushed at once; the rest wait for one trailing push.
+        assert snapshot.call_count == 1
+        await _advance(hass, freezer, 1.5)
+        assert snapshot.call_count == 2
+        pushed = [await client.receive_json() for _ in range(2)]
+        assert (
+            pushed[-1]["event"]["apartment"]["bindings"]["furniture:starter_fridge"][
+                "state"
+            ]
+            == "7"
+        )
+        hass.states.async_set(
+            sensor, "7", {"unit_of_measurement": "W", "last_seen": "x"}
+        )
+        await _advance(hass, freezer, 1.5)
+        assert snapshot.call_count == 2
