@@ -131,8 +131,50 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             {"room_id": "home", "side": "south", "offset": 0, "kind": "window"},
         ),
         ("resize_space", {"room_id": "home", "width": 4, "height": 3}),
+        (
+            "move_opening",
+            {
+                "opening_id": "starter_win_kit",
+                "room_id": "home",
+                "side": "south",
+                "offset": 0,
+            },
+        ),
         ("remove_opening", {"opening_id": "starter_win_kit"}),
+        (
+            "move_door",
+            {
+                "x": 3,
+                "y": 2.62,
+                "axis": "vertical",
+                "room_id": "home",
+                "side": "east",
+                "offset": 0,
+            },
+        ),
         ("remove_door", {"x": 3, "y": 2.62, "axis": "vertical"}),
+        ("move_lamp", {"room_id": "home", "x": 50, "y": 50}),
+        ("remove_lamp", {}),
+        ("entities", {}),
+        (
+            "bind_object",
+            {"target_type": "furniture", "target_id": "chair", "entity_id": LIGHT},
+        ),
+        ("toggle_object", {"target_type": "furniture", "target_id": "chair"}),
+        ("rotate_furniture", {"item_id": "chair"}),
+        (
+            "rename_object",
+            {"target_type": "furniture", "target_id": "chair", "name": "Cozy Chair"},
+        ),
+        (
+            "add_resident",
+            {"name": "Mimi", "kind": "cat", "room_id": "home"},
+        ),
+        (
+            "update_resident",
+            {"resident_id": "missing", "name": "Mimi"},
+        ),
+        ("remove_resident", {"resident_id": "missing"}),
         ("remove_space", {"room_id": "kitchen"}),
         ("remove_fixture", {"light_id": "test"}),
         ("move_fixture", {"light_id": "test", "x": 60, "y": 60}),
@@ -1173,3 +1215,489 @@ async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_cl
     assert stale["error"]["message"] == "fixture_moved"
     fixture = entry.runtime_data.apartment.lights[light_id]
     assert (fixture.x, fixture.y) == (60, 70)
+
+
+async def test_move_opening_and_door_survives_reload(hass, entry, hass_ws_client):
+    """Windows, exterior doors and structural interior doors can move between valid wall cells."""
+    client = await hass_ws_client()
+    initial = (await _room(await hass_ws_client()))["apartment"]
+    win = next(op for op in initial["openings"] if op["id"] == "starter_win_bed_n")
+    assert win["side"] == "north" and win["offset"] == 1
+
+    # Outer window cannot move onto a shared wall or an occupied cell
+    invalid = await _command(
+        client,
+        "move_opening",
+        opening_id=win["id"],
+        room_id="home",
+        side="east",
+        offset=0,
+    )
+    assert invalid["error"]["message"] == "invalid_opening"
+    occupied = await _command(
+        client,
+        "move_opening",
+        opening_id=win["id"],
+        room_id="home",
+        side="west",
+        offset=0,
+    )
+    assert occupied["error"]["message"] == "opening_occupied"
+
+    # Move window to south wall of bedroom
+    assert (
+        await _command(
+            client,
+            "move_opening",
+            opening_id=win["id"],
+            room_id="home",
+            side="south",
+            offset=1,
+        )
+    )["success"]
+
+    # Move structural shared door between home and hall to top shared cell
+    bed_hall_door = next(
+        d for d in initial["doors"] if set(d["rooms"]) == {"home", "hall"}
+    )
+    bad_door = await _command(
+        client,
+        "move_door",
+        x=bed_hall_door["x"],
+        y=bed_hall_door["y"],
+        axis=bed_hall_door["axis"],
+        room_id="home",
+        side="south",
+        offset=0,
+    )
+    assert bad_door["error"]["message"] == "invalid_opening"
+    moved_door = await _command(
+        client,
+        "move_door",
+        x=bed_hall_door["x"],
+        y=bed_hall_door["y"],
+        axis=bed_hall_door["axis"],
+        room_id="home",
+        side="east",
+        offset=0,
+    )
+    assert moved_door["success"]
+    assert moved_door["result"] == {
+        "rooms": ["home", "hall"],
+        "x": 3.0,
+        "y": 0.5,
+        "axis": "vertical",
+    }
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = (await _room(await hass_ws_client()))["apartment"]
+    moved_win = next(op for op in reloaded["openings"] if op["id"] == win["id"])
+    assert (moved_win["room_id"], moved_win["side"], moved_win["offset"]) == (
+        "home",
+        "south",
+        1,
+    )
+    assert any(
+        d["axis"] == "vertical" and d["x"] == 3.0 and d["y"] == 0.5
+        for d in reloaded["doors"]
+    )
+
+
+async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_client):
+    """Ceiling lights and the bedroom desk lamp can move across rooms or be removed."""
+    client = await hass_ws_client()
+    created = await _command(
+        client, "add_fixture", room_id="kitchen", x=40, y=40, entity_id=LIGHT
+    )
+    light_id = created["result"]["light_id"]
+    # Moving into home when duplicate already exists in home is rejected
+    other = await _command(
+        client, "add_fixture", room_id="home", x=25, y=25, entity_id=LIGHT
+    )
+    assert other["success"]
+    dup_move = await _command(
+        client,
+        "move_fixture",
+        light_id=light_id,
+        room_id="home",
+        x=70,
+        y=70,
+        expected_x=40,
+        expected_y=40,
+    )
+    assert dup_move["error"]["message"] == "duplicate_room_light"
+
+    # Remove the duplicate in home, then move kitchen fixture into home
+    assert (
+        await _command(client, "remove_fixture", light_id=other["result"]["light_id"])
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "move_fixture",
+            light_id=light_id,
+            room_id="home",
+            x=70,
+            y=70,
+            expected_x=40,
+            expected_y=40,
+        )
+    )["success"]
+    await _set_state(hass, STATE_ON)
+    assert entry.runtime_data._bedroom_lit()
+
+    # Move desk lamp to hall, verify persistence, then remove it
+    assert (await _command(client, "bind", entity_id=LIGHT))["success"]
+    assert (await _command(client, "move_lamp", room_id="hall", x=55, y=45))["success"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    room = await _room(await hass_ws_client())
+    assert room["lamp"]["room_id"] == "hall"
+    assert room["lamp"]["position"] == [55, 45]
+    assert room["lamp"]["hidden"] is False
+    moved_fixture = next(l for l in room["apartment"]["lights"] if l["id"] == light_id)
+    assert (moved_fixture["room_id"], moved_fixture["x"], moved_fixture["y"]) == (
+        "home",
+        70,
+        70,
+    )
+
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_lamp"))["success"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    after_remove = await _room(await hass_ws_client())
+    assert after_remove["lamp"]["hidden"] is True
+    assert after_remove["lamp"]["entity_id"] is None
+
+
+async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client):
+    """Objects and openings can link HA sensors/devices, reflect live updates, toggle and prune."""
+    sensor = "sensor.living_temp"
+    cover = "cover.bedroom_blind"
+    hass.states.async_set(
+        sensor,
+        "23.4",
+        {
+            "friendly_name": "Living Temp",
+            "unit_of_measurement": "°C",
+            "device_class": "temperature",
+        },
+    )
+    hass.states.async_set(cover, "closed", {"friendly_name": "Bedroom Blind"})
+    cover_calls = []
+
+    @callback
+    def handle_cover(call):
+        cover_calls.append(call.service)
+        hass.states.async_set(
+            cover,
+            "open" if call.service == "open_cover" else "closed",
+            {"friendly_name": "Bedroom Blind"},
+            context=call.context,
+        )
+
+    hass.services.async_register("cover", "open_cover", handle_cover)
+    hass.services.async_register("cover", "close_cover", handle_cover)
+
+    client = await hass_ws_client()
+    all_entities = (await _command(client, "entities"))["result"]
+    assert {item["entity_id"] for item in all_entities} >= {LIGHT, sensor, cover}
+    only_sensors = (await _command(client, "entities", domain="sensor"))["result"]
+    assert [item["entity_id"] for item in only_sensors] == [sensor]
+
+    # Bind temperature sensor to kitchen console/fridge or starter_bed, and cover to window
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_fridge",
+            entity_id=sensor,
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="opening",
+            target_id="starter_win_bed_n",
+            entity_id=cover,
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_fridge",
+            entity_id="person.alice",
+        )
+    )["error"]["message"] == "invalid_entity"
+
+    watcher = await hass_ws_client()
+    snap = (await _room(watcher))["apartment"]
+    assert snap["bindings"]["furniture:starter_fridge"]["state"] == "23.4"
+    assert snap["bindings"]["furniture:starter_fridge"]["unit"] == "°C"
+    assert snap["bindings"]["opening:starter_win_bed_n"]["state"] == "closed"
+
+    # Sensor state changes stream immediately without reload
+    hass.states.async_set(
+        sensor,
+        "24.1",
+        {
+            "friendly_name": "Living Temp",
+            "unit_of_measurement": "°C",
+            "device_class": "temperature",
+        },
+    )
+    await hass.async_block_till_done()
+    pushed = (await watcher.receive_json())["event"]["apartment"]
+    assert pushed["bindings"]["furniture:starter_fridge"]["state"] == "24.1"
+
+    # Toggle cover linked to window
+    assert (
+        await _command(
+            client,
+            "toggle_object",
+            target_type="opening",
+            target_id="starter_win_bed_n",
+        )
+    )["success"]
+    await hass.async_block_till_done()
+    assert cover_calls == ["open_cover"]
+    toggled = (await watcher.receive_json())["event"]["apartment"]
+    assert toggled["bindings"]["opening:starter_win_bed_n"]["state"] == "open"
+
+    # Persistence across reload & pruning on object delete / unlink
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = (await _room(await hass_ws_client()))["apartment"]
+    assert set(reloaded["bindings"]) == {
+        "furniture:starter_fridge",
+        "opening:starter_win_bed_n",
+    }
+
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_furniture", item_id="starter_fridge"))[
+        "success"
+    ]
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="opening",
+            target_id="starter_win_bed_n",
+            entity_id=None,
+        )
+    )["success"]
+    final_bindings = (await _room(await hass_ws_client()))["apartment"]["bindings"]
+    assert final_bindings == {}
+
+
+async def test_rotate_and_rename_objects_persist_and_prune(hass, entry, hass_ws_client):
+    """Furniture rotation and custom object names persist across reload and prune on delete."""
+    client = await hass_ws_client()
+    # Incremental rotation 0 -> 90 -> 180, explicit 270, invalid rejected
+    r1 = await _command(client, "rotate_furniture", item_id="starter_bed")
+    assert r1["success"] and r1["result"] == {"rotation": 90}
+    r2 = await _command(client, "rotate_furniture", item_id="starter_bed")
+    assert r2["success"] and r2["result"] == {"rotation": 180}
+    r3 = await _command(client, "rotate_furniture", item_id="starter_bed", rotation=270)
+    assert r3["success"] and r3["result"] == {"rotation": 270}
+    bad_rot = await _command(
+        client, "rotate_furniture", item_id="starter_bed", rotation=45
+    )
+    assert not bad_rot["success"]
+
+    # Rename furniture, opening, and fixture; empty clears, >40 chars rejected
+    fixture = await _command(client, "add_fixture", room_id="home", x=50, y=50)
+    light_id = fixture["result"]["light_id"]
+    assert (
+        await _command(
+            client,
+            "rename_object",
+            target_type="furniture",
+            target_id="starter_bed",
+            name="  Master Bed  ",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "rename_object",
+            target_type="opening",
+            target_id="starter_win_bed_n",
+            name="North Window",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "rename_object",
+            target_type="fixture",
+            target_id=light_id,
+            name="Main Light",
+        )
+    )["success"]
+    long_name = await _command(
+        client,
+        "rename_object",
+        target_type="furniture",
+        target_id="starter_bed",
+        name="x" * 41,
+    )
+    assert long_name["error"]["message"] == "invalid_object_name"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = (await _room(await hass_ws_client()))["apartment"]
+    assert reloaded["rotations"] == {"starter_bed": 270}
+    assert reloaded["labels"] == {
+        "furniture:starter_bed": "Master Bed",
+        "opening:starter_win_bed_n": "North Window",
+        f"fixture:{light_id}": "Main Light",
+    }
+
+    # Clearing custom label + deleting furniture prunes rotation and label
+    client = await hass_ws_client()
+    assert (
+        await _command(
+            client,
+            "rename_object",
+            target_type="opening",
+            target_id="starter_win_bed_n",
+            name="   ",
+        )
+    )["success"]
+    assert (await _command(client, "remove_furniture", item_id="starter_bed"))[
+        "success"
+    ]
+    after = (await _room(await hass_ws_client()))["apartment"]
+    assert after["rotations"] == {}
+    assert after["labels"] == {f"fixture:{light_id}": "Main Light"}
+
+
+async def test_multi_residents_environment_and_journal(
+    hass, entry, hass_ws_client, freezer
+):
+    """Additional residents, sensor comfort, autonomous activities and journal persist."""
+    client = await hass_ws_client()
+    # Add person and cat
+    alice = await _command(
+        client,
+        "add_resident",
+        name="Alice",
+        kind="person_casual",
+        room_id="kitchen",
+        color="#d57a62",
+    )
+    assert alice["success"]
+    alice_id = alice["result"]["resident_id"]
+    coco = await _command(
+        client,
+        "add_resident",
+        name="Coco",
+        kind="cat",
+        room_id="home",
+        color="#e5a365",
+    )
+    assert coco["success"]
+    coco_id = coco["result"]["resident_id"]
+
+    # Validate name and max resident limit (8)
+    assert (
+        await _command(
+            client,
+            "add_resident",
+            name="   ",
+            kind="dog",
+            room_id="home",
+        )
+    )["error"]["message"] == "invalid_resident_name"
+    extra_ids = []
+    for i in range(6):
+        res = await _command(
+            client,
+            "add_resident",
+            name=f"Guest {i}",
+            kind="robot",
+            room_id="hall",
+        )
+        assert res["success"]
+        extra_ids.append(res["result"]["resident_id"])
+    overflow = await _command(
+        client, "add_resident", name="TooMany", kind="dog", room_id="home"
+    )
+    assert overflow["error"]["message"] == "too_many_residents"
+    for eid in extra_ids:
+        assert (await _command(client, "remove_resident", resident_id=eid))["success"]
+
+    # Update Alice and bind a °F temperature sensor in kitchen (60°F -> 15.6°C = cold!)
+    assert (
+        await _command(
+            client,
+            "update_resident",
+            resident_id=alice_id,
+            name="Alice Kim",
+            kind="person_cozy",
+            room_id="kitchen",
+        )
+    )["success"]
+    hass.states.async_set(
+        "sensor.kitchen_temp_f",
+        "60.0",
+        {"unit_of_measurement": "°F", "device_class": "temperature"},
+    )
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_fridge",
+            entity_id="sensor.kitchen_temp_f",
+        )
+    )["success"]
+
+    # Deleting kitchen relocates Alice's favorite room to home cleanly
+    assert (await _command(client, "remove_space", room_id="kitchen"))["success"]
+
+    # Trigger a lights-out journal entry for Mori too
+    entry.runtime_data.async_bind(LIGHT)
+    entry.runtime_data.room.tutorial = Tutorial.DONE
+    await _set_state(hass, STATE_ON)
+    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
+    await _set_state(hass, STATE_OFF)
+
+    # Rebind a chilly sensor in home and inspect snapshot
+    hass.states.async_set(
+        "sensor.home_temp",
+        "17.0",
+        {"unit_of_measurement": "°C", "device_class": "temperature"},
+    )
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_bed",
+            entity_id="sensor.home_temp",
+        )
+    )["success"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snap = await _room(await hass_ws_client())
+    assert snap["environment"]["room_temperatures"] == {"home": 17.0}
+    residents = {r["id"]: r for r in snap["apartment"]["residents"]}
+    assert set(residents) == {alice_id, coco_id}
+    assert residents[alice_id]["name"] == "Alice Kim"
+    assert residents[alice_id]["kind"] == "person_cozy"
+    assert residents[alice_id]["room_id"] == "home"
+    assert residents[coco_id]["comfort"] == "cold"
+
+    events = [item["event"] for item in snap["journal"]]
+    assert "resident_joined" in events
+    assert "resident_left" in events
+    assert "rested" in events or "tired" in events

@@ -34,7 +34,11 @@ HomeLife renders the entire house inside a single interactive 3D cutaway diorama
 
 Use **Move room** to attach an end room to a different wall, adjusting its position along the shared wall with live 3D previews. **Apply** saves the room, doorway, furniture, and lights together. Once the bedroom is ready, Mori briefly visits an adjacent room during a rest and returns through the same doorway.
 
-Select any ceiling light directly in 3D or from **Room lighting** to switch it on/off, reposition it with a 3D top-down drag preview, or bind it to any Home Assistant `light` or `switch` entity. Use **Add ceiling light** or **Connect a Home Assistant light or switch** to place new fixtures. **Add object** organizes furniture, appliances, props, and windows/doors into tabs: drag 3D objects freely within or across rooms (switching smoothly to an overhead view), place windows and doors onto highlighted 3D wall slots, or delete any starter item, window, or door to customize every room from scratch.
+In **Edit** mode, every object—ceiling lights, the bedside lamp, furniture, appliances, props, windows, and doors—shares a unified edit menu (**Move / Rotate 90° / Rename / Delete**). Clicking lights in Edit mode selects them instead of toggling them and keeps tabs steady, while windows and doors can be repositioned along highlighted 3D wall slots.
+
+A separate **Home Assistant device / sensor link** card lets each object bind by domain (`light`, `switch`, `sensor`, `binary_sensor`, `climate`, `fan`, `media_player`, `cover`, `lock`, `humidifier`, `vacuum`), driving live 3D effects (open windows/doors, AC/purifier airflow ribbons, TV glow) and optional always-on sensor pills (**Sensors**) in **Live** mode.
+
+Residents react to room temperature and outdoor weather, use furniture autonomously across rooms, and record highlights in the persistent **Activity Journal** drawer in **Live** mode. Use the **Residents** tab in **Edit** mode to add, edit, or remove up to 8 additional residents (casual/cozy people, cat, dog, mini robot, or Mori).
 
 Existing HomeLife installations keep their bedroom, lamp, chair, furniture, and book trace on upgrade, opening into the starter apartment diorama.
 

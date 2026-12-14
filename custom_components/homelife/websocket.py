@@ -2,7 +2,12 @@
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -13,7 +18,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from .apartment import FURNITURE_SIZES, OPENING_KINDS, ROOM_SIZES, SIDES
-from .const import DOMAIN, LIGHT_CONTROL_DOMAINS, SIGNAL_ROOM
+from .const import (
+    DOMAIN,
+    ENTITY_LINK_DOMAINS,
+    LIGHT_CONTROL_DOMAINS,
+    RESIDENT_KINDS,
+    SIGNAL_ROOM,
+    VALID_ROTATIONS,
+)
 from .room import RoomRuntime
 from .simulation import CHAIR_SPOTS
 
@@ -212,6 +224,25 @@ def websocket_add_opening(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/move_opening",
+        vol.Required("opening_id"): str,
+        vol.Required("room_id"): str,
+        vol.Required("side"): vol.In(SIDES),
+        vol.Required("offset"): int,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_move_opening(hass, connection, msg) -> None:
+    """Move an existing window or door opening to another wall segment."""
+    _runtime(hass).async_move_opening(
+        msg["opening_id"], msg["room_id"], msg["side"], msg["offset"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/remove_opening", vol.Required("opening_id"): str}
 )
 @websocket_api.require_admin
@@ -220,6 +251,32 @@ def websocket_remove_opening(hass, connection, msg) -> None:
     """Remove a placed window or door opening."""
     _runtime(hass).async_remove_opening(msg["opening_id"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/move_door",
+        vol.Required("x"): vol.Coerce(float),
+        vol.Required("y"): vol.Coerce(float),
+        vol.Required("axis"): vol.In(("horizontal", "vertical")),
+        vol.Required("room_id"): str,
+        vol.Required("side"): vol.In(SIDES),
+        vol.Required("offset"): int,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_move_door(hass, connection, msg) -> None:
+    """Move a structural shared-wall door opening."""
+    door = _runtime(hass).async_move_door(
+        msg["x"],
+        msg["y"],
+        msg["axis"],
+        msg["room_id"],
+        msg["side"],
+        msg["offset"],
+    )
+    connection.send_result(msg["id"], door)
 
 
 @websocket_api.websocket_command(
@@ -235,6 +292,201 @@ def websocket_remove_opening(hass, connection, msg) -> None:
 def websocket_remove_door(hass, connection, msg) -> None:
     """Remove a structural shared-wall door opening."""
     _runtime(hass).async_remove_door(msg["x"], msg["y"], msg["axis"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/move_lamp",
+        vol.Required("room_id"): str,
+        **_POSITION,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_move_lamp(hass, connection, msg) -> None:
+    """Move the bedroom desk lamp to a custom floor position or room."""
+    _runtime(hass).async_move_lamp(msg["room_id"], msg["x"], msg["y"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/remove_lamp"})
+@websocket_api.require_admin
+@callback
+def websocket_remove_lamp(hass, connection, msg) -> None:
+    """Remove/hide the bedroom desk lamp."""
+    _runtime(hass).async_remove_lamp()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/entities",
+        vol.Optional("domain"): vol.In(ENTITY_LINK_DOMAINS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_entities(hass, connection, msg) -> None:
+    """List Home Assistant entities and sensors eligible for object linking."""
+    _runtime(hass)
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    areas = ar.async_get(hass)
+    domains = (msg["domain"],) if "domain" in msg else ENTITY_LINK_DOMAINS
+    items = []
+    for domain in domains:
+        for state in hass.states.async_all(domain):
+            entity = entities.async_get(state.entity_id)
+            device = (
+                devices.async_get(entity.device_id)
+                if entity and entity.device_id
+                else None
+            )
+            area_id = (entity.area_id if entity else None) or (
+                device.area_id if device else None
+            )
+            area = areas.async_get_area(area_id) if area_id else None
+            items.append(
+                {
+                    "entity_id": state.entity_id,
+                    "domain": state.domain,
+                    "name": state.name,
+                    "state": state.state,
+                    "unit": state.attributes.get(ATTR_UNIT_OF_MEASUREMENT),
+                    "device_class": state.attributes.get("device_class"),
+                    "area": area.name if area else None,
+                }
+            )
+    connection.send_result(
+        msg["id"], sorted(items, key=lambda item: item["name"].casefold())
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/bind_object",
+        vol.Required("target_type"): vol.In(("furniture", "opening")),
+        vol.Required("target_id"): str,
+        vol.Required("entity_id"): _BINDING,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_bind_object(hass, connection, msg) -> None:
+    """Bind or unbind a Home Assistant entity or sensor on an object."""
+    _runtime(hass).async_bind_object(
+        msg["target_type"], msg["target_id"], msg["entity_id"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/toggle_object",
+        vol.Required("target_type"): vol.In(("furniture", "opening")),
+        vol.Required("target_id"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_toggle_object(hass, connection, msg) -> None:
+    """Toggle the Home Assistant entity linked to a diorama object."""
+    await _runtime(hass).async_toggle_object(
+        msg["target_type"], msg["target_id"], context=connection.context(msg)
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/rotate_furniture",
+        vol.Required("item_id"): str,
+        vol.Optional("rotation"): vol.In(VALID_ROTATIONS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_rotate_furniture(hass, connection, msg) -> None:
+    """Rotate a placed furniture item by 90 degrees or to a specific angle."""
+    rotation = _runtime(hass).async_rotate_furniture(
+        msg["item_id"], msg.get("rotation")
+    )
+    connection.send_result(msg["id"], {"rotation": rotation})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/rename_object",
+        vol.Required("target_type"): vol.In(("furniture", "opening", "fixture")),
+        vol.Required("target_id"): str,
+        vol.Required("name"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_rename_object(hass, connection, msg) -> None:
+    """Set or clear a custom display name on a diorama object."""
+    _runtime(hass).async_rename_object(
+        msg["target_type"], msg["target_id"], msg["name"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/add_resident",
+        vol.Required("name"): str,
+        vol.Required("kind"): vol.In(RESIDENT_KINDS),
+        vol.Required("room_id"): str,
+        vol.Optional("color"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_add_resident(hass, connection, msg) -> None:
+    """Add a new person, pet or character to the home."""
+    resident_id = _runtime(hass).async_add_resident(
+        msg["name"], msg["kind"], msg["room_id"], msg.get("color", "#6c92b8")
+    )
+    connection.send_result(msg["id"], {"resident_id": resident_id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/update_resident",
+        vol.Required("resident_id"): str,
+        vol.Optional("name"): str,
+        vol.Optional("kind"): vol.In(RESIDENT_KINDS),
+        vol.Optional("room_id"): str,
+        vol.Optional("color"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_update_resident(hass, connection, msg) -> None:
+    """Update an existing additional resident."""
+    _runtime(hass).async_update_resident(
+        msg["resident_id"],
+        name=msg.get("name"),
+        kind=msg.get("kind"),
+        room_id=msg.get("room_id"),
+        color=msg.get("color"),
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/remove_resident",
+        vol.Required("resident_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_remove_resident(hass, connection, msg) -> None:
+    """Remove an additional resident from the home."""
+    _runtime(hass).async_remove_resident(msg["resident_id"])
     connection.send_result(msg["id"])
 
 
@@ -386,14 +638,17 @@ def websocket_remove_fixture(hass, connection, msg) -> None:
         vol.Inclusive("expected_y", "expected_position"): vol.All(
             int, vol.Range(min=10, max=90)
         ),
+        vol.Optional("room_id"): str,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_move_fixture(hass, connection, msg) -> None:
-    """Move a ceiling light to a new position within its room."""
+    """Move a ceiling light to a new position within or across rooms."""
     expected = (msg["expected_x"], msg["expected_y"]) if "expected_x" in msg else None
-    _runtime(hass).async_move_fixture(msg["light_id"], msg["x"], msg["y"], expected)
+    _runtime(hass).async_move_fixture(
+        msg["light_id"], msg["x"], msg["y"], expected, msg.get("room_id")
+    )
     connection.send_result(msg["id"])
 
 
@@ -447,8 +702,20 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_move_furniture,
         websocket_remove_furniture,
         websocket_add_opening,
+        websocket_move_opening,
         websocket_remove_opening,
+        websocket_move_door,
         websocket_remove_door,
+        websocket_move_lamp,
+        websocket_remove_lamp,
+        websocket_entities,
+        websocket_bind_object,
+        websocket_toggle_object,
+        websocket_rotate_furniture,
+        websocket_rename_object,
+        websocket_add_resident,
+        websocket_update_resident,
+        websocket_remove_resident,
         websocket_add_space,
         websocket_resize_space,
         websocket_rename_space,
