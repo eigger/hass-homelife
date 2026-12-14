@@ -2064,7 +2064,7 @@ export class Diorama3DRenderer {
       const rx = rSpace.x + (rSpace.width * member.x) / 100 - cx;
       const rz = rSpace.y + (rSpace.height * member.y) / 100 - cz;
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === rSpace.id);
-      const sitting = member.activity === "sit" && ["chair", "sofa", "dining_table"].includes(furniture?.kind);
+      const sitting = ["sit", "tv", "read"].includes(member.activity);
       const isSleeping = member.activity === "sleep";
       const built = this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, isSleeping, member.activity === "read");
       built.activity = member.activity;
