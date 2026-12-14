@@ -237,6 +237,7 @@ export class Diorama3DRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.autoCutaway = true;
+    this.quality = "balanced";
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
@@ -2523,6 +2524,16 @@ export class Diorama3DRenderer {
     if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
   }
 
+  setQuality(quality) {
+    this.quality = ["low", "balanced", "high"].includes(quality) ? quality : "balanced";
+    const ratio = { low: 1, balanced: 1.5, high: 2 }[this.quality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+    this.renderer.shadowMap.enabled = this.quality !== "low";
+    this.renderer.shadowMap.needsUpdate = true;
+    if (this.rainSystem) this.setWeather(this.weather);
+    this.resize();
+  }
+
   setWeather(weather) {
     this.weather = weather ?? weatherScene();
     const t = WEATHER_THEMES[this.weather.sky] ?? WEATHER_THEMES.neutral;
@@ -2570,10 +2581,10 @@ export class Diorama3DRenderer {
     });
 
     this.rainMat.opacity = this.weather.heavy ? 0.28 : 0.2;
-    this.rainSystem.visible = this.weather.motion === "rain";
-    this.snowGroupFX.visible = this.weather.motion === "snow";
-    this.starSystem.visible = this.weather.sky === "night";
-    this.fireflyGroup.visible = this.weather.sky === "night";
+    this.rainSystem.visible = this.quality !== "low" && this.weather.motion === "rain";
+    this.snowGroupFX.visible = this.quality !== "low" && this.weather.motion === "snow";
+    this.starSystem.visible = this.quality === "high" && this.weather.sky === "night";
+    this.fireflyGroup.visible = this.quality === "high" && this.weather.sky === "night";
     this.renderer.shadowMap.needsUpdate = true;
   }
 

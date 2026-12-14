@@ -875,7 +875,7 @@
 .album-photos img { display: block; width: 100%; border-radius: 6px; }
 .album-photos button { margin-top: 3px; }
 
-.frame-rate-control {
+.frame-rate-control, .quality-control {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -886,7 +886,7 @@
   background: #262c35ed;
   font-size: 12px;
 }
-.frame-rate-control select {
+.frame-rate-control select, .quality-control select {
   min-height: 34px;
   border: 1px solid #d8e3ef55;
   border-radius: 6px;
@@ -1026,7 +1026,7 @@
   box-shadow: 0 8px 22px #1119;
 }
 .camera-menu button { min-height: 40px; text-align: left; }
-.frame-rate-control { justify-content: space-between; }
+.frame-rate-control, .quality-control { justify-content: space-between; }
 @container room-content (max-width: 560px) {
   .live-residents .resident-portrait { margin: 0; }
   .diorama-weather { max-width: min(55%, 200px); }

@@ -1,0 +1,34 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body { margin: 0 } homelife-card { display:block; height:420px }</style>
+<homelife-panel></homelife-panel>
+<homelife-card></homelife-card>
+<script type="module">
+import "/panel.js";
+import "/lovelace-card.js";
+const state = {
+  id: "home", season: "spring", tutorial: "done", bedroom_ready: true,
+  lamp: { id: "lamp", entity_id: null, name: null, state: "unavailable", room_id: "home" },
+  chair: { id: "reading-chair", spot: "window", position: [59, 26], spots: { rug: [47, 47], window: [59, 26], corner: [70, 72] } },
+  resident: { id: "mori", activity: "rest", position: [47, 67], sleepy: false, player: { bond: 0, can_interact: true } },
+  book: { position: [24, 31], trace: null }, journal: [], memories: [], unlocks: [],
+  environment: { room_temperatures: {} },
+  apartment: { theme: "korean-apartment", room_sizes: { living: [3,3], bathroom: [2,2], bedroom: [3,3], kitchen: [2,3], hallway: [1,3] },
+    spaces: [{id:"home",kind:"bedroom",x:0,y:0,width:3,height:3,lit:false}, {id:"kitchen",kind:"kitchen",x:3,y:0,width:2,height:3,lit:false}],
+    doors: [{rooms:["home","kitchen"],x:3,y:1.5,axis:"vertical"}], openings: [], lights: [], furniture: [], furniture_sizes: {}, bindings: {}, rotations: {}, labels: {},
+    residents: [{id:"cat1",kind:"cat",name:"Nabi",current_room_id:"kitchen",activity:"play",x:50,y:50,color:"#ffbb77",player:{bond:0,can_interact:true}}] }
+};
+const callbacks = new Set();
+const connection = new EventTarget();
+connection.subscribeMessage = async (fn, message) => {
+  if (message.type !== "homelife/subscribe") throw Error("Unexpected subscription");
+  callbacks.add(fn); fn(structuredClone(state));
+  return async () => callbacks.delete(fn);
+};
+window.fixture = { state, callbacks, calls: [], publish() { for (const cb of callbacks) cb(structuredClone(state)); } };
+const hass = { locale: {language:"en"}, states: {}, config: {unit_system:{temperature:"°C"}}, connection,
+  async callWS(data) { window.fixture.calls.push(data); if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return []; throw Error(`Unexpected command ${data.type}`); }
+};
+const panel = document.querySelector("homelife-panel"); panel.hass = hass;
+const card = document.querySelector("homelife-card"); card.setConfig({type:"custom:homelife-card", mini:true, quality:"low", room:"kitchen"}); card.hass = hass;
+</script>

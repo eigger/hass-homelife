@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 .coverage
 .DS_Store
+
+node_modules/
