@@ -114,3 +114,75 @@ def test_adding_resident_schedules_routine_tick(hass, monkeypatch):
     runtime.async_add_resident("A", "cat", "home")
     assert calls
     assert runtime._timer is not None
+
+
+def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatch):
+    """Only active, supported states on bound objects produce reactions."""
+    from custom_components.homelife.apartment import Furniture, Opening
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "cat", "home", needs_updated_at=43200)
+    }
+    item = Furniture("object", "home", "chair", 50, 50)
+    window = Opening("window", "home", "east", 1, "window")
+    runtime.apartment.furniture = {item.id: item}
+    runtime.apartment.openings = {window.id: window}
+    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    calls = []
+    monkeypatch.setattr(
+        type(hass.services), "async_call", lambda *args, **kwargs: calls.append(args)
+    )
+
+    for entity, active, expected in (
+        ("media_player.music", "playing", "music"),
+        ("vacuum.robot", "cleaning", "vacuum"),
+        ("fan.fan", "on", "airflow"),
+        ("climate.ac", "cool", "airflow"),
+    ):
+        runtime.apartment.bindings = {"furniture:object": entity}
+        hass.states.async_set(entity, active)
+        assert (
+            runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+            == expected
+        )
+        hass.states.async_set(entity, "unavailable")
+        assert (
+            runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+            != expected
+        )
+
+    runtime.apartment.bindings = {"furniture:object": "climate.ac"}
+    hass.states.async_set("climate.ac", "cool", {"hvac_action": "idle"})
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] != "airflow"
+    )
+    runtime.apartment.bindings = {"opening:window": "binary_sensor.window"}
+    hass.states.async_set("binary_sensor.window", "on", {"device_class": "window"})
+    resident = runtime._resident_members_snapshot(43200, {"home"})[0]
+    assert (resident["activity"], resident["x"]) == ("fresh_air", 80)
+    hass.states.async_set("binary_sensor.window", "off", {"device_class": "window"})
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+        != "fresh_air"
+    )
+    hass.states.async_set("binary_sensor.window", "on", {"device_class": "motion"})
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+        != "fresh_air"
+    )
+    runtime.apartment.bindings = {"opening:window": "cover.window"}
+    hass.states.async_set("cover.window", "open")
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+        == "fresh_air"
+    )
+    hass.states.async_set("cover.window", "closed")
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+        != "fresh_air"
+    )
+    assert calls == []

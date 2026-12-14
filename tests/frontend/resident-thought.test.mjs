@@ -9,3 +9,7 @@ assert.equal(residentThought(null, { activity: "desk" }), "reading");
 assert.equal(residentThought(null, { activity: "rest", sleepy: true }), "sleepy");
 assert.equal(residentThought(null, { activity: "rest", temperature: 30 }), "hot");
 assert.equal(residentThought(null, null), null);
+assert.equal(residentThought({ activity: "music" }, null), "music");
+assert.equal(residentThought({ activity: "vacuum" }, null), "vacuum");
+assert.equal(residentThought({ activity: "airflow" }, null), "airflow");
+assert.equal(residentThought({ activity: "fresh_air" }, null), "fresh_air");
