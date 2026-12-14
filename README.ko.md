@@ -36,7 +36,7 @@
 # 리소스 URL (JavaScript 모듈): /homelife_frontend/1.10.0/lovelace-card.js
 type: custom:homelife-card
 mini: true             # 선택 사항: 작은 카드
-room: bedroom          # 선택 사항: 가상 방 ID; 생략하면 집 전체
+room: home             # 선택 사항: 가상 방 ID; 생략하면 집 전체
 ```
 
 방 선택기로 카메라를 전환하고 주민 활동을 볼 수 있습니다. 드래그로 회전하고 확대/축소 버튼이나 마우스 휠을 사용하세요. 숨겨지거나 화면 밖에 있으면 렌더링과 구독이 중지됩니다. 카드는 집이나 기기를 제어하지 않습니다.

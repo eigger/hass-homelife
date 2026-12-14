@@ -36,7 +36,7 @@ Add a read-only dashboard card by registering the versioned JavaScript module in
 # Resource URL (JavaScript module): /homelife_frontend/1.10.0/lovelace-card.js
 type: custom:homelife-card
 mini: true             # optional; compact card
-room: bedroom          # optional virtual room ID; omit for whole home
+room: home             # optional virtual room ID; omit for whole home
 ```
 
 The room selector changes the camera view, and the card shows resident activities. Drag to orbit; use the zoom buttons or mouse wheel. It pauses rendering and unsubscribes while hidden or off-screen. It never edits the home or controls devices.

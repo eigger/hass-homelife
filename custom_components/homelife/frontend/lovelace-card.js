@@ -6,7 +6,11 @@ export class HomeLifeCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = `<style>
-      ha-card{overflow:hidden} .stage{height:var(--homelife-card-height,320px);min-height:180px;position:relative;touch-action:none}
+      ha-card{display:block;overflow:hidden;color:var(--primary-text-color,#253329);font-family:var(--paper-font-body1_-_font-family,system-ui)}
+      .toolbar select,.toolbar button{min-height:36px;min-width:36px;border:1px solid var(--divider-color,#8e9a8d66);border-radius:10px;color:inherit;background:var(--secondary-background-color,#eef3ea);cursor:pointer}
+      .toolbar select{flex:1;padding:0 6px}.toolbar button{flex:none}.toolbar{flex-wrap:wrap}
+      .residents span{padding:5px 9px;border-radius:12px;background:var(--secondary-background-color,#eef3ea)}
+      .residents{margin-top:10px} .stage{height:var(--homelife-card-height,320px);min-height:180px;position:relative;touch-action:none}
       canvas{width:100%;height:100%;display:block} .status{padding:8px 12px} .residents{display:flex;gap:8px;flex-wrap:wrap;padding:0 12px 12px;font-size:.85em}
       .toolbar{display:flex;gap:8px;align-items:center;padding:8px 12px} select,button{font:inherit} [hidden]{display:none!important}
       :host([mini]) .stage{height:var(--homelife-card-height,220px)}
@@ -72,7 +76,7 @@ export class HomeLifeCard extends HTMLElement {
     if (signature !== this.signature) { this.signature = signature; this.renderer.setRoom(room, { roomId: this.focus || room.id }); this.applyFocus(); } else this.renderer.setResidents(room);
     this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
   }
-  drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const id = this.room?.weather_entity_id || Object.keys(states).find((key) => key.startsWith("weather.")); const condition = states[id]?.state; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); } }
+  drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const id = this.room?.weather_entity_id || Object.keys(states).find((key) => key.startsWith("weather.")); const condition = states[id]?.state; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); this.wake(); } }
   renderInfo() {
     if (!this.room?.apartment || !this.copy) return;
     const world = this.room.apartment, previous = this.focus || "";
@@ -84,7 +88,7 @@ export class HomeLifeCard extends HTMLElement {
     this.select.value = previous;
     const list = this.shadowRoot.querySelector(".residents"); list.replaceChildren();
     const members = [{ name: this.copy.residentName, activity: this.room.resident?.activity, mori: true }, ...(world.residents ?? [])];
-    for (const member of members) { const item = document.createElement("span"); const activity = member.mori ? this.copy[`${member.activity ?? "rest"}Activity`] : this.copy[`act_${member.activity}`]; item.textContent = `${member.name}: ${activity || this.copy.liveResidentUnknown}`; list.append(item); }
+    for (const member of members) { const item = document.createElement("span"); const activity = member.mori ? this.copy[`${member.activity ?? "rest"}Activity`] : this.copy[`act_${member.activity}`]; item.textContent = member.mori && activity ? activity : `${member.name}: ${activity || this.copy.liveResidentUnknown}`; list.append(item); }
   }
   applyFocus() { if (!this.renderer) return; if (this.focus && this.room?.apartment?.spaces.some((space) => space.id === this.focus)) this.renderer.focusRoom(this.focus); else this.renderer.showWholeHome(); this.wake(); }
   stop() { if (this.raf !== undefined) cancelAnimationFrame(this.raf); this.raf = undefined; this.lastFrame = undefined; }
