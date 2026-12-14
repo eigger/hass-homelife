@@ -12,7 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from .apartment import FURNITURE_SIZES, ROOM_SIZES, SIDES
+from .apartment import FURNITURE_SIZES, OPENING_KINDS, ROOM_SIZES, SIDES
 from .const import DOMAIN, LIGHT_CONTROL_DOMAINS, SIGNAL_ROOM
 from .room import RoomRuntime
 from .simulation import CHAIR_SPOTS
@@ -175,15 +175,66 @@ def websocket_add_furniture(hass, connection, msg) -> None:
         **_FURNITURE_POSITION,
         vol.Required("expected_x"): _FURNITURE_COORDINATE,
         vol.Required("expected_y"): _FURNITURE_COORDINATE,
+        vol.Optional("room_id"): str,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_move_furniture(hass, connection, msg) -> None:
-    """Move an existing piece of furniture within its room."""
+    """Move an existing piece of furniture within or across rooms."""
     _runtime(hass).async_move_furniture(
-        msg["item_id"], msg["x"], msg["y"], (msg["expected_x"], msg["expected_y"])
+        msg["item_id"],
+        msg["x"],
+        msg["y"],
+        (msg["expected_x"], msg["expected_y"]),
+        msg.get("room_id"),
     )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/add_opening",
+        vol.Required("room_id"): str,
+        vol.Required("side"): vol.In(SIDES),
+        vol.Required("offset"): int,
+        vol.Required("kind"): vol.In(OPENING_KINDS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_add_opening(hass, connection, msg) -> None:
+    """Place a window or door opening on a wall segment."""
+    opening_id = _runtime(hass).async_add_opening(
+        msg["room_id"], msg["side"], msg["offset"], msg["kind"]
+    )
+    connection.send_result(msg["id"], {"opening_id": opening_id})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/remove_opening", vol.Required("opening_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def websocket_remove_opening(hass, connection, msg) -> None:
+    """Remove a placed window or door opening."""
+    _runtime(hass).async_remove_opening(msg["opening_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/remove_door",
+        vol.Required("x"): vol.Coerce(float),
+        vol.Required("y"): vol.Coerce(float),
+        vol.Required("axis"): vol.In(("horizontal", "vertical")),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_remove_door(hass, connection, msg) -> None:
+    """Remove a structural shared-wall door opening."""
+    _runtime(hass).async_remove_door(msg["x"], msg["y"], msg["axis"])
     connection.send_result(msg["id"])
 
 
@@ -368,6 +419,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_add_furniture,
         websocket_move_furniture,
         websocket_remove_furniture,
+        websocket_add_opening,
+        websocket_remove_opening,
+        websocket_remove_door,
         websocket_add_space,
         websocket_rename_space,
         websocket_move_space,

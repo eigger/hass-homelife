@@ -1,15 +1,5 @@
 import * as THREE from "./vendor/three.module.min.js";
 
-const SKY_BACKDROPS = {
-  day: ["#6ca6d4", "#d6eaf6", false, false],
-  cloud: ["#75889b", "#c1ced9", false, false],
-  rain: ["#4f647c", "#7b91a8", true, false],
-  snow: ["#839bb2", "#dbe7f2", false, false],
-  fog: ["#9baab5", "#dce3e8", false, false],
-  night: ["#152038", "#314464", false, true],
-  neutral: ["#7b8fa3", "#bfcbd6", false, false],
-};
-
 function makeCanvas(width, height, draw) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -214,50 +204,6 @@ function makeSnowflakeTexture() {
   return tex;
 }
 
-function makeCityBackdropTexture(skyKey) {
-  const [topHex, bottomHex, rainy, night] = SKY_BACKDROPS[skyKey] ?? SKY_BACKDROPS.neutral;
-  const canvas = makeCanvas(512, 256, (g) => {
-    const grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, topHex);
-    grad.addColorStop(1, bottomHex);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 512, 256);
-
-    const bColFar = night ? "#1b2842" : rainy ? "#4c6177" : "#89a3b8";
-    const bColNear = night ? "#233452" : rainy ? "#3f5368" : "#718ca1";
-
-    for (let i = 0; i < 11; i++) {
-      const bx = i * 48 - 10;
-      const bw = 38 + ((i * 19) % 16);
-      const bh = 80 + ((i * 47) % 85);
-      g.fillStyle = i % 2 === 0 ? bColFar : bColNear;
-      g.fillRect(bx, 240 - bh, bw, bh + 16);
-      if (night || rainy) {
-        g.fillStyle = night ? "rgba(255, 224, 150, 0.72)" : "rgba(255, 232, 184, 0.35)";
-        for (let wy = 240 - bh + 12; wy < 228; wy += 16) {
-          for (let wx = bx + 6; wx < bx + bw - 8; wx += 10) {
-            if ((wx + wy + i * 7) % 5 === 0) g.fillRect(wx, wy, 5, 7);
-          }
-        }
-      }
-    }
-    g.fillStyle = night ? "#1a3036" : rainy ? "#3f5954" : "#678c6a";
-    for (let i = 0; i < 18; i++) {
-      g.beginPath();
-      g.arc(i * 30, 242, 22 + (i % 3) * 7, 0, Math.PI * 2);
-      g.fill();
-    }
-    const mist = g.createLinearGradient(0, 40, 0, 256);
-    mist.addColorStop(0, "rgba(215, 228, 242, 0.08)");
-    mist.addColorStop(1, night ? "rgba(30, 44, 70, 0.45)" : "rgba(195, 212, 228, 0.42)");
-    g.fillStyle = mist;
-    g.fillRect(0, 0, 512, 256);
-  });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function makeSkyTexture(topHex, bottomHex) {
   const canvas = makeCanvas(32, 256, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 256);
@@ -339,25 +285,18 @@ export function createMaterialKit() {
   const matGlass = new THREE.MeshPhysicalMaterial({
     color: "#d4e8f7",
     transparent: true,
-    opacity: 0.24,
-    roughness: 0.12,
+    opacity: 0.14,
+    roughness: 0.1,
     metalness: 0.05,
+    side: THREE.DoubleSide,
     depthWrite: false,
   });
-
-  const cityMaterials = {};
-  for (const key of Object.keys(SKY_BACKDROPS)) {
-    const tex = makeCityBackdropTexture(key);
-    textures.push(tex);
-    cityMaterials[key] = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-  }
 
   const materials = [
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
     matMetalDark, matStainless, matSnow, matGlass,
-    ...Object.values(cityMaterials),
   ];
 
   return {
@@ -366,7 +305,7 @@ export function createMaterialKit() {
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
-    matMetalDark, matStainless, matSnow, matGlass, cityMaterials,
+    matMetalDark, matStainless, matSnow, matGlass,
     dispose() {
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());
