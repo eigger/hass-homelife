@@ -3047,7 +3047,11 @@ export class DioramaView {
   refreshAlbum() {
     const goals = this.find(".collection-goals");
     const unlocked = this.room?.unlocks ?? [];
-    const goalSignature = JSON.stringify([this.copy.collectionTitle, unlocked]);
+    const members = this.world?.residents ?? [];
+    const repetitions = Math.max(0, ...members.flatMap((m) => ["sleep", "cook", "play"].map((key) => m.habits?.[key] ?? 0)));
+    const shared = Math.max(0, ...members.flatMap((m) => Object.values(m.affinity ?? {})));
+    const progress = { blush: [0, 1], lavender: [repetitions, 4], gold: [Math.floor(shared / 60), 60] };
+    const goalSignature = JSON.stringify([this.copy.collectionTitle, unlocked, progress]);
     if (goals.dataset.signature !== goalSignature) {
       goals.dataset.signature = goalSignature;
       goals.replaceChildren();
@@ -3055,6 +3059,12 @@ export class DioramaView {
         const item = document.createElement("li");
         const earned = unlocked.includes(finish);
         item.textContent = `${earned ? "✓" : "○"} ${this.copy[`goal_${finish}`]} — ${this.copy[`finish_${finish}`]} (${earned ? this.copy.collectionEarned : this.copy.collectionLocked})`;
+        const [value, max] = progress[finish];
+        const meter = document.createElement("progress");
+        meter.max = max;
+        meter.value = earned ? max : Math.min(max, value);
+        meter.setAttribute("aria-label", this.copy[`goal_${finish}`]);
+        item.append(document.createElement("br"), meter, ` ${meter.value}/${max}${finish === "gold" ? " " + this.copy.minutes : ""}`);
         goals.append(item);
       }
     }
