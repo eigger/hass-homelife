@@ -844,48 +844,187 @@ class RoomRuntime:
         if not self.apartment.residents:
             return []
         temps = self._room_temperatures()
-        result = []
+        weather = self._weather_condition()
+        space_ids = list(self.apartment.spaces)
+        result: list[dict[str, Any]] = []
+        slot_base = int(now // 55)
+        occupied: dict[str, set[tuple[int, int]]] = {}
         local_hour = lambda timestamp: (
             dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
         )
         for member in self.apartment.residents.values():
             advance_needs(member, now, local_hour)
-            activity = choose_activity(
+            routine = choose_activity(
                 member.energy, member.hunger, member.fun, local_hour(now)
             )
-            kinds = {
-                "sleep": ("bed",),
-                "cook": ("kitchen_counter", "fridge", "dining_table"),
-                "play": ("rug", "runner_rug", "bookcase", "tv"),
-                "rest": ("sofa", "chair"),
-            }[activity]
-            items = list(self.apartment.furniture.values())
-            target = next(
-                (item for kind in kinds for item in items if item.kind == kind), None
-            )
-            current_room_id = target.room_id if target else member.room_id
+            seed = sum(ord(ch) for ch in member.id)
+            slot = slot_base + seed
+            if member.room_id not in self.apartment.spaces or not space_ids:
+                current_room_id = ROOM_ID
+            elif slot % 2 == 0 or len(space_ids) == 1:
+                current_room_id = member.room_id
+            else:
+                current_room_id = space_ids[(slot // 2) % len(space_ids)]
+
             temp = temps.get(current_room_id)
             comfort = (
                 "cold"
-                if temp is not None and temp < 19
+                if temp is not None and temp < 19.0
                 else "hot"
-                if temp is not None and temp > 27
+                if temp is not None and temp > 27.0
                 else "cozy"
             )
-            shown_activity = activity
-            if activity == "play" and target and target.kind == "bookcase":
-                shown_activity = "read"
-            elif activity == "play" and target and target.kind == "tv":
-                shown_activity = "tv"
+            room_items = [
+                item
+                for item in self.apartment.furniture.values()
+                if item.room_id == current_room_id
+            ]
+            room_windows = [
+                op
+                for op in self.apartment.openings.values()
+                if op.room_id == current_room_id and op.kind in ("window", "patio_door")
+            ]
+            room_lit = current_room_id in lit_rooms
+
+            target_item = None
+            activity = "rest"
+            if comfort == "cold" and (
+                beds := [i for i in room_items if i.kind == "bed"]
+            ):
+                target_item = beds[0]
+                activity = "sleep"
+            elif comfort == "hot" and (
+                acs := [i for i in room_items if i.kind == "air_conditioner"]
+            ):
+                target_item = acs[0]
+                activity = "hot_rest"
+            elif comfort == "cold":
+                activity = "cold_rest"
+            elif comfort == "hot":
+                activity = "hot_rest"
+            elif (
+                weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
+            ):
+                activity = "window"
+            elif not room_lit and (beds := [i for i in room_items if i.kind == "bed"]):
+                target_item = beds[0]
+                activity = "sleep"
+            else:
+                tvs = [
+                    i
+                    for i in room_items
+                    if i.kind == "tv"
+                    and (b := self.apartment.bindings.get(f"furniture:{i.id}"))
+                    and (st := self.hass.states.get(b))
+                    and st.state in (STATE_ON, "playing")
+                ]
+                if tvs:
+                    target_item = tvs[0]
+                    activity = "tv"
+                else:
+                    preferred = {
+                        "sleep": ("bed",),
+                        "cook": ("kitchen_counter", "fridge", "dining_table"),
+                        "play": ("rug", "runner_rug", "bookcase"),
+                        "rest": (),
+                    }[routine]
+                    target_item = next(
+                        (
+                            item
+                            for kind in preferred
+                            for item in room_items
+                            if item.kind == kind
+                        ),
+                        None,
+                    )
+                    if target_item:
+                        activity = {"sleep": "sleep", "cook": "cook", "play": "play"}[
+                            routine
+                        ]
+                        if target_item.kind == "bookcase":
+                            activity = "read"
+                    elif routine != "rest":
+                        activity = routine
+                    else:
+                        candidates = [
+                            i
+                            for i in room_items
+                            if i.kind
+                            in (
+                                "sofa",
+                                "chair",
+                                "dining_table",
+                                "desk",
+                                "bookcase",
+                                "kitchen_counter",
+                                "rug",
+                                "runner_rug",
+                            )
+                        ]
+                        if candidates:
+                            target_item = candidates[(slot // 2) % len(candidates)]
+                            if target_item.kind in ("sofa", "chair", "dining_table"):
+                                activity = "sit"
+                            elif target_item.kind in ("desk", "bookcase"):
+                                activity = "read"
+                            elif target_item.kind == "kitchen_counter":
+                                activity = "cook"
+                            else:
+                                activity = (
+                                    "play" if member.kind in ("cat", "dog") else "rest"
+                                )
+
+            if target_item is not None:
+                x = target_item.x
+                y = target_item.y
+                if target_item.kind == "tv":
+                    y = min(84, y + 18)
+                elif target_item.kind in ("kitchen_counter", "bookcase"):
+                    y = min(84, y + 14)
+                furniture_id = target_item.id
+                furniture_kind = target_item.kind
+            elif activity == "window" and room_windows:
+                win = room_windows[0]
+                x = (
+                    50
+                    if win.side in ("north", "south")
+                    else (20 if win.side == "west" else 80)
+                )
+                y = (
+                    50
+                    if win.side in ("east", "west")
+                    else (20 if win.side == "north" else 80)
+                )
+                furniture_id = None
+                furniture_kind = None
+            else:
+                x = 34 + ((seed + slot) % 33)
+                y = 38 + ((seed * 3 + slot) % 30)
+                furniture_id = None
+                furniture_kind = None
+
+            # Keep residents in the same room at distinct positions, including shared targets.
+            used = occupied.setdefault(current_room_id, set())
+            base_x, base_y = x, y
+            if (x, y) in used:
+                for index in range(1, 81):
+                    candidate = (
+                        10 + (base_x - 10 + index * 7) % 81,
+                        10 + (base_y - 10 + index * 11) % 81,
+                    )
+                    if candidate not in used:
+                        x, y = candidate
+                        break
+            used.add((x, y))
             result.append(
                 {
                     **asdict(member),
                     "current_room_id": current_room_id,
-                    "activity": shown_activity,
-                    "x": target.x if target else 50,
-                    "y": target.y if target else 50,
-                    "furniture_id": target.id if target else None,
-                    "furniture_kind": target.kind if target else None,
+                    "activity": activity,
+                    "x": x,
+                    "y": y,
+                    "furniture_id": furniture_id,
+                    "furniture_kind": furniture_kind,
                     "comfort": comfort,
                     "needs": {
                         "energy": round(member.energy),

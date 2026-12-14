@@ -1,5 +1,6 @@
 """Deterministic daily needs for additional residents, independent of HA services."""
 
+import math
 from collections.abc import Callable
 
 STEP = 900
@@ -19,15 +20,17 @@ def choose_activity(energy: float, hunger: float, fun: float, hour: int) -> str:
 
 def advance_needs(member, now: float, local_hour: Callable[[float], int]) -> None:
     """Advance needs in bounded steps; retain at most a week of offline time."""
+    boundary = int(now // STEP) * STEP
     if member.needs_updated_at is None:
-        member.needs_updated_at = now
+        member.needs_updated_at = math.ceil(now / STEP) * STEP
         return
-    start = max(member.needs_updated_at, now - MAX_OFFLINE)
-    if now <= start:
+    start = max(
+        math.ceil(member.needs_updated_at / STEP) * STEP, boundary - MAX_OFFLINE
+    )
+    if boundary <= start:
         return
-    while start < now:
-        end = min(now, (int(start // STEP) + 1) * STEP)
-        hours = (end - start) / 3600
+    while start < boundary:
+        hours = STEP / 3600
         activity = choose_activity(
             member.energy, member.hunger, member.fun, local_hour(start)
         )
@@ -40,5 +43,5 @@ def advance_needs(member, now: float, local_hour: Callable[[float], int]) -> Non
         member.fun = max(
             0, min(100, member.fun + (20 if activity == "play" else -3) * hours)
         )
-        start = end
-    member.needs_updated_at = now
+        start += STEP
+    member.needs_updated_at = boundary

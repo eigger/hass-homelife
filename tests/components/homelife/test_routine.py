@@ -35,3 +35,82 @@ def test_routine_priorities_and_legacy_defaults():
     resident = Apartment.restore(data).residents["a"]
     assert (resident.energy, resident.hunger, resident.fun) == (80, 80, 80)
     assert resident.needs_updated_at is None
+
+
+def test_needs_do_not_depend_on_snapshot_frequency():
+    """Partial steps must never change persisted needs or the next decision."""
+    sparse = ResidentMember("a", "A", "cat", "home", needs_updated_at=123)
+    frequent = ResidentMember("b", "B", "cat", "home", needs_updated_at=123)
+    hour = lambda timestamp: int(timestamp // 3600) % 24
+    for now in range(124, 10000, 17):
+        advance_needs(frequent, now, hour)
+    advance_needs(sparse, 9999, hour)
+    advance_needs(frequent, 9999, hour)
+    assert (sparse.energy, sparse.hunger, sparse.fun, sparse.needs_updated_at) == (
+        frequent.energy,
+        frequent.hunger,
+        frequent.fun,
+        frequent.needs_updated_at,
+    )
+
+
+def test_environment_and_shared_target_positions(hass, monkeypatch):
+    """Weather, comfort, darkness and TV remain meaningful around routines."""
+    from custom_components.homelife.apartment import Furniture, Opening
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.residents = {
+        key: ResidentMember(key, key, "cat", "home", needs_updated_at=43200)
+        for key in ("a", "b")
+    }
+    runtime.apartment.furniture = {"bed": Furniture("bed", "home", "bed", 50, 50)}
+    runtime.apartment.openings = {"win": Opening("win", "home", "north", 1, "window")}
+    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    snapshots = runtime._resident_members_snapshot(43200, {"home"})
+    assert all(r["activity"] == "sleep" and r["comfort"] == "cold" for r in snapshots)
+    assert (snapshots[0]["x"], snapshots[0]["y"]) != (
+        snapshots[1]["x"],
+        snapshots[1]["y"],
+    )
+    runtime.apartment.furniture["ac"] = Furniture(
+        "ac", "home", "air_conditioner", 40, 40
+    )
+    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 30})
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "hot_rest"
+    )
+    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "rainy")
+    assert (
+        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "window"
+    )
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    assert runtime._resident_members_snapshot(43200, set())[0]["activity"] == "sleep"
+    runtime.apartment.furniture = {"tv": Furniture("tv", "home", "tv", 50, 50)}
+    runtime.apartment.bindings = {"furniture:tv": "media_player.tv"}
+    hass.states.async_set("media_player.tv", "playing")
+    tv = runtime._resident_members_snapshot(43200, {"home"})[0]
+    assert (tv["activity"], tv["furniture_id"], tv["y"]) == ("tv", "tv", 68)
+    runtime.apartment.furniture = {"seat": Furniture("seat", "home", "chair", 50, 50)}
+    assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "sit"
+
+
+def test_adding_resident_schedules_routine_tick(hass, monkeypatch):
+    """The first added resident starts a timer even if Mori has no deadline."""
+    from custom_components.homelife import room
+
+    runtime = room.RoomRuntime(hass)
+    calls = []
+    monkeypatch.setattr(
+        room,
+        "async_track_point_in_utc_time",
+        lambda *args: calls.append(args) or (lambda: None),
+    )
+    monkeypatch.setattr(runtime.store, "async_delay_save", lambda *args: None)
+    monkeypatch.setattr(room, "async_dispatcher_send", lambda *args: None)
+    runtime.async_add_resident("A", "cat", "home")
+    assert calls
+    assert runtime._timer is not None
