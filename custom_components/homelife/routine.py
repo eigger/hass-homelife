@@ -33,8 +33,51 @@ def choose_activity(
     return "rest"
 
 
-def advance_needs(member, now: float, local_hour: Callable[[float], int]) -> None:
-    """Advance needs in bounded steps; retain at most a week of offline time."""
+def advance_needs(
+    member, now: float, local_hour: Callable[[float], int], *, offline: bool = False
+) -> None:
+    """Apply the last actual plan, or deterministic routine when history is unavailable."""
+    if member.planned_activity and not offline and member.needs_updated_at is not None:
+        elapsed = max(0.0, min(MAX_OFFLINE, now - member.needs_updated_at))
+        if not elapsed:
+            return
+        activity = member.planned_activity
+        hours = elapsed / 3600
+        member.energy = max(
+            0,
+            min(
+                100,
+                member.energy + (18 if activity in ("sleep", "nap") else -4) * hours,
+            ),
+        )
+        member.hunger = max(
+            0,
+            min(
+                100,
+                member.hunger + (30 if activity in ("cook", "snack") else -5) * hours,
+            ),
+        )
+        fun_activities = (
+            "play",
+            "read",
+            "tv",
+            "music",
+            "social",
+            "window",
+            "fresh_air",
+        )
+        member.fun = max(
+            0, min(100, member.fun + (20 if activity in fun_activities else -3) * hours)
+        )
+        total = member.habit_progress.get(activity, 0.0) + elapsed
+        complete = int(total // STEP)
+        member.habit_progress[activity] = total - complete * STEP
+        if complete:
+            member.habits[activity] = min(
+                10000, member.habits.get(activity, 0) + complete
+            )
+        member.needs_updated_at = now
+        return
     boundary = int(now // STEP) * STEP
     if member.needs_updated_at is None:
         member.needs_updated_at = math.ceil(now / STEP) * STEP

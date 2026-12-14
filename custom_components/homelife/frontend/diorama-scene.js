@@ -1239,10 +1239,10 @@ export class Diorama3DRenderer {
     }
   }
 
-  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot) {
+  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, floorSleeping = false) {
     const g = new THREE.Group();
     const isPet = kind === "cat" || kind === "dog";
-    const baseY = sleeping ? 0.28 : sitting ? (isPet ? 0.22 : 0.26) : 0.02;
+    const baseY = sleeping ? (floorSleeping ? 0.1 : 0.28) : sitting ? (isPet ? 0.22 : 0.26) : 0.02;
     g.position.set(x, baseY, z);
     if (sleeping) g.rotation.x = -Math.PI / 2;
     if (!sitting && !sleeping) {
@@ -2155,9 +2155,9 @@ export class Diorama3DRenderer {
       const rz = space.y + (space.height * member.y) / 100 - cz;
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
       const sitting = ["sit", "tv", "read"].includes(member.activity);
-      const sleeping = member.activity === "sleep";
+      const sleeping = ["sleep", "nap"].includes(member.activity);
       const built = change.kind === "move" ? existing
-        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, member.activity === "nap");
       if (!built) { next.delete(change.id); continue; }
       built.activity = member.activity;
       const goal = { x: rx + cx, y: rz + cz, roomId: space.id };
