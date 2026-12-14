@@ -49,4 +49,5 @@ test("room focus falls back to whole home for stale room and config validates", 
   assert.deepEqual(calls, ["bedroom", "whole"]);
   assert.throws(() => view.setConfig({ room: 1 }));
   assert.throws(() => view.setConfig({ mini: "yes" }));
+  assert.throws(() => view.setConfig({ quality: "ultra" }));
 });

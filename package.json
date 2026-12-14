@@ -1,0 +1,12 @@
+{
+  "name": "homelife-frontend-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/frontend/*.mjs",
+    "test:browser": "node --test tests/browser/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "type": "module"
+}

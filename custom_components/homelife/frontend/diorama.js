@@ -85,6 +85,7 @@ export const dioramaLayout = `
               <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
               <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
               <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
+              <label class="quality-control"><span data-diorama-text="graphicsQuality"></span><select class="quality-select"><option value="low" data-diorama-text="qualityLow"></option><option value="balanced" data-diorama-text="qualityBalanced"></option><option value="high" data-diorama-text="qualityHigh"></option></select></label>
               <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
             </div>
           </details>
@@ -518,6 +519,8 @@ export class DioramaView {
       const savedRate = Number(localStorage.getItem("homelife.frameRate"));
       if ([15, 30, 60].includes(savedRate)) this.frameRate = savedRate;
     } catch { /* The default still works when browser storage is unavailable. */ }
+    this.quality = "balanced";
+    try { const saved = localStorage.getItem("homelife.quality"); if (["low", "balanced", "high"].includes(saved)) this.quality = saved; } catch { /* Use the default. */ }
     this.stageVisible = true;
     this.ambient = new AmbientSound();
     this.overlayCache = null;
@@ -552,6 +555,14 @@ export class DioramaView {
       this.request("set_weather_source", { entity_id: this.source.value || null }),
     );
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
+    const qualitySelect = this.find(".quality-select");
+    qualitySelect.value = this.quality;
+    qualitySelect.addEventListener("change", () => {
+      this.quality = ["low", "balanced", "high"].includes(qualitySelect.value) ? qualitySelect.value : "balanced";
+      try { localStorage.setItem("homelife.quality", this.quality); } catch { /* Keep session preference. */ }
+      this.renderer?.setQuality(this.quality);
+      this.wake();
+    });
     const frameRateSelect = this.find(".frame-rate-select");
     frameRateSelect.value = String(this.frameRate);
     frameRateSelect.addEventListener("change", () => {
@@ -1040,6 +1051,7 @@ export class DioramaView {
     if (this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
+      this.renderer.setQuality(this.quality);
       this.renderer.setAutoCutaway(this.autoCutaway);
       this.renderer.resize();
       if (this.fallbackEl) this.fallbackEl.hidden = true;
@@ -1312,6 +1324,7 @@ export class DioramaView {
         node.textContent = copy[node.dataset.dioramaText];
       });
       this.find('[data-diorama-action="ambient-sound"]').textContent = copy[this.ambient.enabled ? "ambientMute" : "ambientEnable"];
+      this.find(".quality-select").setAttribute("aria-label", copy.graphicsQuality);
       this.find(".frame-rate-select").setAttribute("aria-label", copy.frameRate);
       this.root.querySelectorAll("[data-diorama-title]").forEach((node) => {
         node.title = copy[node.dataset.dioramaTitle];

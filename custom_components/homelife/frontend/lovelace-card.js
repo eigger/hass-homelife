@@ -38,8 +38,8 @@ export class HomeLifeCard extends HTMLElement {
     this.frame = (time) => { this.raf = undefined; if (!this.active() || !this.renderer) return; if (!this.lastFrame || time - this.lastFrame >= 1000 / 30) { const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0; this.lastFrame = time; this.renderer.render(time, dt, !this.motion.matches); } if (!this.motion.matches || this.renderer.isSettling()) this.wake(); };
   }
   setConfig(config) {
-    if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean")) throw new Error("Invalid HomeLife card configuration");
-    this.config = config; this.focus = config.room || ""; this.toggleAttribute("mini", Boolean(config.mini));
+    if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
+    this.config = config; this.renderer?.setQuality(config.quality ?? "balanced"); this.focus = config.room || ""; this.toggleAttribute("mini", Boolean(config.mini));
     if (this.room) { this.drawRoom(); this.applyFocus(); }
   }
   getCardSize() { return this.config?.mini ? 3 : 5; }
@@ -70,7 +70,7 @@ export class HomeLifeCard extends HTMLElement {
   status(key) { this.error = key; const node = this.shadowRoot.querySelector(".status"); node.textContent = key ? (this.copy?.[key] ?? key) : ""; node.hidden = !key; }
   drawRoom() {
     if (!this.active() || !this.room?.apartment) return;
-    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); } catch { this.status("dioramaUnavailable"); return; } }
+    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
     const room = this.room, world = room.apartment;
     const signature = JSON.stringify([world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes, world.lights, world.bindings, world.rotations, world.labels, room.lamp, room.chair, room.resident.position, room.resident.activity, room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id, room.book.trace?.location, room.book.trace?.at, room.tutorial]);
     if (signature !== this.signature) { this.signature = signature; this.renderer.setRoom(room, { roomId: this.focus || room.id }); this.applyFocus(); } else this.renderer.setResidents(room);
