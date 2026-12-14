@@ -822,3 +822,15 @@
   .diorama-workspace[data-editing] .diorama-sidebar[data-collapsed] .editor-content { display: none; }
   .diorama-camera-bar button { min-height: 44px; }
 }
+.diorama-workspace:not([data-editing]) .diorama-weather {
+  max-width: calc(100% - 154px);
+}
+.diorama-camera-bar {
+  max-width: calc(100% - 24px);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: flex-start;
+  padding: 3px;
+}
+.diorama-camera-bar button { flex: none; }
+.diorama-live-status { bottom: 68px; max-width: calc(100% - 24px); }
