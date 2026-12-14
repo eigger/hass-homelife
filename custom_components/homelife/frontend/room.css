@@ -309,3 +309,4 @@ dialog button[type="submit"]:not(:disabled) {
 .onboarding p { margin: 0; color: #e2e8d8; }
 .onboarding div { display: flex; flex-wrap: wrap; gap: 8px; }
 .onboarding button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #3d4934; }
+.onboarding:has(~ .diorama-workspace[data-viewing]) { display: none; }

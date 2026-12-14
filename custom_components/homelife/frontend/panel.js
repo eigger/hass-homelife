@@ -323,7 +323,7 @@ class HomeLifePanel extends HTMLElement {
     this.find("dialog [type=submit]").disabled =
       !this.live || this.find("dialog select").disabled || this.pending;
     const onboarding = this.find(".onboarding");
-    onboarding.hidden = this.onboardingDismissed || !room || Boolean(room.lamp?.entity_id);
+    onboarding.hidden = this.onboardingDismissed || this.diorama.editing || !room || Boolean(room.lamp?.entity_id);
     onboarding.querySelector('[data-action="onboarding-connect"]').disabled = !this.live || this.pending;
     const status = this.find(".panel-status");
     status.textContent = this.loadError

@@ -894,3 +894,7 @@
   color: #f3f7fb;
   font: inherit;
 }
+.frame-rate-control { flex: none; white-space: nowrap; }
+@container room-content (max-width: 819px) {
+  .frame-rate-control > span { display: none; }
+}
