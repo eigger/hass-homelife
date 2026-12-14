@@ -46,7 +46,7 @@ from .const import (
     LIGHT_CONTROL_DOMAINS,
     SIGNAL_ROOM,
 )
-from .routine import STEP, advance_needs, choose_activity
+from .routine import STEP, advance_needs, advance_social, choose_activity, resident_room
 from .simulation import (
     CHAIR_SPOTS,
     FATIGUE_PER_SECOND,
@@ -406,6 +406,8 @@ class RoomRuntime:
         member = self.apartment.add_resident(name, kind, room_id, color)
         now = dt_util.utcnow().timestamp()
         member.needs_updated_at = now
+        member.joined_at = now
+        member.social_updated_at = now
         self._log_journal(
             now,
             resident_id=member.id,
@@ -886,23 +888,47 @@ class RoomRuntime:
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
+        advance_social(self.apartment.residents, space_ids, now)
         occupied: dict[str, set[tuple[int, int]]] = {}
         local_hour = lambda timestamp: (
             dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
         )
         for member in self.apartment.residents.values():
             advance_needs(member, now, local_hour)
+        for member in self.apartment.residents.values():
             routine = choose_activity(
-                member.energy, member.hunger, member.fun, local_hour(now)
+                member.energy,
+                member.hunger,
+                member.fun,
+                local_hour(now),
+                member.personality,
+                member.habits,
             )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            if member.room_id not in self.apartment.spaces or not space_ids:
-                current_room_id = ROOM_ID
-            elif slot % 2 == 0 or len(space_ids) == 1:
-                current_room_id = member.room_id
-            else:
-                current_room_id = space_ids[(slot // 2) % len(space_ids)]
+            current_room_id = resident_room(member, space_ids, now)
+            social_peer = next(
+                (
+                    other
+                    for other in self.apartment.residents.values()
+                    if other.id != member.id
+                    and member.affinity.get(other.id, 0)
+                    >= (1800 if member.personality == "social" else 3600)
+                    and resident_room(other, space_ids, now) == current_room_id
+                    and other.affinity.get(member.id, 0)
+                    >= (1800 if other.personality == "social" else 3600)
+                    and choose_activity(
+                        other.energy,
+                        other.hunger,
+                        other.fun,
+                        local_hour(now),
+                        other.personality,
+                        other.habits,
+                    )
+                    == "rest"
+                ),
+                None,
+            )
 
             temp = temps.get(current_room_id)
             comfort = (
@@ -964,6 +990,8 @@ class RoomRuntime:
                     room_items, room_windows
                 ):
                     activity, target_item, target_window = reaction
+                elif social_peer and routine == "rest":
+                    activity = "social"
                 else:
                     preferred = {
                         "sleep": ("bed",),
@@ -1043,6 +1071,10 @@ class RoomRuntime:
                 )
                 furniture_id = None
                 furniture_kind = None
+            elif activity == "social":
+                x, y = 50, 50
+                furniture_id = None
+                furniture_kind = None
             else:
                 x = 34 + ((seed + slot) % 33)
                 y = 38 + ((seed * 3 + slot) % 30)
@@ -1072,6 +1104,7 @@ class RoomRuntime:
                     "furniture_id": furniture_id,
                     "furniture_kind": furniture_kind,
                     "comfort": comfort,
+                    "social_peer_id": social_peer.id if activity == "social" else None,
                     "needs": {
                         "energy": round(member.energy),
                         "hunger": round(member.hunger),
@@ -1316,6 +1349,7 @@ class RoomRuntime:
     @callback
     def _storage_data(self) -> dict[str, Any]:
         now = dt_util.utcnow().timestamp()
+        advance_social(self.apartment.residents, list(self.apartment.spaces), now)
         for member in self.apartment.residents.values():
             advance_needs(
                 member,

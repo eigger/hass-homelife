@@ -6,8 +6,12 @@ from custom_components.homelife.routine import STEP, advance_needs, choose_activ
 
 def test_routine_needs_and_offline_progress():
     """Offline progress matches regular updates and survives storage."""
-    online = ResidentMember("a", "A", "cat", "home", needs_updated_at=0)
-    offline = ResidentMember("b", "B", "cat", "home", needs_updated_at=0)
+    online = ResidentMember(
+        "a", "A", "cat", "home", needs_updated_at=0, personality="calm"
+    )
+    offline = ResidentMember(
+        "b", "B", "cat", "home", needs_updated_at=0, personality="calm"
+    )
     hour = lambda timestamp: int(timestamp // 3600) % 24
     for now in range(STEP, 86401, STEP):
         advance_needs(online, now, hour)
@@ -186,3 +190,126 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
         != "fresh_air"
     )
     assert calls == []
+
+
+def test_personalities_habits_and_social_progress_are_persistent():
+    """Personality and learned habits influence choices; repeated reads add nothing."""
+    from custom_components.homelife.routine import advance_social
+
+    assert choose_activity(80, 80, 55, 12, "playful") == "play"
+    assert choose_activity(80, 80, 55, 12, "calm") == "rest"
+    assert choose_activity(80, 80, 80, 16, "calm", {"cook": 4}) == "cook"
+    apartment = Apartment.starter()
+    a = ResidentMember(
+        "a",
+        "A",
+        "cat",
+        "home",
+        personality="social",
+        joined_at=0,
+        social_updated_at=0,
+        needs_updated_at=0,
+    )
+    b = ResidentMember(
+        "b",
+        "B",
+        "dog",
+        "home",
+        personality="calm",
+        joined_at=0,
+        social_updated_at=0,
+        needs_updated_at=0,
+    )
+    apartment.residents = {"a": a, "b": b}
+    hour = lambda _: 12
+    advance_needs(a, 3600, hour)
+    advance_social(apartment.residents, ["home"], 3600)
+    assert a.affinity["b"] == b.affinity["a"] == 3600
+    habits = dict(a.habits)
+    for now in range(3600, 4499, 19):
+        advance_needs(a, now, hour)
+        advance_social(apartment.residents, ["home"], now)
+    assert a.affinity["b"] == 3600
+    assert a.habits == habits
+    restored = Apartment.restore(apartment.dump())
+    assert restored.residents["a"] == a
+    restored.remove_resident("b")
+    assert "b" not in restored.residents["a"].affinity
+
+
+def test_residents_socialize_after_shared_time(hass, monkeypatch):
+    """Familiar residents together in a calm room can choose a social activity."""
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.furniture = {}
+    runtime.apartment.openings = {}
+    runtime.apartment.residents = {
+        "a": ResidentMember(
+            "a",
+            "A",
+            "cat",
+            "home",
+            personality="social",
+            affinity={"b": 3600},
+            joined_at=0,
+            social_updated_at=43200,
+            needs_updated_at=43200,
+        ),
+        "b": ResidentMember(
+            "b",
+            "B",
+            "dog",
+            "home",
+            personality="calm",
+            affinity={"a": 3600},
+            joined_at=0,
+            social_updated_at=43200,
+            needs_updated_at=43200,
+        ),
+    }
+    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    residents = runtime._resident_members_snapshot(43200, {"home"})
+    assert [r["activity"] for r in residents] == ["social", "social"]
+    assert [r["social_peer_id"] for r in residents] == ["b", "a"]
+    assert (residents[0]["x"], residents[0]["y"]) != (
+        residents[1]["x"],
+        residents[1]["y"],
+    )
+
+
+def test_periodic_shared_time_matches_slot_reference():
+    """Cycle counting matches a direct integration including partial slots."""
+    from custom_components.homelife.routine import _shared_seconds, resident_room
+
+    first = ResidentMember("resident-abc", "A", "cat", "home")
+    second = ResidentMember("resident-xyz", "B", "dog", "kitchen")
+    for spaces in ([], ["home"], ["home", "kitchen"], ["home", "kitchen", "hall"]):
+        for start, end in ((0, 900), (13, 97), (899, 7201), (165, 100000)):
+            cursor = start
+            expected = 0
+            while cursor < end:
+                next_slot = min(end, (cursor // 55 + 1) * 55)
+                if resident_room(first, spaces, cursor) == resident_room(
+                    second, spaces, cursor
+                ):
+                    expected += next_slot - cursor
+                cursor = next_slot
+            assert _shared_seconds(first, second, spaces, start, end) == expected
+
+
+def test_staggered_join_affinity_is_symmetric():
+    """A pair starts accumulating together on the later aligned step."""
+    from custom_components.homelife.routine import advance_social
+
+    first = ResidentMember("a", "A", "cat", "home", joined_at=0, social_updated_at=0)
+    second = ResidentMember(
+        "b", "B", "dog", "home", joined_at=901, social_updated_at=901
+    )
+    members = {"a": first, "b": second}
+    advance_social(members, ["home"], 3600)
+    assert first.affinity["b"] == second.affinity["a"] == 1800
+    advance_social(members, ["home"], 3601)
+    assert first.affinity["b"] == second.affinity["a"] == 1800

@@ -7,14 +7,29 @@ STEP = 900
 MAX_OFFLINE = 7 * 86400
 
 
-def choose_activity(energy: float, hunger: float, fun: float, hour: int) -> str:
+def choose_activity(
+    energy: float,
+    hunger: float,
+    fun: float,
+    hour: int,
+    personality: str = "",
+    habits: dict | None = None,
+) -> str:
     """Choose a routine from satisfaction levels and local time."""
-    if energy < 25 or (hour >= 22 or hour < 7) and energy < 75:
+    if (
+        energy < (35 if personality == "calm" else 25)
+        or (hour >= 22 or hour < 7)
+        and energy < 75
+    ):
         return "sleep"
     if hunger < 40:
         return "cook"
-    if fun < 45:
+    if fun < (65 if personality == "playful" else 45):
         return "play"
+    if habits and hour in (16, 17):
+        favourite = max(("play", "cook"), key=lambda key: habits.get(key, 0))
+        if habits.get(favourite, 0) >= 4:
+            return favourite
     return "rest"
 
 
@@ -32,8 +47,14 @@ def advance_needs(member, now: float, local_hour: Callable[[float], int]) -> Non
     while start < boundary:
         hours = STEP / 3600
         activity = choose_activity(
-            member.energy, member.hunger, member.fun, local_hour(start)
+            member.energy,
+            member.hunger,
+            member.fun,
+            local_hour(start),
+            member.personality,
+            member.habits,
         )
+        member.habits[activity] = min(10000, member.habits.get(activity, 0) + 1)
         member.energy = max(
             0, min(100, member.energy + (18 if activity == "sleep" else -4) * hours)
         )
@@ -45,3 +66,77 @@ def advance_needs(member, now: float, local_hour: Callable[[float], int]) -> Non
         )
         start += STEP
     member.needs_updated_at = boundary
+
+
+def resident_room(member, space_ids: list[str], now: float) -> str:
+    """Match the deterministic room schedule used by the live scene."""
+    if member.room_id not in space_ids or not space_ids:
+        return "home"
+    slot = int(now // 55) + sum(ord(ch) for ch in member.id)
+    if slot % 2 == 0 or len(space_ids) == 1:
+        return member.room_id
+    return space_ids[(slot // 2) % len(space_ids)]
+
+
+def _shared_seconds(first, second, space_ids: list[str], start: int, end: int) -> int:
+    """Count shared time with one room-schedule cycle and two partial intervals."""
+    cycle_slots = 2 * max(1, len(space_ids))
+    seeds = [sum(map(ord, member.id)) for member in (first, second)]
+
+    def room_at_slot(member, seed, slot):
+        if member.room_id not in space_ids or not space_ids:
+            return "home"
+        shifted = slot + seed
+        return (
+            member.room_id
+            if shifted % 2 == 0
+            else space_ids[(shifted // 2) % len(space_ids)]
+        )
+
+    matches = [
+        room_at_slot(first, seeds[0], slot) == room_at_slot(second, seeds[1], slot)
+        for slot in range(cycle_slots)
+    ]
+    prefix = [0]
+    for match in matches:
+        prefix.append(prefix[-1] + int(match) * 55)
+    cycle_seconds = cycle_slots * 55
+
+    def elapsed(timestamp):
+        cycles, remainder = divmod(timestamp, cycle_seconds)
+        slot, partial = divmod(remainder, 55)
+        return cycles * prefix[-1] + prefix[slot] + int(matches[slot]) * partial
+
+    return elapsed(end) - elapsed(start)
+
+
+def advance_social(members, space_ids: list[str], now: float) -> None:
+    """Accumulate symmetric shared time once per aligned step, with bounded catch-up."""
+    boundary = int(now // STEP) * STEP
+    residents = list(members.values())
+    for member in residents:
+        if member.joined_at is None:
+            member.joined_at = now
+        if member.social_updated_at is None:
+            member.social_updated_at = math.ceil(now / STEP) * STEP
+    for index, first in enumerate(residents):
+        for second in residents[index + 1 :]:
+            start = max(
+                math.ceil(first.social_updated_at / STEP) * STEP,
+                math.ceil(second.social_updated_at / STEP) * STEP,
+                math.ceil(first.joined_at / STEP) * STEP,
+                math.ceil(second.joined_at / STEP) * STEP,
+                boundary - MAX_OFFLINE,
+            )
+            if start >= boundary:
+                continue
+            shared = _shared_seconds(first, second, space_ids, start, boundary)
+            if shared:
+                first.affinity[second.id] = min(
+                    MAX_OFFLINE, first.affinity.get(second.id, 0) + shared
+                )
+                second.affinity[first.id] = min(
+                    MAX_OFFLINE, second.affinity.get(first.id, 0) + shared
+                )
+    for member in residents:
+        member.social_updated_at = max(member.social_updated_at, boundary)

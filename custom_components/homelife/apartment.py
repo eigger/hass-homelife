@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import asdict, dataclass, field, replace
+from hashlib import sha256
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
@@ -127,6 +128,18 @@ class ResidentMember:
     hunger: float = 80.0
     fun: float = 80.0
     needs_updated_at: float | None = None
+    personality: str = ""
+    habits: dict[str, int] = field(default_factory=dict)
+    affinity: dict[str, int] = field(default_factory=dict)
+    social_updated_at: float | None = None
+    joined_at: float | None = None
+
+    def __post_init__(self) -> None:
+        """Give old and new residents a stable personality."""
+        if self.personality not in ("calm", "playful", "social"):
+            self.personality = ("calm", "playful", "social")[
+                sha256(self.id.encode()).digest()[0] % 3
+            ]
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -223,9 +236,20 @@ class Apartment:
                 hunger=item.get("hunger", 80.0),
                 fun=item.get("fun", 80.0),
                 needs_updated_at=item.get("needs_updated_at"),
+                personality=item.get("personality", ""),
+                habits=dict(item.get("habits", {})),
+                affinity=dict(item.get("affinity", {})),
+                social_updated_at=item.get("social_updated_at"),
+                joined_at=item.get("joined_at"),
             )
             for item in data.get("residents", [])
         }
+        for member in residents.values():
+            member.affinity = {
+                key: value
+                for key, value in member.affinity.items()
+                if key in residents and key != member.id
+            }
         apartment = cls(
             spaces,
             doors,
@@ -724,6 +748,8 @@ class Apartment:
         """Remove an additional resident from the apartment."""
         if (member := self.residents.pop(resident_id, None)) is None:
             raise HomeAssistantError("invalid_resident")
+        for other in self.residents.values():
+            other.affinity.pop(resident_id, None)
         return member
 
     def add_opening(self, room_id: str, side: str, offset: int, kind: str) -> Opening:

@@ -13,3 +13,4 @@ assert.equal(residentThought({ activity: "music" }, null), "music");
 assert.equal(residentThought({ activity: "vacuum" }, null), "vacuum");
 assert.equal(residentThought({ activity: "airflow" }, null), "airflow");
 assert.equal(residentThought({ activity: "fresh_air" }, null), "fresh_air");
+assert.equal(residentThought({ activity: "social" }, null), "social");
