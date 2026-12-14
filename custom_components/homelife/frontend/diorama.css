@@ -1032,3 +1032,14 @@
   .diorama-weather { max-width: min(55%, 200px); }
   .diorama-live-status { bottom: 72px; }
 }
+.live-residents .resident-portrait:hover,
+.live-residents .resident-portrait[aria-expanded="true"] {
+  background: #eefacb;
+  color: #172a1b;
+}
+@container room-content (max-width: 560px) {
+  .diorama-workspace:not([data-editing]):not([data-fallback]) .diorama-stage {
+    height: clamp(340px, calc(100dvh - 170px), 170vw);
+  }
+  .live-resident-card { max-height: clamp(190px, calc(100dvh - 320px), 420px); }
+}

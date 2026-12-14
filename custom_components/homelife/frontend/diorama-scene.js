@@ -2538,9 +2538,9 @@ export class Diorama3DRenderer {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     if (!w || !h) return;
-    const aspect = Math.max(0.8, w / h);
+    const aspect = w / h;
     const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const halfW = this.bounds.width * 0.52;
+    const halfW = this.bounds.width * (aspect < 0.85 ? 0.46 : 0.52);
     const halfH = Math.max(2.66, this.bounds.depth * 0.44);
     const distW = halfW / (aspect * Math.tan(fovRad / 2));
     const distH = halfH / Math.tan(fovRad / 2);
@@ -2560,7 +2560,7 @@ export class Diorama3DRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this._updateDefaultFraming(false);
+    this._updateDefaultFraming(Math.abs(this.targetRadius - this.defaultRadius) < 0.001);
   }
 
   orbit(dx, dy) {
@@ -2584,7 +2584,7 @@ export class Diorama3DRenderer {
     this.focusedRoomId = roomId;
     this.isTopView = false;
     this.targetLookTarget.set(floor.position.x, 0.28, floor.position.z);
-    this.targetRadius = Math.max(4.6, Math.max(s.width, s.height) * 1.92);
+    this.targetRadius = Math.max(4.6, Math.max(s.width / Math.min(1, this.camera.aspect), s.height) * 1.92);
     this.targetPhi = 0.76;
   }
 
