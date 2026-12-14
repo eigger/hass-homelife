@@ -1297,6 +1297,8 @@ export class Diorama3DRenderer {
       for (const ax of [-0.098, 0.098]) {
         const arm = this._addBox(g, 0.04, 0.14, 0.045, ax, torsoY + 0.01, 0, outfitMat);
         arm.rotation.z = ax < 0 ? 0.18 : -0.18;
+        if (!g.userData.arms) g.userData.arms = [];
+        g.userData.arms.push(arm);
       }
       const headY = torsoY + 0.175;
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.092, 16, 14), skinMat);
@@ -1383,6 +1385,16 @@ export class Diorama3DRenderer {
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), new THREE.MeshBasicMaterial({ color: "#8ff2be" }));
       tip.position.set(0, 0.41, 0);
       g.add(tip);
+    }
+
+    // A book stays visible in the static pose when motion is reduced.
+    if (readingBook && kind !== "mori" && !isPet) {
+      const book = new THREE.Group();
+      book.position.set(0, kind === "robot" ? 0.16 : 0.14, 0.14);
+      book.rotation.x = 0.4;
+      this._addBox(book, 0.18, 0.02, 0.12, 0, 0, 0, new THREE.MeshStandardMaterial({ color: "#4e779a", roughness: 0.7 }));
+      this._addBox(book, 0.16, 0.012, 0.10, 0, 0.015, 0, new THREE.MeshStandardMaterial({ color: "#f7f1e3", roughness: 0.9 }));
+      g.add(book);
     }
 
     const hitPad = new THREE.Mesh(
@@ -2051,9 +2063,23 @@ export class Diorama3DRenderer {
       if (!rSpace) continue;
       const rx = rSpace.x + (rSpace.width * member.x) / 100 - cx;
       const rz = rSpace.y + (rSpace.height * member.y) / 100 - cz;
+      const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === rSpace.id);
       const sitting = ["sit", "tv", "read"].includes(member.activity);
       const isSleeping = member.activity === "sleep";
-      const built = this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, isSleeping, false);
+      const built = this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, isSleeping, member.activity === "read");
+      built.activity = member.activity;
+      if (["read", "cook", "play"].includes(member.activity)) {
+        for (const arm of built.group.userData.arms ?? []) arm.rotation.x = -0.65;
+      }
+      if (furniture) {
+        const fx = rSpace.x + (rSpace.width * furniture.x) / 100 - cx;
+        const fz = rSpace.y + (rSpace.height * furniture.y) / 100 - cz;
+        const dx = fx - rx;
+        const dz = fz - rz;
+        built.group.rotation.y = !sitting && !isSleeping && Math.hypot(dx, dz) > 0.01
+          ? Math.atan2(dx, dz)
+          : -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
+      }
       this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: rSpace.id });
       this.pickPropTargets.push(built.group);
       this.residentGroups.set(member.id, built);
@@ -2727,6 +2753,17 @@ export class Diorama3DRenderer {
     );
     this.camera.lookAt(this.lookTarget);
 
+    if (!animateMotion) {
+      for (const [id, info] of this.residentGroups) {
+        if (id === "mori") continue;
+        info.group.position.y = info.baseY;
+        info.group.scale.setScalar(1);
+        for (const arm of info.group.userData.arms ?? []) {
+          arm.rotation.x = ["read", "cook", "play"].includes(info.activity) ? -0.65 : 0;
+        }
+      }
+      for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
+    }
     if (animateMotion) {
       const t = now / 1000;
       if (this.moriGroup) {
@@ -2754,6 +2791,12 @@ export class Diorama3DRenderer {
           info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
         } else {
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * 0.01;
+          const arms = info.group.userData.arms ?? [];
+          if (["read", "cook", "play"].includes(info.activity)) {
+            arms.forEach((arm, armIndex) => {
+              arm.rotation.x = -0.65 + Math.sin(t * 2.8 + idx + armIndex) * 0.16;
+            });
+          }
         }
         idx++;
       }

@@ -532,6 +532,7 @@ export class DioramaView {
       this.wake();
     });
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    this.onMotionChange = () => this.wake();
     this.renderFrame = this.renderFrame.bind(this);
     this.onVisibilityChange = () => {
       if (document.hidden) this.stop();
@@ -887,11 +888,13 @@ export class DioramaView {
   connect() {
     this.resize.observe(this.canvas);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.reducedMotion.addEventListener("change", this.onMotionChange);
   }
 
   disconnect() {
     this.resize.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.reducedMotion.removeEventListener("change", this.onMotionChange);
     this.stop();
     this.renderer?.dispose();
     this.renderer = undefined;
@@ -2522,6 +2525,7 @@ export class DioramaView {
     this.setText(".live-resident-kind", copy[`char_${member?.kind ?? "mori"}`] ?? member?.kind ?? "");
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
+    this.find(".live-resident-activity").title = copy.residentActivityLabel;
     this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${temperature}°C` : "");
     this.setText(".live-resident-needs", member?.needs
       ? `${copy.needEnergy}: ${member.needs.energy}% · ${copy.needHunger}: ${member.needs.hunger}% · ${copy.needFun}: ${member.needs.fun}%`
