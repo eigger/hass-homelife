@@ -1,0 +1,21 @@
+// Compare only fields that affect the 3D character; needs and names belong to the HUD.
+export function residentVisual(member) {
+  return {
+    pose: JSON.stringify([member.kind, member.color, member.activity]),
+    location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id]),
+  };
+}
+
+export function planResidentUpdates(previous, residents) {
+  const next = new Map();
+  const changes = [];
+  for (const member of residents) {
+    const visual = residentVisual(member);
+    next.set(member.id, visual);
+    const old = previous.get(member.id);
+    if (!old || old.pose !== visual.pose) changes.push({ id: member.id, kind: "rebuild" });
+    else if (old.location !== visual.location) changes.push({ id: member.id, kind: "move" });
+  }
+  for (const id of previous.keys()) if (!next.has(id)) changes.push({ id, kind: "remove" });
+  return { next, changes };
+}

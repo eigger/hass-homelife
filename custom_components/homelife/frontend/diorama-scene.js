@@ -1,6 +1,7 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./diorama-materials.js";
 import { shouldCutWall } from "./camera-walls.js";
+import { planResidentUpdates } from "./resident-diff.js";
 
 const WALL_T = 0.14;
 const WALL_H = 1.54;
@@ -281,6 +282,9 @@ export class Diorama3DRenderer {
     this.scene.add(this.studioGround);
 
     this.houseRoot = new THREE.Group();
+    this.residentRoot = new THREE.Group();
+    this.residentVisuals = new Map();
+    this.pickResidentTargets = [];
     this.draftGroup = new THREE.Group();
     this.previewGroup = new THREE.Group();
     this.openingSlotsGroup = new THREE.Group();
@@ -288,6 +292,7 @@ export class Diorama3DRenderer {
     this.weatherFxGroup = new THREE.Group();
     this.scene.add(
       this.houseRoot,
+      this.residentRoot,
       this.draftGroup,
       this.previewGroup,
       this.openingSlotsGroup,
@@ -1233,7 +1238,7 @@ export class Diorama3DRenderer {
     }
   }
 
-  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false) {
+  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot) {
     const g = new THREE.Group();
     const isPet = kind === "cat" || kind === "dog";
     const baseY = sleeping ? 0.28 : sitting ? (isPet ? 0.22 : 0.26) : 0.02;
@@ -1364,7 +1369,7 @@ export class Diorama3DRenderer {
       tail.rotation.x = kind === "cat" ? -0.45 : -0.65;
       tailPivot.add(tail);
       g.add(tailPivot);
-      this.animatedTails.push({ pivot: tailPivot, phase: x * 1.7 + z });
+      this.animatedTails.push({ pivot: tailPivot, phase: x * 1.7 + z, owner: g });
     } else {
       // robot
       const shellMat = new THREE.MeshStandardMaterial({ color: "#eff4f8", roughness: 0.32, metalness: 0.15 });
@@ -1406,7 +1411,7 @@ export class Diorama3DRenderer {
     );
     hitPad.position.y = 0.2;
     g.add(hitPad);
-    this.houseRoot.add(g);
+    parent.add(g);
     return { group: g, baseY, sleeping, worldPos: new THREE.Vector3(x, baseY + (isPet ? 0.34 : 0.48), z) };
   }
 
@@ -1565,6 +1570,10 @@ export class Diorama3DRenderer {
     const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
     this.houseRoot.clear();
+    disposeObjectTree(this.residentRoot, this.sharedMaterials);
+    this.residentRoot.clear();
+    this.residentVisuals.clear();
+    this.pickResidentTargets = [];
     this.interactiveFloors = [];
     this.pickFixtureTargets = [];
     this.pickPropTargets = [];
@@ -2054,33 +2063,7 @@ export class Diorama3DRenderer {
       }
     }
 
-    // Additional residents (people, pets, companion robots)
-    for (const member of world.residents ?? []) {
-      const rSpace = byId.get(member.current_room_id) ?? home;
-      if (!rSpace) continue;
-      const rx = rSpace.x + (rSpace.width * member.x) / 100 - cx;
-      const rz = rSpace.y + (rSpace.height * member.y) / 100 - cz;
-      const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === rSpace.id);
-      const sitting = ["sit", "tv", "read"].includes(member.activity);
-      const isSleeping = member.activity === "sleep";
-      const built = this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, isSleeping, member.activity === "read");
-      built.activity = member.activity;
-      if (["read", "cook", "play"].includes(member.activity)) {
-        for (const arm of built.group.userData.arms ?? []) arm.rotation.x = -0.65;
-      }
-      if (furniture) {
-        const fx = rSpace.x + (rSpace.width * furniture.x) / 100 - cx;
-        const fz = rSpace.y + (rSpace.height * furniture.y) / 100 - cz;
-        const dx = fx - rx;
-        const dz = fz - rz;
-        built.group.rotation.y = !sitting && !isSleeping && Math.hypot(dx, dz) > 0.01
-          ? Math.atan2(dx, dz)
-          : -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
-      }
-      this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: rSpace.id });
-      this.pickPropTargets.push(built.group);
-      this.residentGroups.set(member.id, built);
-    }
+    this.setResidents(room);
 
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
@@ -2136,6 +2119,59 @@ export class Diorama3DRenderer {
     if (this.activeDraft) this.setDraft(this.activeDraft);
     if (this.activeOpeningKind) this.setOpeningDraft(this.activeOpeningKind, this.activeOpeningIgnore);
     this.setWeather(this.weather);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setResidents(room) {
+    const world = room?.apartment;
+    if (!world || !this.worldOrigin) return;
+    const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
+    if (!changes.length) return;
+    const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
+    const { cx, cz } = this.worldOrigin;
+    for (const change of changes) {
+      const existing = this.residentGroups.get(change.id);
+      if (existing && change.kind !== "move") {
+        this.residentRoot.remove(existing.group);
+        disposeObjectTree(existing.group, this.sharedMaterials);
+        this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== existing.group);
+        this.residentGroups.delete(change.id);
+      }
+      if (change.kind === "remove") continue;
+      const member = members.get(change.id);
+      const space = this.spacesById.get(member.current_room_id) ?? this.spacesById.get(room.id);
+      if (!space) {
+        next.delete(change.id);
+        continue;
+      }
+      const rx = space.x + (space.width * member.x) / 100 - cx;
+      const rz = space.y + (space.height * member.y) / 100 - cz;
+      const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
+      const sitting = ["sit", "tv", "read"].includes(member.activity);
+      const sleeping = member.activity === "sleep";
+      const built = change.kind === "move" ? existing
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
+      if (!built) { next.delete(change.id); continue; }
+      built.activity = member.activity;
+      built.group.position.set(rx, built.baseY, rz);
+      built.worldPos.set(rx, built.baseY + (["cat", "dog"].includes(member.kind) ? 0.34 : 0.48), rz);
+      built.group.rotation.y = 0;
+      if (["read", "cook", "play"].includes(member.activity)) {
+        for (const arm of built.group.userData.arms ?? []) arm.rotation.x = -0.65;
+      }
+      if (furniture) {
+        const fx = space.x + (space.width * furniture.x) / 100 - cx;
+        const fz = space.y + (space.height * furniture.y) / 100 - cz;
+        const dx = fx - rx;
+        const dz = fz - rz;
+        built.group.rotation.y = !sitting && !sleeping && Math.hypot(dx, dz) > 0.01
+          ? Math.atan2(dx, dz) : -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
+      }
+      this._tagPick(built.group, { type: "resident", id: member.id, isMori: false, roomId: space.id });
+      this.residentGroups.set(member.id, built);
+    }
+    this.residentVisuals = next;
+    this.pickResidentTargets = [...this.residentRoot.children];
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -2714,7 +2750,7 @@ export class Diorama3DRenderer {
       this.pickWallSlotTargets,
       this.pickDraftTargets,
       this.pickFixtureTargets,
-      this.pickPropTargets,
+      [...this.pickPropTargets, ...this.pickResidentTargets],
       this.pickOpeningTargets,
       this.pickFurnitureTargets,
     ]) {
@@ -2917,6 +2953,7 @@ export class Diorama3DRenderer {
 
   dispose() {
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
+    disposeObjectTree(this.residentRoot, this.sharedMaterials);
     disposeObjectTree(this.draftGroup, this.sharedMaterials);
     disposeObjectTree(this.previewGroup, this.sharedMaterials);
     disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
