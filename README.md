@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+The journal shows dated entries with date and category filters. Habit and friendship milestones are collected in the album. Take a diorama photo from the journal to save it in this browser only; the album holds up to eight photos, which can be deleted locally.
+
 Additional residents have stable personalities and build routine habits over time. Residents who share a room build affinity and may spend time together; the Live card shows personality, a developed habit and time together. These simulated traits persist across restarts.
 
 Additional residents can react to bound devices in their current room, including playing music, a cleaning vacuum, active airflow and open windows. These reactions read Home Assistant states and never issue device commands.

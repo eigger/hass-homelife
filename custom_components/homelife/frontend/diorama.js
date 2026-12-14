@@ -1,6 +1,7 @@
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { lightingEntityType } from "./lighting.js";
 import { residentThought } from "./resident-thought.js";
+import { ALBUM_LIMIT, readAlbum, savePhoto, deletePhoto } from "./memory-album.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -43,8 +44,14 @@ export const dioramaLayout = `
             <strong data-diorama-text="journalTitle"></strong>
             <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
           </div>
+          <label class="journal-filter"><span data-diorama-text="journalFilter"></span><select class="journal-filter-select"></select></label>
+          <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
           <ul class="journal-list"></ul>
           <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
+          <div class="album-head"><strong data-diorama-text="albumTitle"></strong><button type="button" data-diorama-action="capture-photo" data-diorama-text="capturePhoto"></button></div>
+          <p class="album-note" data-diorama-text="albumLocalNote"></p>
+          <p class="album-status" role="status"></p>
+          <div class="album-photos"></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="diorama-camera-bar">
@@ -457,6 +464,8 @@ export class DioramaView {
     this.reasonOpen = false;
     this.showSensors = false;
     this.journalOpen = false;
+    this.journalFilter = "all";
+    this.journalDate = "";
     this.editingResidentId = null;
     this.residentColor = RESIDENT_COLORS[0];
     this.undoMoves = [];
@@ -483,6 +492,14 @@ export class DioramaView {
       this.request("set_weather_source", { entity_id: this.source.value || null }),
     );
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
+    this.find(".journal-filter-select").addEventListener("change", (event) => {
+      this.journalFilter = event.target.value;
+      this.refreshJournalDrawer();
+    });
+    this.find(".journal-date").addEventListener("change", (event) => {
+      this.journalDate = event.target.value;
+      this.refreshJournalDrawer();
+    });
     this.find("#live-resident-select").addEventListener("change", (event) => {
       this.selectedResidentId = event.target.value;
       this.refreshLiveResident();
@@ -2697,33 +2714,89 @@ export class DioramaView {
 
   refreshJournalDrawer() {
     if (!this.journalDrawerEl || !this.copy) return;
-    const visible = !this.editing && this.journalOpen;
+    const visible = !this.editing && this.journalOpen && !this.viewingMode;
     this.journalDrawerEl.hidden = !visible;
     if (!visible) return;
-    const entries = [...(this.room?.journal ?? [])].reverse();
-    const emptyEl = this.journalDrawerEl.querySelector(".journal-empty");
-    const listEl = this.journalDrawerEl.querySelector(".journal-list");
+    const filter = this.find(".journal-filter-select");
+    options(filter, [["all", this.copy.journalAll], ["residents", this.copy.journalResidents], ["memories", this.copy.journalMemories]], this.journalFilter);
+    const source = this.journalFilter === "memories" ? (this.room?.memories ?? []) : (this.room?.journal ?? []);
+    const entries = [...source].reverse().filter((entry) => {
+      const date = new Date(entry.at * 1000);
+      const localDate = Number.isFinite(date.getTime())
+        ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
+      return (!this.journalDate || localDate === this.journalDate)
+        && (this.journalFilter !== "residents" || entry.event.startsWith("resident_"));
+    });
+    const emptyEl = this.find(".journal-empty");
+    const listEl = this.find(".journal-list");
     emptyEl.hidden = entries.length > 0;
+    emptyEl.textContent = this.journalDate || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
     const sig = JSON.stringify([this.copy.journalTitle, entries]);
-    if (listEl.dataset.sig === sig) return;
-    listEl.dataset.sig = sig;
-    listEl.replaceChildren(
-      ...entries.map((entry) => {
+    if (listEl.dataset.sig !== sig) {
+      listEl.dataset.sig = sig;
+      listEl.replaceChildren(...entries.map((entry) => {
         const li = document.createElement("li");
-        const timeEl = document.createElement("span");
+        const timeEl = document.createElement("time");
         timeEl.className = "journal-time";
         const dt = new Date(entry.at * 1000);
-        timeEl.textContent = Number.isFinite(dt.getTime())
-          ? dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-          : "";
+        if (Number.isFinite(dt.getTime())) {
+          timeEl.dateTime = dt.toISOString();
+          timeEl.textContent = dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+        }
         const textEl = document.createElement("span");
         const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
-        const tpl = this.copy[`journal_${entry.event}`] ?? entry.event;
-        textEl.textContent = `${who}${this.copy.residentName === "모리" ? "" : " "}${tpl}`;
+        let text = this.copy[`journal_${entry.event}`] ?? entry.event;
+        if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
+        if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
+        textEl.textContent = `${who}${this.copy.residentName === "모리" ? "" : " "}${text}`;
         li.append(timeEl, textEl);
         return li;
-      }),
-    );
+      }));
+    }
+    this.refreshAlbum();
+  }
+
+  refreshAlbum() {
+    const container = this.find(".album-photos");
+    try {
+      const photos = readAlbum(localStorage);
+      container.replaceChildren(...photos.map((photo, index) => {
+        const figure = document.createElement("figure");
+        const img = document.createElement("img");
+        img.src = photo.data;
+        img.alt = this.copy.albumPhoto;
+        const caption = document.createElement("figcaption");
+        caption.textContent = new Date(photo.at).toLocaleString();
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.dioramaAction = "delete-photo";
+        remove.dataset.photoIndex = String(index);
+        remove.textContent = this.copy.deletePhoto;
+        figure.append(img, caption, remove);
+        return figure;
+      }));
+      this.find('[data-diorama-action="capture-photo"]').disabled = !this.renderer || this.contextLost || photos.length >= ALBUM_LIMIT;
+    } catch {
+      container.replaceChildren();
+      this.find(".album-status").textContent = this.copy.albumError;
+    }
+  }
+
+  capturePhoto() {
+    try {
+      if (!this.renderer || this.contextLost) throw new Error("renderer unavailable");
+      this.renderer.render(performance.now(), 0, !this.reducedMotion.matches);
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 480 / Math.max(this.canvas.width, this.canvas.height));
+      canvas.width = Math.max(1, Math.round(this.canvas.width * scale));
+      canvas.height = Math.max(1, Math.round(this.canvas.height * scale));
+      canvas.getContext("2d").drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
+      savePhoto(localStorage, canvas.toDataURL("image/jpeg", 0.72), Date.now());
+      this.find(".album-status").textContent = this.copy.albumSaved;
+      this.refreshAlbum();
+    } catch {
+      this.find(".album-status").textContent = this.copy.albumError;
+    }
   }
 
   syncStageButtons() {
@@ -2774,6 +2847,20 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "capture-photo") {
+      this.capturePhoto();
+      return;
+    }
+    if (action === "delete-photo") {
+      try {
+        deletePhoto(localStorage, Number(button.dataset.photoIndex));
+        this.find(".album-status").textContent = "";
+        this.refreshAlbum();
+      } catch {
+        this.find(".album-status").textContent = this.copy.albumError;
+      }
+      return;
+    }
     if (action === "auto-cutaway") {
       this.autoCutaway = !this.autoCutaway;
       this.renderer?.setAutoCutaway(this.autoCutaway);
