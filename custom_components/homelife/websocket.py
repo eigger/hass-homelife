@@ -187,6 +187,7 @@ def websocket_add_furniture(hass, connection, msg) -> None:
         **_FURNITURE_POSITION,
         vol.Required("expected_x"): _FURNITURE_COORDINATE,
         vol.Required("expected_y"): _FURNITURE_COORDINATE,
+        vol.Optional("expected_room_id"): str,
         vol.Optional("room_id"): str,
     }
 )
@@ -200,6 +201,7 @@ def websocket_move_furniture(hass, connection, msg) -> None:
         msg["y"],
         (msg["expected_x"], msg["expected_y"]),
         msg.get("room_id"),
+        msg.get("expected_room_id"),
     )
     connection.send_result(msg["id"])
 

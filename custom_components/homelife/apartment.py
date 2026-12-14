@@ -845,10 +845,13 @@ class Apartment:
         y: int,
         expected: tuple[int, int],
         room_id: str | None = None,
+        expected_room_id: str | None = None,
     ) -> None:
         """Move an item within or across rooms after checking its previous position."""
         item = self.get_furniture(item_id)
-        if (item.x, item.y) != expected:
+        if (item.x, item.y) != expected or (
+            expected_room_id is not None and item.room_id != expected_room_id
+        ):
             raise HomeAssistantError("furniture_moved")
         target_room = item.room_id if room_id is None else room_id
         if target_room not in self.spaces:

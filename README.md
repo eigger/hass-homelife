@@ -43,6 +43,8 @@ Residents react to room temperature and outdoor weather, use furniture autonomou
 Existing HomeLife installations keep their bedroom, lamp, chair, furniture, and book trace on upgrade, opening into the starter apartment diorama.
 In Live mode, choose a resident to see their current room, activity and available room temperature. Use **Focus on resident’s room** to move the camera to that room. Clicking a resident in the scene also selects them.
 
+In Edit mode, duplicate a selected furniture item into placement, or undo and redo furniture moves during the current session. A move is rejected if the item has changed elsewhere.
+
 ## Outdoor weather
 
 The diorama reads current conditions from an available Home Assistant [weather entity](https://www.home-assistant.io/integrations/weather/), displaying sunny beams and clouds, gentle rain with yard puddles, falling snow with snow accumulation, cloudy overcast skies, or clear night stars and fireflies. The **Home Assistant weather** selector saves your preferred source for the home. Leave it on **Automatic** to use the first available weather entity. The scene uses neutral lighting when no weather data is available.

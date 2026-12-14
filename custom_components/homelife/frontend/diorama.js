@@ -67,6 +67,10 @@ export const dioramaLayout = `
         <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
       </div>
       <div class="edit-panel" data-edit-panel="objects">
+        <div class="object-history">
+          <button type="button" data-diorama-action="undo-move" data-diorama-text="undoMove"></button>
+          <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
+        </div>
         <form class="plan-placement" hidden>
           <p class="placement-hint"></p>
           <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
@@ -108,6 +112,7 @@ export const dioramaLayout = `
           </div>
           <div class="object-actions">
             <button type="button" data-diorama-action="move-object" data-diorama-text="moveObject"></button>
+            <button type="button" data-diorama-action="duplicate-object" data-diorama-text="duplicateObject"></button>
             <button type="button" data-diorama-action="rotate-object" data-diorama-text="rotateObject" hidden></button>
             <button class="danger" type="button" data-diorama-action="delete-object" data-diorama-text="deleteObject"></button>
           </div>
@@ -437,6 +442,8 @@ export class DioramaView {
     this.journalOpen = false;
     this.editingResidentId = null;
     this.residentColor = RESIDENT_COLORS[0];
+    this.undoMoves = [];
+    this.redoMoves = [];
     this.selectedResidentId = "mori";
     this.draft = null;
     this.preview = null;
@@ -1351,6 +1358,9 @@ export class DioramaView {
       this.find(".object-name").textContent = info.label;
       this.find(".object-meta").textContent = info.meta;
       this.find("[data-diorama-action=move-object]").disabled = this.pending;
+      const duplicateBtn = this.find("[data-diorama-action=duplicate-object]");
+      duplicateBtn.hidden = info.targetType !== "furniture";
+      duplicateBtn.disabled = this.pending;
       const rotateBtn = this.find("[data-diorama-action=rotate-object]");
       rotateBtn.hidden = !info.canRotate;
       rotateBtn.disabled = this.pending;
@@ -1400,6 +1410,8 @@ export class DioramaView {
     }
 
     this.refreshLiveResident();
+    this.find('[data-diorama-action="undo-move"]').disabled = this.pending || Boolean(this.draft) || !this.undoMoves.length;
+    this.find('[data-diorama-action="redo-move"]').disabled = this.pending || Boolean(this.draft) || !this.redoMoves.length;
     this.refreshResidentsPanel();
     this.refreshJournalDrawer();
     this.syncStageButtons();
@@ -1726,6 +1738,7 @@ export class DioramaView {
             [kind ? "item_id" : "light_id"]: objectId,
             expected_x: originalX,
             expected_y: originalY,
+            ...(kind ? { expected_room_id: originalRoomId } : {}),
             ...(roomId !== originalRoomId ? { room_id: roomId } : {}),
           }
         : { room_id: roomId, ...(kind ? { kind } : {}) };
@@ -1743,6 +1756,10 @@ export class DioramaView {
       }
     }
     if (!result) return;
+    if (targetType === "furniture" && objectId && (x !== originalX || y !== originalY || roomId !== originalRoomId)) {
+      this.undoMoves.push({ id: objectId, before: { x: originalX, y: originalY, roomId: originalRoomId }, after: { x, y, roomId } });
+      this.redoMoves = [];
+    }
     if (targetType === "lamp") this.lampSelected = true;
     this.preserveScroll(() => {
       this.draft = null;
@@ -1752,6 +1769,28 @@ export class DioramaView {
       this.syncCameraFlags();
       this.refresh();
     });
+  }
+
+  async replayFurnitureMove(undo) {
+    const source = undo ? this.undoMoves : this.redoMoves;
+    const destination = undo ? this.redoMoves : this.undoMoves;
+    const move = source[source.length - 1];
+    if (!move || this.pending || this.draft) return;
+    const from = undo ? move.after : move.before;
+    const to = undo ? move.before : move.after;
+    const result = await this.request("move_furniture", {
+      item_id: move.id, expected_x: from.x, expected_y: from.y,
+      expected_room_id: from.roomId, room_id: to.roomId, x: to.x, y: to.y,
+    });
+    if (result) {
+      source.pop();
+      destination.push(move);
+    } else {
+      // A stale or removed item makes this local history unsafe to replay.
+      this.undoMoves = [];
+      this.redoMoves = [];
+    }
+    this.refresh();
   }
 
   beginOpeningPlacement(kind, movingTarget = null) {
@@ -2820,6 +2859,23 @@ export class DioramaView {
           this.beginOpeningPlacement(button.dataset.kind);
         });
         return;
+      case "undo-move":
+        void this.replayFurnitureMove(true);
+        return;
+      case "redo-move":
+        void this.replayFurnitureMove(false);
+        return;
+      case "duplicate-object": {
+        const item = this.furniture;
+        if (item) {
+          const rotation = this.world?.rotations?.[item.id] ?? 0;
+          this.beginPlacement("add-furniture", item.kind);
+          this.draft.rotation = rotation;
+          this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+          this.wake();
+        }
+        return;
+      }
       case "move-object":
         this.moveSelectedObject();
         return;

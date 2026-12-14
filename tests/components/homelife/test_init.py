@@ -583,6 +583,17 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
     assert (await _command(client, "move_furniture", **move))["success"]
     stale = await _command(client, "move_furniture", **(move | {"x": 67}))
     assert stale["error"]["message"] == "furniture_moved"
+    stale_room = await _command(
+        client,
+        "move_furniture",
+        item_id=chair["id"],
+        expected_x=76,
+        expected_y=65,
+        expected_room_id="kitchen",
+        x=67,
+        y=65,
+    )
+    assert stale_room["error"]["message"] == "furniture_moved"
 
     invalid = await _command(
         client, "add_furniture", room_id="home", kind="bed", x=50, y=10
