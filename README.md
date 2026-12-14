@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Choose a resident portrait to open their card, including needs meters and focus and thought controls. Camera options and frame rate are grouped under the camera button; zoom, sensors and journal stay within reach.
+
 Residents use articulated walking poses, subtle blinking and gaze, and return to their activity poses on arrival. Reduced-motion settings keep the poses still.
 
 Residents’ needs and habits follow their selected activities. Solitary furniture is reserved for one resident at a time, with alternatives when available. Residents can nap or have a snack without furniture, and urgent needs take priority over passive reactions. While Home Assistant is offline, needs use a deterministic routine because past device states are unavailable.

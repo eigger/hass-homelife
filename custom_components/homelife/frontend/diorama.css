@@ -898,3 +898,137 @@
 @container room-content (max-width: 819px) {
   .frame-rate-control > span { display: none; }
 }
+
+/* Live HUD: compact portrait rail and a card that opens only on demand. */
+.live-residents {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 12px;
+  display: block;
+  width: min(420px, calc(100% - 24px));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.resident-portraits {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 145px);
+  overflow-x: auto;
+  padding: 2px;
+  pointer-events: auto;
+  scrollbar-width: thin;
+}
+.live-residents .resident-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 3px solid var(--resident-color, #6c92b8);
+  border-radius: 50%;
+  background: #e0ead5;
+  color: #1e2b22;
+  box-shadow: 0 3px 8px #1118;
+}
+.portrait-initial {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  border-radius: 8px;
+  background: #202920;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.live-residents .resident-portrait[aria-pressed="true"] { box-shadow: 0 0 0 2px #f8eed7, 0 3px 8px #1118; }
+.live-residents .resident-portrait[aria-expanded="true"] { outline: 3px solid #ffdf94; outline-offset: 2px; }
+.resident-portrait svg, .diorama-camera-bar svg, .resident-card-close svg { width: 24px; height: 24px; display: block; }
+.live-resident-card {
+  display: grid;
+  gap: 9px;
+  width: min(320px, 100%);
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid #d5dcb58a;
+  border-radius: 14px;
+  background: #202920f2;
+  color: #f5f1e5;
+  box-shadow: 0 8px 24px #101610a8;
+  pointer-events: auto;
+  max-height: min(60dvh, 420px);
+  overflow-y: auto;
+}
+.resident-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.resident-card-head strong { font-size: 16px; overflow-wrap: anywhere; }
+.live-residents .resident-card-close { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 6px; }
+.live-resident-detail { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 12px; }
+.live-resident-detail span { color: #d9e3cf; }
+.live-resident-needs { display: grid; gap: 5px; }
+.live-resident-needs label { display: grid; grid-template-columns: 4.5em 1fr 3em; align-items: center; gap: 6px; font-size: 12px; }
+.live-resident-needs meter { width: 100%; height: 12px; accent-color: #c0dc8d; }
+.live-resident-needs output { text-align: right; font-variant-numeric: tabular-nums; }
+.resident-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-residents .resident-card-actions button { min-height: 40px; margin: 0; font-size: 12px; }
+.diorama-stage[data-resident-open] .diorama-weather { visibility: hidden; }
+.diorama-weather { top: 68px; max-width: min(50%, 230px); padding: 5px 9px; font-size: 12px; }
+.diorama-weather strong, .diorama-weather .weather-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diorama-camera-bar {
+  z-index: 6;
+  overflow: visible;
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid #d8e3ef38;
+  border-radius: 14px;
+  background: #222c27ed;
+  box-shadow: 0 5px 15px #1118;
+}
+.diorama-camera-bar > button, .camera-settings > summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #eef5e8;
+  cursor: pointer;
+}
+.diorama-camera-bar > button:hover, .camera-settings > summary:hover, .camera-settings[open] > summary { background: #607852; }
+.camera-settings > summary { list-style: none; }
+.camera-settings > summary::-webkit-details-marker { display: none; }
+.camera-settings > summary:focus-visible { outline: 3px solid #fbdb99; outline-offset: 2px; }
+.camera-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: 5px;
+  width: 200px;
+  padding: 8px;
+  border: 1px solid #d8e3ef55;
+  border-radius: 12px;
+  background: #222c27f7;
+  box-shadow: 0 8px 22px #1119;
+}
+.camera-menu button { min-height: 40px; text-align: left; }
+.frame-rate-control { justify-content: space-between; }
+@container room-content (max-width: 560px) {
+  .live-residents .resident-portrait { margin: 0; }
+  .diorama-weather { max-width: min(55%, 200px); }
+  .diorama-live-status { bottom: 72px; }
+}
