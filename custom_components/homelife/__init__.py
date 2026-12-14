@@ -33,6 +33,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         "module_url": f"{url}/panel.js",
         "version": version,
         "room": None,
+        "subscribers": 0,
     }
     async_register_commands(hass)
     return True

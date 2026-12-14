@@ -35,7 +35,7 @@ from .const import (
     SIGNAL_ROOM,
     VALID_ROTATIONS,
 )
-from .room import RoomRuntime
+from .room import RoomRuntime, async_add_subscriber
 from .simulation import CHAIR_SPOTS
 
 
@@ -57,9 +57,15 @@ def websocket_subscribe(hass, connection, msg) -> None:
     def forward(data: dict | None) -> None:
         connection.send_event(msg_id, data)
 
-    connection.subscriptions[msg_id] = async_dispatcher_connect(
-        hass, SIGNAL_ROOM, forward
-    )
+    disconnect = async_dispatcher_connect(hass, SIGNAL_ROOM, forward)
+    remove = async_add_subscriber(hass)
+
+    @callback
+    def unsubscribe() -> None:
+        disconnect()
+        remove()
+
+    connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
     forward(runtime.snapshot(dt_util.utcnow().timestamp()) if runtime else None)
 
