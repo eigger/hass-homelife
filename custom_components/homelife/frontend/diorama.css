@@ -179,12 +179,13 @@
   background: #262c35cc;
 }
 
-.diorama-context-bar {
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
+.diorama-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
   border: 1px solid var(--line, #505743);
-  border-radius: 14px;
+  border-radius: 12px;
   background: #2a3026;
 }
 .plan-summary {
@@ -192,12 +193,78 @@
   color: var(--muted, #c4c4ae);
   font-size: 13px;
 }
+.edit-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 10px;
+  background: #1f251e;
+}
+.edit-tabs button {
+  min-height: 34px !important;
+  padding: 4px 8px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  font-size: 13px;
+}
+.edit-tabs button[aria-selected="true"] {
+  background: var(--lime, #d3dfad) !important;
+  color: #27311f !important;
+  font-weight: 600;
+}
+.edit-panel {
+  display: grid;
+  gap: 12px;
+}
+.object-inspector {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #ffd87555;
+  border-radius: 12px;
+  background: #2f372b;
+}
+.inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inspector-ha-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #242b21;
+  color: var(--muted, #c4c4ae);
+  font-size: 12px;
+}
+.inspector-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line, #505743);
+  border-radius: 10px;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .object-actions,
 .furniture-picker,
 .plan-placement,
-.opening-placement {
+.opening-placement,
+.plan-resize-room {
   display: grid;
   gap: 10px;
+}
+.room-size-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .furniture-picker-head {
   display: flex;
@@ -233,7 +300,7 @@
   color: var(--muted, #c4c4ae);
   font-size: 13px;
 }
-.object-actions > div,
+.object-actions,
 .placement-actions {
   display: flex;
   flex-wrap: wrap;
@@ -241,7 +308,7 @@
 }
 .furniture-options {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .furniture-option {
@@ -304,10 +371,7 @@
 }
 .diorama-sidebar button,
 .diorama-sidebar select,
-.diorama-sidebar input,
-.diorama-context-bar button,
-.diorama-context-bar select,
-.diorama-context-bar input {
+.diorama-sidebar input {
   min-height: 40px;
   min-width: 0;
   max-width: 100%;
@@ -318,25 +382,21 @@
   color: #f2ebda;
   font: inherit;
 }
-.diorama-sidebar button:disabled,
-.diorama-context-bar button:disabled {
+.diorama-sidebar button:disabled {
   opacity: 0.55;
 }
-.diorama-sidebar .danger,
-.diorama-context-bar .danger {
+.diorama-sidebar .danger {
   border-color: #9e534a;
   color: #ffd5cf;
 }
 .room-select-row,
 .bedroom-row,
-.room-decor-actions,
 .plan-navigation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 .bedroom-row,
-.room-decor-actions,
 .plan-navigation {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -348,18 +408,18 @@
 }
 .bedroom-card,
 .room-lighting,
-.plan-edit,
 .plan-add-room,
 .plan-rename-room,
-.plan-fixtures,
+.plan-resize-room,
 .plan-binding {
   display: grid;
   gap: 10px;
 }
 .bedroom-card,
 .room-lighting,
-.plan-edit,
-.diorama-source {
+.plan-rename-room,
+.plan-resize-room,
+.plan-binding {
   padding-top: 12px;
   border-top: 1px solid var(--line, #505743);
 }
@@ -395,8 +455,12 @@
 @container room-content (min-width: 820px) {
   .diorama-workspace[data-editing],
   .diorama-workspace[data-fallback] {
-    grid-template-columns: minmax(0, 1fr) minmax(270px, 31%);
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 34%);
     gap: clamp(14px, 2vw, 22px);
+  }
+  .diorama-workspace[data-editing] .diorama-main {
+    position: sticky;
+    top: 12px;
   }
 }
 @container room-content (max-width: 560px) {

@@ -249,20 +249,47 @@ def websocket_remove_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+_ROOM_DIM = vol.All(int, vol.Range(min=1, max=6))
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/add_space",
         vol.Required("anchor"): str,
         vol.Required("kind"): vol.In(ROOM_SIZES),
         vol.Required("side"): vol.In(SIDES),
+        vol.Optional("width"): _ROOM_DIM,
+        vol.Optional("height"): _ROOM_DIM,
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_add_space(hass, connection, msg) -> None:
     """Attach a room to a wall of an existing room."""
-    room_id = _runtime(hass).async_add_space(msg["anchor"], msg["kind"], msg["side"])
+    room_id = _runtime(hass).async_add_space(
+        msg["anchor"],
+        msg["kind"],
+        msg["side"],
+        msg.get("width"),
+        msg.get("height"),
+    )
     connection.send_result(msg["id"], {"room_id": room_id})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/resize_space",
+        vol.Required("room_id"): str,
+        vol.Required("width"): _ROOM_DIM,
+        vol.Required("height"): _ROOM_DIM,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_resize_space(hass, connection, msg) -> None:
+    """Resize an existing room."""
+    _runtime(hass).async_resize_space(msg["room_id"], msg["width"], msg["height"])
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -423,6 +450,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_remove_opening,
         websocket_remove_door,
         websocket_add_space,
+        websocket_resize_space,
         websocket_rename_space,
         websocket_move_space,
         websocket_add_fixture,

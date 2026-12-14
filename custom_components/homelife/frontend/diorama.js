@@ -24,31 +24,24 @@ export const dioramaLayout = `
         </div>
         <p class="diorama-fallback" data-text="dioramaUnavailable" hidden></p>
       </div>
-      <div class="diorama-context-bar">
-        <div class="object-actions" hidden>
-          <strong class="object-name"></strong>
-          <div>
-            <button type="button" data-diorama-action="move" data-diorama-text="moveLight"></button>
-            <button type="button" data-diorama-action="move-furniture" data-diorama-text="moveFurniture"></button>
-            <button type="button" data-diorama-action="toggle"></button>
-            <button type="button" data-diorama-action="bind" data-diorama-text="lightBinding"></button>
-            <button class="danger" type="button" data-diorama-action="remove-fixture" data-diorama-text="removeFixture"></button>
-            <button class="danger" type="button" data-diorama-action="remove-furniture" data-diorama-text="removeFurniture"></button>
-            <button class="danger" type="button" data-diorama-action="remove-opening" data-diorama-text="removeOpening"></button>
-          </div>
+      <div class="diorama-summary-bar" hidden>
+        <p class="plan-summary" aria-live="polite"></p>
+      </div>
+    </div>
+    <aside class="diorama-sidebar">
+      <div class="sidebar-room-bar">
+        <label for="diorama-room" data-text="dioramaRoom"></label>
+        <div class="room-select-row">
+          <select id="diorama-room"></select>
+          <button type="button" data-diorama-action="focus-room"></button>
         </div>
-        <div class="furniture-picker" hidden>
-          <div class="furniture-picker-head">
-            <strong data-diorama-text="chooseFurniture"></strong>
-            <div class="furniture-tabs" role="tablist">
-              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="furniture" data-diorama-text="catFurniture"></button>
-              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="appliances" data-diorama-text="catAppliances"></button>
-              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="props" data-diorama-text="catProps"></button>
-              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="openings" data-diorama-text="catOpenings"></button>
-            </div>
-          </div>
-          <div class="furniture-options"></div>
-        </div>
+      </div>
+      <div class="edit-tabs" role="tablist">
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="objects" data-diorama-text="editTabObjects" aria-selected="true"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="rooms" data-diorama-text="editTabRooms" aria-selected="false"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
+      </div>
+      <div class="edit-panel" data-edit-panel="objects">
         <form class="plan-placement" hidden>
           <p class="placement-hint"></p>
           <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
@@ -78,49 +71,63 @@ export const dioramaLayout = `
             <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
           </div>
         </form>
-        <p class="plan-summary" aria-live="polite"></p>
-      </div>
-    </div>
-    <aside class="diorama-sidebar">
-      <div class="sidebar-room-bar">
-        <label for="diorama-room" data-text="dioramaRoom"></label>
-        <div class="room-select-row">
-          <select id="diorama-room"></select>
-          <button type="button" data-diorama-action="focus-room"></button>
-        </div>
-      </div>
-      <section class="bedroom-card" hidden>
-        <div class="lamp-controls">
-          <div class="device">
-            <i aria-hidden="true"></i>
-            <div><strong data-text="lamp"></strong><span class="lamp-state"></span></div>
+        <div class="object-inspector" hidden>
+          <div class="inspector-head">
+            <strong class="object-name"></strong>
           </div>
-          <button class="connection" type="button" data-diorama-action="lights"></button>
-          <button class="lamp-toggle" type="button" data-diorama-action="lamp" hidden></button>
+          <div class="inspector-ha-slot"></div>
+          <div class="object-actions">
+            <button type="button" data-diorama-action="toggle"></button>
+            <button type="button" data-diorama-action="bind" data-diorama-text="lightBinding"></button>
+            <button type="button" data-diorama-action="move" data-diorama-text="moveLight"></button>
+            <button type="button" data-diorama-action="move-furniture" data-diorama-text="moveFurniture"></button>
+            <button class="danger" type="button" data-diorama-action="remove-fixture" data-diorama-text="removeFixture"></button>
+            <button class="danger" type="button" data-diorama-action="remove-furniture" data-diorama-text="removeFurniture"></button>
+            <button class="danger" type="button" data-diorama-action="remove-opening" data-diorama-text="removeOpening"></button>
+          </div>
         </div>
-        <div class="bedroom-row">
-          <button type="button" class="move-chair" data-diorama-action="move-chair"></button>
-          <button type="button" class="book-btn" data-diorama-action="book" aria-expanded="false"></button>
+        <p class="inspector-empty" data-diorama-text="inspectorEmpty" hidden></p>
+        <form class="plan-binding" hidden>
+          <label><span data-diorama-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
+          <label><span data-diorama-text="choose"></span><select name="entity"></select></label>
+          <p class="binding-details"></p>
+          <p class="binding-status" role="status"></p>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="apply"></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+        <div class="furniture-picker" hidden>
+          <div class="furniture-picker-head">
+            <strong data-diorama-text="chooseFurniture"></strong>
+            <div class="furniture-tabs" role="tablist">
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="lighting" data-diorama-text="catLighting"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="furniture" data-diorama-text="catFurniture"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="appliances" data-diorama-text="catAppliances"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="props" data-diorama-text="catProps"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="openings" data-diorama-text="catOpenings"></button>
+            </div>
+          </div>
+          <div class="furniture-options"></div>
         </div>
-        <p class="resident-status"></p>
-        <p class="tutorial-hint" aria-live="polite" hidden></p>
-      </section>
-      <section class="room-lighting">
-        <h2 data-text="ceilingLights"></h2>
-        <div class="fixture-switches"></div>
-        <p class="no-fixtures" data-text="noFixtures"></p>
-        <div class="room-decor-actions">
-          <button type="button" data-diorama-action="add-fixture" data-diorama-text="addCeiling"></button>
-          <button type="button" data-diorama-action="add-furniture" data-diorama-text="addFurniture" aria-expanded="false"></button>
-        </div>
-      </section>
-      <div class="plan-edit" id="diorama-edit" hidden>
+        <section class="room-lighting">
+          <h2 data-text="ceilingLights"></h2>
+          <div class="fixture-switches"></div>
+          <p class="no-fixtures" data-text="noFixtures"></p>
+          <button class="connect-existing" type="button" data-diorama-action="connect-existing" data-diorama-text="connectExisting"></button>
+        </section>
+      </div>
+      <div class="edit-panel" data-edit-panel="rooms" hidden>
         <div class="plan-navigation">
           <button type="button" data-diorama-action="create-room" data-diorama-text="addRoom"></button>
           <button type="button" data-diorama-action="move-space" data-diorama-text="moveRoom"></button>
         </div>
         <form class="plan-add-room" hidden>
           <label class="room-kind"><span data-diorama-text="roomType"></span><select name="kind"></select></label>
+          <div class="room-size-inputs">
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="6" value="3" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="6" value="3" required></label>
+          </div>
           <label class="room-anchor" hidden><span data-diorama-text="anchorRoom"></span><select name="anchor"></select></label>
           <label><span data-diorama-text="sharedWall"></span><select name="side"></select></label>
           <div class="room-offset" hidden>
@@ -132,31 +139,47 @@ export const dioramaLayout = `
             </div>
           </div>
           <p class="room-preview-status" role="status"></p>
-          <button type="submit" data-diorama-text="saveRoom"></button>
-          <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="saveRoom"></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+        <form class="plan-resize-room">
+          <strong data-diorama-text="roomSizeSection"></strong>
+          <div class="room-size-inputs">
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="6" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="6" required></label>
+          </div>
+          <button type="submit" data-diorama-text="resizeRoom"></button>
         </form>
         <form class="plan-rename-room">
           <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
           <button type="submit" data-diorama-text="renameRoom"></button>
         </form>
         <p class="remove-room-reason" role="status"></p>
-        <section class="plan-fixtures">
-          <button class="connect-existing" type="button" data-diorama-action="connect-existing" data-diorama-text="connectExisting"></button>
-          <label class="fixture-picker"><span data-diorama-text="ceilingLights"></span><select class="fixture-list"></select></label>
-        </section>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
-        <form class="plan-binding" hidden>
-          <label><span data-diorama-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
-          <label><span data-diorama-text="choose"></span><select name="entity"></select></label>
-          <p class="binding-details"></p>
-          <p class="binding-status" role="status"></p>
-          <button type="submit" data-diorama-text="apply"></button>
-          <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
-        </form>
       </div>
-      <div class="diorama-source">
-        <label for="diorama-source" data-text="weatherSource"></label>
-        <select id="diorama-source"></select>
+      <div class="edit-panel" data-edit-panel="settings" hidden>
+        <div class="diorama-source">
+          <label for="diorama-source" data-text="weatherSource"></label>
+          <select id="diorama-source"></select>
+        </div>
+        <section class="bedroom-card" hidden>
+          <div class="lamp-controls">
+            <div class="device">
+              <i aria-hidden="true"></i>
+              <div><strong data-text="lamp"></strong><span class="lamp-state"></span></div>
+            </div>
+            <button class="connection" type="button" data-diorama-action="lights"></button>
+            <button class="lamp-toggle" type="button" data-diorama-action="lamp" hidden></button>
+          </div>
+          <div class="bedroom-row">
+            <button type="button" class="move-chair" data-diorama-action="move-chair"></button>
+            <button type="button" class="book-btn" data-diorama-action="book" aria-expanded="false"></button>
+          </div>
+          <p class="resident-status"></p>
+          <p class="tutorial-hint" aria-live="polite" hidden></p>
+        </section>
       </div>
     </aside>
   </section>
@@ -165,19 +188,21 @@ export const dioramaLayout = `
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
 const sides = ["north", "east", "south", "west"];
 const OBJECT_CATEGORIES = {
+  lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
     "chair", "bed", "sofa", "desk", "table", "dining_table",
-    "bookcase", "dresser", "console", "side_table", "rug", "runner_rug",
+    "bookcase", "dresser", "console", "side_table",
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "air_conditioner",
     "air_purifier", "washer", "bathtub",
   ],
-  props: ["plant", "floor_lamp"],
+  props: ["plant", "rug", "runner_rug"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
 const OBJECT_SVG = {
+  ceiling_light: '<path d="M12 3v5M6.5 13a5.5 5.5 0 0 1 11 0h-11zM9 16.5l-1 2.5M12 16.5v3M15 16.5l1 2.5"/>',
   chair: '<rect x="5" y="4" width="14" height="8" rx="2"/><rect x="4" y="10" width="16" height="8" rx="2"/><path d="M6 18v2M18 18v2"/>',
   bed: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="5" y="6" width="6" height="4" rx="1"/><rect x="13" y="6" width="6" height="4" rx="1"/><path d="M3 12h18"/>',
   table: '<rect x="4" y="6" width="16" height="4" rx="1"/><path d="M6 10v9M18 10v9"/>',
@@ -300,7 +325,11 @@ export class DioramaView {
     this.itemId = undefined;
     this.openingId = undefined;
     this.doorSelection = null;
-    this.pickerCategory = "furniture";
+    this.editTab = "objects";
+    this.pickerCategory = "lighting";
+    this.addKind = null;
+    this.resizeRoomId = null;
+    this.resizeDims = "";
     this.openingDraftKind = null;
     this.mode = "";
     this.editing = false;
@@ -325,9 +354,18 @@ export class DioramaView {
     this.find(".plan-add-room").addEventListener("submit", (event) => void this.addRoom(event));
     this.find(".plan-add-room").addEventListener("change", (event) => {
       if (event.target.name === "anchor") this.moveAnchor = event.target.value;
+      if (event.target.name === "kind" && this.world?.room_sizes?.[event.target.value]) {
+        const [w, h] = this.world.room_sizes[event.target.value];
+        const form = event.currentTarget;
+        form.elements.roomWidth.value = w;
+        form.elements.roomHeight.value = h;
+        this.addKind = event.target.value;
+      }
       this.refresh();
     });
-    this.find("[name=offset]").addEventListener("input", () => this.refresh());
+    this.find(".plan-add-room").addEventListener("input", () => this.refresh());
+    this.find(".plan-resize-room").addEventListener("submit", (event) => void this.resizeRoom(event));
+    this.find(".plan-resize-room").addEventListener("input", () => this.syncResizeButton());
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
       event.preventDefault();
       const name = event.currentTarget.elements.roomName.value.trim();
@@ -335,7 +373,7 @@ export class DioramaView {
     });
     const placement = this.find(".plan-placement");
     placement.addEventListener("change", (event) => {
-      if (event.target.name === "targetRoom" && this.draft?.kind && this.draft?.objectId) {
+      if (event.target.name === "targetRoom" && this.draft && (!this.draft.objectId || this.draft.kind)) {
         this.setDraftRoom(event.target.value);
       }
     });
@@ -356,9 +394,6 @@ export class DioramaView {
     this.find(".plan-binding").addEventListener("submit", (event) => void this.bindFixture(event));
     this.find(".plan-binding [name=search]").addEventListener("input", () => this.updateBindingOptions());
     this.find(".plan-binding [name=entity]").addEventListener("change", () => this.updateBindingStatus());
-    this.find(".fixture-list").addEventListener("change", (event) => {
-      this.selectRoom(this.roomId, event.currentTarget.value || undefined);
-    });
     root.addEventListener("click", (event) => void this.clicked(event));
 
     this._initCanvasInput();
@@ -436,7 +471,7 @@ export class DioramaView {
       if (pointers.size === 1 && !hadPinch) {
         movedDist += Math.hypot(dx, dy);
         if (draggingDraft && this.draft) {
-          if (this.draft.kind && this.draft.objectId) {
+          if (!this.draft.objectId || this.draft.kind) {
             const ptAny = this.renderer.floorPointAtAny(event.clientX, event.clientY);
             if (ptAny) {
               if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
@@ -546,7 +581,7 @@ export class DioramaView {
       return;
     }
     if (this.draft) {
-      if (this.draft.kind && this.draft.objectId) {
+      if (!this.draft.objectId || this.draft.kind) {
         const ptAny = this.renderer.floorPointAtAny(clientX, clientY);
         if (ptAny) {
           if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
@@ -609,20 +644,32 @@ export class DioramaView {
       return;
     }
     if (hit.type === "opening") {
-      this.selectRoom(hit.roomId, undefined, undefined, hit.id, null);
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, undefined, undefined, hit.id, null);
+      });
       return;
     }
     if (hit.type === "door") {
       const targetRoom = hit.rooms.includes(this.roomId) ? this.roomId : hit.rooms[0];
-      this.selectRoom(targetRoom, undefined, undefined, undefined, hit);
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(targetRoom, undefined, undefined, undefined, hit);
+      });
       return;
     }
     if (hit.type === "fixture") {
-      this.selectRoom(hit.roomId, hit.id, undefined);
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, hit.id, undefined);
+      });
       return;
     }
     if (hit.type === "furniture") {
-      this.selectRoom(hit.roomId, undefined, hit.id);
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, undefined, hit.id);
+      });
       return;
     }
     if (hit.type === "room") {
@@ -731,10 +778,26 @@ export class DioramaView {
     return draft?.kind ? this.world?.furniture_sizes?.[draft.kind] : undefined;
   }
 
+  preserveScroll(fn) {
+    const scroller = this.root.closest(".room-content");
+    const top = scroller?.scrollTop;
+    fn();
+    if (scroller && top != null) {
+      scroller.scrollTop = top;
+      requestAnimationFrame(() => {
+        if (scroller.isConnected) {
+          const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+          scroller.scrollTop = Math.min(top, max);
+        }
+      });
+    }
+  }
+
   setEditing(editing) {
     this.editing = Boolean(editing);
     this.renderer?.setEditMode(this.editing);
     if (!this.editing) {
+      this.editTab = "objects";
       this.mode = "";
       this.lightId = undefined;
       this.itemId = undefined;
@@ -743,7 +806,7 @@ export class DioramaView {
       this.cancelPlacement(false);
       this.cancelOpeningPlacement(false);
     }
-    this.refresh();
+    this.preserveScroll(() => this.refresh());
     requestAnimationFrame(() => {
       this.renderer?.resize();
       this.wake();
@@ -945,10 +1008,9 @@ export class DioramaView {
     this.find('[data-diorama-action="reset-view"]').disabled = !this.renderer;
 
     // Bedroom controls
-    const isBedroom = selected.id === room.id;
     const bedroomCard = this.find(".bedroom-card");
-    bedroomCard.hidden = !isBedroom;
-    if (isBedroom) {
+    bedroomCard.hidden = !room;
+    if (room) {
       const connected = Boolean(room.lamp.entity_id);
       const done = room.bedroom_ready ?? room.tutorial === "done";
       const device = this.find(".device");
@@ -1001,24 +1063,31 @@ export class DioramaView {
       this.hintEl.hidden = !this.editing;
       if (this.editing) this.hintEl.textContent = copy.dioramaEditHint;
     }
-    this.find(".room-decor-actions").hidden = !this.editing;
     const switches = this.find(".fixture-switches");
     this.find(".no-fixtures").hidden = fixtures.length > 0;
-    switches.replaceChildren(
-      ...fixtures.map((light, index) => {
-        const name = light.name ?? `${copy.ceilingLight} ${index + 1}`;
-        const status = copy[light.state];
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.dioramaAction = "toggle-fixture";
-        btn.dataset.lightId = light.id;
-        btn.dataset.state = light.state;
-        btn.disabled = this.pending || light.state === "unavailable";
-        btn.setAttribute("aria-pressed", String(light.state === "on"));
-        btn.textContent = `${name} · ${status}`;
-        return btn;
-      }),
-    );
+    const switchSig = JSON.stringify([
+      this.pending,
+      this.lightId ?? null,
+      fixtures.map((l, i) => [l.id, l.name ?? `${copy.ceilingLight} ${i + 1}`, l.state]),
+    ]);
+    if (switches.dataset.sig !== switchSig) {
+      switches.dataset.sig = switchSig;
+      switches.replaceChildren(
+        ...fixtures.map((light, index) => {
+          const name = light.name ?? `${copy.ceilingLight} ${index + 1}`;
+          const status = copy[light.state];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.dioramaAction = "toggle-fixture";
+          btn.dataset.lightId = light.id;
+          btn.dataset.state = light.state;
+          btn.disabled = this.pending || light.state === "unavailable";
+          btn.setAttribute("aria-pressed", String(light.state === "on"));
+          btn.textContent = `${name} · ${status}`;
+          return btn;
+        }),
+      );
+    }
 
     // Summary line
     const litCount = world.spaces.filter((space) => space.lit).length;
@@ -1034,13 +1103,20 @@ export class DioramaView {
       ...(disconnected.size ? [`${copy.unavailable} ${disconnected.size}`] : []),
     ].join("   ·   ");
 
-    // Edit drawer and Live-mode chrome declutter
+    // Sidebar tabs, summary bar, and Live-mode chrome declutter
     const showChrome = this.editing || this.rendererFailed;
     this.find(".diorama-sidebar").hidden = !showChrome;
-    this.find(".diorama-context-bar").hidden = !showChrome;
-    this.find(".plan-edit").hidden = !this.editing;
+    this.find(".diorama-summary-bar").hidden = !showChrome;
     this.root.toggleAttribute("data-editing", this.editing);
     this.renderer?.setEditMode(this.editing);
+    this.find(".edit-tabs").hidden = !this.editing;
+    for (const tabBtn of this.root.querySelectorAll("[data-edit-tab]")) {
+      tabBtn.setAttribute("aria-selected", String(tabBtn.dataset.editTab === this.editTab));
+    }
+    for (const panel of this.root.querySelectorAll("[data-edit-panel]")) {
+      const name = panel.dataset.editPanel;
+      panel.hidden = this.editing ? name !== this.editTab : name === "rooms";
+    }
     if (this.liveStatusEl) {
       if (this.editing || this.rendererFailed) {
         this.liveStatusEl.hidden = true;
@@ -1070,28 +1146,29 @@ export class DioramaView {
       : doorCount > 1 ? copy.room_connects_spaces : "";
     this.find(".remove-room").disabled = this.pending || protectedRoom || doorCount > 1;
     this.find("[data-diorama-action=move-space]").disabled = this.pending || protectedRoom || doorCount !== 1;
+    const resizeForm = this.find(".plan-resize-room");
+    const resizeDims = `${selected.width}x${selected.height}`;
+    const activeEl = this.root.getRootNode().activeElement;
+    if (this.resizeRoomId !== selected.id || (this.resizeDims !== resizeDims && activeEl !== resizeForm.elements.width && activeEl !== resizeForm.elements.height)) {
+      resizeForm.elements.width.value = selected.width;
+      resizeForm.elements.height.value = selected.height;
+      this.resizeRoomId = selected.id;
+      this.resizeDims = resizeDims;
+    }
+    for (const input of [resizeForm.elements.width, resizeForm.elements.height]) input.disabled = this.pending;
+    this.syncResizeButton(selected);
     const nameInput = this.find("[name=roomName]");
-    if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && this.root.getRootNode().activeElement !== nameInput)) {
+    if (this.nameRoomId !== selected.id || (this.nameValue !== selected.name && activeEl !== nameInput)) {
       nameInput.value = this.roomName(selected);
       this.nameRoomId = selected.id;
       this.nameValue = selected.name;
     }
     nameInput.disabled = this.pending;
-    for (const action of ["create-room", "remove-fixture"]) {
-      this.find(`[data-diorama-action=${action}]`).disabled = this.pending;
-    }
-    options(this.find("[name=kind]"), kinds.map((k) => [k, copy[k]]));
-    options(this.find("[name=side]"), sides.map((s) => [s, copy[s]]));
-    options(
-      this.find(".fixture-list"),
-      [["", copy.selectFixture], ...fixtures.map((l, idx) => [l.id, l.name ?? `${copy.ceilingLight} ${idx + 1}`])],
-      this.lightId ?? "",
-    );
-    this.find(".fixture-list").disabled = !fixtures.length || this.pending;
-    this.find(".fixture-picker").hidden = fixtures.length === 0;
+    this.find("[data-diorama-action=create-room]").disabled = this.pending;
+    options(this.find(".plan-add-room [name=kind]"), kinds.map((k) => [k, copy[k]]));
+    options(this.find(".plan-add-room [name=side]"), sides.map((s) => [s, copy[s]]));
 
-    // Context bar (object actions / furniture picker / placement / opening placement)
-    this.refreshFurniturePicker();
+    // Objects tab (placement / unified inspector / inline picker / room lighting)
     const placing = Boolean(this.draft);
     const placingOpening = Boolean(this.openingDraftKind);
     this.root.toggleAttribute("data-placing", placing || placingOpening);
@@ -1099,7 +1176,7 @@ export class DioramaView {
     this.find(".opening-placement").hidden = !placingOpening;
     if (placingOpening) this.refreshOpeningPlacement();
     const targetRoomLabel = this.find(".placement-room");
-    const canMoveCrossRoom = Boolean(this.draft?.kind && this.draft?.objectId && world.spaces.length > 1);
+    const canMoveCrossRoom = Boolean(this.draft && (!this.draft.objectId || this.draft.kind) && world.spaces.length > 1);
     targetRoomLabel.hidden = !canMoveCrossRoom;
     if (canMoveCrossRoom) {
       options(
@@ -1113,14 +1190,16 @@ export class DioramaView {
     removeDraft.hidden = !this.draft?.objectId;
     removeDraft.disabled = this.pending;
     for (const input of this.find(".plan-placement").querySelectorAll("input, select")) input.disabled = this.pending;
-    this.find(".plan-summary").hidden = placing || placingOpening || this.mode === "furniture-picker";
 
     const current = this.fixture;
     const item = this.furniture;
     const op = this.opening;
     const doorSel = this.doorSelection;
-    this.find(".object-actions").hidden =
-      placing || placingOpening || this.mode === "furniture-picker" || (!current && !item && !op && !doorSel);
+    const bindingOpen = ["bind", "connect-existing"].includes(this.mode) && (this.mode !== "bind" || Boolean(current));
+    const hasSelection = Boolean(current || item || op || doorSel);
+    this.find(".object-inspector").hidden = !this.editing || placing || placingOpening || !hasSelection || this.mode === "connect-existing";
+    this.find(".inspector-empty").hidden = !this.editing || placing || placingOpening || hasSelection || bindingOpen;
+    this.find(".object-actions").hidden = bindingOpen;
     this.find(".object-name").textContent = current
       ? `${current.name ?? copy.ceilingLight} · ${copy[current.state]}`
       : item
@@ -1128,6 +1207,11 @@ export class DioramaView {
         : op
           ? this.openingName(op.kind)
           : doorSel ? this.openingName("door") : "";
+    this.find(".inspector-ha-slot").textContent = current
+      ? `${copy.haLinkLabel}: ${current.entity_id ? (current.name ?? current.entity_id) : copy.notConnected}`
+      : hasSelection
+        ? `${copy.haLinkLabel}: ${copy.haLinkComingSoon}`
+        : "";
     for (const action of ["toggle", "move", "bind", "remove-fixture"]) {
       this.find(`[data-diorama-action=${action}]`).hidden = !current;
     }
@@ -1139,14 +1223,16 @@ export class DioramaView {
     toggle.textContent = copy[current?.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
     toggle.disabled = this.pending || current?.state === "unavailable";
 
-    this.find(".plan-binding").hidden = !["bind", "connect-existing"].includes(this.mode) || (this.mode === "bind" && !current);
+    this.find(".plan-binding").hidden = !bindingOpen;
+    this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
+    this.refreshFurniturePicker(bindingOpen);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit], [data-diorama-action=add-fixture], [data-diorama-action=connect-existing], [data-diorama-action=move], [data-diorama-action=bind], [data-diorama-action=move-furniture], [data-diorama-action=add-furniture], [data-diorama-action=remove-furniture]",
+      "form button[type=submit]:not(.plan-resize-room button), .furniture-option, [data-diorama-action=add-fixture], [data-diorama-action=connect-existing], [data-diorama-action=move], [data-diorama-action=bind], [data-diorama-action=move-furniture], [data-diorama-action=remove-furniture]",
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }
     this.find("[data-diorama-action=bind]").disabled = this.pending || this.loadingBindings;
-    if (!this.find(".plan-binding").hidden) {
+    if (bindingOpen) {
       if (this.bindingLights) this.updateBindingStatus();
       else this.find(".plan-binding button[type=submit]").disabled = true;
     }
@@ -1165,11 +1251,20 @@ export class DioramaView {
     this.preview = null;
     if (!visible) return;
 
-    const { anchor, kind, side, offset } = form.elements;
+    const { anchor, kind, side, offset, roomWidth, roomHeight } = form.elements;
     this.find(".room-kind").hidden = moving;
+    form.querySelector(".room-size-inputs").hidden = moving;
     this.find(".room-anchor").hidden = !moving;
     this.find(".room-offset").hidden = !moving;
     offset.disabled = !moving;
+    roomWidth.disabled = moving;
+    roomHeight.disabled = moving;
+    if (!moving && this.addKind !== kind.value && this.world.room_sizes?.[kind.value]) {
+      const [dw, dh] = this.world.room_sizes[kind.value];
+      roomWidth.value = dw;
+      roomHeight.value = dh;
+      this.addKind = kind.value;
+    }
     let origin = selected;
     if (moving) {
       const targets = this.world.spaces.filter(({ id }) => id !== selected.id);
@@ -1182,7 +1277,14 @@ export class DioramaView {
     }
     if (origin) {
       const vertical = side.value === "east" || side.value === "west";
-      const [width, height] = moving ? [selected.width, selected.height] : this.world.room_sizes[kind.value];
+      const [defW, defH] = this.world.room_sizes[kind.value] ?? [3, 3];
+      const clampDim = (el, fallback) => {
+        const val = Math.trunc(el.valueAsNumber);
+        return Number.isFinite(val) ? Math.max(1, Math.min(6, val)) : fallback;
+      };
+      const [width, height] = moving
+        ? [selected.width, selected.height]
+        : [clampDim(roomWidth, defW), clampDim(roomHeight, defH)];
       const min = 1 - (vertical ? height : width);
       const max = (vertical ? origin.height : origin.width) - 1;
       offset.min = min;
@@ -1233,7 +1335,7 @@ export class DioramaView {
   async addRoom(event) {
     event.preventDefault();
     if (!this.preview || this.preview.occupied || !["create-room", "move-space"].includes(this.mode)) return;
-    const { anchor, kind, side, offset } = event.currentTarget.elements;
+    const { anchor, kind, side, offset, roomWidth, roomHeight } = event.currentTarget.elements;
     const moving = this.mode === "move-space";
     if (moving) {
       const result = await this.request("move_space", {
@@ -1252,20 +1354,46 @@ export class DioramaView {
         anchor: this.roomId,
         kind: kind.value,
         side: side.value,
+        width: Math.max(1, Math.min(6, Math.trunc(roomWidth.valueAsNumber))),
+        height: Math.max(1, Math.min(6, Math.trunc(roomHeight.valueAsNumber))),
       });
       if (!result) return;
       this.nextRoomId = result.room_id;
       this.lightId = null;
+      this.addKind = null;
     }
     this.mode = "";
     this.refresh();
   }
 
-  refreshFurniturePicker() {
-    const toggle = this.find("[data-diorama-action=add-furniture]");
-    toggle.hidden = !this.world?.furniture_sizes;
-    const open = this.mode === "furniture-picker";
-    toggle.setAttribute("aria-expanded", String(open));
+  syncResizeButton(selected = this.world?.spaces.find(({ id }) => id === this.roomId)) {
+    const form = this.find(".plan-resize-room");
+    const submit = form.querySelector("[type=submit]");
+    if (!selected) {
+      submit.disabled = true;
+      return;
+    }
+    const { width, height } = form.elements;
+    const w = Math.trunc(width.valueAsNumber);
+    const h = Math.trunc(height.valueAsNumber);
+    const valid = width.validity.valid && height.validity.valid && w >= 1 && w <= 6 && h >= 1 && h <= 6;
+    submit.disabled = this.pending || !valid || (w === selected.width && h === selected.height);
+  }
+
+  async resizeRoom(event) {
+    event.preventDefault();
+    if (this.pending) return;
+    const { width, height } = event.currentTarget.elements;
+    if (!width.validity.valid || !height.validity.valid) return;
+    const w = Math.max(1, Math.min(6, Math.trunc(width.valueAsNumber)));
+    const h = Math.max(1, Math.min(6, Math.trunc(height.valueAsNumber)));
+    if (await this.request("resize_space", { room_id: this.roomId, width: w, height: h })) {
+      this.refresh();
+    }
+  }
+
+  refreshFurniturePicker(bindingOpen = false) {
+    const open = this.editing && !this.draft && !this.openingDraftKind && !bindingOpen && Boolean(this.world?.furniture_sizes);
     this.find(".furniture-picker").hidden = !open;
     if (!open || !this.world?.furniture_sizes) return;
 
@@ -1273,7 +1401,9 @@ export class DioramaView {
       const cat = tab.dataset.category;
       const available = cat === "openings"
         ? Boolean(this.world.opening_kinds?.length)
-        : OBJECT_CATEGORIES[cat].some((k) => Boolean(this.world.furniture_sizes[k]));
+        : cat === "lighting"
+          ? true
+          : OBJECT_CATEGORIES[cat].some((k) => Boolean(this.world.furniture_sizes[k]));
       tab.hidden = !available;
       tab.setAttribute("aria-selected", String(cat === this.pickerCategory));
     }
@@ -1282,8 +1412,10 @@ export class DioramaView {
     const cat = this.pickerCategory;
     const items = cat === "openings"
       ? (this.world.opening_kinds ?? [])
-      : OBJECT_CATEGORIES[cat].filter((k) => Boolean(this.world.furniture_sizes[k]));
-    const sig = `${cat}:${this.copy.chooseFurniture}:${items.join(",")}`;
+      : cat === "lighting"
+        ? OBJECT_CATEGORIES.lighting.filter((k) => k === "ceiling_light" || Boolean(this.world.furniture_sizes[k]))
+        : OBJECT_CATEGORIES[cat].filter((k) => Boolean(this.world.furniture_sizes[k]));
+    const sig = `${cat}:${this.copy.chooseFurniture}:${this.copy.ceilingLight}:${items.join(",")}`;
     if (list.dataset.sig === sig && list.childElementCount) return;
     list.dataset.sig = sig;
     list.replaceChildren(
@@ -1291,11 +1423,22 @@ export class DioramaView {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "furniture-option";
-        button.dataset.dioramaAction = cat === "openings" ? "opening-kind" : "furniture-kind";
-        button.dataset.kind = kind;
+        if (kind === "ceiling_light") {
+          button.dataset.dioramaAction = "add-fixture";
+        } else {
+          button.dataset.dioramaAction = cat === "openings" ? "opening-kind" : "furniture-kind";
+          button.dataset.kind = kind;
+        }
+        button.disabled = this.pending;
         button.append(
           furnitureIcon(kind),
-          document.createTextNode(cat === "openings" ? this.openingName(kind) : this.furnitureName(kind)),
+          document.createTextNode(
+            kind === "ceiling_light"
+              ? this.copy.ceilingLight
+              : cat === "openings"
+                ? this.openingName(kind)
+                : this.furnitureName(kind),
+          ),
         );
         return button;
       }),
@@ -1399,12 +1542,14 @@ export class DioramaView {
       if (kind) this.nextItemId = result.item_id;
       else this.nextLightId = result.light_id;
     }
-    this.draft = null;
-    this.mode = "";
-    this.renderer?.setDraft(null);
-    this.renderer?.exitPlacementCamera();
-    this.syncCameraFlags();
-    this.refresh();
+    this.preserveScroll(() => {
+      this.draft = null;
+      this.mode = "";
+      this.renderer?.setDraft(null);
+      this.renderer?.exitPlacementCamera();
+      this.syncCameraFlags();
+      this.refresh();
+    });
   }
 
   beginOpeningPlacement(kind) {
@@ -1516,12 +1661,14 @@ export class DioramaView {
       ? this.request("remove_furniture", { item_id: target.id })
       : this.request("remove_fixture", { light_id: target.id }));
     if (!result) return;
-    this.draft = null;
-    this.mode = "";
-    this.renderer?.setDraft(null);
-    this.renderer?.exitPlacementCamera();
-    this.syncCameraFlags();
-    this.refresh();
+    this.preserveScroll(() => {
+      this.draft = null;
+      this.mode = "";
+      this.renderer?.setDraft(null);
+      this.renderer?.exitPlacementCamera();
+      this.syncCameraFlags();
+      this.refresh();
+    });
   }
 
   bindingTargetIsCurrent() {
@@ -1560,7 +1707,7 @@ export class DioramaView {
       }
       this.loadingBindings = false;
       this.updateBindingOptions(mode === "bind" ? light.entity_id ?? "__virtual__" : "");
-      this.find(".plan-binding [name=search]").focus();
+      this.find(".plan-binding [name=search]").focus({ preventScroll: true });
     } catch {
       if (this.bindingToken === token && this.mode === mode && this.roomId === roomId) {
         this.loadingBindings = false;
@@ -1744,15 +1891,23 @@ export class DioramaView {
 
     if (this.pending) return;
 
-    if (["cancel", "create-room", "move-space", "add-fixture", "move", "add-furniture", "move-furniture", "furniture-kind", "opening-kind", "move-chair"].includes(action)) {
+    if (["cancel", "create-room", "move-space", "add-fixture", "move", "move-furniture", "furniture-kind", "opening-kind", "move-chair"].includes(action)) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
     }
 
     switch (action) {
+      case "edit-tab":
+        this.preserveScroll(() => {
+          this.editTab = button.dataset.editTab;
+          this.refresh();
+        });
+        return;
       case "picker-tab":
-        this.pickerCategory = button.dataset.category;
-        this.refreshFurniturePicker();
+        this.preserveScroll(() => {
+          this.pickerCategory = button.dataset.category;
+          this.refreshFurniturePicker();
+        });
         return;
       case "lights":
         await this.openLampDialog();
@@ -1762,8 +1917,11 @@ export class DioramaView {
         return;
       case "move-chair": {
         const chair = this.world?.furniture?.find(({ id }) => id === this.room.chair.id);
-        this.selectRoom(this.room.id, undefined, chair?.id);
-        this.beginPlacement(chair ? "move-furniture" : "add-furniture", "chair");
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.selectRoom(this.room.id, undefined, chair?.id);
+          this.beginPlacement(chair ? "move-furniture" : "add-furniture", "chair");
+        });
         return;
       }
       case "toggle-fixture": {
@@ -1780,6 +1938,7 @@ export class DioramaView {
       }
       case "create-room":
         this.mode = "create-room";
+        this.addKind = null;
         break;
       case "move-space": {
         const form = this.find(".plan-add-room");
@@ -1799,31 +1958,33 @@ export class DioramaView {
       }
       case "offset-down":
       case "offset-up": {
-        const input = this.find("[name=offset]");
+        const input = this.find(".plan-add-room [name=offset]");
         input.stepUp(Number(button.dataset.offset));
         break;
       }
       case "add-fixture":
-        this.beginPlacement("add");
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginPlacement("add");
+        });
         return;
       case "move":
-        if (this.fixture) this.beginPlacement("move");
-        return;
-      case "add-furniture":
-        this.cancelPlacement(false);
-        this.cancelOpeningPlacement(false);
-        this.mode = this.mode === "furniture-picker" ? "" : "furniture-picker";
-        this.refresh();
-        if (this.mode) this.find(".furniture-option")?.focus();
+        if (this.fixture) this.preserveScroll(() => this.beginPlacement("move"));
         return;
       case "furniture-kind":
-        this.beginPlacement("add-furniture", button.dataset.kind);
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginPlacement("add-furniture", button.dataset.kind);
+        });
         return;
       case "opening-kind":
-        this.beginOpeningPlacement(button.dataset.kind);
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginOpeningPlacement(button.dataset.kind);
+        });
         return;
       case "move-furniture":
-        if (this.furniture) this.beginPlacement("move-furniture", this.furniture.kind);
+        if (this.furniture) this.preserveScroll(() => this.beginPlacement("move-furniture", this.furniture.kind));
         return;
       case "toggle":
         if (this.fixture) {
@@ -1862,10 +2023,13 @@ export class DioramaView {
         }
         return;
       case "cancel":
-        this.cancelPlacement(false);
-        this.cancelOpeningPlacement(false);
-        this.mode = "";
-        this.refresh();
+        this.preserveScroll(() => {
+          this.cancelPlacement(false);
+          this.cancelOpeningPlacement(false);
+          this.mode = "";
+          this.addKind = null;
+          this.refresh();
+        });
         return;
     }
     this.refresh();

@@ -22,7 +22,7 @@ const WEATHER_THEMES = {
     turfRough: 0.88,
     turfMetal: 0.0,
     stoneColor: "#dfd7c9",
-    practicalScale: 0.72,
+    practicalScale: 0.9,
   },
   cloud: {
     skyTop: "#75889b",
@@ -1651,7 +1651,13 @@ export class Diorama3DRenderer {
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
     this._buildBedroomSimProps(world, room, byId.get(room.id), cx, cz);
 
-    // HA ceiling lights -> visible, clickable 3D pendants + real PointLights
+    // HA ceiling lights -> flush/pendant fixtures + wide room illumination
+    const litFixturesByRoom = new Map();
+    for (const light of world.lights ?? []) {
+      if (light.state === "on") {
+        litFixturesByRoom.set(light.room_id, (litFixturesByRoom.get(light.room_id) ?? 0) + 1);
+      }
+    }
     for (const light of world.lights ?? []) {
       const space = byId.get(light.room_id);
       if (!space) continue;
@@ -1660,55 +1666,72 @@ export class Diorama3DRenderer {
       const on = light.state === "on";
       const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
       const col = rgbToHex(light.rgb_color, "#ffd396");
+      const litInRoom = Math.max(1, litFixturesByRoom.get(space.id) ?? 1);
 
       const fg = new THREE.Group();
-      fg.position.set(lx, 1.18, lz);
+      fg.position.set(lx, 1.28, lz);
       const cord = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8),
+        new THREE.CylinderGeometry(0.014, 0.014, 0.25, 8),
         this.kit.matMetalDark
       );
-      cord.position.y = 0.15;
+      cord.position.y = 0.145;
       fg.add(cord);
 
-      const shade = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.105, 0.075, 16),
+      const trim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.165, 0.036, 20),
         this.kit.matMetalDark
       );
-      shade.position.y = 0.03;
-      fg.add(shade);
+      trim.position.y = 0.01;
+      fg.add(trim);
 
-      const bulbMat = new THREE.MeshStandardMaterial({
-        color: on ? "#fff7e5" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab",
+      const diffuserMat = new THREE.MeshStandardMaterial({
+        color: on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab",
         emissive: col,
-        emissiveIntensity: on ? 1.55 : 0,
-        roughness: 0.35,
+        emissiveIntensity: on ? 1.8 : 0,
+        roughness: 0.32,
       });
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), bulbMat);
-      bulb.position.y = -0.01;
-      fg.add(bulb);
-      if (on) this.emissiveBulbs.push({ mat: bulbMat, baseEmissive: 1.55 });
-
-      const halo = new THREE.Mesh(
-        new THREE.CircleGeometry(0.32, 20),
-        new THREE.MeshBasicMaterial({
-          color: on ? col : "#aab4be",
-          transparent: true,
-          opacity: on ? 0.16 : 0.07,
-          depthWrite: false,
-        })
-      );
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.y = -1.164;
-      fg.add(halo);
+      const diffuser = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.125, 0.045, 20), diffuserMat);
+      diffuser.position.y = -0.02;
+      fg.add(diffuser);
+      if (on) this.emissiveBulbs.push({ mat: diffuserMat, baseEmissive: 1.8 });
 
       if (on) {
-        const pt = new THREE.PointLight(col, 2.2 * strength, Math.max(space.width, space.height) * 1.65, 1.5);
+        const pt = new THREE.PointLight(col, 3.6 * strength, Math.max(space.width, space.height) * 2.4, 1.05);
+        pt.position.y = -0.06;
         fg.add(pt);
-        this.practicalLights.push({ light: pt, baseIntensity: 2.2 * strength });
+        this.practicalLights.push({ light: pt, baseIntensity: 3.6 * strength });
+
+        const wash = new THREE.Mesh(
+          new THREE.PlaneGeometry(Math.max(0.4, space.width - 0.08), Math.max(0.4, space.height - 0.08)),
+          new THREE.MeshBasicMaterial({
+            map: this.kit.texRoomGlow,
+            color: col,
+            transparent: true,
+            opacity: Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom)),
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          })
+        );
+        wash.rotation.x = -Math.PI / 2;
+        wash.position.set(space.x + space.width / 2 - cx, 0.011, space.y + space.height / 2 - cz);
+        this.houseRoot.add(wash);
+      } else {
+        const guide = new THREE.Mesh(
+          new THREE.CircleGeometry(0.24, 20),
+          new THREE.MeshBasicMaterial({
+            color: "#aab4be",
+            transparent: true,
+            opacity: 0.06,
+            depthWrite: false,
+          })
+        );
+        guide.rotation.x = -Math.PI / 2;
+        guide.position.y = -1.264;
+        fg.add(guide);
       }
 
       const hit = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 10, 8),
+        new THREE.SphereGeometry(0.26, 10, 8),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       fg.add(hit);
