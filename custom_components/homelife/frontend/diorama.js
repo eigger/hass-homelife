@@ -22,7 +22,7 @@ export const dioramaLayout = `
       <div class="diorama-stage">
         <canvas aria-hidden="true"></canvas>
         <button type="button" class="viewing-toggle" data-diorama-action="viewing-mode" aria-pressed="false"></button>
-        <div class="diorama-weather">
+        <div class="diorama-weather" data-diorama-title="lightingWeatherHint">
           <span class="weather-indicator" aria-hidden="true"></span>
           <div>
             <strong class="weather-current"></strong>
@@ -1125,6 +1125,9 @@ export class DioramaView {
       this._lastCopy = copy;
       this.root.querySelectorAll("[data-diorama-text]").forEach((node) => {
         node.textContent = copy[node.dataset.dioramaText];
+      });
+      this.root.querySelectorAll("[data-diorama-title]").forEach((node) => {
+        node.title = copy[node.dataset.dioramaTitle];
       });
       this.root.querySelectorAll("[data-diorama-label]").forEach((node) => {
         node.setAttribute("aria-label", copy[node.dataset.dioramaLabel]);

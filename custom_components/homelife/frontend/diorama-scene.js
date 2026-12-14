@@ -13,8 +13,8 @@ const WEATHER_THEMES = {
     skyTop: "#6ca6d4",
     skyBottom: "#d6eaf6",
     hemiSky: "#e9f6ff",
-    hemiGround: "#877c67",
-    hemiInt: 1.06,
+    hemiGround: "#98846c",
+    hemiInt: 1.08,
     dirColor: "#fff2d4",
     dirInt: 1.5,
     dirPos: [-6.5, 8.2, 4.5],
@@ -28,8 +28,8 @@ const WEATHER_THEMES = {
     skyTop: "#75889b",
     skyBottom: "#c1ced9",
     hemiSky: "#cedae5",
-    hemiGround: "#6d7176",
-    hemiInt: 1.04,
+    hemiGround: "#7a7470",
+    hemiInt: 1.06,
     dirColor: "#e6eef5",
     dirInt: 0.88,
     dirPos: [-4.5, 8.0, 5.2],
@@ -43,8 +43,8 @@ const WEATHER_THEMES = {
     skyTop: "#4f647c",
     skyBottom: "#7b91a8",
     hemiSky: "#99b4cf",
-    hemiGround: "#535b64",
-    hemiInt: 0.94,
+    hemiGround: "#62616a",
+    hemiInt: 0.98,
     dirColor: "#bed4ea",
     dirInt: 0.72,
     dirPos: [-4.5, 7.5, 5.0],
@@ -88,8 +88,8 @@ const WEATHER_THEMES = {
     skyTop: "#152038",
     skyBottom: "#314464",
     hemiSky: "#445c88",
-    hemiGround: "#1f2430",
-    hemiInt: 0.56,
+    hemiGround: "#292832",
+    hemiInt: 0.6,
     dirColor: "#9ab4e8",
     dirInt: 0.42,
     dirPos: [5.5, 7.2, -4.0],
@@ -103,8 +103,8 @@ const WEATHER_THEMES = {
     skyTop: "#778ba0",
     skyBottom: "#c1ccd6",
     hemiSky: "#cfdbe6",
-    hemiGround: "#6f757c",
-    hemiInt: 1.0,
+    hemiGround: "#7b7773",
+    hemiInt: 1.03,
     dirColor: "#eff4f8",
     dirInt: 0.95,
     dirPos: [-5.0, 8.0, 5.0],
@@ -238,7 +238,7 @@ export class Diorama3DRenderer {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
