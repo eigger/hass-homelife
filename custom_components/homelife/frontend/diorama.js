@@ -481,6 +481,7 @@ export class DioramaView {
     this.find("#live-resident-select").addEventListener("change", (event) => {
       this.selectedResidentId = event.target.value;
       this.refreshLiveResident();
+      this.wake();
     });
     this.find(".plan-add-room").addEventListener("submit", (event) => void this.addRoom(event));
     this.find(".plan-add-room").addEventListener("change", (event) => {
