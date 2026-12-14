@@ -30,6 +30,12 @@ const layout = `
       </div>
       <p class="error" role="alert" hidden></p>
       <p class="panel-status" role="status" hidden></p>
+      <section class="onboarding" aria-labelledby="onboarding-title" hidden>
+        <h2 id="onboarding-title" data-text="onboardingTitle"></h2>
+        <p data-text="onboardingGuide"></p>
+        <div><button type="button" data-action="onboarding-connect" data-text="onboardingConnect"></button>
+        <button type="button" data-action="onboarding-dismiss" data-text="onboardingDismiss"></button></div>
+      </section>
       ${dioramaLayout}
     </main>
   </div>
@@ -53,6 +59,8 @@ class HomeLifePanel extends HTMLElement {
     this.find = (selector) => this.shadowRoot.querySelector(selector);
     this.panel = undefined;
     this.language = "en";
+    this.onboardingDismissed = false;
+    try { this.onboardingDismissed = localStorage.getItem("homelife.onboarding.dismissed") === "1"; } catch { /* Guidance remains available. */ }
     this.diorama = new DioramaView(this.find(".diorama-workspace"), {
       request: (command, payload) => this.request(command, payload),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
@@ -279,7 +287,13 @@ class HomeLifePanel extends HTMLElement {
   async clicked(event) {
     const { action } = event.target.closest("button")?.dataset ?? {};
     if (!action) return;
-    if (action === "cancel") {
+    if (action === "onboarding-dismiss") {
+      this.onboardingDismissed = true;
+      try { localStorage.setItem("homelife.onboarding.dismissed", "1"); } catch { /* Dismiss for this session. */ }
+      this.render();
+    } else if (action === "onboarding-connect") {
+      if (this.live && !this.pending) await this.chooseLight();
+    } else if (action === "cancel") {
       this.find("dialog").close();
     } else if (action === "whole-home") {
       this.diorama.showWholeHomeView();
@@ -308,6 +322,9 @@ class HomeLifePanel extends HTMLElement {
     editBtn.setAttribute("aria-pressed", String(this.diorama.editing));
     this.find("dialog [type=submit]").disabled =
       !this.live || this.find("dialog select").disabled || this.pending;
+    const onboarding = this.find(".onboarding");
+    onboarding.hidden = this.onboardingDismissed || !room || Boolean(room.lamp?.entity_id);
+    onboarding.querySelector('[data-action="onboarding-connect"]').disabled = !this.live || this.pending;
     const status = this.find(".panel-status");
     status.textContent = this.loadError
       ? copy[this.loadError]

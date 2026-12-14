@@ -295,3 +295,17 @@ dialog button[type="submit"]:not(:disabled) {
     transition: none !important;
   }
 }
+
+.onboarding {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #30382b;
+}
+.onboarding h2 { font-size: 16px; }
+.onboarding p { margin: 0; color: #e2e8d8; }
+.onboarding div { display: flex; flex-wrap: wrap; gap: 8px; }
+.onboarding button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #3d4934; }

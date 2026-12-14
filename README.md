@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+A first-run guide helps connect a light and find Edit mode. The camera bar offers 15, 30 or 60 frames per second (30 by default); lower rates can reduce work on wall tablets. The scene pauses when hidden or off-screen.
+
 The journal shows dated entries with date, category and resident filters. Habit and friendship milestones are collected in the album. Take a diorama photo from the journal to save it in this browser only; the album holds up to eight photos, which can be deleted locally.
 
 Additional residents have stable personalities and build routine habits over time. Residents who share a room build affinity and may spend time together; the Live card shows personality, a developed habit and time together. These simulated traits persist across restarts.

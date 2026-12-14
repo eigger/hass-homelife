@@ -1,5 +1,8 @@
 export const messages = {
   en: {
+    onboardingTitle: "Welcome to HomeLife",
+    onboardingGuide: "Explore in Live mode. Connect a Home Assistant light to Mori’s lamp to begin the reading story, or use Edit to arrange your home.",
+    onboardingConnect: "Connect a light", onboardingDismiss: "Dismiss guide", frameRate: "Frame rate",
     homeLayout: "Home",
     diorama: "Diorama",
     dioramaRoom: "Room",
@@ -361,6 +364,9 @@ export const messages = {
       "Finish connecting your light before moving the chair.",
   },
   ko: {
+    onboardingTitle: "HomeLife에 오신 것을 환영해요",
+    onboardingGuide: "라이브 모드에서 집을 둘러보세요. 모리의 스탠드에 Home Assistant 조명을 연결해 독서 이야기를 시작하거나 편집 모드에서 집을 꾸밀 수 있어요.",
+    onboardingConnect: "조명 연결", onboardingDismiss: "안내 닫기", frameRate: "초당 프레임",
     homeLayout: "우리 집",
     diorama: "디오라마",
     dioramaRoom: "방",
