@@ -1,5 +1,6 @@
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { lightingEntityType } from "./lighting.js";
+import { residentThought } from "./resident-thought.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -15,6 +16,7 @@ export const dioramaLayout = `
           <span class="live-resident-temperature"></span>
           <span class="live-resident-needs"></span>
         </div>
+        <button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button>
         <button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button>
       </section>
       <div class="diorama-stage">
@@ -31,6 +33,7 @@ export const dioramaLayout = `
         <span class="diorama-room-badge" hidden></span>
         <div class="diorama-book-reason" role="status" hidden></div>
         <div class="diorama-entity-badge" role="status" hidden></div>
+        <div class="diorama-thought" hidden></div>
         <div class="diorama-sensor-layer" hidden></div>
         <div class="diorama-journal-drawer" hidden>
           <div class="journal-head">
@@ -443,6 +446,7 @@ export class DioramaView {
     this.mode = "";
     this.editing = false;
     this.viewingMode = false;
+    this.showThoughts = true;
     this.focused = false;
     this.topView = false;
     this.reasonOpen = false;
@@ -464,6 +468,7 @@ export class DioramaView {
     this.roomBadgeEl = this.find(".diorama-room-badge");
     this.bookReasonEl = this.find(".diorama-book-reason");
     this.entityBadgeEl = this.find(".diorama-entity-badge");
+    this.thoughtEl = this.find(".diorama-thought");
     this.sensorLayerEl = this.find(".diorama-sensor-layer");
     this.journalDrawerEl = this.find(".diorama-journal-drawer");
     this.liveStatusEl = this.find(".diorama-live-status");
@@ -2753,6 +2758,12 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "toggle-thought") {
+      this.showThoughts = !this.showThoughts;
+      button.setAttribute("aria-pressed", String(this.showThoughts));
+      this.refresh();
+      return;
+    }
     if (action === "viewing-mode") {
       this.viewingMode = !this.viewingMode;
       this.refresh();
@@ -3043,7 +3054,7 @@ export class DioramaView {
     }
     if (this.entityBadgeEl && this.renderer) {
       const valid = !this.editing && this.liveEntityTarget && (
-        this.liveEntityTarget.type === "resident" || this.world?.bindings?.[this.liveEntityTarget.key]
+        (this.liveEntityTarget.type === "resident" && !this.showThoughts) || this.world?.bindings?.[this.liveEntityTarget.key]
       );
       const pos = valid ? this.renderer.projectTargetLabel(this.liveEntityTarget) : null;
       if (!valid || !pos?.visible) {
@@ -3051,6 +3062,34 @@ export class DioramaView {
       } else {
         this.entityBadgeEl.hidden = false;
         this.entityBadgeEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    const thought = this.thoughtEl;
+    if (thought && this.renderer && this.copy) {
+      const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
+      const selectedExists = this.selectedResidentId === "mori" || Boolean(member);
+      const mori = this.room?.resident;
+      const moriRoom = mori?.visit?.room_id || this.room?.id;
+      const moriState = mori ? { ...mori, temperature: this.room?.environment?.room_temperatures?.[moriRoom] } : null;
+      const key = selectedExists ? residentThought(member, moriState) : null;
+      const pos = key && !this.editing && !this.viewingMode && this.showThoughts
+        ? this.renderer.projectTargetLabel({ type: "resident", id: this.selectedResidentId }) : null;
+      if (!pos?.visible) {
+        thought.hidden = true;
+      } else {
+        const text = `${this.copy[`emotion_${key}`]} · ${this.copy[`thought_${key}`]}`;
+        if (thought.textContent !== text) thought.textContent = text;
+        thought.hidden = false;
+        thought.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${(pos.y - 8).toFixed(1)}px, 0) translate(-50%, -100%)`;
+        const rect = thought.getBoundingClientRect();
+        const stage = this.find(".diorama-stage").getBoundingClientRect();
+        const overlaps = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
+          .some((el) => {
+            if (el.hidden || !el.getClientRects().length) return false;
+            const other = el.getBoundingClientRect();
+            return rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top;
+          });
+        if (overlaps || rect.left < stage.left || rect.right > stage.right || rect.top < stage.top || rect.bottom > stage.bottom) thought.hidden = true;
       }
     }
     if (this.sensorLayerEl && this.renderer && this.copy) {

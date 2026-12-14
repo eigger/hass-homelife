@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+The selected resident can show a thought bubble based on their current needs, comfort and activity. Use **Resident thoughts** to toggle it; viewing mode hides it.
+
 Additional residents adopt poses for activities such as sitting, sleeping, reading, cooking and play near their chosen furniture. Animation follows your reduced-motion preference.
 
 Added residents follow a daily routine based on local time, energy, fullness and fun. They choose furniture for their activities without controlling Home Assistant devices. Their needs appear in the Live resident card and persist across restarts; up to seven days of offline time is simulated. Mori keeps the original reading routine.
