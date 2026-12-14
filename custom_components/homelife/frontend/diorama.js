@@ -3,6 +3,7 @@ import { lightingEntityType } from "./lighting.js";
 import { residentThought } from "./resident-thought.js";
 import { ALBUM_LIMIT, readAlbum, savePhoto, deletePhoto } from "./memory-album.js";
 import { journalParticipants, matchesParticipant } from "./journal-filter.js";
+import { frameDue, bubbleFits } from "./render-policy.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -57,6 +58,7 @@ export const dioramaLayout = `
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="diorama-camera-bar">
+          <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select" aria-label="Frame rate"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
           <button type="button" data-diorama-action="zoom-in" data-diorama-text="zoomIn"></button>
           <button type="button" data-diorama-action="zoom-out" data-diorama-text="zoomOut"></button>
           <button type="button" data-diorama-action="show-sensors" data-diorama-text="showSensors" aria-pressed="false"></button>
@@ -466,6 +468,13 @@ export class DioramaView {
     this.reasonOpen = false;
     this.showSensors = false;
     this.journalOpen = false;
+    this.frameRate = 30;
+    try {
+      const savedRate = Number(localStorage.getItem("homelife.frameRate"));
+      if ([15, 30, 60].includes(savedRate)) this.frameRate = savedRate;
+    } catch { /* The default still works when browser storage is unavailable. */ }
+    this.stageVisible = true;
+    this.overlayCache = null;
     this.journalFilter = "all";
     this.journalDate = "";
     this.journalResident = "";
@@ -495,6 +504,14 @@ export class DioramaView {
       this.request("set_weather_source", { entity_id: this.source.value || null }),
     );
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
+    const frameRateSelect = this.find(".frame-rate-select");
+    frameRateSelect.value = String(this.frameRate);
+    frameRateSelect.addEventListener("change", () => {
+      this.frameRate = [15, 30, 60].includes(Number(frameRateSelect.value)) ? Number(frameRateSelect.value) : 30;
+      try { localStorage.setItem("homelife.frameRate", String(this.frameRate)); } catch { /* Keep the session preference. */ }
+      this.lastRenderTime = undefined;
+      this.wake();
+    });
     this.find(".journal-filter-select").addEventListener("change", (event) => {
       this.journalFilter = event.target.value;
       this.refreshJournalDrawer();
@@ -564,8 +581,16 @@ export class DioramaView {
 
     this.resize = new ResizeObserver(() => {
       this.renderer?.resize();
+      this.overlayCache = null;
       this.wake();
     });
+    this.stageObserver = typeof IntersectionObserver === "function"
+      ? new IntersectionObserver((entries) => {
+          this.stageVisible = entries[0]?.isIntersecting ?? false;
+          if (this.stageVisible) this.wake();
+          else this.stop();
+        })
+      : null;
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this.onMotionChange = () => this.wake();
     this.renderFrame = this.renderFrame.bind(this);
@@ -923,12 +948,14 @@ export class DioramaView {
 
   connect() {
     this.resize.observe(this.canvas);
+    this.stageObserver?.observe(this.canvas);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotion.addEventListener("change", this.onMotionChange);
   }
 
   disconnect() {
     this.resize.disconnect();
+    this.stageObserver?.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotion.removeEventListener("change", this.onMotionChange);
     this.stop();
@@ -946,11 +973,12 @@ export class DioramaView {
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
     this.prevTime = undefined;
+    this.lastRenderTime = undefined;
   }
 
   wake() {
     if (
-      this.root.hidden || document.hidden || this.contextLost
+      this.root.hidden || document.hidden || !this.stageVisible || this.contextLost
       || !this.renderer || this.frame !== undefined
     ) return;
     this.frame = requestAnimationFrame(this.renderFrame);
@@ -1144,6 +1172,7 @@ export class DioramaView {
 
   refresh() {
     if (!this.copy) return;
+    this.overlayCache = null;
     const { copy, world, room } = this;
     if (this.draft && this.mode !== this.draft.mode) {
       this.draft = null;
@@ -1156,6 +1185,7 @@ export class DioramaView {
       this.root.querySelectorAll("[data-diorama-text]").forEach((node) => {
         node.textContent = copy[node.dataset.dioramaText];
       });
+      this.find(".frame-rate-select").setAttribute("aria-label", copy.frameRate);
       this.root.querySelectorAll("[data-diorama-title]").forEach((node) => {
         node.title = copy[node.dataset.dioramaTitle];
       });
@@ -3154,7 +3184,17 @@ export class DioramaView {
     if (element && element.textContent !== value) element.textContent = value;
   }
 
-  updateFloatingOverlays() {
+  updateFloatingOverlays(time) {
+    if (!this.overlayCache || time - this.overlayCache.at > 1000) {
+      const stage = this.find(".diorama-stage").getBoundingClientRect();
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
+        .filter((el) => !el.hidden && el.getClientRects().length)
+        .map((el) => {
+          const rect = el.getBoundingClientRect();
+          return { left: rect.left - stage.left, right: rect.right - stage.left, top: rect.top - stage.top, bottom: rect.bottom - stage.top };
+        });
+      this.overlayCache = { at: time, obstacles, width: stage.width, height: stage.height };
+    }
     if (this.roomBadgeEl && this.renderer && this.selectedRoomLabel) {
       const pos = this.editing ? this.renderer.projectRoomLabel(this.roomId) : null;
       if (!this.editing || !pos?.visible) {
@@ -3202,15 +3242,9 @@ export class DioramaView {
         if (thought.textContent !== text) thought.textContent = text;
         thought.hidden = false;
         thought.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${(pos.y - 8).toFixed(1)}px, 0) translate(-50%, -100%)`;
-        const rect = thought.getBoundingClientRect();
-        const stage = this.find(".diorama-stage").getBoundingClientRect();
-        const overlaps = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
-          .some((el) => {
-            if (el.hidden || !el.getClientRects().length) return false;
-            const other = el.getBoundingClientRect();
-            return rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top;
-          });
-        if (overlaps || rect.left < stage.left || rect.right > stage.right || rect.top < stage.top || rect.bottom > stage.bottom) thought.hidden = true;
+        const cache = this.overlayCache;
+        const width = Math.min(190, cache.width * 0.48);
+        if (!bubbleFits(pos.x, pos.y - 8, width, 44, cache.width, cache.height, cache.obstacles)) thought.hidden = true;
       }
     }
     if (this.sensorLayerEl && this.renderer && this.copy) {
@@ -3246,11 +3280,16 @@ export class DioramaView {
 
   renderFrame(time) {
     this.frame = undefined;
-    if (this.root.hidden || document.hidden || !this.root.isConnected || !this.renderer || this.contextLost) return;
-    const dt = this.prevTime ? Math.min(0.05, (time - this.prevTime) / 1000) : 0.016;
+    if (this.root.hidden || document.hidden || !this.stageVisible || !this.root.isConnected || !this.renderer || this.contextLost) return;
+    if (!frameDue(time, this.lastRenderTime, this.frameRate)) {
+      this.frame = requestAnimationFrame(this.renderFrame);
+      return;
+    }
+    const dt = this.prevTime ? Math.min(0.1, (time - this.prevTime) / 1000) : 0.016;
     this.prevTime = time;
+    this.lastRenderTime = time;
     this.renderer.render(time, dt, !this.reducedMotion.matches);
-    this.updateFloatingOverlays();
+    this.updateFloatingOverlays(time);
     if (!this.reducedMotion.matches || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);
     } else {

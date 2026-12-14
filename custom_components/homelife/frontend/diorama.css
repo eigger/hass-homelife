@@ -840,8 +840,13 @@
   top: 0;
   left: 0;
   z-index: 5;
-  max-width: min(48%, 220px);
-  padding: 7px 10px;
+  width: min(48%, 190px);
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 5px 8px;
   border: 1px solid #8e7a5d;
   border-radius: 13px;
   background: #fff7e8;
@@ -869,3 +874,27 @@
 .album-photos figure { min-width: 0; margin: 0; font-size: 11px; overflow-wrap: anywhere; }
 .album-photos img { display: block; width: 100%; border-radius: 6px; }
 .album-photos button { margin-top: 3px; }
+
+.frame-rate-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid #d8e3ef38;
+  border-radius: 9px;
+  color: #f3f7fb;
+  background: #262c35ed;
+  font-size: 12px;
+}
+.frame-rate-control select {
+  min-height: 34px;
+  border: 1px solid #d8e3ef55;
+  border-radius: 6px;
+  background: #262c35;
+  color: #f3f7fb;
+  font: inherit;
+}
+.frame-rate-control { flex: none; white-space: nowrap; }
+@container room-content (max-width: 819px) {
+  .frame-rate-control > span { display: none; }
+}

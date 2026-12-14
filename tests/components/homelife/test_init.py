@@ -76,6 +76,11 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "room.css",
         "strings.js",
         "floor-plan-geometry.js",
+        "resident-thought.js",
+        "camera-walls.js",
+        "memory-album.js",
+        "journal-filter.js",
+        "render-policy.js",
         "vendor/three.module.min.js",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
