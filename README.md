@@ -41,6 +41,7 @@ A separate **Home Assistant device / sensor link** card lets each object bind by
 Residents react to room temperature and outdoor weather, use furniture autonomously across rooms, and record highlights in the persistent **Activity Journal** drawer in **Live** mode. Use the **Residents** tab in **Edit** mode to add, edit, or remove up to 8 additional residents (casual/cozy people, cat, dog, mini robot, or Mori).
 
 Existing HomeLife installations keep their bedroom, lamp, chair, furniture, and book trace on upgrade, opening into the starter apartment diorama.
+In Live mode, choose a resident to see their current room, activity and available room temperature. Use **Focus on resident’s room** to move the camera to that room. Clicking a resident in the scene also selects them.
 
 ## Outdoor weather
 
