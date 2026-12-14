@@ -96,6 +96,8 @@ async def test_panel_lifecycle(hass, entry, hass_client):
 
     scene = await client.get(f"{frontend_path}/diorama-scene.js")
     assert "setQuality" in await scene.text()
+    card = await client.get(f"{frontend_path}/lovelace-card.js")
+    assert "webglcontextrestored" in await card.text()
     finishes = await client.get(f"{frontend_path}/interior-finishes.js")
     assert "lavender" in await finishes.text()
 

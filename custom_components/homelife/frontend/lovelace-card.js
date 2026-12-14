@@ -24,18 +24,45 @@ export class HomeLifeCard extends HTMLElement {
     this.visibility = () => this.syncVisibility();
     this.motionChanged = () => this.wake();
     this.ready = () => this.subscribe();
-    this.disconnected = () => { this.endSubscription(); this.status("reconnecting"); };
+    this.disconnected = () => { this.endSubscription(); this.room = undefined; this.showLive(false); this.status("reconnecting"); };
     this.resize = new ResizeObserver(() => { this.renderer?.resize(); this.wake(); });
     this.intersection = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => { this.visible = entries[0]?.isIntersecting ?? true; this.syncVisibility(); });
     this.visible = true;
     this.motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    this.pointer = null;
-    this.canvas.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; this.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.canvas.setPointerCapture(e.pointerId); });
-    this.canvas.addEventListener("pointermove", (e) => { if (this.pointer?.id !== e.pointerId) return; this.renderer?.orbit(e.clientX - this.pointer.x, e.clientY - this.pointer.y); this.pointer.x = e.clientX; this.pointer.y = e.clientY; this.wake(); });
-    const release = (e) => { if (this.pointer?.id === e.pointerId) this.pointer = null; };
-    this.canvas.addEventListener("pointerup", release); this.canvas.addEventListener("pointercancel", release);
+    this.pointers = new Map();
+    this.pinchDistance = 0;
+    this.contextLost = false;
+    this.canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault(); this.contextLost = true; this.pointers.clear(); this.pinchDistance = 0; this.stop(); this.status("contextLost");
+    });
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      queueMicrotask(() => {
+        if (!this.contextLost) return;
+        this.contextLost = false;
+        this.signature = undefined; this.weatherSet = false;
+        if (this.isConnected && this.active() && this.room?.apartment) { this.status(""); this.drawRoom(); }
+      });
+    });
+    const distance = () => { const [a, b] = [...this.pointers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+    this.canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || this.contextLost) return;
+      this.pointers.set(e.pointerId, { x:e.clientX, y:e.clientY });
+      if (this.pointers.size === 2) this.pinchDistance = distance();
+      try { this.canvas.setPointerCapture(e.pointerId); } catch { /* Synthetic or released pointer. */ }
+    });
+    this.canvas.addEventListener("pointermove", (e) => {
+      const point = this.pointers.get(e.pointerId); if (!point) return;
+      const dx = e.clientX - point.x, dy = e.clientY - point.y;
+      point.x = e.clientX; point.y = e.clientY;
+      if (this.pointers.size === 1) this.renderer?.orbit(dx, dy);
+      else { const next = distance(); if (next && this.pinchDistance) this.renderer?.zoom((this.pinchDistance - next) * 4.5); this.pinchDistance = next; }
+      this.wake();
+    });
+    const release = (e) => { this.pointers.delete(e.pointerId); if (this.pointers.size < 2) this.pinchDistance = 0; };
+    this.canvas.addEventListener("pointerup", release); this.canvas.addEventListener("pointercancel", release); this.canvas.addEventListener("lostpointercapture", release);
     this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.renderer?.zoom(e.deltaY); this.wake(); }, { passive: false });
-    this.frame = (time) => { this.raf = undefined; if (!this.active() || !this.renderer) return; if (!this.lastFrame || time - this.lastFrame >= 1000 / 30) { const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0; this.lastFrame = time; this.renderer.render(time, dt, !this.motion.matches); } if (!this.motion.matches || this.renderer.isSettling()) this.wake(); };
+    this.showLive(false);
+    this.frame = (time) => { this.raf = undefined; if (!this.active() || !this.renderer) return; if (!this.lastFrame || time - this.lastFrame >= 1000 / 30) { const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0; this.lastFrame = time; const gl = this.renderer.renderer.getContext(); if (gl.isContextLost()) return; try { this.renderer.render(time, dt, !this.motion.matches); } catch (error) { if (gl.isContextLost()) return; throw error; } } if (!this.motion.matches || this.renderer.isSettling()) this.wake(); };
   }
   setConfig(config) {
     if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
@@ -48,13 +75,13 @@ export class HomeLifeCard extends HTMLElement {
     this._hass = value;
     this.copy = messages[(value?.locale?.language ?? value?.language ?? "en").startsWith("ko") ? "ko" : "en"];
     this.translate();
-    if (changed && this.isConnected) { this.endSubscription(); this.unwatch(); this.watch(); }
+    if (changed && this.isConnected) { this.endSubscription(); this.room = undefined; this.showLive(false); this.unwatch(); this.watch(); }
     if (this.room) this.drawWeather();
   }
   connectedCallback() { this.resize.observe(this.canvas); this.intersection?.observe(this); document.addEventListener("visibilitychange", this.visibility); this.motion.addEventListener("change", this.motionChanged); this.translate(); this.watch(); }
-  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.weatherSet = false; }
+  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.weatherSet = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
   active() { return this.isConnected && !document.hidden && this.visible; }
-  syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); this.wake(); } else { this.endSubscription(); this.stop(); } }
+  syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && this.room?.apartment && !this.renderer) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
   unwatch() { this.connection?.removeEventListener("ready", this.ready); this.connection?.removeEventListener("disconnected", this.disconnected); this.connection = null; }
   endSubscription() { this.subscription = null; if (this.unsubscribe) Promise.resolve(this.unsubscribe()).catch(() => {}); this.unsubscribe = null; }
@@ -62,14 +89,15 @@ export class HomeLifeCard extends HTMLElement {
     if (!this.connection || !this.active()) return;
     this.endSubscription(); const token = Symbol(); this.subscription = token; this.status("");
     try {
-      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; if (room?.apartment) { this.status(""); this.drawRoom(); } else this.status("room_unavailable"); }, { type: "homelife/subscribe" }, { resubscribe: false });
+      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; this.showLive(Boolean(room?.apartment)); if (room?.apartment) { if (!this.contextLost) this.status(""); this.drawRoom(); } else this.status("room_unavailable"); }, { type: "homelife/subscribe" }, { resubscribe: false });
       if (this.subscription === token) this.unsubscribe = unsubscribe; else await unsubscribe();
-    } catch (error) { if (this.subscription === token) { this.subscription = null; this.status(error?.code === "unauthorized" ? "unauthorized" : "failed"); } }
+    } catch (error) { if (this.subscription === token) { this.subscription = null; this.room = undefined; this.showLive(false); this.status(error?.code === "unauthorized" ? "unauthorized" : "failed"); } }
   }
   translate() { if (!this.copy) return; this.shadowRoot.querySelector("label").textContent = this.copy.dioramaRoom; this.shadowRoot.querySelector(".reset").textContent = this.copy.frontView; this.shadowRoot.querySelector(".zoom-in").setAttribute("aria-label", this.copy.zoomIn); this.shadowRoot.querySelector(".zoom-out").setAttribute("aria-label", this.copy.zoomOut); if (this.error) this.status(this.error); if (this.room) this.renderInfo(); }
+  showLive(live) { this.shadowRoot.querySelector(".stage").hidden = !live; this.shadowRoot.querySelector(".residents").hidden = !live; this.shadowRoot.querySelector(".toolbar").hidden = !live; if (!live) this.stop(); }
   status(key) { this.error = key; const node = this.shadowRoot.querySelector(".status"); node.textContent = key ? (this.copy?.[key] ?? key) : ""; node.hidden = !key; }
   drawRoom() {
-    if (!this.active() || !this.room?.apartment) return;
+    if (!this.active() || this.contextLost || !this.room?.apartment) return;
     if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
     const room = this.room, world = room.apartment;
     const signature = JSON.stringify([world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes, world.lights, world.bindings, world.rotations, world.labels, room.lamp, room.chair, room.resident.position, room.resident.activity, room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id, room.book.trace?.location, room.book.trace?.at, room.tutorial]);
@@ -92,7 +120,7 @@ export class HomeLifeCard extends HTMLElement {
   }
   applyFocus() { if (!this.renderer) return; if (this.focus && this.room?.apartment?.spaces.some((space) => space.id === this.focus)) this.renderer.focusRoom(this.focus); else this.renderer.showWholeHome(); this.wake(); }
   stop() { if (this.raf !== undefined) cancelAnimationFrame(this.raf); this.raf = undefined; this.lastFrame = undefined; }
-  wake() { if (this.active() && this.renderer && this.raf === undefined) this.raf = requestAnimationFrame(this.frame); }
+  wake() { if (this.active() && !this.contextLost && this.renderer && this.raf === undefined) this.raf = requestAnimationFrame(this.frame); }
 }
 
 if (!customElements.get("homelife-card")) customElements.define("homelife-card", HomeLifeCard);

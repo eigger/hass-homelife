@@ -25,7 +25,7 @@ connection.subscribeMessage = async (fn, message) => {
   callbacks.add(fn); fn(structuredClone(state));
   return async () => callbacks.delete(fn);
 };
-window.fixture = { state, callbacks, calls: [], publish() { for (const cb of callbacks) cb(structuredClone(state)); } };
+window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
 const hass = { locale: {language:"en"}, states: {}, config: {unit_system:{temperature:"°C"}}, connection,
   async callWS(data) { window.fixture.calls.push(data); if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return []; throw Error(`Unexpected command ${data.type}`); }
 };
