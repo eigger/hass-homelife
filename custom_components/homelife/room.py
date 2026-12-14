@@ -122,6 +122,7 @@ class RoomRuntime:
         self.lamp_hidden: bool = False
         self.journal: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
+        self.unlocks: set[str] = set()
         self.mori_player: dict[str, Any] = {
             "bond": 0,
             "last_at": None,
@@ -168,6 +169,17 @@ class RoomRuntime:
             self.journal = list(saved.get("journal", []))[-MAX_JOURNAL_ENTRIES:]
             self.memories = list(saved.get("memories", []))[-MAX_MEMORIES:]
             self.mori_player.update(saved.get("mori_player", {}))
+            self.unlocks = set(saved.get("unlocks", [])) & {"blush", "lavender", "gold"}
+            # Existing memories and bonds count when upgrading an older save.
+            if self.mori_player["bond"] or any(
+                member.player_bond for member in self.apartment.residents.values()
+            ):
+                self.unlocks.add("blush")
+            for memory in self.memories:
+                if memory.get("event") == "habit_memory":
+                    self.unlocks.add("lavender")
+                elif memory.get("event") == "friend_memory":
+                    self.unlocks.add("gold")
             resident = Resident(**saved["resident"])
             resident.activity = Activity(resident.activity)
             downtime = max(0, now - saved["saved_at"])
@@ -582,6 +594,7 @@ class RoomRuntime:
             state = self._player_snapshot(
                 member.player_bond, now, reaction, member.player_reaction_until, now
             )
+        self.unlocks.add("blush")
         self._changed(now)
         return state
 
@@ -625,8 +638,9 @@ class RoomRuntime:
     @callback
     def async_remove_resident(self, resident_id: str) -> None:
         """Remove an additional resident and log to the journal."""
-        member = self.apartment.remove_resident(resident_id)
         now = dt_util.utcnow().timestamp()
+        self._collect_memories(now, schedule_save=False)
+        member = self.apartment.remove_resident(resident_id)
         self._log_journal(
             now,
             resident_id=member.id,
@@ -685,6 +699,7 @@ class RoomRuntime:
                         detail=activity,
                     )
                     self.memories.append(dict(self.journal[-1]))
+                    self.unlocks.add("lavender")
                     created = True
             for other_id, seconds in member.affinity.items():
                 other = members.get(other_id)
@@ -705,6 +720,7 @@ class RoomRuntime:
                         peer_name=other.name,
                     )
                     self.memories.append(dict(self.journal[-1]))
+                    self.unlocks.add("gold")
                     created = True
         if created:
             self.memories = self.memories[-MAX_MEMORIES:]
@@ -760,6 +776,7 @@ class RoomRuntime:
             "environment": self._environment_snapshot(),
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "unlocks": sorted(self.unlocks),
         }
 
     @callback
@@ -809,6 +826,8 @@ class RoomRuntime:
     @callback
     def async_set_room_finishes(self, room_id: str, wallpaper: str, floor: str) -> None:
         """Apply room finishes and publish the updated home."""
+        if wallpaper in {"blush", "lavender", "gold"} and wallpaper not in self.unlocks:
+            raise HomeAssistantError("finish_locked")
         self.apartment.set_room_finishes(room_id, wallpaper, floor)
         self._changed(dt_util.utcnow().timestamp())
 
@@ -1737,6 +1756,7 @@ class RoomRuntime:
             "lamp_hidden": self.lamp_hidden,
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "unlocks": sorted(self.unlocks),
             "mori_player": dict(self.mori_player),
             **room,
         }

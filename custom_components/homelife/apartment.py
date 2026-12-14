@@ -47,7 +47,7 @@ FURNITURE_SIZES = {
     "floor_lamp": (14, 14),
 }
 OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
-WALL_FINISHES = ("default", "cream", "sage", "blue")
+WALL_FINISHES = ("default", "cream", "sage", "blue", "blush", "lavender", "gold")
 FLOOR_FINISHES = ("default", "oak", "tile", "dark")
 FURNITURE_COLORS = ("default", "cream", "sage", "navy", "clay")
 FURNITURE_MATERIALS = ("default", "matte", "satin")

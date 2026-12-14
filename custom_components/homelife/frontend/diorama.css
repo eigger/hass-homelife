@@ -1065,3 +1065,7 @@
 .room-area-status { margin: 0; color: var(--muted, #c4c4ae); font-size: 12px; }
 .room-area-status:empty { display: none; }
 .room-area-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.collection { margin: 12px 0; }
+.collection-goals { padding-inline-start: 1.3em; }
+.collection-goals li { margin: 5px 0; }

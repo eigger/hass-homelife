@@ -30,10 +30,12 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Open the journal to see three gentle challenges: interact with a resident, help a habit develop, and let two residents become friends. Each unlocks a wallpaper for room editing. Earned wallpapers stay available even if a resident is removed or Home Assistant restarts. Existing memories and bonds count when upgrading.
+
 Add a read-only dashboard card by registering the versioned JavaScript module in **Settings → Dashboards → Resources** as a JavaScript module. Update the version in the resource URL after upgrading HomeLife. The card requires an administrator because it uses the same admin-only live subscription as the sidebar.
 
 ```yaml
-# Resource URL (JavaScript module): /homelife_frontend/1.10.0/lovelace-card.js
+# Resource URL (JavaScript module): /homelife_frontend/1.11.0/lovelace-card.js
 type: custom:homelife-card
 mini: true             # optional; compact card
 room: home             # optional virtual room ID; omit for whole home

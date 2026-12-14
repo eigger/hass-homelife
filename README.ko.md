@@ -30,10 +30,12 @@
 
 ## 3D 디오라마 집 관리와 배치
 
+일지에서 주민과 교류하기, 습관 만들기, 두 주민이 친구 되기의 세 가지 도전 과제를 확인하세요. 각 과제는 방 편집에 사용할 벽지를 열어 줍니다. 획득한 벽지는 주민을 삭제하거나 Home Assistant를 재시작해도 유지되며, 업데이트 전 기억과 유대도 인정됩니다.
+
 읽기 전용 대시보드 카드를 사용하려면 **설정 → 대시보드 → 리소스**에서 버전이 포함된 JavaScript 모듈을 등록하세요. HomeLife를 업데이트한 후 리소스 URL의 버전도 변경하세요. 카드는 사이드바와 같은 관리자 전용 실시간 구독을 사용하므로 관리자 계정이 필요합니다.
 
 ```yaml
-# 리소스 URL (JavaScript 모듈): /homelife_frontend/1.10.0/lovelace-card.js
+# 리소스 URL (JavaScript 모듈): /homelife_frontend/1.11.0/lovelace-card.js
 type: custom:homelife-card
 mini: true             # 선택 사항: 작은 카드
 room: home             # 선택 사항: 가상 방 ID; 생략하면 집 전체
