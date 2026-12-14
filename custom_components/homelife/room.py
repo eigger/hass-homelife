@@ -46,6 +46,7 @@ from .const import (
     LIGHT_CONTROL_DOMAINS,
     SIGNAL_ROOM,
 )
+from .routine import STEP, advance_needs, choose_activity
 from .simulation import (
     CHAIR_SPOTS,
     FATIGUE_PER_SECOND,
@@ -404,6 +405,7 @@ class RoomRuntime:
         """Add a new person, pet or companion character and log to the journal."""
         member = self.apartment.add_resident(name, kind, room_id, color)
         now = dt_util.utcnow().timestamp()
+        member.needs_updated_at = now
         self._log_journal(
             now,
             resident_id=member.id,
@@ -846,7 +848,15 @@ class RoomRuntime:
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
+        occupied: dict[str, set[tuple[int, int]]] = {}
+        local_hour = lambda timestamp: (
+            dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+        )
         for member in self.apartment.residents.values():
+            advance_needs(member, now, local_hour)
+            routine = choose_activity(
+                member.energy, member.hunger, member.fun, local_hour(now)
+            )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             if member.room_id not in self.apartment.spaces or not space_ids:
@@ -912,33 +922,57 @@ class RoomRuntime:
                     target_item = tvs[0]
                     activity = "tv"
                 else:
-                    candidates = [
-                        i
-                        for i in room_items
-                        if i.kind
-                        in (
-                            "sofa",
-                            "chair",
-                            "dining_table",
-                            "desk",
-                            "bookcase",
-                            "kitchen_counter",
-                            "rug",
-                            "runner_rug",
-                        )
-                    ]
-                    if candidates:
-                        target_item = candidates[(slot // 2) % len(candidates)]
-                        if target_item.kind in ("sofa", "chair", "dining_table"):
-                            activity = "sit"
-                        elif target_item.kind in ("desk", "bookcase"):
+                    preferred = {
+                        "sleep": ("bed",),
+                        "cook": ("kitchen_counter", "fridge", "dining_table"),
+                        "play": ("rug", "runner_rug", "bookcase"),
+                        "rest": (),
+                    }[routine]
+                    target_item = next(
+                        (
+                            item
+                            for kind in preferred
+                            for item in room_items
+                            if item.kind == kind
+                        ),
+                        None,
+                    )
+                    if target_item:
+                        activity = {"sleep": "sleep", "cook": "cook", "play": "play"}[
+                            routine
+                        ]
+                        if target_item.kind == "bookcase":
                             activity = "read"
-                        elif target_item.kind == "kitchen_counter":
-                            activity = "cook"
-                        else:
-                            activity = (
-                                "play" if member.kind in ("cat", "dog") else "rest"
+                    elif routine != "rest":
+                        activity = routine
+                    else:
+                        candidates = [
+                            i
+                            for i in room_items
+                            if i.kind
+                            in (
+                                "sofa",
+                                "chair",
+                                "dining_table",
+                                "desk",
+                                "bookcase",
+                                "kitchen_counter",
+                                "rug",
+                                "runner_rug",
                             )
+                        ]
+                        if candidates:
+                            target_item = candidates[(slot // 2) % len(candidates)]
+                            if target_item.kind in ("sofa", "chair", "dining_table"):
+                                activity = "sit"
+                            elif target_item.kind in ("desk", "bookcase"):
+                                activity = "read"
+                            elif target_item.kind == "kitchen_counter":
+                                activity = "cook"
+                            else:
+                                activity = (
+                                    "play" if member.kind in ("cat", "dog") else "rest"
+                                )
 
             if target_item is not None:
                 x = target_item.x
@@ -969,6 +1003,19 @@ class RoomRuntime:
                 furniture_id = None
                 furniture_kind = None
 
+            # Keep residents in the same room at distinct positions, including shared targets.
+            used = occupied.setdefault(current_room_id, set())
+            base_x, base_y = x, y
+            if (x, y) in used:
+                for index in range(1, 81):
+                    candidate = (
+                        10 + (base_x - 10 + index * 7) % 81,
+                        10 + (base_y - 10 + index * 11) % 81,
+                    )
+                    if candidate not in used:
+                        x, y = candidate
+                        break
+            used.add((x, y))
             result.append(
                 {
                     **asdict(member),
@@ -979,6 +1026,11 @@ class RoomRuntime:
                     "furniture_id": furniture_id,
                     "furniture_kind": furniture_kind,
                     "comfort": comfort,
+                    "needs": {
+                        "energy": round(member.energy),
+                        "hunger": round(member.hunger),
+                        "fun": round(member.fun),
+                    },
                 }
             )
         return result
@@ -1144,7 +1196,7 @@ class RoomRuntime:
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
         previous = self.room.resident.updated_at
         self.room.advance(now, lamp_on=self._bedroom_lit())
-        if self.room.resident.updated_at != previous:
+        if self.room.resident.updated_at != previous or self.apartment.residents:
             self._changed(now)
         else:
             self._schedule_and_publish(now)
@@ -1199,6 +1251,12 @@ class RoomRuntime:
                     now + (SLEEPY - resident.fatigue_at(now)) / FATIGUE_PER_SECOND
                 )
                 wake_at = min(wake_at, sleepy_at + 0.001)
+        if self.apartment.residents:
+            routine_wake = (int(now // STEP) + 1) * STEP
+            wake_at = (
+                min(wake_at, routine_wake) if wake_at is not None else routine_wake
+            )
+        if wake_at is not None:
             self._timer = async_track_point_in_utc_time(
                 self.hass, self._tick, datetime.fromtimestamp(wake_at, UTC)
             )
@@ -1211,6 +1269,15 @@ class RoomRuntime:
 
     @callback
     def _storage_data(self) -> dict[str, Any]:
+        now = dt_util.utcnow().timestamp()
+        for member in self.apartment.residents.values():
+            advance_needs(
+                member,
+                now,
+                lambda timestamp: (
+                    dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+                ),
+            )
         room = asdict(self.room)
         room.pop("chair_position")
         return {

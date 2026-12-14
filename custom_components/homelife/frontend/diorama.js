@@ -13,6 +13,7 @@ export const dioramaLayout = `
           <span class="live-resident-room"></span>
           <span class="live-resident-activity"></span>
           <span class="live-resident-temperature"></span>
+          <span class="live-resident-needs"></span>
         </div>
         <button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button>
       </section>
@@ -2522,6 +2523,9 @@ export class DioramaView {
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${temperature}°C` : "");
+    this.setText(".live-resident-needs", member?.needs
+      ? `${copy.needEnergy}: ${member.needs.energy}% · ${copy.needHunger}: ${member.needs.hunger}% · ${copy.needFun}: ${member.needs.fun}%`
+      : "");
     this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
   }
 

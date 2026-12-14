@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Added residents follow a daily routine based on local time, energy, fullness and fun. They choose furniture for their activities without controlling Home Assistant devices. Their needs appear in the Live resident card and persist across restarts; up to seven days of offline time is simulated. Mori keeps the original reading routine.
+
 On phones and wall panels, **Editor tools** expands or collapses the bottom editor panel. Drag to orbit, pinch or use the zoom buttons to zoom. In Live mode, **Viewing mode** hides the scene controls and ignores taps on objects; use **Exit viewing mode** to restore them.
 
 HomeLife renders the entire house inside a single interactive 3D cutaway diorama on a garden base with separate **Live** and **Edit** modes at the top. **Live** mode presents an uncluttered full-width 3D view with only the weather badge, a compact Mori/lighting status pill, and camera controls: click any 3D ceiling light or the bedside lamp to toggle your Home Assistant light or switch in 1 click while external Home Assistant changes reflect in real time, drag to rotate 360°, scroll or pinch to zoom, switch between **Top view** and **Front view**, or double-click a room to zoom smoothly inside. Open **3D** wall-cutout windows reveal the real 3D yard and sky behind them. Switch to **Edit** mode to reveal the sidebar and management controls for adding, renaming, moving, or deleting rooms, objects, windows, doors, and weather sources with live 3D previews.
