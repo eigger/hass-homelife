@@ -15,6 +15,9 @@ export const dioramaLayout = `
           <span class="live-resident-activity"></span>
           <span class="live-resident-temperature"></span>
           <span class="live-resident-needs"></span>
+          <span class="live-resident-personality"></span>
+          <span class="live-resident-habit"></span>
+          <span class="live-resident-affinity"></span>
         </div>
         <button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button>
         <button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button>
@@ -2542,6 +2545,12 @@ export class DioramaView {
     this.setText(".live-resident-needs", member?.needs
       ? `${copy.needEnergy}: ${member.needs.energy}% · ${copy.needHunger}: ${member.needs.hunger}% · ${copy.needFun}: ${member.needs.fun}%`
       : "");
+    this.setText(".live-resident-personality", member ? `${copy.personality}: ${copy[`personality_${member.personality}`] ?? copy.liveResidentUnknown}` : "");
+    const habit = member && Object.entries(member.habits ?? {}).filter(([key, count]) => key !== "rest" && count >= 4).sort((a, b) => b[1] - a[1])[0];
+    this.setText(".live-resident-habit", habit ? `${copy.habit}: ${copy[`habit_${habit[0]}`] ?? habit[0]}` : "");
+    const affinity = member && Object.entries(member.affinity ?? {}).filter(([id]) => residents.some((r) => r.id === id)).sort((a, b) => b[1] - a[1])[0];
+    const friend = affinity && residents.find((r) => r.id === affinity[0]);
+    this.setText(".live-resident-affinity", friend ? `${copy.sharedTime}: ${friend.name} · ${Math.floor(affinity[1] / 60)} ${copy.minutes}` : "");
     this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
   }
 

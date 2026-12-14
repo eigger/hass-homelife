@@ -25,5 +25,6 @@ export function residentThought(member, mori) {
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";
   if (member.activity === "fresh_air") return "fresh_air";
+  if (member.activity === "social") return "social";
   return "resting";
 }
