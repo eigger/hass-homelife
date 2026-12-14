@@ -128,10 +128,11 @@ function makeRugTexture(bgHex, borderHex, stripeHex) {
 
 function makeBlobShadowTexture() {
   const canvas = makeCanvas(128, 128, (g) => {
-    const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
-    grad.addColorStop(0, "rgba(20, 18, 16, 0.45)");
-    grad.addColorStop(0.55, "rgba(20, 18, 16, 0.18)");
-    grad.addColorStop(1, "rgba(20, 18, 16, 0)");
+    const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0, "rgba(31, 25, 20, 0.48)");
+    grad.addColorStop(0.22, "rgba(31, 25, 20, 0.32)");
+    grad.addColorStop(0.62, "rgba(31, 25, 20, 0.10)");
+    grad.addColorStop(1, "rgba(31, 25, 20, 0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 128, 128);
   });
@@ -278,9 +279,9 @@ export function createMaterialKit() {
     texParticle, texSnowflake, texRoomGlow,
   ];
 
-  const matOakFloor = new THREE.MeshStandardMaterial({ map: texOak, roughness: 0.72, metalness: 0.04 });
-  const matLivingFloor = new THREE.MeshStandardMaterial({ map: texOak, color: "#fff8ee", roughness: 0.72, metalness: 0.04 });
-  const matHallFloor = new THREE.MeshStandardMaterial({ map: texHallOak, roughness: 0.74, metalness: 0.04 });
+  const matOakFloor = new THREE.MeshStandardMaterial({ map: texOak, roughness: 0.8, metalness: 0.01 });
+  const matLivingFloor = new THREE.MeshStandardMaterial({ map: texOak, color: "#fff8ee", roughness: 0.8, metalness: 0.01 });
+  const matHallFloor = new THREE.MeshStandardMaterial({ map: texHallOak, roughness: 0.8, metalness: 0.01 });
   const matKitchenFloor = new THREE.MeshStandardMaterial({ map: texKitchenTile, roughness: 0.56, metalness: 0.04 });
   const matBathFloor = new THREE.MeshStandardMaterial({ map: texBathTile, roughness: 0.48, metalness: 0.05 });
   const matBalconyFloor = new THREE.MeshStandardMaterial({ map: texBalconyTile, roughness: 0.35, metalness: 0.08 });
@@ -292,8 +293,8 @@ export function createMaterialKit() {
   const matPlinth = new THREE.MeshStandardMaterial({ color: "#6f4e37", roughness: 0.86 });
   const matPlinthTrim = new THREE.MeshStandardMaterial({ color: "#4a3324", roughness: 0.88 });
   const matSteppingStone = new THREE.MeshStandardMaterial({ color: "#dfd7c9", roughness: 0.72, metalness: 0.04 });
-  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", roughness: 0.65 });
-  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", roughness: 0.68 });
+  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", roughness: 0.75 });
+  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", roughness: 0.76 });
   const matMetalDark = new THREE.MeshStandardMaterial({ color: "#2d333b", roughness: 0.45, metalness: 0.45 });
   const matStainless = new THREE.MeshStandardMaterial({ color: "#c3c9ce", roughness: 0.3, metalness: 0.68 });
   const matSnow = new THREE.MeshStandardMaterial({ color: "#f3f8fe", roughness: 0.85 });
