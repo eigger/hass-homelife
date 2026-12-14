@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Open a resident card to greet or play with them; cats and dogs can also be petted. Interactions build a persistent bond, and awake companions gain fun from play or petting. Each resident has a short cooldown, and sleeping or reading residents respond appropriately without changing Mori’s reading routine or controlling devices.
+
 In Edit mode, drag furniture to start placement. Edge snapping can be turned off in the placement controls. Undo and redo cover ordinary furniture additions, moves, rotations and deletions, including saved finishes and links; the special reading chair supports move history only.
 
 In Edit mode, choose wallpaper and flooring for each room, and an accent color and surface finish for furniture. Select **Default** to restore the original appearance; finishes are saved with the home.

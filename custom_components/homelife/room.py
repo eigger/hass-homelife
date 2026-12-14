@@ -71,6 +71,8 @@ VISIT_WALK_SECONDS = 3
 VISIT_STAY_SECONDS = 12
 MAX_JOURNAL_ENTRIES = 100
 MAX_MEMORIES = 100
+INTERACTION_COOLDOWN = 60
+REACTION_SECONDS = 15
 
 
 def _light_value(state: State | None) -> str:
@@ -119,6 +121,12 @@ class RoomRuntime:
         self.lamp_hidden: bool = False
         self.journal: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
+        self.mori_player: dict[str, Any] = {
+            "bond": 0,
+            "last_at": None,
+            "reaction": None,
+            "until": None,
+        }
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self.light = "unavailable"
@@ -158,6 +166,7 @@ class RoomRuntime:
             self.lamp_hidden = bool(saved.get("lamp_hidden", False))
             self.journal = list(saved.get("journal", []))[-MAX_JOURNAL_ENTRIES:]
             self.memories = list(saved.get("memories", []))[-MAX_MEMORIES:]
+            self.mori_player.update(saved.get("mori_player", {}))
             resident = Resident(**saved["resident"])
             resident.activity = Activity(resident.activity)
             downtime = max(0, now - saved["saved_at"])
@@ -496,6 +505,85 @@ class RoomRuntime:
         self.apartment.rename_object(target_type, target_id, name)
         self._changed(dt_util.utcnow().timestamp())
 
+    @staticmethod
+    def _player_snapshot(
+        bond: int,
+        last_at: float | None,
+        reaction: str | None,
+        until: float | None,
+        now: float,
+    ) -> dict[str, Any]:
+        return {
+            "bond": bond,
+            "can_interact": last_at is None or now >= last_at + INTERACTION_COOLDOWN,
+            "reaction": reaction if until is not None and now < until else None,
+        }
+
+    @callback
+    def async_interact_resident(self, resident_id: str, action: str) -> dict[str, Any]:
+        """Interact locally; never alter Mori's reading clock or call a device."""
+        now = dt_util.utcnow().timestamp()
+        if action not in ("greet", "play", "pet"):
+            raise HomeAssistantError("invalid_interaction")
+        member = (
+            None
+            if resident_id == RESIDENT_ID
+            else self.apartment.residents.get(resident_id)
+        )
+        if resident_id != RESIDENT_ID and member is None:
+            raise HomeAssistantError("invalid_resident")
+        if action == "pet" and (member is None or member.kind not in ("cat", "dog")):
+            raise HomeAssistantError("invalid_interaction")
+        last_at = (
+            self.mori_player["last_at"] if member is None else member.player_last_at
+        )
+        if last_at is not None and now < last_at + INTERACTION_COOLDOWN:
+            raise HomeAssistantError("interaction_cooldown")
+        snapshot = self.snapshot(now)
+        activity = (
+            snapshot["resident"]["activity"]
+            if member is None
+            else next(
+                item["activity"]
+                for item in snapshot["apartment"]["residents"]
+                if item["id"] == resident_id
+            )
+        )
+        if activity in ("sleep", "nap"):
+            reaction = "sleepy"
+        elif activity in ("desk", "chair", "read") and action == "greet":
+            reaction = "reading"
+        elif action == "pet":
+            reaction = f"pet_{member.kind}"
+        elif action == "play":
+            reaction = (
+                "pet_play" if member and member.kind in ("cat", "dog") else "play"
+            )
+        else:
+            reaction = "greet"
+        if member is None:
+            self.mori_player.update(
+                bond=min(100, self.mori_player["bond"] + 1),
+                last_at=now,
+                reaction=reaction,
+                until=now + REACTION_SECONDS,
+            )
+            state = self._player_snapshot(
+                self.mori_player["bond"], now, reaction, now + REACTION_SECONDS, now
+            )
+        else:
+            member.player_bond = min(100, member.player_bond + 1)
+            member.player_last_at = now
+            member.player_reaction = reaction
+            member.player_reaction_until = now + REACTION_SECONDS
+            if action in ("play", "pet") and reaction != "sleepy":
+                member.fun = min(100, member.fun + (8 if action == "play" else 5))
+            state = self._player_snapshot(
+                member.player_bond, now, reaction, member.player_reaction_until, now
+            )
+        self._changed(now)
+        return state
+
     @callback
     def async_add_resident(
         self, name: str, kind: str, room_id: str, color: str = "#6c92b8"
@@ -655,6 +743,13 @@ class RoomRuntime:
                 "sleepy": resident.fatigue_at(now) >= SLEEPY,
                 "position": room.position(),
                 "visit": self._resident_visit(now)[0],
+                "player": self._player_snapshot(
+                    self.mori_player["bond"],
+                    self.mori_player["last_at"],
+                    self.mori_player["reaction"],
+                    self.mori_player["until"],
+                    now,
+                ),
             },
             "book": {
                 "id": "book",
@@ -1320,6 +1415,13 @@ class RoomRuntime:
                     "furniture_kind": furniture_kind,
                     "comfort": comfort,
                     "social_peer_id": social_peer.id if activity == "social" else None,
+                    "player": self._player_snapshot(
+                        member.player_bond,
+                        member.player_last_at,
+                        member.player_reaction,
+                        member.player_reaction_until,
+                        now,
+                    ),
                     "needs": {
                         "energy": round(member.energy),
                         "hunger": round(member.hunger),
@@ -1566,6 +1668,21 @@ class RoomRuntime:
                 if wake_at is not None
                 else next_resident_wake
             )
+        interaction_times = [
+            (self.mori_player["last_at"], self.mori_player["until"])
+        ] + [
+            (member.player_last_at, member.player_reaction_until)
+            for member in self.apartment.residents.values()
+        ]
+        for last_at, until in interaction_times:
+            for deadline in (
+                until,
+                last_at + INTERACTION_COOLDOWN if last_at is not None else None,
+            ):
+                if deadline is not None and deadline > now:
+                    wake_at = (
+                        min(wake_at, deadline) if wake_at is not None else deadline
+                    )
         if wake_at is not None:
             self._timer = async_track_point_in_utc_time(
                 self.hass, self._tick, datetime.fromtimestamp(wake_at, UTC)
@@ -1601,5 +1718,6 @@ class RoomRuntime:
             "lamp_hidden": self.lamp_hidden,
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "mori_player": dict(self.mori_player),
             **room,
         }

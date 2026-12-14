@@ -26,6 +26,15 @@ export const dioramaLayout = `
               <label><span data-diorama-text="needHunger"></span><meter min="0" max="100" class="need-hunger"></meter><output class="need-hunger-value"></output></label>
               <label><span data-diorama-text="needFun"></span><meter min="0" max="100" class="need-fun"></meter><output class="need-fun-value"></output></label>
             </div>
+            <div class="resident-player">
+              <strong class="player-bond"></strong>
+              <p class="player-dialog" role="status"></p>
+              <div class="player-actions">
+                <button type="button" data-diorama-action="interact-resident" data-interaction="greet" data-diorama-text="interactionGreet"></button>
+                <button type="button" data-diorama-action="interact-resident" data-interaction="play" data-diorama-text="interactionPlay"></button>
+                <button type="button" data-diorama-action="interact-resident" data-interaction="pet" data-diorama-text="interactionPet" hidden></button>
+              </div>
+            </div>
             <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
           </div>
         </section>
@@ -2733,6 +2742,13 @@ export class DioramaView {
       ? (copy[`act_${member.activity}`] ?? member.activity)
       : copy[visit ? "awayActivity" : `${room.resident?.activity ?? "rest"}Activity`];
     const temperature = room.environment?.room_temperatures?.[roomId];
+    const player = member ? member.player : room.resident?.player;
+    this.setText(".player-bond", `${copy.playerBond}: ${player?.bond ?? 0}/100`);
+    this.setText(".player-dialog", player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "") : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt);
+    for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
+      button.hidden = button.dataset.interaction === "pet" && !["cat", "dog"].includes(member?.kind);
+      button.disabled = this.pending || !this.live || !player?.can_interact;
+    }
     this.setText(".live-resident-name", member?.name ?? copy.residentName);
     this.setText(".live-resident-kind", copy[`char_${member?.kind ?? "mori"}`] ?? member?.kind ?? "");
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
@@ -3035,6 +3051,12 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "interact-resident") {
+      if (!this.editing && this.live && !this.pending) {
+        await this.request("interact_resident", { resident_id: this.selectedResidentId, interaction: button.dataset.interaction });
+      }
+      return;
+    }
     if (action === "select-live-resident") {
       const id = button.dataset.residentId;
       this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;

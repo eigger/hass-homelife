@@ -484,6 +484,23 @@ def websocket_rename_object(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/interact_resident",
+        vol.Required("resident_id"): str,
+        vol.Required("interaction"): vol.In(("greet", "play", "pet")),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_interact_resident(hass, connection, msg) -> None:
+    """Interact with a resident without controlling a Home Assistant device."""
+    result = _runtime(hass).async_interact_resident(
+        msg["resident_id"], msg["interaction"]
+    )
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/add_resident",
         vol.Required("name"): str,
         vol.Required("kind"): vol.In(RESIDENT_KINDS),
@@ -801,6 +818,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_rename_object,
         websocket_set_room_finishes,
         websocket_set_furniture_finish,
+        websocket_interact_resident,
         websocket_add_resident,
         websocket_update_resident,
         websocket_remove_resident,

@@ -110,6 +110,7 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
     ("action", "data"),
     [
         ("subscribe", {}),
+        ("interact_resident", {"resident_id": "mori", "interaction": "greet"}),
         ("lights", {}),
         ("set_weather_source", {"entity_id": None}),
         ("bind", {"entity_id": LIGHT}),
@@ -1992,3 +1993,120 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
         client, "apply_furniture_history", item_id="chair", expected=chair, desired=None
     )
     assert unsupported["error"]["message"] == "history_unsupported"
+
+
+async def test_resident_interactions_persist_cooldown_and_do_not_control_devices(
+    hass, entry, hass_ws_client, freezer
+):
+    """Mori and a pet respond locally; reading and HA services are untouched."""
+    from dataclasses import asdict
+    from unittest.mock import AsyncMock, patch
+
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_resident", name="Coco", kind="cat", room_id="home"
+    )
+    cat_id = added["result"]["resident_id"]
+    runtime = entry.runtime_data
+    runtime.light = STATE_ON
+    cat = runtime.apartment.residents[cat_id]
+    cat.fun = 45
+    now = dt_util.utcnow().timestamp()
+    runtime.room.resident.activity = Activity.DESK
+    runtime.room.resident.updated_at = now
+    runtime.room.resident.due_at = now + 300
+    before = asdict(runtime.room.resident)
+    with patch.object(
+        type(hass.services), "async_call", new_callable=AsyncMock
+    ) as call_service:
+        greeting = await _command(
+            client, "interact_resident", resident_id="mori", interaction="greet"
+        )
+        assert greeting["success"]
+        assert greeting["result"]["reaction"] == "reading"
+        assert asdict(runtime.room.resident) == before
+        response = await _command(
+            client, "interact_resident", resident_id=cat_id, interaction="pet"
+        )
+        assert response["success"] and response["result"]["reaction"] == "pet_cat"
+        assert cat.fun == 50
+        cooldown = await _command(
+            client, "interact_resident", resident_id=cat_id, interaction="play"
+        )
+        assert cooldown["error"]["message"] == "interaction_cooldown"
+        assert cat.fun == 50
+        assert call_service.await_count == 0
+    await runtime.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snapshot = await _room(await hass_ws_client())
+    assert snapshot["resident"]["player"]["bond"] == 1
+    pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
+    assert pet["player"]["bond"] == 1 and not pet["player"]["can_interact"]
+    assert pet["player"]["reaction"] == "pet_cat"
+    await _advance(hass, freezer, 16)
+    snapshot = await _room(await hass_ws_client())
+    pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
+    assert not pet["player"]["can_interact"] and pet["player"]["reaction"] is None
+    await _advance(hass, freezer, 45)
+    snapshot = await _room(await hass_ws_client())
+    pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
+    assert pet["player"]["can_interact"] and pet["player"]["reaction"] is None
+
+
+async def test_sleeping_interaction_and_invalid_pet_action(hass, entry, hass_ws_client):
+    """Sleeping Mori receives a quiet response without changing their activity."""
+    client = await hass_ws_client()
+    now = dt_util.utcnow().timestamp()
+    runtime = entry.runtime_data
+    runtime.room.resident.activity = Activity.SLEEP
+    runtime.room.resident.updated_at = now
+    runtime.room.resident.due_at = now + 300
+    invalid = await _command(
+        client, "interact_resident", resident_id="mori", interaction="pet"
+    )
+    assert invalid["error"]["message"] == "invalid_interaction"
+    quiet = await _command(
+        client, "interact_resident", resident_id="mori", interaction="greet"
+    )
+    assert quiet["result"]["reaction"] == "sleepy"
+    assert runtime.room.resident.activity == Activity.SLEEP
+
+
+async def test_sleeping_pet_interaction_does_not_boost_fun(hass, entry, hass_ws_client):
+    """A sleepy pet is not woken or rewarded as if active play occurred."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_resident", name="Pip", kind="dog", room_id="home"
+    )
+    member = entry.runtime_data.apartment.residents[added["result"]["resident_id"]]
+    member.energy = 0
+    member.fun = 20
+    result = await _command(
+        client, "interact_resident", resident_id=member.id, interaction="pet"
+    )
+    assert result["result"]["reaction"] == "sleepy"
+    assert member.fun == pytest.approx(20)
+    assert member.player_bond == 1
+
+
+async def test_play_raises_awake_resident_fun(
+    hass, entry, hass_ws_client, monkeypatch, freezer
+):
+    """Playing adds fun and bond for an awake resident."""
+    from custom_components.homelife import room as room_module
+
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_resident", name="Ari", kind="person_casual", room_id="home"
+    )
+    resident = entry.runtime_data.apartment.residents[added["result"]["resident_id"]]
+    resident.fun = 40
+    entry.runtime_data.light = STATE_ON
+    monkeypatch.setattr(room_module, "resident_room", lambda *args: "home")
+    result = await _command(
+        client, "interact_resident", resident_id=resident.id, interaction="play"
+    )
+    assert result["success"] and result["result"]["reaction"] == "play"
+    assert resident.fun == pytest.approx(48)
+    assert resident.player_bond == 1

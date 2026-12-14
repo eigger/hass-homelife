@@ -1053,3 +1053,10 @@
 
 .diorama-sidebar .placement-snap { display: flex; align-items: center; gap: 8px; }
 .diorama-sidebar .placement-snap input { width: 20px; height: 20px; min-height: 20px; flex: none; }
+
+.resident-player { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid #d5dcb566; }
+.resident-player strong { font-size: 12px; color: #e5efcf; }
+.player-dialog { margin: 0; font-size: 12px; color: #d9e3cf; }
+.player-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-residents .player-actions button { min-height: 44px; margin: 0; font-size: 12px; }
+.live-residents .player-actions button:disabled { opacity: 0.5; cursor: not-allowed; }

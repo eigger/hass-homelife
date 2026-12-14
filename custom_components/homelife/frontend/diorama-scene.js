@@ -2171,6 +2171,11 @@ export class Diorama3DRenderer {
   setResidents(room, previousResidents = new Map()) {
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
+    this.moriReaction = room.resident?.player?.reaction ?? null;
+    for (const member of world.residents ?? []) {
+      const existing = this.residentGroups.get(member.id);
+      if (existing) existing.reaction = member.player?.reaction ?? null;
+    }
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     if (!changes.length) return;
     const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
@@ -2200,6 +2205,7 @@ export class Diorama3DRenderer {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, member.activity === "nap");
       if (!built) { next.delete(change.id); continue; }
       built.activity = member.activity;
+      built.reaction = member.player?.reaction ?? null;
       built.sitting = sitting;
       const goal = { x: rx + cx, y: rz + cz, roomId: space.id };
       const changedPosition = oldPosition && (oldPosition.roomId !== goal.roomId || Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.02);
@@ -2939,7 +2945,7 @@ export class Diorama3DRenderer {
         } else if (this.moriSleeping) {
           this.moriGroup.scale.setScalar(1 + Math.sin(t * 2.1) * 0.035);
         } else {
-          this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * 0.012;
+          this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * (this.moriReaction ? 0.025 : 0.012);
         }
       }
       let idx = 0;
@@ -2950,14 +2956,16 @@ export class Diorama3DRenderer {
         } else if (info.sleeping) {
           info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
         } else {
-          info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * 0.01;
+          const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_play"].includes(info.reaction);
+          info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: true, time: t, phase: idx });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx });
         idx++;
       }
       if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t });
       for (const tail of this.animatedTails) {
-        tail.pivot.rotation.z = Math.sin(t * 4.5 + tail.phase) * 0.36;
+        const reacting = ["pet_cat", "pet_dog", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
+        tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
       }
       for (const fx of this.breezeFX) {
         const p = (t * 0.9 + fx.phase) % 1;

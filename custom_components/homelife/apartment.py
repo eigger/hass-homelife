@@ -144,6 +144,10 @@ class ResidentMember:
     social_updated_at: float | None = None
     joined_at: float | None = None
     memory_marks: list[str] = field(default_factory=list)
+    player_bond: int = 0
+    player_last_at: float | None = None
+    player_reaction: str | None = None
+    player_reaction_until: float | None = None
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality."""
@@ -255,6 +259,10 @@ class Apartment:
                 social_updated_at=item.get("social_updated_at"),
                 joined_at=item.get("joined_at"),
                 memory_marks=list(item.get("memory_marks", [])),
+                player_bond=item.get("player_bond", 0),
+                player_last_at=item.get("player_last_at"),
+                player_reaction=item.get("player_reaction"),
+                player_reaction_until=item.get("player_reaction_until"),
             )
             for item in data.get("residents", [])
         }
