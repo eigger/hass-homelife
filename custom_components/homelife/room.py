@@ -837,6 +837,44 @@ class RoomRuntime:
             "weather": self._weather_condition(),
         }
 
+    def _resident_device_reaction(self, room_items, room_windows):
+        """Read active devices bound in this room without controlling them."""
+        for activity, domain, states in (
+            ("vacuum", "vacuum", {"cleaning"}),
+            ("music", "media_player", {"playing"}),
+            ("airflow", "fan", {"on"}),
+            ("airflow", "climate", {"cool", "heat", "fan_only"}),
+        ):
+            for item in room_items:
+                entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+                state = self.hass.states.get(entity_id) if entity_id else None
+                if not state or state.domain != domain or state.state not in states:
+                    continue
+                if domain == "media_player" and item.kind == "tv":
+                    continue  # The existing TV reaction has its own priority.
+                if domain == "climate" and state.attributes.get("hvac_action") in (
+                    "idle",
+                    "off",
+                ):
+                    continue
+                return activity, item, None
+        for opening in room_windows:
+            entity_id = self.apartment.bindings.get(f"opening:{opening.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if not state:
+                continue
+            is_open = (
+                state.domain == "cover" and state.state in ("open", "opening")
+            ) or (
+                state.domain == "binary_sensor"
+                and state.state == "on"
+                and state.attributes.get("device_class")
+                in ("window", "door", "opening")
+            )
+            if is_open:
+                return "fresh_air", None, opening
+        return None
+
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
     ) -> list[dict[str, Any]]:
@@ -887,6 +925,7 @@ class RoomRuntime:
             room_lit = current_room_id in lit_rooms
 
             target_item = None
+            target_window = None
             activity = "rest"
             if comfort == "cold" and (
                 beds := [i for i in room_items if i.kind == "bed"]
@@ -921,6 +960,10 @@ class RoomRuntime:
                 if tvs:
                     target_item = tvs[0]
                     activity = "tv"
+                elif reaction := self._resident_device_reaction(
+                    room_items, room_windows
+                ):
+                    activity, target_item, target_window = reaction
                 else:
                     preferred = {
                         "sleep": ("bed",),
@@ -979,12 +1022,15 @@ class RoomRuntime:
                 y = target_item.y
                 if target_item.kind == "tv":
                     y = min(84, y + 18)
-                elif target_item.kind in ("kitchen_counter", "bookcase"):
+                elif target_item.kind in (
+                    "kitchen_counter",
+                    "bookcase",
+                ) or activity in ("music", "vacuum", "airflow"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
                 furniture_kind = target_item.kind
-            elif activity == "window" and room_windows:
-                win = room_windows[0]
+            elif activity in ("window", "fresh_air") and room_windows:
+                win = target_window or room_windows[0]
                 x = (
                     50
                     if win.side in ("north", "south")

@@ -21,5 +21,9 @@ export function residentThought(member, mori) {
   if (member.activity === "play") return "playing";
   if (member.activity === "window") return "window";
   if (member.activity === "tv") return "tv";
+  if (member.activity === "music") return "music";
+  if (member.activity === "vacuum") return "vacuum";
+  if (member.activity === "airflow") return "airflow";
+  if (member.activity === "fresh_air") return "fresh_air";
   return "resting";
 }
