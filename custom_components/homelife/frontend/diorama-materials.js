@@ -204,6 +204,20 @@ function makeSnowflakeTexture() {
   return tex;
 }
 
+function makeRoomGlowTexture() {
+  const canvas = makeCanvas(256, 256, (g) => {
+    const grad = g.createRadialGradient(128, 128, 8, 128, 128, 128);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    grad.addColorStop(0.5, "rgba(255, 255, 255, 0.55)");
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function makeSkyTexture(topHex, bottomHex) {
   const canvas = makeCanvas(32, 256, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 256);
@@ -256,11 +270,12 @@ export function createMaterialKit() {
   const texMoon = makeCrescentMoonTexture();
   const texParticle = makeSoftParticleTexture();
   const texSnowflake = makeSnowflakeTexture();
+  const texRoomGlow = makeRoomGlowTexture();
 
   const textures = [
     texOak, texHallOak, texGrass, texPlaster, texBathTile, texKitchenTile,
     texBalconyTile, texCreamRug, texRunnerRug, texBlob, texSunGlow, texMoon,
-    texParticle, texSnowflake,
+    texParticle, texSnowflake, texRoomGlow,
   ];
 
   const matOakFloor = new THREE.MeshStandardMaterial({ map: texOak, roughness: 0.72, metalness: 0.04 });
@@ -302,6 +317,7 @@ export function createMaterialKit() {
   return {
     texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
     texCreamRug, texRunnerRug, texBlob, texSunGlow, texMoon, texParticle, texSnowflake,
+    texRoomGlow,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,

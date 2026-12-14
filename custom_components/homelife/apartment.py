@@ -14,6 +14,8 @@ ROOM_SIZES = {
     "living": (3, 3),
     "bathroom": (2, 2),
 }
+MIN_ROOM_SIZE = 1
+MAX_ROOM_SIZE = 6
 SIDES = ("north", "east", "south", "west")
 DEFAULT_THEME = "korean-apartment"
 READING_CHAIR_ID = "chair"
@@ -201,19 +203,111 @@ class Apartment:
             "openings": [asdict(op) for op in self.openings.values()],
         }
 
-    def add_space(self, anchor_id: str, kind: str, side: str) -> str:
+    def add_space(
+        self,
+        anchor_id: str,
+        kind: str,
+        side: str,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> str:
         """Attach a room to an outside wall and cut a single shared doorway."""
         try:
             anchor = self.spaces[anchor_id]
-            width, height = ROOM_SIZES[kind]
+            default_w, default_h = ROOM_SIZES[kind]
         except KeyError as exc:
             raise HomeAssistantError("invalid_space") from exc
-        space = Space(uuid4().hex, kind, 0, 0, width, height)
+        w = default_w if width is None else width
+        h = default_h if height is None else height
+        if not (
+            MIN_ROOM_SIZE <= w <= MAX_ROOM_SIZE and MIN_ROOM_SIZE <= h <= MAX_ROOM_SIZE
+        ):
+            raise HomeAssistantError("invalid_room_size")
+        space = Space(uuid4().hex, kind, 0, 0, w, h)
         space, door = self._placement(space, anchor, side, 0)
         self.spaces[space.id] = space
         self.doors.append(door)
         self._prune_invalid_openings()
         return space.id
+
+    def resize_space(self, room_id: str, width: int, height: int) -> None:
+        """Resize an existing room while preserving doors and avoiding overlaps."""
+        if (space := self.spaces.get(room_id)) is None:
+            raise HomeAssistantError("invalid_space")
+        if not (
+            MIN_ROOM_SIZE <= width <= MAX_ROOM_SIZE
+            and MIN_ROOM_SIZE <= height <= MAX_ROOM_SIZE
+        ):
+            raise HomeAssistantError("invalid_room_size")
+        if (space.width, space.height) == (width, height):
+            return
+        candidates = (
+            (space.x, space.y),
+            (space.x + space.width - width, space.y),
+            (space.x, space.y + space.height - height),
+            (space.x + space.width - width, space.y + space.height - height),
+        )
+        for cx, cy in candidates:
+            cand = replace(space, x=cx, y=cy, width=width, height=height)
+            if any(
+                cand.overlaps(other)
+                for other in self.spaces.values()
+                if other.id != room_id
+            ):
+                continue
+            next_doors = list(self.doors)
+            ok = True
+            for idx, door in enumerate(self.doors):
+                if room_id not in door.rooms:
+                    continue
+                other_id = door.rooms[1] if door.rooms[0] == room_id else door.rooms[0]
+                other = self.spaces.get(other_id)
+                if other is None:
+                    ok = False
+                    break
+                if (
+                    cand.x + cand.width == other.x or other.x + other.width == cand.x
+                ) and (
+                    min(cand.y + cand.height, other.y + other.height)
+                    - max(cand.y, other.y)
+                    >= 1
+                ):
+                    wall_x = max(cand.x, other.x)
+                    start = max(cand.y, other.y)
+                    end = min(cand.y + cand.height, other.y + other.height)
+                    door_y = (
+                        door.y
+                        if door.axis == "vertical"
+                        and start + 0.01 < door.y < end - 0.01
+                        else (start + end) / 2
+                    )
+                    next_doors[idx] = Door(door.rooms, wall_x, door_y, "vertical")
+                elif (
+                    cand.y + cand.height == other.y or other.y + other.height == cand.y
+                ) and (
+                    min(cand.x + cand.width, other.x + other.width)
+                    - max(cand.x, other.x)
+                    >= 1
+                ):
+                    wall_y = max(cand.y, other.y)
+                    start = max(cand.x, other.x)
+                    end = min(cand.x + cand.width, other.x + other.width)
+                    door_x = (
+                        door.x
+                        if door.axis == "horizontal"
+                        and start + 0.01 < door.x < end - 0.01
+                        else (start + end) / 2
+                    )
+                    next_doors[idx] = Door(door.rooms, door_x, wall_y, "horizontal")
+                else:
+                    ok = False
+                    break
+            if ok:
+                self.spaces[room_id] = cand
+                self.doors = next_doors
+                self._prune_invalid_openings()
+                return
+        raise HomeAssistantError("room_overlap")
 
     def move_space(
         self,

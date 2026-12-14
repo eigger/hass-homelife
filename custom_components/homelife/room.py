@@ -338,11 +338,24 @@ class RoomRuntime:
         }
 
     @callback
-    def async_add_space(self, anchor_id: str, kind: str, side: str) -> str:
+    def async_add_space(
+        self,
+        anchor_id: str,
+        kind: str,
+        side: str,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> str:
         """Insert a connected room."""
-        room_id = self.apartment.add_space(anchor_id, kind, side)
+        room_id = self.apartment.add_space(anchor_id, kind, side, width, height)
         self._changed(dt_util.utcnow().timestamp())
         return room_id
+
+    @callback
+    def async_resize_space(self, room_id: str, width: int, height: int) -> None:
+        """Resize an existing room and republish the updated apartment."""
+        self.apartment.resize_space(room_id, width, height)
+        self._changed(dt_util.utcnow().timestamp())
 
     @callback
     def async_rename_space(self, room_id: str, name: str) -> None:

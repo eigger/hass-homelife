@@ -130,6 +130,7 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             "add_opening",
             {"room_id": "home", "side": "south", "offset": 0, "kind": "window"},
         ),
+        ("resize_space", {"room_id": "home", "width": 4, "height": 3}),
         ("remove_opening", {"opening_id": "starter_win_kit"}),
         ("remove_door", {"x": 3, "y": 2.62, "axis": "vertical"}),
         ("remove_space", {"room_id": "kitchen"}),
@@ -679,6 +680,41 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
         }
     ]
     assert reloaded["openings"] == snapshot["openings"]
+
+
+async def test_custom_room_size_and_resize_survives_reload(hass, entry, hass_ws_client):
+    """Custom room sizes on add and resizing existing rooms validate and persist."""
+    client = await hass_ws_client()
+    custom = await _command(
+        client,
+        "add_space",
+        anchor="home",
+        kind="living",
+        side="south",
+        width=4,
+        height=2,
+    )
+    assert custom["success"]
+    living_id = custom["result"]["room_id"]
+
+    # Expand home to 4x4 (anchors westward/southward cleanly while preserving doors)
+    assert (await _command(client, "resize_space", room_id="home", width=4, height=4))[
+        "success"
+    ]
+    # Shrink home to 2x3 while preserving its shared door with hallway
+    assert (await _command(client, "resize_space", room_id="home", width=2, height=3))[
+        "success"
+    ]
+    # Overlapping resize of hallway between home and kitchen is rejected
+    overlap = await _command(client, "resize_space", room_id="hall", width=2, height=3)
+    assert overlap["error"]["message"] == "room_overlap"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = (await _room(await hass_ws_client()))["apartment"]["spaces"]
+    by_id = {space["id"]: space for space in reloaded}
+    assert (by_id[living_id]["width"], by_id[living_id]["height"]) == (4, 2)
+    assert (by_id["home"]["width"], by_id["home"]["height"]) == (2, 3)
 
 
 async def test_mori_visits_the_room_beyond_the_shared_door(
