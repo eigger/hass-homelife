@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+When a room is focused, **Auto cutaway** lowers solid walls between the camera and that room as you orbit. Turn it off with the camera controls; Edit mode keeps walls full height for placement and selection.
+
 Soft contact shadows, warm reflected light and textured materials add depth to the diorama. Scene lighting continues to respond to weather and connected Home Assistant lights.
 
 The selected resident can show a thought bubble based on their current needs, comfort and activity. Use **Resident thoughts** to toggle it; viewing mode hides it.

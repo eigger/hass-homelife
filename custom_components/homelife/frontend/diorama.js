@@ -49,6 +49,7 @@ export const dioramaLayout = `
           <button type="button" data-diorama-action="zoom-out" data-diorama-text="zoomOut"></button>
           <button type="button" data-diorama-action="show-sensors" data-diorama-text="showSensors" aria-pressed="false"></button>
           <button type="button" data-diorama-action="journal" data-diorama-text="journalButton" aria-pressed="false"></button>
+          <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
           <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
           <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
           <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
@@ -449,6 +450,7 @@ export class DioramaView {
     this.showThoughts = true;
     this.focused = false;
     this.topView = false;
+    this.autoCutaway = true;
     this.reasonOpen = false;
     this.showSensors = false;
     this.journalOpen = false;
@@ -873,6 +875,7 @@ export class DioramaView {
     if (this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
+      this.renderer.setAutoCutaway(this.autoCutaway);
       this.renderer.resize();
       if (this.fallbackEl) this.fallbackEl.hidden = true;
     } catch {
@@ -2762,6 +2765,13 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
+    if (action === "auto-cutaway") {
+      this.autoCutaway = !this.autoCutaway;
+      this.renderer?.setAutoCutaway(this.autoCutaway);
+      button.setAttribute("aria-pressed", String(this.autoCutaway));
+      this.wake();
+      return;
+    }
     if (action === "toggle-thought") {
       this.showThoughts = !this.showThoughts;
       button.setAttribute("aria-pressed", String(this.showThoughts));

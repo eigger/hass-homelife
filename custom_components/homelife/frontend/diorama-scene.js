@@ -1,5 +1,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./diorama-materials.js";
+import { shouldCutWall } from "./camera-walls.js";
 
 const WALL_T = 0.14;
 const WALL_H = 1.54;
@@ -231,6 +232,7 @@ function findVisibleMoriSpot(room, apartment) {
 export class Diorama3DRenderer {
   constructor(canvas) {
     this.canvas = canvas;
+    this.autoCutaway = true;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
@@ -535,6 +537,7 @@ export class Diorama3DRenderer {
       this._addBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap);
     }
     parent.add(g);
+    return g;
   }
 
   _addDoorwayFrame(parent, doorW, doorH, x, z, axis, totalH, isOpen = false) {
@@ -1572,6 +1575,7 @@ export class Diorama3DRenderer {
     this.openingGroups.clear();
     this.doorGroups.clear();
     this.residentGroups.clear();
+    this.cutawayWalls = [];
     this.spacesById.clear();
     this.practicalLights = [];
     this.emissiveBulbs = [];
@@ -1706,6 +1710,11 @@ export class Diorama3DRenderer {
       const opening = openingsByCell.get(cellKey);
 
       const isFrontCurb = !shared && horizontal && !rear;
+      const cutaway = { axis, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
+      const addWall = (length, x, z) => {
+        const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height);
+        if (group) this.cutawayWalls.push({ group, edge: cutaway, snow: null });
+      };
 
       if (opening?.kind === "entry_door" && !shared) {
         const rotY = horizontal ? (rear ? Math.PI : 0) : (rear ? -Math.PI / 2 : Math.PI / 2);
@@ -1767,14 +1776,7 @@ export class Diorama3DRenderer {
           if (dStart - cursor > 0.02) {
             const segLen = dStart - cursor;
             const segCenter = (cursor + dStart) / 2;
-            this._addSolidRun(
-              this.houseRoot,
-              segLen,
-              horizontal ? segCenter - cx : fixed - cx,
-              horizontal ? fixed - cz : segCenter - cz,
-              axis,
-              height
-            );
+            addWall(segLen, horizontal ? segCenter - cx : fixed - cx, horizontal ? fixed - cz : segCenter - cz);
           }
           const openW = dEnd - dStart;
           const openCenter = (dStart + dEnd) / 2;
@@ -1816,14 +1818,7 @@ export class Diorama3DRenderer {
         if (along + 1 - cursor > 0.02) {
           const segLen = along + 1 - cursor;
           const segCenter = (cursor + along + 1) / 2;
-          this._addSolidRun(
-            this.houseRoot,
-            segLen,
-            horizontal ? segCenter - cx : fixed - cx,
-            horizontal ? fixed - cz : segCenter - cz,
-            axis,
-            height
-          );
+          addWall(segLen, horizontal ? segCenter - cx : fixed - cx, horizontal ? fixed - cz : segCenter - cz);
         }
         continue;
       }
@@ -1869,14 +1864,16 @@ export class Diorama3DRenderer {
         this._addBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb);
         continue;
       } else {
-        this._addSolidRun(this.houseRoot, 1.02, wx, wz, axis, height);
+        addWall(1.02, wx, wz);
       }
 
       // Exterior snow cap on tall/mid exterior wall tops
       if (!shared && height >= MID_H) {
         const capY = height + CAP_H + 0.024;
-        if (horizontal) this._addBox(this.snowGroup, 1.04, 0.056, WALL_T + 0.04, wx, capY, wz, this.kit.matSnow, true, true);
-        else this._addBox(this.snowGroup, WALL_T + 0.04, 0.056, 1.04, wx, capY, wz, this.kit.matSnow, true, true);
+        const snow = horizontal
+          ? this._addBox(this.snowGroup, 1.04, 0.056, WALL_T + 0.04, wx, capY, wz, this.kit.matSnow, true, true)
+          : this._addBox(this.snowGroup, WALL_T + 0.04, 0.056, 1.04, wx, capY, wz, this.kit.matSnow, true, true);
+        if (!opening && this.cutawayWalls.length) this.cutawayWalls[this.cutawayWalls.length - 1].snow = snow;
       }
     }
 
@@ -2182,6 +2179,30 @@ export class Diorama3DRenderer {
         this.openingSelectionMesh.visible = false;
       }
     }
+  }
+
+  setAutoCutaway(enabled) {
+    this.autoCutaway = Boolean(enabled);
+  }
+
+  updateWallCutaways() {
+    const floor = this.interactiveFloors.find((item) => item.userData.roomId === this.focusedRoomId);
+    const space = floor?.userData.space;
+    let changed = false;
+    for (const wall of this.cutawayWalls ?? []) {
+      const room = space ? {
+        x: floor.position.x, z: floor.position.z,
+        halfAlong: (wall.edge.axis === "horizontal" ? space.width : space.height) / 2,
+      } : null;
+      const cut = room && shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
+      const scale = cut ? 0.15 : 1;
+      if (wall.group.scale.y !== scale) {
+        wall.group.scale.y = scale;
+        if (wall.snow) wall.snow.visible = !cut;
+        changed = true;
+      }
+    }
+    if (changed) this.renderer.shadowMap.needsUpdate = true;
   }
 
   setEditMode(enabled) {
@@ -2757,6 +2778,7 @@ export class Diorama3DRenderer {
       this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
     );
     this.camera.lookAt(this.lookTarget);
+    this.updateWallCutaways();
 
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
