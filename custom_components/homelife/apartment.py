@@ -1,10 +1,12 @@
 """Persistent rooms, shared-wall doors and room-local ceiling lights."""
 
+import re
 from dataclasses import asdict, dataclass, field, replace
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
 from .simulation import ROOM_ID
 
 ROOM_SIZES = {
@@ -113,6 +115,20 @@ class Opening:
 
 
 @dataclass
+class ResidentMember:
+    """An additional person, pet or companion character living in the home."""
+
+    id: str
+    name: str
+    kind: str
+    room_id: str
+    color: str = "#6c92b8"
+
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+@dataclass
 class Apartment:
     """The connected floor plan, independent of the bedroom's simulation."""
 
@@ -122,6 +138,10 @@ class Apartment:
     theme: str = DEFAULT_THEME
     furniture: dict[str, Furniture] = field(default_factory=dict)
     openings: dict[str, Opening] = field(default_factory=dict)
+    bindings: dict[str, str] = field(default_factory=dict)
+    rotations: dict[str, int] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
+    residents: dict[str, ResidentMember] = field(default_factory=dict)
 
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
@@ -181,6 +201,23 @@ class Apartment:
             if "openings" in data
             else cls._default_openings_for(spaces)
         )
+        bindings = dict(data.get("bindings", {}))
+        rotations = {
+            str(k): int(v)
+            for k, v in data.get("rotations", {}).items()
+            if v in VALID_ROTATIONS and v != 0
+        }
+        labels = {str(k): str(v) for k, v in data.get("labels", {}).items() if v}
+        residents = {
+            item["id"]: ResidentMember(
+                id=item["id"],
+                name=item["name"],
+                kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
+                room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
+                color=item.get("color", "#6c92b8"),
+            )
+            for item in data.get("residents", [])
+        }
         apartment = cls(
             spaces,
             doors,
@@ -188,8 +225,13 @@ class Apartment:
             data.get("theme", DEFAULT_THEME),
             furniture,
             openings,
+            bindings,
+            rotations,
+            labels,
+            residents,
         )
         apartment._prune_invalid_openings()
+        apartment._prune_invalid_bindings()
         return apartment
 
     def dump(self) -> dict:
@@ -201,6 +243,10 @@ class Apartment:
             "lights": [asdict(light) for light in self.lights.values()],
             "furniture": [asdict(item) for item in self.furniture.values()],
             "openings": [asdict(op) for op in self.openings.values()],
+            "bindings": dict(self.bindings),
+            "rotations": dict(self.rotations),
+            "labels": dict(self.labels),
+            "residents": [asdict(member) for member in self.residents.values()],
         }
 
     def add_space(
@@ -411,7 +457,11 @@ class Apartment:
             for item_id, item in self.furniture.items()
             if item.room_id != room_id
         }
+        for member in self.residents.values():
+            if member.room_id == room_id:
+                member.room_id = ROOM_ID
         self._prune_invalid_openings()
+        self._prune_invalid_bindings()
 
     @staticmethod
     def _wall_cell(space: Space, side: str, offset: int) -> tuple[str, int, int]:
@@ -449,6 +499,47 @@ class Apartment:
         )
         return left and right
 
+    def _shared_rooms_for_cell(
+        self, axis: str, fixed: int, along: int
+    ) -> tuple[str, str] | None:
+        if axis == "horizontal":
+            first = next(
+                (
+                    s.id
+                    for s in self.spaces.values()
+                    if s.y + s.height == fixed and s.x <= along < s.x + s.width
+                ),
+                None,
+            )
+            second = next(
+                (
+                    s.id
+                    for s in self.spaces.values()
+                    if s.y == fixed and s.x <= along < s.x + s.width
+                ),
+                None,
+            )
+        else:
+            first = next(
+                (
+                    s.id
+                    for s in self.spaces.values()
+                    if s.x + s.width == fixed and s.y <= along < s.y + s.height
+                ),
+                None,
+            )
+            second = next(
+                (
+                    s.id
+                    for s in self.spaces.values()
+                    if s.x == fixed and s.y <= along < s.y + s.height
+                ),
+                None,
+            )
+        if first and second:
+            return (first, second)
+        return None
+
     def _door_on_cell(self, axis: str, fixed: int, along: int) -> bool:
         for door in self.doors:
             if door.axis != axis:
@@ -481,6 +572,151 @@ class Apartment:
             seen_cells.add(cell)
             kept[op_id] = op
         self.openings = kept
+        self._prune_invalid_bindings()
+
+    def _prune_invalid_bindings(self) -> None:
+        self.bindings = {
+            key: entity_id
+            for key, entity_id in self.bindings.items()
+            if (
+                key.startswith("furniture:") and key.partition(":")[2] in self.furniture
+            )
+            or (key.startswith("opening:") and key.partition(":")[2] in self.openings)
+        }
+        self.rotations = {
+            item_id: rot
+            for item_id, rot in self.rotations.items()
+            if item_id in self.furniture and rot in VALID_ROTATIONS and rot != 0
+        }
+        self.labels = {
+            key: label
+            for key, label in self.labels.items()
+            if label
+            and (
+                (
+                    key.startswith("furniture:")
+                    and key.partition(":")[2] in self.furniture
+                )
+                or (
+                    key.startswith("opening:")
+                    and key.partition(":")[2] in self.openings
+                )
+                or (key.startswith("fixture:") and key.partition(":")[2] in self.lights)
+            )
+        }
+
+    def set_binding(
+        self, target_type: str, target_id: str, entity_id: str | None
+    ) -> None:
+        """Bind or unbind a Home Assistant entity on a furniture or opening object."""
+        if target_type == "furniture":
+            self.get_furniture(target_id)
+        elif target_type == "opening":
+            if target_id not in self.openings:
+                raise HomeAssistantError("invalid_opening")
+        else:
+            raise HomeAssistantError("invalid_entity")
+        key = f"{target_type}:{target_id}"
+        if entity_id is None:
+            self.bindings.pop(key, None)
+        else:
+            self.bindings[key] = entity_id
+
+    def rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
+        """Rotate a furniture item by 90 degrees or set an explicit rotation."""
+        self.get_furniture(item_id)
+        if rotation is None:
+            next_rot = (self.rotations.get(item_id, 0) + 90) % 360
+        else:
+            if rotation not in VALID_ROTATIONS:
+                raise HomeAssistantError("invalid_rotation")
+            next_rot = rotation
+        if next_rot == 0:
+            self.rotations.pop(item_id, None)
+        else:
+            self.rotations[item_id] = next_rot
+        return next_rot
+
+    def rename_object(self, target_type: str, target_id: str, name: str) -> None:
+        """Set or clear a custom display label for a placed object."""
+        if target_type == "furniture":
+            self.get_furniture(target_id)
+        elif target_type == "opening":
+            if target_id not in self.openings:
+                raise HomeAssistantError("invalid_opening")
+        elif target_type == "fixture":
+            self.get_light(target_id)
+        else:
+            raise HomeAssistantError("invalid_object_name")
+        cleaned = name.strip()
+        if len(cleaned) > 40:
+            raise HomeAssistantError("invalid_object_name")
+        key = f"{target_type}:{target_id}"
+        if not cleaned:
+            self.labels.pop(key, None)
+        else:
+            self.labels[key] = cleaned
+
+    @staticmethod
+    def _clean_resident_name(name: str) -> str:
+        cleaned = name.strip()
+        if not cleaned or len(cleaned) > 30:
+            raise HomeAssistantError("invalid_resident_name")
+        return cleaned
+
+    @staticmethod
+    def _clean_resident_color(color: str | None) -> str:
+        if color and _HEX_COLOR_RE.match(color):
+            return color
+        return "#6c92b8"
+
+    def add_resident(
+        self, name: str, kind: str, room_id: str, color: str = "#6c92b8"
+    ) -> ResidentMember:
+        """Add a new person, pet or companion character to the apartment."""
+        if len(self.residents) >= MAX_RESIDENTS:
+            raise HomeAssistantError("too_many_residents")
+        if kind not in RESIDENT_KINDS:
+            raise HomeAssistantError("invalid_resident")
+        if room_id not in self.spaces:
+            raise HomeAssistantError("invalid_space")
+        cleaned_name = self._clean_resident_name(name)
+        cleaned_color = self._clean_resident_color(color)
+        member = ResidentMember(uuid4().hex, cleaned_name, kind, room_id, cleaned_color)
+        self.residents[member.id] = member
+        return member
+
+    def update_resident(
+        self,
+        resident_id: str,
+        *,
+        name: str | None = None,
+        kind: str | None = None,
+        room_id: str | None = None,
+        color: str | None = None,
+    ) -> ResidentMember:
+        """Update an existing additional resident."""
+        if (member := self.residents.get(resident_id)) is None:
+            raise HomeAssistantError("invalid_resident")
+        if name is not None:
+            member.name = self._clean_resident_name(name)
+        if kind is not None:
+            if kind not in RESIDENT_KINDS:
+                raise HomeAssistantError("invalid_resident")
+            member.kind = kind
+        if room_id is not None:
+            if room_id not in self.spaces:
+                raise HomeAssistantError("invalid_space")
+            member.room_id = room_id
+        if color is not None:
+            member.color = self._clean_resident_color(color)
+        return member
+
+    def remove_resident(self, resident_id: str) -> ResidentMember:
+        """Remove an additional resident from the apartment."""
+        if (member := self.residents.pop(resident_id, None)) is None:
+            raise HomeAssistantError("invalid_resident")
+        return member
 
     def add_opening(self, room_id: str, side: str, offset: int, kind: str) -> Opening:
         """Add a window or door opening to a valid wall cell."""
@@ -507,6 +743,31 @@ class Apartment:
         if opening_id not in self.openings:
             raise HomeAssistantError("invalid_opening")
         del self.openings[opening_id]
+        self._prune_invalid_bindings()
+
+    def move_opening(
+        self, opening_id: str, room_id: str, side: str, offset: int
+    ) -> Opening:
+        """Move an existing window or door opening to another valid wall cell."""
+        if (opening := self.openings.get(opening_id)) is None:
+            raise HomeAssistantError("invalid_opening")
+        if (space := self.spaces.get(room_id)) is None:
+            raise HomeAssistantError("invalid_space")
+        cell = self._wall_cell(space, side, offset)
+        shared = self._is_shared_cell(*cell)
+        if (opening.kind == "door") != shared:
+            raise HomeAssistantError("invalid_opening")
+        if self._door_on_cell(*cell) or any(
+            op.id != opening_id
+            and (s := self.spaces.get(op.room_id)) is not None
+            and self._wall_cell(s, op.side, op.offset) == cell
+            for op in self.openings.values()
+        ):
+            raise HomeAssistantError("opening_occupied")
+        opening.room_id = room_id
+        opening.side = side
+        opening.offset = offset
+        return opening
 
     def remove_door(self, x: float, y: float, axis: str) -> None:
         """Remove a structural shared-wall door opening."""
@@ -515,6 +776,52 @@ class Apartment:
                 del self.doors[index]
                 return
         raise HomeAssistantError("invalid_opening")
+
+    def move_door(
+        self, x: float, y: float, axis: str, room_id: str, side: str, offset: int
+    ) -> Door:
+        """Move a structural shared-wall door to another shared wall cell."""
+        match_idx = next(
+            (
+                index
+                for index, door in enumerate(self.doors)
+                if door.axis == axis
+                and abs(door.x - x) < 0.05
+                and abs(door.y - y) < 0.05
+            ),
+            None,
+        )
+        if match_idx is None:
+            raise HomeAssistantError("invalid_opening")
+        if (space := self.spaces.get(room_id)) is None:
+            raise HomeAssistantError("invalid_space")
+        cell = self._wall_cell(space, side, offset)
+        shared_rooms = self._shared_rooms_for_cell(*cell)
+        if shared_rooms is None:
+            raise HomeAssistantError("invalid_opening")
+        target_door = self.doors[match_idx]
+        cell_axis, cell_fixed, cell_along = cell
+        door_occupied = any(
+            other is not target_door
+            and other.axis == cell_axis
+            and abs((other.y if cell_axis == "horizontal" else other.x) - cell_fixed)
+            < 0.05
+            and cell_along - 0.01
+            < (other.x if cell_axis == "horizontal" else other.y)
+            < cell_along + 1.01
+            for other in self.doors
+        )
+        if door_occupied or any(
+            (s := self.spaces.get(op.room_id)) is not None
+            and self._wall_cell(s, op.side, op.offset) == cell
+            for op in self.openings.values()
+        ):
+            raise HomeAssistantError("opening_occupied")
+        door_x = cell_along + 0.5 if cell_axis == "horizontal" else float(cell_fixed)
+        door_y = float(cell_fixed) if cell_axis == "horizontal" else cell_along + 0.5
+        moved = Door(shared_rooms, door_x, door_y, cell_axis)
+        self.doors[match_idx] = moved
+        return moved
 
     def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:
         """Put an item in a room and designate its first bedroom chair for reading."""

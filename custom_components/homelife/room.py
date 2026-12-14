@@ -1,12 +1,19 @@
 """Home Assistant lifecycle, storage and device input for the room."""
 
+import math
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
-from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_OFF,
+    STATE_ON,
+)
 from homeassistant.core import (
     Context,
     Event,
@@ -33,7 +40,12 @@ from .apartment import (
     Apartment,
     CeilingLight,
 )
-from .const import DOMAIN, LIGHT_CONTROL_DOMAINS, SIGNAL_ROOM
+from .const import (
+    DOMAIN,
+    ENTITY_LINK_DOMAINS,
+    LIGHT_CONTROL_DOMAINS,
+    SIGNAL_ROOM,
+)
 from .simulation import (
     CHAIR_SPOTS,
     FATIGUE_PER_SECOND,
@@ -52,6 +64,7 @@ CONFIRM_SECONDS = 30
 VISIT_DEPART_AFTER = 7
 VISIT_WALK_SECONDS = 3
 VISIT_STAY_SECONDS = 12
+MAX_JOURNAL_ENTRIES = 20
 
 
 def _light_value(state: State | None) -> str:
@@ -95,7 +108,12 @@ class RoomRuntime:
         self.room = Room()
         self.apartment = Apartment.starter()
         self.weather_entity_id: str | None = None
+        self.lamp_room_id: str | None = None
+        self.lamp_position: tuple[int, int] | None = None
+        self.lamp_hidden: bool = False
+        self.journal: list[dict[str, Any]] = []
         self._light_states: dict[str, str] = {}
+        self._bound_entities: set[str] = set()
         self.light = "unavailable"
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
@@ -109,6 +127,18 @@ class RoomRuntime:
         if saved := await self.store.async_load():
             self.apartment = Apartment.restore(saved["apartment"])
             self.weather_entity_id = saved.get("weather_entity_id")
+            lamp_room_id = saved.get("lamp_room_id")
+            self.lamp_room_id = (
+                lamp_room_id if lamp_room_id in self.apartment.spaces else None
+            )
+            raw_lamp_pos = saved.get("lamp_position")
+            self.lamp_position = (
+                (int(raw_lamp_pos[0]), int(raw_lamp_pos[1]))
+                if isinstance(raw_lamp_pos, (list, tuple)) and len(raw_lamp_pos) == 2
+                else None
+            )
+            self.lamp_hidden = bool(saved.get("lamp_hidden", False))
+            self.journal = list(saved.get("journal", []))[-MAX_JOURNAL_ENTRIES:]
             resident = Resident(**saved["resident"])
             resident.activity = Activity(resident.activity)
             downtime = max(0, now - saved["saved_at"])
@@ -164,6 +194,7 @@ class RoomRuntime:
         if self.room.light_id == entity_id:
             return
         self.room.light_id = entity_id
+        self.lamp_hidden = False
         self.room.tutorial = Tutorial.GAME_ON
         self._confirm_until = 0
         self._confirm_context = None
@@ -253,6 +284,35 @@ class RoomRuntime:
         self._changed(now)
 
     @callback
+    def async_move_lamp(self, room_id: str, x: int, y: int) -> None:
+        """Move the bedroom desk lamp to a custom position or room."""
+        if room_id not in self.apartment.spaces:
+            raise HomeAssistantError("invalid_space")
+        self.lamp_room_id = room_id
+        self.lamp_position = (x, y)
+        self.lamp_hidden = False
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_lamp(self) -> None:
+        """Hide and unbind the bedroom desk lamp."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        before = self._bedroom_lit()
+        self.room.light_id = None
+        self.lamp_hidden = True
+        self.lamp_room_id = None
+        self.lamp_position = None
+        self._confirm_until = 0
+        self._confirm_context = None
+        now = dt_util.utcnow().timestamp()
+        if self.room.tutorial != Tutorial.DONE:
+            self.room.tutorial = Tutorial.CONNECT
+        self._watch_light()
+        self._update_bedroom(before, now, lights_out=False)
+        self._changed(now)
+
+    @callback
     def async_add_opening(self, room_id: str, side: str, offset: int, kind: str) -> str:
         """Add a window or door opening to a room wall."""
         opening = self.apartment.add_opening(room_id, side, offset, kind)
@@ -260,10 +320,28 @@ class RoomRuntime:
         return opening.id
 
     @callback
+    def async_move_opening(
+        self, opening_id: str, room_id: str, side: str, offset: int
+    ) -> None:
+        """Move an existing window or door opening to another wall cell."""
+        self.apartment.move_opening(opening_id, room_id, side, offset)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
     def async_remove_opening(self, opening_id: str) -> None:
         """Remove a window or door opening from the layout."""
         self.apartment.remove_opening(opening_id)
+        self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_move_door(
+        self, x: float, y: float, axis: str, room_id: str, side: str, offset: int
+    ) -> dict[str, Any]:
+        """Move a structural shared-wall door opening."""
+        door = self.apartment.move_door(x, y, axis, room_id, side, offset)
+        self._changed(dt_util.utcnow().timestamp())
+        return asdict(door)
 
     @callback
     def async_remove_door(self, x: float, y: float, axis: str) -> None:
@@ -276,6 +354,10 @@ class RoomRuntime:
         """Remove the item and resolve activity or traces tied to the reading chair."""
         self.apartment.get_furniture(item_id)
         del self.apartment.furniture[item_id]
+        self.apartment.bindings.pop(f"furniture:{item_id}", None)
+        self.apartment.rotations.pop(item_id, None)
+        self.apartment.labels.pop(f"furniture:{item_id}", None)
+        self._watch_light()
         now = dt_util.utcnow().timestamp()
         if item_id == READING_CHAIR_ID:
             self.room.chair_spot = None
@@ -300,6 +382,92 @@ class RoomRuntime:
             self._changed(dt_util.utcnow().timestamp())
 
     @callback
+    def async_rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
+        """Rotate a furniture item by 90 degrees or set an explicit angle."""
+        angle = self.apartment.rotate_furniture(item_id, rotation)
+        self._changed(dt_util.utcnow().timestamp())
+        return angle
+
+    @callback
+    def async_rename_object(self, target_type: str, target_id: str, name: str) -> None:
+        """Set or clear a custom display name on a placed object."""
+        self.apartment.rename_object(target_type, target_id, name)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_add_resident(
+        self, name: str, kind: str, room_id: str, color: str = "#6c92b8"
+    ) -> str:
+        """Add a new person, pet or companion character and log to the journal."""
+        member = self.apartment.add_resident(name, kind, room_id, color)
+        now = dt_util.utcnow().timestamp()
+        self._log_journal(
+            now,
+            resident_id=member.id,
+            resident_name=member.name,
+            room_id=member.room_id,
+            event="resident_joined",
+            detail=member.kind,
+        )
+        self._changed(now)
+        return member.id
+
+    @callback
+    def async_update_resident(
+        self,
+        resident_id: str,
+        *,
+        name: str | None = None,
+        kind: str | None = None,
+        room_id: str | None = None,
+        color: str | None = None,
+    ) -> None:
+        """Update an additional resident's profile."""
+        self.apartment.update_resident(
+            resident_id, name=name, kind=kind, room_id=room_id, color=color
+        )
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_resident(self, resident_id: str) -> None:
+        """Remove an additional resident and log to the journal."""
+        member = self.apartment.remove_resident(resident_id)
+        now = dt_util.utcnow().timestamp()
+        self._log_journal(
+            now,
+            resident_id=member.id,
+            resident_name=member.name,
+            room_id=member.room_id,
+            event="resident_left",
+            detail=member.kind,
+        )
+        self._changed(now)
+
+    @callback
+    def _log_journal(
+        self,
+        now: float,
+        *,
+        resident_id: str,
+        resident_name: str,
+        room_id: str,
+        event: str,
+        detail: str | None = None,
+    ) -> None:
+        self.journal.append(
+            {
+                "at": round(now, 1),
+                "resident_id": resident_id,
+                "resident_name": resident_name,
+                "room_id": room_id,
+                "event": event,
+                "detail": detail,
+            }
+        )
+        if len(self.journal) > MAX_JOURNAL_ENTRIES:
+            self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
+
+    @callback
     def snapshot(self, now: float) -> dict[str, Any]:
         """Read the authoritative room for both camera views."""
         room = self.room
@@ -308,12 +476,15 @@ class RoomRuntime:
         return {
             "id": ROOM_ID,
             "weather_entity_id": self.weather_entity_id,
-            "apartment": self._apartment_snapshot(),
+            "apartment": self._apartment_snapshot(now),
             "lamp": {
                 "id": "lamp",
                 "entity_id": room.light_id,
                 "name": state.name if state else room.light_id,
                 "state": self.light,
+                "room_id": self.lamp_room_id or ROOM_ID,
+                "position": list(self.lamp_position) if self.lamp_position else None,
+                "hidden": self.lamp_hidden,
             },
             "tutorial": room.tutorial,
             "bedroom_ready": self._bedroom_ready(),
@@ -335,6 +506,8 @@ class RoomRuntime:
                 "position": room.book_position(),
                 "trace": asdict(room.trace) if room.trace else None,
             },
+            "environment": self._environment_snapshot(),
+            "journal": list(self.journal),
         }
 
     @callback
@@ -405,6 +578,9 @@ class RoomRuntime:
         if self._command_running:
             raise HomeAssistantError("light_busy")
         self.apartment.remove_space(room_id)
+        if self.lamp_room_id == room_id:
+            self.lamp_room_id = None
+            self.lamp_position = None
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
@@ -417,6 +593,7 @@ class RoomRuntime:
         before = self._bedroom_lit()
         was_ready = self._bedroom_ready()
         del self.apartment.lights[fixture.id]
+        self.apartment.labels.pop(f"fixture:{fixture.id}", None)
         self._watch_light()
         now = dt_util.utcnow().timestamp()
         if was_ready and not self._bedroom_ready():
@@ -428,14 +605,78 @@ class RoomRuntime:
 
     @callback
     def async_move_fixture(
-        self, light_id: str, x: int, y: int, expected: tuple[int, int] | None = None
+        self,
+        light_id: str,
+        x: int,
+        y: int,
+        expected: tuple[int, int] | None = None,
+        room_id: str | None = None,
     ) -> None:
-        """Move a ceiling light unless its position changed while editing."""
+        """Move a ceiling light within or across rooms unless it changed elsewhere."""
         light = self.apartment.get_light(light_id)
         if expected is not None and (light.x, light.y) != expected:
             raise HomeAssistantError("fixture_moved")
-        light.x, light.y = x, y
+        now = dt_util.utcnow().timestamp()
+        if room_id is not None and room_id != light.room_id:
+            if room_id not in self.apartment.spaces:
+                raise HomeAssistantError("invalid_space")
+            if light.entity_id:
+                self._validate_fixture_binding(room_id, light.entity_id)
+            before = self._bedroom_lit()
+            light.room_id = room_id
+            light.x, light.y = x, y
+            self._update_bedroom(before, now, lights_out=False)
+        else:
+            light.x, light.y = x, y
+        self._changed(now)
+
+    @callback
+    def async_bind_object(
+        self, target_type: str, target_id: str, entity_id: str | None
+    ) -> None:
+        """Link or unlink a Home Assistant entity or sensor to a diorama object."""
+        if entity_id is not None:
+            state = self.hass.states.get(entity_id)
+            if state is None or state.domain not in ENTITY_LINK_DOMAINS:
+                raise HomeAssistantError("invalid_entity")
+        self.apartment.set_binding(target_type, target_id, entity_id)
+        self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
+
+    async def async_toggle_object(
+        self, target_type: str, target_id: str, *, context: Context
+    ) -> None:
+        """Toggle or actuate the Home Assistant entity linked to a diorama object."""
+        entity_id = self.apartment.bindings.get(f"{target_type}:{target_id}")
+        if not entity_id:
+            raise HomeAssistantError("invalid_entity")
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unavailable", "unknown"):
+            raise HomeAssistantError("entity_unavailable")
+        domain = state.domain
+        if domain in ("light", "switch", "fan", "humidifier"):
+            service = SERVICE_TURN_OFF if state.state == STATE_ON else SERVICE_TURN_ON
+        elif domain == "media_player":
+            service = (
+                SERVICE_TURN_OFF
+                if state.state in (STATE_ON, "playing", "paused", "idle", "buffering")
+                else SERVICE_TURN_ON
+            )
+        elif domain == "cover":
+            service = (
+                "close_cover" if state.state in ("open", "opening") else "open_cover"
+            )
+        elif domain == "lock":
+            service = "unlock" if state.state in ("locked", "locking") else "lock"
+        else:
+            raise HomeAssistantError("invalid_entity")
+        await self.hass.services.async_call(
+            domain,
+            service,
+            {"entity_id": entity_id},
+            blocking=True,
+            context=context,
+        )
 
     @callback
     def async_bind_fixture(self, light_id: str, entity_id: str | None) -> None:
@@ -536,8 +777,211 @@ class RoomRuntime:
             )
         )
 
+    def _room_temperatures(self) -> dict[str, float]:
+        """Read temperature sensors and climate current_temperature per room in °C."""
+        temps: dict[str, float] = {}
+        for key, entity_id in self.apartment.bindings.items():
+            kind, _, obj_id = key.partition(":")
+            if kind == "furniture":
+                obj = self.apartment.furniture.get(obj_id)
+                room_id = obj.room_id if obj else None
+            elif kind == "opening":
+                op = self.apartment.openings.get(obj_id)
+                room_id = op.room_id if op else None
+            else:
+                room_id = None
+            if not room_id or (state := self.hass.states.get(entity_id)) is None:
+                continue
+            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+            raw_val: Any = None
+            if state.domain == "climate":
+                raw_val = state.attributes.get("current_temperature")
+                unit = unit or self.hass.config.units.temperature_unit
+            elif state.domain == "sensor" and (
+                state.attributes.get("device_class") == "temperature"
+                or unit in ("°C", "°F")
+            ):
+                raw_val = state.state
+            if raw_val in (None, "unknown", "unavailable"):
+                continue
+            try:
+                val = float(raw_val)
+            except TypeError, ValueError:
+                continue
+            if not math.isfinite(val):
+                continue
+            if unit == "°F":
+                val = (val - 32.0) * 5.0 / 9.0
+            temps[room_id] = round(val, 1)
+        return temps
+
+    def _weather_condition(self) -> str | None:
+        if self.weather_entity_id:
+            state = self.hass.states.get(self.weather_entity_id)
+            if state and state.state not in ("unknown", "unavailable", ""):
+                return state.state
+            return None
+        for state in self.hass.states.async_all("weather"):
+            if state.state not in ("unknown", "unavailable", ""):
+                return state.state
+        return None
+
+    def _environment_snapshot(self) -> dict[str, Any]:
+        return {
+            "room_temperatures": self._room_temperatures(),
+            "weather": self._weather_condition(),
+        }
+
+    def _resident_members_snapshot(
+        self, now: float, lit_rooms: set[str]
+    ) -> list[dict[str, Any]]:
+        """Compute live room, furniture target and activity for added residents."""
+        if not self.apartment.residents:
+            return []
+        temps = self._room_temperatures()
+        weather = self._weather_condition()
+        space_ids = list(self.apartment.spaces)
+        result: list[dict[str, Any]] = []
+        slot_base = int(now // 55)
+        for member in self.apartment.residents.values():
+            seed = sum(ord(ch) for ch in member.id)
+            slot = slot_base + seed
+            if member.room_id not in self.apartment.spaces or not space_ids:
+                current_room_id = ROOM_ID
+            elif slot % 2 == 0 or len(space_ids) == 1:
+                current_room_id = member.room_id
+            else:
+                current_room_id = space_ids[(slot // 2) % len(space_ids)]
+
+            temp = temps.get(current_room_id)
+            comfort = (
+                "cold"
+                if temp is not None and temp < 19.0
+                else "hot"
+                if temp is not None and temp > 27.0
+                else "cozy"
+            )
+            room_items = [
+                item
+                for item in self.apartment.furniture.values()
+                if item.room_id == current_room_id
+            ]
+            room_windows = [
+                op
+                for op in self.apartment.openings.values()
+                if op.room_id == current_room_id and op.kind in ("window", "patio_door")
+            ]
+            room_lit = current_room_id in lit_rooms
+
+            target_item = None
+            activity = "rest"
+            if comfort == "cold" and (
+                beds := [i for i in room_items if i.kind == "bed"]
+            ):
+                target_item = beds[0]
+                activity = "sleep"
+            elif comfort == "hot" and (
+                acs := [i for i in room_items if i.kind == "air_conditioner"]
+            ):
+                target_item = acs[0]
+                activity = "hot_rest"
+            elif comfort == "cold":
+                activity = "cold_rest"
+            elif comfort == "hot":
+                activity = "hot_rest"
+            elif (
+                weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
+            ):
+                activity = "window"
+            elif not room_lit and (beds := [i for i in room_items if i.kind == "bed"]):
+                target_item = beds[0]
+                activity = "sleep"
+            else:
+                tvs = [
+                    i
+                    for i in room_items
+                    if i.kind == "tv"
+                    and (b := self.apartment.bindings.get(f"furniture:{i.id}"))
+                    and (st := self.hass.states.get(b))
+                    and st.state in (STATE_ON, "playing")
+                ]
+                if tvs:
+                    target_item = tvs[0]
+                    activity = "tv"
+                else:
+                    candidates = [
+                        i
+                        for i in room_items
+                        if i.kind
+                        in (
+                            "sofa",
+                            "chair",
+                            "dining_table",
+                            "desk",
+                            "bookcase",
+                            "kitchen_counter",
+                            "rug",
+                            "runner_rug",
+                        )
+                    ]
+                    if candidates:
+                        target_item = candidates[(slot // 2) % len(candidates)]
+                        if target_item.kind in ("sofa", "chair", "dining_table"):
+                            activity = "sit"
+                        elif target_item.kind in ("desk", "bookcase"):
+                            activity = "read"
+                        elif target_item.kind == "kitchen_counter":
+                            activity = "cook"
+                        else:
+                            activity = (
+                                "play" if member.kind in ("cat", "dog") else "rest"
+                            )
+
+            if target_item is not None:
+                x = target_item.x
+                y = target_item.y
+                if target_item.kind == "tv":
+                    y = min(84, y + 18)
+                elif target_item.kind in ("kitchen_counter", "bookcase"):
+                    y = min(84, y + 14)
+                furniture_id = target_item.id
+                furniture_kind = target_item.kind
+            elif activity == "window" and room_windows:
+                win = room_windows[0]
+                x = (
+                    50
+                    if win.side in ("north", "south")
+                    else (20 if win.side == "west" else 80)
+                )
+                y = (
+                    50
+                    if win.side in ("east", "west")
+                    else (20 if win.side == "north" else 80)
+                )
+                furniture_id = None
+                furniture_kind = None
+            else:
+                x = 34 + ((seed + slot) % 33)
+                y = 38 + ((seed * 3 + slot) % 30)
+                furniture_id = None
+                furniture_kind = None
+
+            result.append(
+                {
+                    **asdict(member),
+                    "current_room_id": current_room_id,
+                    "activity": activity,
+                    "x": x,
+                    "y": y,
+                    "furniture_id": furniture_id,
+                    "furniture_kind": furniture_kind,
+                    "comfort": comfort,
+                }
+            )
+        return result
+
     @callback
-    def _apartment_snapshot(self) -> dict:
+    def _apartment_snapshot(self, now: float) -> dict:
         data = self.apartment.dump()
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
@@ -572,6 +1016,37 @@ class RoomRuntime:
             )
         for space in data["spaces"]:
             space["lit"] = space["id"] in lit_rooms
+        enriched_bindings: dict[str, dict[str, Any]] = {}
+        for key, entity_id in self.apartment.bindings.items():
+            entity = self.hass.states.get(entity_id)
+            domain = entity.domain if entity else entity_id.partition(".")[0]
+            attributes = entity.attributes if entity else {}
+            brightness = (
+                attributes.get("brightness") if domain == LIGHT_DOMAIN else None
+            )
+            rgb = attributes.get("rgb_color") if domain == LIGHT_DOMAIN else None
+            if type(brightness) is not int or not 0 <= brightness <= 255:
+                brightness = None
+            if not (
+                isinstance(rgb, (list, tuple))
+                and len(rgb) == 3
+                and all(type(channel) is int and 0 <= channel <= 255 for channel in rgb)
+            ):
+                rgb = None
+            enriched_bindings[key] = {
+                "entity_id": entity_id,
+                "domain": domain,
+                "name": entity.name if entity else entity_id,
+                "state": entity.state if entity else "unavailable",
+                "unit": attributes.get(ATTR_UNIT_OF_MEASUREMENT),
+                "device_class": attributes.get("device_class"),
+                "brightness": brightness,
+                "rgb_color": rgb,
+                "current_temperature": attributes.get("current_temperature"),
+                "temperature": attributes.get("temperature"),
+            }
+        data["bindings"] = enriched_bindings
+        data["residents"] = self._resident_members_snapshot(now, lit_rooms)
         return data
 
     @callback
@@ -579,41 +1054,57 @@ class RoomRuntime:
         if self._light_listener is not None:
             self._light_listener()
             self._light_listener = None
-        entities = {fixture.entity_id for fixture in self.apartment.lights.values()}
-        entities.add(self.room.light_id)
-        entities.discard(None)
+        light_entities = {
+            fixture.entity_id for fixture in self.apartment.lights.values()
+        }
+        light_entities.add(self.room.light_id)
+        light_entities.discard(None)
         self._light_states = {
             entity_id: _light_value(self.hass.states.get(entity_id))
-            for entity_id in entities
+            for entity_id in light_entities
         }
+        self._bound_entities = set(self.apartment.bindings.values())
         self.light = self._light_states.get(self.room.light_id, "unavailable")
-        if entities:
+        watched = light_entities | self._bound_entities
+        if watched:
             self._light_listener = async_track_state_change_event(
-                self.hass, entities, self._light_changed
+                self.hass, watched, self._light_changed
             )
 
     @callback
     def _update_bedroom(self, previous: bool, now: float, *, lights_out: bool) -> None:
         if not self._bedroom_ready():
             return
+        prev_trace_at = self.room.trace.at if self.room.trace else None
         self.room.advance(now, lamp_on=previous)
         lit = self._bedroom_lit()
         if previous and not lit and lights_out:
             self.room.lights_out(now)
+            if self.room.trace and self.room.trace.at != prev_trace_at:
+                self._log_journal(
+                    now,
+                    resident_id=RESIDENT_ID,
+                    resident_name="Mori",
+                    room_id=ROOM_ID,
+                    event=self.room.trace.reason,
+                    detail=self.room.trace.location,
+                )
         elif not previous and lit:
             self.room.light_on(now)
 
     @callback
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
+        now = event.time_fired.timestamp()
         if entity_id not in self._light_states:
+            if entity_id in self._bound_entities:
+                self._schedule_and_publish(now)
             return
         bedroom_was_lit = self._bedroom_lit()
         old = _light_value(event.data["old_state"])
         new = _light_value(event.data["new_state"])
         previous = self._light_states[entity_id]
         self._light_states[entity_id] = new
-        now = event.time_fired.timestamp()
         if entity_id == self.room.light_id:
             self.light = new
             self._update_tutorial(event, previous, old, new, now)
@@ -723,5 +1214,9 @@ class RoomRuntime:
             "saved_at": dt_util.utcnow().timestamp(),
             "apartment": self.apartment.dump(),
             "weather_entity_id": self.weather_entity_id,
+            "lamp_room_id": self.lamp_room_id,
+            "lamp_position": list(self.lamp_position) if self.lamp_position else None,
+            "lamp_hidden": self.lamp_hidden,
+            "journal": list(self.journal),
             **room,
         }

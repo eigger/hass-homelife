@@ -56,6 +56,11 @@ class HomeLifePanel extends HTMLElement {
     this.diorama = new DioramaView(this.find(".diorama-workspace"), {
       request: (command, payload) => this.request(command, payload),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
+      listEntities: (domain) =>
+        this._hass.callWS({
+          type: "homelife/entities",
+          ...(domain ? { domain } : {}),
+        }),
       openLampDialog: () => this.chooseLight(),
       onHeadingChange: () => this.render(),
     });
@@ -282,7 +287,7 @@ class HomeLifePanel extends HTMLElement {
       this.diorama.setEditing(false);
       this.render();
     } else if (action === "edit-mode") {
-      if (!this.live || this.pending) return;
+      if (!this.live) return;
       this.diorama.setEditing(true);
       this.render();
     }
@@ -298,7 +303,7 @@ class HomeLifePanel extends HTMLElement {
     const liveBtn = this.find("[data-action=live-mode]");
     const editBtn = this.find("[data-action=edit-mode]");
     liveBtn.disabled = !room?.apartment;
-    editBtn.disabled = !room?.apartment || !this.live || this.pending;
+    editBtn.disabled = !room?.apartment || !this.live;
     liveBtn.setAttribute("aria-pressed", String(!this.diorama.editing));
     editBtn.setAttribute("aria-pressed", String(this.diorama.editing));
     this.find("dialog [type=submit]").disabled =

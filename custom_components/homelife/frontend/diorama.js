@@ -16,8 +16,20 @@ export const dioramaLayout = `
         <span class="diorama-hint" data-text="dioramaOrbitHint"></span>
         <span class="diorama-room-badge" hidden></span>
         <div class="diorama-book-reason" role="status" hidden></div>
+        <div class="diorama-entity-badge" role="status" hidden></div>
+        <div class="diorama-sensor-layer" hidden></div>
+        <div class="diorama-journal-drawer" hidden>
+          <div class="journal-head">
+            <strong data-diorama-text="journalTitle"></strong>
+            <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
+          </div>
+          <ul class="journal-list"></ul>
+          <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
+        </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="diorama-camera-bar">
+          <button type="button" data-diorama-action="show-sensors" data-diorama-text="showSensors" aria-pressed="false"></button>
+          <button type="button" data-diorama-action="journal" data-diorama-text="journalButton" aria-pressed="false"></button>
           <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
           <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
           <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
@@ -39,6 +51,7 @@ export const dioramaLayout = `
       <div class="edit-tabs" role="tablist">
         <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="objects" data-diorama-text="editTabObjects" aria-selected="true"></button>
         <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="rooms" data-diorama-text="editTabRooms" aria-selected="false"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="residents" data-diorama-text="editTabResidents" aria-selected="false"></button>
         <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
       </div>
       <div class="edit-panel" data-edit-panel="objects">
@@ -54,6 +67,7 @@ export const dioramaLayout = `
           </details>
           <div class="placement-actions">
             <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
+            <button type="button" data-diorama-action="rotate-draft" data-diorama-text="rotateObject" hidden></button>
             <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
             <button class="danger" type="button" data-diorama-action="remove-placement" data-diorama-text="deleteObject" hidden></button>
           </div>
@@ -69,26 +83,43 @@ export const dioramaLayout = `
           <div class="placement-actions">
             <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
             <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+            <button class="danger" type="button" data-diorama-action="remove-opening-draft" data-diorama-text="deleteObject" hidden></button>
           </div>
         </form>
         <div class="object-inspector" hidden>
           <div class="inspector-head">
-            <strong class="object-name"></strong>
+            <span class="object-icon" aria-hidden="true"></span>
+            <div class="inspector-title">
+              <strong class="object-name"></strong>
+              <span class="object-meta"></span>
+            </div>
           </div>
-          <div class="inspector-ha-slot"></div>
           <div class="object-actions">
-            <button type="button" data-diorama-action="toggle"></button>
-            <button type="button" data-diorama-action="bind" data-diorama-text="lightBinding"></button>
-            <button type="button" data-diorama-action="move" data-diorama-text="moveLight"></button>
-            <button type="button" data-diorama-action="move-furniture" data-diorama-text="moveFurniture"></button>
-            <button class="danger" type="button" data-diorama-action="remove-fixture" data-diorama-text="removeFixture"></button>
-            <button class="danger" type="button" data-diorama-action="remove-furniture" data-diorama-text="removeFurniture"></button>
-            <button class="danger" type="button" data-diorama-action="remove-opening" data-diorama-text="removeOpening"></button>
+            <button type="button" data-diorama-action="move-object" data-diorama-text="moveObject"></button>
+            <button type="button" data-diorama-action="rotate-object" data-diorama-text="rotateObject" hidden></button>
+            <button class="danger" type="button" data-diorama-action="delete-object" data-diorama-text="deleteObject"></button>
+          </div>
+          <form class="object-rename-form" hidden>
+            <label><span data-diorama-text="objectCustomName"></span><input name="objectName" maxlength="40"></label>
+            <button type="submit" data-diorama-text="saveObjectName"></button>
+          </form>
+          <div class="inspector-ha-card">
+            <div class="inspector-ha-head">
+              <span data-diorama-text="haSectionTitle"></span>
+              <span class="ha-domain-badge" hidden></span>
+            </div>
+            <p class="inspector-ha-slot"></p>
+            <div class="inspector-ha-actions">
+              <button type="button" data-diorama-action="link-entity"></button>
+              <button type="button" data-diorama-action="unlink-entity" data-diorama-text="haUnlink" hidden></button>
+              <button type="button" data-diorama-action="toggle-linked" hidden></button>
+            </div>
           </div>
         </div>
         <p class="inspector-empty" data-diorama-text="inspectorEmpty" hidden></p>
         <form class="plan-binding" hidden>
-          <label><span data-diorama-text="searchLights"></span><input name="search" type="search" autocomplete="off"></label>
+          <label class="binding-domain-row"><span data-diorama-text="haDomain"></span><select name="domain"></select></label>
+          <label><span data-diorama-text="searchEntities"></span><input name="search" type="search" autocomplete="off"></label>
           <label><span data-diorama-text="choose"></span><select name="entity"></select></label>
           <p class="binding-details"></p>
           <p class="binding-status" role="status"></p>
@@ -159,6 +190,31 @@ export const dioramaLayout = `
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>
+      <div class="edit-panel" data-edit-panel="residents" hidden>
+        <div class="resident-item mori-card">
+          <div class="resident-item-info">
+            <span class="resident-swatch" style="background:#98bd5e"></span>
+            <div class="resident-item-text">
+              <strong data-diorama-text="residentName"></strong>
+              <span class="mori-summary"></span>
+            </div>
+          </div>
+          <span class="ha-domain-badge" data-diorama-text="originalResident"></span>
+        </div>
+        <div class="resident-list"></div>
+        <button type="button" data-diorama-action="new-resident" data-diorama-text="addResident"></button>
+        <form class="plan-resident-form" hidden>
+          <label><span data-diorama-text="residentNameLabel"></span><input name="resName" maxlength="30" required></label>
+          <label><span data-diorama-text="residentKindLabel"></span><select name="resKind"></select></label>
+          <label><span data-diorama-text="residentRoomLabel"></span><select name="resRoom"></select></label>
+          <label><span data-diorama-text="residentColorLabel"></span></label>
+          <div class="color-swatches"></div>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="saveResident"></button>
+            <button type="button" data-diorama-action="cancel-resident" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+      </div>
       <div class="edit-panel" data-edit-panel="settings" hidden>
         <div class="diorama-source">
           <label for="diorama-source" data-text="weatherSource"></label>
@@ -187,6 +243,41 @@ export const dioramaLayout = `
 
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
 const sides = ["north", "east", "south", "west"];
+const LINK_DOMAINS = [
+  "light",
+  "switch",
+  "sensor",
+  "binary_sensor",
+  "climate",
+  "fan",
+  "media_player",
+  "cover",
+  "lock",
+  "humidifier",
+  "vacuum",
+];
+const TOGGLEABLE_DOMAINS = new Set([
+  "light",
+  "switch",
+  "fan",
+  "humidifier",
+  "media_player",
+  "cover",
+  "lock",
+]);
+const RESIDENT_KINDS = ["person_casual", "person_cozy", "cat", "dog", "robot", "mori"];
+const RESIDENT_COLORS = ["#6c92b8", "#d57a62", "#98bd5e", "#e5a365", "#8a72a8", "#5ea49c"];
+const DEFAULT_DOMAIN_BY_KIND = {
+  floor_lamp: "light",
+  window: "binary_sensor",
+  patio_door: "cover",
+  entry_door: "lock",
+  door: "binary_sensor",
+  air_conditioner: "climate",
+  air_purifier: "fan",
+  tv: "media_player",
+  plant: "sensor",
+};
 const OBJECT_CATEGORIES = {
   lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
@@ -228,6 +319,7 @@ const OBJECT_SVG = {
   patio_door: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M12 3v18M9 12h1M14 12h1"/>',
   entry_door: '<rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="1"/>',
   door: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 12h3"/>',
+  lamp: '<path d="M8 5h8l2 6H6zM12 11v8M9 19h6"/>',
 };
 
 const hasWeather = (state) => state && !["unknown", "unavailable", ""].includes(state.state);
@@ -260,7 +352,11 @@ function furnitureIcon(kind) {
   return svg;
 }
 
-function validSlotsForKind(world, kind) {
+function doorKeyOf(door) {
+  return `${door.axis},${Number(door.x).toFixed(2)},${Number(door.y).toFixed(2)}`;
+}
+
+function validSlotsForKind(world, kind, ignoreTarget = null) {
   if (!world?.spaces?.length || !kind) return [];
   const wallCell = (sp, side, offset) => {
     if (side === "north") return { axis: "horizontal", fixed: sp.y, along: sp.x + offset };
@@ -278,12 +374,14 @@ function validSlotsForKind(world, kind) {
   };
   const isOccupied = (cell) => {
     for (const d of world.doors ?? []) {
+      if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
       if (d.axis !== cell.axis) continue;
       const df = cell.axis === "horizontal" ? d.y : d.x;
       const da = cell.axis === "horizontal" ? d.x : d.y;
       if (Math.abs(df - cell.fixed) < 0.05 && da > cell.along - 0.01 && da < cell.along + 1.01) return true;
     }
     for (const op of world.openings ?? []) {
+      if (ignoreTarget?.openingId && op.id === ignoreTarget.openingId) continue;
       const sp = world.spaces.find((s) => s.id === op.room_id);
       if (!sp) continue;
       const other = wallCell(sp, op.side, op.offset);
@@ -311,12 +409,13 @@ function validSlotsForKind(world, kind) {
 }
 
 export class DioramaView {
-  constructor(root, { request, listLights, openLampDialog, onHeadingChange }) {
+  constructor(root, { request, listLights, listEntities, openLampDialog, onHeadingChange }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
     this.request = request;
     this.listLights = listLights;
+    this.listEntities = listEntities;
     this.openLampDialog = openLampDialog;
     this.onHeadingChange = onHeadingChange;
 
@@ -325,25 +424,36 @@ export class DioramaView {
     this.itemId = undefined;
     this.openingId = undefined;
     this.doorSelection = null;
+    this.lampSelected = false;
     this.editTab = "objects";
     this.pickerCategory = "lighting";
     this.addKind = null;
     this.resizeRoomId = null;
     this.resizeDims = "";
     this.openingDraftKind = null;
+    this.movingOpening = null;
     this.mode = "";
     this.editing = false;
     this.focused = false;
     this.topView = false;
     this.reasonOpen = false;
+    this.showSensors = false;
+    this.journalOpen = false;
+    this.editingResidentId = null;
+    this.residentColor = RESIDENT_COLORS[0];
     this.draft = null;
     this.preview = null;
+    this.liveEntityTarget = null;
+    this.sensorPills = new Map();
 
     this.roomSelect = this.find("#diorama-room");
     this.source = this.find("#diorama-source");
     this.hintEl = this.find(".diorama-hint");
     this.roomBadgeEl = this.find(".diorama-room-badge");
     this.bookReasonEl = this.find(".diorama-book-reason");
+    this.entityBadgeEl = this.find(".diorama-entity-badge");
+    this.sensorLayerEl = this.find(".diorama-sensor-layer");
+    this.journalDrawerEl = this.find(".diorama-journal-drawer");
     this.liveStatusEl = this.find(".diorama-live-status");
     this.fallbackEl = this.find(".diorama-fallback");
 
@@ -373,7 +483,7 @@ export class DioramaView {
     });
     const placement = this.find(".plan-placement");
     placement.addEventListener("change", (event) => {
-      if (event.target.name === "targetRoom" && this.draft && (!this.draft.objectId || this.draft.kind)) {
+      if (event.target.name === "targetRoom" && this.draft) {
         this.setDraftRoom(event.target.value);
       }
     });
@@ -392,8 +502,11 @@ export class DioramaView {
       void this.confirmOpeningPlacement();
     });
     this.find(".plan-binding").addEventListener("submit", (event) => void this.bindFixture(event));
+    this.find(".plan-binding [name=domain]").addEventListener("change", () => this.updateBindingOptions());
     this.find(".plan-binding [name=search]").addEventListener("input", () => this.updateBindingOptions());
     this.find(".plan-binding [name=entity]").addEventListener("change", () => this.updateBindingStatus());
+    this.find(".object-rename-form").addEventListener("submit", (event) => void this.renameSelectedObject(event));
+    this.find(".plan-resident-form").addEventListener("submit", (event) => void this.saveResident(event));
     root.addEventListener("click", (event) => void this.clicked(event));
 
     this._initCanvasInput();
@@ -471,14 +584,12 @@ export class DioramaView {
       if (pointers.size === 1 && !hadPinch) {
         movedDist += Math.hypot(dx, dy);
         if (draggingDraft && this.draft) {
-          if (!this.draft.objectId || this.draft.kind) {
-            const ptAny = this.renderer.floorPointAtAny(event.clientX, event.clientY);
-            if (ptAny) {
-              if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
-              this.setDraft(ptAny.x, ptAny.y);
-              this.wake();
-              return;
-            }
+          const ptAny = this.renderer.floorPointAtAny(event.clientX, event.clientY);
+          if (ptAny) {
+            if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
+            this.setDraft(ptAny.x, ptAny.y);
+            this.wake();
+            return;
           }
           const pt = this.renderer.floorPointAt(event.clientX, event.clientY, this.draft.roomId);
           if (pt) {
@@ -561,9 +672,10 @@ export class DioramaView {
           itemId: this.itemId,
           openingId: this.openingId,
           doorKey: this.doorSelection?.key ?? null,
+          lampSelected: this.lampSelected,
         });
         renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
-        renderer.setOpeningDraft(this.openingDraftKind);
+        renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
         renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
         renderer.setWeather(this.weather);
         this.wake();
@@ -581,14 +693,12 @@ export class DioramaView {
       return;
     }
     if (this.draft) {
-      if (!this.draft.objectId || this.draft.kind) {
-        const ptAny = this.renderer.floorPointAtAny(clientX, clientY);
-        if (ptAny) {
-          if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
-          this.setDraft(ptAny.x, ptAny.y);
-          this.wake();
-          return;
-        }
+      const ptAny = this.renderer.floorPointAtAny(clientX, clientY);
+      if (ptAny) {
+        if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
+        this.setDraft(ptAny.x, ptAny.y);
+        this.wake();
+        return;
       }
       const pt = this.renderer.floorPointAt(clientX, clientY, this.draft.roomId);
       if (pt) {
@@ -598,13 +708,10 @@ export class DioramaView {
       return;
     }
     const hit = this.renderer.pickAt(clientX, clientY);
-    if (!hit) return;
-    if (hit.type === "lamp") {
-      if (this.roomId !== this.room?.id || !this.editing) {
-        if (this.roomId !== this.room?.id) this.selectRoom(this.room.id);
-        void this.toggleLamp();
-      } else {
-        void this.toggleLamp();
+    if (!hit) {
+      if (!this.editing && this.liveEntityTarget) {
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
       }
       return;
     }
@@ -617,9 +724,19 @@ export class DioramaView {
       return;
     }
     if (!this.editing) {
+      if (hit.type === "lamp") {
+        const lampRoomId = this.room?.lamp?.room_id || this.room?.id;
+        if (lampRoomId && this.roomId !== lampRoomId) this.selectRoom(lampRoomId);
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
+        void this.toggleLamp();
+        return;
+      }
       if (hit.type === "fixture") {
         const light = this.world?.lights.find(({ id }) => id === hit.id);
         this.selectRoom(hit.roomId);
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
         if (light && light.state !== "unavailable") {
           void this.request("set_fixture", {
             light_id: light.id,
@@ -631,6 +748,26 @@ export class DioramaView {
       }
       if (hit.type === "opening" || hit.type === "furniture") {
         this.selectRoom(hit.roomId);
+        const key = `${hit.type}:${hit.id}`;
+        const binding = this.world?.bindings?.[key];
+        if (binding) {
+          this.liveEntityTarget = { type: hit.type, id: hit.id, key };
+          this.updateEntityBadge();
+          if (TOGGLEABLE_DOMAINS.has(binding.domain) && !["unavailable", "unknown"].includes(binding.state)) {
+            void this.request("toggle_object", { target_type: hit.type, target_id: hit.id });
+          }
+        } else {
+          this.liveEntityTarget = null;
+          this.updateEntityBadge();
+        }
+        return;
+      }
+      this.liveEntityTarget = null;
+      this.updateEntityBadge();
+      if (hit.type === "resident") {
+        if (hit.roomId) this.selectRoom(hit.roomId);
+        this.liveEntityTarget = { type: "resident", id: hit.id, isMori: hit.isMori };
+        this.updateEntityBadge();
         return;
       }
       if (hit.type === "door") {
@@ -643,10 +780,35 @@ export class DioramaView {
       }
       return;
     }
+    if (hit.type === "resident") {
+      if (hit.isMori) {
+        this.preserveScroll(() => {
+          this.editTab = "residents";
+          this.selectRoom(hit.roomId || this.room?.id);
+        });
+      } else {
+        const member = this.world?.residents?.find((r) => r.id === hit.id);
+        if (member) {
+          this.preserveScroll(() => {
+            this.editTab = "residents";
+            this.selectRoom(hit.roomId || member.current_room_id || this.room?.id);
+            this.openResidentForm(member);
+          });
+        }
+      }
+      return;
+    }
+    if (hit.type === "lamp") {
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId || this.room?.lamp?.room_id || this.room?.id, undefined, undefined, undefined, null, true);
+      });
+      return;
+    }
     if (hit.type === "opening") {
       this.preserveScroll(() => {
         this.editTab = "objects";
-        this.selectRoom(hit.roomId, undefined, undefined, hit.id, null);
+        this.selectRoom(hit.roomId, undefined, undefined, hit.id, null, false);
       });
       return;
     }
@@ -654,21 +816,21 @@ export class DioramaView {
       const targetRoom = hit.rooms.includes(this.roomId) ? this.roomId : hit.rooms[0];
       this.preserveScroll(() => {
         this.editTab = "objects";
-        this.selectRoom(targetRoom, undefined, undefined, undefined, hit);
+        this.selectRoom(targetRoom, undefined, undefined, undefined, hit, false);
       });
       return;
     }
     if (hit.type === "fixture") {
       this.preserveScroll(() => {
         this.editTab = "objects";
-        this.selectRoom(hit.roomId, hit.id, undefined);
+        this.selectRoom(hit.roomId, hit.id, undefined, undefined, null, false);
       });
       return;
     }
     if (hit.type === "furniture") {
       this.preserveScroll(() => {
         this.editTab = "objects";
-        this.selectRoom(hit.roomId, undefined, hit.id);
+        this.selectRoom(hit.roomId, undefined, hit.id, undefined, null, false);
       });
       return;
     }
@@ -796,6 +958,9 @@ export class DioramaView {
   setEditing(editing) {
     this.editing = Boolean(editing);
     this.renderer?.setEditMode(this.editing);
+    this.liveEntityTarget = null;
+    if (this.editing) this.journalOpen = false;
+    this.updateEntityBadge();
     if (!this.editing) {
       this.editTab = "objects";
       this.mode = "";
@@ -803,6 +968,9 @@ export class DioramaView {
       this.itemId = undefined;
       this.openingId = undefined;
       this.doorSelection = null;
+      this.lampSelected = false;
+      this.movingOpening = null;
+      this.editingResidentId = null;
       this.cancelPlacement(false);
       this.cancelOpeningPlacement(false);
     }
@@ -861,7 +1029,8 @@ export class DioramaView {
       const signature = world
         ? JSON.stringify([
             world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes,
-            world.lights, room.lamp, room.chair, room.resident.position, room.resident.activity,
+            world.lights, world.bindings, world.rotations, world.labels, world.residents,
+            room.lamp, room.chair, room.resident.position, room.resident.activity,
             room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id,
             room.book.trace?.location, room.book.trace?.at, room.tutorial,
           ])
@@ -875,6 +1044,7 @@ export class DioramaView {
             itemId: this.itemId,
             openingId: this.openingId,
             doorKey: this.doorSelection?.key ?? null,
+            lampSelected: this.lampSelected,
           });
         }
       }
@@ -923,12 +1093,15 @@ export class DioramaView {
       this.renderer?.exitPlacementCamera();
     }
 
-    this.root.querySelectorAll("[data-diorama-text]").forEach((node) => {
-      node.textContent = copy[node.dataset.dioramaText];
-    });
-    this.root.querySelectorAll("[data-diorama-label]").forEach((node) => {
-      node.setAttribute("aria-label", copy[node.dataset.dioramaLabel]);
-    });
+    if (this._lastCopy !== copy) {
+      this._lastCopy = copy;
+      this.root.querySelectorAll("[data-diorama-text]").forEach((node) => {
+        node.textContent = copy[node.dataset.dioramaText];
+      });
+      this.root.querySelectorAll("[data-diorama-label]").forEach((node) => {
+        node.setAttribute("aria-label", copy[node.dataset.dioramaLabel]);
+      });
+    }
 
     if (!world || !room) {
       this.roomSelect.disabled = true;
@@ -958,6 +1131,9 @@ export class DioramaView {
     if (this.doorSelection && !world.doors?.some((d) => d.axis === this.doorSelection.axis && Math.abs(d.x - this.doorSelection.x) < 0.05 && Math.abs(d.y - this.doorSelection.y) < 0.05)) {
       this.doorSelection = null;
     }
+    if (this.lampSelected && (room.lamp?.hidden || ((room.lamp?.room_id || room.id) !== selected.id && (!this.draft || this.draft.targetType !== "lamp")))) {
+      this.lampSelected = false;
+    }
 
     if (this.draft && !this.draftTargetIsCurrent()) {
       this.draft = null;
@@ -965,11 +1141,12 @@ export class DioramaView {
       this.renderer?.setDraft(null);
       this.renderer?.exitPlacementCamera();
     }
-    if (this.openingDraftKind && this.mode !== "add-opening") {
+    if (this.openingDraftKind && !["add-opening", "move-opening"].includes(this.mode)) {
       this.openingDraftKind = null;
+      this.movingOpening = null;
       this.renderer?.setOpeningDraft(null);
     }
-    if (["bind", "connect-existing"].includes(this.mode) && !this.bindingTargetIsCurrent()) {
+    if (["bind", "connect-existing", "bind-object", "bind-lamp"].includes(this.mode) && !this.bindingTargetIsCurrent()) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
       this.bindingLights = null;
@@ -991,6 +1168,7 @@ export class DioramaView {
       itemId: this.itemId,
       openingId: this.openingId,
       doorKey: this.doorSelection?.key ?? null,
+      lampSelected: this.lampSelected,
     });
 
     const focusBtn = this.find('[data-diorama-action="focus-room"]');
@@ -1066,8 +1244,9 @@ export class DioramaView {
     const switches = this.find(".fixture-switches");
     this.find(".no-fixtures").hidden = fixtures.length > 0;
     const switchSig = JSON.stringify([
-      this.pending,
-      this.lightId ?? null,
+      this.editing,
+      this.editing ? (this.lightId ?? null) : null,
+      copy.ceilingLight,
       fixtures.map((l, i) => [l.id, l.name ?? `${copy.ceilingLight} ${i + 1}`, l.state]),
     ]);
     if (switches.dataset.sig !== switchSig) {
@@ -1081,8 +1260,9 @@ export class DioramaView {
           btn.dataset.dioramaAction = "toggle-fixture";
           btn.dataset.lightId = light.id;
           btn.dataset.state = light.state;
-          btn.disabled = this.pending || light.state === "unavailable";
+          btn.disabled = !this.editing && light.state === "unavailable";
           btn.setAttribute("aria-pressed", String(light.state === "on"));
+          if (this.editing && light.id === this.lightId) btn.setAttribute("aria-current", "true");
           btn.textContent = `${name} · ${status}`;
           return btn;
         }),
@@ -1176,7 +1356,7 @@ export class DioramaView {
     this.find(".opening-placement").hidden = !placingOpening;
     if (placingOpening) this.refreshOpeningPlacement();
     const targetRoomLabel = this.find(".placement-room");
-    const canMoveCrossRoom = Boolean(this.draft && (!this.draft.objectId || this.draft.kind) && world.spaces.length > 1);
+    const canMoveCrossRoom = Boolean(this.draft && world.spaces.length > 1);
     targetRoomLabel.hidden = !canMoveCrossRoom;
     if (canMoveCrossRoom) {
       options(
@@ -1187,59 +1367,93 @@ export class DioramaView {
     }
     this.find(".placement-hint").textContent = copy[this.draft?.kind ? "placeFurniture" : "placeLight"];
     const removeDraft = this.find("[data-diorama-action=remove-placement]");
-    removeDraft.hidden = !this.draft?.objectId;
+    removeDraft.hidden = !this.draft?.objectId && this.draft?.targetType !== "lamp";
     removeDraft.disabled = this.pending;
+    const rotateDraftBtn = this.find("[data-diorama-action=rotate-draft]");
+    if (rotateDraftBtn) {
+      rotateDraftBtn.hidden = !this.draft?.kind;
+      rotateDraftBtn.disabled = this.pending;
+    }
+    const removeOpeningDraft = this.find("[data-diorama-action=remove-opening-draft]");
+    if (removeOpeningDraft) {
+      removeOpeningDraft.hidden = !this.movingOpening;
+      removeOpeningDraft.disabled = this.pending;
+    }
     for (const input of this.find(".plan-placement").querySelectorAll("input, select")) input.disabled = this.pending;
 
-    const current = this.fixture;
-    const item = this.furniture;
-    const op = this.opening;
-    const doorSel = this.doorSelection;
-    const bindingOpen = ["bind", "connect-existing"].includes(this.mode) && (this.mode !== "bind" || Boolean(current));
-    const hasSelection = Boolean(current || item || op || doorSel);
+    const info = this.selectedObjectInfo();
+    const bindingOpen = ["bind", "connect-existing", "bind-object", "bind-lamp"].includes(this.mode)
+      && (this.mode === "connect-existing" || Boolean(info));
+    const hasSelection = Boolean(info);
     this.find(".object-inspector").hidden = !this.editing || placing || placingOpening || !hasSelection || this.mode === "connect-existing";
     this.find(".inspector-empty").hidden = !this.editing || placing || placingOpening || hasSelection || bindingOpen;
     this.find(".object-actions").hidden = bindingOpen;
-    this.find(".object-name").textContent = current
-      ? `${current.name ?? copy.ceilingLight} · ${copy[current.state]}`
-      : item
-        ? this.furnitureName(item.kind)
-        : op
-          ? this.openingName(op.kind)
-          : doorSel ? this.openingName("door") : "";
-    this.find(".inspector-ha-slot").textContent = current
-      ? `${copy.haLinkLabel}: ${current.entity_id ? (current.name ?? current.entity_id) : copy.notConnected}`
-      : hasSelection
-        ? `${copy.haLinkLabel}: ${copy.haLinkComingSoon}`
-        : "";
-    for (const action of ["toggle", "move", "bind", "remove-fixture"]) {
-      this.find(`[data-diorama-action=${action}]`).hidden = !current;
+    this.find(".inspector-ha-card").hidden = bindingOpen;
+    const renameForm = this.find(".object-rename-form");
+    if (info) {
+      const iconHost = this.find(".object-icon");
+      if (iconHost.dataset.kind !== info.iconKind) {
+        iconHost.dataset.kind = info.iconKind;
+        iconHost.replaceChildren(furnitureIcon(info.iconKind));
+      }
+      this.find(".object-name").textContent = info.label;
+      this.find(".object-meta").textContent = info.meta;
+      this.find("[data-diorama-action=move-object]").disabled = this.pending;
+      const rotateBtn = this.find("[data-diorama-action=rotate-object]");
+      rotateBtn.hidden = !info.canRotate;
+      rotateBtn.disabled = this.pending;
+      this.find("[data-diorama-action=delete-object]").disabled = this.pending;
+
+      renameForm.hidden = bindingOpen || !info.canRename;
+      const renameInput = renameForm.elements.objectName;
+      renameInput.placeholder = copy.objectNamePlaceholder;
+      renameInput.disabled = this.pending;
+      const renameKey = `${info.targetType}:${info.id}`;
+      if (this.renameTargetKey !== renameKey || (this.renameSavedValue !== (info.customName ?? "") && activeEl !== renameInput)) {
+        renameInput.value = info.customName ?? "";
+        this.renameTargetKey = renameKey;
+        this.renameSavedValue = info.customName ?? "";
+      }
+
+      const domainBadge = this.find(".ha-domain-badge");
+      domainBadge.hidden = !info.domainLabel;
+      domainBadge.textContent = info.domainLabel ?? "";
+      this.find(".inspector-ha-slot").textContent = info.haText;
+      const linkBtn = this.find("[data-diorama-action=link-entity]");
+      linkBtn.hidden = !info.canLink;
+      linkBtn.textContent = copy[info.hasLink ? "haLinkChange" : "haLinkAdd"];
+      linkBtn.disabled = this.pending || this.loadingBindings;
+      const unlinkBtn = this.find("[data-diorama-action=unlink-entity]");
+      unlinkBtn.hidden = !info.canUnlink;
+      unlinkBtn.disabled = this.pending;
+      const toggleBtn = this.find("[data-diorama-action=toggle-linked]");
+      toggleBtn.hidden = !info.canToggle;
+      toggleBtn.textContent = info.toggleLabel ?? "";
+      toggleBtn.disabled = this.pending || Boolean(info.toggleDisabled);
+    } else {
+      renameForm.hidden = true;
     }
-    for (const action of ["move-furniture", "remove-furniture"]) {
-      this.find(`[data-diorama-action=${action}]`).hidden = !item;
-    }
-    this.find("[data-diorama-action=remove-opening]").hidden = !(op || doorSel);
-    const toggle = this.find("[data-diorama-action=toggle]");
-    toggle.textContent = copy[current?.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
-    toggle.disabled = this.pending || current?.state === "unavailable";
 
     this.find(".plan-binding").hidden = !bindingOpen;
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
     this.refreshFurniturePicker(bindingOpen);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit]:not(.plan-resize-room button), .furniture-option, [data-diorama-action=add-fixture], [data-diorama-action=connect-existing], [data-diorama-action=move], [data-diorama-action=bind], [data-diorama-action=move-furniture], [data-diorama-action=remove-furniture]",
+      "form button[type=submit]:not(.plan-resize-room button), [data-diorama-action=connect-existing]",
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }
-    this.find("[data-diorama-action=bind]").disabled = this.pending || this.loadingBindings;
     if (bindingOpen) {
       if (this.bindingLights) this.updateBindingStatus();
       else this.find(".plan-binding button[type=submit]").disabled = true;
     }
 
+    this.refreshResidentsPanel();
+    this.refreshJournalDrawer();
+    this.syncStageButtons();
     this.refreshRoomPlacement(selected);
     this.renderer?.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
     this.updateBookReason();
+    this.updateEntityBadge();
     this.wake();
   }
 
@@ -1429,7 +1643,6 @@ export class DioramaView {
           button.dataset.dioramaAction = cat === "openings" ? "opening-kind" : "furniture-kind";
           button.dataset.kind = kind;
         }
-        button.disabled = this.pending;
         button.append(
           furnitureIcon(kind),
           document.createTextNode(
@@ -1448,6 +1661,7 @@ export class DioramaView {
   draftTargetIsCurrent() {
     const draft = this.draft;
     if (!draft || this.mode !== draft.mode || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
+    if (draft.targetType === "lamp") return Boolean(!this.room?.lamp?.hidden);
     if (!draft.objectId) return this.roomId === draft.roomId;
     const item = draft.kind ? this.world?.furniture?.find((f) => f.id === draft.objectId) : this.fixture;
     return Boolean(
@@ -1483,22 +1697,37 @@ export class DioramaView {
   beginPlacement(mode, kind) {
     this.cancelOpeningPlacement(false);
     this.mode = mode;
+    const isLamp = mode === "move-lamp";
     const object = mode === "move" ? this.fixture : mode === "move-furniture" ? this.furniture : null;
     const [width, height] = kind ? this.world.furniture_sizes[kind] : [20, 20];
-    if (kind) this.lightId = undefined;
-    else this.itemId = undefined;
+    if (isLamp) {
+      this.lightId = undefined;
+      this.itemId = undefined;
+    } else if (kind) {
+      this.lightId = undefined;
+      this.lampSelected = false;
+    } else {
+      this.itemId = undefined;
+      this.lampSelected = false;
+    }
     this.openingId = undefined;
     this.doorSelection = null;
-    const x = object?.x ?? 50;
-    const y = object?.y ?? 50;
+    const lampRoomId = this.room?.lamp?.room_id || this.room?.id || this.roomId;
+    const x = isLamp ? (this.room?.lamp?.position?.[0] ?? 24) : (object?.x ?? 50);
+    const y = isLamp ? (this.room?.lamp?.position?.[1] ?? 20) : (object?.y ?? 50);
+    const roomId = isLamp ? lampRoomId : (object?.room_id ?? this.roomId);
+    const rotation = mode === "move-furniture" && object ? (this.world?.rotations?.[object.id] ?? 0) : 0;
+    this.roomId = roomId;
     this.draft = {
       mode,
-      roomId: this.roomId,
-      originalRoomId: object?.room_id ?? this.roomId,
+      targetType: isLamp ? "lamp" : (kind ? "furniture" : "fixture"),
+      roomId,
+      originalRoomId: roomId,
       x,
       y,
       kind,
-      objectId: object?.id,
+      rotation,
+      objectId: isLamp ? "lamp" : object?.id,
       originalX: object?.x,
       originalY: object?.y,
     };
@@ -1515,6 +1744,13 @@ export class DioramaView {
     this.wake();
   }
 
+  rotateDraft() {
+    if (!this.draft?.kind || this.pending) return;
+    this.draft.rotation = ((this.draft.rotation ?? 0) + 90) % 360;
+    this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+    this.wake();
+  }
+
   cancelPlacement(refreshAfter = true) {
     if (!this.draft) return;
     this.draft = null;
@@ -1526,22 +1762,35 @@ export class DioramaView {
 
   async confirmPlacement() {
     if (this.pending || !this.draftTargetIsCurrent()) return;
-    const { kind, objectId, roomId, originalRoomId, x, y, originalX, originalY } = this.draft;
-    const type = kind ? "furniture" : "fixture";
-    const target = objectId
-      ? {
-          [kind ? "item_id" : "light_id"]: objectId,
-          expected_x: originalX,
-          expected_y: originalY,
-          ...(kind && roomId !== originalRoomId ? { room_id: roomId } : {}),
+    const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation } = this.draft;
+    let result;
+    if (targetType === "lamp") {
+      result = await this.request("move_lamp", { room_id: roomId, x, y });
+    } else {
+      const type = kind ? "furniture" : "fixture";
+      const target = objectId
+        ? {
+            [kind ? "item_id" : "light_id"]: objectId,
+            expected_x: originalX,
+            expected_y: originalY,
+            ...(roomId !== originalRoomId ? { room_id: roomId } : {}),
+          }
+        : { room_id: roomId, ...(kind ? { kind } : {}) };
+      result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
+      if (result && !objectId) {
+        if (kind) this.nextItemId = result.item_id;
+        else this.nextLightId = result.light_id;
+      }
+      if (result && kind) {
+        const finalId = objectId || result.item_id;
+        const prevRot = objectId ? (this.world?.rotations?.[objectId] ?? 0) : 0;
+        if (finalId && (rotation ?? 0) !== prevRot) {
+          await this.request("rotate_furniture", { item_id: finalId, rotation: rotation ?? 0 });
         }
-      : { room_id: roomId, ...(kind ? { kind } : {}) };
-    const result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
-    if (!result) return;
-    if (!objectId) {
-      if (kind) this.nextItemId = result.item_id;
-      else this.nextLightId = result.light_id;
+      }
     }
+    if (!result) return;
+    if (targetType === "lamp") this.lampSelected = true;
     this.preserveScroll(() => {
       this.draft = null;
       this.mode = "";
@@ -1552,15 +1801,25 @@ export class DioramaView {
     });
   }
 
-  beginOpeningPlacement(kind) {
+  beginOpeningPlacement(kind, movingTarget = null) {
     this.cancelPlacement(false);
-    this.mode = "add-opening";
+    this.mode = movingTarget ? "move-opening" : "add-opening";
     this.openingDraftKind = kind;
+    this.movingOpening = movingTarget;
     this.lightId = undefined;
     this.itemId = undefined;
-    this.openingId = undefined;
-    this.doorSelection = null;
-    this.renderer?.setOpeningDraft(kind);
+    this.lampSelected = false;
+    if (!movingTarget) {
+      this.openingId = undefined;
+      this.doorSelection = null;
+    }
+    this.renderer?.setOpeningDraft(kind, movingTarget);
+    if (movingTarget?.roomId) {
+      const form = this.find(".opening-placement");
+      form.elements.room.value = movingTarget.roomId;
+      if (movingTarget.side) form.elements.side.value = movingTarget.side;
+      if (movingTarget.offset != null) form.elements.offset.value = String(movingTarget.offset);
+    }
     this.refresh();
     this.wake();
   }
@@ -1568,13 +1827,16 @@ export class DioramaView {
   cancelOpeningPlacement(refreshAfter = true) {
     if (!this.openingDraftKind) return;
     this.openingDraftKind = null;
+    this.movingOpening = null;
     this.renderer?.setOpeningDraft(null);
     if (refreshAfter) this.refresh();
   }
 
   refreshOpeningPlacement() {
     const form = this.find(".opening-placement");
-    const slots = validSlotsForKind(this.world, this.openingDraftKind);
+    form.querySelector(".placement-hint").textContent =
+      this.copy[this.movingOpening ? "moveOpeningHint" : "placeOpeningHint"];
+    const slots = validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
     const status = this.find(".opening-status");
     const submit = form.querySelector("[type=submit]");
     if (!slots.length) {
@@ -1600,7 +1862,7 @@ export class DioramaView {
 
   syncOpeningSelects(cachedSlots) {
     const form = this.find(".opening-placement");
-    const slots = cachedSlots ?? validSlotsForKind(this.world, this.openingDraftKind);
+    const slots = cachedSlots ?? validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
     const roomSlots = slots.filter((s) => s.room_id === form.elements.room.value);
     const sideList = [...new Set(roomSlots.map((s) => s.side))];
     const preferredSide = sideList.includes(form.elements.side.value) ? form.elements.side.value : sideList[0];
@@ -1630,13 +1892,40 @@ export class DioramaView {
 
   async placeOpeningAt(roomId, side, offset, kind) {
     if (this.pending) return;
-    const result = await this.request("add_opening", { room_id: roomId, side, offset, kind });
-    if (!result) return;
+    const moving = this.movingOpening;
+    let result;
+    if (moving?.openingId) {
+      result = await this.request("move_opening", {
+        opening_id: moving.openingId,
+        room_id: roomId,
+        side,
+        offset,
+      });
+      if (!result) return;
+      this.openingId = moving.openingId;
+      this.doorSelection = null;
+    } else if (moving?.doorKey) {
+      result = await this.request("move_door", {
+        x: moving.x,
+        y: moving.y,
+        axis: moving.axis,
+        room_id: roomId,
+        side,
+        offset,
+      });
+      if (!result) return;
+      this.openingId = undefined;
+      this.doorSelection = { ...result, key: doorKeyOf(result) };
+    } else {
+      result = await this.request("add_opening", { room_id: roomId, side, offset, kind });
+      if (!result) return;
+      this.openingId = result.opening_id;
+      this.doorSelection = null;
+    }
     this.openingDraftKind = null;
+    this.movingOpening = null;
     this.mode = "";
     this.renderer?.setOpeningDraft(null);
-    this.openingId = result.opening_id;
-    this.doorSelection = null;
     this.roomId = roomId;
     this.refresh();
   }
@@ -1649,18 +1938,32 @@ export class DioramaView {
       ? await this.request("remove_opening", { opening_id: op.id })
       : await this.request("remove_door", { x: doorSel.x, y: doorSel.y, axis: doorSel.axis });
     if (!ok) return;
+    this.openingDraftKind = null;
+    this.movingOpening = null;
+    this.mode = "";
+    this.renderer?.setOpeningDraft(null);
     this.openingId = undefined;
     this.doorSelection = null;
     this.refresh();
   }
 
-  async removeObject(furniture) {
-    const target = furniture ? this.furniture : this.fixture;
-    if (!target || !window.confirm(this.copy[furniture ? "confirmFurniture" : "confirmFixture"])) return;
-    const result = await (furniture
-      ? this.request("remove_furniture", { item_id: target.id })
-      : this.request("remove_fixture", { light_id: target.id }));
+  async removeObject(kind) {
+    const confirmKey = kind === "furniture"
+      ? "confirmFurniture"
+      : kind === "lamp" ? "confirmLamp" : "confirmFixture";
+    const target = kind === "furniture"
+      ? this.furniture
+      : kind === "lamp" ? (this.lampSelected || this.draft?.targetType === "lamp") : this.fixture;
+    if (!target || !window.confirm(this.copy[confirmKey])) return;
+    const result = await (
+      kind === "furniture"
+        ? this.request("remove_furniture", { item_id: target.id })
+        : kind === "lamp"
+          ? this.request("remove_lamp")
+          : this.request("remove_fixture", { light_id: target.id })
+    );
     if (!result) return;
+    if (kind === "lamp") this.lampSelected = false;
     this.preserveScroll(() => {
       this.draft = null;
       this.mode = "";
@@ -1671,42 +1974,323 @@ export class DioramaView {
     });
   }
 
+  moveSelectedObject() {
+    if (this.fixture) {
+      this.preserveScroll(() => this.beginPlacement("move"));
+    } else if (this.furniture) {
+      this.preserveScroll(() => this.beginPlacement("move-furniture", this.furniture.kind));
+    } else if (this.lampSelected) {
+      this.preserveScroll(() => this.beginPlacement("move-lamp"));
+    } else if (this.opening) {
+      this.preserveScroll(() => this.beginOpeningPlacement(this.opening.kind, {
+        openingId: this.opening.id,
+        roomId: this.opening.room_id,
+        side: this.opening.side,
+        offset: this.opening.offset,
+      }));
+    } else if (this.doorSelection) {
+      this.preserveScroll(() => this.beginOpeningPlacement("door", {
+        doorKey: this.doorSelection.key,
+        x: this.doorSelection.x,
+        y: this.doorSelection.y,
+        axis: this.doorSelection.axis,
+        rooms: this.doorSelection.rooms,
+        roomId: this.roomId,
+      }));
+    }
+  }
+
+  deleteSelectedObject() {
+    if (this.fixture) void this.removeObject("fixture");
+    else if (this.furniture) void this.removeObject("furniture");
+    else if (this.lampSelected) void this.removeObject("lamp");
+    else if (this.opening || this.doorSelection) void this.removeSelectedOpening();
+  }
+
+  domainLabel(domain) {
+    if (!domain) return "";
+    return this.copy[`domain_${domain}`] ?? domain;
+  }
+
+  formatEntityState(binding) {
+    if (!binding) return "";
+    const raw = binding.state;
+    const stateText = this.copy[raw] ?? raw;
+    if (binding.domain === "climate" && Number.isFinite(binding.current_temperature)) {
+      const unit = binding.unit || "";
+      return `${stateText} · ${binding.current_temperature}${unit}`;
+    }
+    return binding.unit && !["unavailable", "unknown"].includes(raw)
+      ? `${stateText} ${binding.unit}`
+      : stateText;
+  }
+
+  selectedObjectInfo() {
+    const { copy, world, room } = this;
+    if (!copy || !world || !room) return null;
+    const current = this.fixture;
+    if (current) {
+      const space = world.spaces.find((s) => s.id === current.room_id);
+      const domain = current.entity_id?.split(".")[0];
+      const customName = world.labels?.[`fixture:${current.id}`];
+      const baseLabel = current.name ?? copy.ceilingLight;
+      return {
+        targetType: "fixture",
+        id: current.id,
+        iconKind: "ceiling_light",
+        customName,
+        label: customName || baseLabel,
+        meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, copy[current.state]].filter(Boolean).join(" · "),
+        domainLabel: domain ? this.domainLabel(domain) : null,
+        haText: current.entity_id
+          ? `${current.name ?? current.entity_id} (${current.entity_id}) · ${copy[current.state]}`
+          : copy.haVirtualLight,
+        canRotate: false,
+        canRename: true,
+        canLink: true,
+        hasLink: Boolean(current.entity_id),
+        canUnlink: Boolean(current.entity_id),
+        canToggle: true,
+        toggleLabel: copy[current.state === "on" ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleDisabled: current.state === "unavailable",
+      };
+    }
+    if (this.lampSelected && !room.lamp?.hidden) {
+      const space = world.spaces.find((s) => s.id === (room.lamp.room_id || room.id));
+      const domain = room.lamp.entity_id?.split(".")[0];
+      return {
+        targetType: "lamp",
+        id: "lamp",
+        iconKind: "lamp",
+        customName: "",
+        label: copy.deskLamp,
+        meta: [space ? this.roomName(space) : null, room.lamp.entity_id ? copy[room.lamp.state] : null].filter(Boolean).join(" · "),
+        domainLabel: domain ? this.domainLabel(domain) : null,
+        haText: room.lamp.entity_id
+          ? `${room.lamp.name} (${room.lamp.entity_id}) · ${copy[room.lamp.state]}`
+          : copy.haUnlinked,
+        canRotate: false,
+        canRename: false,
+        canLink: true,
+        hasLink: Boolean(room.lamp.entity_id),
+        canUnlink: false,
+        canToggle: Boolean(room.lamp.entity_id),
+        toggleLabel: copy[room.lamp.state === "on" ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleDisabled: room.lamp.state === "unavailable",
+      };
+    }
+    const item = this.furniture;
+    if (item) {
+      const space = world.spaces.find((s) => s.id === item.room_id);
+      const binding = world.bindings?.[`furniture:${item.id}`];
+      const canToggle = Boolean(binding && TOGGLEABLE_DOMAINS.has(binding.domain));
+      const isActive = binding && ["on", "open", "opening", "locked", "playing", "paused"].includes(binding.state);
+      const customName = world.labels?.[`furniture:${item.id}`];
+      const baseLabel = this.furnitureName(item.kind);
+      const rot = world.rotations?.[item.id];
+      return {
+        targetType: "furniture",
+        id: item.id,
+        kind: item.kind,
+        iconKind: item.kind,
+        customName,
+        label: customName || baseLabel,
+        meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, rot ? `${rot}°` : null].filter(Boolean).join(" · "),
+        domainLabel: binding ? this.domainLabel(binding.domain) : null,
+        haText: binding
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          : copy.haUnlinked,
+        canRotate: true,
+        canRename: true,
+        canLink: true,
+        hasLink: Boolean(binding),
+        canUnlink: Boolean(binding),
+        canToggle,
+        toggleLabel: copy[isActive ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleDisabled: !binding || ["unavailable", "unknown"].includes(binding.state),
+      };
+    }
+    const op = this.opening;
+    if (op) {
+      const space = world.spaces.find((s) => s.id === op.room_id);
+      const binding = world.bindings?.[`opening:${op.id}`];
+      const canToggle = Boolean(binding && TOGGLEABLE_DOMAINS.has(binding.domain));
+      const isActive = binding && ["on", "open", "opening", "locked", "playing", "paused"].includes(binding.state);
+      const customName = world.labels?.[`opening:${op.id}`];
+      const baseLabel = this.openingName(op.kind);
+      return {
+        targetType: "opening",
+        id: op.id,
+        kind: op.kind,
+        iconKind: op.kind,
+        customName,
+        label: customName || baseLabel,
+        meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, copy[op.side]].filter(Boolean).join(" · "),
+        domainLabel: binding ? this.domainLabel(binding.domain) : null,
+        haText: binding
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          : copy.haUnlinked,
+        canRotate: false,
+        canRename: true,
+        canLink: true,
+        hasLink: Boolean(binding),
+        canUnlink: Boolean(binding),
+        canToggle,
+        toggleLabel: copy[isActive ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleDisabled: !binding || ["unavailable", "unknown"].includes(binding.state),
+      };
+    }
+    const doorSel = this.doorSelection;
+    if (doorSel) {
+      const roomNames = (doorSel.rooms ?? [])
+        .map((id) => world.spaces.find((s) => s.id === id))
+        .filter(Boolean)
+        .map((s) => this.roomName(s));
+      return {
+        targetType: "door",
+        id: doorSel.key,
+        iconKind: "door",
+        customName: "",
+        label: this.openingName("door"),
+        meta: roomNames.join(" ↔ "),
+        domainLabel: null,
+        haText: copy.haStructuralDoorNote,
+        canRotate: false,
+        canRename: false,
+        canLink: false,
+        hasLink: false,
+        canUnlink: false,
+        canToggle: false,
+        toggleLabel: "",
+        toggleDisabled: true,
+      };
+    }
+    return null;
+  }
+
+  updateEntityBadge() {
+    if (!this.entityBadgeEl) return;
+    if (this.editing || !this.liveEntityTarget || !this.copy) {
+      this.entityBadgeEl.hidden = true;
+      return;
+    }
+    if (this.liveEntityTarget.type === "resident") {
+      if (this.liveEntityTarget.isMori) {
+        const activity = this.room?.resident?.activity ?? "rest";
+        const visit = this.room?.resident?.visit;
+        const text = this.copy[visit ? "awayActivity" : `${activity}Activity`];
+        const temp = this.room?.environment?.room_temperatures?.[visit?.room_id || this.room?.id];
+        this.entityBadgeEl.textContent = Number.isFinite(temp) ? `${text} · ${temp}°C` : text;
+        return;
+      }
+      const member = this.world?.residents?.find((r) => r.id === this.liveEntityTarget.id);
+      if (!member) {
+        this.entityBadgeEl.hidden = true;
+        return;
+      }
+      const act = this.copy[`act_${member.activity}`] ?? member.activity;
+      const temp = this.room?.environment?.room_temperatures?.[member.current_room_id];
+      this.entityBadgeEl.textContent = Number.isFinite(temp)
+        ? `${member.name} · ${act} (${temp}°C)`
+        : `${member.name} · ${act}`;
+      return;
+    }
+    const binding = this.world?.bindings?.[this.liveEntityTarget.key];
+    if (!binding) {
+      this.entityBadgeEl.hidden = true;
+      return;
+    }
+    const customName = this.world?.labels?.[this.liveEntityTarget.key];
+    this.entityBadgeEl.textContent = `${customName || binding.name} · ${this.formatEntityState(binding)}`;
+  }
+
   bindingTargetIsCurrent() {
     const target = this.bindingTarget;
-    return Boolean(
-      target
-      && this.world?.spaces.some((room) => room.id === target.roomId)
-      && this.roomId === target.roomId
-      && (target.mode !== "bind" || (this.lightId === target.lightId
-        && this.world.lights.some((light) => light.id === target.lightId && light.room_id === target.roomId))),
-    );
+    if (!target || !this.world?.spaces.some((room) => room.id === target.roomId)) return false;
+    if (target.mode === "connect-existing") return this.roomId === target.roomId;
+    if (target.mode === "bind") {
+      return Boolean(
+        this.roomId === target.roomId
+        && this.lightId === target.lightId
+        && this.world.lights.some((light) => light.id === target.lightId && light.room_id === target.roomId),
+      );
+    }
+    if (target.mode === "bind-lamp") return Boolean(this.lampSelected && !this.room?.lamp?.hidden);
+    if (target.mode === "bind-object") {
+      if (target.targetType === "furniture") return Boolean(this.itemId === target.targetId && this.furniture);
+      if (target.targetType === "opening") return Boolean(this.openingId === target.targetId && this.opening);
+    }
+    return false;
   }
 
   async showBindings(mode = "bind") {
+    const isObjectMode = mode === "bind-object";
+    const isLampMode = mode === "bind-lamp";
     const light = this.fixture;
     const roomId = this.roomId;
-    this.bindingTarget = { mode, roomId, lightId: mode === "bind" ? light.id : null };
+    const targetType = this.furniture ? "furniture" : this.opening ? "opening" : null;
+    const targetId = targetType === "furniture" ? this.furniture.id : targetType === "opening" ? this.opening.id : null;
+    this.bindingTarget = {
+      mode,
+      roomId,
+      lightId: mode === "bind" ? light?.id : null,
+      targetType,
+      targetId,
+    };
     const token = (this.bindingToken = (this.bindingToken ?? 0) + 1);
     this.mode = mode;
     this.loadingBindings = true;
     this.bindingLights = null;
     const status = this.find(".binding-status");
     this.find(".binding-details").textContent = "";
-    const select = this.find(".plan-binding select");
+    const domainRow = this.find(".binding-domain-row");
+    const domainSelect = this.find(".plan-binding [name=domain]");
+    domainRow.hidden = !isObjectMode;
+    if (isObjectMode) {
+      const existing = this.world?.bindings?.[`${targetType}:${targetId}`];
+      options(
+        domainSelect,
+        [["", this.copy.haAllDomains], ...LINK_DOMAINS.map((d) => [d, this.domainLabel(d)])],
+        existing?.domain ?? "",
+      );
+      domainSelect.disabled = true;
+    }
+    const select = this.find(".plan-binding [name=entity]");
     this.find(".plan-binding [name=search]").value = "";
     select.disabled = true;
-    options(select, [["", this.copy.selectLight]], "");
+    options(select, [["", this.copy[isObjectMode ? "selectEntity" : "selectLight"]]], "");
     status.textContent = this.copy.loading;
     this.refresh();
     try {
-      const lights = await this.listLights();
-      if (this.bindingToken !== token || this.mode !== mode || this.roomId !== roomId || (mode === "bind" && this.lightId !== light.id)) return;
-      this.bindingLights = lights;
-      if (light?.entity_id && mode === "bind" && !lights.some(({ entity_id }) => entity_id === light.entity_id)) {
-        this.bindingLights = [...lights, { entity_id: light.entity_id, name: light.entity_id, state: "unavailable" }];
+      const entities = isObjectMode ? await this.listEntities() : await this.listLights();
+      if (this.bindingToken !== token || !this.bindingTargetIsCurrent() || this.mode !== mode) return;
+      this.bindingLights = entities;
+      if (mode === "bind" && light?.entity_id && !entities.some(({ entity_id }) => entity_id === light.entity_id)) {
+        this.bindingLights = [...entities, { entity_id: light.entity_id, name: light.entity_id, state: "unavailable" }];
+      }
+      if (isObjectMode) {
+        const existing = this.world?.bindings?.[`${targetType}:${targetId}`];
+        if (existing && !entities.some(({ entity_id }) => entity_id === existing.entity_id)) {
+          this.bindingLights = [...entities, existing];
+        }
+        if (!existing) {
+          const objKind = targetType === "furniture" ? this.furniture?.kind : this.opening?.kind;
+          const suggested = objKind ? DEFAULT_DOMAIN_BY_KIND[objKind] : "";
+          if (suggested && entities.some((e) => (e.domain || e.entity_id.split(".")[0]) === suggested)) {
+            domainSelect.value = suggested;
+          }
+        }
+        domainSelect.disabled = false;
       }
       this.loadingBindings = false;
-      this.updateBindingOptions(mode === "bind" ? light.entity_id ?? "__virtual__" : "");
+      const preferred = mode === "bind"
+        ? (light.entity_id ?? "__virtual__")
+        : isLampMode
+          ? (this.room?.lamp?.entity_id ?? "")
+          : isObjectMode
+            ? (this.world?.bindings?.[`${targetType}:${targetId}`]?.entity_id ?? "__virtual__")
+            : "";
+      this.updateBindingOptions(preferred);
       this.find(".plan-binding [name=search]").focus({ preventScroll: true });
     } catch {
       if (this.bindingToken === token && this.mode === mode && this.roomId === roomId) {
@@ -1723,33 +2307,46 @@ export class DioramaView {
 
   updateBindingOptions(preferred) {
     if (!this.bindingLights) return;
+    const isObjectMode = this.mode === "bind-object";
+    const domainFilter = isObjectMode ? this.find(".plan-binding [name=domain]").value : "";
     const query = this.find(".plan-binding [name=search]").value.trim().toLocaleLowerCase();
-    const filtered = this.bindingLights.filter(({ name, entity_id, area }) =>
-      [name, entity_id, area, lightingEntityType(entity_id, this.copy)].some((value) =>
+    const filtered = this.bindingLights.filter((item) => {
+      const domain = item.domain || item.entity_id.split(".")[0];
+      if (isObjectMode && domainFilter && domain !== domainFilter) return false;
+      const typeLabel = isObjectMode ? this.domainLabel(domain) : lightingEntityType(item.entity_id, this.copy);
+      return [item.name, item.entity_id, item.area, domain, typeLabel].some((value) =>
         value?.toLocaleLowerCase().includes(query),
-      ),
-    );
-    const items = [["", this.copy.selectLight]];
-    if (this.mode === "bind") items.push(["__virtual__", this.copy.virtualLight]);
-    for (const light of filtered) {
-      const assigned = this.world.lights
-        .filter((fixture) => fixture.entity_id === light.entity_id && (this.mode !== "bind" || fixture.id !== this.lightId))
-        .map((fixture) => this.world.spaces.find((room) => room.id === fixture.room_id))
-        .filter(Boolean)
-        .map((room) => this.roomName(room));
+      );
+    });
+    const items = [["", this.copy[isObjectMode ? "selectEntity" : "selectLight"]]];
+    if (this.mode === "bind") items.push(["__virtual__", this.copy.haVirtualLight]);
+    if (isObjectMode) items.push(["__virtual__", this.copy.haUnlinked]);
+    for (const item of filtered) {
+      const domain = item.domain || item.entity_id.split(".")[0];
+      const typeLabel = isObjectMode ? this.domainLabel(domain) : lightingEntityType(item.entity_id, this.copy);
+      const stateLabel = isObjectMode
+        ? this.formatEntityState({ ...item, domain })
+        : (this.copy[item.state] || this.copy.unavailable);
+      const assigned = !isObjectMode
+        ? this.world.lights
+            .filter((fixture) => fixture.entity_id === item.entity_id && (this.mode !== "bind" || fixture.id !== this.lightId))
+            .map((fixture) => this.world.spaces.find((room) => room.id === fixture.room_id))
+            .filter(Boolean)
+            .map((room) => this.roomName(room))
+        : [];
       const label = [
-        lightingEntityType(light.entity_id, this.copy),
-        light.name,
-        light.entity_id,
-        light.area,
-        this.copy[light.state] || this.copy.unavailable,
+        typeLabel,
+        item.name,
+        item.entity_id,
+        item.area,
+        stateLabel,
         assigned.length ? `${this.copy.assignedTo}: ${[...new Set(assigned)].join(", ")}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
-      items.push([light.entity_id, label]);
+      items.push([item.entity_id, label]);
     }
-    const select = this.find(".plan-binding select");
+    const select = this.find(".plan-binding [name=entity]");
     options(select, items, preferred);
     select.disabled = this.pending || this.loadingBindings || (this.mode === "connect-existing" && !filtered.length);
     this.updateBindingStatus();
@@ -1757,44 +2354,53 @@ export class DioramaView {
 
   updateBindingStatus() {
     if (this.loadingBindings || !this.bindingLights) return;
-    const select = this.find(".plan-binding select");
+    const isObjectMode = this.mode === "bind-object";
+    const select = this.find(".plan-binding [name=entity]");
     const entityId = select.value;
     select.disabled = this.pending || this.loadingBindings || (this.mode === "connect-existing" && select.options.length <= 1);
     this.find(".plan-binding [name=search]").disabled = this.pending || this.loadingBindings;
-    const selected = this.bindingLights.find((light) => light.entity_id === entityId);
-    const rooms = selected
+    this.find(".plan-binding [name=domain]").disabled = this.pending || this.loadingBindings || !isObjectMode;
+    const selected = this.bindingLights.find((item) => item.entity_id === entityId);
+    const rooms = !isObjectMode && selected
       ? this.world.lights
           .filter((light) => light.entity_id === entityId)
           .map((light) => this.world.spaces.find((room) => room.id === light.room_id))
           .filter(Boolean)
           .map((room) => this.roomName(room))
       : [];
-    if (selected && this.room.lamp.entity_id === entityId) {
+    if (!isObjectMode && selected && this.room.lamp.entity_id === entityId) {
       const bedroom = this.world.spaces.find((room) => room.id === this.room.id);
       if (bedroom) rooms.push(`${this.roomName(bedroom)} (${this.copy.lamp})`);
     }
+    const selDomain = selected ? (selected.domain || selected.entity_id.split(".")[0]) : "";
     this.find(".binding-details").textContent = selected
       ? [
-          lightingEntityType(selected.entity_id, this.copy),
+          isObjectMode ? this.domainLabel(selDomain) : lightingEntityType(selected.entity_id, this.copy),
           selected.name,
           selected.entity_id,
           selected.area,
-          this.copy[selected.state] || this.copy.unavailable,
+          isObjectMode ? this.formatEntityState({ ...selected, domain: selDomain }) : (this.copy[selected.state] || this.copy.unavailable),
           rooms.length ? `${this.copy.assignedTo}: ${[...new Set(rooms)].join(", ")}` : null,
         ]
           .filter(Boolean)
           .join(" · ")
       : "";
     const duplicate =
-      entityId
+      !isObjectMode
+      && this.mode !== "bind-lamp"
+      && entityId
+      && entityId !== "__virtual__"
       && this.world.lights.some(
         (light) => light.room_id === this.roomId && light.entity_id === entityId && (this.mode !== "bind" || light.id !== this.lightId),
       );
-    const noResults = select.options.length <= (this.mode === "bind" ? 2 : 1);
+    const hasVirtual = this.mode === "bind" || isObjectMode;
+    const noResults = select.options.length <= (hasVirtual ? 2 : 1);
     this.find(".binding-status").textContent = duplicate
       ? this.copy.duplicate_room_light
       : noResults
-        ? (this.bindingLights.length ? this.copy.noMatchingLights : this.copy.noLights)
+        ? (this.bindingLights.length
+            ? this.copy[isObjectMode ? "noMatchingEntities" : "noMatchingLights"]
+            : this.copy[isObjectMode ? "noEntities" : "noLights"])
         : "";
     this.find(".plan-binding button[type=submit]").disabled =
       this.pending || this.loadingBindings || Boolean(duplicate) || !entityId;
@@ -1802,7 +2408,6 @@ export class DioramaView {
 
   async bindFixture(event) {
     event.preventDefault();
-    const adding = this.mode === "connect-existing";
     if (!this.bindingTargetIsCurrent()) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
@@ -1811,19 +2416,266 @@ export class DioramaView {
       this.refresh();
       return;
     }
-    if ((!adding && (this.mode !== "bind" || !this.fixture)) || this.loadingBindings) return;
+    if (this.loadingBindings) return;
     const { entity } = event.currentTarget.elements;
-    if (entity.disabled || (adding && !entity.value) || event.currentTarget.querySelector("button[type=submit]").disabled) return;
-    const result = await this.request(
-      adding ? "add_fixture" : "bind_fixture",
-      adding
-        ? { room_id: this.bindingTarget.roomId, x: 50, y: 50, entity_id: entity.value }
-        : { light_id: this.bindingTarget.lightId, entity_id: entity.value === "__virtual__" ? null : entity.value },
-    );
+    if (entity.disabled || !entity.value || event.currentTarget.querySelector("button[type=submit]").disabled) return;
+    const value = entity.value === "__virtual__" ? null : entity.value;
+    let result;
+    if (this.mode === "connect-existing") {
+      if (!value) return;
+      result = await this.request("add_fixture", {
+        room_id: this.bindingTarget.roomId,
+        x: 50,
+        y: 50,
+        entity_id: value,
+      });
+      if (result) this.nextLightId = result.light_id;
+    } else if (this.mode === "bind") {
+      result = await this.request("bind_fixture", {
+        light_id: this.bindingTarget.lightId,
+        entity_id: value,
+      });
+    } else if (this.mode === "bind-lamp") {
+      if (!value) return;
+      result = await this.request("bind", { entity_id: value });
+    } else if (this.mode === "bind-object") {
+      result = await this.request("bind_object", {
+        target_type: this.bindingTarget.targetType,
+        target_id: this.bindingTarget.targetId,
+        entity_id: value,
+      });
+    }
     if (result) {
-      if (adding) this.nextLightId = result.light_id;
       this.mode = "";
       this.refresh();
+    }
+  }
+
+  async unlinkSelectedEntity() {
+    if (this.pending) return;
+    if (this.fixture && this.fixture.entity_id) {
+      await this.request("bind_fixture", { light_id: this.fixture.id, entity_id: null });
+    } else if (this.furniture) {
+      await this.request("bind_object", { target_type: "furniture", target_id: this.furniture.id, entity_id: null });
+    } else if (this.opening) {
+      await this.request("bind_object", { target_type: "opening", target_id: this.opening.id, entity_id: null });
+    }
+  }
+
+  async toggleLinkedEntity() {
+    if (this.pending) return;
+    if (this.fixture) {
+      if (this.fixture.state === "unavailable") return;
+      await this.request("set_fixture", {
+        light_id: this.fixture.id,
+        entity_id: this.fixture.entity_id,
+        on: this.fixture.state !== "on",
+      });
+    } else if (this.lampSelected) {
+      await this.toggleLamp();
+    } else if (this.furniture) {
+      await this.request("toggle_object", { target_type: "furniture", target_id: this.furniture.id });
+    } else if (this.opening) {
+      await this.request("toggle_object", { target_type: "opening", target_id: this.opening.id });
+    }
+  }
+
+  async renameSelectedObject(event) {
+    event.preventDefault();
+    if (this.pending) return;
+    const info = this.selectedObjectInfo();
+    if (!info || !info.canRename) return;
+    const name = event.currentTarget.elements.objectName.value.trim();
+    await this.request("rename_object", {
+      target_type: info.targetType,
+      target_id: info.id,
+      name,
+    });
+  }
+
+  refreshResidentsPanel() {
+    const { copy, world, room } = this;
+    if (!copy || !world || !room) return;
+    const moriSummary = this.find(".mori-summary");
+    if (moriSummary) {
+      const act = room.resident?.activity ?? "rest";
+      const visit = room.resident?.visit;
+      const bedSpace = world.spaces.find((s) => s.id === (visit?.room_id || room.id));
+      moriSummary.textContent = [
+        bedSpace ? this.roomName(bedSpace) : null,
+        copy[visit ? "awayActivity" : `${act}Activity`],
+      ].filter(Boolean).join(" · ");
+    }
+
+    const listEl = this.find(".resident-list");
+    const residents = world.residents ?? [];
+    const listSig = JSON.stringify([
+      this.pending,
+      copy.editTabResidents,
+      residents.map((r) => [r.id, r.name, r.kind, r.color, r.current_room_id, r.activity]),
+      world.spaces.map((s) => [s.id, s.name]),
+    ]);
+    if (listEl && listEl.dataset.sig !== listSig) {
+      listEl.dataset.sig = listSig;
+      listEl.replaceChildren(
+        ...residents.map((member) => {
+          const row = document.createElement("div");
+          row.className = "resident-item";
+          const info = document.createElement("div");
+          info.className = "resident-item-info";
+          const swatch = document.createElement("span");
+          swatch.className = "resident-swatch";
+          swatch.style.background = member.color || "#6c92b8";
+          const text = document.createElement("div");
+          text.className = "resident-item-text";
+          const nameEl = document.createElement("strong");
+          nameEl.textContent = member.name;
+          const subEl = document.createElement("span");
+          const sp = world.spaces.find((s) => s.id === member.current_room_id);
+          subEl.textContent = [
+            copy[`char_${member.kind}`] ?? member.kind,
+            sp ? this.roomName(sp) : null,
+            copy[`act_${member.activity}`] ?? member.activity,
+          ].filter(Boolean).join(" · ");
+          text.append(nameEl, subEl);
+          info.append(swatch, text);
+
+          const actions = document.createElement("div");
+          actions.className = "resident-item-actions";
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.dataset.dioramaAction = "edit-resident";
+          editBtn.dataset.residentId = member.id;
+          editBtn.textContent = copy.editMode;
+          editBtn.disabled = this.pending;
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "danger";
+          delBtn.dataset.dioramaAction = "remove-resident";
+          delBtn.dataset.residentId = member.id;
+          delBtn.textContent = copy.deleteObject;
+          delBtn.disabled = this.pending;
+          actions.append(editBtn, delBtn);
+
+          row.append(info, actions);
+          return row;
+        }),
+      );
+    }
+
+    const addBtn = this.find("[data-diorama-action=new-resident]");
+    const form = this.find(".plan-resident-form");
+    const formOpen = this.editingResidentId !== null;
+    if (addBtn) {
+      addBtn.hidden = formOpen;
+      addBtn.disabled = this.pending || residents.length >= 8;
+    }
+    if (form) {
+      form.hidden = !formOpen;
+      if (formOpen) {
+        options(form.elements.resKind, RESIDENT_KINDS.map((k) => [k, copy[`char_${k}`] ?? k]));
+        options(form.elements.resRoom, world.spaces.map((s) => [s.id, this.roomName(s)]));
+        const swatchBox = form.querySelector(".color-swatches");
+        const swSig = this.residentColor;
+        if (swatchBox.dataset.sig !== swSig || !swatchBox.childElementCount) {
+          swatchBox.dataset.sig = swSig;
+          swatchBox.replaceChildren(
+            ...RESIDENT_COLORS.map((col) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "color-swatch-btn";
+              btn.dataset.dioramaAction = "pick-color";
+              btn.dataset.color = col;
+              btn.style.background = col;
+              btn.setAttribute("aria-pressed", String(col === this.residentColor));
+              btn.setAttribute("aria-label", col);
+              return btn;
+            }),
+          );
+        }
+        const submit = form.querySelector("[type=submit]");
+        submit.textContent = copy[this.editingResidentId === "new" ? "saveResident" : "updateResident"];
+        submit.disabled = this.pending;
+      }
+    }
+  }
+
+  openResidentForm(member = null) {
+    const form = this.find(".plan-resident-form");
+    if (!form) return;
+    if (member) {
+      this.editingResidentId = member.id;
+      form.elements.resName.value = member.name;
+      form.elements.resKind.value = member.kind;
+      form.elements.resRoom.value = member.room_id;
+      this.residentColor = member.color || RESIDENT_COLORS[0];
+    } else {
+      this.editingResidentId = "new";
+      form.elements.resName.value = "";
+      this.residentColor = RESIDENT_COLORS[(this.world?.residents?.length ?? 0) % RESIDENT_COLORS.length];
+    }
+    this.refresh();
+  }
+
+  async saveResident(event) {
+    event.preventDefault();
+    if (this.pending || !this.editingResidentId) return;
+    const form = event.currentTarget;
+    const name = form.elements.resName.value.trim();
+    const kind = form.elements.resKind.value;
+    const room_id = form.elements.resRoom.value;
+    if (!name) return;
+    const ok = this.editingResidentId === "new"
+      ? await this.request("add_resident", { name, kind, room_id, color: this.residentColor })
+      : await this.request("update_resident", { resident_id: this.editingResidentId, name, kind, room_id, color: this.residentColor });
+    if (ok) {
+      this.editingResidentId = null;
+      this.refresh();
+    }
+  }
+
+  refreshJournalDrawer() {
+    if (!this.journalDrawerEl || !this.copy) return;
+    const visible = !this.editing && this.journalOpen;
+    this.journalDrawerEl.hidden = !visible;
+    if (!visible) return;
+    const entries = [...(this.room?.journal ?? [])].reverse();
+    const emptyEl = this.journalDrawerEl.querySelector(".journal-empty");
+    const listEl = this.journalDrawerEl.querySelector(".journal-list");
+    emptyEl.hidden = entries.length > 0;
+    const sig = JSON.stringify([this.copy.journalTitle, entries]);
+    if (listEl.dataset.sig === sig) return;
+    listEl.dataset.sig = sig;
+    listEl.replaceChildren(
+      ...entries.map((entry) => {
+        const li = document.createElement("li");
+        const timeEl = document.createElement("span");
+        timeEl.className = "journal-time";
+        const dt = new Date(entry.at * 1000);
+        timeEl.textContent = Number.isFinite(dt.getTime())
+          ? dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "";
+        const textEl = document.createElement("span");
+        const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
+        const tpl = this.copy[`journal_${entry.event}`] ?? entry.event;
+        textEl.textContent = `${who}${this.copy.residentName === "모리" ? "" : " "}${tpl}`;
+        li.append(timeEl, textEl);
+        return li;
+      }),
+    );
+  }
+
+  syncStageButtons() {
+    const hasBindings = Boolean(this.world?.bindings && Object.keys(this.world.bindings).length);
+    const sensorBtn = this.find('[data-diorama-action="show-sensors"]');
+    if (sensorBtn) {
+      sensorBtn.hidden = this.editing || !hasBindings;
+      sensorBtn.setAttribute("aria-pressed", String(this.showSensors));
+    }
+    const journalBtn = this.find('[data-diorama-action="journal"]');
+    if (journalBtn) {
+      journalBtn.hidden = this.editing;
+      journalBtn.setAttribute("aria-pressed", String(this.journalOpen));
     }
   }
 
@@ -1837,7 +2689,7 @@ export class DioramaView {
     }
   }
 
-  selectRoom(roomId, lightId, itemId, openingId, doorSelection = null) {
+  selectRoom(roomId, lightId, itemId, openingId, doorSelection = null, lampSelected = false) {
     this.bindingToken = (this.bindingToken ?? 0) + 1;
     this.loadingBindings = false;
     this.roomId = roomId;
@@ -1845,6 +2697,7 @@ export class DioramaView {
     this.itemId = itemId;
     this.openingId = openingId;
     this.doorSelection = doorSelection;
+    this.lampSelected = Boolean(lampSelected);
     this.nextRoomId = null;
     this.nextLightId = null;
     this.nextItemId = null;
@@ -1860,55 +2713,81 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
-    if (action === "top-view") {
-      this.topView = !this.topView;
-      this.renderer?.setTopView(this.topView);
+    if (["top-view", "whole-home", "reset-view", "focus-room", "book", "show-sensors", "journal", "close-journal"].includes(action)) {
+      if (action === "top-view") {
+        this.topView = !this.topView;
+        this.renderer?.setTopView(this.topView);
+      } else if (action === "whole-home") {
+        this.showWholeHomeView();
+        return;
+      } else if (action === "reset-view") {
+        this.topView = false;
+        this.renderer?.resetCamera();
+      } else if (action === "focus-room") {
+        if (this.focused) this.showWholeHomeView();
+        else this.focusRoomView(this.roomId);
+        return;
+      } else if (action === "book") {
+        this.reasonOpen = !this.reasonOpen;
+      } else if (action === "show-sensors") {
+        this.showSensors = !this.showSensors;
+      } else if (action === "journal") {
+        this.journalOpen = !this.journalOpen;
+      } else if (action === "close-journal") {
+        this.journalOpen = false;
+      }
       this.refresh();
       this.wake();
       return;
     }
-    if (action === "whole-home") {
-      this.showWholeHomeView();
+
+    if (["edit-tab", "picker-tab"].includes(action)) {
+      if (action === "edit-tab") {
+        this.preserveScroll(() => {
+          this.editTab = button.dataset.editTab;
+          this.refresh();
+        });
+      } else {
+        this.preserveScroll(() => {
+          this.pickerCategory = button.dataset.category;
+          this.refreshFurniturePicker();
+        });
+      }
       return;
     }
-    if (action === "reset-view") {
-      this.topView = false;
-      this.renderer?.resetCamera();
-      this.refresh();
-      this.wake();
-      return;
-    }
-    if (action === "focus-room") {
-      if (this.focused) this.showWholeHomeView();
-      else this.focusRoomView(this.roomId);
-      return;
-    }
-    if (action === "book") {
-      this.reasonOpen = !this.reasonOpen;
-      this.refresh();
+
+    if (action === "toggle-fixture") {
+      const light = this.world?.lights.find(({ id }) => id === button.dataset.lightId);
+      if (!light) return;
+      if (this.editing) {
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.selectRoom(this.roomId, light.id, undefined, undefined, null, false);
+        });
+        return;
+      }
+      if (!this.pending && light.state !== "unavailable") {
+        this.selectRoom(this.roomId, undefined, undefined);
+        await this.request("set_fixture", {
+          light_id: light.id,
+          entity_id: light.entity_id,
+          on: light.state === "off",
+        });
+      }
       return;
     }
 
     if (this.pending) return;
 
-    if (["cancel", "create-room", "move-space", "add-fixture", "move", "move-furniture", "furniture-kind", "opening-kind", "move-chair"].includes(action)) {
+    if ([
+      "cancel", "create-room", "move-space", "add-fixture", "move-object",
+      "furniture-kind", "opening-kind", "move-chair",
+    ].includes(action)) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
     }
 
     switch (action) {
-      case "edit-tab":
-        this.preserveScroll(() => {
-          this.editTab = button.dataset.editTab;
-          this.refresh();
-        });
-        return;
-      case "picker-tab":
-        this.preserveScroll(() => {
-          this.pickerCategory = button.dataset.category;
-          this.refreshFurniturePicker();
-        });
-        return;
       case "lights":
         await this.openLampDialog();
         return;
@@ -1922,18 +2801,6 @@ export class DioramaView {
           this.selectRoom(this.room.id, undefined, chair?.id);
           this.beginPlacement(chair ? "move-furniture" : "add-furniture", "chair");
         });
-        return;
-      }
-      case "toggle-fixture": {
-        const light = this.world?.lights.find(({ id }) => id === button.dataset.lightId);
-        if (light && light.state !== "unavailable") {
-          this.selectRoom(this.roomId, this.editing ? light.id : undefined, undefined);
-          await this.request("set_fixture", {
-            light_id: light.id,
-            entity_id: light.entity_id,
-            on: light.state === "off",
-          });
-        }
         return;
       }
       case "create-room":
@@ -1968,9 +2835,6 @@ export class DioramaView {
           this.beginPlacement("add");
         });
         return;
-      case "move":
-        if (this.fixture) this.preserveScroll(() => this.beginPlacement("move"));
-        return;
       case "furniture-kind":
         this.preserveScroll(() => {
           this.editTab = "objects";
@@ -1983,44 +2847,76 @@ export class DioramaView {
           this.beginOpeningPlacement(button.dataset.kind);
         });
         return;
-      case "move-furniture":
-        if (this.furniture) this.preserveScroll(() => this.beginPlacement("move-furniture", this.furniture.kind));
+      case "move-object":
+        this.moveSelectedObject();
         return;
-      case "toggle":
-        if (this.fixture) {
-          void this.request("set_fixture", {
-            light_id: this.fixture.id,
-            entity_id: this.fixture.entity_id,
-            on: this.fixture.state !== "on",
-          });
+      case "rotate-object":
+        if (this.furniture) {
+          void this.request("rotate_furniture", { item_id: this.furniture.id });
         }
+        return;
+      case "rotate-draft":
+        this.rotateDraft();
+        return;
+      case "delete-object":
+        this.deleteSelectedObject();
+        return;
+      case "new-resident":
+        this.openResidentForm(null);
+        return;
+      case "edit-resident": {
+        const member = this.world?.residents?.find((r) => r.id === button.dataset.residentId);
+        if (member) this.openResidentForm(member);
+        return;
+      }
+      case "remove-resident": {
+        const id = button.dataset.residentId;
+        if (id && window.confirm(this.copy.confirmResident)) {
+          if (this.editingResidentId === id) this.editingResidentId = null;
+          void this.request("remove_resident", { resident_id: id });
+        }
+        return;
+      }
+      case "cancel-resident":
+        this.editingResidentId = null;
+        this.refresh();
+        return;
+      case "pick-color":
+        this.residentColor = button.dataset.color;
+        this.refresh();
+        return;
+      case "remove-opening-draft":
+        void this.removeSelectedOpening();
+        return;
+      case "remove-placement":
+        void this.removeObject(
+          this.draft?.targetType === "lamp"
+            ? "lamp"
+            : this.draft?.kind ? "furniture" : "fixture",
+        );
         return;
       case "remove-space":
         if (window.confirm(this.copy.confirmRoom)) {
           void this.request("remove_space", { room_id: this.roomId });
         }
         return;
-      case "remove-fixture":
-        void this.removeObject(false);
-        return;
-      case "remove-furniture":
-        void this.removeObject(true);
-        return;
-      case "remove-opening":
-        void this.removeSelectedOpening();
-        return;
-      case "remove-placement":
-        void this.removeObject(Boolean(this.draft?.kind));
-        return;
       case "connect-existing":
         void this.showBindings("connect-existing");
         return;
-      case "bind":
+      case "link-entity":
         if (this.fixture) {
-          this.editing = true;
-          void this.showBindings();
-          this.onHeadingChange?.();
+          void this.showBindings("bind");
+        } else if (this.lampSelected) {
+          void this.showBindings("bind-lamp");
+        } else if (this.furniture || this.opening) {
+          void this.showBindings("bind-object");
         }
+        return;
+      case "unlink-entity":
+        void this.unlinkSelectedEntity();
+        return;
+      case "toggle-linked":
+        void this.toggleLinkedEntity();
         return;
       case "cancel":
         this.preserveScroll(() => {
@@ -2076,6 +2972,47 @@ export class DioramaView {
       } else {
         this.bookReasonEl.hidden = false;
         this.bookReasonEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    if (this.entityBadgeEl && this.renderer) {
+      const valid = !this.editing && this.liveEntityTarget && (
+        this.liveEntityTarget.type === "resident" || this.world?.bindings?.[this.liveEntityTarget.key]
+      );
+      const pos = valid ? this.renderer.projectTargetLabel(this.liveEntityTarget) : null;
+      if (!valid || !pos?.visible) {
+        this.entityBadgeEl.hidden = true;
+      } else {
+        this.entityBadgeEl.hidden = false;
+        this.entityBadgeEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    if (this.sensorLayerEl && this.renderer && this.copy) {
+      const active = !this.editing && this.showSensors && this.world?.bindings;
+      this.sensorLayerEl.hidden = !active;
+      if (active) {
+        const projected = this.renderer.projectAllBindings(this.world.bindings);
+        const seenKeys = new Set();
+        for (const item of projected) {
+          seenKeys.add(item.key);
+          let pill = this.sensorPills.get(item.key);
+          if (!pill) {
+            pill = document.createElement("span");
+            pill.className = "diorama-sensor-pill";
+            this.sensorPills.set(item.key, pill);
+            this.sensorLayerEl.appendChild(pill);
+          }
+          const label = this.world.labels?.[item.key] || item.binding.name;
+          const text = `${label}: ${this.formatEntityState(item.binding)}`;
+          if (pill.textContent !== text) pill.textContent = text;
+          pill.hidden = false;
+          pill.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        }
+        for (const [key, pill] of this.sensorPills) {
+          if (!seenKeys.has(key)) {
+            pill.remove();
+            this.sensorPills.delete(key);
+          }
+        }
       }
     }
   }
