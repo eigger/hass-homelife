@@ -114,6 +114,8 @@ A short journal can show what happened, such as reading by the window during the
 <!-- hass-standards:related-projects:end -->
 
 <!-- hass-standards:license:start -->
+In Edit mode, duplicate a selected furniture item into placement, or undo and redo furniture moves during the current session. A move is rejected if the item has changed elsewhere.
+
 ## License
 
 Released under the [MIT License](LICENSE).

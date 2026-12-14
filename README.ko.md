@@ -116,6 +116,8 @@ Home Assistant 사이드바의 **HomeLife** 메뉴에서 꾸며진 방 하나와
 <!-- hass-standards:related-projects:end -->
 
 <!-- hass-standards:license:start -->
+편집 모드에서 선택한 가구를 복제하여 배치하거나 현재 세션의 가구 이동을 실행 취소하고 다시 실행할 수 있습니다. 다른 곳에서 가구가 변경되었다면 이동이 거부됩니다.
+
 ## 라이선스
 
 [MIT License](LICENSE) 라이선스로 배포됩니다.
