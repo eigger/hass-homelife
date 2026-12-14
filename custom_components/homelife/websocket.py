@@ -17,7 +17,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
-from .apartment import FURNITURE_SIZES, OPENING_KINDS, ROOM_SIZES, SIDES
+from .apartment import (
+    FLOOR_FINISHES,
+    FURNITURE_COLORS,
+    FURNITURE_MATERIALS,
+    FURNITURE_SIZES,
+    OPENING_KINDS,
+    ROOM_SIZES,
+    SIDES,
+    WALL_FINISHES,
+)
 from .const import (
     DOMAIN,
     ENTITY_LINK_DOMAINS,
@@ -563,6 +572,42 @@ def websocket_rename_space(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/set_room_finishes",
+        vol.Required("room_id"): str,
+        vol.Required("wallpaper"): vol.In(WALL_FINISHES),
+        vol.Required("floor"): vol.In(FLOOR_FINISHES),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_room_finishes(hass, connection, msg) -> None:
+    """Set a room's wallpaper and floor finish."""
+    _runtime(hass).async_set_room_finishes(
+        msg["room_id"], msg["wallpaper"], msg["floor"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_furniture_finish",
+        vol.Required("item_id"): str,
+        vol.Required("color"): vol.In(FURNITURE_COLORS),
+        vol.Required("material"): vol.In(FURNITURE_MATERIALS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_furniture_finish(hass, connection, msg) -> None:
+    """Set a furniture object's appearance."""
+    _runtime(hass).async_set_furniture_finish(
+        msg["item_id"], msg["color"], msg["material"]
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/move_space",
         vol.Required("room_id"): str,
         vol.Required("anchor"): str,
@@ -715,6 +760,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_toggle_object,
         websocket_rotate_furniture,
         websocket_rename_object,
+        websocket_set_room_finishes,
+        websocket_set_furniture_finish,
         websocket_add_resident,
         websocket_update_resident,
         websocket_remove_resident,

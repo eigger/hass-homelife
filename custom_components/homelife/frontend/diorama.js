@@ -150,6 +150,12 @@ export const dioramaLayout = `
             <label><span data-diorama-text="objectCustomName"></span><input name="objectName" maxlength="40"></label>
             <button type="submit" data-diorama-text="saveObjectName"></button>
           </form>
+          <form class="furniture-finish-form" hidden>
+            <strong data-diorama-text="furnitureFinish"></strong>
+            <label><span data-diorama-text="finishColor"></span><select name="color"></select></label>
+            <label><span data-diorama-text="finishMaterial"></span><select name="material"></select></label>
+            <button type="submit" data-diorama-text="applyFinish"></button>
+          </form>
           <div class="inspector-ha-card">
             <div class="inspector-ha-head">
               <span data-diorama-text="haSectionTitle"></span>
@@ -233,6 +239,12 @@ export const dioramaLayout = `
         <form class="plan-rename-room">
           <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
           <button type="submit" data-diorama-text="renameRoom"></button>
+        </form>
+        <form class="room-finish-form">
+          <strong data-diorama-text="roomFinishes"></strong>
+          <label><span data-diorama-text="wallpaper"></span><select name="wallpaper"></select></label>
+          <label><span data-diorama-text="floorFinish"></span><select name="floor"></select></label>
+          <button type="submit" data-diorama-text="applyFinish"></button>
         </form>
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
@@ -551,6 +563,18 @@ export class DioramaView {
       event.preventDefault();
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && (await this.request("rename_space", { room_id: this.roomId, name }))) this.refresh();
+    });
+    this.find(".room-finish-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const { wallpaper, floor } = event.currentTarget.elements;
+      await this.request("set_room_finishes", { room_id: this.roomId, wallpaper: wallpaper.value, floor: floor.value });
+    });
+    this.find(".furniture-finish-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const item = this.furniture;
+      if (!item) return;
+      const { color, material } = event.currentTarget.elements;
+      await this.request("set_furniture_finish", { item_id: item.id, color: color.value, material: material.value });
     });
     const placement = this.find(".plan-placement");
     placement.addEventListener("change", (event) => {
@@ -1505,6 +1529,7 @@ export class DioramaView {
       renameForm.hidden = true;
     }
 
+    this.refreshFinishForms(selected, info, bindingOpen);
     this.find(".plan-binding").hidden = !bindingOpen;
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
     this.refreshFurniturePicker(bindingOpen);
@@ -1529,6 +1554,28 @@ export class DioramaView {
     this.updateBookReason();
     this.updateEntityBadge();
     this.wake();
+  }
+
+  refreshFinishForms(room, info, bindingOpen) {
+    const copy = this.copy;
+    const setup = (form, target, fields) => {
+      const sig = JSON.stringify([target.id, ...fields.map(([key]) => target[key] ?? "default")]);
+      for (const [key, values] of fields) {
+        const select = form.elements[key];
+        options(select, values.map((value) => [value, copy[`finish_${value}`]]));
+        select.disabled = this.pending;
+      }
+      if (form.dataset.saved !== sig) {
+        for (const [key] of fields) form.elements[key].value = target[key] ?? "default";
+        form.dataset.saved = sig;
+      }
+    };
+    setup(this.find(".room-finish-form"), room, [["wallpaper", ["default", "cream", "sage", "blue"]], ["floor", ["default", "oak", "tile", "dark"]]]);
+    const furnitureForm = this.find(".furniture-finish-form");
+    furnitureForm.hidden = bindingOpen || info?.targetType !== "furniture";
+    if (!furnitureForm.hidden && this.furniture) {
+      setup(furnitureForm, this.furniture, [["color", ["default", "cream", "sage", "navy", "clay"]], ["material", ["default", "matte", "satin"]]]);
+    }
   }
 
   refreshRoomPlacement(selected) {

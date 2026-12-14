@@ -4,6 +4,7 @@ import { shouldCutWall } from "./camera-walls.js";
 import { planResidentUpdates } from "./resident-diff.js";
 import { residentRoute } from "./resident-routing.js";
 import { applyCharacterMotion } from "./character-motion.js";
+import { WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "./interior-finishes.js";
 
 const WALL_T = 0.14;
 const WALL_H = 1.54;
@@ -249,6 +250,7 @@ export class Diorama3DRenderer {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1.6, 0.1, 80);
     this.kit = createMaterialKit();
+    this.finishMaterials = [];
     this.sharedMaterials = new Set([
       this.kit.matOakFloor, this.kit.matLivingFloor, this.kit.matHallFloor,
       this.kit.matKitchenFloor, this.kit.matBathFloor, this.kit.matBalconyFloor,
@@ -494,14 +496,14 @@ export class Diorama3DRenderer {
     parent.add(g);
   }
 
-  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false) {
+  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster) {
     const group = new THREE.Group();
     group.position.set(wx, 0, wz);
     if (axis === "vertical") group.rotation.y = -Math.PI / 2;
 
-    if (sillH > 0.01) this._addBox(group, len, sillH, WALL_T, 0, sillH / 2, 0, this.kit.matPlaster);
+    if (sillH > 0.01) this._addBox(group, len, sillH, WALL_T, 0, sillH / 2, 0, wallMaterial);
     const topH = Math.max(0.04, height - (sillH + winH));
-    this._addBox(group, len, topH, WALL_T, 0, height - topH / 2, 0, this.kit.matPlaster);
+    this._addBox(group, len, topH, WALL_T, 0, height - topH / 2, 0, wallMaterial);
     this._addBox(group, len + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap);
 
     const frameT = 0.04;
@@ -534,12 +536,12 @@ export class Diorama3DRenderer {
     return group;
   }
 
-  _addSolidRun(parent, length, x, z, axis, height) {
+  _addSolidRun(parent, length, x, z, axis, height, wallMaterial = this.kit.matPlaster) {
     if (length < 0.02) return;
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
-    this._addBox(g, length, height, WALL_T, 0, height / 2, 0, this.kit.matPlaster);
+    this._addBox(g, length, height, WALL_T, 0, height / 2, 0, wallMaterial);
     if (height >= MID_H) {
       this._addBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap);
     }
@@ -547,12 +549,12 @@ export class Diorama3DRenderer {
     return g;
   }
 
-  _addDoorwayFrame(parent, doorW, doorH, x, z, axis, totalH, isOpen = false) {
+  _addDoorwayFrame(parent, doorW, doorH, x, z, axis, totalH, isOpen = false, wallMaterial = this.kit.matPlaster) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
     if (totalH > doorH) {
-      this._addBox(g, doorW, totalH - doorH, WALL_T, 0, doorH + (totalH - doorH) / 2, 0, this.kit.matPlaster);
+      this._addBox(g, doorW, totalH - doorH, WALL_T, 0, doorH + (totalH - doorH) / 2, 0, wallMaterial);
       this._addBox(g, doorW + 0.01, CAP_H, WALL_T + 0.01, 0, totalH + CAP_H / 2, 0, this.kit.matWallCap);
     }
     this._addBox(g, 0.042, doorH, WALL_T + 0.02, -doorW / 2 + 0.021, doorH / 2, 0, this.kit.matWoodMid);
@@ -1598,6 +1600,8 @@ export class Diorama3DRenderer {
     }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials);
     this.houseRoot.clear();
+    for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
+    this.finishMaterials = [];
     disposeObjectTree(this.residentRoot, this.sharedMaterials);
     this.residentRoot.clear();
     this.residentVisuals.clear();
@@ -1643,6 +1647,15 @@ export class Diorama3DRenderer {
     const layoutChanged = layoutSig !== this.layoutBoundsSignature;
     this.layoutBoundsSignature = layoutSig;
     const byId = new Map(spaces.map((s) => [s.id, s]));
+    const wallMaterials = new Map(spaces.map((space) => {
+      const color = WALL_COLORS[space.wallpaper];
+      if (!color) return [space.id, this.kit.matPlaster];
+      const material = this.kit.matPlaster.clone();
+      material.color.set(color);
+      this.finishMaterials.push(material);
+      this.sharedMaterials.add(material);
+      return [space.id, material];
+    }));
     const edges = edgesFor(spaces);
 
     const openingsByCell = new Map();
@@ -1709,7 +1722,8 @@ export class Diorama3DRenderer {
       this._addBox(this.houseRoot, s.width + 0.1, 0.16, s.height + 0.1, rx, -0.085, rz, this.kit.matSlab, true, true);
       const floor = new THREE.Mesh(
         new THREE.BoxGeometry(s.width, 0.02, s.height),
-        floorMatByKind[s.kind] ?? this.kit.matOakFloor
+        ({ oak: this.kit.matOakFloor, tile: this.kit.matKitchenFloor, dark: this.kit.matHallFloor })[s.floor]
+          ?? floorMatByKind[s.kind] ?? this.kit.matOakFloor
       );
       floor.position.set(rx, -0.005, rz);
       floor.receiveShadow = true;
@@ -1745,11 +1759,13 @@ export class Diorama3DRenderer {
       const fixedAxis = horizontal ? "y" : "x";
       const cellKey = `${axis},${fixed},${along}`;
       const opening = openingsByCell.get(cellKey);
+      const fallback = wallMaterials.get(sp.id) ?? this.kit.matPlaster;
+      const wallMaterial = shared ? sharedWallMaterials(axis, fixed, along, spaces, wallMaterials, fallback) : fallback;
 
       const isFrontCurb = !shared && horizontal && !rear;
       const cutaway = { axis, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
       const addWall = (length, x, z) => {
-        const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height);
+        const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height, wallMaterial);
         if (group) this.cutawayWalls.push({ group, edge: cutaway, snow: null });
       };
 
@@ -1762,7 +1778,7 @@ export class Diorama3DRenderer {
         doorGroup.rotation.y = rotY;
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const entryOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        this._addBox(doorGroup, 0.96, 0.96, WALL_T, 0, 0.48, 0, this.kit.matPlaster);
+        this._addBox(doorGroup, 0.96, 0.96, WALL_T, 0, 0.48, 0, wallMaterial);
         this._addBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, 0.98, 0, this.kit.matWallCap);
         const leafPivot = new THREE.Group();
         leafPivot.position.set(-0.34, 0, 0.055);
@@ -1828,7 +1844,8 @@ export class Diorama3DRenderer {
             horizontal ? fixed - cz : openCenter - cz,
             axis,
             height,
-            doorOpen
+            doorOpen,
+            wallMaterial
           );
           if (entry.kind === "opening") {
             const op = entry.opening;
@@ -1869,7 +1886,7 @@ export class Diorama3DRenderer {
         const winH = Math.max(0.28, pH - 0.14);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, winH, pH, isOpen);
+        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, winH, pH, isOpen, wallMaterial);
         this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
@@ -1886,7 +1903,7 @@ export class Diorama3DRenderer {
         const winH = Math.max(0.36, wH - sillH - 0.12);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, wH, isOpen);
+        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, wH, isOpen, wallMaterial);
         this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
@@ -1943,6 +1960,7 @@ export class Diorama3DRenderer {
         binding
       );
       if (group) {
+        applyFurnitureFinish(group, item, this.sharedMaterials);
         group.rotation.y = -(rotDeg * Math.PI) / 180;
         const swapped = rotDeg % 180 === 90;
         const effW = swapped ? targetD : targetW;
@@ -3035,6 +3053,8 @@ export class Diorama3DRenderer {
     disposeObjectTree(this.skyFxGroup, this.sharedMaterials);
     disposeObjectTree(this.weatherFxGroup, this.sharedMaterials);
     if (this.skyTexture) this.skyTexture.dispose();
+    for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
+    this.finishMaterials = [];
     this.kit.dispose();
     this.renderer.dispose();
   }

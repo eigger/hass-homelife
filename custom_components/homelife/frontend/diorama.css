@@ -1043,3 +1043,10 @@
   }
   .live-resident-card { max-height: clamp(190px, calc(100dvh - 320px), 420px); }
 }
+
+.room-finish-form, .furniture-finish-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line, #505743);
+}
