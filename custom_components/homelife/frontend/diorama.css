@@ -733,8 +733,6 @@
   padding: 10px 12px;
   border: 1px solid var(--line, #505743);
   border-radius: 12px;
-  background: #262c35;
-  color: #f3f7fb;
 }
 .live-residents select,
 .live-residents button {
@@ -748,4 +746,19 @@
   font-size: 13px;
 }
 .live-resident-detail strong { font-size: 14px; }
-.live-resident-detail span { color: #d6e1ec; }
+.live-residents { background: #30362b; color: inherit; }
+.live-residents :is(select, button) {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #242922;
+  color: var(--lime);
+  padding: 6px 10px;
+}
+.live-residents button:hover { background: #414b36; }
+.live-resident-detail { overflow-wrap: anywhere; }
+.live-resident-detail span { color: var(--muted); }
+@container room-content (max-width: 560px) {
+  .live-resident-detail { order: 1; flex-basis: 100%; }
+  .live-residents button { margin-inline-start: auto; }
+}
