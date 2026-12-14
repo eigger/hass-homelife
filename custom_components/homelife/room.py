@@ -1025,7 +1025,22 @@ class RoomRuntime:
             target_item = None
             target_window = None
             activity = "rest"
-            if comfort == "cold" and (
+            urgent_sleep = member.energy < 25 or (
+                member.planned_activity in ("sleep", "nap") and member.energy < 55
+            )
+            urgent_food = member.hunger < 30 or (
+                member.planned_activity in ("cook", "snack") and member.hunger < 70
+            )
+            urgent_fun = member.fun < 20 or (
+                member.planned_activity == "play" and member.fun < 60
+            )
+            if urgent_sleep:
+                activity = "sleep"
+            elif urgent_food:
+                activity = "cook"
+            elif urgent_fun:
+                activity = "play"
+            elif comfort == "cold" and (
                 beds := [i for i in room_items if i.kind == "bed"]
             ):
                 target_item = beds[0]
@@ -1136,7 +1151,9 @@ class RoomRuntime:
                         None,
                     )
                 if target_item is None:
-                    activity = "cold_rest" if comfort == "cold" else "rest"
+                    activity = {"sleep": "nap", "cook": "snack"}.get(
+                        activity, "cold_rest" if comfort == "cold" else "rest"
+                    )
                 else:
                     reserved.add(target_item.id)
 

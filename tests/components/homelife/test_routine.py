@@ -74,7 +74,7 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
     monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     snapshots = runtime._resident_members_snapshot(43200, {"home"})
-    assert [r["activity"] for r in snapshots] == ["sleep", "cold_rest"]
+    assert [r["activity"] for r in snapshots] == ["sleep", "nap"]
     assert all(r["comfort"] == "cold" for r in snapshots)
     assert (snapshots[0]["x"], snapshots[0]["y"]) != (
         snapshots[1]["x"],
@@ -416,12 +416,12 @@ def test_furniture_reservation_and_actual_plan(hass, monkeypatch):
     first = runtime._resident_members_snapshot(43200, {"home"})
     assert [(r["id"], r["activity"], r["furniture_id"]) for r in first] == [
         ("a", "sleep", "bed"),
-        ("b", "cold_rest", None),
+        ("b", "nap", None),
     ]
     again = runtime._resident_members_snapshot(44100, {"home"})
     assert again[0]["needs"]["energy"] == 84
     assert runtime.apartment.residents["a"].energy == pytest.approx(84.5)
-    assert runtime.apartment.residents["b"].energy == pytest.approx(79)
+    assert runtime.apartment.residents["b"].energy == pytest.approx(84.5)
     assert runtime.apartment.residents["a"].habits["sleep"] == 1
     runtime.apartment.furniture["bed2"] = Furniture("bed2", "home", "bed", 75, 50)
     alternative = runtime._resident_members_snapshot(44100, {"home"})
@@ -456,3 +456,55 @@ def test_environment_changes_apply_previous_plan_until_change(hass, monkeypatch)
     assert resident.energy == pytest.approx(83.5)
     assert resident.habits["sleep"] == 1
     assert resident.habits["hot_rest"] == 1
+
+
+def test_urgent_needs_recover_without_furniture_despite_tv(hass, monkeypatch):
+    """Residents nap and snack independently even under a persistent TV reaction."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.openings = {}
+    runtime.apartment.furniture = {"tv": Furniture("tv", "home", "tv", 50, 50)}
+    runtime.apartment.bindings = {"furniture:tv": "media_player.tv"}
+    hass.states.async_set("media_player.tv", "playing")
+    runtime.apartment.residents = {
+        key: ResidentMember(
+            key,
+            key,
+            "cat",
+            "home",
+            needs_updated_at=43200,
+            energy=20,
+            hunger=10,
+            fun=80,
+        )
+        for key in ("a", "b")
+    }
+    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    start = runtime._resident_members_snapshot(43200, {"home"})
+    assert all(r["activity"] == "nap" and r["furniture_id"] is None for r in start)
+    runtime._resident_members_snapshot(46800, {"home"})
+    snack = runtime._resident_members_snapshot(50400, {"home"})
+    assert all(r["activity"] == "snack" and r["furniture_id"] is None for r in snack)
+    end = runtime._resident_members_snapshot(54000, {"home"})
+    assert all(r["needs"]["energy"] > 20 and r["needs"]["hunger"] > 10 for r in end)
+    assert all(runtime.apartment.residents[r["id"]].habits["snack"] >= 1 for r in end)
+
+
+def test_urgent_fun_can_interrupt_passive_comfort(hass, monkeypatch):
+    """An uncomfortable room does not suppress play forever."""
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "cat", "home", needs_updated_at=43200, fun=10)
+    }
+    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 30})
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "play"
+    runtime._resident_members_snapshot(44100, {"home"})
+    assert runtime.apartment.residents["a"].fun > 10

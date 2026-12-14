@@ -44,10 +44,18 @@ def advance_needs(
         activity = member.planned_activity
         hours = elapsed / 3600
         member.energy = max(
-            0, min(100, member.energy + (18 if activity == "sleep" else -4) * hours)
+            0,
+            min(
+                100,
+                member.energy + (18 if activity in ("sleep", "nap") else -4) * hours,
+            ),
         )
         member.hunger = max(
-            0, min(100, member.hunger + (30 if activity == "cook" else -5) * hours)
+            0,
+            min(
+                100,
+                member.hunger + (30 if activity in ("cook", "snack") else -5) * hours,
+            ),
         )
         fun_activities = (
             "play",

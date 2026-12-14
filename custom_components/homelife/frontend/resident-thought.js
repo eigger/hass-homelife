@@ -15,7 +15,8 @@ export function residentThought(member, mori) {
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
   if (needs && Number.isFinite(needs.hunger) && needs.hunger < 40) return "hungry";
   if (needs && Number.isFinite(needs.fun) && needs.fun < 45) return "bored";
-  if (member.activity === "sleep") return "sleepy";
+  if (member.activity === "sleep" || member.activity === "nap") return "sleepy";
+  if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";
   if (member.activity === "play") return "playing";
@@ -27,4 +28,8 @@ export function residentThought(member, mori) {
   if (member.activity === "fresh_air") return "fresh_air";
   if (member.activity === "social") return "social";
   return "resting";
+}
+
+export function localizedHabit(copy, activity) {
+  return copy[`habit_${activity}`] ?? copy[`act_${activity}`] ?? copy.liveResidentUnknown;
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { residentThought, localizedHabit } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 assert.equal(residentThought({ comfort: "cold", needs: { energy: 5 } }, null), "cold");
 assert.equal(residentThought({ needs: { energy: 20 } }, null), "sleepy");
@@ -14,3 +14,7 @@ assert.equal(residentThought({ activity: "vacuum" }, null), "vacuum");
 assert.equal(residentThought({ activity: "airflow" }, null), "airflow");
 assert.equal(residentThought({ activity: "fresh_air" }, null), "fresh_air");
 assert.equal(residentThought({ activity: "social" }, null), "social");
+assert.equal(localizedHabit({ act_music: "음악 듣기", liveResidentUnknown: "알 수 없음" }, "music"), "음악 듣기");
+assert.equal(localizedHabit({ liveResidentUnknown: "알 수 없음" }, "unexpected"), "알 수 없음");
+assert.equal(residentThought({ activity: "nap" }, null), "sleepy");
+assert.equal(residentThought({ activity: "snack" }, null), "snack");
