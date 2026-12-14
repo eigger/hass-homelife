@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+Residents’ needs and habits follow their selected activities. Solitary furniture is reserved for one resident at a time, with alternatives when available. While Home Assistant is offline, needs use a deterministic routine because past device states are unavailable.
+
 Additional residents walk toward reachable activities through room doors, navigating around furniture. If no route is available, they stay in place. Reduced motion moves them to the reachable destination without walking animation.
 
 Residents update independently as they move or change activity, keeping the home responsive during live updates.

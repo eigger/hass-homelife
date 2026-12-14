@@ -129,6 +129,17 @@ class RoomRuntime:
         now = dt_util.utcnow().timestamp()
         if saved := await self.store.async_load():
             self.apartment = Apartment.restore(saved["apartment"])
+            for member in self.apartment.residents.values():
+                advance_needs(
+                    member,
+                    now,
+                    lambda timestamp: (
+                        dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+                    ),
+                    offline=True,
+                )
+                member.planned_activity = None
+                member.needs_updated_at = now
             self.weather_entity_id = saved.get("weather_entity_id")
             lamp_room_id = saved.get("lamp_room_id")
             self.lamp_room_id = (
@@ -944,13 +955,16 @@ class RoomRuntime:
         slot_base = int(now // 55)
         advance_social(self.apartment.residents, space_ids, now)
         occupied: dict[str, set[tuple[int, int]]] = {}
+        reserved: set[str] = set()
         local_hour = lambda timestamp: (
             dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
         )
         for member in self.apartment.residents.values():
             advance_needs(member, now, local_hour)
         self._collect_memories(now)
-        for member in self.apartment.residents.values():
+        for member in sorted(
+            self.apartment.residents.values(), key=lambda item: item.id
+        ):
             routine = choose_activity(
                 member.energy,
                 member.hunger,
@@ -993,11 +1007,14 @@ class RoomRuntime:
                 if temp is not None and temp > 27.0
                 else "cozy"
             )
-            room_items = [
-                item
-                for item in self.apartment.furniture.values()
-                if item.room_id == current_room_id
-            ]
+            room_items = sorted(
+                (
+                    item
+                    for item in self.apartment.furniture.values()
+                    if item.room_id == current_room_id
+                ),
+                key=lambda item: item.id,
+            )
             room_windows = [
                 op
                 for op in self.apartment.openings.values()
@@ -1099,6 +1116,34 @@ class RoomRuntime:
                                 activity = (
                                     "play" if member.kind in ("cat", "dog") else "rest"
                                 )
+
+            # Furniture used for solitary activities is reserved in stable resident-ID order.
+            exclusive = {
+                "sleep": ("bed",),
+                "sit": ("chair", "sofa", "dining_table"),
+                "read": ("desk", "bookcase"),
+                "cook": ("kitchen_counter", "fridge", "dining_table"),
+            }
+            if activity in exclusive:
+                if target_item is None or target_item.id in reserved:
+                    target_item = next(
+                        (
+                            item
+                            for kind in exclusive[activity]
+                            for item in room_items
+                            if item.kind == kind and item.id not in reserved
+                        ),
+                        None,
+                    )
+                if target_item is None:
+                    activity = "cold_rest" if comfort == "cold" else "rest"
+                else:
+                    reserved.add(target_item.id)
+
+            # Account for this chosen plan until the next state change or schedule tick.
+            if member.planned_activity is None:
+                member.needs_updated_at = now
+            member.planned_activity = activity
 
             if target_item is not None:
                 x = target_item.x
@@ -1339,8 +1384,11 @@ class RoomRuntime:
             }
             self._schedule_and_publish(now)
             if any(
-                member.needs_updated_at != previous_needs[member.id]
+                previous_needs[member.id] is None
+                or int(member.needs_updated_at // STEP)
+                > int(previous_needs[member.id] // STEP)
                 for member in self.apartment.residents.values()
+                if member.needs_updated_at is not None
             ):
                 self.store.async_delay_save(self._storage_data, 1)
 

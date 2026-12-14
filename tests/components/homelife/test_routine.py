@@ -74,7 +74,8 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
     monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     snapshots = runtime._resident_members_snapshot(43200, {"home"})
-    assert all(r["activity"] == "sleep" and r["comfort"] == "cold" for r in snapshots)
+    assert [r["activity"] for r in snapshots] == ["sleep", "cold_rest"]
+    assert all(r["comfort"] == "cold" for r in snapshots)
     assert (snapshots[0]["x"], snapshots[0]["y"]) != (
         snapshots[1]["x"],
         snapshots[1]["y"],
@@ -351,3 +352,107 @@ def test_milestones_persist_once_after_reload(hass, monkeypatch):
     restored._collect_memories(102)
     assert restored.journal == []
     assert len(restored.memories) == 2
+
+
+def test_actual_activity_progress_and_offline_fallback():
+    """Actual elapsed activities update needs and habits without duplicate gains."""
+    import pytest
+
+    hour = lambda _: 12
+    frequent = ResidentMember(
+        "a", "A", "cat", "home", needs_updated_at=0, planned_activity="sleep"
+    )
+    sparse = ResidentMember(
+        "b", "B", "cat", "home", needs_updated_at=0, planned_activity="sleep"
+    )
+    for now in range(100, 901, 100):
+        advance_needs(frequent, now, hour)
+    advance_needs(sparse, 900, hour)
+    assert frequent.energy == pytest.approx(sparse.energy)
+    assert frequent.habits == sparse.habits == {"sleep": 1}
+    advance_needs(frequent, 900, hour)
+    assert frequent.habits == {"sleep": 1}
+    frequent.planned_activity = "music"
+    before = frequent.fun
+    advance_needs(frequent, 1800, hour)
+    assert frequent.fun > before
+    assert frequent.habits["music"] == 1
+    offline = ResidentMember(
+        "x",
+        "X",
+        "cat",
+        "home",
+        energy=80,
+        fun=80,
+        hunger=80,
+        needs_updated_at=0,
+        planned_activity="sleep",
+        personality="calm",
+    )
+    advance_needs(offline, 900, hour, offline=True)
+    assert offline.energy == 79
+    assert offline.habits == {"rest": 1}
+
+
+def test_furniture_reservation_and_actual_plan(hass, monkeypatch):
+    """Solitary beds are assigned deterministically, with a safe fallback."""
+    import pytest
+
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.openings = {}
+    runtime.apartment.furniture = {"bed": Furniture("bed", "home", "bed", 50, 50)}
+    runtime.apartment.residents = {
+        key: ResidentMember(
+            key, key, "cat", "home", needs_updated_at=43200, personality="calm"
+        )
+        for key in ("b", "a")
+    }
+    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    first = runtime._resident_members_snapshot(43200, {"home"})
+    assert [(r["id"], r["activity"], r["furniture_id"]) for r in first] == [
+        ("a", "sleep", "bed"),
+        ("b", "cold_rest", None),
+    ]
+    again = runtime._resident_members_snapshot(44100, {"home"})
+    assert again[0]["needs"]["energy"] == 84
+    assert runtime.apartment.residents["a"].energy == pytest.approx(84.5)
+    assert runtime.apartment.residents["b"].energy == pytest.approx(79)
+    assert runtime.apartment.residents["a"].habits["sleep"] == 1
+    runtime.apartment.furniture["bed2"] = Furniture("bed2", "home", "bed", 75, 50)
+    alternative = runtime._resident_members_snapshot(44100, {"home"})
+    assert {r["furniture_id"] for r in alternative} == {"bed", "bed2"}
+
+
+def test_environment_changes_apply_previous_plan_until_change(hass, monkeypatch):
+    """A new observation closes the old plan before selecting the new one."""
+    import pytest
+
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.openings = {}
+    runtime.apartment.furniture = {"bed": Furniture("bed", "home", "bed", 50, 50)}
+    resident = ResidentMember(
+        "a", "A", "cat", "home", needs_updated_at=43200, personality="calm"
+    )
+    runtime.apartment.residents = {"a": resident}
+    temp = {"home": 17}
+    monkeypatch.setattr(runtime, "_room_temperatures", lambda: temp)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "sleep"
+    temp["home"] = 30
+    assert (
+        runtime._resident_members_snapshot(44100, {"home"})[0]["activity"] == "hot_rest"
+    )
+    assert resident.energy == pytest.approx(84.5)
+    runtime._resident_members_snapshot(45000, {"home"})
+    assert resident.energy == pytest.approx(83.5)
+    assert resident.habits["sleep"] == 1
+    assert resident.habits["hot_rest"] == 1

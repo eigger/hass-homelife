@@ -128,6 +128,8 @@ class ResidentMember:
     hunger: float = 80.0
     fun: float = 80.0
     needs_updated_at: float | None = None
+    planned_activity: str | None = None
+    habit_progress: dict[str, float] = field(default_factory=dict)
     personality: str = ""
     habits: dict[str, int] = field(default_factory=dict)
     affinity: dict[str, int] = field(default_factory=dict)
@@ -237,6 +239,8 @@ class Apartment:
                 hunger=item.get("hunger", 80.0),
                 fun=item.get("fun", 80.0),
                 needs_updated_at=item.get("needs_updated_at"),
+                planned_activity=item.get("planned_activity"),
+                habit_progress=dict(item.get("habit_progress", {})),
                 personality=item.get("personality", ""),
                 habits=dict(item.get("habits", {})),
                 affinity=dict(item.get("affinity", {})),
