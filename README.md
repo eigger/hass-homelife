@@ -30,6 +30,8 @@ Manual installation is available from this repository. HACS ZIP installation req
 
 ## 3D diorama home and layout
 
+In Edit mode, drag furniture to start placement. Edge snapping can be turned off in the placement controls. Undo and redo cover ordinary furniture additions, moves, rotations and deletions, including saved finishes and links; the special reading chair supports move history only.
+
 In Edit mode, choose wallpaper and flooring for each room, and an accent color and surface finish for furniture. Select **Default** to restore the original appearance; finishes are saved with the home.
 
 Choose a resident portrait to open their card, including needs meters and focus and thought controls. Camera options and frame rate are grouped under the camera button; zoom, sensors and journal stay within reach.

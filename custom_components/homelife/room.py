@@ -32,6 +32,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .apartment import (
+    FURNITURE_COLORS,
+    FURNITURE_MATERIALS,
     FURNITURE_SIZES,
     OPENING_KINDS,
     READING_CHAIR_ID,
@@ -39,12 +41,14 @@ from .apartment import (
     ROOM_SIZES,
     Apartment,
     CeilingLight,
+    Furniture,
 )
 from .const import (
     DOMAIN,
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
     SIGNAL_ROOM,
+    VALID_ROTATIONS,
 )
 from .routine import STEP, advance_needs, advance_social, choose_activity, resident_room
 from .simulation import (
@@ -387,6 +391,86 @@ class RoomRuntime:
                     "desk", self.room.trace.activity, "chairRemoved", now
                 )
         self._changed(now)
+
+    def _furniture_history_state(self, item_id: str) -> dict[str, Any] | None:
+        item = self.apartment.furniture.get(item_id)
+        if item is None:
+            return None
+        return {
+            **asdict(item),
+            "rotation": self.apartment.rotations.get(item_id, 0),
+            "label": self.apartment.labels.get(f"furniture:{item_id}", ""),
+            "entity_id": self.apartment.bindings.get(f"furniture:{item_id}"),
+        }
+
+    @callback
+    def async_apply_furniture_history(
+        self, item_id: str, expected: dict | None, desired: dict | None
+    ) -> None:
+        """Atomically compare and restore a normal furniture item, without device calls."""
+        if item_id == READING_CHAIR_ID or (expected is None and desired is None):
+            raise HomeAssistantError("history_unsupported")
+        if (expected and expected["id"] != item_id) or (
+            desired and desired["id"] != item_id
+        ):
+            raise HomeAssistantError("history_unsupported")
+        if self._furniture_history_state(item_id) != expected:
+            raise HomeAssistantError("furniture_moved")
+        if desired:
+            if expected is None and (
+                item_id in self.apartment.spaces
+                or item_id in self.apartment.lights
+                or item_id in self.apartment.openings
+                or item_id in self.apartment.residents
+                or item_id in ("lamp", RESIDENT_ID)
+            ):
+                raise HomeAssistantError("history_unsupported")
+            if desired["room_id"] not in self.apartment.spaces:
+                raise HomeAssistantError("invalid_space")
+            if desired["kind"] not in FURNITURE_SIZES:
+                raise HomeAssistantError("invalid_furniture")
+            self.apartment._check_furniture_position(
+                desired["kind"], desired["x"], desired["y"]
+            )
+            if (
+                desired["rotation"] not in VALID_ROTATIONS
+                or desired["color"] not in FURNITURE_COLORS
+                or desired["material"] not in FURNITURE_MATERIALS
+            ):
+                raise HomeAssistantError("history_unsupported")
+            label = desired["label"]
+            if len(label) > 40 or label != label.strip():
+                raise HomeAssistantError("invalid_object_name")
+            entity_id = desired["entity_id"]
+            if entity_id:
+                domain = entity_id.partition(".")[0]
+                state = self.hass.states.get(entity_id)
+                unchanged = expected is not None and expected["entity_id"] == entity_id
+                if domain not in ENTITY_LINK_DOMAINS or (
+                    state is None and expected is not None and not unchanged
+                ):
+                    raise HomeAssistantError("invalid_entity")
+            self.apartment.furniture[item_id] = Furniture(
+                **{
+                    key: desired[key]
+                    for key in ("id", "room_id", "kind", "x", "y", "color", "material")
+                }
+            )
+        else:
+            del self.apartment.furniture[item_id]
+        key = f"furniture:{item_id}"
+        self.apartment.rotations.pop(item_id, None)
+        self.apartment.labels.pop(key, None)
+        self.apartment.bindings.pop(key, None)
+        if desired:
+            if desired["rotation"]:
+                self.apartment.rotations[item_id] = desired["rotation"]
+            if desired["label"]:
+                self.apartment.labels[key] = desired["label"]
+            if desired["entity_id"]:
+                self.apartment.bindings[key] = desired["entity_id"]
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
 
     @callback
     def async_set_weather_source(self, entity_id: str | None) -> None:

@@ -86,6 +86,7 @@ async def test_panel_lifecycle(hass, entry, hass_client):
         "character-motion.js",
         "hud-icons.js",
         "interior-finishes.js",
+        "editor-gestures.js",
         "vendor/three.module.min.js",
     ):
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
@@ -120,6 +121,10 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             {"item_id": "chair", "x": 50, "y": 50, "expected_x": 42, "expected_y": 51},
         ),
         ("remove_furniture", {"item_id": "chair"}),
+        (
+            "apply_furniture_history",
+            {"item_id": "chair", "expected": None, "desired": None},
+        ),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
         ("rename_space", {"room_id": "home", "name": "Study"}),
         ("set_room_finishes", {"room_id": "home", "wallpaper": "sage", "floor": "oak"}),
@@ -1835,3 +1840,155 @@ async def test_interior_finishes_persist_reset_and_follow_deletion(
     ) == ("default",) * 4
     assert not any(space["id"] == "kitchen" for space in snap["spaces"])
     assert not any(item["id"] == item_id for item in snap["furniture"])
+
+
+async def test_furniture_history_restores_identity_and_rejects_stale_changes(
+    hass, entry, hass_ws_client
+):
+    """History atomically compares and restores furniture, finishes and bindings."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+    )
+    item_id = added["result"]["item_id"]
+    assert (
+        await _command(
+            client,
+            "set_furniture_finish",
+            item_id=item_id,
+            color="sage",
+            material="satin",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "rename_object",
+            target_type="furniture",
+            target_id=item_id,
+            name="Sofa",
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id=item_id,
+            entity_id=LIGHT,
+        )
+    )["success"]
+    before = {
+        "id": item_id,
+        "room_id": "home",
+        "kind": "sofa",
+        "x": 50,
+        "y": 50,
+        "color": "sage",
+        "material": "satin",
+        "rotation": 0,
+        "label": "Sofa",
+        "entity_id": LIGHT,
+    }
+    rotated = before | {"rotation": 90}
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=before,
+            desired=rotated,
+        )
+    )["success"]
+    stale = await _command(
+        client,
+        "apply_furniture_history",
+        item_id=item_id,
+        expected=before,
+        desired=None,
+    )
+    assert stale["error"]["message"] == "furniture_moved"
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=rotated,
+            desired=None,
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=None,
+            desired=rotated,
+        )
+    )["success"]
+    snapshot = (await _room(await hass_ws_client()))["apartment"]
+    restored = next(item for item in snapshot["furniture"] if item["id"] == item_id)
+    assert (restored["color"], restored["material"]) == ("sage", "satin")
+    assert snapshot["rotations"][item_id] == 90
+    assert snapshot["labels"][f"furniture:{item_id}"] == "Sofa"
+    assert snapshot["bindings"][f"furniture:{item_id}"]["entity_id"] == LIGHT
+    occupied = await _command(
+        client,
+        "apply_furniture_history",
+        item_id=item_id,
+        expected=None,
+        desired=rotated,
+    )
+    assert occupied["error"]["message"] == "furniture_moved"
+    colliding = before | {"id": "home"}
+    denied = await _command(
+        client,
+        "apply_furniture_history",
+        item_id="home",
+        expected=None,
+        desired=colliding,
+    )
+    assert denied["error"]["message"] == "history_unsupported"
+    hass.states.async_remove(LIGHT)
+    moved = rotated | {"x": 60}
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=rotated,
+            desired=moved,
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=moved,
+            desired=None,
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "apply_furniture_history",
+            item_id=item_id,
+            expected=None,
+            desired=moved,
+        )
+    )["success"]
+    missing = moved | {"entity_id": "light.never_seen"}
+    denied_binding = await _command(
+        client,
+        "apply_furniture_history",
+        item_id=item_id,
+        expected=moved,
+        desired=missing,
+    )
+    assert denied_binding["error"]["message"] == "invalid_entity"
+    chair = before | {"id": "chair", "kind": "chair"}
+    unsupported = await _command(
+        client, "apply_furniture_history", item_id="chair", expected=chair, desired=None
+    )
+    assert unsupported["error"]["message"] == "history_unsupported"
