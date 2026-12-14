@@ -126,7 +126,10 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             },
         ),
         ("add_fixture", {"room_id": "home", "x": 50, "y": 50}),
-        ("add_opening", {"room_id": "home", "side": "south", "offset": 0, "kind": "window"}),
+        (
+            "add_opening",
+            {"room_id": "home", "side": "south", "offset": 0, "kind": "window"},
+        ),
         ("remove_opening", {"opening_id": "starter_win_kit"}),
         ("remove_door", {"x": 3, "y": 2.62, "axis": "vertical"}),
         ("remove_space", {"room_id": "kitchen"}),
@@ -608,9 +611,13 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
 
     # Delete all starter objects and all starter openings & structural doors
     for item in initial["furniture"]:
-        assert (await _command(client, "remove_furniture", item_id=item["id"]))["success"]
+        assert (await _command(client, "remove_furniture", item_id=item["id"]))[
+            "success"
+        ]
     for op in initial["openings"]:
-        assert (await _command(client, "remove_opening", opening_id=op["id"]))["success"]
+        assert (await _command(client, "remove_opening", opening_id=op["id"]))[
+            "success"
+        ]
     for door in initial["doors"]:
         assert (
             await _command(
@@ -832,7 +839,13 @@ async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_clien
     room = await _room(await hass_ws_client())
     assert room["lamp"]["entity_id"] == LIGHT
     assert room["chair"]["spot"] == "corner"
-    assert {"id": "chair", "room_id": "home", "kind": "chair", "x": 64, "y": 76} in room["apartment"]["furniture"]
+    assert {
+        "id": "chair",
+        "room_id": "home",
+        "kind": "chair",
+        "x": 64,
+        "y": 76,
+    } in room["apartment"]["furniture"]
     assert room["book"]["trace"]["reason"] == "tired"
     assert [space["kind"] for space in room["apartment"]["spaces"]] == [
         "bedroom",

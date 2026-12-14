@@ -142,9 +142,7 @@ class Apartment:
             "kitchen": Space("kitchen", "kitchen", 4, 0, 2, 3),
         }
         starter_furniture = [
-            Furniture(
-                READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]
-            ),
+            Furniture(READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]),
             Furniture("starter_rug", ROOM_ID, "rug", 48, 58),
             Furniture("starter_bed", ROOM_ID, "bed", 81, 42),
             Furniture("starter_desk", ROOM_ID, "desk", 24, 20),
@@ -353,8 +351,7 @@ class Apartment:
             for s in self.spaces.values()
         )
         right = any(
-            s.x == fixed and s.y <= along < s.y + s.height
-            for s in self.spaces.values()
+            s.x == fixed and s.y <= along < s.y + s.height for s in self.spaces.values()
         )
         return left and right
 
@@ -364,7 +361,10 @@ class Apartment:
                 continue
             door_fixed = door.y if axis == "horizontal" else door.x
             door_along = door.x if axis == "horizontal" else door.y
-            if abs(door_fixed - fixed) < 0.05 and along - 0.01 < door_along < along + 1.01:
+            if (
+                abs(door_fixed - fixed) < 0.05
+                and along - 0.01 < door_along < along + 1.01
+            ):
                 return True
         return False
 

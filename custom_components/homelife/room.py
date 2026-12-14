@@ -253,9 +253,7 @@ class RoomRuntime:
         self._changed(now)
 
     @callback
-    def async_add_opening(
-        self, room_id: str, side: str, offset: int, kind: str
-    ) -> str:
+    def async_add_opening(self, room_id: str, side: str, offset: int, kind: str) -> str:
         """Add a window or door opening to a room wall."""
         opening = self.apartment.add_opening(room_id, side, offset, kind)
         self._changed(dt_util.utcnow().timestamp())
