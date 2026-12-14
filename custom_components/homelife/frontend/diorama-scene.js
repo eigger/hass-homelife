@@ -2552,7 +2552,12 @@ export class Diorama3DRenderer {
       return this._projectWorldPoint(this.openingGroups.get(target.id)?.worldPos);
     }
     if (target.type === "resident") {
-      return this._projectWorldPoint(this.residentGroups.get(target.id)?.worldPos);
+      const resident = this.residentGroups.get(target.id);
+      if (!resident) return null;
+      const position = new THREE.Vector3();
+      resident.group.getWorldPosition(position);
+      position.y += resident.worldPos.y - resident.baseY;
+      return this._projectWorldPoint(position);
     }
     if (target.type === "lamp" && this.lampGroup) {
       return this._projectWorldPoint(
