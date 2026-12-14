@@ -133,6 +133,7 @@ class ResidentMember:
     affinity: dict[str, int] = field(default_factory=dict)
     social_updated_at: float | None = None
     joined_at: float | None = None
+    memory_marks: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality."""
@@ -241,6 +242,7 @@ class Apartment:
                 affinity=dict(item.get("affinity", {})),
                 social_updated_at=item.get("social_updated_at"),
                 joined_at=item.get("joined_at"),
+                memory_marks=list(item.get("memory_marks", [])),
             )
             for item in data.get("residents", [])
         }
@@ -750,6 +752,9 @@ class Apartment:
             raise HomeAssistantError("invalid_resident")
         for other in self.residents.values():
             other.affinity.pop(resident_id, None)
+            other.memory_marks = [
+                mark for mark in other.memory_marks if mark != f"friend:{resident_id}"
+            ]
         return member
 
     def add_opening(self, room_id: str, side: str, offset: int, kind: str) -> Opening:

@@ -65,7 +65,8 @@ CONFIRM_SECONDS = 30
 VISIT_DEPART_AFTER = 7
 VISIT_WALK_SECONDS = 3
 VISIT_STAY_SECONDS = 12
-MAX_JOURNAL_ENTRIES = 20
+MAX_JOURNAL_ENTRIES = 100
+MAX_MEMORIES = 100
 
 
 def _light_value(state: State | None) -> str:
@@ -113,6 +114,7 @@ class RoomRuntime:
         self.lamp_position: tuple[int, int] | None = None
         self.lamp_hidden: bool = False
         self.journal: list[dict[str, Any]] = []
+        self.memories: list[dict[str, Any]] = []
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self.light = "unavailable"
@@ -140,6 +142,7 @@ class RoomRuntime:
             )
             self.lamp_hidden = bool(saved.get("lamp_hidden", False))
             self.journal = list(saved.get("journal", []))[-MAX_JOURNAL_ENTRIES:]
+            self.memories = list(saved.get("memories", []))[-MAX_MEMORIES:]
             resident = Resident(**saved["resident"])
             resident.activity = Activity(resident.activity)
             downtime = max(0, now - saved["saved_at"])
@@ -460,6 +463,8 @@ class RoomRuntime:
         room_id: str,
         event: str,
         detail: str | None = None,
+        peer_id: str | None = None,
+        peer_name: str | None = None,
     ) -> None:
         self.journal.append(
             {
@@ -469,10 +474,58 @@ class RoomRuntime:
                 "room_id": room_id,
                 "event": event,
                 "detail": detail,
+                **({"peer_id": peer_id, "peer_name": peer_name} if peer_id else {}),
             }
         )
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
+
+    def _collect_memories(self, now: float, *, schedule_save: bool = True) -> None:
+        """Record each habit and friendship milestone once per resident or pair."""
+        created = False
+        members = self.apartment.residents
+        for member in members.values():
+            for activity in ("sleep", "cook", "play"):
+                marker = f"habit:{activity}"
+                if (
+                    member.habits.get(activity, 0) >= 4
+                    and marker not in member.memory_marks
+                ):
+                    member.memory_marks.append(marker)
+                    self._log_journal(
+                        now,
+                        resident_id=member.id,
+                        resident_name=member.name,
+                        room_id=member.room_id,
+                        event="habit_memory",
+                        detail=activity,
+                    )
+                    self.memories.append(dict(self.journal[-1]))
+                    created = True
+            for other_id, seconds in member.affinity.items():
+                other = members.get(other_id)
+                marker = f"friend:{other_id}"
+                if other and seconds >= 3600 and marker not in member.memory_marks:
+                    member.memory_marks.append(marker)
+                    other_marker = f"friend:{member.id}"
+                    if other_marker not in other.memory_marks:
+                        other.memory_marks.append(other_marker)
+                    self._log_journal(
+                        now,
+                        resident_id=member.id,
+                        resident_name=member.name,
+                        room_id=member.room_id,
+                        event="friend_memory",
+                        detail=other.name,
+                        peer_id=other.id,
+                        peer_name=other.name,
+                    )
+                    self.memories.append(dict(self.journal[-1]))
+                    created = True
+        if created:
+            self.memories = self.memories[-MAX_MEMORIES:]
+            if schedule_save:
+                self.store.async_delay_save(self._storage_data, 1)
 
     @callback
     def snapshot(self, now: float) -> dict[str, Any]:
@@ -515,6 +568,7 @@ class RoomRuntime:
             },
             "environment": self._environment_snapshot(),
             "journal": list(self.journal),
+            "memories": list(self.memories),
         }
 
     @callback
@@ -895,6 +949,7 @@ class RoomRuntime:
         )
         for member in self.apartment.residents.values():
             advance_needs(member, now, local_hour)
+        self._collect_memories(now)
         for member in self.apartment.residents.values():
             routine = choose_activity(
                 member.energy,
@@ -1358,6 +1413,7 @@ class RoomRuntime:
                     dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
                 ),
             )
+        self._collect_memories(now, schedule_save=False)
         room = asdict(self.room)
         room.pop("chair_position")
         return {
@@ -1368,5 +1424,6 @@ class RoomRuntime:
             "lamp_position": list(self.lamp_position) if self.lamp_position else None,
             "lamp_hidden": self.lamp_hidden,
             "journal": list(self.journal),
+            "memories": list(self.memories),
             **room,
         }
