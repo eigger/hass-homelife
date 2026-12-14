@@ -189,6 +189,44 @@ def websocket_add_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {"item_id": item_id})
 
 
+_HISTORY_FURNITURE = vol.Schema(
+    {
+        vol.Required("id"): vol.All(
+            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+$")
+        ),
+        vol.Required("room_id"): str,
+        vol.Required("kind"): str,
+        vol.Required("x"): _FURNITURE_COORDINATE,
+        vol.Required("y"): _FURNITURE_COORDINATE,
+        vol.Required("color"): vol.In(FURNITURE_COLORS),
+        vol.Required("material"): vol.In(FURNITURE_MATERIALS),
+        vol.Required("rotation"): vol.In(VALID_ROTATIONS),
+        vol.Required("label"): vol.All(str, vol.Length(max=40)),
+        vol.Required("entity_id"): vol.Any(None, cv.entity_id),
+    }
+)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/apply_furniture_history",
+        vol.Required("item_id"): vol.All(
+            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+$")
+        ),
+        vol.Required("expected"): vol.Any(None, _HISTORY_FURNITURE),
+        vol.Required("desired"): vol.Any(None, _HISTORY_FURNITURE),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_apply_furniture_history(hass, connection, msg) -> None:
+    """Compare and atomically restore an ordinary furniture record."""
+    _runtime(hass).async_apply_furniture_history(
+        msg["item_id"], msg["expected"], msg["desired"]
+    )
+    connection.send_result(msg["id"])
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/move_furniture",
@@ -747,6 +785,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_chair,
         websocket_add_furniture,
         websocket_move_furniture,
+        websocket_apply_furniture_history,
         websocket_remove_furniture,
         websocket_add_opening,
         websocket_move_opening,

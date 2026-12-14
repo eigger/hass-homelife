@@ -5,6 +5,7 @@ import { ALBUM_LIMIT, readAlbum, savePhoto, deletePhoto } from "./memory-album.j
 import { journalParticipants, matchesParticipant } from "./journal-filter.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
 import { hudIcon, portraitIcon } from "./hud-icons.js";
+import { snapToEdges, furnitureHistoryState, canStartFurnitureDrag } from "./editor-gestures.js";
 
 export const dioramaLayout = `
   <section class="diorama-workspace">
@@ -104,6 +105,7 @@ export const dioramaLayout = `
         <form class="plan-placement" hidden>
           <p class="placement-hint"></p>
           <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
+          <label class="placement-snap"><input type="checkbox" name="snap" checked><span data-diorama-text="snapEdges"></span></label>
           <details class="placement-coordinates">
             <summary data-diorama-text="positionCoordinates"></summary>
             <div>
@@ -584,7 +586,7 @@ export class DioramaView {
     });
     placement.addEventListener("input", () => {
       const { x, y } = placement.elements;
-      if (x.validity.valid && y.validity.valid) this.setDraft(x.valueAsNumber, y.valueAsNumber);
+      if (x.validity.valid && y.validity.valid) this.setDraft(x.valueAsNumber, y.valueAsNumber, false);
     });
     placement.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -653,6 +655,7 @@ export class DioramaView {
     let pinchDist = 0;
     let hadPinch = false;
     let draggingDraft = false;
+    let dragCandidate = null;
     let movedDist = 0;
     let hintFaded = false;
 
@@ -674,12 +677,15 @@ export class DioramaView {
         movedDist = 0;
         hadPinch = false;
         draggingDraft = false;
-        if (this.draft && !this.pending) {
+        dragCandidate = null;
+        if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
-          if (hit?.type === "draft") draggingDraft = true;
+          if (this.draft && hit?.type === "draft") draggingDraft = true;
+          else if (canStartFurnitureDrag({ editing: this.editing, pending: this.pending, draft: this.draft, openingDraft: this.openingDraftKind, hit })) dragCandidate = hit;
         }
       } else {
         draggingDraft = false;
+        dragCandidate = null;
       }
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 2) {
@@ -703,6 +709,16 @@ export class DioramaView {
       prev.y = event.clientY;
       if (pointers.size === 1 && !hadPinch) {
         movedDist += Math.hypot(dx, dy);
+        if (dragCandidate && movedDist >= 6) {
+          const item = this.world?.furniture?.find((entry) => entry.id === dragCandidate.id);
+          if (item) {
+            this.editTab = "objects";
+            this.selectRoom(dragCandidate.roomId, undefined, item.id);
+            this.beginPlacement("move-furniture", item.kind);
+            draggingDraft = true;
+          }
+          dragCandidate = null;
+        }
         if (draggingDraft && this.draft) {
           const ptAny = this.renderer.floorPointAtAny(event.clientX, event.clientY);
           if (ptAny) {
@@ -742,6 +758,7 @@ export class DioramaView {
         this.canvas.classList.remove("is-dragging");
         const wasDraftDrag = draggingDraft;
         draggingDraft = false;
+        dragCandidate = null;
         if (!cancelled && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
           this.handleCanvasTap(event.clientX, event.clientY);
         }
@@ -1805,11 +1822,12 @@ export class DioramaView {
     this.refresh();
   }
 
-  setDraft(x, y) {
+  setDraft(x, y, snap = true) {
     if (this.pending || !this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
     const { elements } = this.find(".plan-placement");
-    this.draft.x = Math.max(Number(elements.x.min), Math.min(Number(elements.x.max), Math.round(x)));
-    this.draft.y = Math.max(Number(elements.y.min), Math.min(Number(elements.y.max), Math.round(y)));
+    const enabled = snap && elements.snap.checked;
+    this.draft.x = snapToEdges(x, Number(elements.x.min), Number(elements.x.max), enabled);
+    this.draft.y = snapToEdges(y, Number(elements.y.min), Number(elements.y.max), enabled);
     elements.x.value = this.draft.x;
     elements.y.value = this.draft.y;
     this.renderer?.updateDraftPosition(this.draft.x, this.draft.y);
@@ -1851,6 +1869,7 @@ export class DioramaView {
       objectId: isLamp ? "lamp" : object?.id,
       originalX: object?.x,
       originalY: object?.y,
+      historyBefore: mode === "move-furniture" ? furnitureHistoryState(object, this.world) : null,
     };
     const { elements } = this.find(".plan-placement");
     for (const [input, size, value] of [[elements.x, width, x], [elements.y, height, y]]) {
@@ -1881,41 +1900,48 @@ export class DioramaView {
     if (refreshAfter) this.refresh();
   }
 
+  recordFurnitureHistory(before, after) {
+    this.undoMoves.push({ id: (before ?? after).id, before, after });
+    this.redoMoves = [];
+  }
+
   async confirmPlacement() {
     if (this.pending || !this.draftTargetIsCurrent()) return;
-    const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation } = this.draft;
+    const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation, historyBefore } = this.draft;
     let result;
     if (targetType === "lamp") {
       result = await this.request("move_lamp", { room_id: roomId, x, y });
+    } else if (kind && objectId && historyBefore) {
+      const after = { ...historyBefore, room_id: roomId, x, y, rotation: rotation ?? 0 };
+      result = await this.request("apply_furniture_history", { item_id: objectId, expected: historyBefore, desired: after });
+      if (result && JSON.stringify(historyBefore) !== JSON.stringify(after)) this.recordFurnitureHistory(historyBefore, after);
     } else {
       const type = kind ? "furniture" : "fixture";
       const target = objectId
-        ? {
-            [kind ? "item_id" : "light_id"]: objectId,
-            expected_x: originalX,
-            expected_y: originalY,
-            ...(kind ? { expected_room_id: originalRoomId } : {}),
-            ...(roomId !== originalRoomId ? { room_id: roomId } : {}),
-          }
+        ? { [kind ? "item_id" : "light_id"]: objectId, expected_x: originalX, expected_y: originalY,
+            ...(kind ? { expected_room_id: originalRoomId } : {}), ...(roomId !== originalRoomId ? { room_id: roomId } : {}) }
         : { room_id: roomId, ...(kind ? { kind } : {}) };
       result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
       if (result && !objectId) {
         if (kind) this.nextItemId = result.item_id;
         else this.nextLightId = result.light_id;
       }
-      if (result && kind) {
-        const finalId = objectId || result.item_id;
-        const prevRot = objectId ? (this.world?.rotations?.[objectId] ?? 0) : 0;
-        if (finalId && (rotation ?? 0) !== prevRot) {
-          await this.request("rotate_furniture", { item_id: finalId, rotation: rotation ?? 0 });
-        }
+      const startingRotation = objectId ? (this.world?.rotations?.[objectId] ?? 0) : 0;
+      let finalRotation = startingRotation;
+      if (result && kind && (rotation ?? 0) !== finalRotation) {
+        const rotated = await this.request("rotate_furniture", { item_id: objectId || result.item_id, rotation: rotation ?? 0 });
+        if (rotated) finalRotation = rotation ?? 0;
+      }
+      if (result && kind && !objectId && result.item_id !== "chair") {
+        this.recordFurnitureHistory(null, { id: result.item_id, room_id: roomId, kind, x, y, color: "default", material: "default", rotation: finalRotation, label: "", entity_id: null });
+      } else if (result && kind && objectId === "chair" && startingRotation === finalRotation && (x !== originalX || y !== originalY || roomId !== originalRoomId)) {
+        this.undoMoves.push({ id: objectId, legacy: true, before: { x: originalX, y: originalY, roomId: originalRoomId }, after: { x, y, roomId } });
+        this.redoMoves = [];
+      } else if (result && kind && (objectId === "chair" || (!objectId && result.item_id === "chair"))) {
+        this.undoMoves = []; this.redoMoves = [];
       }
     }
     if (!result) return;
-    if (targetType === "furniture" && objectId && (x !== originalX || y !== originalY || roomId !== originalRoomId)) {
-      this.undoMoves.push({ id: objectId, before: { x: originalX, y: originalY, roomId: originalRoomId }, after: { x, y, roomId } });
-      this.redoMoves = [];
-    }
     if (targetType === "lamp") this.lampSelected = true;
     this.preserveScroll(() => {
       this.draft = null;
@@ -1930,23 +1956,29 @@ export class DioramaView {
   async replayFurnitureMove(undo) {
     const source = undo ? this.undoMoves : this.redoMoves;
     const destination = undo ? this.redoMoves : this.undoMoves;
-    const move = source[source.length - 1];
-    if (!move || this.pending || this.draft) return;
-    const from = undo ? move.after : move.before;
-    const to = undo ? move.before : move.after;
-    const result = await this.request("move_furniture", {
-      item_id: move.id, expected_x: from.x, expected_y: from.y,
-      expected_room_id: from.roomId, room_id: to.roomId, x: to.x, y: to.y,
-    });
-    if (result) {
-      source.pop();
-      destination.push(move);
-    } else {
-      // A stale or removed item makes this local history unsafe to replay.
-      this.undoMoves = [];
-      this.redoMoves = [];
-    }
+    const entry = source[source.length - 1];
+    if (!entry || this.pending || this.draft) return;
+    const from = undo ? entry.after : entry.before;
+    const to = undo ? entry.before : entry.after;
+    const result = entry.legacy
+      ? await this.request("move_furniture", { item_id: entry.id, expected_x: from.x, expected_y: from.y, expected_room_id: from.roomId, room_id: to.roomId, x: to.x, y: to.y })
+      : await this.request("apply_furniture_history", { item_id: entry.id, expected: from, desired: to });
+    if (result) { source.pop(); destination.push(entry); }
+    else { this.undoMoves = []; this.redoMoves = []; }
     this.refresh();
+  }
+
+  async rotateFurnitureWithHistory(item) {
+    const before = furnitureHistoryState(item, this.world);
+    if (!before) {
+      if (await this.request("rotate_furniture", { item_id: item.id })) { this.undoMoves = []; this.redoMoves = []; this.refresh(); }
+      return;
+    }
+    const after = { ...before, rotation: (before.rotation + 90) % 360 };
+    if (await this.request("apply_furniture_history", { item_id: item.id, expected: before, desired: after })) {
+      this.recordFurnitureHistory(before, after);
+      this.refresh();
+    }
   }
 
   beginOpeningPlacement(kind, movingTarget = null) {
@@ -2103,14 +2135,19 @@ export class DioramaView {
       ? this.furniture
       : kind === "lamp" ? (this.lampSelected || this.draft?.targetType === "lamp") : this.fixture;
     if (!target || !window.confirm(this.copy[confirmKey])) return;
+    const before = kind === "furniture" ? furnitureHistoryState(target, this.world) : null;
     const result = await (
-      kind === "furniture"
+      kind === "furniture" && before
+        ? this.request("apply_furniture_history", { item_id: target.id, expected: before, desired: null })
+        : kind === "furniture"
         ? this.request("remove_furniture", { item_id: target.id })
         : kind === "lamp"
           ? this.request("remove_lamp")
           : this.request("remove_fixture", { light_id: target.id })
     );
     if (!result) return;
+    if (before) this.recordFurnitureHistory(before, null);
+    else if (kind === "furniture") { this.undoMoves = []; this.redoMoves = []; }
     if (kind === "lamp") this.lampSelected = false;
     this.preserveScroll(() => {
       this.draft = null;
@@ -3208,7 +3245,7 @@ export class DioramaView {
         return;
       case "rotate-object":
         if (this.furniture) {
-          void this.request("rotate_furniture", { item_id: this.furniture.id });
+          void this.rotateFurnitureWithHistory(this.furniture);
         }
         return;
       case "rotate-draft":
