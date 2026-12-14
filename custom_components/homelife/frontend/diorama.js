@@ -220,22 +220,6 @@ export const dioramaLayout = `
           <label for="diorama-source" data-text="weatherSource"></label>
           <select id="diorama-source"></select>
         </div>
-        <section class="bedroom-card" hidden>
-          <div class="lamp-controls">
-            <div class="device">
-              <i aria-hidden="true"></i>
-              <div><strong data-text="lamp"></strong><span class="lamp-state"></span></div>
-            </div>
-            <button class="connection" type="button" data-diorama-action="lights"></button>
-            <button class="lamp-toggle" type="button" data-diorama-action="lamp" hidden></button>
-          </div>
-          <div class="bedroom-row">
-            <button type="button" class="move-chair" data-diorama-action="move-chair"></button>
-            <button type="button" class="book-btn" data-diorama-action="book" aria-expanded="false"></button>
-          </div>
-          <p class="resident-status"></p>
-          <p class="tutorial-hint" aria-live="polite" hidden></p>
-        </section>
       </div>
     </aside>
   </section>
@@ -1184,57 +1168,6 @@ export class DioramaView {
     wholeBtn.hidden = !this.focused;
     wholeBtn.disabled = !this.renderer;
     this.find('[data-diorama-action="reset-view"]').disabled = !this.renderer;
-
-    // Bedroom controls
-    const bedroomCard = this.find(".bedroom-card");
-    bedroomCard.hidden = !room;
-    if (room) {
-      const connected = Boolean(room.lamp.entity_id);
-      const done = room.bedroom_ready ?? room.tutorial === "done";
-      const device = this.find(".device");
-      device.dataset.light = room.lamp.state ?? "unavailable";
-      this.find(".lamp-state").textContent = connected
-        ? `${room.lamp.name} · ${copy[room.lamp.state]}`
-        : copy.notConnected;
-      const connBtn = this.find(".connection");
-      connBtn.hidden = !this.editing && connected;
-      connBtn.disabled = this.pending;
-      connBtn.textContent = copy[connected ? "changeLight" : "connect"];
-      const lampToggle = this.find(".lamp-toggle");
-      lampToggle.hidden = !connected;
-      lampToggle.disabled = this.pending || room.lamp.state === "unavailable";
-      lampToggle.textContent = copy[room.lamp.state === "on" ? "turnOffCeiling" : "turnOnCeiling"];
-
-      const moveChairBtn = this.find(".move-chair");
-      moveChairBtn.hidden = !this.editing;
-      moveChairBtn.disabled = this.pending;
-      moveChairBtn.textContent = copy[room.chair?.position ? "move" : "addChair"];
-
-      const trace = room.book?.trace;
-      const bookBtn = this.find(".book-btn");
-      bookBtn.hidden = !trace;
-      bookBtn.disabled = !trace;
-      bookBtn.textContent = copy.discover;
-      bookBtn.setAttribute("aria-expanded", String(Boolean(trace && this.reasonOpen)));
-      this.find(".bedroom-row").hidden = !this.editing && !trace;
-
-      const activity = room.resident?.activity ?? "rest";
-      const visit = room.resident?.visit;
-      this.find(".resident-status").textContent = copy[visit ? "awayActivity" : `${activity}Activity`];
-
-      const hint = !done
-        ? copy[
-            room.tutorial === "connect"
-              ? "connectHint"
-              : room.tutorial === "game_on" && room.lamp.state === "on"
-                ? "startOff"
-                : room.tutorial
-          ]
-        : !trace && activity === "desk" ? copy.tryLeaving : "";
-      const hintNode = this.find(".tutorial-hint");
-      hintNode.textContent = hint;
-      hintNode.hidden = !hint;
-    }
 
     // Room lighting switches
     if (this.hintEl) {
@@ -2713,7 +2646,7 @@ export class DioramaView {
     if (!button) return;
     const action = button.dataset.dioramaAction;
 
-    if (["top-view", "whole-home", "reset-view", "focus-room", "book", "show-sensors", "journal", "close-journal"].includes(action)) {
+    if (["top-view", "whole-home", "reset-view", "focus-room", "show-sensors", "journal", "close-journal"].includes(action)) {
       if (action === "top-view") {
         this.topView = !this.topView;
         this.renderer?.setTopView(this.topView);
@@ -2727,8 +2660,6 @@ export class DioramaView {
         if (this.focused) this.showWholeHomeView();
         else this.focusRoomView(this.roomId);
         return;
-      } else if (action === "book") {
-        this.reasonOpen = !this.reasonOpen;
       } else if (action === "show-sensors") {
         this.showSensors = !this.showSensors;
       } else if (action === "journal") {
@@ -2781,28 +2712,13 @@ export class DioramaView {
 
     if ([
       "cancel", "create-room", "move-space", "add-fixture", "move-object",
-      "furniture-kind", "opening-kind", "move-chair",
+      "furniture-kind", "opening-kind",
     ].includes(action)) {
       this.bindingToken = (this.bindingToken ?? 0) + 1;
       this.loadingBindings = false;
     }
 
     switch (action) {
-      case "lights":
-        await this.openLampDialog();
-        return;
-      case "lamp":
-        await this.toggleLamp();
-        return;
-      case "move-chair": {
-        const chair = this.world?.furniture?.find(({ id }) => id === this.room.chair.id);
-        this.preserveScroll(() => {
-          this.editTab = "objects";
-          this.selectRoom(this.room.id, undefined, chair?.id);
-          this.beginPlacement(chair ? "move-furniture" : "add-furniture", "chair");
-        });
-        return;
-      }
       case "create-room":
         this.mode = "create-room";
         this.addKind = null;
