@@ -18,6 +18,7 @@ export const dioramaLayout = `
       </section>
       <div class="diorama-stage">
         <canvas aria-hidden="true"></canvas>
+        <button type="button" class="viewing-toggle" data-diorama-action="viewing-mode" aria-pressed="false"></button>
         <div class="diorama-weather">
           <span class="weather-indicator" aria-hidden="true"></span>
           <div>
@@ -40,6 +41,8 @@ export const dioramaLayout = `
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="diorama-camera-bar">
+          <button type="button" data-diorama-action="zoom-in" data-diorama-text="zoomIn"></button>
+          <button type="button" data-diorama-action="zoom-out" data-diorama-text="zoomOut"></button>
           <button type="button" data-diorama-action="show-sensors" data-diorama-text="showSensors" aria-pressed="false"></button>
           <button type="button" data-diorama-action="journal" data-diorama-text="journalButton" aria-pressed="false"></button>
           <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
@@ -52,7 +55,9 @@ export const dioramaLayout = `
         <p class="plan-summary" aria-live="polite"></p>
       </div>
     </div>
-    <aside class="diorama-sidebar">
+    <aside class="diorama-sidebar" data-collapsed>
+      <button type="button" class="mobile-editor-toggle" data-diorama-action="toggle-editor" aria-expanded="false" aria-controls="mobile-editor-content" data-diorama-text="editorPanel"></button>
+      <div id="mobile-editor-content" class="editor-content">
       <div class="sidebar-room-bar">
         <label for="diorama-room" data-text="dioramaRoom"></label>
         <div class="room-select-row">
@@ -237,6 +242,7 @@ export const dioramaLayout = `
           <label for="diorama-source" data-text="weatherSource"></label>
           <select id="diorama-source"></select>
         </div>
+      </div>
       </div>
     </aside>
   </section>
@@ -435,6 +441,7 @@ export class DioramaView {
     this.movingOpening = null;
     this.mode = "";
     this.editing = false;
+    this.viewingMode = false;
     this.focused = false;
     this.topView = false;
     this.reasonOpen = false;
@@ -692,7 +699,7 @@ export class DioramaView {
   }
 
   handleCanvasTap(clientX, clientY) {
-    if (!this.renderer || this.pending) return;
+    if (!this.renderer || this.pending || this.viewingMode) return;
     if (this.openingDraftKind) {
       const hit = this.renderer.pickAt(clientX, clientY);
       if (hit?.type === "wall_slot") {
@@ -967,6 +974,7 @@ export class DioramaView {
 
   setEditing(editing) {
     this.editing = Boolean(editing);
+    if (this.editing) this.viewingMode = false;
     this.renderer?.setEditMode(this.editing);
     this.liveEntityTarget = null;
     if (this.editing) this.journalOpen = false;
@@ -1247,6 +1255,11 @@ export class DioramaView {
     this.find(".diorama-sidebar").hidden = !showChrome;
     this.find(".diorama-summary-bar").hidden = !showChrome;
     this.root.toggleAttribute("data-editing", this.editing);
+    this.root.toggleAttribute("data-viewing", this.viewingMode);
+    const viewingToggle = this.find(".viewing-toggle");
+    viewingToggle.hidden = this.editing || this.rendererFailed;
+    viewingToggle.textContent = copy[this.viewingMode ? "exitViewingMode" : "viewingMode"];
+    viewingToggle.setAttribute("aria-pressed", String(this.viewingMode));
     this.renderer?.setEditMode(this.editing);
     this.find(".edit-tabs").hidden = !this.editing;
     for (const tabBtn of this.root.querySelectorAll("[data-edit-tab]")) {
@@ -2731,6 +2744,23 @@ export class DioramaView {
     const button = event.target.closest("[data-diorama-action]");
     if (!button) return;
     const action = button.dataset.dioramaAction;
+
+    if (action === "viewing-mode") {
+      this.viewingMode = !this.viewingMode;
+      this.refresh();
+      return;
+    }
+    if (action === "toggle-editor") {
+      const sidebar = this.find(".diorama-sidebar");
+      const collapsed = sidebar.toggleAttribute("data-collapsed");
+      button.setAttribute("aria-expanded", String(!collapsed));
+      return;
+    }
+    if (action === "zoom-in" || action === "zoom-out") {
+      this.renderer?.zoom(action === "zoom-in" ? -100 : 100);
+      this.wake();
+      return;
+    }
 
     if (action === "focus-resident") {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
