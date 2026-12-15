@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #PRNUM. P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #70. P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -511,7 +511,7 @@ interaction_date, shared
 - **범위:** ① `requests_rules.RELATIONSHIP_FACTOR` 주석 정정과 trust→배율 공식을 `relationship_factor()`로 명명·테스트, ② `clean_relationship`이 `talk_until`·`talk_hour`를 검증해 보존(재시작해도 대화 창 유지), ③ `simulation.py` 제거(소등 반응 → `feelings.py`, 식별자·가구 분류 → `const.py`), ④ 본 문서를 P0–P7 구현에 맞게 동기화.
 - **완료 기준:** 동작 변화 없이 테스트 통과, 저장 형식 변경 없음(필드 보존만 추가)
 
-### P9. 습도·조도 불편 (#PRNUM)
+### P9. 습도·조도 불편 (#70)
 - **범위:** 인식층이 이미 제공하는 습도·조도(lux) 값을 불편도 축으로 추가하고 자가 대처(`coping`)와 연결한다. **새 요청 kind는 만들지 않는다.**
 - **구현한 것**
   - **습도 축 `humid`·`dry`** (`feelings.py`): 선호 `preferences.humidity {ideal, tolerance}`의 대역 밖이면 퍼센트포인트당 `HUMIDITY_PRESSURE=2.5 × sensitivity_factor × 출처 가중치`만큼 압력이 생긴다. 이후 누적(지속 시간 보너스)·감쇠·히스테리시스(`ACTIVE_ON=25`/`ACTIVE_OFF=10`)는 온도 축과 같은 `advance_axis`를 쓴다. 출처 가중치는 `reading_weight`: estimated·virtual ×0.5, 6시간 넘게 오래된 값 ×0.5, invalid·없음은 0(중립, 크래시 없음). 습함과 건조는 서로를 즉시 끈다.
