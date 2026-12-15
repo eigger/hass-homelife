@@ -91,9 +91,17 @@ HAPPY = [
         "light_down",
         "light.lamp",
         "on",
-        {"brightness": 20},
+        {"brightness": 50},
         KEY,
         ("light", "turn_on", {"brightness_pct": 10}),
+    ),
+    (
+        "light_down",
+        "light.lamp",
+        "on",
+        {"brightness": 20},
+        KEY,
+        ("light", "turn_off", {}),
     ),
     ("light_down", "light.lamp", "on", {}, KEY, ("light", "turn_off", {})),
     (

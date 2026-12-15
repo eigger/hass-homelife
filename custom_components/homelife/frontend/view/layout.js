@@ -271,8 +271,8 @@ export const dioramaLayout = `
         <form class="plan-add-room" hidden>
           <label class="room-kind"><span data-diorama-text="roomType"></span><select name="kind"></select></label>
           <div class="room-size-inputs">
-            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="6" value="3" required></label>
-            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="6" value="3" required></label>
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="10" value="3" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="10" value="3" required></label>
           </div>
           <label class="room-anchor" hidden><span data-diorama-text="anchorRoom"></span><select name="anchor"></select></label>
           <label><span data-diorama-text="sharedWall"></span><select name="side"></select></label>
@@ -293,8 +293,8 @@ export const dioramaLayout = `
         <form class="plan-resize-room">
           <strong data-diorama-text="roomSizeSection"></strong>
           <div class="room-size-inputs">
-            <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="6" required></label>
-            <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="6" required></label>
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="10" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="10" required></label>
           </div>
           <button type="submit" data-diorama-text="resizeRoom"></button>
         </form>

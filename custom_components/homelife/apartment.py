@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import feelings, safety
+from . import feelings, memory_rules, safety
 from .const import (
     MAX_RESIDENTS,
     RESIDENT_ID,
@@ -43,7 +43,7 @@ ROOM_SIZES = {
     "bathroom": (2, 2),
 }
 MIN_ROOM_SIZE = 1
-MAX_ROOM_SIZE = 6
+MAX_ROOM_SIZE = 10
 SIDES = ("north", "east", "south", "west")
 DEFAULT_THEME = "korean-apartment"
 FURNITURE_SIZES = {
@@ -421,7 +421,11 @@ class Apartment:
             affinity=dict(item.get("affinity", {})),
             social_updated_at=item.get("social_updated_at"),
             joined_at=item.get("joined_at"),
-            memory_marks=list(item.get("memory_marks", [])),
+            memory_marks=[
+                mark
+                for mark in item.get("memory_marks", [])
+                if memory_rules.live_mark(mark)
+            ],
             relationship=item.get("relationship"),
             player_last_at=item.get("player_last_at"),
             player_reaction=item.get("player_reaction"),

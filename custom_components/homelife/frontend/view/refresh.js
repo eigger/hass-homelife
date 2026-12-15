@@ -545,7 +545,7 @@ export class ViewRefreshMethods {
       const [defW, defH] = this.world.room_sizes[kind.value] ?? [3, 3];
       const clampDim = (el, fallback) => {
         const val = Math.trunc(el.valueAsNumber);
-        return Number.isFinite(val) ? Math.max(1, Math.min(6, val)) : fallback;
+        return Number.isFinite(val) ? Math.max(1, Math.min(10, val)) : fallback;
       };
       const [width, height] = moving
         ? [selected.width, selected.height]
@@ -619,8 +619,8 @@ export class ViewRefreshMethods {
         anchor: this.roomId,
         kind: kind.value,
         side: side.value,
-        width: Math.max(1, Math.min(6, Math.trunc(roomWidth.valueAsNumber))),
-        height: Math.max(1, Math.min(6, Math.trunc(roomHeight.valueAsNumber))),
+        width: Math.max(1, Math.min(10, Math.trunc(roomWidth.valueAsNumber))),
+        height: Math.max(1, Math.min(10, Math.trunc(roomHeight.valueAsNumber))),
       });
       if (!result) return;
       this.nextRoomId = result.room_id;
@@ -641,7 +641,7 @@ export class ViewRefreshMethods {
     const { width, height } = form.elements;
     const w = Math.trunc(width.valueAsNumber);
     const h = Math.trunc(height.valueAsNumber);
-    const valid = width.validity.valid && height.validity.valid && w >= 1 && w <= 6 && h >= 1 && h <= 6;
+    const valid = width.validity.valid && height.validity.valid && w >= 1 && w <= 10 && h >= 1 && h <= 10;
     submit.disabled = this.pending || !valid || (w === selected.width && h === selected.height);
   }
 
@@ -650,8 +650,8 @@ export class ViewRefreshMethods {
     if (this.pending) return;
     const { width, height } = event.currentTarget.elements;
     if (!width.validity.valid || !height.validity.valid) return;
-    const w = Math.max(1, Math.min(6, Math.trunc(width.valueAsNumber)));
-    const h = Math.max(1, Math.min(6, Math.trunc(height.valueAsNumber)));
+    const w = Math.max(1, Math.min(10, Math.trunc(width.valueAsNumber)));
+    const h = Math.max(1, Math.min(10, Math.trunc(height.valueAsNumber)));
     if (await this.request("resize_space", { room_id: this.roomId, width: w, height: h })) {
       this.refresh();
     }

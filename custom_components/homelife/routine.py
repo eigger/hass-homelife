@@ -105,7 +105,7 @@ def advance_needs(
         return
     if offline:
         # Nothing is perceived while away: feelings fade and comfort drifts to neutral.
-        settle_offline(member, min(MAX_OFFLINE, now - member.needs_updated_at))
+        settle_offline(member, min(MAX_OFFLINE, now - member.needs_updated_at), now)
     start = max(
         math.ceil(member.needs_updated_at / STEP) * STEP, boundary - MAX_OFFLINE
     )

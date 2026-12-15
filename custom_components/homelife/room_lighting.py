@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import safety
 from .apartment import (
     CeilingLight,
 )
@@ -52,6 +53,9 @@ _SNAPSHOT_ATTRIBUTES = (
     "rgb_color",
     "current_temperature",
     "temperature",
+    "target_temp_low",
+    "target_temp_high",
+    "current_humidity",
     "hvac_action",
 )
 
@@ -210,6 +214,30 @@ class LightingMixin:
             return self._light_states.get(fixture.entity_id, "unavailable")
         return STATE_ON if fixture.on else STATE_OFF
 
+    def _furniture_light_sources(
+        self, room_id: str | None = None
+    ) -> list[tuple[str, str, str]]:
+        """Return (room_id, entity_id, light_state) for furniture-bound lighting."""
+        sources: list[tuple[str, str, str]] = []
+        for piece in self.apartment.furniture.values():
+            if room_id is not None and piece.room_id != room_id:
+                continue
+            entity_id = self.apartment.bindings.get(f"furniture:{piece.id}")
+            if not entity_id:
+                continue
+            domain = entity_id.partition(".")[0]
+            if domain == "light" or (
+                domain == "switch" and piece.kind in safety.LAMP_FURNITURE
+            ):
+                sources.append(
+                    (
+                        piece.room_id,
+                        entity_id,
+                        _light_value(self.hass.states.get(entity_id)),
+                    )
+                )
+        return sources
+
     def _lit_rooms(self) -> set[str]:
         lit_rooms = set()
         if self.light == STATE_ON:
@@ -217,6 +245,9 @@ class LightingMixin:
         for fixture in self.apartment.lights.values():
             if self._fixture_state(fixture) == STATE_ON:
                 lit_rooms.add(fixture.room_id)
+        for r_id, _entity_id, value in self._furniture_light_sources():
+            if value == STATE_ON:
+                lit_rooms.add(r_id)
         return lit_rooms
 
     @callback

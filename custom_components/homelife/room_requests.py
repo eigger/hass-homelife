@@ -4,13 +4,14 @@ A request is only a question. Nothing in this module calls a Home Assistant
 service: it watches the real world and settles each request by what it sees.
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from typing import Any
 from uuid import uuid4
 
-from homeassistant.const import UnitOfTemperature
+from homeassistant.const import STATE_OFF, STATE_ON, UnitOfTemperature
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
@@ -310,6 +311,36 @@ class RequestsMixin:
                 times.append(req["away_since"] + rules.AWAY_GRACE)
         return [at for at in times if at > now]
 
+    def _request_view(self, req: dict[str, Any]) -> dict[str, Any]:
+        member = self.apartment.residents.get(req["resident_id"])
+        response = req["response"]
+        return {
+            "id": req["id"],
+            "resident_id": req["resident_id"],
+            "resident_name": member.name if member else "",
+            "resident_kind": member.kind if member else None,
+            "resident_color": member.color if member else None,
+            "kind": req["kind"],
+            "room_id": req["room_id"],
+            "state": req["state"],
+            "resolution": req["resolution"],
+            "message": dict(req["message"]),
+            "created_at": req["created_at"],
+            "updated_at": req["updated_at"],
+            "expires_at": req["expires_at"],
+            "defer_until": req["defer_until"],
+            "verify_until": req["verify_until"],
+            "can_apply": req["state"] in (rules.PENDING, rules.DEFERRED)
+            and self._can_apply(req),
+            "response": {
+                "action": response["action"],
+                "reason": response["reason"],
+                "at": response["at"],
+            }
+            if response
+            else None,
+        }
+
     @callback
     def _requests_snapshot(self) -> list[dict[str, Any]]:
         """Active requests and the latest few that ended, for the panel and card."""
@@ -319,39 +350,7 @@ class RequestsMixin:
             key=lambda r: r["updated_at"],
             reverse=True,
         )[:SNAPSHOT_TERMINAL_REQUESTS]
-        result = []
-        for req in [*active, *reversed(ended)]:
-            member = self.apartment.residents.get(req["resident_id"])
-            response = req["response"]
-            result.append(
-                {
-                    "id": req["id"],
-                    "resident_id": req["resident_id"],
-                    "resident_name": member.name if member else "",
-                    "resident_kind": member.kind if member else None,
-                    "resident_color": member.color if member else None,
-                    "kind": req["kind"],
-                    "room_id": req["room_id"],
-                    "state": req["state"],
-                    "resolution": req["resolution"],
-                    "message": dict(req["message"]),
-                    "created_at": req["created_at"],
-                    "updated_at": req["updated_at"],
-                    "expires_at": req["expires_at"],
-                    "defer_until": req["defer_until"],
-                    "verify_until": req["verify_until"],
-                    "can_apply": req["state"] in (rules.PENDING, rules.DEFERRED)
-                    and self._can_apply(req),
-                    "response": {
-                        "action": response["action"],
-                        "reason": response["reason"],
-                        "at": response["at"],
-                    }
-                    if response
-                    else None,
-                }
-            )
-        return result
+        return [self._request_view(req) for req in [*active, *reversed(ended)]]
 
     # -- Signals, devices and observations ---------------------------------------
 
@@ -427,8 +426,23 @@ class RequestsMixin:
                 )
         return signals
 
+    @staticmethod
+    def _device_actionable(kind: str, state) -> bool:
+        if kind == "light_up":
+            return state.state == STATE_OFF
+        if kind == "light_down":
+            return state.state == STATE_ON
+        if kind == "sunlight":
+            return state.state in ("closed", "closing")
+        if kind == "music":
+            return state.state != "playing"
+        if kind == "cool" and state.domain == "fan":
+            return state.state != STATE_ON
+        return True
+
     def _request_device(self, room_id: str, kind: str):
         """The opted-in, available real device in this room for this kind."""
+        fallback = None
         for key in sorted(self.apartment.requestable):
             if kind not in self.apartment.requestable[key]:
                 continue
@@ -446,8 +460,12 @@ class RequestsMixin:
                 state.attributes.get("device_class"),
                 target[1],
             ):
-                return key, target[2], state
-        return None
+                candidate = (key, target[2], state)
+                if self._device_actionable(kind, state):
+                    return candidate
+                if fallback is None:
+                    fallback = candidate
+        return fallback
 
     def _request_observation(
         self, kind: str, room_id: str, entity_id: str | None, env
@@ -465,6 +483,27 @@ class RequestsMixin:
                 view.temperature.value if _reading_ok(view.temperature) else None
             )
             lit = view.lit.value if view.lit.valid else None
+        if (
+            kind == "light_down"
+            and state is not None
+            and state.domain in LIGHT_CONTROL_DOMAINS
+            and state.state == STATE_OFF
+        ):
+            lit = False
+        if state is not None and state.domain == "climate":
+            fahrenheit = (
+                self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
+            )
+            setpoint = self._climate_setpoints(state, fahrenheit).get(
+                "cold" if kind == "heat" else "hot"
+            )
+            if setpoint is None and state.state != STATE_OFF:
+                # An auto unit may expose only one target.
+                single = parse_number(attributes.get("temperature"))
+                if single is not None:
+                    setpoint = (single - 32) * 5 / 9 if fahrenheit else single
+        else:
+            setpoint = parse_number(attributes.get("temperature"))
         brightness = attributes.get("brightness")
         return rules.Observation(
             temperature=temperature,
@@ -476,7 +515,7 @@ class RequestsMixin:
             if state is not None and state.domain == "media_player"
             else None,
             hvac_action=attributes.get("hvac_action"),
-            setpoint=parse_number(attributes.get("temperature")),
+            setpoint=setpoint,
             brightness=brightness if type(brightness) is int else None,
             fan_on=state.state == "on"
             if state is not None and state.domain == "fan"
@@ -888,6 +927,7 @@ class RequestsMixin:
             coping_at=0.0,
             refuge=None,
         )
+        entry.pop("escalated", None)
         member.refuge = None
         self._plan_residents(now)
 
@@ -1063,6 +1103,11 @@ class RequestsMixin:
                 blocking=True,
                 context=context,
             )
+        except asyncio.CancelledError:
+            if req["state"] == rules.ACCEPTED and req["response"] is response:
+                req.update(before)
+            self._changed(dt_util.utcnow().timestamp())
+            raise
         except Exception as err:
             _LOGGER.warning("Could not do request %s for the user: %r", request_id, err)
             if req["state"] == rules.ACCEPTED and req["response"] is response:
@@ -1074,7 +1119,7 @@ class RequestsMixin:
             if lighting:
                 self._command_running = False
         self._changed(dt_util.utcnow().timestamp())
-        return next(r for r in self._requests_snapshot() if r["id"] == request_id)
+        return self._request_view(req)
 
     # -- The user's answer -------------------------------------------------------
 
@@ -1125,4 +1170,4 @@ class RequestsMixin:
         else:
             self._finish(req, rules.DECLINED, None, now)
         self._changed(now)
-        return next(r for r in self._requests_snapshot() if r["id"] == request_id)
+        return self._request_view(req)

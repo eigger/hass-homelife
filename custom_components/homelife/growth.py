@@ -112,7 +112,7 @@ def _clean_state(value, current, axis, exposure=False):
     value = value if isinstance(value, dict) else {}
     anchor = _number(value.get("anchor"), current, spec.low, spec.high)
     # An invalid or inconsistent anchor cannot reinterpret an existing preference.
-    if abs(anchor - current) > spec.anchor:
+    if abs(anchor - current) > spec.anchor + 1e-9:
         anchor = current
     last_date = value.get("last_date", "")
     try:
