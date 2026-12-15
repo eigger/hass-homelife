@@ -51,6 +51,7 @@ export class ScenePropMethods {
       ? this.pool.getShadowBlobMat(this.kit.texBlob, opacity)
       : new THREE.MeshBasicMaterial({ map: this.kit.texBlob, transparent: true, opacity, depthWrite: false });
     const mesh = new THREE.Mesh(this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(w, d), mat);
+    mesh.userData.floorShadow = true;
     if (this.pool) mesh.scale.set(w, d, 1);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);

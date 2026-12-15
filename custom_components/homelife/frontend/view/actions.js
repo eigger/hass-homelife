@@ -1,6 +1,8 @@
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
 
+const CAMERA_PAN = { panLeft: [-1, 0], panRight: [1, 0], panForward: [0, 1], panBack: [0, -1] };
+
 export class ViewActionMethods {
   syncStageButtons() {
     const hasBindings = Boolean(this.world?.bindings && Object.keys(this.world.bindings).length);
@@ -174,6 +176,14 @@ export class ViewActionMethods {
       this.wake();
       return;
     }
+    if (action === "camera-direction") {
+      const direction = button.dataset.direction;
+      const pan = CAMERA_PAN[direction];
+      if (pan) this.renderer?.panCamera(...pan);
+      else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
+      this.wake();
+      return;
+    }
 
     if (action === "focus-resident") {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
@@ -319,7 +329,9 @@ export class ViewActionMethods {
           const rotation = this.world?.rotations?.[item.id] ?? 0;
           this.beginPlacement("add-furniture", item.kind);
           this.draft.rotation = rotation;
+          this.updatePlacementLimits();
           this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+          this.refreshPlacementValidity();
           this.wake();
         }
         return;

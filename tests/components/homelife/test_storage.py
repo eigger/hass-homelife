@@ -127,7 +127,7 @@ async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_cl
     runtime = entry.runtime_data
     assert (await _command(client, "bind", entity_id=LIGHT))["success"]
     added = await _command(
-        client, "add_furniture", room_id="home", kind="sofa", x=30, y=60
+        client, "add_furniture", room_id="home", kind="sofa", x=45, y=75
     )
     assert added["success"]
     await _command(client, "add_resident", name="Ann", kind="cat", room_id="home")

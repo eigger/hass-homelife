@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
 
 const CURB_H = 0.14;
@@ -46,6 +46,7 @@ export class SceneRoomMethods {
       x: info.group.position.x + this.worldOrigin.cx,
       y: info.group.position.z + this.worldOrigin.cz,
       roomId: info.currentRoomId,
+      furnitureId: info.walk ? undefined : info.furnitureId,
     }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
@@ -306,6 +307,7 @@ export class SceneRoomMethods {
         const opKey = `opening:${opening.id}`;
         this._addBindingIndicator(doorGroup, 0, 1.12, 0, opBinding, opKey);
         this.houseRoot.add(doorGroup);
+        this.cutawayWalls.push({ group: doorGroup, edge: cutaway });
         this._tagPick(doorGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(doorGroup);
         this.openingAnimTargets.set(opening.id, { kind: "entry_door", leafPivot });
@@ -324,6 +326,7 @@ export class SceneRoomMethods {
         this._addBox(snowDoorGroup, 0.98, 0.055, WALL_T + 0.04, 0, 1.02, 0, this.kit.matSnow, true, true);
         this._addBox(snowDoorGroup, 0.96, 0.032, 0.4, 0, 0.016, 0.22, this.kit.matSnow, false, true);
         this.snowGroup.add(snowDoorGroup);
+        this.cutawayWalls.at(-1).snow = snowDoorGroup;
         continue;
       }
 
@@ -366,6 +369,7 @@ export class SceneRoomMethods {
             );
             const op = entry.opening;
             this._addBindingIndicator(frame, 0, doorH + 0.1, 0, opBinding, `opening:${op.id}`);
+            this.cutawayWalls.push({ group: frame, edge: cutaway });
             this._tagPick(frame, { type: "opening", id: op.id, roomId: op.room_id, kind: op.kind });
             this.pickOpeningTargets.push(frame);
             if (frame.userData.animTarget) this.openingAnimTargets.set(op.id, frame.userData.animTarget);
@@ -422,6 +426,7 @@ export class SceneRoomMethods {
           { color: opening.color ?? "default" }
         );
         this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding, `opening:${opening.id}`);
+        this.cutawayWalls.push({ group: wGroup, edge: cutaway });
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
         if (wGroup.userData.animTarget) this.openingAnimTargets.set(opening.id, wGroup.userData.animTarget);
@@ -435,7 +440,7 @@ export class SceneRoomMethods {
         });
       } else if (opening?.kind === "window" && !shared) {
         const wH = Math.max(0.54, height);
-        const sillH = wH <= 0.65 ? 0.08 : (sp.kind === "kitchen" || sp.kind === "bathroom" ? 0.68 : 0.28);
+        const sillH = wH <= 0.65 ? 0.08 : (sp.kind === "kitchen" || sp.kind === "bathroom" ? 0.68 : 0.43);
         const winH = Math.max(0.36, wH - sillH - 0.12);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
@@ -457,6 +462,7 @@ export class SceneRoomMethods {
           { joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default" }
         );
         this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding, `opening:${opening.id}`);
+        this.cutawayWalls.push({ group: wGroup, edge: cutaway });
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
         if (wGroup.userData.animTarget) this.openingAnimTargets.set(opening.id, wGroup.userData.animTarget);
@@ -481,7 +487,7 @@ export class SceneRoomMethods {
         const snow = horizontal
           ? this._addBox(this.snowGroup, 1.04, 0.056, WALL_T + 0.04, wx, capY, wz, this.kit.matSnow, true, true)
           : this._addBox(this.snowGroup, WALL_T + 0.04, 0.056, 1.04, wx, capY, wz, this.kit.matSnow, true, true);
-        if (!opening && this.cutawayWalls.length) this.cutawayWalls[this.cutawayWalls.length - 1].snow = snow;
+        this.cutawayWalls.at(-1).snow = snow;
       }
     }
 
@@ -514,6 +520,9 @@ export class SceneRoomMethods {
         this._addRoundedBox(frame, sliceW + 0.01, CAP_H, WALL_T + 0.01, localX, slice.height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
       }
       this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
+      this.cutawayWalls.push({ group: frame, edge: {
+        axis, fixed: fixed - (horizontal ? cz : cx), along: openCenter - 0.5 - (horizontal ? cx : cz),
+      } });
       this.pickOpeningTargets.push(frame);
       this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
     }
@@ -523,8 +532,7 @@ export class SceneRoomMethods {
       const space = byId.get(item.room_id);
       const size = world.furniture_sizes?.[item.kind];
       if (!space || !size) continue;
-      const targetW = (size[0] * space.width) / 100;
-      const targetD = (size[1] * space.height) / 100;
+      const [targetW, targetD] = furnitureFootprint(size, space);
       const fx = space.x + (space.width * item.x) / 100 - cx;
       const fz = space.y + (space.height * item.y) / 100 - cz;
       const binding = world.bindings?.[`furniture:${item.id}`];

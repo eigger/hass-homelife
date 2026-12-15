@@ -384,12 +384,14 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   const isCat = kind === "cat";
 
   // Plump rounded plush body
-  addPart(g, new THREE.SphereGeometry(0.084, 20, 16), furMat, 0, 0.105, -0.018, {
+  const body = new THREE.Group();
+  g.add(body);
+  addPart(body, new THREE.SphereGeometry(0.084, 20, 16), furMat, 0, 0.105, -0.018, {
     sx: isFox ? 0.88 : 0.98,
     sy: 0.9,
     sz: 1.24,
   });
-  addPart(g, new THREE.SphereGeometry(0.056, 14, 12), creamMat, 0, 0.098, 0.034, {
+  addPart(body, new THREE.SphereGeometry(0.056, 14, 12), creamMat, 0, 0.098, 0.034, {
     sx: 0.95,
     sy: 0.88,
     sz: 0.72,
@@ -409,12 +411,13 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
 
   // Cute collar & bell
   const collarColor = isCat ? "#ef7d6c" : isShiba ? "#d9534f" : isHusky ? "#529cb8" : isFox ? "#6ea67a" : "#5e8cc4";
-  addCollarBell(g, 0.15, 0.048, 0.054, collarColor);
+  addCollarBell(body, 0.15, 0.048, 0.054, collarColor);
 
   // Big charming head
-  const headY = 0.218;
-  const headZ = 0.072;
-  addPart(g, new THREE.SphereGeometry(0.088, 22, 18), furMat, 0, headY, headZ, {
+  const head = new THREE.Group();
+  head.position.set(0, 0.218, 0.072);
+  g.add(head);
+  addPart(head, new THREE.SphereGeometry(0.088, 22, 18), furMat, 0, 0, 0, {
     sx: 1.07,
     sy: 0.95,
     sz: isFox ? 1.02 : 0.96,
@@ -422,48 +425,48 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
 
   if (isCat) {
     for (const sx of [-0.042, 0.042]) {
-      addPart(g, new THREE.SphereGeometry(0.036, 12, 10), creamMat, sx * 0.56, headY - 0.026, headZ + 0.064, { sx: 1.05, sy: 0.82, sz: 0.75 });
-      addPart(g, new THREE.ConeGeometry(0.03, 0.058, 12), furMat, sx * 1.15, headY + 0.088, headZ - 0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 });
-      addPart(g, new THREE.ConeGeometry(0.017, 0.036, 10), stdMat("#f4a6b0", 0.78), sx * 1.15, headY + 0.083, headZ + 0.007, { sz: 0.4, rz: sx < 0 ? 0.26 : -0.26, cast: false });
+      addPart(head, new THREE.SphereGeometry(0.036, 12, 10), creamMat, sx * 0.56, -0.026, 0.064, { sx: 1.05, sy: 0.82, sz: 0.75 });
+      addPart(head, new THREE.ConeGeometry(0.03, 0.058, 12), furMat, sx * 1.15, 0.088, -0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 });
+      addPart(head, new THREE.ConeGeometry(0.017, 0.036, 10), stdMat("#f4a6b0", 0.78), sx * 1.15, 0.083, 0.007, { sz: 0.4, rz: sx < 0 ? 0.26 : -0.26, cast: false });
       for (const wy of [-0.016, -0.028]) {
-        addPart(g, new THREE.CapsuleGeometry(0.0022, 0.042, 4, 6), darkMat, sx * 1.85, headY + wy, headZ + 0.058, {
+        addPart(head, new THREE.CapsuleGeometry(0.0022, 0.042, 4, 6), darkMat, sx * 1.85, wy, 0.058, {
           rz: Math.PI / 2 + (sx < 0 ? -0.15 : 0.15),
           cast: false,
         });
       }
     }
-    addPart(g, new THREE.SphereGeometry(0.013, 10, 8), stdMat("#f18c98", 0.6), 0, headY - 0.014, headZ + 0.09, { sx: 1.2, sy: 0.85 });
+    addPart(head, new THREE.SphereGeometry(0.013, 10, 8), stdMat("#f18c98", 0.6), 0, -0.014, 0.09, { sx: 1.2, sy: 0.85 });
     for (const ex of [-0.034, 0.034]) {
-      addEye(g, rig.eyes, ex, headY + 0.008, headZ + 0.075, { radius: 0.0155, ry: ex < 0 ? -0.22 : 0.22, sz: 0.68 });
-      addCheek(g, ex * 1.65, headY - 0.018, headZ + 0.062, ex < 0 ? -0.45 : 0.45, 0.0135, "#f5aba9");
+      addEye(head, rig.eyes, ex, 0.008, 0.075, { radius: 0.0155, ry: ex < 0 ? -0.22 : 0.22, sz: 0.68 });
+      addCheek(head, ex * 1.65, -0.018, 0.062, ex < 0 ? -0.45 : 0.45, 0.0135, "#f5aba9");
     }
   } else {
     // Muzzle & facial markings for dogs / fox
-    addPart(g, new THREE.SphereGeometry(isFox ? 0.036 : 0.042, 14, 12), creamMat, 0, headY - 0.024, headZ + (isFox ? 0.078 : 0.068), {
+    addPart(head, new THREE.SphereGeometry(isFox ? 0.036 : 0.042, 14, 12), creamMat, 0, -0.024, isFox ? 0.078 : 0.068, {
       sx: isFox ? 0.95 : 1.12,
       sy: 0.82,
       sz: isFox ? 1.28 : 1.0,
     });
     if (isShiba || isHusky || isFox) {
       for (const cx of [-0.046, 0.046]) {
-        addPart(g, new THREE.SphereGeometry(0.044, 12, 10), creamMat, cx, headY - 0.024, headZ + 0.042, { sx: 1.05, sy: 0.82, sz: 0.82, cast: false });
+        addPart(head, new THREE.SphereGeometry(0.044, 12, 10), creamMat, cx, -0.024, 0.042, { sx: 1.05, sy: 0.82, sz: 0.82, cast: false });
       }
     }
     if (isHusky) {
-      addPart(g, new THREE.SphereGeometry(0.024, 12, 10), creamMat, 0, headY + 0.026, headZ + 0.074, { sx: 0.72, sy: 1.45, sz: 0.55, cast: false });
+      addPart(head, new THREE.SphereGeometry(0.024, 12, 10), creamMat, 0, 0.026, 0.074, { sx: 0.72, sy: 1.45, sz: 0.55, cast: false });
     }
     if (isShiba) {
       for (const bx of [-0.03, 0.03]) {
-        addPart(g, new THREE.SphereGeometry(0.011, 8, 8), creamMat, bx, headY + 0.034, headZ + 0.074, { sx: 1.1, sy: 0.8, sz: 0.55, cast: false });
+        addPart(head, new THREE.SphereGeometry(0.011, 8, 8), creamMat, bx, 0.034, 0.074, { sx: 1.1, sy: 0.8, sz: 0.55, cast: false });
       }
     }
-    addPart(g, new THREE.SphereGeometry(0.014, 10, 8), darkMat, 0, headY - 0.01, headZ + (isFox ? 0.122 : 0.108), { sx: 1.25, sy: 0.88 });
+    addPart(head, new THREE.SphereGeometry(0.014, 10, 8), darkMat, 0, -0.01, isFox ? 0.122 : 0.108, { sx: 1.25, sy: 0.88 });
 
     if (kind === "dog") {
       // Soft floppy ears
       const earMat = stdMat("#7d5239", 0.82);
       for (const ex of [-0.088, 0.088]) {
-        addPart(g, new THREE.CapsuleGeometry(0.024, 0.056, 6, 10), earMat, ex, headY - 0.008, headZ - 0.008, {
+        addPart(head, new THREE.CapsuleGeometry(0.024, 0.056, 6, 10), earMat, ex, -0.008, -0.008, {
           sx: 0.75,
           rz: ex < 0 ? 0.28 : -0.28,
         });
@@ -472,17 +475,17 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
       // Pointed ears (Shiba, Husky, Fox)
       const earScale = isFox ? 1.22 : 1.0;
       for (const ex of [-0.05, 0.05]) {
-        addPart(g, new THREE.ConeGeometry(0.029 * earScale, 0.064 * earScale, 12), furMat, ex * 1.08, headY + 0.088 * earScale, headZ - 0.006, {
+        addPart(head, new THREE.ConeGeometry(0.029 * earScale, 0.064 * earScale, 12), furMat, ex * 1.08, 0.088 * earScale, -0.006, {
           sz: 0.52,
           rz: ex < 0 ? 0.25 : -0.25,
         });
-        addPart(g, new THREE.ConeGeometry(0.017 * earScale, 0.04 * earScale, 10), creamMat, ex * 1.08, headY + 0.082 * earScale, headZ + 0.006, {
+        addPart(head, new THREE.ConeGeometry(0.017 * earScale, 0.04 * earScale, 10), creamMat, ex * 1.08, 0.082 * earScale, 0.006, {
           sz: 0.36,
           rz: ex < 0 ? 0.25 : -0.25,
           cast: false,
         });
         if (isFox) {
-          addPart(g, new THREE.ConeGeometry(0.022, 0.036, 12), darkMat, ex * 1.18, headY + 0.122, headZ - 0.006, {
+          addPart(head, new THREE.ConeGeometry(0.022, 0.036, 12), darkMat, ex * 1.18, 0.122, -0.006, {
             sz: 0.56,
             rz: ex < 0 ? 0.25 : -0.25,
           });
@@ -491,7 +494,7 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
     }
 
     for (const ex of [-0.033, 0.033]) {
-      addEye(g, rig.eyes, ex, headY + 0.012, headZ + 0.073, {
+      addEye(head, rig.eyes, ex, 0.012, 0.073, {
         radius: isFox ? 0.016 : 0.0145,
         ry: ex < 0 ? -0.2 : 0.2,
         sz: 0.68,
@@ -516,6 +519,13 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
     if (isHusky) addPart(tailPivot, new THREE.SphereGeometry(0.02, 10, 8), creamMat, 0, 0.108, -0.032);
   }
   g.add(tailPivot);
+  const tuckedTail = new THREE.Group();
+  const tip = [-0.045, 0.052, 0.065];
+  addTube(tuckedTail, [[0, 0.062, -0.112], [-0.082, 0.047, -0.09], [-0.103, 0.044, -0.01], tip], isFox ? 0.029 : 0.017, furMat);
+  if (isFox) addPart(tuckedTail, new THREE.SphereGeometry(0.03, 10, 8), creamMat, ...tip);
+  tuckedTail.visible = false;
+  g.add(tuckedTail);
+  rig.petPose = { body, head, tailPivot, tuckedTail, fox: isFox };
   ctx.animatedTails.push({ pivot: tailPivot, phase: x * 1.7 + z, owner: g });
 }
 

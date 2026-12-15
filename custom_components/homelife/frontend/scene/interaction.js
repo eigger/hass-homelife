@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
-import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
+import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 
 function isObjectVisible(obj) {
   for (let cur = obj; cur; cur = cur.parent) {
@@ -64,7 +64,7 @@ export class SceneInteractionMethods {
     const ease = animateMotion && dt > 0 ? 1 - Math.exp(-12 * dt) : 1;
     for (const wall of this.cutawayWalls ?? []) {
       const room = space ? {
-        x: floor.position.x, z: floor.position.z,
+        x: this.lookTarget?.x ?? floor.position.x, z: this.lookTarget?.z ?? floor.position.z,
         halfAlong: (wall.edge.axis === "horizontal" ? space.width : space.height) / 2,
       } : null;
       const cut = room && shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
@@ -74,7 +74,7 @@ export class SceneInteractionMethods {
         const nextScale = ease >= 1 ? targetScale : curScale + (targetScale - curScale) * ease;
         wall.group.scale.y = Math.abs(targetScale - nextScale) <= 0.004 ? targetScale : nextScale;
         if (wall.group.scale.y !== targetScale) animating = true;
-        else changed = true;
+        changed = true;
         if (wall.snow) wall.snow.visible = wall.group.scale.y > 0.5;
       }
     }
@@ -107,6 +107,7 @@ export class SceneInteractionMethods {
     disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);
     this.draftGroup.clear();
     this.pickDraftTargets = [];
+    this.draftOutline = null;
     this.activeDraft = draft ? { ...draft } : null;
 
     const space = draft ? this.spacesById.get(draft.roomId) : null;
@@ -131,8 +132,7 @@ export class SceneInteractionMethods {
     }
 
     if (draft.kind && draft.size) {
-      const targetW = (draft.size[0] * space.width) / 100;
-      const targetD = (draft.size[1] * space.height) / 100;
+      const [targetW, targetD] = furnitureFootprint(draft.size, space);
       const rotDeg = draft.rotation ?? 0;
       const swapped = rotDeg % 180 === 90;
       const effW = swapped ? targetD : targetW;
@@ -146,6 +146,7 @@ export class SceneInteractionMethods {
       boxBorder.rotation.x = -Math.PI / 2;
       boxBorder.position.y = 0.025;
       this.draftGroup.add(boxBorder);
+      this.draftOutline = boxBorder;
       const grabPad = this._addBox(
         this.draftGroup,
         Math.max(0.55, effW + 0.16),
@@ -204,6 +205,10 @@ export class SceneInteractionMethods {
     const fx = space.x + (space.width * x) / 100 - this.worldOrigin.cx;
     const fz = space.y + (space.height * y) / 100 - this.worldOrigin.cz;
     this.draftGroup.position.set(fx, 0, fz);
+  }
+
+  setDraftValidity(valid) {
+    this.draftOutline?.material.color.set(valid ? "#b6eb7a" : "#ff715e");
   }
 
   setRoomPreview(preview) {

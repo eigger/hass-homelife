@@ -2,6 +2,25 @@ import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
 import { buildFurnitureModel } from "./furniture-models.js";
 
+function fitFurnitureFootprint(group, width, depth, breezeGroup) {
+  group.updateWorldMatrix(true, true);
+  const inverse = group.matrixWorld.clone().invert();
+  const transform = new THREE.Matrix4();
+  const bounds = new THREE.Box3();
+  const part = new THREE.Box3();
+  group.traverse((node) => {
+    if (!node.isMesh || node.userData.floorShadow || node.parent === breezeGroup) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    transform.multiplyMatrices(inverse, node.matrixWorld);
+    bounds.union(part.copy(node.geometry.boundingBox).applyMatrix4(transform));
+  });
+  if (bounds.isEmpty()) return;
+  const halfWidth = Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x));
+  const halfDepth = Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z));
+  group.scale.x = Math.min(group.scale.x, width / (2 * halfWidth));
+  group.scale.z = Math.min(group.scale.z, depth / (2 * halfDepth));
+}
+
 export function bindingIndicatorColor(binding) {
   const state = binding.state;
   const active = ["on", "open", "opening", "unlocked", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(state);
@@ -194,6 +213,7 @@ export class SceneFurnitureMethods {
       parent.add(g);
     }
 
+    fitFurnitureFootprint(g, targetW, targetD, liveTarget?.breezeGroup);
     if (ghost) {
       g.traverse((obj) => {
         if (!obj.isMesh) return;

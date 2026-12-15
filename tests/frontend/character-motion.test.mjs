@@ -125,6 +125,24 @@ test("all 15 custom resident kinds build rigs and animate cleanly", () => {
   assert.equal(robot.group.userData.rig.eyes.length, 2);
 });
 
+test("a sleeping pet tucks its paws and tail and straightens up to walk", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  const sleeping = renderer._buildCharacterGroup("cat", "#dd9252", 0, 0, false, true);
+  const rig = sleeping.group.userData.rig;
+  assert.equal(sleeping.group.rotation.x, 0);
+  assert.ok(rig.petPose.head.position.y < 0.15);
+  assert.ok(rig.legs[0].rotation.x > 1 && rig.legs[2].rotation.x < -1);
+  assert.equal(rig.petPose.tuckedTail.visible, true);
+  assert.equal(rig.petPose.tailPivot.visible, false);
+  applyCharacterMotion(rig, { walking: true, sleeping: true, motion: false });
+  assert.equal(rig.petPose.head.position.y, 0.218);
+  assert.equal(rig.petPose.tailPivot.visible, true);
+  assert.equal(rig.petPose.tuckedTail.visible, false);
+});
+
 test("the drink activity raises the arms like cooking, without animation when motion is off", () => {
   const rig = makeRig();
   applyCharacterMotion(rig, { activity: "drink", motion: false });

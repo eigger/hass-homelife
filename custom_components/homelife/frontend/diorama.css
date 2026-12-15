@@ -15,6 +15,7 @@
 .diorama-stage {
   position: relative;
   isolation: isolate;
+  container-type: size;
   min-height: 320px;
   height: min(53vw, 68dvh, 720px);
   border: 1px solid var(--line, #505743);
@@ -813,20 +814,18 @@
   top: 0;
   left: 0;
   z-index: 5;
-  width: min(48%, 190px);
-  height: 44px;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  padding: 5px 8px;
   border: 1px solid #8e7a5d;
-  border-radius: 13px;
+  border-radius: 50%;
   background: #fff7e8;
   color: #352b22;
-  font-size: 12px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 700;
   pointer-events: none;
   box-shadow: 0 4px 12px #12171377;
 }
@@ -887,11 +886,11 @@
 }
 .resident-portraits {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   width: max-content;
   max-width: calc(100% - 145px);
   overflow-x: auto;
-  padding: 2px;
+  padding: 6px;
   pointer-events: auto;
   scrollbar-width: thin;
 }
@@ -928,6 +927,7 @@
 }
 .live-residents .resident-portrait[aria-pressed="true"] { box-shadow: 0 0 0 2px #f8eed7, 0 3px 8px #1118; }
 .live-residents .resident-portrait[aria-expanded="true"] { outline: 3px solid #ffdf94; outline-offset: 2px; }
+.live-resident-thought { margin: 0; font-size: 13px; color: #f6e6b8; }
 .resident-portrait svg, .diorama-camera-bar svg, .resident-card-close svg { width: 24px; height: 24px; display: block; }
 .live-resident-card {
   display: grid;
@@ -1075,6 +1075,8 @@
   display: grid;
   gap: 5px;
   width: 200px;
+  max-height: calc(100cqh - 78px);
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid #d8e3ef55;
   border-radius: 12px;
@@ -1082,6 +1084,8 @@
   box-shadow: 0 8px 22px #1119;
 }
 .camera-menu button { min-height: 40px; text-align: left; }
+.camera-direction-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.camera-direction-pad button { display: grid; place-items: center; min-height: 44px; padding: 0; }
 .frame-rate-control, .quality-control, .orientation-control { justify-content: space-between; }
 @container room-content (max-width: 560px) {
   .live-residents .resident-portrait { margin: 0; }

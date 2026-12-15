@@ -1,105 +1,197 @@
-// Routes on room-local quarter-unit grids. Room transitions exist only at real doorways.
-const STEP = 0.25;
-const WALKABLE = new Set(["rug", "runner_rug"]);
+import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, wallCellOf } from "./scene/shared.js";
 
-export function residentRoute(world, start, goal) {
-  const spaces = new Map((world.spaces ?? []).map((room) => [room.id, room]));
-  if (!spaces.has(start.roomId) || !spaces.has(goal.roomId)) return null;
-  const nodes = new Map();
-  const roomNodes = new Map();
-  const key = (roomId, x, y) => `${roomId}:${x}:${y}`;
-  for (const room of spaces.values()) {
-    const nx = Math.max(1, Math.round(room.width / STEP));
-    const ny = Math.max(1, Math.round(room.height / STEP));
-    const furniture = (world.furniture ?? []).filter((item) => item.room_id === room.id && !WALKABLE.has(item.kind));
-    const list = [];
-    for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) {
-      const x = room.x + (ix + 0.5) * room.width / nx;
-      const y = room.y + (iy + 0.5) * room.height / ny;
-      const blocked = furniture.some((item) => {
-        const size = world.furniture_sizes?.[item.kind];
-        if (!size) return false;
-        const swapped = (world.rotations?.[item.id] ?? 0) % 180 !== 0;
-        const rawW = size[0] * room.width / 100;
-        const rawD = size[1] * room.height / 100;
-        const width = swapped ? rawD : rawW;
-        const depth = swapped ? rawW : rawD;
-        const fx = room.x + item.x * room.width / 100;
-        const fy = room.y + item.y * room.height / 100;
-        return Math.abs(x - fx) < width / 2 + 0.08 && Math.abs(y - fy) < depth / 2 + 0.08;
-      });
-      if (blocked) continue;
-      const node = { id: key(room.id, ix, iy), roomId: room.id, ix, iy, x, y, links: [] };
-      nodes.set(node.id, node); list.push(node);
+const STEP = 0.25;
+const DOOR_HALF_WIDTH = 0.34;
+const DOOR_JAMB = 0.042;
+
+function intersects(a, b, box) {
+  let enter = 0;
+  let exit = 1;
+  for (const axis of ["x", "y"]) {
+    const lo = box[axis] - box[axis === "x" ? "halfWidth" : "halfDepth"];
+    const hi = box[axis] + box[axis === "x" ? "halfWidth" : "halfDepth"];
+    const delta = b[axis] - a[axis];
+    if (Math.abs(delta) < 1e-9) {
+      if (a[axis] <= lo || a[axis] >= hi) return false;
+      continue;
     }
-    roomNodes.set(room.id, list);
+    const t0 = (lo - a[axis]) / delta;
+    const t1 = (hi - a[axis]) / delta;
+    enter = Math.max(enter, Math.min(t0, t1));
+    exit = Math.min(exit, Math.max(t0, t1));
+    if (enter >= exit) return false;
   }
-  const nearest = (roomId, point, limit = Infinity) => {
-    let best = null; let distance = limit;
-    for (const node of roomNodes.get(roomId) ?? []) {
-      const d = Math.hypot(node.x - point.x, node.y - point.y);
-      if (d < distance) { distance = d; best = node; }
+  return true;
+}
+
+// Route to safe floor positions. A furniture pose is applied after arriving at
+// the edge of that piece, so the walking animation never enters its footprint.
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, lamp } = {}) {
+  const inset = WALL_T / 2 + radius + 0.02;
+  const rooms = new Map();
+  const furniture = furnitureIncludingPlacedLamp(world, lamp);
+  for (const room of world.spaces ?? []) {
+    const minX = room.x + inset;
+    const maxX = room.x + room.width - inset;
+    const minY = room.y + inset;
+    const maxY = room.y + room.height - inset;
+    if (minX > maxX || minY > maxY) continue;
+    const obstacles = [];
+    for (const item of furniture) {
+      const size = world.furniture_sizes?.[item.kind];
+      if (item.room_id !== room.id || (!size && item.kind !== "lamp") || isFloorCovering(item.kind)) continue;
+      const rect = furnitureRect(room, size, item.x, item.y, world.rotations?.[item.id]);
+      obstacles.push({
+        ...rect, id: item.id,
+        halfWidth: rect.halfWidth + radius + 0.025,
+        halfDepth: rect.halfDepth + radius + 0.025,
+      });
     }
-    return best;
+    const clear = (a, b = a, ignoredId) => !obstacles.some((box) => box.id !== ignoredId && intersects(a, b, box));
+    const contains = (p) => p.x >= minX - 1e-8 && p.x <= maxX + 1e-8 && p.y >= minY - 1e-8 && p.y <= maxY + 1e-8;
+    const nodes = new Map();
+    const roomId = room.id;
+    const nx = Math.max(1, Math.ceil((maxX - minX) / STEP));
+    const ny = Math.max(1, Math.ceil((maxY - minY) / STEP));
+    for (let ix = 0; ix <= nx; ix++) {
+      for (let iy = 0; iy <= ny; iy++) {
+        const node = { x: minX + (maxX - minX) * ix / nx, y: minY + (maxY - minY) * iy / ny, roomId, links: [] };
+        if (!clear(node)) continue;
+        nodes.set(ix * (ny + 1) + iy, node);
+        for (const previous of [ix > 0 && nodes.get((ix - 1) * (ny + 1) + iy), iy > 0 && nodes.get(ix * (ny + 1) + iy - 1)]) {
+          if (previous && clear(node, previous)) {
+            node.links.push({ node: previous });
+            previous.links.push({ node });
+          }
+        }
+      }
+    }
+    rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains });
+  }
+
+  const destinationRoom = rooms.get(goal.roomId);
+  if (!destinationRoom) return null;
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const connect = (graph, point, ignoredId) => {
+    const reach = ignoredId ? 1.25 : STEP * 2;
+    const nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
+    if (!nearby.length) return null;
+    const endpoint = { ...point, pose: Boolean(ignoredId), links: [] };
+    for (const node of nearby) {
+      node.links.push({ node: endpoint });
+      endpoint.links.push({ node });
+    }
+    return endpoint;
   };
+  const closest = (graph, point) => graph.nodes.reduce((best, node) => !best || distance(node, point) < distance(best, point) ? node : best, null);
+  const pointIsClear = destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
+  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId);
+  if (goalFurnitureId && !destination) return null;
+  const target = destination || closest(destinationRoom, goal);
+  if (!target) return null;
+
+  const asPoint = ({ x, y, roomId }) => ({ x, y, roomId });
+  if (!start) return [asPoint(target)];
+  const sourceRoom = rooms.get(start.roomId);
+  if (!sourceRoom) return null;
+  if (!start.furnitureId && !goalFurnitureId && start.roomId === target.roomId
+      && sourceRoom.contains(start) && sourceRoom.clear(start, target)) {
+    return distance(start, target) < 0.001 ? [asPoint(target)] : [asPoint(start), asPoint(target)];
+  }
+
   const doors = [...(world.doors ?? [])];
   for (const opening of world.openings ?? []) {
     if (opening.kind !== "door") continue;
-    const room = spaces.get(opening.room_id);
-    if (!room) continue;
-    const x = opening.side === "west" ? room.x : opening.side === "east" ? room.x + room.width : room.x + opening.offset + 0.5;
-    const y = opening.side === "north" ? room.y : opening.side === "south" ? room.y + room.height : room.y + opening.offset + 0.5;
-    const other = [...spaces.values()].find((r) => r.id !== room.id && x >= r.x - 0.01 && x <= r.x + r.width + 0.01 && y >= r.y - 0.01 && y <= r.y + r.height + 0.01);
-    if (other) doors.push({ x, y, rooms: [room.id, other.id] });
+    const graph = rooms.get(opening.room_id);
+    if (!graph) continue;
+    const cell = wallCellOf(graph.room, opening.side, opening.offset);
+    const horizontal = cell.axis === "horizontal";
+    const x = horizontal ? cell.along + 0.5 : cell.fixed;
+    const y = horizontal ? cell.fixed : cell.along + 0.5;
+    const other = [...rooms.values()].find(({ room }) =>
+      room.id !== graph.room.id &&
+      (horizontal
+        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
+        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
+    if (other) doors.push({ x, y, axis: cell.axis, rooms: [graph.room.id, other.room.id] });
   }
   for (const door of doors) {
-    if (!door.rooms || door.rooms.length !== 2) continue;
-    const a = nearest(door.rooms[0], door, 0.4);
-    const b = nearest(door.rooms[1], door, 0.4);
+    if (door.rooms?.length !== 2 || radius + 0.02 >= DOOR_HALF_WIDTH) continue;
+    const a = rooms.get(door.rooms[0]);
+    const b = rooms.get(door.rooms[1]);
     if (!a || !b) continue;
-    a.links.push({ node: b, door }); b.links.push({ node: a, door });
+    const axis = door.axis ?? (door.x === a.room.x || door.x === a.room.x + a.room.width ? "vertical" : "horizontal");
+    const across = axis === "vertical" ? "x" : "y";
+    const acrossSize = axis === "vertical" ? "width" : "height";
+    const along = across === "x" ? "y" : "x";
+    const alongSize = along === "x" ? "width" : "height";
+    const wallStart = Math.max(a.room[along], b.room[along]);
+    const wallEnd = Math.min(a.room[along] + a.room[alongSize], b.room[along] + b.room[alongSize]);
+    if (!(a.room[across] + a.room[acrossSize] === door[across] && b.room[across] === door[across])
+        && !(b.room[across] + b.room[acrossSize] === door[across] && a.room[across] === door[across])) continue;
+    const openingStart = Math.max(wallStart, door[along] - DOOR_HALF_WIDTH);
+    const openingEnd = Math.min(wallEnd, door[along] + DOOR_HALF_WIDTH);
+    const clearance = radius + DOOR_JAMB + 0.02;
+    const minAlong = Math.max(wallStart + inset, openingStart + clearance);
+    const maxAlong = Math.min(wallEnd - inset, openingEnd - clearance);
+    if (minAlong > maxAlong) continue;
+    const crossing = { x: door.x, y: door.y, [along]: Math.max(minAlong, Math.min(maxAlong, (openingStart + openingEnd) / 2)) };
+    const approach = ({ room }) => ({
+      ...crossing, roomId: room.id,
+      [across]: door[across] + (door[across] === room[across] ? inset : -inset),
+    });
+    const entry = approach(a);
+    const exit = approach(b);
+    if (Math.abs(entry[across] - exit[across]) < inset || !a.contains(entry) || !b.contains(exit)) continue;
+    if (!a.clear(entry, crossing) || !b.clear(exit, crossing)) continue;
+    const entryNode = connect(a, entry);
+    const exitNode = connect(b, exit);
+    if (!entryNode || !exitNode) continue;
+    entryNode.links.push({ node: exitNode, door: { ...crossing, roomId: exit.roomId } });
+    exitNode.links.push({ node: entryNode, door: { ...crossing, roomId: entry.roomId } });
+    // Also let an interrupted walk continue from inside this doorway.
+    const minAcross = Math.min(entry[across], exit[across]);
+    const maxAcross = Math.max(entry[across], exit[across]);
+    if (start[across] >= minAcross && start[across] <= maxAcross && Math.abs(start[along] - crossing[along]) < 1e-7) {
+      if (start.roomId === a.room.id) a.doorStart = entryNode;
+      if (start.roomId === b.room.id) b.doorStart = exitNode;
+    }
   }
-  const source = nearest(start.roomId, start);
-  const destination = nearest(goal.roomId, goal);
-  if (!source || !destination) return null;
-  const open = [{ node: source, score: 0 }];
-  const cost = new Map([[source.id, 0]]);
+
+  const source = sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
+    ? connect(sourceRoom, start, start.furnitureId)
+    : sourceRoom.doorStart;
+  if (!source) return null;
+  const open = [{ node: source, score: distance(source, target) }];
+  const cost = new Map([[source, 0]]);
   const previous = new Map();
   const closed = new Set();
   while (open.length) {
-    let bestIdx = 0;
+    let bestIndex = 0;
     for (let i = 1; i < open.length; i++) {
-      if (open[i].score < open[bestIdx].score) bestIdx = i;
+      if (open[i].score < open[bestIndex].score) bestIndex = i;
     }
-    const current = open[bestIdx].node;
-    open[bestIdx] = open[open.length - 1];
-    open.pop();
-    if (closed.has(current.id)) continue;
-    if (current.id === destination.id) {
-      const steps = [];
-      let cursor = current;
-      while (cursor.id !== source.id) {
-        steps.push({ x: cursor.x, y: cursor.y, roomId: cursor.roomId });
-        const link = previous.get(cursor.id);
-        if (link.door) steps.push({ x: link.door.x, y: link.door.y, roomId: link.node.roomId });
-        cursor = link.node;
+    const current = open.splice(bestIndex, 1)[0].node;
+    if (closed.has(current)) continue;
+    if (current === target) {
+      const steps = target.pose ? [] : [asPoint(target)];
+      let cursor = target;
+      while (cursor !== source) {
+        const link = previous.get(cursor);
+        if (link.door) steps.push(link.door);
+        cursor = link.from;
+        if (!cursor.pose) steps.push(asPoint(cursor));
       }
-      steps.push({ x: source.x, y: source.y, roomId: source.roomId });
       return steps.reverse();
     }
-    closed.add(current.id);
-    const neighbours = [...current.links];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const node = nodes.get(key(current.roomId, current.ix + dx, current.iy + dy));
-      if (node) neighbours.push({ node });
-    }
-    for (const link of neighbours) {
-      if (closed.has(link.node.id)) continue;
-      const nextCost = cost.get(current.id) + Math.hypot(link.node.x - current.x, link.node.y - current.y);
-      if (nextCost >= (cost.get(link.node.id) ?? Infinity)) continue;
-      cost.set(link.node.id, nextCost);
-      previous.set(link.node.id, { node: current, door: link.door });
-      open.push({ node: link.node, score: nextCost + Math.hypot(link.node.x - destination.x, link.node.y - destination.y) });
+    closed.add(current);
+    for (const link of current.links) {
+      if (closed.has(link.node)) continue;
+      const nextCost = cost.get(current) + distance(link.node, current);
+      if (nextCost >= (cost.get(link.node) ?? Infinity)) continue;
+      cost.set(link.node, nextCost);
+      previous.set(link.node, { from: current, door: link.door });
+      open.push({ node: link.node, score: nextCost + distance(link.node, target) });
     }
   }
   return null;

@@ -1,5 +1,9 @@
 import { hudIcon } from "../hud-icons.js";
 
+const cameraDirectionButtons = ["rotateLeft", "panForward", "rotateRight", "panLeft", "panBack", "panRight"]
+  .map((control) => `<button type="button" data-diorama-action="camera-direction" data-direction="${control}" data-diorama-label="${control}" data-diorama-title="${control}">${hudIcon(control)}</button>`)
+  .join("");
+
 export const dioramaLayout = `
   <section class="diorama-workspace">
     <div class="diorama-main">
@@ -49,6 +53,7 @@ export const dioramaLayout = `
                 <p class="home-conditions-forecast" role="status"></p>
               </div>
             </div>
+            <p class="live-resident-thought" hidden></p>
             <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
           </div>
         </section>
@@ -64,7 +69,7 @@ export const dioramaLayout = `
         <span class="diorama-room-badge" hidden></span>
         <div class="diorama-book-reason" role="status" hidden></div>
         <div class="diorama-entity-badge" role="status" hidden></div>
-        <div class="diorama-thought" hidden></div>
+        <div class="diorama-thought" aria-hidden="true" hidden></div>
         <div class="diorama-sensor-layer" hidden></div>
         <div class="diorama-journal-drawer" hidden>
           <div class="journal-head">
@@ -91,6 +96,7 @@ export const dioramaLayout = `
           <details class="camera-settings">
             <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("camera")}</summary>
             <div class="camera-menu">
+              <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
               <button type="button" data-diorama-action="ambient-sound" data-diorama-text="ambientEnable" aria-pressed="false"></button>
               <span class="ambient-status" role="status"></span>
               <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
@@ -131,7 +137,7 @@ export const dioramaLayout = `
           <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
         </div>
         <form class="plan-placement" hidden>
-          <p class="placement-hint"></p>
+          <p class="placement-hint" role="status"></p>
           <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
           <label class="placement-snap"><input type="checkbox" name="snap" checked><span data-diorama-text="snapEdges"></span></label>
           <details class="placement-coordinates">

@@ -1,7 +1,7 @@
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
-import { residentThought, storyText } from "./resident-thought.js";
+import { residentThought } from "./resident-thought.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
@@ -903,24 +903,19 @@ export class DioramaView {
     const thought = this.thoughtEl;
     if (thought && this.renderer && this.copy) {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
-      const key = member ? residentThought(member) : null;
-      const pos = key && !this.editing && !this.viewingMode && this.showThoughts
+      const key = residentThought(member);
+      const pos = key && key !== "resting" && !this.editing && !this.viewingMode && this.showThoughts
         ? this.renderer.projectTargetLabel({ type: "resident", id: this.selectedResidentId }) : null;
       if (!pos?.visible) {
         thought.hidden = true;
       } else {
-        const story = key.startsWith("story_") ? member.daily_story : null;
-        // A story this language cannot word (unknown kind of request) falls back the
-        // way the dialog does: a memory recall first, then the greeting.
-        const told = story ? storyText(this.copy, story) : null;
-        const shown = story && told === null ? residentThought({ ...member, daily_story: null }) : key;
-        const text = `${this.copy[`emotion_${shown}`]} · ${told ?? this.copy[`thought_${shown}`]}`;
-        if (thought.textContent !== text) thought.textContent = text;
-        thought.hidden = false;
+        const attention = /^(story_|recall_|interaction_|coping_)/.test(key)
+          || ["cold", "hot", "humid", "dry", "hungry", "unsettled"].includes(key);
+        const marker = attention ? "!" : "?";
+        if (thought.textContent !== marker) thought.textContent = marker;
         this._setOverlayTransform(thought, pos.x, pos.y - 8);
         const cache = this.overlayCache;
-        const width = Math.min(190, cache.width * 0.48);
-        if (!bubbleFits(pos.x, pos.y - 8, width, 44, cache.width, cache.height, cache.obstacles)) thought.hidden = true;
+        thought.hidden = !bubbleFits(pos.x, pos.y - 8, 22, 22, cache.width, cache.height, cache.obstacles);
       }
     }
     if (this.sensorLayerEl && this.renderer && this.copy) {

@@ -43,10 +43,19 @@ def _room_name_key(name: str) -> str:
 class EditingMixin:
     """Furniture, opening, space and fixture editing commands."""
 
+    def _placed_lamp(self) -> Furniture | None:
+        if not self.lamp_hidden and self.lamp_position and self.lamp_room_id:
+            return Furniture("lamp", self.lamp_room_id, "lamp", *self.lamp_position)
+        return None
+
     @callback
-    def async_add_furniture(self, room_id: str, kind: str, x: int, y: int) -> str:
+    def async_add_furniture(
+        self, room_id: str, kind: str, x: int, y: int, rotation: int = 0
+    ) -> str:
         """Save the new item in the selected room."""
-        item = self.apartment.add_furniture(room_id, kind, x, y)
+        item = self.apartment.add_furniture(
+            room_id, kind, x, y, rotation, placed_lamp=self._placed_lamp()
+        )
         self._changed(dt_util.utcnow().timestamp())
         return item.id
 
@@ -63,7 +72,13 @@ class EditingMixin:
         """Update the placed item; a book left beside it moves with it."""
         previous_room = self.apartment.get_furniture(item_id).room_id
         self.apartment.move_furniture(
-            item_id, x, y, expected, room_id, expected_room_id
+            item_id,
+            x,
+            y,
+            expected,
+            room_id,
+            expected_room_id,
+            placed_lamp=self._placed_lamp(),
         )
         now = dt_util.utcnow().timestamp()
         item = self.apartment.get_furniture(item_id)
@@ -79,6 +94,7 @@ class EditingMixin:
         """Move the bedroom desk lamp to a custom position or room."""
         if room_id not in self.apartment.spaces:
             raise HomeAssistantError("invalid_space")
+        self.apartment._check_furniture_position(room_id, "lamp", x, y)
         self.lamp_room_id = room_id
         self.lamp_position = (x, y)
         self.lamp_hidden = False
@@ -228,15 +244,29 @@ class EditingMixin:
                 raise HomeAssistantError("invalid_space")
             if desired["kind"] not in FURNITURE_SIZES:
                 raise HomeAssistantError("invalid_furniture")
-            self.apartment._check_furniture_position(
-                desired["kind"], desired["x"], desired["y"]
-            )
             if (
                 desired["rotation"] not in VALID_ROTATIONS
                 or desired["color"] not in FURNITURE_COLORS
                 or desired["material"] not in FURNITURE_MATERIALS
             ):
                 raise HomeAssistantError("history_unsupported")
+            if (
+                expected is None
+                or expected["rotation"] % 180 != desired["rotation"] % 180
+                or any(
+                    expected[key] != desired[key]
+                    for key in ("room_id", "kind", "x", "y")
+                )
+            ):
+                self.apartment._check_furniture_position(
+                    desired["room_id"],
+                    desired["kind"],
+                    desired["x"],
+                    desired["y"],
+                    desired["rotation"],
+                    item_id,
+                    placed_lamp=self._placed_lamp(),
+                )
             label = desired["label"]
             if len(label) > 40 or label != label.strip():
                 raise HomeAssistantError("invalid_object_name")
@@ -294,7 +324,9 @@ class EditingMixin:
     @callback
     def async_rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
         """Rotate a furniture item by 90 degrees or set an explicit angle."""
-        angle = self.apartment.rotate_furniture(item_id, rotation)
+        angle = self.apartment.rotate_furniture(
+            item_id, rotation, placed_lamp=self._placed_lamp()
+        )
         self._changed(dt_util.utcnow().timestamp())
         return angle
 
@@ -323,7 +355,9 @@ class EditingMixin:
     @callback
     def async_resize_space(self, room_id: str, width: int, height: int) -> None:
         """Resize an existing room and republish the updated apartment."""
-        self.apartment.resize_space(room_id, width, height)
+        self.apartment.resize_space(
+            room_id, width, height, placed_lamp=self._placed_lamp()
+        )
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
