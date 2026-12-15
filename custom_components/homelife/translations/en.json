@@ -7,7 +7,7 @@
       }
     },
     "abort": {
-      "already_configured": "HomeLife is already set up."
+      "single_instance_allowed": "HomeLife is already set up."
     }
   }
 }

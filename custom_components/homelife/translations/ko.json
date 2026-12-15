@@ -7,7 +7,7 @@
       }
     },
     "abort": {
-      "already_configured": "HomeLife를 이미 설정했어요."
+      "single_instance_allowed": "HomeLife를 이미 설정했어요."
     }
   }
 }
