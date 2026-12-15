@@ -90,12 +90,10 @@ def _light_down(
 ) -> ApplyPlan:
     brightness = attributes.get("brightness")
     if domain == "light" and type(brightness) is int and brightness > 0:
-        pct = round(brightness / 255 * 100 * LIGHT_DOWN_FACTOR)
-        return ApplyPlan(
-            "light",
-            "turn_on",
-            {**entity, "brightness_pct": max(LIGHT_DOWN_MIN_PCT, pct)},
-        )
+        pct = max(LIGHT_DOWN_MIN_PCT, round(brightness / 255 * 100 * LIGHT_DOWN_FACTOR))
+        target_brightness = round(pct / 100 * 255)
+        if target_brightness <= brightness * rules.BRIGHTNESS_DROP:
+            return ApplyPlan("light", "turn_on", {**entity, "brightness_pct": pct})
     return ApplyPlan(domain, "turn_off", entity)
 
 

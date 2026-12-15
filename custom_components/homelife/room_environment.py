@@ -188,19 +188,25 @@ class EnvironmentMixin:
             except HomeAssistantError, TimeoutError:
                 continue
             conditions = []
-            for item in (response or {}).get(source, {}).get("forecast") or ():
+            for item in ((response or {}).get(source) or {}).get("forecast") or ():
+                if not isinstance(item, dict):
+                    continue
                 timestamp = item.get("datetime")
-                parsed = (
-                    dt_util.parse_datetime(timestamp)
-                    if isinstance(timestamp, str)
-                    else None
-                )
-                if (
-                    parsed
-                    and parsed.tzinfo
-                    and parsed.astimezone(zone).date() == day
-                    and item.get("condition")
-                ):
+                if not isinstance(timestamp, str):
+                    continue
+                parsed = dt_util.parse_datetime(timestamp)
+                if parsed is not None:
+                    item_day = (
+                        parsed.astimezone(zone).date()
+                        if parsed.tzinfo
+                        else parsed.date()
+                    )
+                else:
+                    try:
+                        item_day = date.fromisoformat(timestamp)
+                    except ValueError:
+                        continue
+                if item_day == day and item.get("condition"):
                     conditions.append(item["condition"])
             if any(condition in RAIN_CONDITIONS for condition in conditions):
                 return True

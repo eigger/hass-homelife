@@ -97,6 +97,8 @@ def normalize_temperature(
     unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
     raw: Any = None
     if state.domain == "climate":
+        if state.state in NO_VALUE:
+            return _invalid(state, now)
         raw = state.attributes.get("current_temperature")
         unit = unit or default_unit
     elif state.domain == "sensor" and (
@@ -118,6 +120,8 @@ def normalize_humidity(state: State | None, now: float) -> Reading:
     if state is None:
         return MISSING
     if state.domain == "climate":
+        if state.state in NO_VALUE:
+            return _invalid(state, now)
         raw: Any = state.attributes.get("current_humidity")
     elif state.domain == "sensor" and state.attributes.get("device_class") == (
         "humidity"
@@ -447,6 +451,8 @@ class PerceptionMixin:
         for fixture in self.apartment.lights.values():
             if fixture.room_id == room_id:
                 sources.append((fixture.entity_id, self._fixture_state(fixture)))
+        for _r_id, entity_id, value in self._furniture_light_sources(room_id):
+            sources.append((entity_id, value))
         usable = [(e, s) for e, s in sources if s in (STATE_ON, STATE_OFF)]
         if not usable:
             return Reading(False, SOURCE_REAL if sources else SOURCE_VIRTUAL)

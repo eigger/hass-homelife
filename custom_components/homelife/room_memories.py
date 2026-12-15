@@ -43,13 +43,17 @@ class MemoryMixin:
         episode["resident_name"] = member.name
         # A removed first memory must not be recreated after restoring an older world.
         marker = f"episode:{episode['dedupe_key']}"
-        if marker in member.memory_marks and not any(
-            m.get("dedupe_key") == episode["dedupe_key"] for m in self.memories
+        if (
+            episode["pinned"]
+            and marker in member.memory_marks
+            and not any(
+                m.get("dedupe_key") == episode["dedupe_key"] for m in self.memories
+            )
         ):
             return
         retained = memory_rules.retain(self.memories, episode, now)
         if retained is not None:
-            if marker not in member.memory_marks:
+            if episode["pinned"] and marker not in member.memory_marks:
                 member.memory_marks.append(marker)
             refs = member.relationship["shared"]
             if retained["id"] not in refs:
@@ -114,7 +118,13 @@ class MemoryMixin:
                     self._remember(member, kind, now, room_id, activity=activity)
                     state["recorded"] = True
         self._memory_observations = {
-            k: v for k, v in self._memory_observations.items() if k in current
+            k: v
+            for k, v in self._memory_observations.items()
+            if k in current
+            or (
+                k.partition(":")[0] in self.apartment.residents
+                and 0 <= now - v["last"] <= MAX_GAP
+            )
         }
 
     def _retain_milestone(self, entry, marker, now):

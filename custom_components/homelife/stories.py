@@ -24,7 +24,7 @@ MIN_SALIENCE = 1.0
 MOVED_SALIENCE = 1.8
 COPED_SALIENCE = 1.4
 HUMIDITY_SALIENCE = 1.0
-REQUEST_SALIENCE = {"verified": 2.6, "naturally": 1.6, "declined": 1.3}
+REQUEST_SALIENCE = {"verified": 2.6, "naturally": 1.6, "declined": 1.9}
 MEMORY_KINDS = (
     "first_snow",
     "rain_window",

@@ -235,8 +235,6 @@ def gate_failure(situation: Situation) -> str | None:
         return "no_feeling"
     if s.since is None or s.now - s.since < MIN_DURATION[s.kind]:
         return "too_short"
-    if s.household_prefers:
-        return "household_prefers"
     if not s.coping_tried:
         return "no_coping"
     if not s.device:
@@ -249,6 +247,8 @@ def gate_failure(situation: Situation) -> str | None:
         return "quiet_hours"
     if not s.present:
         return "away"
+    if s.household_prefers:
+        return "household_prefers"
     if s.house_used >= s.house_limit:
         return "house_limit"
     if s.resident_used >= s.resident_limit:

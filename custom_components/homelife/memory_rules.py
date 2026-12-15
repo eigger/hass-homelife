@@ -71,7 +71,8 @@ def retain(memories, episode, now):
             ):
                 return existing
             existing["last_date"] = episode.get("last_date")
-            existing["count"] = min(9999, max(1, int(existing.get("count", 1))) + 1)
+            count = int(c) if (c := finite(existing.get("count", 1))) is not None else 1
+            existing["count"] = min(9999, max(1, count) + 1)
             existing["last_at"] = round(now, 1)
             return existing
     if episode["salience"] < 2:

@@ -191,6 +191,37 @@ class SnapshotMixin:
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
+        def _effective_room(res) -> str:
+            res_pinned = self._onboarding_pinned(res)
+            res_reaction = (
+                res.reaction
+                if res.reaction and now < res.reaction.get("until", 0)
+                else None
+            )
+            if res_pinned and ROOM_ID in self.apartment.spaces:
+                return ROOM_ID
+            if res_reaction and res_reaction.get("room_id") in self.apartment.spaces:
+                return res_reaction["room_id"]
+            room_id = resident_room(res, space_ids, now)
+            if not res_pinned and res_reaction is None:
+                if res.refuge:
+                    res_refuge = feelings.sticky_refuge(
+                        res,
+                        temp_readings,
+                        lit_rooms,
+                        now,
+                        humidity_readings,
+                    )
+                else:
+                    res_refuge = feelings.refuge_room(res)
+                if res_refuge in self.apartment.spaces:
+                    return res_refuge
+            return room_id
+
+        effective_rooms = {
+            res.id: _effective_room(res) for res in self.apartment.residents.values()
+        }
+
         # Pinned residents choose first so nobody takes their desk.
         for member in sorted(
             self.apartment.residents.values(),
@@ -258,7 +289,7 @@ class SnapshotMixin:
                     and member.affinity.get(other.id, 0)
                     >= (1800 if member.personality == "social" else 3600)
                     and not self._onboarding_pinned(other)
-                    and resident_room(other, space_ids, now) == current_room_id
+                    and effective_rooms.get(other.id) == current_room_id
                     and other.affinity.get(member.id, 0)
                     >= (1800 if other.personality == "social" else 3600)
                     and choose_activity(
@@ -301,6 +332,16 @@ class SnapshotMixin:
                         temp_readings,
                         now,
                     )
+                    new_refuge = member.discomfort.get(temp_axis, {}).get("refuge")
+                    if (
+                        new_refuge in self.apartment.spaces
+                        and new_refuge != current_room_id
+                    ):
+                        current_room_id = new_refuge
+                        effective_rooms[member.id] = current_room_id
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
                 # Humidity is felt too, but temperature is the louder complaint.
                 if update_plan and feelings.apply_humidity(
                     member, humidity_readings.get(current_room_id), now
@@ -328,6 +369,16 @@ class SnapshotMixin:
                         now,
                         weather=weather,
                     )
+                    new_refuge = member.discomfort.get(humidity_axis, {}).get("refuge")
+                    if (
+                        new_refuge in self.apartment.spaces
+                        and new_refuge != current_room_id
+                    ):
+                        current_room_id = new_refuge
+                        effective_rooms[member.id] = current_room_id
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
             climate_axis = temp_axis or humidity_axis
             # While humidity is lived with (calm) the routine goes on, but the
             # resident still feels it: comfort says so, as the bubble does.
@@ -395,10 +446,10 @@ class SnapshotMixin:
                 if tvs:
                     target_item = tvs[0]
                     activity = "tv"
-                elif reaction := self._resident_device_reaction(
+                elif device_reaction := self._resident_device_reaction(
                     room_items, room_windows
                 ):
-                    activity, target_item, target_window = reaction
+                    activity, target_item, target_window = device_reaction
                 elif social_peer and routine == "rest":
                     activity = "social"
                 else:

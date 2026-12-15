@@ -6,6 +6,7 @@ Readings are duck-typed (``value``, ``source``, ``valid``, ``is_stale()``) so th
 module never imports the perception layer.
 """
 
+import math
 from collections.abc import Iterable, Mapping
 from hashlib import sha256
 from typing import Any, Protocol
@@ -325,7 +326,10 @@ def clean_desire_since(raw: Any) -> dict[str, float]:
     return {
         kind: clean_number(raw[kind], 0.0, 0.0, 1e12)
         for kind in DESIRE_KINDS
-        if kind in raw and isinstance(raw[kind], (int, float))
+        if kind in raw
+        and isinstance(raw[kind], (int, float))
+        and not isinstance(raw[kind], bool)
+        and math.isfinite(raw[kind])
     }
 
 
@@ -526,7 +530,15 @@ def advance_axis(
     if entry and active:
         # After a no: the way of coping to skip, and how often it was redone; and
         # whether this episode's way of coping was already learned from or escalated.
-        for key in ("avoid", "rerolls", "learned", "escalated", "ran", "calm_until"):
+        for key in (
+            "avoid",
+            "rerolls",
+            "learned",
+            "escalated",
+            "ran",
+            "abandoned",
+            "calm_until",
+        ):
             if entry.get(key):
                 result[key] = entry[key]
     return result
@@ -550,22 +562,37 @@ def apply_pressures(member, pressures: Mapping[str, float], now: float) -> bool:
     return flipped
 
 
+def _pop_opposite_axis(
+    member, pressures: Mapping[str, float], pairs: Iterable[tuple[str, str]], now: float
+) -> bool:
+    flipped = False
+    for axis, other in pairs:
+        if pressures[axis] > 0:
+            popped = member.discomfort.pop(other, None)
+            if popped and popped.get("active"):
+                close_episode(member, popped, now, other)
+                if member.refuge and member.refuge.get("axis") == other:
+                    member.refuge = None
+                flipped = True
+    return flipped
+
+
 def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
     """Feel the room's temperature; being hot ends feeling cold at once, and vice versa."""
     pressures = temperature_pressures(reading, member.preferences, member.traits)
-    for axis, other in (("cold", "hot"), ("hot", "cold")):
-        if pressures[axis] > 0:
-            member.discomfort.pop(other, None)
-    return apply_pressures(member, pressures, now)
+    flipped = _pop_opposite_axis(
+        member, pressures, (("cold", "hot"), ("hot", "cold")), now
+    )
+    return apply_pressures(member, pressures, now) or flipped
 
 
 def apply_humidity(member, reading: ReadingLike | None, now: float) -> bool:
     """Feel the room's humidity; being dry ends feeling humid at once, and vice versa."""
     pressures = humidity_pressures(reading, member.preferences, member.traits)
-    for axis, other in (("humid", "dry"), ("dry", "humid")):
-        if pressures[axis] > 0:
-            member.discomfort.pop(other, None)
-    return apply_pressures(member, pressures, now)
+    flipped = _pop_opposite_axis(
+        member, pressures, (("humid", "dry"), ("dry", "humid")), now
+    )
+    return apply_pressures(member, pressures, now) or flipped
 
 
 # -- Learning from how episodes end -------------------------------------------------
@@ -895,7 +922,7 @@ def update_wellbeing(member, now: float, needs: float) -> None:
     mood["at"] = now
 
 
-def settle_offline(member, elapsed: float) -> None:
+def settle_offline(member, elapsed: float, now: float | None = None) -> None:
     """Without an environment to feel, discomfort fades and comfort drifts to neutral."""
     elapsed = max(0.0, elapsed)
     for axis in list(member.discomfort):
@@ -906,6 +933,8 @@ def settle_offline(member, elapsed: float) -> None:
         else:
             active = bool(entry["active"]) and level >= ACTIVE_OFF
             entry.update(level=round(level, 1), active=active)
+            if now is not None:
+                entry["at"] = now
             if not active:
                 entry.update(coping=None, refuge=None)
     rate = clamp(elapsed / 3600)
@@ -915,6 +944,8 @@ def settle_offline(member, elapsed: float) -> None:
         member.comfort + (NEUTRAL_COMFORT - member.comfort) * rate, 1
     )
     member.mood["valence"] = round(member.mood["valence"] * (1 - rate), 3)
+    if now is not None:
+        member.mood["at"] = now
 
 
 # A reader whose energy is below this goes to bed when the room goes dark.
