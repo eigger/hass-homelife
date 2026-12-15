@@ -63,7 +63,9 @@ class HomeLifePanel extends HTMLElement {
     this.onboardingDismissed = false;
     try { this.onboardingDismissed = localStorage.getItem("homelife.onboarding.dismissed") === "1"; } catch { /* Guidance remains available. */ }
     this.diorama = new DioramaView(this.find(".diorama-workspace"), {
-      request: (command, payload) => this.request(command, payload),
+      request: (command, payload, destination) => this.request(command, payload, destination),
+      requestError: () => this.lastRequestError,
+      awaySummary: () => this._hass.callWS({ type: "homelife/away_summary" }),
       listLights: () => this._hass.callWS({ type: "homelife/lights" }),
       listAreas: () => this._hass.callWS({ type: "homelife/areas" }),
       listEntities: (domain) =>
@@ -249,8 +251,10 @@ class HomeLifePanel extends HTMLElement {
         { type: "homelife/subscribe" },
         { resubscribe: false },
       );
-      if (this.subscription === subscription) this.unsubscribe = unsubscribe;
-      else await unsubscribe();
+      if (this.subscription === subscription) {
+        this.unsubscribe = unsubscribe;
+        void this.diorama.loadAwaySummary();
+      } else await unsubscribe();
     } catch (error) {
       if (this.subscription !== subscription) return;
       this.loadError = this.errorKey(error);
@@ -272,8 +276,11 @@ class HomeLifePanel extends HTMLElement {
     const status = this.find(
       destination === "dialog" ? ".dialog-status" : ".error",
     );
-    status.textContent = "";
-    if (destination === "room") status.hidden = true;
+    this.lastRequestError = "";
+    if (destination !== "card") {
+      status.textContent = "";
+      if (destination === "room") status.hidden = true;
+    }
     this.pending = true;
     this.render();
     try {
@@ -283,6 +290,11 @@ class HomeLifePanel extends HTMLElement {
       });
       return response ?? true;
     } catch (error) {
+      if (destination === "card") {
+        // The answer card shows its own error; the room-wide message stays quiet.
+        this.lastRequestError = this.errorKey(error);
+        return false;
+      }
       status.textContent = this.copy[this.errorKey(error)];
       status.hidden = false;
       if (destination === "room") status.scrollIntoView({ block: "nearest" });

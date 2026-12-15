@@ -987,6 +987,23 @@
 }
 .resident-home-notices button:first-child { flex: 1; min-width: 0; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
 .resident-home-notices button:last-child { flex: 0 0 40px; }
+.resident-away {
+  display: grid;
+  gap: 4px;
+  width: min(320px, calc(100% - 32px));
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #202920f2;
+  color: #f5f1e5;
+  box-shadow: 0 3px 8px #1118;
+  font-size: 12px;
+  pointer-events: auto;
+}
+.away-item { display: flex; align-items: flex-start; gap: 6px; }
+.away-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.away-item button { flex: 0 0 32px; min-height: 28px; margin: 0; padding: 0; background: transparent; color: inherit; border: 0; }
+.request-error { margin: 6px 0 0; color: #ffb4a8; overflow-wrap: anywhere; }
 .resident-requests {
   display: grid;
   gap: 6px;

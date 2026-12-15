@@ -26,11 +26,13 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, listLights, listEntities, listAreas, openLampDialog, onHeadingChange }) {
+  constructor(root, { request, requestError, awaySummary, listLights, listEntities, listAreas, openLampDialog, onHeadingChange }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
     this.request = request;
+    this.requestError = requestError;
+    this.awaySummary = awaySummary;
     this.listLights = listLights;
     this.listEntities = listEntities;
     this.listAreas = listAreas;

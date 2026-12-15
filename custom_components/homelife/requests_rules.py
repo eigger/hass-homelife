@@ -59,6 +59,10 @@ TONIGHT_HOUR = 20
 AWAY_GRACE = 300.0  # leaving the room for good, not walking through it
 
 TEMPERATURE_DELTA = 1.0
+MAX_CLIMATE_STEP = 1.5  # the largest setpoint change one "do it for me" may make
+DEFAULT_CLIMATE_MIN = 18.0
+DEFAULT_CLIMATE_MAX = 26.0
+CLIMATE_LIMIT_RANGE = (5.0, 35.0)
 BRIGHTNESS_DROP = 0.7
 NIGHT_START = 21
 NIGHT_END = 6
@@ -91,6 +95,8 @@ def default_settings() -> dict[str, Any]:
         "quiet_hours": list(DEFAULT_QUIET_HOURS),
         "daily_limit": DEFAULT_DAILY_LIMIT,
         "presence_entity": None,
+        "climate_min": DEFAULT_CLIMATE_MIN,
+        "climate_max": DEFAULT_CLIMATE_MAX,
     }
 
 
@@ -114,7 +120,20 @@ def clean_settings(raw: Any) -> dict[str, Any]:
     entity = source.get("presence_entity")
     if isinstance(entity, str) and entity.partition(".")[0] in PRESENCE_DOMAINS:
         settings["presence_entity"] = entity
+    low = clean_climate_limit(source.get("climate_min"))
+    high = clean_climate_limit(source.get("climate_max"))
+    if low is not None and high is not None and low < high:
+        settings["climate_min"], settings["climate_max"] = low, high
     return settings
+
+
+def clean_climate_limit(value: Any) -> float | None:
+    """A setpoint limit in degrees Celsius within a sane range, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value != value or not CLIMATE_LIMIT_RANGE[0] <= value <= CLIMATE_LIMIT_RANGE[1]:
+        return None
+    return round(float(value), 1)
 
 
 def presence_from_state(domain: str, state: str) -> bool | None:

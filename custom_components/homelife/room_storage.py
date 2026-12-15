@@ -16,6 +16,7 @@ from .const import (
     DOMAIN,
 )
 from .requests_rules import clean_settings, default_settings
+from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
 from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
@@ -81,8 +82,10 @@ class StorageMixin:
         self.requests = []
         self.request_budget = clean_budget(None)
         self.request_settings = default_settings()
-        self._request_desire_since = {}
         self._requests_checked_at = None
+        self.notices = []
+        self.notice_state = clean_notice_state(None)
+        self.last_seen = {}
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
@@ -146,8 +149,10 @@ class StorageMixin:
         )
         self.request_settings = clean_settings(saved.get("request_settings"))
         self.request_budget = clean_budget(saved.get("request_budget"))
-        self._request_desire_since = {}
         self._requests_checked_at = None
+        self.notices = clean_notices(saved.get("notices"))
+        self.notice_state = clean_notice_state(saved.get("notice_state"))
+        self.last_seen = clean_last_seen(saved.get("last_seen"))
         restored = [clean_request(item) for item in _dict_list(saved.get("requests"))]
         self.requests = [item for item in restored if item is not None]
         self._trim_requests()
@@ -208,4 +213,12 @@ class StorageMixin:
                 "last_by_kind": dict(self.request_budget["last_by_kind"]),
             },
             "request_settings": dict(self.request_settings),
+            "notices": [
+                {**notice, "params": dict(notice["params"])} for notice in self.notices
+            ],
+            "notice_state": {
+                "forecast_date": self.notice_state["forecast_date"],
+                "windows_open": list(self.notice_state["windows_open"]),
+            },
+            "last_seen": dict(self.last_seen),
         }

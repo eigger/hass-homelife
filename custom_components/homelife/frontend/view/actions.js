@@ -98,6 +98,7 @@ export class ViewActionMethods {
       return;
     }
     if (action === "request-accept") { await this.respondRequest(button.dataset.requestId, "accept"); return; }
+    if (action === "request-apply") { await this.respondRequest(button.dataset.requestId, "accept_apply"); return; }
     if (action === "request-defer") {
       await this.respondRequest(button.dataset.requestId, "defer", { defer: button.dataset.defer });
       return;
@@ -108,12 +109,10 @@ export class ViewActionMethods {
     }
     if (action === "dismiss-request-notice") { this.dismissRequestNotice(button.dataset.requestId); return; }
     if (action === "dismiss-home-notice") {
-      const key = button.dataset.noticeKey;
-      const notice = key === "rain" ? this.rainNotice : this.homeWindows?.get(key);
-      if (notice) notice.dismissed = true;
-      this.refreshHomeNotices();
+      if (this.live) await this.request("dismiss_notice", { notice_id: button.dataset.noticeId });
       return;
     }
+    if (action === "dismiss-away") { this.dismissAway(button.dataset.awayId); return; }
     if (action === "select-live-resident") {
       const id = button.dataset.residentId;
       this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;

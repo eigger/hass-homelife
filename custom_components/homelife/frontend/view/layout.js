@@ -19,6 +19,7 @@ export const dioramaLayout = `
         <section class="live-residents" aria-label="Residents" data-diorama-label="liveResidentPicker" hidden>
           <div class="resident-portraits" role="group" data-diorama-label="liveResidentPicker"></div>
           <div class="resident-home-notices" aria-live="polite" aria-relevant="additions text" hidden></div>
+          <div class="resident-away" aria-live="polite" data-diorama-label="awayTitle" hidden></div>
           <div class="resident-requests" aria-live="polite" aria-relevant="additions text" data-diorama-label="requestsTitle" hidden></div>
           <div id="resident-card" class="live-resident-card" hidden>
             <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
@@ -337,6 +338,11 @@ export const dioramaLayout = `
           </fieldset>
           <label><span data-diorama-text="requestDailyLimit"></span><input type="number" name="dailyLimit" min="0" max="10" step="1" required></label>
           <label><span data-diorama-text="requestPresence"></span><select name="presenceEntity"></select></label>
+          <fieldset>
+            <legend data-diorama-text="requestClimateBounds"></legend>
+            <label><span data-diorama-text="requestClimateMin"></span><input type="number" name="climateMin" min="5" max="35" step="0.5" required></label>
+            <label><span data-diorama-text="requestClimateMax"></span><input type="number" name="climateMax" min="5" max="35" step="0.5" required></label>
+          </fieldset>
           <button type="submit" data-diorama-text="requestSettingsSave"></button>
           <p class="request-settings-status" role="status"></p>
         </form>

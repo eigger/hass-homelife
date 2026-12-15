@@ -69,10 +69,20 @@ test("a resident's request is answered in the panel and shown read-only on the c
     assert.match(cardText, /warm the room up a little/);
     assert.match(cardText, /Open HomeLife to answer/);
     assert.equal(await page.evaluate(() => document.querySelector("homelife-card").shadowRoot.querySelectorAll(".requests button").length), 0);
+    // "Do it for me" is offered only because the server said the request can be applied.
+    const apply = requests.getByRole("button", { name: "Do it for me" });
+    await apply.waitFor();
+    await page.evaluate(() => { window.fixture.failNext = "apply_unsupported"; });
+    await apply.click();
+    await requests.getByRole("alert").getByText(/can’t do that safely/).waitFor();
+    assert.equal(await requests.getByText("Waiting for it to change…").count(), 0);
+    assert.equal(await page.evaluate(() => window.fixture.state.requests[0].state), "pending");
     await requests.getByRole("button", { name: "I will do it" }).click();
     await requests.getByText("Waiting for it to change…").waitFor();
     const call = await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/respond_request"));
-    assert.deepEqual(call, { type: "homelife/respond_request", request_id: "rq_1", action: "accept" });
+    assert.deepEqual(call, { type: "homelife/respond_request", request_id: "rq_1", action: "accept_apply" });
+    const accepted = await page.evaluate(() => window.fixture.calls.filter((item) => item.type === "homelife/respond_request").at(-1));
+    assert.deepEqual(accepted, { type: "homelife/respond_request", request_id: "rq_1", action: "accept" });
     assert.equal(await requests.getByRole("button", { name: "I will do it" }).count(), 0);
     await page.evaluate(() => {
       window.fixture.state.requests[0].state = "resolved";
@@ -82,6 +92,26 @@ test("a resident's request is answered in the panel and shown read-only on the c
     await requests.getByText(/That is much better, thank you!/).waitFor();
     await requests.getByRole("button", { name: "Dismiss request message" }).click();
     assert.equal(await requests.isHidden(), true);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("residents say what happened while the user was away, and each line can be dismissed", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?away`);
+    const away = page.locator("homelife-panel").locator(".resident-away");
+    await away.getByText("While you were away").waitFor();
+    await away.getByText(/Nabi wanted a warmer room, and it came about on its own/).waitFor();
+    await away.getByText(/Nabi had asked for some music, but it passed/).waitFor();
+    await away.getByRole("button", { name: "Dismiss this message" }).first().click();
+    assert.equal(await away.locator(".away-item").count(), 1);
+    await away.getByRole("button", { name: "Dismiss this message" }).click();
+    assert.equal(await away.isHidden(), true);
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
@@ -118,13 +148,16 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.requestCandidates?.length === 1);
     assert.equal(await form.locator("[name=quietFrom]").inputValue(), "23:00");
     assert.equal(await form.locator("[name=dailyLimit]").inputValue(), "3");
+    assert.equal(await form.locator("[name=climateMin]").inputValue(), "18");
+    assert.equal(await form.locator("[name=climateMax]").inputValue(), "26");
     await form.locator("[name=dailyLimit]").fill("2");
+    await form.locator("[name=climateMax]").fill("25");
     await form.locator("[name=presenceEntity]").selectOption("person.me");
     await form.getByRole("button", { name: "Save request settings" }).click();
     await form.getByText("Request settings saved.").waitFor();
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me" },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();
@@ -142,6 +175,12 @@ test("residents report room conditions and the editor links areas from the room 
     const notices = panel.locator(".resident-home-notices");
     await notices.getByText(/Nabi.*Rain tomorrow/).waitFor();
     await notices.getByRole("button", { name: "Dismiss resident message" }).click();
+    await notices.waitFor({ state: "hidden" });
+    assert.deepEqual(
+      await page.evaluate(() => window.fixture.calls.find(({ type }) => type === "homelife/dismiss_notice")),
+      { type: "homelife/dismiss_notice", notice_id: "nt_rain" },
+    );
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
     await panel.getByRole("button", { name: /Nabi/ }).click();
     await panel.getByRole("button", { name: "Ask about the house" }).click();
     const answer = panel.locator(".resident-home-conditions");
@@ -157,6 +196,8 @@ test("residents report room conditions and the editor links areas from the room 
 
     await page.evaluate(() => {
       window.fixture.state.room_sensors.kitchen[1].state = "open";
+      window.fixture.state.notices.push({ id: "nt_win", kind: "window_open", resident_id: "cat1",
+        params: { room_id: "kitchen", entity_id: "binary_sensor.kitchen_window", rain: false }, created_at: 2 });
       window.fixture.publish();
     });
     await notices.getByText(/Nabi.*window in Kitchen is open/i).waitFor();
@@ -347,7 +388,7 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
       await page.waitForFunction(() => window.fixture.callbacks.size === 2);
       await page.evaluate(() => { const card = document.querySelector("homelife-card"); window.removedCard = card; card.remove(); });
       await page.waitForFunction(() => !window.removedCard.renderer && window.fixture.callbacks.size === 1);
-      assert.ok((await page.evaluate(() => window.fixture.calls)).every((call) => call.type === "homelife/areas"));
+      assert.ok((await page.evaluate(() => window.fixture.calls)).every((call) => ["homelife/areas", "homelife/away_summary"].includes(call.type)));
       assert.deepEqual(errors, []);
       await page.close();
     }

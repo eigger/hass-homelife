@@ -60,14 +60,21 @@ def websocket_subscribe(hass, connection, msg) -> None:
     disconnect = async_dispatcher_connect(hass, SIGNAL_ROOM, forward)
     remove = async_add_subscriber(hass)
 
+    user_id = connection.user.id
+
     @callback
     def unsubscribe() -> None:
         disconnect()
         remove()
+        # Leaving is the last time this user looked; later news is new to them.
+        if (current := hass.data[DOMAIN]["room"]) is not None:
+            current.async_mark_seen(user_id)
 
     connection.subscriptions[msg_id] = unsubscribe
     connection.send_result(msg_id)
     forward(runtime.snapshot(dt_util.utcnow().timestamp()) if runtime else None)
+    if runtime:
+        runtime.request_forecast_check()
 
 
 def _optional_registry(getter, hass):
@@ -856,6 +863,8 @@ def websocket_request_settings(hass, connection, msg) -> None:
         vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
         vol.Optional("daily_limit"): vol.All(int, vol.Range(min=0, max=10)),
         vol.Optional("presence_entity"): _BINDING,
+        vol.Optional("climate_min"): vol.All(vol.Coerce(float), vol.Range(5, 35)),
+        vol.Optional("climate_max"): vol.All(vol.Coerce(float), vol.Range(5, 35)),
     }
 )
 @websocket_api.require_admin
@@ -864,7 +873,13 @@ def websocket_set_request_settings(hass, connection, msg) -> None:
     """Change the quiet hours, the daily limit or the presence entity."""
     changes = {
         key: msg[key]
-        for key in ("quiet_hours", "daily_limit", "presence_entity")
+        for key in (
+            "quiet_hours",
+            "daily_limit",
+            "presence_entity",
+            "climate_min",
+            "climate_max",
+        )
         if key in msg
     }
     runtime = _runtime(hass)
@@ -891,23 +906,58 @@ def websocket_set_requestable(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/respond_request",
         vol.Required("request_id"): str,
-        vol.Required("action"): vol.In(("accept", "defer", "decline")),
+        vol.Required("action"): vol.In(("accept", "accept_apply", "defer", "decline")),
         vol.Optional("defer"): vol.In(("30m", "1h", "tonight")),
         vol.Optional("reason"): vol.In(("not_now", "i_like_it")),
     }
 )
 @websocket_api.require_admin
-@callback
-def websocket_respond_request(hass, connection, msg) -> None:
-    """Answer a resident's request. This records the answer and controls nothing."""
-    result = _runtime(hass).async_respond_request(
-        msg["request_id"],
-        msg["action"],
-        user_id=connection.user.id,
-        defer=msg.get("defer"),
-        reason=msg.get("reason"),
-    )
+@websocket_api.async_response
+async def websocket_respond_request(hass, connection, msg) -> None:
+    """Answer a resident's request.
+
+    Only ``accept_apply`` acts on a device: one safe action, re-checked on the
+    server, run with the caller's own context. Every other answer controls nothing.
+    """
+    runtime = _runtime(hass)
+    if msg["action"] == "accept_apply":
+        result = await runtime.async_apply_request(
+            msg["request_id"],
+            user_id=connection.user.id,
+            context=connection.context(msg),
+        )
+    else:
+        result = runtime.async_respond_request(
+            msg["request_id"],
+            msg["action"],
+            user_id=connection.user.id,
+            defer=msg.get("defer"),
+            reason=msg.get("reason"),
+        )
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/dismiss_notice",
+        vol.Required("notice_id"): str,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_dismiss_notice(hass, connection, msg) -> None:
+    """Dismiss a resident's message for everyone."""
+    _runtime(hass).async_dismiss_notice(msg["notice_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/away_summary"})
+@websocket_api.require_admin
+@callback
+def websocket_away_summary(hass, connection, msg) -> None:
+    """What ended while this user was away; asking marks them as having looked."""
+    items = _runtime(hass).async_away_summary(connection.user.id)
+    connection.send_result(msg["id"], {"items": items})
 
 
 @callback
@@ -958,5 +1008,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_set_request_settings,
         websocket_set_requestable,
         websocket_respond_request,
+        websocket_dismiss_notice,
+        websocket_away_summary,
     ):
         websocket_api.async_register_command(hass, handler)

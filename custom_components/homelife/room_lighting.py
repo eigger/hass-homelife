@@ -351,6 +351,7 @@ class LightingMixin:
                     event.data["old_state"], event.data["new_state"]
                 )
             ):
+                self._refresh_notices(event.time_fired.timestamp())
                 self._requests_state_changed(event.time_fired.timestamp())
                 self._throttle_publish()
             return
