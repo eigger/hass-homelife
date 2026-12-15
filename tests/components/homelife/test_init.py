@@ -10,6 +10,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
 from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.const import DOMAIN
@@ -615,6 +616,12 @@ async def test_subscription_survives_reload_with_correct_count(
 async def test_bound_sensor_updates_are_coalesced(hass, entry, hass_ws_client, freezer):
     """Rapid bound-sensor updates publish once; unrelated attributes are ignored."""
     sensor = "sensor.desk_power"
+    # Step to an instant clear of the 55 s movement and 15 min routine wakes, so
+    # no resident schedule wake falls inside the 3 s this test advances.
+    start = int(dt_util.utcnow().timestamp()) + 1
+    while not (5 <= start % 55 <= 40 and 5 <= start % 900 <= 890):
+        start += 1
+    freezer.move_to(dt_util.utc_from_timestamp(start))
     hass.states.async_set(sensor, "1", {"unit_of_measurement": "W"})
     # Hold Mori still so resident schedule wakes do not add snapshots here.
     entry.runtime_data.onboarding.state = OnboardingStep.GAME_ON
