@@ -125,7 +125,7 @@ def normalize_humidity(state: State | None, now: float) -> Reading:
     else:
         return MISSING
     value = parse_number(raw)
-    if value is None:
+    if value is None or not 0.0 <= value <= 100.0:
         return _invalid(state, now)
     return _real(round(value, 1), state, now)
 
@@ -288,7 +288,14 @@ class PerceptionMixin:
 
     @callback
     def _bound_by_room(self) -> dict[str, list[tuple[str, str, str]]]:
-        """Group bound entities as (kind, object kind, entity id) by room."""
+        """Group bound entities as (kind, object kind, entity id) by room.
+
+        While one evaluation of the residents runs the grouping is computed once
+        (``_bound_cache``): bindings cannot change in the middle of it.
+        """
+        cached = getattr(self, "_bound_cache", None)
+        if cached is not None:
+            return cached
         grouped: dict[str, list[tuple[str, str, str]]] = {}
         for key, entity_id in self.apartment.bindings.items():
             kind, _, obj_id = key.partition(":")

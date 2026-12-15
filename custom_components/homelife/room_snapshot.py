@@ -153,6 +153,17 @@ class SnapshotMixin:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
             return []
+        # The sensors of every room are grouped from the bindings once per evaluation.
+        self._bound_cache = self._bound_by_room()
+        try:
+            return self._evaluate_all(now, lit_rooms, update_plan=update_plan)
+        finally:
+            self._bound_cache = None
+
+    def _evaluate_all(
+        self, now: float, lit_rooms: set[str], *, update_plan: bool
+    ) -> list[dict[str, Any]]:
+        """Evaluate every resident (the bindings are grouped by the caller)."""
         temp_readings = self._room_temperature_readings(now)
         humidity_readings = self._room_humidity_readings(now)
         lux_readings = self._room_illuminance_readings(now)
@@ -213,6 +224,11 @@ class SnapshotMixin:
                         humidity_readings,
                     )
                     if refuge is None and update_plan:
+                        # The hold ended: the room that was left is not an order any
+                        # more, or the resident would be sent back there every tick.
+                        held = member.discomfort.get(member.refuge["axis"])
+                        if held:
+                            held["refuge"] = None
                         member.refuge = None
                         self._world_dirty = True
                 else:
@@ -281,6 +297,16 @@ class SnapshotMixin:
                 ):
                     self._world_dirty = True
                 humidity_axis = feelings.active_humidity_axis(member)
+                # Humidity cannot be fixed, so coping with it is bounded.
+                if (
+                    humidity_axis
+                    and not temp_axis
+                    and update_plan
+                    and feelings.pace_humidity(member, humidity_axis, now)
+                ):
+                    self._world_dirty = True
+                if feelings.humidity_calm(member, humidity_axis, now):
+                    humidity_axis = None
                 if humidity_axis and not temp_axis and reaction is None and update_plan:
                     self._choose_temperature_coping(
                         member,
@@ -289,6 +315,7 @@ class SnapshotMixin:
                         room_items,
                         humidity_readings,
                         now,
+                        weather=weather,
                     )
             climate_axis = temp_axis or humidity_axis
             comfort = climate_axis or "cozy"
@@ -333,6 +360,14 @@ class SnapshotMixin:
                     kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
                 coping = {"axis": climate_axis, "kind": kind}
+                if (
+                    update_plan
+                    and climate_axis in feelings.HUMIDITY_AXES
+                    and not member.discomfort[climate_axis].get("ran")
+                ):
+                    # This way of coping really ran (it can be learned from later).
+                    member.discomfort[climate_axis]["ran"] = True
+                    self._world_dirty = True
             elif (
                 weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
             ):
@@ -560,6 +595,9 @@ class SnapshotMixin:
                         now,
                     ),
                     "daily_talk": daily_talk,
+                    "daily_story": self._daily_story(member, now)
+                    if daily_talk
+                    else None,
                     "memory_recall": self._recall_memory(member)
                     if daily_talk
                     else None,
@@ -591,7 +629,7 @@ class SnapshotMixin:
         return items, windows, room_id in lit_rooms
 
     def _choose_temperature_coping(
-        self, member, axis, room_id, room_items, readings, now
+        self, member, axis, room_id, room_items, readings, now, weather=None
     ) -> None:
         """Pick, once per episode, how this resident copes with being cold or hot."""
         entry = member.discomfort[axis]
@@ -625,7 +663,7 @@ class SnapshotMixin:
                 options["move_cooler"] = other
         elif axis == "humid":
             options["humid_rest"] = None
-            if windows:
+            if windows and weather not in feelings.WET_WEATHER:
                 options["window_air"] = None
             if "air_conditioner" in kinds:
                 options["ac_dry"] = None
@@ -652,6 +690,7 @@ class SnapshotMixin:
         )
         entry.update(coping=kind, coping_at=now, refuge=options[kind])
         entry.pop("learned", None)
+        entry.pop("ran", None)
         if options[kind]:
             feelings.hold_refuge(member, options[kind], room_id, axis, now)
         else:

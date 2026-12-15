@@ -1,7 +1,7 @@
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
-import { residentThought } from "./resident-thought.js";
+import { residentThought, storyText } from "./resident-thought.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
 import { RESIDENT_COLORS, options } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
@@ -813,7 +813,8 @@ export class DioramaView {
       if (!pos?.visible) {
         thought.hidden = true;
       } else {
-        const text = `${this.copy[`emotion_${key}`]} · ${this.copy[`thought_${key}`]}`;
+        const story = key.startsWith("story_") ? member.daily_story : null;
+        const text = `${this.copy[`emotion_${key}`]} · ${(story && storyText(this.copy, story)) ?? this.copy[`thought_${key}`]}`;
         if (thought.textContent !== text) thought.textContent = text;
         thought.hidden = false;
         this._setOverlayTransform(thought, pos.x, pos.y - 8);

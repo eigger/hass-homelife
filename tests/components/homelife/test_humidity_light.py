@@ -428,3 +428,292 @@ def test_saved_humidity_discomfort_round_trips_and_bad_entries_are_dropped():
     )
     assert cleaned["dry"]["coping"] == "water_drink" and cleaned["dry"]["active"]
     assert set(cleaned) == {"dry"}
+
+
+# -- P10 follow-up of P9: bounded humidity, refuge and learning fixes -----------------
+
+
+def _day(runtime, *, start=NOON, seconds=24 * 3600, step=55, rooms=("home",)):
+    """Run a day of ticks; returns every resident snapshot of every tick."""
+    seen = []
+    for now in range(start, start + seconds, step):
+        seen.extend(runtime._resident_members_snapshot(now, set(rooms)))
+    return seen
+
+
+def test_a_dry_winter_day_does_not_become_one_long_drink_of_water(hass, monkeypatch):
+    """Humidity coping is bounded: the routine returns and comes back every few hours."""
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 25.0},
+        furniture=[
+            Furniture("counter", "home", "kitchen_counter", 70, 20),
+            Furniture("sofa", "home", "sofa", 30, 60),
+            Furniture("desk", "home", "desk", 40, 40),
+            Furniture("bed", "home", "bed", 80, 80),
+        ],
+        residents=[_person("a", HOMEBODY)],
+    )
+    seen = _day(runtime)
+    coping = [s for s in seen if s["coping"] and s["coping"]["axis"] == "dry"]
+    assert coping, "the resident does react to the dry air"
+    assert len(coping) < 0.25 * len(seen)
+    activities = {s["activity"] for s in seen if not s["coping"]}
+    assert len(activities - {"rest"}) >= 2  # ordinary life carries on
+    # The discomfort itself is still felt, so comfort says so.
+    assert runtime.apartment.residents["a"].discomfort["dry"]["active"]
+
+
+def test_humidity_coping_returns_after_the_calm(hass, monkeypatch):
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 15.0},
+        furniture=[Furniture("counter", "home", "kitchen_counter", 70, 20)],
+        residents=[_person("a", HOMEBODY)],
+    )
+    member = runtime.apartment.residents["a"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    assert member.discomfort["dry"]["coping"] == "water_drink"
+    runtime._resident_members_snapshot(
+        NOON + feelings.HUMIDITY_COPE_SECONDS + 1, {"home"}
+    )
+    entry = member.discomfort["dry"]
+    assert entry["coping"] is None and entry["calm_until"] > NOON
+    [calm] = runtime._resident_members_snapshot(NOON + 1500, {"home"})
+    assert calm["coping"] is None and calm["comfort"] == "cozy"
+    after = NOON + feelings.HUMIDITY_COPE_SECONDS + feelings.HUMIDITY_CALM_SECONDS + 60
+    runtime._resident_members_snapshot(after, {"home"})  # the calm ends
+    [again] = runtime._resident_members_snapshot(after + 55, {"home"})
+    assert again["coping"] == {"axis": "dry", "kind": "water_drink"}
+
+
+def test_humidity_does_not_raise_independence(hass, monkeypatch):
+    middling = {**HOMEBODY, "independence": 0.5}
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 15.0},
+        furniture=[Furniture("counter", "home", "kitchen_counter", 70, 20)],
+        residents=[_person("a", middling)],
+    )
+    member = runtime.apartment.residents["a"]
+    before = member.traits["independence"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    _humidity(monkeypatch, runtime, {"home": 50.0})
+    # The coping ran for a while, then the air improved after a long episode.
+    for step in range(1, 40):
+        runtime._resident_members_snapshot(NOON + step * 55, {"home"})
+    assert "dry" not in member.discomfort
+    assert member.traits["independence"] == before
+    # The same episode on the temperature axis does teach self-reliance.
+    runtime = _runtime(hass, residents=[_person("b", middling)])
+    temps = {"home": 12.0}
+    _readings(monkeypatch, runtime, temps)
+    other = runtime.apartment.residents["b"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    temps["home"] = 22.0
+    runtime._resident_members_snapshot(NOON + 1500, {"home"})
+    runtime._resident_members_snapshot(NOON + 2500, {"home"})
+    assert other.traits["independence"] > 0.5
+
+
+def test_a_coping_that_never_ran_is_not_learned(hass, monkeypatch):
+    """Temperature took over while humidity kept a coping chosen earlier."""
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 15.0},
+        furniture=[Furniture("counter", "home", "kitchen_counter", 70, 20)],
+        residents=[_person("a", HOMEBODY)],
+    )
+    member = runtime.apartment.residents["a"]
+    member.hunger = 5.0  # urgent hunger: the coping is chosen but not carried out
+    member.needs_updated_at = NOON
+    runtime._resident_members_snapshot(NOON, {"home"})
+    entry = member.discomfort["dry"]
+    assert entry["coping"] == "water_drink" and not entry.get("ran")
+    before = dict(member.coping_value)
+    _readings(monkeypatch, runtime, {"home": 5.0})  # now it is cold: temperature leads
+    runtime._resident_members_snapshot(NOON + 55, {"home"})
+    _humidity(monkeypatch, runtime, {"home": 50.0})
+    runtime._resident_members_snapshot(NOON + 1200, {"home"})
+    runtime._resident_members_snapshot(NOON + 1500, {"home"})
+    assert "dry" not in member.discomfort
+    assert member.coping_value["water_drink"] == before["water_drink"]
+
+
+def test_a_coping_that_ran_is_learned(hass, monkeypatch):
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 15.0},
+        furniture=[Furniture("counter", "home", "kitchen_counter", 70, 20)],
+        residents=[_person("a", HOMEBODY)],
+    )
+    member = runtime.apartment.residents["a"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    assert member.discomfort["dry"]["ran"]
+    _humidity(monkeypatch, runtime, {"home": 50.0})
+    for step in range(1, 30):
+        runtime._resident_members_snapshot(NOON + step * 55, {"home"})
+    assert member.coping_value["water_drink"] > feelings.DEFAULT_COPING_VALUE
+
+
+def test_refuge_ending_clears_the_stored_refuge(hass, monkeypatch):
+    """When the refuge turned bad the resident is not sent back there every tick."""
+    runtime = _runtime(
+        hass, rooms=("home", "kitchen"), residents=[_person("a", RUNNER)]
+    )
+    temps = {"home": 15.0, "kitchen": 22.0}
+    _readings(monkeypatch, runtime, temps)
+    member = runtime.apartment.residents["a"]
+    [snap] = runtime._resident_members_snapshot(NOON, {"home", "kitchen"})
+    assert snap["current_room_id"] == "kitchen"
+    assert member.discomfort["cold"]["refuge"] == "kitchen"
+    temps["kitchen"] = 5.0  # the refuge turns bad
+    runtime._resident_members_snapshot(NOON + 55, {"home", "kitchen"})
+    assert member.refuge is None
+    assert member.discomfort["cold"]["refuge"] is None
+    assert feelings.refuge_room(member) is None
+    # Once the hold on the old choice is over a new way of coping is chosen.
+    later = NOON + feelings.COPING_HOLD + 120
+    runtime._resident_members_snapshot(later, {"home", "kitchen"})
+    entry = member.discomfort["cold"]
+    assert entry["coping_at"] >= later - 1 and entry["refuge"] != "kitchen"
+
+
+def test_refuge_margin_fits_a_narrow_band(hass):
+    """A tolerance narrower than the margin could never make the origin comfortable."""
+    member = ResidentMember("a", "a", "person_casual", "home", personality="calm")
+    member.preferences["humidity"] = {"ideal": 50.0, "tolerance": 2.0}
+    member.preferences["temperature"] = {"ideal": 22.0, "tolerance": 0.5}
+    member.refuge = {"room_id": "b", "origin": "home", "axis": "humid", "at": 0.0}
+    here = Reading(50.0, "real", 0.0, True)
+    # 51 % is inside the band (48..52) by 1 point: comfortable for a 2-point tolerance.
+    origin = {"home": Reading(51.0, "real", 0.0, True), "b": here}
+    assert feelings.sticky_refuge(member, {}, [], 10.0, origin) is None
+    member.refuge = {"room_id": "b", "origin": "home", "axis": "cold", "at": 0.0}
+    temps = {
+        "home": Reading(21.8, "real", 0.0, True),
+        "b": Reading(22.0, "real", 0.0, True),
+    }
+    # Band 21.5..; margin min(0.5, 0.25): 21.8 >= 21.5 + 0.25.
+    assert feelings.sticky_refuge(member, temps, [], 10.0) is None
+    # Roomy bands keep the full margin: 19.2 is only 0.2 inside a band that starts at 19.
+    member.preferences["temperature"]["tolerance"] = 3.0
+    temps["home"] = Reading(19.2, "real", 0.0, True)
+    assert feelings.sticky_refuge(member, temps, [], 10.0) == "b"
+
+
+def test_humidity_outside_zero_to_hundred_is_invalid(hass):
+    from custom_components.homelife.room_perception import normalize_humidity
+
+    for raw in ("101", "-3", "250.5", "nan"):
+        hass.states.async_set("sensor.h", raw, {"device_class": "humidity"})
+        reading = normalize_humidity(hass.states.get("sensor.h"), NOON)
+        assert not reading.valid, raw
+    for raw in ("0", "100", "47.5"):
+        hass.states.async_set("sensor.h", raw, {"device_class": "humidity"})
+        assert normalize_humidity(hass.states.get("sensor.h"), NOON).valid
+    hass.states.async_set("climate.c", "heat", {"current_humidity": 140})
+    assert not normalize_humidity(hass.states.get("climate.c"), NOON).valid
+    hass.states.async_set("climate.c", "heat", {"current_humidity": 40})
+    assert normalize_humidity(hass.states.get("climate.c"), NOON).valid
+
+
+def test_no_window_air_in_the_rain(hass, monkeypatch):
+    for weather, expected in (
+        ("rainy", "humid_rest"),
+        ("snowy", "humid_rest"),
+        ("sunny", "window_air"),
+    ):
+        runtime = _setup(
+            hass, monkeypatch, {"home": 90.0}, residents=[_person("a", HOMEBODY)]
+        )
+        monkeypatch.setattr(runtime, "_weather_condition", lambda w=weather: w)
+        runtime.apartment.openings["w"] = Opening("w", "home", "south", 1, "window")
+        member = runtime.apartment.residents["a"]
+        runtime._resident_members_snapshot(NOON, {"home"})
+        assert member.discomfort["humid"]["coping"] == expected, weather
+
+
+def test_pinned_onboarding_mori_ignores_humidity(hass, monkeypatch):
+    from custom_components.homelife.room import RoomRuntime
+    from custom_components.homelife.room_onboarding import OnboardingStep
+
+    for value in (95.0, 5.0):
+        runtime = RoomRuntime(hass)
+        runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+        runtime.onboarding.state = OnboardingStep.GAME_ON
+        _readings(monkeypatch, runtime, {"home": 21.0})
+        _humidity(monkeypatch, runtime, {"home": value})
+        for offset in (0, 55, 3600):
+            snap = _by_id(runtime._resident_members_snapshot(NOON + offset, {"home"}))[
+                "mori"
+            ]
+            assert snap["comfort"] == "cozy" and snap["coping"] is None
+        assert runtime.apartment.residents["mori"].discomfort == {}
+
+
+def test_humid_to_dry_flip_while_a_drier_room_is_held(hass, monkeypatch):
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 88.0, "kitchen": 50.0},
+        rooms=("home", "kitchen"),
+        residents=[_person("a", RUNNER)],
+    )
+    _readings(monkeypatch, runtime, {"home": 21.0, "kitchen": 21.0})
+    member = runtime.apartment.residents["a"]
+    [snap] = runtime._resident_members_snapshot(NOON, {"home", "kitchen"})
+    assert snap["coping"]["kind"] == "move_drier" and member.refuge["axis"] == "humid"
+    # The house dries out completely: the origin is now the dry room.
+    _humidity(monkeypatch, runtime, {"home": 10.0, "kitchen": 50.0})
+    for step in range(1, 12):
+        [snap] = runtime._resident_members_snapshot(
+            NOON + step * 55, {"home", "kitchen"}
+        )
+    assert "humid" not in member.discomfort
+    # The old hold ended with the humid episode; any refuge now answers the dry air.
+    assert member.refuge is None or member.refuge["axis"] == "dry"
+    assert feelings.refuge_room(member) in (None, "kitchen")
+    runtime._resident_members_snapshot(NOON + 1500, {"home", "kitchen"})
+    runtime._resident_members_snapshot(NOON + 1555, {"home", "kitchen"})
+
+
+def test_temperature_takes_over_during_humidity_coping_and_refuge(hass, monkeypatch):
+    runtime = _setup(
+        hass,
+        monkeypatch,
+        {"home": 88.0, "kitchen": 50.0},
+        rooms=("home", "kitchen"),
+        residents=[_person("a", RUNNER)],
+    )
+    temps = {"home": 21.0, "kitchen": 21.0}
+    _readings(monkeypatch, runtime, temps)
+    member = runtime.apartment.residents["a"]
+    [snap] = runtime._resident_members_snapshot(NOON, {"home", "kitchen"})
+    assert snap["current_room_id"] == "kitchen" and snap["coping"]["axis"] == "humid"
+    temps.update(kitchen=8.0)  # the refuge is now cold
+    [snap] = runtime._resident_members_snapshot(NOON + 55, {"home", "kitchen"})
+    [snap] = runtime._resident_members_snapshot(NOON + 110, {"home", "kitchen"})
+    assert snap["comfort"] == "cold"
+    assert snap["coping"]["axis"] == "cold"
+    assert member.discomfort["cold"]["active"]
+
+
+def test_window_air_is_abandoned_when_the_windows_are_deleted(hass, monkeypatch):
+    runtime = _setup(
+        hass, monkeypatch, {"home": 90.0}, residents=[_person("a", HOMEBODY)]
+    )
+    runtime.apartment.openings["w"] = Opening("w", "home", "south", 1, "window")
+    member = runtime.apartment.residents["a"]
+    [snap] = runtime._resident_members_snapshot(NOON, {"home"})
+    assert snap["coping"]["kind"] == "window_air"
+    before = member.coping_value["window_air"]
+    del runtime.apartment.openings["w"]
+    [snap] = runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert snap["coping"] == {"axis": "humid", "kind": "humid_rest"}
+    assert member.coping_value["window_air"] < before
