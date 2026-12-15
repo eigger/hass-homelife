@@ -2,6 +2,7 @@
 
 import logging
 import math
+import shutil
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, time, timedelta
@@ -212,7 +213,16 @@ class RoomRuntime:
         reset is copied untouched to a sibling store before it can be overwritten.
         """
         now = dt_util.utcnow().timestamp()
-        saved = await self.store.async_load()
+        try:
+            saved = await self.store.async_load()
+        except (*_UNREADABLE, HomeAssistantError) as err:
+            # The file could not be read or migrated, so no raw dict exists.
+            _LOGGER.warning("Saved room could not be loaded (%r)", err)
+            self.apartment = Apartment.starter()
+            self.room = Room()
+            self.room.resident.updated_at = now
+            await self._async_preserve_file(now)
+            return
         if not saved:
             self.room.resident.updated_at = now
             return
@@ -321,6 +331,26 @@ class RoomRuntime:
             chair_spot=chair_spot,
             resident=resident,
             trace=Trace(**saved["trace"]) if saved["trace"] else None,
+        )
+
+    async def _async_preserve_file(self, now: float) -> None:
+        """Copy the unloadable storage file aside before a save overwrites it."""
+        name = f"{DOMAIN}.room.corrupt_{int(now)}"
+        source = self.hass.config.path(".storage", f"{DOMAIN}.room")
+        target = self.hass.config.path(".storage", name)
+        try:
+            await self.hass.async_add_executor_job(shutil.copyfile, source, target)
+        except OSError as err:
+            _LOGGER.warning(
+                "Reset the apartment and Mori room to defaults, and could not "
+                "back up the old file: %r",
+                err,
+            )
+            return
+        _LOGGER.warning(
+            "Reset the apartment and Mori room to defaults; "
+            "the unreadable data is kept in .storage/%s",
+            name,
         )
 
     async def _async_preserve_unreadable(

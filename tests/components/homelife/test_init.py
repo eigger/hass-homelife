@@ -2546,3 +2546,46 @@ async def test_valid_save_restores_without_a_backup(hass, hass_storage, hass_ws_
     assert room["chair"]["spot"] == "window"
     assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
     assert not _backups(hass_storage)
+
+
+async def test_failing_migration_falls_back_and_copies_the_file(
+    hass, hass_storage, hass_ws_client, caplog
+):
+    """A save that cannot be migrated cannot block setup, and the file is kept."""
+    _seed_room(hass_storage)
+    with (
+        patch(
+            "custom_components.homelife.room.ApartmentStore._async_migrate_func",
+            side_effect=ValueError("bad legacy save"),
+        ),
+        patch("custom_components.homelife.room.shutil.copyfile") as copy,
+    ):
+        hass_storage["homelife.room"]["version"] = 2
+        room = await _setup_seeded(hass, hass_ws_client)
+    assert "sofa1" not in [item["id"] for item in room["apartment"]["furniture"]]
+    assert room["apartment"]["spaces"]
+    source, target = copy.call_args.args
+    assert source.endswith("homelife.room")
+    assert target.rsplit("homelife.room.", 1)[1].startswith("corrupt_")
+    assert target.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] in caplog.text
+
+
+async def test_failing_migration_tolerates_a_missing_file(
+    hass, hass_storage, hass_ws_client, caplog
+):
+    """A failed raw-file copy only warns."""
+    _seed_room(hass_storage)
+    hass_storage["homelife.room"]["version"] = 2
+    with (
+        patch(
+            "custom_components.homelife.room.ApartmentStore._async_migrate_func",
+            side_effect=TypeError("bad legacy save"),
+        ),
+        patch(
+            "custom_components.homelife.room.shutil.copyfile",
+            side_effect=FileNotFoundError("gone"),
+        ),
+    ):
+        room = await _setup_seeded(hass, hass_ws_client)
+    assert room["apartment"]["spaces"]
+    assert "could not back up the old file" in caplog.text
