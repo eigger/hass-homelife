@@ -1,7 +1,5 @@
 """Admin-only API for observing and changing the room."""
 
-import math
-
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.const import (
@@ -41,20 +39,7 @@ from .const import (
     WorldPreset,
 )
 from .room import RoomRuntime, async_add_subscriber
-
-
-def _strict_int(value):
-    """Accept a real integer only; a JSON true or false is not a number here."""
-    if type(value) is not int:
-        raise vol.Invalid("expected int")
-    return value
-
-
-def _strict_float(value):
-    """Accept a real, finite number as a float; JSON true or false is not one."""
-    if type(value) not in (int, float) or not math.isfinite(value):
-        raise vol.Invalid("expected float")
-    return float(value)
+from .websocket_validators import strict_float, strict_int
 
 
 def _runtime(hass: HomeAssistant) -> RoomRuntime:
@@ -242,11 +227,11 @@ async def websocket_light(hass, connection, msg) -> None:
 
 
 _POSITION = {
-    vol.Required("x"): vol.All(_strict_int, vol.Range(min=10, max=90)),
-    vol.Required("y"): vol.All(_strict_int, vol.Range(min=10, max=90)),
+    vol.Required("x"): vol.All(strict_int, vol.Range(min=10, max=90)),
+    vol.Required("y"): vol.All(strict_int, vol.Range(min=10, max=90)),
 }
 _BINDING = vol.Any(None, cv.entity_id)
-_FURNITURE_COORDINATE = vol.All(_strict_int, vol.Range(min=0, max=100))
+_FURNITURE_COORDINATE = vol.All(strict_int, vol.Range(min=0, max=100))
 _FURNITURE_POSITION = {
     vol.Required("x"): _FURNITURE_COORDINATE,
     vol.Required("y"): _FURNITURE_COORDINATE,
@@ -259,7 +244,7 @@ _FURNITURE_POSITION = {
         vol.Required("room_id"): str,
         vol.Required("kind"): vol.In(FURNITURE_SIZES),
         vol.Optional("rotation", default=0): vol.All(
-            _strict_int, vol.In(VALID_ROTATIONS)
+            strict_int, vol.In(VALID_ROTATIONS)
         ),
         **_FURNITURE_POSITION,
     }
@@ -343,7 +328,7 @@ def websocket_move_furniture(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/add_opening",
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): _strict_int,
+        vol.Required("offset"): strict_int,
         vol.Required("kind"): vol.In(OPENING_KINDS),
     }
 )
@@ -363,7 +348,7 @@ def websocket_add_opening(hass, connection, msg) -> None:
         vol.Required("opening_id"): str,
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): _strict_int,
+        vol.Required("offset"): strict_int,
     }
 )
 @websocket_api.require_admin
@@ -390,12 +375,12 @@ def websocket_remove_opening(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/move_door",
-        vol.Required("x"): _strict_float,
-        vol.Required("y"): _strict_float,
+        vol.Required("x"): strict_float,
+        vol.Required("y"): strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): _strict_int,
+        vol.Required("offset"): strict_int,
     }
 )
 @websocket_api.require_admin
@@ -416,8 +401,8 @@ def websocket_move_door(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/remove_door",
-        vol.Required("x"): _strict_float,
-        vol.Required("y"): _strict_float,
+        vol.Required("x"): strict_float,
+        vol.Required("y"): strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
     }
 )
@@ -644,7 +629,7 @@ def websocket_remove_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-_ROOM_DIM = vol.All(_strict_int, vol.Range(min=1, max=10))
+_ROOM_DIM = vol.All(strict_int, vol.Range(min=1, max=10))
 
 
 @websocket_api.websocket_command(
@@ -756,8 +741,8 @@ def websocket_set_opening_finish(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_door_finish",
-        vol.Required("x"): _strict_float,
-        vol.Required("y"): _strict_float,
+        vol.Required("x"): strict_float,
+        vol.Required("y"): strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
         vol.Required("color"): vol.In(OPENING_COLORS),
     }
@@ -776,11 +761,11 @@ def websocket_set_door_finish(hass, connection, msg) -> None:
         vol.Required("room_id"): str,
         vol.Required("anchor"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): _strict_int,
-        vol.Required("expected_x"): _strict_int,
-        vol.Required("expected_y"): _strict_int,
-        vol.Required("target_x"): _strict_int,
-        vol.Required("target_y"): _strict_int,
+        vol.Required("offset"): strict_int,
+        vol.Required("expected_x"): strict_int,
+        vol.Required("expected_y"): strict_int,
+        vol.Required("target_x"): strict_int,
+        vol.Required("target_y"): strict_int,
     }
 )
 @websocket_api.require_admin
@@ -844,10 +829,10 @@ def websocket_remove_fixture(hass, connection, msg) -> None:
         vol.Required("light_id"): str,
         **_POSITION,
         vol.Inclusive("expected_x", "expected_position"): vol.All(
-            _strict_int, vol.Range(min=10, max=90)
+            strict_int, vol.Range(min=10, max=90)
         ),
         vol.Inclusive("expected_y", "expected_position"): vol.All(
-            _strict_int, vol.Range(min=10, max=90)
+            strict_int, vol.Range(min=10, max=90)
         ),
         vol.Optional("room_id"): str,
     }
@@ -914,10 +899,10 @@ def websocket_request_settings(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/set_request_settings",
         vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
-        vol.Optional("daily_limit"): vol.All(_strict_int, vol.Range(min=0, max=10)),
+        vol.Optional("daily_limit"): vol.All(strict_int, vol.Range(min=0, max=10)),
         vol.Optional("presence_entity"): _BINDING,
-        vol.Optional("climate_min"): vol.All(_strict_float, vol.Range(5, 35)),
-        vol.Optional("climate_max"): vol.All(_strict_float, vol.Range(5, 35)),
+        vol.Optional("climate_min"): vol.All(strict_float, vol.Range(5, 35)),
+        vol.Optional("climate_max"): vol.All(strict_float, vol.Range(5, 35)),
     }
 )
 @websocket_api.require_admin

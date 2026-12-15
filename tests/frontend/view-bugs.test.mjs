@@ -498,7 +498,7 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
 test("journalParticipants localizes Mori peer and strings include invalid_notice", () => {
   const entry = { resident_id: "a", resident_name: "Sam", peer_id: "mori", peer_name: "Mori", event: "friend_memory" };
   const participants = journalParticipants([], [entry], "모리");
-  assert.deepEqual(participants, [["a", "Sam"], ["mori", "모리"]]);
+  assert.deepEqual(Object.fromEntries(participants), { a: "Sam", mori: "모리" });
   assert.ok(messages.en.invalid_notice);
   assert.ok(messages.ko.invalid_notice);
 });

@@ -87,6 +87,8 @@ async def test_panel_lifecycle(hass, entry, hass_client, hass_ws_client):
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert list(hass.data[frontend.DATA_PANELS]).count(DOMAIN) == 1
     assert hass.data[lovelace.LOVELACE_DATA].resources.async_items() == [card_resource]
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert not hass.data[lovelace.LOVELACE_DATA].resources.async_items()
 
 
 @pytest.mark.parametrize("manual_path", ["latest", "current", "1.0.0"])
@@ -106,11 +108,24 @@ async def test_existing_card_resource(hass, hass_storage, manual_path):
     config_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(config_entry.entry_id)
 
+    await hass.config_entries.async_remove(config_entry.entry_id)
     if manual_path == "1.0.0":
         url = "/homelife_frontend/latest/lovelace-card.js"
     assert hass.data[lovelace.LOVELACE_DATA].resources.async_items() == [
         {**manual, "url": url},
         unrelated,
+    ]
+
+
+async def test_edited_card_resource_survives_removal(hass, entry):
+    """Keep the resource if the user changed its URL after creation."""
+    resources = hass.data[lovelace.LOVELACE_DATA].resources
+    resource_id = entry.data["card_resource_id"]
+    url = "/local/custom-card.js"
+    await resources.async_update_item(resource_id, {"url": url})
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert resources.async_items() == [
+        {"id": resource_id, "url": url, "type": "module"}
     ]
 
 

@@ -1,6 +1,5 @@
 """Saving, restoring and starting over with the world."""
 
-import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -9,14 +8,16 @@ from homeassistant.core import (
     Event,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryError,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.util import dt as dt_util
 
 from .apartment import Apartment
 from .const import (
     DOMAIN,
-    RESIDENT_ID,
-    ROOM_ID,
     WorldPreset,
 )
 from .household import clean_household
@@ -31,7 +32,6 @@ from .routine import advance_needs
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.world"
 
-_LOGGER = logging.getLogger(__name__)
 # Anything a hand-edited or truncated save can plausibly raise.
 _UNREADABLE = (KeyError, TypeError, ValueError, AttributeError)
 
@@ -49,41 +49,24 @@ class StorageMixin:
     """Saving, restoring and starting over with the world."""
 
     async def async_load(self) -> None:
-        """Restore the saved world with its simulation clock paused during downtime.
-
-        Development stage, single user: no backup is taken and nothing older than
-        `homelife.world` is read. Missing or unreadable data starts a fresh world.
-        """
-        now = dt_util.utcnow().timestamp()
+        """Initialize only missing worlds and leave failed restores untouched."""
         try:
             saved = await self.store.async_load()
-        except (*_UNREADABLE, HomeAssistantError, NotImplementedError) as err:
-            _LOGGER.warning("Saved world could not be loaded (%r)", err)
-            await self._async_start_fresh(now)
-            return
-        if not saved:
+        except (OSError, HomeAssistantError) as err:
+            raise ConfigEntryNotReady("Unable to read HomeLife world") from err
+        except (*_UNREADABLE, NotImplementedError) as err:
+            raise ConfigEntryError("Unsupported HomeLife world format") from err
+        if saved is None:
             await self.store.async_save(self._storage_data())
             return
         try:
             if not isinstance(saved, dict):
                 raise TypeError("world")
-            self._restore_world(saved, now)
+            self._restore_world(saved, dt_util.utcnow().timestamp())
         except _UNREADABLE as err:
-            _LOGGER.warning("Saved world is unreadable (%r)", err)
-            await self._async_start_fresh(now)
-
-    async def _async_start_fresh(self, now: float) -> None:
-        """Begin with the starter home and Mori, replacing whatever was unreadable."""
-        self._initialize_world(self.initial_preset)
-        self._log_journal(
-            now,
-            resident_id=RESIDENT_ID,
-            resident_name="Mori",
-            room_id=ROOM_ID,
-            event="world_reset",
-            detail="corrupt",
-        )
-        await self.store.async_save(self._storage_data())
+            raise ConfigEntryError(
+                "Cannot restore homelife.world. Check the saved data or restore a backup."
+            ) from err
 
     @callback
     def _initialize_world(self, preset: WorldPreset) -> None:
