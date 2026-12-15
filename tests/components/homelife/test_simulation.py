@@ -70,4 +70,3 @@ def test_light_on_fatigue_clamping_and_chair_position_precedence():
     assert room.seat_position() == (61, 37)
     room.resident.activity = Activity.CHAIR
     assert room.position() == (61, 37)
-

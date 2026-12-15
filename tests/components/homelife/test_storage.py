@@ -46,7 +46,6 @@ async def test_v2_chair_migrates_to_furniture(hass, hass_storage, hass_ws_client
     )
 
 
-
 async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_client):
     """The V1 chair, trace and light survive insertion into the floor plan."""
     now = dt_util.utcnow().timestamp()
@@ -95,7 +94,6 @@ async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_clien
     ]
 
 
-
 def _seed_room(hass_storage, **overrides):
     """Store a current-version save whose apartment carries one extra sofa."""
     apartment = Apartment.starter().dump()
@@ -122,7 +120,6 @@ def _seed_room(hass_storage, **overrides):
     return data
 
 
-
 def _backups(hass_storage):
     return {
         key: value
@@ -131,13 +128,11 @@ def _backups(hass_storage):
     }
 
 
-
 async def _setup_seeded(hass, hass_ws_client):
     entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     return await _room(await hass_ws_client())
-
 
 
 async def test_missing_room_keys_keep_the_apartment(
@@ -156,7 +151,6 @@ async def test_missing_room_keys_keep_the_apartment(
     assert next(iter(backups.values()))["data"]["light_id"] == LIGHT
 
 
-
 async def test_bad_tutorial_value_resets_only_the_room(
     hass, hass_storage, hass_ws_client
 ):
@@ -166,7 +160,6 @@ async def test_bad_tutorial_value_resets_only_the_room(
     assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
     assert room["lamp"]["entity_id"] is None
     assert len(_backups(hass_storage)) == 1
-
 
 
 @pytest.mark.parametrize("garbage", [None, "oops", 7, {"spaces": 3}, {}])
@@ -182,7 +175,6 @@ async def test_garbage_apartment_falls_back_to_the_starter(
     assert backup["data"]["apartment"] == garbage
 
 
-
 async def test_non_dict_save_is_preserved_and_reset(hass, hass_storage, hass_ws_client):
     """Even a save that is not a dictionary cannot block setup."""
     _seed_room(hass_storage)
@@ -190,7 +182,6 @@ async def test_non_dict_save_is_preserved_and_reset(hass, hass_storage, hass_ws_
     room = await _setup_seeded(hass, hass_ws_client)
     assert room["apartment"]["spaces"]
     assert len(_backups(hass_storage)) == 1
-
 
 
 async def test_wrong_optional_types_do_not_crash_the_load(
@@ -213,7 +204,6 @@ async def test_wrong_optional_types_do_not_crash_the_load(
     assert not _backups(hass_storage)
 
 
-
 async def test_malformed_furniture_item_is_skipped(
     hass, hass_storage, hass_ws_client, caplog
 ):
@@ -229,7 +219,6 @@ async def test_malformed_furniture_item_is_skipped(
     assert not _backups(hass_storage)
 
 
-
 async def test_valid_save_restores_without_a_backup(hass, hass_storage, hass_ws_client):
     """A healthy save is neither reset nor copied."""
     _seed_room(hass_storage, light_id=LIGHT, tutorial="done", chair_spot="window")
@@ -239,7 +228,6 @@ async def test_valid_save_restores_without_a_backup(hass, hass_storage, hass_ws_
     assert room["chair"]["spot"] == "window"
     assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
     assert not _backups(hass_storage)
-
 
 
 async def test_failing_migration_falls_back_and_copies_the_file(
@@ -264,7 +252,6 @@ async def test_failing_migration_falls_back_and_copies_the_file(
     assert target.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] in caplog.text
 
 
-
 async def test_failing_migration_tolerates_a_missing_file(
     hass, hass_storage, hass_ws_client, caplog
 ):
@@ -284,7 +271,6 @@ async def test_failing_migration_tolerates_a_missing_file(
         room = await _setup_seeded(hass, hass_ws_client)
     assert room["apartment"]["spaces"]
     assert "could not back up the old file" in caplog.text
-
 
 
 async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):
@@ -312,4 +298,3 @@ async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):
     # An explicit step does advance the world.
     runtime._advance_world(dt_util.utcnow().timestamp())
     assert runtime.apartment.dump() != before[0]
-

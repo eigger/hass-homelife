@@ -34,7 +34,6 @@ async def test_static_path_uses_cache_headers(hass):
     assert config.call_args_list[1].kwargs["cache_headers"] is False
 
 
-
 async def test_panel_lifecycle(hass, entry, hass_client):
     """The versioned module is served and the admin panel survives a reload."""
     panel = hass.data[frontend.DATA_PANELS][DOMAIN]
@@ -66,7 +65,9 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert len(assets) >= 40
     for asset in assets:
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
-    assert (await client.get("/homelife_frontend/latest/lovelace-card.js")).status == 200
+    assert (
+        await client.get("/homelife_frontend/latest/lovelace-card.js")
+    ).status == 200
 
     scene = await client.get(f"{frontend_path}/diorama-scene.js")
     assert "setQuality" in await scene.text()
@@ -81,7 +82,6 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert list(hass.data[frontend.DATA_PANELS]).count(DOMAIN) == 1
 
 
-
 async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_token):
     """Home Assistant publishes the sidebar entry exclusively to admins."""
     for token in ({}, {"access_token": hass_read_only_access_token}):
@@ -89,7 +89,6 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         await client.send_json_auto_id({"type": "get_panels"})
         assert (DOMAIN in (await client.receive_json())["result"]) == (not token)
         await client.close()
-
 
 
 @pytest.mark.parametrize(
@@ -202,7 +201,6 @@ async def test_regular_user_cannot_access_room(
     assert entry.runtime_data.room.light_id is None
 
 
-
 @pytest.mark.parametrize(
     ("read_seconds", "activity", "location", "reason"),
     [
@@ -281,7 +279,6 @@ async def test_book_after_offline_lights_out(
     assert entry.runtime_data.room.trace.at > room["book"]["trace"]["at"]
 
 
-
 async def test_unknown_to_off_does_not_create_trace(hass, entry, freezer):
     """The previous light state must be known ON to count as lights-out."""
     runtime = entry.runtime_data
@@ -296,7 +293,6 @@ async def test_unknown_to_off_does_not_create_trace(hass, entry, freezer):
     assert runtime.room.resident.activity == Activity.DESK
 
 
-
 async def test_room_updates_in_an_open_panel(hass, entry, hass_ws_client):
     """Observers receive real state changes without commands back to the light."""
     runtime = entry.runtime_data
@@ -309,7 +305,6 @@ async def test_room_updates_in_an_open_panel(hass, entry, hass_ws_client):
     assert event["event"]["lamp"]["state"] == STATE_ON
 
 
-
 async def test_subscribe_during_reload(hass, entry, hass_ws_client):
     """A reconnect during reload receives the room as soon as it is ready."""
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -317,7 +312,6 @@ async def test_subscribe_during_reload(hass, entry, hass_ws_client):
     assert await _room(client) is None
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert (await client.receive_json())["event"]["id"] == "home"
-
 
 
 async def test_tutorial_restarts_confirmation_if_light_is_already_off(hass, entry):
@@ -328,7 +322,6 @@ async def test_tutorial_restarts_confirmation_if_light_is_already_off(hass, entr
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert entry.runtime_data.room.tutorial == Tutorial.GAME_ON
     assert entry.runtime_data.room.trace is None
-
 
 
 async def test_tutorial_waits_for_delayed_state_without_sending_again(
@@ -351,7 +344,6 @@ async def test_tutorial_waits_for_delayed_state_without_sending_again(
     assert len(calls) == 1
     await _set_state(hass, STATE_ON)
     assert entry.runtime_data.room.tutorial == Tutorial.EXTERNAL_OFF
-
 
 
 async def test_linked_lamp_and_fixture_follow_repeated_changes(
@@ -405,7 +397,6 @@ async def test_linked_lamp_and_fixture_follow_repeated_changes(
     assert snapshot["tutorial"] == "done"
 
 
-
 async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
     """One Home Assistant light can update multiple rooms with a single call."""
     calls = []
@@ -451,7 +442,6 @@ async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
     assert calls == [LIGHT]
 
 
-
 async def test_mori_reads_by_a_ceiling_light_without_pairing_a_lamp(
     hass, entry, hass_ws_client, freezer
 ):
@@ -465,7 +455,6 @@ async def test_mori_reads_by_a_ceiling_light_without_pairing_a_lamp(
     assert (await _command(client, "set_fixture", on=False, **request))["success"]
     assert entry.runtime_data.room.trace is not None
     assert entry.runtime_data.room.trace.location == "chair"
-
 
 
 async def test_direct_real_fixture_creation_and_validation(hass, entry, hass_ws_client):
@@ -529,7 +518,6 @@ async def test_direct_real_fixture_creation_and_validation(hass, entry, hass_ws_
     )
 
 
-
 async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
     """Picker data includes entity area over device area and observed state."""
     from homeassistant.helpers import area_registry as ar
@@ -585,7 +573,6 @@ async def test_light_picker_area_and_state(hass, entry, hass_ws_client):
         == entity_area.id
     )
     assert item["state"] == "unavailable"
-
 
 
 async def test_switch_binding_controls_lamp_and_ceiling_fixture(
@@ -661,7 +648,6 @@ async def test_switch_binding_controls_lamp_and_ceiling_fixture(
     assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_OFF
 
 
-
 async def test_no_snapshot_without_subscribers(hass, entry, freezer):
     """An idle room does not build or send snapshots."""
     runtime = entry.runtime_data
@@ -671,7 +657,6 @@ async def test_no_snapshot_without_subscribers(hass, entry, freezer):
         assert snapshot.call_count == 0
     assert hass.data[DOMAIN]["subscribers"] == 0
     assert runtime._timer is not None
-
 
 
 async def test_subscribers_receive_updates_and_unsubscribe_counts(
@@ -697,7 +682,6 @@ async def test_subscribers_receive_updates_and_unsubscribe_counts(
     assert hass.data[DOMAIN]["subscribers"] == 0
 
 
-
 async def test_subscription_survives_reload_with_correct_count(
     hass, entry, hass_ws_client
 ):
@@ -710,7 +694,6 @@ async def test_subscription_survives_reload_with_correct_count(
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert (await client.receive_json())["event"]["id"] == "home"
     assert hass.data[DOMAIN]["subscribers"] == 1
-
 
 
 async def test_bound_sensor_updates_are_coalesced(hass, entry, hass_ws_client, freezer):
@@ -767,7 +750,14 @@ async def test_toggle_object_covers_all_domains_and_errors(hass, entry, hass_ws_
         ("switch.obj_switch", "off", "switch", "turn_on", "on", "turn_off"),
         ("fan.obj_fan", "off", "fan", "turn_on", "on", "turn_off"),
         ("humidifier.obj_hum", "off", "humidifier", "turn_on", "on", "turn_off"),
-        ("media_player.obj_tv", "off", "media_player", "turn_on", "playing", "turn_off"),
+        (
+            "media_player.obj_tv",
+            "off",
+            "media_player",
+            "turn_on",
+            "playing",
+            "turn_off",
+        ),
         ("cover.obj_cover", "closed", "cover", "open_cover", "open", "close_cover"),
         ("lock.obj_lock", "unlocked", "lock", "lock", "locked", "unlock"),
     ]
@@ -870,9 +860,7 @@ async def test_toggle_object_covers_all_domains_and_errors(hass, entry, hass_ws_
     hass.states.async_set("switch.obj_switch", "off")
     hass.services.async_register("switch", "turn_on", _slow_turn_on)
     first = asyncio.create_task(
-        runtime.async_toggle_object(
-            "furniture", "starter_desk", context=Context()
-        )
+        runtime.async_toggle_object("furniture", "starter_desk", context=Context())
     )
     await started.wait()
     resp = await _command(
@@ -899,5 +887,3 @@ async def test_weather_selection_is_sorted_and_watched(hass, entry, hass_ws_clie
     await hass.async_block_till_done()
     pushed = await client.receive_json()
     assert pushed["event"]["environment"]["weather"] == "rainy"
-
-

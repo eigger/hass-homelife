@@ -45,7 +45,6 @@ async def test_mori_visits_the_room_beyond_the_shared_door(
     ] == Activity.DESK
 
 
-
 async def test_multi_residents_environment_and_journal(
     hass, entry, hass_ws_client, freezer
 ):
@@ -175,7 +174,6 @@ async def test_multi_residents_environment_and_journal(
     assert "rested" in events or "tired" in events
 
 
-
 async def test_resident_interactions_persist_cooldown_and_do_not_control_devices(
     hass, entry, hass_ws_client, freezer
 ):
@@ -235,7 +233,6 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     assert pet["player"]["can_interact"] and pet["player"]["reaction"] is None
 
 
-
 async def test_sleeping_interaction_and_invalid_pet_action(hass, entry, hass_ws_client):
     """Sleeping Mori receives a quiet response without changing their activity."""
     client = await hass_ws_client()
@@ -255,7 +252,6 @@ async def test_sleeping_interaction_and_invalid_pet_action(hass, entry, hass_ws_
     assert runtime.room.resident.activity == Activity.SLEEP
 
 
-
 async def test_sleeping_pet_interaction_does_not_boost_fun(hass, entry, hass_ws_client):
     """A sleepy pet is not woken or rewarded as if active play occurred."""
     client = await hass_ws_client()
@@ -271,7 +267,6 @@ async def test_sleeping_pet_interaction_does_not_boost_fun(hass, entry, hass_ws_
     assert result["result"]["reaction"] == "sleepy"
     assert member.fun == pytest.approx(20)
     assert member.player_bond == 1
-
 
 
 async def test_play_raises_awake_resident_fun(
@@ -294,7 +289,6 @@ async def test_play_raises_awake_resident_fun(
     assert result["success"] and result["result"]["reaction"] == "play"
     assert resident.fun == pytest.approx(48)
     assert resident.player_bond == 1
-
 
 
 async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(
@@ -349,7 +343,6 @@ async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(
     )
 
 
-
 async def test_collectibles_migrate_previous_memories_and_bonds(
     hass, entry, monkeypatch
 ):
@@ -366,7 +359,6 @@ async def test_collectibles_migrate_previous_memories_and_bonds(
     monkeypatch.setattr(runtime.store, "async_load", load)
     await runtime.async_load()
     assert runtime.unlocks == {"blush", "lavender", "gold"}
-
 
 
 async def test_season_uses_local_date_hemisphere_and_persists_once(
@@ -404,7 +396,6 @@ async def test_season_uses_local_date_hemisphere_and_persists_once(
     assert runtime._season(december)[1] == runtime._season(january)[1]
 
 
-
 async def test_idle_room_updates_resident_plan_and_season_without_subscribers(
     hass, entry, freezer
 ):
@@ -421,4 +412,3 @@ async def test_idle_room_updates_resident_plan_and_season_without_subscribers(
     assert member.planned_activity in ("sleep", "nap")
     assert runtime.season_marker != "1999:winter"
     assert any(event["event"].startswith("season_") for event in runtime.journal)
-
