@@ -1,14 +1,18 @@
 {
   "categories_review": {
     "integration_type": "system",
-    "source": "HA system integration that hosts a simulation and uses an existing Home Assistant light; no external product or device integration.",
+    "source": "HA system integration that hosts a 3D life simulation and uses existing Home Assistant entities; no external product or device integration.",
     "value": []
   },
   "default_branch": "main",
+  "installation_links": {
+    "README.md": "#installation",
+    "README.ko.md": "#설치"
+  },
   "readme": {
     "descriptions": {
-      "en": "A room simulation that reacts to a real Home Assistant light.",
-      "ko": "실제 Home Assistant 조명에 반응하는 방 생활 시뮬레이션입니다."
+      "en": "A 3D home diorama and life simulation powered by your Home Assistant devices, weather, and local time.",
+      "ko": "Home Assistant 기기, 날씨, 현지 시간을 반영하는 3D 집 디오라마 겸 생활 시뮬레이션입니다."
     },
     "discussions": false,
     "issues": true,
@@ -24,6 +28,7 @@
     "README.md",
     "README.ko.md"
   ],
+  "release": true,
   "repository": "eigger/hass-homelife",
   "standards": {
     "kind": "release",
