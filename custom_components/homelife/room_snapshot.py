@@ -80,7 +80,7 @@ def _leisure_target(items, reserved, member, slot, *, fun_only=False, windows=Fa
             return CHORES[target.kind], target
         if not choices or turn % 11 == 4:
             bed = next((i for i in free if i.kind in ("bed", "sofa")), None)
-            quiet_break = not choices and member.energy < 90 and turn % 3 == 1
+            quiet_break = not choices and member.energy < 75 and turn % 3 == 1
             if bed and (member.energy < 65 or quiet_break):
                 return "nap", bed
             if windows and turn % 3 == 0:
