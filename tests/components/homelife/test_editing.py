@@ -397,6 +397,38 @@ async def test_custom_room_size_and_resize_survives_reload(hass, entry, hass_ws_
     assert (by_id["home"]["width"], by_id["home"]["height"]) == (2, 3)
 
 
+async def test_room_size_allows_up_to_ten_cells(hass, entry, hass_ws_client):
+    """Rooms can be added and resized up to 10x10 cells, but not beyond."""
+    client = await hass_ws_client()
+    largest = await _command(
+        client,
+        "add_space",
+        anchor="home",
+        kind="living",
+        side="south",
+        width=10,
+        height=10,
+    )
+    assert largest["success"]
+    room_id = largest["result"]["room_id"]
+    too_wide = await _command(
+        client,
+        "add_space",
+        anchor="home",
+        kind="living",
+        side="north",
+        width=11,
+        height=2,
+    )
+    assert not too_wide["success"]
+    assert (
+        await _command(client, "resize_space", room_id=room_id, width=9, height=10)
+    )["success"]
+    assert not (
+        await _command(client, "resize_space", room_id=room_id, width=10, height=11)
+    )["success"]
+
+
 async def test_room_name_persists_and_room_can_be_deleted(hass, entry, hass_ws_client):
     """Create, rename, reload, find and remove a room through the admin API."""
     client = await hass_ws_client()

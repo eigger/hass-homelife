@@ -191,7 +191,9 @@ class SnapshotMixin:
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
-        def _effective_room(res) -> str:
+        def base_room(res) -> tuple[str, bool]:
+            """Where a resident is before coping moves them, and whether a held
+            refuge has just ended (the caller clears it; this reads only)."""
             res_pinned = self._onboarding_pinned(res)
             res_reaction = (
                 res.reaction
@@ -199,27 +201,24 @@ class SnapshotMixin:
                 else None
             )
             if res_pinned and ROOM_ID in self.apartment.spaces:
-                return ROOM_ID
+                return ROOM_ID, False
             if res_reaction and res_reaction.get("room_id") in self.apartment.spaces:
-                return res_reaction["room_id"]
+                return res_reaction["room_id"], False
             room_id = resident_room(res, space_ids, now)
-            if not res_pinned and res_reaction is None:
-                if res.refuge:
-                    res_refuge = feelings.sticky_refuge(
-                        res,
-                        temp_readings,
-                        lit_rooms,
-                        now,
-                        humidity_readings,
-                    )
-                else:
-                    res_refuge = feelings.refuge_room(res)
-                if res_refuge in self.apartment.spaces:
-                    return res_refuge
-            return room_id
+            if res_pinned or res_reaction is not None:
+                return room_id, False
+            if res.refuge:
+                refuge = feelings.sticky_refuge(
+                    res, temp_readings, lit_rooms, now, humidity_readings
+                )
+            else:
+                refuge = feelings.refuge_room(res)
+            if refuge in self.apartment.spaces:
+                return refuge, False
+            return room_id, bool(res.refuge)
 
         effective_rooms = {
-            res.id: _effective_room(res) for res in self.apartment.residents.values()
+            res.id: base_room(res)[0] for res in self.apartment.residents.values()
         }
 
         # Pinned residents choose first so nobody takes their desk.
@@ -252,65 +251,16 @@ class SnapshotMixin:
             )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            if pinned and ROOM_ID in self.apartment.spaces:
-                current_room_id = ROOM_ID
-            elif reaction and reaction.get("room_id") in self.apartment.spaces:
-                current_room_id = reaction["room_id"]
-            else:
-                current_room_id = resident_room(member, space_ids, now)
-            if not pinned and reaction is None:
-                # A room chosen to cope stays chosen until the room that was left is fine.
-                if member.refuge:
-                    refuge = feelings.sticky_refuge(
-                        member,
-                        temp_readings,
-                        lit_rooms,
-                        now,
-                        humidity_readings,
-                    )
-                    if refuge not in self.apartment.spaces and update_plan:
-                        # The hold ended (or its room is gone): the room that was left
-                        # is not an order any more, or the resident would be sent back
-                        # there every tick.
-                        held = member.discomfort.get(member.refuge["axis"])
-                        if held:
-                            held["refuge"] = None
-                        member.refuge = None
-                        self._world_dirty = True
-                else:
-                    refuge = feelings.refuge_room(member)
-                if refuge in self.apartment.spaces:
-                    current_room_id = refuge
-            social_peer = next(
-                (
-                    other
-                    for other in self.apartment.residents.values()
-                    if other.id != member.id
-                    and member.affinity.get(other.id, 0)
-                    >= (1800 if member.personality == "social" else 3600)
-                    and not self._onboarding_pinned(other)
-                    and effective_rooms.get(other.id) == current_room_id
-                    and other.affinity.get(member.id, 0)
-                    >= (1800 if other.personality == "social" else 3600)
-                    and choose_activity(
-                        other.energy,
-                        other.hunger,
-                        other.fun,
-                        local_hour(now),
-                        other.personality,
-                        other.habits,
-                        habit_slot=habit_slot(
-                            dt_util.as_local(datetime.fromtimestamp(now, UTC))
-                            .date()
-                            .toordinal(),
-                            other.id,
-                        ),
-                    )
-                    == "rest"
-                ),
-                None,
-            )
-
+            current_room_id, refuge_ended = base_room(member)
+            if refuge_ended and update_plan:
+                # The hold ended (or its room is gone): the room that was left
+                # is not an order any more, or the resident would be sent back
+                # there every tick.
+                held = member.discomfort.get(member.refuge["axis"])
+                if held:
+                    held["refuge"] = None
+                member.refuge = None
+                self._world_dirty = True
             room_items, room_windows, room_lit = self._room_context(
                 current_room_id, lit_rooms
             )
@@ -379,6 +329,36 @@ class SnapshotMixin:
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
+            social_peer = next(
+                (
+                    other
+                    for other in self.apartment.residents.values()
+                    if other.id != member.id
+                    and member.affinity.get(other.id, 0)
+                    >= (1800 if member.personality == "social" else 3600)
+                    and not self._onboarding_pinned(other)
+                    and effective_rooms.get(other.id) == current_room_id
+                    and other.affinity.get(member.id, 0)
+                    >= (1800 if other.personality == "social" else 3600)
+                    and choose_activity(
+                        other.energy,
+                        other.hunger,
+                        other.fun,
+                        local_hour(now),
+                        other.personality,
+                        other.habits,
+                        habit_slot=habit_slot(
+                            dt_util.as_local(datetime.fromtimestamp(now, UTC))
+                            .date()
+                            .toordinal(),
+                            other.id,
+                        ),
+                    )
+                    == "rest"
+                ),
+                None,
+            )
+
             climate_axis = temp_axis or humidity_axis
             # While humidity is lived with (calm) the routine goes on, but the
             # resident still feels it: comfort says so, as the bubble does.

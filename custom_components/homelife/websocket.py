@@ -641,7 +641,7 @@ def websocket_remove_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-_ROOM_DIM = vol.All(_strict_int, vol.Range(min=1, max=6))
+_ROOM_DIM = vol.All(_strict_int, vol.Range(min=1, max=10))
 
 
 @websocket_api.websocket_command(

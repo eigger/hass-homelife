@@ -74,6 +74,50 @@ def test_fahrenheit_setpoint_converted_in_request_observation(hass):
     assert rules.purpose_met("cool", cool_purpose, cool_obs)
 
 
+def test_request_observation_climate_setpoints_by_hvac_state(hass):
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    runtime = _runtime(hass)
+    env = runtime.perceive(BASE)
+    hass.states.async_set(
+        "climate.ac",
+        "heat_cool",
+        {
+            "hvac_action": "heating",
+            "target_temp_low": 68,
+            "target_temp_high": 77,
+        },
+    )
+    heat = runtime._request_observation("heat", "home", "climate.ac", env)
+    cool = runtime._request_observation("cool", "home", "climate.ac", env)
+    assert heat.setpoint == pytest.approx(20.0, abs=0.01)
+    assert cool.setpoint == pytest.approx(25.0, abs=0.01)
+
+    # An auto unit with a single target still reports it.
+    hass.states.async_set(
+        "climate.ac", "auto", {"hvac_action": "heating", "temperature": 68}
+    )
+    auto = runtime._request_observation("heat", "home", "climate.ac", env)
+    assert auto.setpoint == pytest.approx(20.0, abs=0.01)
+
+    # An unit that is off promises nothing, so it cannot meet a heat request.
+    hass.states.async_set(
+        "climate.ac", "off", {"hvac_action": "off", "temperature": 70}
+    )
+    off = runtime._request_observation("heat", "home", "climate.ac", env)
+    assert off.setpoint is None
+    purpose = rules.make_purpose("heat", temperature=15.0, bound=19.0)
+    assert not rules.purpose_met("heat", purpose, off)
+
+
+def test_unpinned_episode_marks_are_pruned_on_restore():
+    assert memory_rules.live_mark("episode:first_snow:a:winter")
+    assert memory_rules.live_mark("friend:b")
+    assert memory_rules.live_mark("habit:sleep")
+    assert not memory_rules.live_mark("episode:rain_window:a:winter")
+    assert not memory_rules.live_mark("episode:milestone:a:habit:sleep")
+    assert not memory_rules.live_mark(None)
+
+
 def test_furniture_bound_lamps_in_lit_perception_and_light_down_verification(hass):
     runtime = _runtime(hass)
     runtime.apartment.spaces["study"] = Space("study", "bedroom", 3, 0, 2, 2)

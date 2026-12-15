@@ -490,23 +490,21 @@ class RequestsMixin:
             and state.state == STATE_OFF
         ):
             lit = False
-        raw_setpoint = parse_number(attributes.get("temperature"))
-        if raw_setpoint is None and state is not None and state.domain == "climate":
-            raw_setpoint = parse_number(
-                attributes.get(
-                    "target_temp_low" if kind == "heat" else "target_temp_high"
-                )
+        if state is not None and state.domain == "climate":
+            fahrenheit = (
+                self.hass.config.units.temperature_unit
+                == UnitOfTemperature.FAHRENHEIT
             )
-        fahrenheit = (
-            self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
-        )
-        setpoint = (
-            None
-            if raw_setpoint is None
-            else (raw_setpoint - 32.0) * 5.0 / 9.0
-            if fahrenheit
-            else raw_setpoint
-        )
+            setpoint = self._climate_setpoints(state, fahrenheit).get(
+                "cold" if kind == "heat" else "hot"
+            )
+            if setpoint is None and state.state != STATE_OFF:
+                # An auto unit may expose only one target.
+                single = parse_number(attributes.get("temperature"))
+                if single is not None:
+                    setpoint = (single - 32) * 5 / 9 if fahrenheit else single
+        else:
+            setpoint = parse_number(attributes.get("temperature"))
         brightness = attributes.get("brightness")
         return rules.Observation(
             temperature=temperature,

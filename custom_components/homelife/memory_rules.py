@@ -7,6 +7,9 @@ from .stories import finite
 MAX_MEMORIES = 100
 MAX_PER_RESIDENT = 60
 DAY = 86400
+FIRST_KINDS = frozenset(
+    {"first_snow", "first_music", "first_request", "first_interaction"}
+)
 
 
 def candidate(
@@ -26,7 +29,7 @@ def candidate(
     date=None,
 ):
     """Create a compact episode; raw sensor history is deliberately excluded."""
-    first = kind in {"first_snow", "first_music", "first_request", "first_interaction"}
+    first = kind in FIRST_KINDS
     period = (
         season if kind in {"first_snow", "rain_window", "tropical_night"} else "first"
     )
@@ -110,3 +113,15 @@ def retain(memories, episode, now):
         )
     memories.append(episode)
     return episode
+
+
+def live_mark(mark: str) -> bool:
+    """Whether a saved memory mark is still used.
+
+    Only a pinned (first) episode records an ``episode:<kind>:...`` mark; older
+    saves also hold marks of unpinned episodes, which nothing reads any more.
+    """
+    if not isinstance(mark, str):
+        return False
+    prefix, _, rest = mark.partition(":")
+    return prefix != "episode" or rest.partition(":")[0] in FIRST_KINDS
