@@ -21,6 +21,7 @@ from .apartment import (
     READING_CHAIR_ID,
     ROOM_SIZES,
 )
+from .const import PET_KINDS
 from .routine import choose_activity, resident_room
 from .simulation import (
     CHAIR_SPOTS,
@@ -396,7 +397,7 @@ class SnapshotMixin:
                                 activity = (
                                     "play"
                                     if member.personality == "playful"
-                                    or member.kind in ("cat", "dog")
+                                    or member.kind in PET_KINDS
                                     else "rest"
                                 )
 

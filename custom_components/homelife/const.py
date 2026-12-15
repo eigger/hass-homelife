@@ -26,6 +26,23 @@ TOGGLEABLE_ENTITY_DOMAINS = (
     "cover",
     "lock",
 )
-RESIDENT_KINDS = ("person_casual", "person_cozy", "cat", "dog", "robot", "mori")
+RESIDENT_KINDS = (
+    "person_casual",
+    "person_cozy",
+    "person_glasses",
+    "person_formal",
+    "person_active",
+    "person_classic",
+    "person_relaxed",
+    "person_maker",
+    "cat",
+    "dog",
+    "dog_shiba",
+    "dog_husky",
+    "fox",
+    "robot",
+    "mori",
+)
+PET_KINDS = ("cat", "dog", "dog_shiba", "dog_husky", "fox")
 MAX_RESIDENTS = 8
 VALID_ROTATIONS = (0, 90, 180, 270)

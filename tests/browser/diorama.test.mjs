@@ -408,3 +408,96 @@ test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dial
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("real Chromium loads Stage 1-3 character GLBs with SkinnedMesh instances and shared texture", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
+    const errors = [];
+    const assetRequests = [];
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
+    page.on("response", (res) => {
+      if (res.url().includes("/assets/characters/")) {
+        assetRequests.push({ url: res.url().split("/assets/characters/")[1], status: res.status() });
+      }
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.firstFrameRendered);
+
+    await page.evaluate(() => {
+      const s = structuredClone(window.fixture.state);
+      s.apartment.spaces = [
+        { id: "home", kind: "living", x: 0, y: 0, width: 4, height: 3, lit: true, wallpaper: "cream", floor: "oak" },
+        { id: "kitchen", kind: "bedroom", x: 4, y: 0, width: 3, height: 3, lit: true, wallpaper: "sage", floor: "oak" },
+      ];
+      s.apartment.doors = [{ rooms: ["home", "kitchen"], x: 4, y: 1.5, axis: "vertical" }];
+      s.apartment.furniture = [
+        { id: "f_sofa", kind: "sofa", room_id: "home", x: 25, y: 24 },
+        { id: "f_chair", kind: "chair", room_id: "home", x: 74, y: 28 },
+        { id: "f_table", kind: "table", room_id: "home", x: 48, y: 45 },
+        { id: "f_lamp", kind: "floor_lamp", room_id: "home", x: 14, y: 18 },
+        { id: "f_bed", kind: "bed", room_id: "kitchen", x: 70, y: 35 },
+      ];
+      s.apartment.furniture_sizes = { sofa: [42, 24], chair: [22, 22], table: [31, 26], floor_lamp: [14, 14], bed: [28, 42] };
+      s.apartment.residents = [
+        { id: "p_casual", kind: "person_casual", name: "Min", current_room_id: "home", activity: "rest", x: 35, y: 68, color: "#6c92b8", player: { bond: 0, can_interact: true } },
+        { id: "p_cozy", kind: "person_cozy", name: "Sora", current_room_id: "home", activity: "read", x: 74, y: 34, furniture_id: "f_chair", color: "#d57a62", player: { bond: 0, can_interact: true } },
+        { id: "p_glasses", kind: "person_glasses", name: "Joon", current_room_id: "home", activity: "sit", x: 25, y: 28, furniture_id: "f_sofa", color: "#5ea49c", player: { bond: 0, can_interact: true } },
+        { id: "r_cat", kind: "cat", name: "Nabi", current_room_id: "home", activity: "play", x: 52, y: 74, color: "#e5a365", player: { bond: 0, can_interact: true } },
+        { id: "r_dog", kind: "dog", name: "Bori", current_room_id: "home", activity: "rest", x: 18, y: 72, color: "#c98b55", player: { bond: 0, can_interact: true } },
+        { id: "r_shiba", kind: "dog_shiba", name: "Mochi", current_room_id: "kitchen", activity: "rest", x: 25, y: 72, color: "#d89252", player: { bond: 0, can_interact: true } },
+        { id: "r_fox", kind: "fox", name: "Kitsune", current_room_id: "kitchen", activity: "play", x: 58, y: 74, color: "#d97343", player: { bond: 0, can_interact: true } },
+        { id: "r_robot", kind: "robot", name: "Beeps", current_room_id: "kitchen", activity: "rest", x: 38, y: 38, color: "#6bb7d8", player: { bond: 0, can_interact: true } },
+      ];
+      window.fixture.publish(s);
+    });
+
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      const p = d?.renderer?.getAssetProgress?.();
+      if (!p || p.pending > 0 || p.loaded < 10) return false;
+      const groups = d.renderer.residentGroups;
+      return ["p_casual", "p_cozy", "p_glasses", "r_cat", "r_dog", "r_shiba", "r_fox", "r_robot"]
+        .every((id) => Boolean(groups.get(id)?.group?.userData?.rig?.mixer));
+    }, null, { timeout: 15000 });
+
+    const info = await page.evaluate(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      const summary = {};
+      for (const [id, entry] of d.renderer.residentGroups) {
+        let skinned = 0;
+        let meshes = 0;
+        entry.group.traverse((o) => {
+          if (o.isSkinnedMesh) skinned++;
+          if (o.isMesh) meshes++;
+        });
+        summary[id] = {
+          hasMixer: Boolean(entry.group.userData.rig?.mixer),
+          actions: Object.keys(entry.group.userData.rig?.actions ?? {}),
+          skinned,
+          meshes,
+          pending: Boolean(entry.group.userData.pendingCharacterAsset),
+        };
+      }
+      return summary;
+    });
+
+    assert.equal(info.p_casual.pending, false);
+    assert.ok(info.p_casual.skinned >= 1);
+    assert.ok(info.p_cozy.actions.includes("read"));
+    assert.ok(info.p_glasses.actions.includes("sit"));
+    assert.ok(info.r_cat.actions.includes("walk"));
+    assert.ok(info.r_shiba.actions.includes("idle"));
+    assert.ok(info.r_fox.actions.includes("play"));
+    assert.ok(info.r_robot.actions.includes("greet"));
+    assert.ok(assetRequests.some((r) => r.url === "Textures/colormap.png" && r.status === 200));
+    assert.ok(assetRequests.every((r) => r.status === 200));
+    assert.deepEqual(errors, []);
+    await page.close();
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

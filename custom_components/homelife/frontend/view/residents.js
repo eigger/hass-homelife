@@ -2,7 +2,24 @@ import { localizedHabit } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
-const RESIDENT_KINDS = ["person_casual", "person_cozy", "cat", "dog", "robot", "mori"];
+const RESIDENT_KINDS = [
+  "person_casual",
+  "person_cozy",
+  "person_glasses",
+  "person_formal",
+  "person_active",
+  "person_classic",
+  "person_relaxed",
+  "person_maker",
+  "cat",
+  "dog",
+  "dog_shiba",
+  "dog_husky",
+  "fox",
+  "robot",
+  "mori",
+];
+const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 
 export class ViewResidentMethods {
   refreshLiveResident() {
@@ -64,7 +81,7 @@ export class ViewResidentMethods {
     this.setText(".player-bond", `${copy.playerBond}: ${player?.bond ?? 0}/100`);
     this.setText(".player-dialog", player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "") : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt);
     for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
-      button.hidden = button.dataset.interaction === "pet" && !["cat", "dog"].includes(member?.kind);
+      button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);
       button.disabled = this.pending || !this.live || !player?.can_interact;
     }
     this.setText(".live-resident-name", member?.name ?? copy.residentName);

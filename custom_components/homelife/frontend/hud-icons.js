@@ -3,6 +3,7 @@ const paths = {
   person: '<circle cx="12" cy="8" r="3.2"/><path d="M5.5 20c.3-4 2.7-6.2 6.5-6.2s6.2 2.2 6.5 6.2"/>',
   cat: '<path d="M5 10 6 4l4 3h4l4-3 1 6v3c0 4-3 6-7 6s-7-2-7-6z"/><path d="M9 13h.1m5.8 0h.1M11 16h2"/>',
   dog: '<path d="M7 8 4 6 3 12l3 1m11-5 3-2 1 6-3 1M6 9c0-3 2.5-5 6-5s6 2 6 5v4c0 4-2.5 6-6 6s-6-2-6-6z"/><path d="M9 12h.1m5.8 0h.1M11 15h2"/>',
+  fox: '<path d="M4.5 5 9 8.5h6L19.5 5l-.5 7.5L12 19 5 12.5z"/><path d="M9.5 12h.1m4.8 0h.1M11.3 15.5h1.4"/>',
   robot: '<rect x="5" y="6" width="14" height="13" rx="3"/><path d="M12 3v3M8 11h.1m7.8 0h.1M9 15h6"/>',
   mori: '<path d="M12 9V5m0 2C9 7 8 5 8 3c3 0 4 1 4 4Zm0 0c3 0 4-2 4-4-3 0-4 1-4 4Z"/><circle cx="12" cy="15" r="6"/><path d="M9.5 14h.1m4.8 0h.1M11 17h2"/>',
   zoomIn: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M10 7v6M7 10h6"/>',
@@ -17,5 +18,6 @@ export function hudIcon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
 }
 export function portraitIcon(kind) {
-  return hudIcon(["cat", "dog", "robot", "mori"].includes(kind) ? kind : "person");
+  if (kind === "dog_shiba" || kind === "dog_husky") return hudIcon("dog");
+  return hudIcon(["cat", "dog", "fox", "robot", "mori"].includes(kind) ? kind : "person");
 }

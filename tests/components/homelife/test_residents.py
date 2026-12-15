@@ -412,3 +412,54 @@ async def test_idle_room_updates_resident_plan_and_season_without_subscribers(
     assert member.planned_activity in ("sleep", "nap")
     assert runtime.season_marker != "1999:winter"
     assert any(event["event"].startswith("season_") for event in runtime.journal)
+
+
+async def test_expanded_resident_kinds_and_pet_interactions(
+    hass, entry, hass_ws_client
+):
+    """Expanded person, shiba/husky dog, and fox kinds are accepted and pettable."""
+    client = await hass_ws_client()
+    shiba = await _command(
+        client, "add_resident", name="Mochi", kind="dog_shiba", room_id="home"
+    )
+    fox = await _command(
+        client, "add_resident", name="Kitsune", kind="fox", room_id="kitchen"
+    )
+    glasses = await _command(
+        client, "add_resident", name="Joon", kind="person_glasses", room_id="home"
+    )
+    assert shiba["success"] and fox["success"] and glasses["success"]
+
+    runtime = entry.runtime_data
+    runtime.light = STATE_ON
+    for rid in (shiba["result"]["resident_id"], fox["result"]["resident_id"]):
+        member = runtime.apartment.residents[rid]
+        member.energy = 100
+        member.planned_activity = "play"
+
+    pet_shiba = await _command(
+        client,
+        "interact_resident",
+        resident_id=shiba["result"]["resident_id"],
+        interaction="pet",
+    )
+    assert pet_shiba["success"]
+    assert pet_shiba["result"]["reaction"] == "pet_dog"
+
+    pet_fox = await _command(
+        client,
+        "interact_resident",
+        resident_id=fox["result"]["resident_id"],
+        interaction="pet",
+    )
+    assert pet_fox["success"]
+    assert pet_fox["result"]["reaction"] == "pet_fox"
+
+    pet_person = await _command(
+        client,
+        "interact_resident",
+        resident_id=glasses["result"]["resident_id"],
+        interaction="pet",
+    )
+    assert not pet_person["success"]
+    assert pet_person["error"]["message"] == "invalid_interaction"

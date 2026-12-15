@@ -9,6 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from .const import PET_KINDS
 from .routine import advance_needs, advance_social
 from .simulation import (
     RESIDENT_ID,
@@ -55,7 +56,7 @@ class ResidentsMixin:
         )
         if resident_id != RESIDENT_ID and member is None:
             raise HomeAssistantError("invalid_resident")
-        if action == "pet" and (member is None or member.kind not in ("cat", "dog")):
+        if action == "pet" and (member is None or member.kind not in PET_KINDS):
             raise HomeAssistantError("invalid_interaction")
         last_at = (
             self.mori_player["last_at"] if member is None else member.player_last_at
@@ -77,11 +78,14 @@ class ResidentsMixin:
         elif activity in ("desk", "chair", "read") and action == "greet":
             reaction = "reading"
         elif action == "pet":
-            reaction = f"pet_{member.kind}"
+            if member.kind == "cat":
+                reaction = "pet_cat"
+            elif member.kind == "fox":
+                reaction = "pet_fox"
+            else:
+                reaction = "pet_dog"
         elif action == "play":
-            reaction = (
-                "pet_play" if member and member.kind in ("cat", "dog") else "play"
-            )
+            reaction = "pet_play" if member and member.kind in PET_KINDS else "play"
         else:
             reaction = "greet"
         if member is None:

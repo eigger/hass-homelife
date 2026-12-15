@@ -190,7 +190,9 @@ export class Diorama3DRenderer {
     this.assets = createAssetLibrary({
       sharedMaterials: this.sharedMaterials,
       sharedGeometries: this.sharedGeometries,
-      onAssetReady: (kind) => this._onAssetReady(kind),
+      onAssetReady: (kind, category) => (
+        category === "character" ? this._onCharacterAssetReady(kind) : this._onAssetReady(kind)
+      ),
       onProgress: (progress) => this.onAssetProgress?.(progress),
     });
 
