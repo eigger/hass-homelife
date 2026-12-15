@@ -167,6 +167,11 @@ test("household props stay with a focused resident and are replaced on release",
   const getRig = () => renderer.residentGroups.get("a").group.userData.rig;
   const rig = getRig();
   assert.ok(rig.prop.children.length > 1);
+  const cleaning = renderer.residentGroups.get("a").cleaning;
+  assert.ok(cleaning.path.length >= 2);
+  assert.ok(cleaning.path.every((point) => point.roomId === "home"));
+  applyCharacterMotion(rig, { activity: "sweep", walking: true, cleaning: true });
+  assert.equal(rig.prop.visible, true);
   applyCharacterMotion(rig, { activity: "sweep", walking: true });
   assert.equal(rig.prop.visible, false);
   applyCharacterMotion(rig, { activity: "sweep", focused: true, focusYaw: 1.6 });
@@ -180,7 +185,7 @@ test("household props stay with a focused resident and are replaced on release",
   renderer.focusResident(null);
   assert.deepEqual(disposed, ["vacuum"]);
   assert.equal(getRig().book.children.length, 2);
-  for (const activity of ["water_plant", "wash_dishes", "laundry"]) {
+  for (const activity of ["water_plant", "wash_dishes", "laundry", "cook", "snack", "drink"]) {
     member.activity = activity;
     renderer.setResidents(room);
     assert.ok(getRig().prop.visible);

@@ -1,8 +1,8 @@
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
-  const chore = active && motion ? Math.sin(time * 3.8 + phase) : 0;
+  const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
   const speaking = active && rig.talking && motion && Math.sin(time * 1.7 + rig.speakerOffset) > 0;
   const direction = focused ? focusYaw : active ? rig.lookYaw || 0 : 0;
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
@@ -10,12 +10,13 @@ export function applyCharacterMotion(rig, { focused = false, focusYaw = 0, walki
   const pitch = focused ? -0.3 : active && activity === "read" ? 0.24 : 0;
   if (rig.head) rig.head.rotation.set(pitch + nod, turn, focused ? 0.09 : 0, "YXZ");
   if (rig.prop) {
-    rig.prop.visible = !walking;
+    rig.prop.visible = !walking || Boolean(cleaning);
     if (activity === "sweep") {
-      rig.prop.position.set(0.09 + chore * 0.048, 0, 0);
+      rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
     } else {
-      rig.prop.position.set(0, 0.16 + chore * 0.015, 0.135);
+      const sip = activity === "drink" ? (chore + 1) * 0.045 : 0;
+      rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
       rig.prop.rotation.x = activity === "water_plant" ? 0.48 + chore * 0.25 : chore * 0.16;
     }
   }
@@ -41,7 +42,7 @@ export function applyCharacterMotion(rig, { focused = false, focusYaw = 0, walki
     tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
-    arm.rotation.x = walking ? -swing * 0.5 * (index === 0 ? 1 : -1)
+    arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)

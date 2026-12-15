@@ -542,6 +542,28 @@ class SnapshotMixin:
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: ("kitchen_counter", "fridge", "dining_table"),
             }
+            # The three home ticks can take a hungry resident from fridge to
+            # counter to table. A missing or occupied station falls back to
+            # another free food source without interrupting hunger recovery.
+            if (
+                activity == "cook"
+                and not reaction
+                and not coping
+                and member.kind not in PET_KINDS
+            ):
+                stations = ("fridge", "kitchen_counter", "dining_table")
+                stage = slot % 4
+                if stage < len(stations):
+                    station = next(
+                        (
+                            item
+                            for item in room_items
+                            if item.kind == stations[stage] and item.id not in reserved
+                        ),
+                        None,
+                    )
+                    if station:
+                        target_item = station
             planned = activity
             if activity in exclusive:
                 if target_item is None or target_item.id in reserved:
@@ -560,6 +582,13 @@ class SnapshotMixin:
                     )
                 else:
                     reserved.add(target_item.id)
+                    if (
+                        activity == "cook"
+                        and target_item.kind == "dining_table"
+                        and not reaction
+                        and not coping
+                    ):
+                        activity = "snack"
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
                 climate_coped = False if climate_coped is not None else None
@@ -621,6 +650,7 @@ class SnapshotMixin:
                     "kitchen_counter",
                     "bookcase",
                     "plant",
+                    "fridge",
                     "washer",
                     "bathtub",
                 ) or activity in ("music", "vacuum", "airflow"):
