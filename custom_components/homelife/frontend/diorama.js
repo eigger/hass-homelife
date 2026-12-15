@@ -814,7 +814,10 @@ export class DioramaView {
         thought.hidden = true;
       } else {
         const story = key.startsWith("story_") ? member.daily_story : null;
-        const text = `${this.copy[`emotion_${key}`]} · ${(story && storyText(this.copy, story)) ?? this.copy[`thought_${key}`]}`;
+        // A story this language cannot word (unknown kind of request) is the greeting.
+        const told = story ? storyText(this.copy, story) : null;
+        const shown = story && told === null ? `daily_talk_${member.daily_talk}` : key;
+        const text = `${this.copy[`emotion_${shown}`]} · ${told ?? this.copy[`thought_${shown}`]}`;
         if (thought.textContent !== text) thought.textContent = text;
         thought.hidden = false;
         this._setOverlayTransform(thought, pos.x, pos.y - 8);

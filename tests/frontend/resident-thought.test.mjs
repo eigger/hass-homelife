@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
-import { residentThought, residentActivityKey, localizedHabit, adaptationLines, storyText, STORY_KEYS } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { residentThought, residentActivityKey, localizedHabit, adaptationLines, storyText, storyUsable, STORY_KEYS } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("residentThought and localizedHabit prioritize comfort, needs, reactions and activities", () => {
   assert.equal(residentThought({ comfort: "cold", needs: { energy: 5 } }), "cold");
@@ -103,4 +103,27 @@ test("a story told today replaces the plain greeting and recall, in both languag
     assert.equal(storyText(copy, { key: "unknown", params: {} }), null);
     assert.equal(storyText(copy, null), null);
   }
+});
+
+test("a story that needs a {what} it does not have is not told with a hole in it", () => {
+  const holes = [
+    { kind: "request", key: "request_verified", params: {} },
+    { kind: "request", key: "request_naturally", params: { request_kind: "" } },
+    { kind: "memory", key: "milestone_habit", params: { activity: "  " } },
+    { kind: "memory", key: "milestone_friend", params: {} },
+  ];
+  for (const story of holes) {
+    assert.equal(storyUsable(story), false, story.key);
+    assert.equal(residentThought({ daily_talk: "new", daily_story: story }), "daily_talk_new");
+    for (const copy of [messages.en, messages.ko]) assert.equal(storyText(copy, story), null, story.key);
+  }
+  // A kind of request this build has no word for falls back too, never "Thanks for  today."
+  const unknown = { kind: "request", key: "request_verified", params: { request_kind: "teleport" } };
+  for (const copy of [messages.en, messages.ko]) assert.equal(storyText(copy, unknown), null);
+  // Stories that need nothing are still told.
+  assert.equal(storyUsable({ kind: "coping", key: "coped_cold", params: {} }), true);
+  assert.ok(storyText(messages.en, { kind: "coping", key: "coped_cold", params: {} }));
+  // The tropical-night story is time-neutral in both languages (it can be told that evening).
+  assert.equal(messages.ko.thought_story_memory_tropical_night.includes("어젯밤"), false);
+  assert.equal(messages.en.thought_story_memory_tropical_night.toLowerCase().includes("last night"), false);
 });

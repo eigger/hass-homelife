@@ -30,6 +30,7 @@ from .const import (
 from .requests_rules import default_settings
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
+from .room_growth import GrowthMixin
 from .room_lighting import LightingMixin
 from .room_memories import MemoryMixin
 from .room_notices import NoticesMixin
@@ -82,6 +83,7 @@ class RoomRuntime(
     EditingMixin,
     ResidentsMixin,
     SnapshotMixin,
+    GrowthMixin,
     EnvironmentMixin,
     PerceptionMixin,
     RequestsMixin,
@@ -132,6 +134,8 @@ class RoomRuntime(
         self.journal: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
         self._memory_observations: dict[str, dict[str, Any]] = {}
+        # (resident, date:hour) pairs that already tried to tell a story this hour.
+        self._story_tried: set[tuple[str, str]] = set()
         self.season_marker: str | None = None
         self.unlocks: set[str] = set()
         self._light_states: dict[str, str] = {}

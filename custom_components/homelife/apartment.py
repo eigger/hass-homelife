@@ -203,9 +203,7 @@ class ResidentMember:
         self.derive_profile()
         from .growth import clean_growth
 
-        self.growth = clean_growth(
-            self.growth, self.preferences["temperature"]["ideal"]
-        )
+        self.growth = clean_growth(self.growth, self.preferences)
         self.comfort = feelings.clean_number(self.comfort, 80.0, 0.0, 100.0)
         self.discomfort = feelings.clean_discomfort(self.discomfort)
         self.mood = feelings.clean_mood(self.mood)
@@ -977,9 +975,7 @@ class Apartment:
                 member.derive_profile(reset=True)
                 from .growth import clean_growth
 
-                member.growth = clean_growth(
-                    None, member.preferences["temperature"]["ideal"]
-                )
+                member.growth = clean_growth(None, member.preferences)
         if room_id is not None:
             if room_id not in self.spaces:
                 raise HomeAssistantError("invalid_space")

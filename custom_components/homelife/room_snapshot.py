@@ -168,6 +168,7 @@ class SnapshotMixin:
         humidity_readings = self._room_humidity_readings(now)
         lux_readings = self._room_illuminance_readings(now)
         weather = self._weather_condition()
+        exposure = self._exposure_context(now, weather) if update_plan else None
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
@@ -270,10 +271,17 @@ class SnapshotMixin:
             )
             temp_axis = None
             humidity_axis = None
+            humidity_felt = None
             if not pinned:
                 if update_plan and growth.learn_temperature(
                     member,
                     temp_readings.get(current_room_id),
+                    dt_util.as_local(datetime.fromtimestamp(now, UTC)).date(),
+                ):
+                    self._world_dirty = True
+                if update_plan and growth.learn_humidity(
+                    member,
+                    humidity_readings.get(current_room_id),
                     dt_util.as_local(datetime.fromtimestamp(now, UTC)).date(),
                 ):
                     self._world_dirty = True
@@ -305,6 +313,7 @@ class SnapshotMixin:
                     and feelings.pace_humidity(member, humidity_axis, now)
                 ):
                     self._world_dirty = True
+                humidity_felt = humidity_axis
                 if feelings.humidity_calm(member, humidity_axis, now):
                     humidity_axis = None
                 if humidity_axis and not temp_axis and reaction is None and update_plan:
@@ -318,8 +327,12 @@ class SnapshotMixin:
                         weather=weather,
                     )
             climate_axis = temp_axis or humidity_axis
-            comfort = climate_axis or "cozy"
+            # While humidity is lived with (calm) the routine goes on, but the
+            # resident still feels it: comfort says so, as the bubble does.
+            comfort = temp_axis or humidity_felt or "cozy"
             coping: dict[str, str] | None = None
+            # Whether the chosen way of coping really ran (None: no climate coping).
+            climate_coped: bool | None = None
 
             target_item = None
             target_window = None
@@ -354,20 +367,13 @@ class SnapshotMixin:
                 fallback = f"{climate_axis}_rest"
                 kind = member.discomfort[climate_axis].get("coping") or fallback
                 chosen = self._coping_target(kind, room_items, bool(room_windows))
+                climate_coped = chosen is not None
                 if chosen is None:
                     if update_plan:
                         self._coping_abandoned(member, climate_axis)
                     kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
                 coping = {"axis": climate_axis, "kind": kind}
-                if (
-                    update_plan
-                    and climate_axis in feelings.HUMIDITY_AXES
-                    and not member.discomfort[climate_axis].get("ran")
-                ):
-                    # This way of coping really ran (it can be learned from later).
-                    member.discomfort[climate_axis]["ran"] = True
-                    self._world_dirty = True
             elif (
                 weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
             ):
@@ -500,6 +506,7 @@ class SnapshotMixin:
                     reserved.add(target_item.id)
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
+                climate_coped = False if climate_coped is not None else None
                 if update_plan:
                     self._coping_abandoned(member, coping["axis"])
                 coping = (
@@ -507,6 +514,23 @@ class SnapshotMixin:
                     if coping["axis"] in feelings.CLIMATE_AXES
                     else None
                 )
+
+            if (
+                update_plan
+                and not pinned
+                and self._grow_exposure(
+                    member,
+                    exposure,
+                    current_room_id,
+                    activity,
+                    lux_readings.get(current_room_id),
+                    now,
+                )
+            ):
+                self._world_dirty = True
+
+            if update_plan and climate_coped is not None:
+                self._note_coping_ran(member, climate_axis, climate_coped)
 
             if update_plan and activity == "read" and room_lit:
                 before = len(self.traces)
@@ -691,11 +715,32 @@ class SnapshotMixin:
         entry.update(coping=kind, coping_at=now, refuge=options[kind])
         entry.pop("learned", None)
         entry.pop("ran", None)
+        entry.pop("abandoned", None)
         if options[kind]:
             feelings.hold_refuge(member, options[kind], room_id, axis, now)
         else:
             member.refuge = None
         self._world_dirty = True
+
+    def _note_coping_ran(self, member, axis: str, ran: bool) -> None:
+        """Mark whether the chosen way of coping really ran, or the fallback did.
+
+        An abandoned way of coping is neither learned from at the end nor told about;
+        a humidity coping that ran can be learned from (``ran``).
+        """
+        entry = member.discomfort.get(axis)
+        if not entry:
+            return
+        if ran:
+            changed = entry.pop("abandoned", None) is not None
+            if axis in feelings.HUMIDITY_AXES and not entry.get("ran"):
+                entry["ran"] = True
+                changed = True
+        else:
+            changed = not entry.get("abandoned")
+            entry["abandoned"] = True
+        if changed:
+            self._world_dirty = True
 
     def _coping_abandoned(self, member, axis: str) -> None:
         """The chosen way of coping could not be done: remember that it did not work."""
