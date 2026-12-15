@@ -1,14 +1,17 @@
 """Exercise the world store: fresh installs, round trips and starting over."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.const import STATE_OFF
+from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.const import DOMAIN
+from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
@@ -195,56 +198,51 @@ async def test_old_room_file_is_ignored_and_a_new_world_starts(
     assert "homelife.room" in hass_storage
 
 
-async def test_unreadable_save_starts_fresh_without_a_backup(
-    hass, hass_storage, hass_ws_client
-):
-    """A broken world is replaced outright; no copy of it is made."""
-    _seed_world(hass_storage, apartment={"spaces": 3})
-    _, room = await _setup(hass, hass_ws_client)
-    assert "sofa1" not in _ids(room)
-    assert not [key for key in hass_storage if "backup" in key]
-    assert hass_storage["homelife.world"]["data"]["journal"][0]["event"] == (
-        "world_reset"
-    )
-
-
-@pytest.mark.parametrize("garbage", [None, "oops", 7, {"spaces": 3}, {}])
-async def test_garbage_apartment_starts_a_new_world(
-    hass, hass_storage, hass_ws_client, garbage
-):
-    """An unreadable apartment is replaced, not partially restored."""
-    _seed_world(hass_storage, apartment=garbage)
-    _, room = await _setup(hass, hass_ws_client)
-    assert "sofa1" not in _ids(room)
-    assert room["journal"][0]["event"] == "world_reset"
-    assert room["journal"][0]["detail"] == "corrupt"
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [(OSError(), ConfigEntryNotReady), (NotImplementedError(), ConfigEntryError)],
+)
+async def test_load_failure_preserves_world(hass, failure, expected):
+    """Failed reads must never be treated as first installs."""
+    runtime = RoomRuntime(hass)
+    with (
+        patch.object(runtime.store, "async_load", side_effect=failure),
+        patch.object(runtime.store, "async_save") as save,
+        pytest.raises(expected),
+    ):
+        await runtime.async_load()
+    save.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
+        *({"apartment": value} for value in [None, "oops", 7, {"spaces": 3}, {}]),
         {"onboarding": {"state": "nonsense", "light_id": LIGHT}},
         {"onboarding": None},
         {"onboarding": {"state": "done", "light_id": 5}},
     ],
 )
-async def test_bad_onboarding_starts_a_new_world(
-    hass, hass_storage, hass_ws_client, overrides
-):
-    """A world that cannot say where onboarding stands starts over."""
+async def test_invalid_world_is_preserved(hass, hass_storage, overrides):
+    """Invalid worlds stop setup without replacing data."""
     _seed_world(hass_storage, **overrides)
-    _, room = await _setup(hass, hass_ws_client)
-    assert "sofa1" not in _ids(room)
-    assert room["journal"][0]["event"] == "world_reset"
+    runtime = RoomRuntime(hass)
+    with (
+        patch.object(runtime.store, "async_save") as save,
+        pytest.raises(ConfigEntryError),
+    ):
+        await runtime.async_load()
+    save.assert_not_called()
 
 
-async def test_non_dict_save_starts_a_new_world(hass, hass_storage, hass_ws_client):
-    """Even a save that is not a dictionary cannot block setup."""
+@pytest.mark.parametrize("value", [[], {}, ["not", "a", "dict"]])
+async def test_invalid_root_is_preserved(hass, hass_storage, value):
+    """Empty or malformed data differs from a missing store."""
     _seed_world(hass_storage)
-    hass_storage["homelife.world"]["data"] = ["not", "a", "dict"]
-    _, room = await _setup(hass, hass_ws_client)
-    assert room["apartment"]["spaces"]
-    assert room["journal"][0]["event"] == "world_reset"
+    hass_storage["homelife.world"]["data"] = value
+    with pytest.raises(ConfigEntryError):
+        await RoomRuntime(hass).async_load()
+    assert hass_storage["homelife.world"]["data"] == value
 
 
 async def test_wrong_optional_types_do_not_crash_the_load(
@@ -396,16 +394,14 @@ def test_restore_without_the_home_room_is_unreadable():
         Apartment.restore(data)
 
 
-async def test_save_without_the_home_room_starts_a_new_world(
-    hass, hass_storage, hass_ws_client
-):
-    """The unreadable-world path handles a restored plan that lost its bedroom."""
+async def test_save_without_the_home_room_is_preserved(hass, hass_storage):
+    """A plan missing its bedroom must not be overwritten."""
     apartment = Apartment.starter().dump()
     apartment["spaces"] = [s for s in apartment["spaces"] if s["id"] != "home"]
     _seed_world(hass_storage, apartment=apartment)
-    _, room = await _setup(hass, hass_ws_client)
-    assert "home" in [space["id"] for space in room["apartment"]["spaces"]]
-    assert room["journal"][0]["detail"] == "corrupt"
+    with pytest.raises(ConfigEntryError):
+        await RoomRuntime(hass).async_load()
+    assert hass_storage["homelife.world"]["data"]["apartment"] == apartment
 
 
 def test_area_unlinked_is_saved_only_when_set_and_read_tolerantly():

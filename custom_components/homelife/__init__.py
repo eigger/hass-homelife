@@ -51,7 +51,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def _async_register_card_resource(hass: HomeAssistant, version: str) -> None:
+async def _async_register_card_resource(
+    hass: HomeAssistant, entry: HomeLifeConfigEntry, version: str
+) -> None:
     """Add the HomeLife card module to UI-managed dashboard resources."""
     resources = hass.data[lovelace.LOVELACE_DATA].resources
     if not isinstance(resources, ResourceStorageCollection):
@@ -71,8 +73,11 @@ async def _async_register_card_resource(hass: HomeAssistant, version: str) -> No
             outdated_id = resource["id"]
 
     if outdated_id is None:
-        await resources.async_create_item(
+        created = await resources.async_create_item(
             {"res_type": "module", "url": CARD_RESOURCE_URL}
+        )
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "card_resource_id": created["id"]}
         )
     else:
         await resources.async_update_item(outdated_id, {"url": CARD_RESOURCE_URL})
@@ -85,7 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> 
         hass, WorldPreset(entry.data.get(CONF_WORLD_PRESET, WorldPreset.TUTORIAL))
     )
     await runtime.async_load()
-    await _async_register_card_resource(hass, data["version"])
+    await _async_register_card_resource(hass, entry, data["version"])
     await panel_custom.async_register_panel(
         hass,
         DOMAIN,
@@ -116,3 +121,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) ->
 async def async_remove_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> None:
     """Forget the saved world so a re-added integration starts from its chosen preset."""
     await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()
+    resource_id = entry.data.get("card_resource_id")
+    if not resource_id or lovelace.LOVELACE_DATA not in hass.data:
+        return
+    resources = hass.data[lovelace.LOVELACE_DATA].resources
+    if not isinstance(resources, ResourceStorageCollection):
+        return
+    await resources.async_get_info()
+    for resource in resources.async_items():
+        if (
+            resource["id"] == resource_id
+            and resource["url"] == CARD_RESOURCE_URL
+            and resource["type"] == "module"
+        ):
+            await resources.async_delete_item(resource_id)
+            break
