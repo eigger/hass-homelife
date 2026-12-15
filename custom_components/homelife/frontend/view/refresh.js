@@ -311,6 +311,8 @@ export class ViewRefreshMethods {
       renameForm.hidden = true;
     }
 
+    this.refreshRequestable(bindingOpen ? null : info);
+    this.refreshRequestSettings();
     this.refreshFinishForms(selected, info, bindingOpen);
     this.find(".plan-binding").hidden = !bindingOpen;
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);

@@ -987,6 +987,48 @@
 }
 .resident-home-notices button:first-child { flex: 1; min-width: 0; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
 .resident-home-notices button:last-child { flex: 0 0 40px; }
+.resident-requests {
+  display: grid;
+  gap: 6px;
+  width: min(320px, calc(100% - 32px));
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.resident-request, .request-notice {
+  border-radius: 12px;
+  background: #202920f2;
+  color: #f5f1e5;
+  box-shadow: 0 3px 8px #1118;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.request-head { display: flex; align-items: center; gap: 6px; }
+.request-portrait { display: inline-grid; width: 24px; height: 24px; flex: none; }
+.request-portrait svg { width: 100%; height: 100%; }
+.request-text, .request-reaction, .request-status { margin: 6px 0 0; overflow-wrap: anywhere; }
+.request-status, .request-reaction { opacity: 0.85; font-style: italic; }
+.request-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.request-actions button, .request-actions summary, .request-notice button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #f5f1e555;
+  border-radius: 10px;
+  background: #ffffff14;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.request-choices { display: contents; }
+.request-choices[open] { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.request-choices > summary { list-style: none; }
+.request-choices > summary::-webkit-details-marker { display: none; }
+.request-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.request-notice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.object-requestable { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13px; }
+.object-requestable-help, .request-settings-help { margin: 4px 0 0; font-size: 12px; opacity: 0.75; }
+.request-settings-form { display: grid; gap: 8px; margin-top: 12px; }
+.request-settings-form fieldset { display: flex; gap: 8px; flex-wrap: wrap; border: 1px solid #8e9a8d66; border-radius: 10px; }
+.request-settings-form label { display: grid; gap: 2px; font-size: 13px; }
 .diorama-stage[data-resident-open] .diorama-weather { visibility: hidden; }
 .diorama-weather { top: 68px; max-width: min(50%, 230px); padding: 5px 9px; font-size: 12px; }
 .diorama-weather strong, .diorama-weather .weather-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

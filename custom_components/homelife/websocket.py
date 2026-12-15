@@ -31,6 +31,7 @@ from .const import (
     DOMAIN,
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
+    REQUEST_KINDS,
     RESIDENT_KINDS,
     SIGNAL_ROOM,
     VALID_ROTATIONS,
@@ -838,6 +839,77 @@ async def websocket_set_fixture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+_CLOCK = vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/request_settings"})
+@websocket_api.require_admin
+@callback
+def websocket_request_settings(hass, connection, msg) -> None:
+    """Read the house request settings and which objects residents may ask about."""
+    connection.send_result(msg["id"], _runtime(hass).request_settings_data())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_request_settings",
+        vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
+        vol.Optional("daily_limit"): vol.All(int, vol.Range(min=0, max=10)),
+        vol.Optional("presence_entity"): _BINDING,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_request_settings(hass, connection, msg) -> None:
+    """Change the quiet hours, the daily limit or the presence entity."""
+    changes = {
+        key: msg[key]
+        for key in ("quiet_hours", "daily_limit", "presence_entity")
+        if key in msg
+    }
+    runtime = _runtime(hass)
+    runtime.async_set_request_settings(changes)
+    connection.send_result(msg["id"], runtime.request_settings)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_requestable",
+        vol.Required("key"): str,
+        vol.Required("kinds"): [vol.In(REQUEST_KINDS)],
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_requestable(hass, connection, msg) -> None:
+    """Let residents ask about an object (or stop), within the safety policy."""
+    _runtime(hass).async_set_requestable(msg["key"], msg["kinds"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/respond_request",
+        vol.Required("request_id"): str,
+        vol.Required("action"): vol.In(("accept", "defer", "decline")),
+        vol.Optional("defer"): vol.In(("30m", "1h", "tonight")),
+        vol.Optional("reason"): vol.In(("not_now", "i_like_it")),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_respond_request(hass, connection, msg) -> None:
+    """Answer a resident's request. This records the answer and controls nothing."""
+    result = _runtime(hass).async_respond_request(
+        msg["request_id"],
+        msg["action"],
+        user_id=connection.user.id,
+        defer=msg.get("defer"),
+        reason=msg.get("reason"),
+    )
+    connection.send_result(msg["id"], result)
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the HomeLife WebSocket commands."""
@@ -882,5 +954,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_move_fixture,
         websocket_bind_fixture,
         websocket_set_fixture,
+        websocket_request_settings,
+        websocket_set_request_settings,
+        websocket_set_requestable,
+        websocket_respond_request,
     ):
         websocket_api.async_register_command(hass, handler)

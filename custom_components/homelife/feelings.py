@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from hashlib import sha256
 from typing import Any, Protocol
 
-from .const import PET_KINDS
+from .const import PET_KINDS, REQUEST_KINDS
 
 TRAIT_KEYS = ("sociability", "activity", "sensitivity", "independence", "curiosity")
 PRESET_TRAITS: dict[str, dict[str, float]] = {
@@ -72,6 +72,9 @@ STALE_WEIGHT = 0.5
 NEUTRAL_COMFORT = 80.0
 DEFAULT_COPING_VALUE = 0.5
 JITTER = 0.2
+DEFAULT_EXPECTED_ACCEPT = 0.6
+REFUGE_HOLD = 3 * 3600.0  # the longest a resident stays away from a room that was bad
+REFUGE_MARGIN = 0.5  # the origin must be this far inside the comfortable band
 
 # kind -> (base, {trait: coefficient}); weight = base + sum(coefficient * trait).
 COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
@@ -188,6 +191,7 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
             continue
         coping = entry.get("coping")
         refuge = entry.get("refuge")
+        avoid = entry.get("avoid")
         result[axis] = {
             "level": level,
             "since": clean_number(entry.get("since"), 0.0, 0.0, 1e12),
@@ -197,7 +201,43 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
             "coping_at": clean_number(entry.get("coping_at"), 0.0, 0.0, 1e12),
             "refuge": refuge if isinstance(refuge, str) else None,
         }
+        if isinstance(avoid, str) and avoid in COPING_WEIGHTS:
+            result[axis]["avoid"] = avoid
+        if rerolls := int(clean_number(entry.get("rerolls"), 0, 0, 100)):
+            result[axis]["rerolls"] = rerolls
     return result
+
+
+def clean_expected_accept(raw: Any) -> dict[str, float]:
+    """Return how likely each kind of request is expected to be granted."""
+    source = raw if isinstance(raw, dict) else {}
+    return {
+        kind: round(
+            clean_number(source.get(kind), DEFAULT_EXPECTED_ACCEPT),
+            3,
+        )
+        for kind in REQUEST_KINDS
+    }
+
+
+def clean_refuge(raw: Any) -> dict[str, Any] | None:
+    """Keep a well-formed saved refuge, else none."""
+    if not isinstance(raw, dict):
+        return None
+    room, origin, axis = raw.get("room_id"), raw.get("origin"), raw.get("axis")
+    if (
+        not isinstance(room, str)
+        or not isinstance(origin, str)
+        or axis not in AXES
+        or room == origin
+    ):
+        return None
+    return {
+        "room_id": room,
+        "origin": origin,
+        "axis": axis,
+        "at": clean_number(raw.get("at"), 0.0, 0.0, 1e12),
+    }
 
 
 def clean_mood(raw: Any) -> dict[str, Any]:
@@ -238,6 +278,11 @@ def _band(preferences: Mapping[str, Any]) -> tuple[float, float]:
     temperature = preferences["temperature"]
     ideal, tolerance = temperature["ideal"], temperature["tolerance"]
     return ideal - tolerance, ideal + tolerance * HOT_SIDE
+
+
+def comfort_band(preferences: Mapping[str, Any]) -> tuple[float, float]:
+    """The comfortable temperature range (low, high) of a resident."""
+    return _band(preferences)
 
 
 def sensitivity_factor(traits: Mapping[str, float]) -> float:
@@ -310,6 +355,11 @@ def advance_axis(
         "coping_at": entry.get("coping_at", 0.0) if entry and active else 0.0,
         "refuge": entry.get("refuge") if entry and active else None,
     }
+    if entry and active:
+        # Only after a no: the way of coping to skip, and how often it was redone.
+        for key in ("avoid", "rerolls"):
+            if entry.get(key):
+                result[key] = entry[key]
     return result
 
 
@@ -355,6 +405,45 @@ def refuge_room(member) -> str | None:
         if entry and entry.get("active") and entry.get("refuge"):
             return entry["refuge"]
     return None
+
+
+def hold_refuge(member, room_id: str, origin: str, axis: str, now: float) -> None:
+    """Remember where the resident went and which room they left."""
+    member.refuge = {"room_id": room_id, "origin": origin, "axis": axis, "at": now}
+
+
+def sticky_refuge(
+    member,
+    readings: Mapping[str, ReadingLike],
+    lit_rooms: Iterable[str],
+    now: float,
+) -> str | None:
+    """The refuge room while it should still hold, else None.
+
+    A resident who moved to a better room stays there until the room they left is
+    comfortable again, so the room schedule cannot send them straight back. The hold
+    also ends when the refuge itself turns bad, or after REFUGE_HOLD.
+    """
+    hold = member.refuge
+    if not hold or now - hold["at"] > REFUGE_HOLD:
+        return None
+    room, origin, axis = hold["room_id"], hold["origin"], hold["axis"]
+    if axis == "dark":
+        lit = set(lit_rooms)
+        return room if room in lit and origin not in lit else None
+    low, high = _band(member.preferences)
+    here, there = readings.get(room), readings.get(origin)
+    if reading_weight(here) and not low <= here.value <= high:
+        return None
+    if reading_weight(there):
+        comfortable = (
+            there.value >= low + REFUGE_MARGIN
+            if axis == "cold"
+            else there.value <= high - REFUGE_MARGIN
+        )
+        return None if comfortable else room
+    # Nothing is known about the room that was left: stay for a coping hold, then try it.
+    return room if now - hold["at"] < COPING_HOLD else None
 
 
 def better_room(
@@ -452,6 +541,8 @@ def settle_offline(member, elapsed: float) -> None:
             if not active:
                 entry.update(coping=None, refuge=None)
     rate = clamp(elapsed / 3600)
+    if elapsed:
+        member.refuge = None
     member.comfort = round(
         member.comfort + (NEUTRAL_COMFORT - member.comfort) * rate, 1
     )

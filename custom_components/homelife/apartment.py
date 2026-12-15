@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import feelings
+from . import feelings, safety
 from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
 from .simulation import RESIDENT_ID, ROOM_ID
 
@@ -178,6 +178,10 @@ class ResidentMember:
     mood: dict = field(default_factory=dict)
     # Learned expectation of each coping option (it starts neutral; learning comes later).
     coping_value: dict = field(default_factory=dict)
+    # How likely a request of each kind is to be granted, as this resident expects.
+    expected_accept: dict = field(default_factory=dict)
+    # A room moved to for relief: {"room_id", "origin", "axis", "at"}, held until the origin is fine.
+    refuge: dict | None = None
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality and feelings."""
@@ -190,6 +194,8 @@ class ResidentMember:
         self.discomfort = feelings.clean_discomfort(self.discomfort)
         self.mood = feelings.clean_mood(self.mood)
         self.coping_value = feelings.clean_coping_value(self.coping_value)
+        self.expected_accept = feelings.clean_expected_accept(self.expected_accept)
+        self.refuge = feelings.clean_refuge(self.refuge)
 
     def derive_profile(self, *, reset: bool = False) -> None:
         """Fill traits and preferences from personality, kind and id (all, if reset)."""
@@ -218,6 +224,8 @@ class Apartment:
     rotations: dict[str, int] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
     residents: dict[str, ResidentMember] = field(default_factory=dict)
+    # Objects residents may ask about: {"furniture:<id>" | "opening:<id>" | "light:<id>": [kinds]}.
+    requestable: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
@@ -327,6 +335,7 @@ class Apartment:
             rotations,
             labels,
             residents,
+            safety.clean_requestable(data.get("requestable")),
         )
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
@@ -365,6 +374,8 @@ class Apartment:
             discomfort=item.get("discomfort"),
             mood=item.get("mood"),
             coping_value=item.get("coping_value"),
+            expected_accept=item.get("expected_accept"),
+            refuge=item.get("refuge"),
         )
 
     def dump(self) -> dict:
@@ -395,6 +406,9 @@ class Apartment:
             "rotations": dict(self.rotations),
             "labels": dict(self.labels),
             "residents": [asdict(member) for member in self.residents.values()],
+            "requestable": {
+                key: list(kinds) for key, kinds in self.requestable.items()
+            },
         }
 
     def add_space(
@@ -737,7 +751,36 @@ class Apartment:
         self.openings = kept
         self._prune_invalid_bindings()
 
+    def requestable_target(self, key: str) -> tuple[str, str, str] | None:
+        """Resolve a requestable key to (room id, object kind, entity id) if it is bound."""
+        target_type, _, target_id = key.partition(":")
+        if target_type == "furniture" and target_id in self.furniture:
+            item = self.furniture[target_id]
+            entity_id = self.bindings.get(key)
+            return (item.room_id, item.kind, entity_id) if entity_id else None
+        if target_type == "opening" and target_id in self.openings:
+            opening = self.openings[target_id]
+            entity_id = self.bindings.get(key)
+            return (opening.room_id, opening.kind, entity_id) if entity_id else None
+        if target_type == "light" and target_id in self.lights:
+            light = self.lights[target_id]
+            return (
+                (light.room_id, "ceiling_light", light.entity_id)
+                if light.entity_id
+                else None
+            )
+        return None
+
     def _prune_invalid_bindings(self) -> None:
+        self.requestable = (
+            {
+                key: kinds
+                for key, kinds in self.requestable.items()
+                if self.requestable_target(key) is not None
+            }
+            if self.requestable
+            else {}
+        )
         self.bindings = {
             key: entity_id
             for key, entity_id in self.bindings.items()
@@ -782,6 +825,7 @@ class Apartment:
         key = f"{target_type}:{target_id}"
         if entity_id is None:
             self.bindings.pop(key, None)
+            self.requestable.pop(key, None)
         else:
             self.bindings[key] = entity_id
 

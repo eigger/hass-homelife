@@ -21,6 +21,19 @@ const callbacks = new Set();
 const connection = new EventTarget();
 const deferInitialState = new URLSearchParams(location.search).has("defer-initial-state");
 const hasHomeConditions = new URLSearchParams(location.search).has("home-conditions");
+const hasRequests = new URLSearchParams(location.search).has("requests");
+if (hasRequests) {
+  state.requests = [{ id: "rq_1", resident_id: "cat1", resident_name: "Nabi", resident_kind: "cat", kind: "heat", room_id: "home",
+    state: "pending", resolution: null, message: { key: "request_heat", variant: "direct", params: { room_id: "home", temperature: 17.5 } },
+    created_at: 1, updated_at: 1, expires_at: 2, defer_until: null, verify_until: null, response: null }];
+  state.request_settings = { quiet_hours: ["23:00", "08:00"], daily_limit: 3, presence_entity: null };
+  Object.assign(state.apartment, {
+    furniture: [{ id: "ac", room_id: "home", kind: "air_conditioner", x: 50, y: 30 }],
+    furniture_sizes: { air_conditioner: [22, 16] },
+    bindings: { "furniture:ac": { entity_id: "climate.ac", domain: "climate", name: "AC", state: "off" } },
+    request_eligible: { "furniture:ac": ["heat", "cool"] }, requestable: {},
+  });
+}
 if (hasHomeConditions) {
   state.local_date = "2026-12-15";
   state.apartment.residents[0].personality = "playful";
@@ -56,6 +69,24 @@ const hass = { locale: {language:"en"}, states: hasHomeConditions ? { "weather.h
       room.area_name = "Food prep";
       window.fixture.publish();
       return true;
+    }
+    if (hasRequests && data.type === "homelife/request_settings") {
+      return { ...state.request_settings, presence_candidates: [{ entity_id: "person.me", name: "Me", state: "home" }] };
+    }
+    if (hasRequests && data.type === "homelife/set_request_settings") {
+      state.request_settings = { quiet_hours: data.quiet_hours, daily_limit: data.daily_limit, presence_entity: data.presence_entity };
+      window.fixture.publish();
+      return state.request_settings;
+    }
+    if (hasRequests && data.type === "homelife/set_requestable") {
+      state.apartment.requestable = data.kinds.length ? { [data.key]: data.kinds } : {};
+      window.fixture.publish();
+      return true;
+    }
+    if (hasRequests && data.type === "homelife/respond_request") {
+      state.requests[0].state = data.action === "accept" ? "accepted" : "declined";
+      window.fixture.publish();
+      return state.requests[0];
     }
     if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return [];
     if (hasHomeConditions && data.type === "homelife/tomorrow_forecast") return { date: "2026-12-16", entity_id: "weather.home", rain: true };

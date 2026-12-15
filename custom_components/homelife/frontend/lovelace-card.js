@@ -2,6 +2,7 @@ import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
+import { activeRequests, requestCardModel } from "./request-card.js";
 
 // This card deliberately exposes only the existing admin-only subscription.
 export class HomeLifeCard extends HTMLElement {
@@ -19,8 +20,9 @@ export class HomeLifeCard extends HTMLElement {
       .card-loading{display:grid;place-items:center;padding:18px 12px;pointer-events:none}
       .card-loading-box{display:grid;gap:6px;width:min(240px,100%);text-align:center;font-size:.9em}
       .card-loading-box progress{width:100%;height:7px;accent-color:var(--accent-color,#6f8f54)}
+      .requests{display:grid;gap:6px;padding:0 12px 12px;font-size:.85em} .requests p{margin:0;padding:6px 10px;border-radius:10px;background:var(--secondary-background-color,#eef3ea)} .requests small{display:block;opacity:.7}
       :host([mini]) .stage{height:var(--homelife-card-height,220px)}
-    </style><ha-card><div class="toolbar"><label for="room"></label><select id="room"></select><button type="button" class="zoom-in" aria-label="+">+</button><button type="button" class="zoom-out" aria-label="−">−</button><button type="button" class="reset"></button></div><div class="card-loading" role="status" aria-live="polite"><div class="card-loading-box"><strong class="loading-title"></strong><progress class="loading-bar" max="100" value="20"></progress><span class="loading-label"></span></div></div><div class="stage"><canvas aria-hidden="true"></canvas></div><p class="status" role="status"></p><div class="residents" aria-live="polite"></div></ha-card>`;
+    </style><ha-card><div class="toolbar"><label for="room"></label><select id="room"></select><button type="button" class="zoom-in" aria-label="+">+</button><button type="button" class="zoom-out" aria-label="−">−</button><button type="button" class="reset"></button></div><div class="card-loading" role="status" aria-live="polite"><div class="card-loading-box"><strong class="loading-title"></strong><progress class="loading-bar" max="100" value="20"></progress><span class="loading-label"></span></div></div><div class="stage"><canvas aria-hidden="true"></canvas></div><p class="status" role="status"></p><div class="residents" aria-live="polite"></div><div class="requests" aria-live="polite" hidden></div></ha-card>`;
     this.canvas = this.shadowRoot.querySelector("canvas");
     this.select = this.shadowRoot.querySelector("select");
     this.select.addEventListener("change", () => { this.focus = this.select.value; this.applyFocus(); });
@@ -114,7 +116,7 @@ export class HomeLifeCard extends HTMLElement {
     }
   }
   translate() { if (!this.copy) return; this.shadowRoot.querySelector("label").textContent = this.copy.dioramaRoom; this.shadowRoot.querySelector(".reset").textContent = this.copy.frontView; this.shadowRoot.querySelector(".zoom-in").setAttribute("aria-label", this.copy.zoomIn); this.shadowRoot.querySelector(".zoom-out").setAttribute("aria-label", this.copy.zoomOut); if (this.error) this.status(this.error); this.updateLoadingProgress?.(); if (this.room) this.renderInfo(); }
-  showLive(live) { this.shadowRoot.querySelector(".stage").hidden = !live; this.shadowRoot.querySelector(".residents").hidden = !live; this.shadowRoot.querySelector(".toolbar").hidden = !live; if (!live) this.stop(); this.updateLoadingProgress?.(); }
+  showLive(live) { if (!live) this.shadowRoot.querySelector(".requests").hidden = true; this.shadowRoot.querySelector(".stage").hidden = !live; this.shadowRoot.querySelector(".residents").hidden = !live; this.shadowRoot.querySelector(".toolbar").hidden = !live; if (!live) this.stop(); this.updateLoadingProgress?.(); }
   status(key) { this.error = key; const node = this.shadowRoot.querySelector(".status"); node.textContent = key ? (this.copy?.[key] ?? key) : ""; node.hidden = !key; this.updateLoadingProgress?.(); }
   updateLoadingProgress() {
     const box = this.shadowRoot?.querySelector?.(".card-loading");
@@ -179,6 +181,24 @@ export class HomeLifeCard extends HTMLElement {
       list.dataset.sig = resSig;
       list.replaceChildren(...items.map((text) => { const item = document.createElement("span"); item.textContent = text; return item; }));
     }
+    this.renderRequests();
+  }
+  renderRequests() {
+    const host = this.shadowRoot.querySelector(".requests");
+    const world = this.room?.apartment;
+    const open = world && this.copy ? activeRequests(this.room.requests) : [];
+    host.hidden = !open.length;
+    const lines = open.map((request) => {
+      const member = world.residents?.find((item) => item.id === request.resident_id);
+      const space = world.spaces.find((item) => item.id === request.room_id);
+      const name = member?.id === "mori" && member.name === "Mori" ? this.copy.residentName : (member?.name ?? request.resident_name);
+      const model = requestCardModel(request, this.copy, { residentName: name, roomName: space?.name || this.copy[space?.kind] || "", formatTemperature: (value) => `${value}°C` });
+      return [`${name}: ${model.text}`, [model.status, this.copy.requestReadOnly].filter(Boolean).join(" ")];
+    });
+    const sig = JSON.stringify(lines);
+    if (host.dataset.sig === sig) return;
+    host.dataset.sig = sig;
+    host.replaceChildren(...lines.map(([text, note]) => { const line = document.createElement("p"); line.textContent = text; const small = document.createElement("small"); small.textContent = note; line.append(small); return line; }));
   }
   applyFocus() { if (!this.renderer) return; if (this.focus && this.room?.apartment?.spaces.some((space) => space.id === this.focus)) this.renderer.focusRoom(this.focus); else this.renderer.showWholeHome(); this.wake(); }
   stop() { if (this.raf !== undefined) cancelAnimationFrame(this.raf); this.raf = undefined; this.lastFrame = undefined; }

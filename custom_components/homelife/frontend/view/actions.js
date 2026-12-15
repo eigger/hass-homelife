@@ -97,6 +97,16 @@ export class ViewActionMethods {
       if (this.live) this.openMoreInfo(button.dataset.entityId);
       return;
     }
+    if (action === "request-accept") { await this.respondRequest(button.dataset.requestId, "accept"); return; }
+    if (action === "request-defer") {
+      await this.respondRequest(button.dataset.requestId, "defer", { defer: button.dataset.defer });
+      return;
+    }
+    if (action === "request-decline") {
+      await this.respondRequest(button.dataset.requestId, "decline", button.dataset.reason ? { reason: button.dataset.reason } : {});
+      return;
+    }
+    if (action === "dismiss-request-notice") { this.dismissRequestNotice(button.dataset.requestId); return; }
     if (action === "dismiss-home-notice") {
       const key = button.dataset.noticeKey;
       const notice = key === "rain" ? this.rainNotice : this.homeWindows?.get(key);

@@ -1,0 +1,229 @@
+import { portraitIcon } from "../hud-icons.js";
+import {
+  DECLINE_REASONS,
+  DEFER_CHOICES,
+  activeRequests,
+  requestCardModel,
+  requestSignature,
+  unseenNotices,
+} from "../request-card.js";
+import { options } from "./catalog.js";
+
+const NOTICE_MS = 15_000;
+const DEFER_LABEL = { "30m": "requestLater30", "1h": "requestLater1h", tonight: "requestLaterTonight" };
+const REASON_LABEL = { not_now: "requestDeclineNotNow", i_like_it: "requestDeclineLike" };
+
+export class ViewRequestMethods {
+  requestModel(request) {
+    const { copy, world } = this;
+    const space = world?.spaces?.find((item) => item.id === request.room_id);
+    const member = world?.residents?.find((item) => item.id === request.resident_id);
+    const locale = this.language === "ko" ? "ko-KR" : "en-US";
+    return requestCardModel(request, copy, {
+      residentName: member ? this.residentName(member) : request.resident_name,
+      roomName: space ? this.roomName(space) : "",
+      formatTemperature: (value) => this.formatRoomTemp(value),
+      formatTime: (at) => new Date(at * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
+    });
+  }
+
+  // Active requests with answer buttons, plus a short notice once one has ended well or been declined.
+  refreshRequests() {
+    const host = this.find(".resident-requests");
+    const { copy, room } = this;
+    if (!host) return;
+    if (!copy || !room || !this.live || this.editing || this.viewingMode) {
+      host.hidden = true;
+      return;
+    }
+    const requests = room.requests ?? [];
+    const seen = (this.requestNoticesSeen ??= new Set());
+    const notices = (this.requestNotices ??= new Map());
+    if (!this.requestsPrimed) {
+      // What had already ended before this view opened is old news.
+      this.requestsPrimed = true;
+      for (const request of requests) if (!activeRequests([request]).length) seen.add(request.id);
+    }
+    const now = Date.now();
+    for (const request of unseenNotices(requests, seen)) {
+      seen.add(request.id);
+      notices.set(request.id, { request, until: now + NOTICE_MS });
+      clearTimeout(this.requestNoticeTimer);
+      this.requestNoticeTimer = setTimeout(() => this.refreshRequests(), NOTICE_MS + 50);
+    }
+    for (const [id, notice] of notices) if (notice.until <= now) notices.delete(id);
+
+    const cards = activeRequests(requests).map((request) => this.requestModel(request));
+    const noticeCards = [...notices.values()]
+      .map(({ request }) => this.requestModel(request))
+      .filter((model) => model.reaction);
+    host.hidden = !cards.length && !noticeCards.length;
+    const signature = `${this.language}:${this.pending}:${requestSignature([...cards, ...noticeCards])}`;
+    if (host.dataset.signature === signature) return;
+    host.dataset.signature = signature;
+    host.replaceChildren(
+      ...cards.map((model) => this.requestCardElement(model)),
+      ...noticeCards.map((model) => this.requestNoticeElement(model)),
+    );
+    this.overlayCache = null;
+    this.wake();
+  }
+
+  requestCardElement(model) {
+    const { copy } = this;
+    const card = document.createElement("article");
+    card.className = "resident-request";
+    card.dataset.requestId = model.id;
+    card.dataset.state = model.state;
+    const head = document.createElement("div");
+    head.className = "request-head";
+    const portrait = document.createElement("span");
+    portrait.className = "request-portrait";
+    portrait.setAttribute("aria-hidden", "true");
+    if (model.residentKind) portrait.innerHTML = portraitIcon(model.residentKind);
+    const who = document.createElement("strong");
+    who.textContent = copy.requestFrom.replace("{name}", model.residentName).replace("{room}", model.roomName);
+    head.append(portrait, who);
+    const text = document.createElement("p");
+    text.className = "request-text";
+    text.textContent = model.text;
+    card.append(head, text);
+    if (model.reaction && model.state === "accepted") {
+      const reaction = document.createElement("p");
+      reaction.className = "request-reaction";
+      reaction.textContent = model.reaction;
+      card.append(reaction);
+    }
+    if (model.status) {
+      const status = document.createElement("p");
+      status.className = "request-status";
+      status.setAttribute("role", "status");
+      status.textContent = model.status;
+      card.append(status);
+    }
+    if (model.answerable) {
+      const actions = document.createElement("div");
+      actions.className = "request-actions";
+      const button = (label, action, data = {}) => {
+        const element = document.createElement("button");
+        element.type = "button";
+        element.dataset.dioramaAction = action;
+        element.dataset.requestId = model.id;
+        Object.assign(element.dataset, data);
+        element.textContent = label;
+        return element;
+      };
+      const later = document.createElement("details");
+      later.className = "request-choices";
+      const laterSummary = document.createElement("summary");
+      laterSummary.textContent = copy.requestLater;
+      later.append(laterSummary, ...DEFER_CHOICES.map((choice) => button(copy[DEFER_LABEL[choice]], "request-defer", { defer: choice })));
+      const decline = document.createElement("details");
+      decline.className = "request-choices";
+      const declineSummary = document.createElement("summary");
+      declineSummary.textContent = copy.requestDecline;
+      decline.append(
+        declineSummary,
+        button(copy.requestDecline, "request-decline"),
+        ...DECLINE_REASONS.map((reason) => button(copy[REASON_LABEL[reason]], "request-decline", { reason })),
+      );
+      actions.append(button(copy.requestAccept, "request-accept"), later, decline);
+      card.append(actions);
+    }
+    return card;
+  }
+
+  requestNoticeElement(model) {
+    const notice = document.createElement("div");
+    notice.className = "request-notice";
+    notice.dataset.requestId = model.id;
+    const text = document.createElement("span");
+    text.textContent = `${model.residentName} · ${model.reaction}`;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.dataset.dioramaAction = "dismiss-request-notice";
+    close.dataset.requestId = model.id;
+    close.setAttribute("aria-label", this.copy.requestDismiss);
+    close.textContent = "×";
+    notice.append(text, close);
+    return notice;
+  }
+
+  dismissRequestNotice(id) {
+    this.requestNotices?.delete(id);
+    this.refreshRequests();
+  }
+
+  async respondRequest(requestId, action, extras = {}) {
+    if (!this.live || this.pending || !requestId) return;
+    await this.request("respond_request", { request_id: requestId, action, ...extras });
+  }
+
+  // The "residents may ask about this" switch for the selected object.
+  refreshRequestable(info) {
+    const row = this.find(".object-requestable");
+    if (!row) return;
+    const key = info && ["furniture", "opening", "fixture"].includes(info.targetType)
+      ? `${info.targetType === "fixture" ? "light" : info.targetType}:${info.id}` : null;
+    const eligible = key ? (this.world?.request_eligible?.[key] ?? []) : [];
+    const hidden = !this.editing || !eligible.length;
+    row.hidden = hidden;
+    this.find(".object-requestable-help").hidden = hidden;
+    if (hidden) return;
+    const input = row.querySelector("input");
+    input.dataset.key = key;
+    input.checked = (this.world?.requestable?.[key] ?? []).length > 0;
+    input.disabled = this.pending;
+  }
+
+  async toggleRequestable(input) {
+    if (this.pending || !input.dataset.key) return;
+    const key = input.dataset.key;
+    const kinds = input.checked ? (this.world?.request_eligible?.[key] ?? []) : [];
+    const done = await this.request("set_requestable", { key, kinds });
+    if (!done) input.checked = !input.checked;
+  }
+
+  // House-level settings in the editor's settings tab.
+  refreshRequestSettings() {
+    const form = this.find(".request-settings-form");
+    if (!form || !this.copy) return;
+    const settings = this.room?.request_settings;
+    form.hidden = !this.editing || !settings;
+    if (form.hidden) return;
+    if (this.editTab === "settings" && !this.requestSettingsLoading && !this.requestCandidates) {
+      this.requestSettingsLoading = true;
+      void this.request("request_settings").then((data) => {
+        if (data) this.requestCandidates = data.presence_candidates ?? [];
+        this.requestSettingsLoading = false;
+        form.dataset.signature = "";
+        this.refreshRequestSettings();
+      });
+    }
+    const { copy } = this;
+    const candidates = this.requestCandidates ?? [];
+    const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id)]);
+    if (form.dataset.signature === signature || form.contains(this.root.activeElement ?? document.activeElement)) return;
+    form.dataset.signature = signature;
+    form.elements.quietFrom.value = settings.quiet_hours[0];
+    form.elements.quietTo.value = settings.quiet_hours[1];
+    form.elements.dailyLimit.value = settings.daily_limit;
+    const entries = candidates.map((item) => [item.entity_id, `${item.name} (${item.entity_id})`]);
+    if (settings.presence_entity && !entries.some(([id]) => id === settings.presence_entity)) {
+      entries.push([settings.presence_entity, settings.presence_entity]);
+    }
+    options(form.elements.presenceEntity, [["", copy.requestPresenceNone], ...entries], settings.presence_entity ?? "");
+  }
+
+  async saveRequestSettings(event) {
+    event.preventDefault();
+    if (this.pending) return;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity } = event.currentTarget.elements;
+    const done = await this.request("set_request_settings", {
+      quiet_hours: [quietFrom.value, quietTo.value],
+      daily_limit: Number(dailyLimit.value),
+      presence_entity: presenceEntity.value || null,
+    });
+    this.find(".request-settings-status").textContent = done ? this.copy.requestSettingsSaved : "";
+  }
+}

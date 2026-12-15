@@ -73,6 +73,8 @@ class SnapshotMixin:
             "journal": list(self.journal),
             "memories": list(self.memories),
             "unlocks": sorted(self.unlocks),
+            "requests": self._requests_snapshot(),
+            "request_settings": dict(self.request_settings),
         }
 
     def _room_temperatures(self) -> dict[str, float]:
@@ -193,8 +195,16 @@ class SnapshotMixin:
             else:
                 current_room_id = resident_room(member, space_ids, now)
             if not pinned and reaction is None:
-                # A room chosen to cope with discomfort holds until the discomfort fades.
-                refuge = feelings.refuge_room(member)
+                # A room chosen to cope stays chosen until the room that was left is fine.
+                if member.refuge:
+                    refuge = feelings.sticky_refuge(
+                        member, temp_readings, lit_rooms, now
+                    )
+                    if refuge is None and update_plan:
+                        member.refuge = None
+                        self._world_dirty = True
+                else:
+                    refuge = feelings.refuge_room(member)
                 if refuge in self.apartment.spaces:
                     current_room_id = refuge
             social_peer = next(
@@ -557,11 +567,20 @@ class SnapshotMixin:
                 "hot", room_id, readings, member.preferences
             ):
                 options["move_cooler"] = other
+        avoid = entry.get("avoid")
+        if avoid in options and len(options) > 1:
+            del options[avoid]
         key = f"{member.id}:{axis}:{int(entry['since'])}:{int(now // feelings.COPING_HOLD)}"
+        if entry.get("rerolls"):
+            key += f":r{entry['rerolls']}"
         kind = feelings.choose_coping(
             entry["level"], member.traits, member.coping_value, options, key
         )
         entry.update(coping=kind, coping_at=now, refuge=options[kind])
+        if options[kind]:
+            feelings.hold_refuge(member, options[kind], room_id, axis, now)
+        else:
+            member.refuge = None
         self._world_dirty = True
 
     @staticmethod
@@ -620,11 +639,20 @@ class SnapshotMixin:
                 options = {"dark_switch": None}
                 if refuge := self._lit_reading_room(room_id, lit_rooms):
                     options["move_lit"] = refuge
+                avoid = entry.get("avoid")
+                if avoid in options and len(options) > 1:
+                    del options[avoid]
                 key = f"{member.id}:dark:{int(entry['since'])}"
+                if entry.get("rerolls"):
+                    key += f":r{entry['rerolls']}"
                 kind = feelings.choose_coping(
                     entry["level"], member.traits, member.coping_value, options, key
                 )
                 entry.update(coping=kind, coping_at=now, refuge=options[kind])
+                if options[kind]:
+                    feelings.hold_refuge(member, options[kind], room_id, "dark", now)
+                else:
+                    member.refuge = None
                 self._world_dirty = True
             if entry.get("coping") == "move_lit" and entry.get("refuge") in lit_rooms:
                 room_id = entry["refuge"]
@@ -748,4 +776,6 @@ class SnapshotMixin:
             }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        eligible = self._request_eligible()
+        data["request_eligible"] = eligible
         return data
