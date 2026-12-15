@@ -331,9 +331,9 @@ export class DioramaView {
     this.updateLoadingProgress();
   }
 
-  updateLoadingProgress() {
+  updateLoadingProgress(hasRoom = Boolean(this.room?.apartment)) {
     const state = computeLoadingState({
-      hasRoom: Boolean(this.room?.apartment),
+      hasRoom,
       firstFrameRendered: this.firstFrameRendered,
       rendererFailed: this.rendererFailed,
       contextLost: this.contextLost,
@@ -380,6 +380,7 @@ export class DioramaView {
   }
 
   disconnect() {
+    this.cancelScenePreparation();
     this.resetGesture?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
@@ -564,7 +565,13 @@ export class DioramaView {
     });
   }
 
-  update(room, hass, copy, live, pending) {
+  cancelScenePreparation() {
+    if (this.scenePreparationFrame !== undefined) cancelAnimationFrame(this.scenePreparationFrame);
+    this.scenePreparationFrame = undefined;
+    this.prepareScene = undefined;
+  }
+
+  update(room, hass, copy, live, pending, prepareNow = false) {
     this.copy = copy;
     this.live = live;
     this.pending = pending || !live;
@@ -573,12 +580,22 @@ export class DioramaView {
       this.tempUnit = hass.config?.unit_system?.temperature === "°F" ? "°F" : "°C";
     }
 
+    const world = room?.apartment;
+    if (world && !this.renderer && !this.rendererFailed && !this.contextLost && !this.loadError && !prepareNow) {
+      this.updateLoadingProgress(true);
+      this.prepareScene = () => this.update(room, hass, copy, live, pending, true);
+      // Let the browser paint the scene progress before synchronous WebGL setup.
+      this.scenePreparationFrame ??= requestAnimationFrame(() => {
+        this.scenePreparationFrame = requestAnimationFrame(() => this.prepareScene());
+      });
+      return;
+    }
+    this.cancelScenePreparation();
     const hadRenderer = Boolean(this.renderer);
-    const renderer = this.ensureRenderer();
+    const renderer = world && !this.loadError ? this.ensureRenderer() : this.renderer;
     const rendererCreated = !hadRenderer && Boolean(renderer);
     const roomChanged = room !== this.room || (Boolean(room?.apartment) && Boolean(renderer) && !this.signature);
     if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }
-    const world = room?.apartment;
 
     if (roomChanged) {
       this.room = room;
@@ -818,7 +835,7 @@ export class DioramaView {
     }
     try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
     catch (error) { if (gl.isContextLost()) return; throw error; }
-    if (!this.firstFrameRendered) {
+    if (this.world && !this.firstFrameRendered) {
       this.firstFrameRendered = true;
       this.updateLoadingProgress();
     }

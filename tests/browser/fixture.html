@@ -20,9 +20,11 @@ const state = {
 };
 const callbacks = new Set();
 const connection = new EventTarget();
+const deferInitialState = new URLSearchParams(location.search).has("defer-initial-state");
 connection.subscribeMessage = async (fn, message) => {
   if (message.type !== "homelife/subscribe") throw Error("Unexpected subscription");
-  callbacks.add(fn); fn(structuredClone(state));
+  callbacks.add(fn);
+  if (!deferInitialState) fn(structuredClone(state));
   return async () => callbacks.delete(fn);
 };
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
