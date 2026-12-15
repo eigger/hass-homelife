@@ -1,7 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
-import { rgbToHex, disposeObjectTree } from "./shared.js";
-import { applyFurnitureFinish } from "../interior-finishes.js";
-import { FURNITURE_ASSETS } from "./asset-library.js";
+import { rgbToHex } from "./shared.js";
+import { buildFurnitureModel } from "./furniture-models.js";
 
 export function bindingIndicatorColor(binding) {
   const state = binding.state;
@@ -15,85 +14,18 @@ export function bindingIndicatorColor(binding) {
 }
 
 export class SceneFurnitureMethods {
-  _populateAssetFurniture(g, kind, targetW, targetD, lit, ghost, lightColor) {
-    const inst = this.assets?.instantiate?.(kind, targetW, targetD);
-    if (!inst) return null;
-    if (!ghost) this._addShadowBlob(g, targetW * 1.12, targetD * 1.12, 0, 0, 0.58);
-    g.add(inst.meshGroup);
-    let liveTarget = null;
-    if (kind === "desk") {
-      this._addBox(g, 0.24, 0.016, 0.18, 0.12, inst.height + 0.008, 0, this.kit.matStainless);
-      const scr = this._addBox(g, 0.24, 0.16, 0.014, 0.12, inst.height + 0.08, -0.085, this.kit.matMetalDark);
-      scr.rotation.x = -0.22;
-    } else if (kind === "console" && !ghost) {
-      const lamp = this._addPracticalLamp(g, 0, inst.height + 0.06, 0.14, "#ffc175", 1.25, 3.4, 0.075, lit, 1);
-      liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffc175" };
-    } else if (kind === "side_table" && !ghost) {
-      const lamp = this._addPracticalLamp(g, 0, inst.height + 0.07, 0, "#ffba6b", 1.1, 3.0, 0.08, lit, 1);
-      liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffba6b" };
-    } else if (kind === "floor_lamp" && !ghost) {
-      const lamp = this._addPracticalLamp(g, 0, inst.height - 0.16, 0, lightColor, 1.35, 3.6, 0.06, lit, 2);
-      liveTarget = { kind: "floor_lamp", ...lamp, defaultColor: lightColor };
-    }
-    return { liveTarget, height: inst.height };
-  }
-
-  _onAssetReady(kind) {
-    if (this._disposed) return;
-    let upgraded = false;
-    for (const [itemId, info] of this.furnitureGroups ?? []) {
-      const pending = info.group?.userData?.pendingAsset;
-      if (!pending || pending.kind !== kind) continue;
-      const g = info.group;
-      const orbEntry = this.bindingIndicators?.get(`furniture:${itemId}`);
-      if (orbEntry?.orb && orbEntry.orb.parent === g) g.remove(orbEntry.orb);
-      const oldLive = g.userData.liveTarget;
-      if (oldLive?.request) {
-        this.practicalRequests = this.practicalRequests.filter((r) => r !== oldLive.request);
-      }
-      disposeObjectTree(g, this.sharedMaterials, this.sharedGeometries);
-      g.clear();
-      g.scale.set(1, 1, 1);
-
-      const built = this._populateAssetFurniture(g, kind, pending.targetW, pending.targetD, pending.lit, false, pending.lightColor);
-      if (!built) continue;
-      delete g.userData.pendingAsset;
-      g.userData.liveTarget = built.liveTarget;
-      if (built.liveTarget && pending.space) {
-        this.furnitureLiveTargets.set(itemId, { item: pending.item, space: pending.space, target: built.liveTarget });
-      }
-      if (pending.item) applyFurnitureFinish(g, pending.item, this.sharedMaterials);
-      if (orbEntry?.orb) g.add(orbEntry.orb);
-      if (g.userData.pick) this._tagPick(g, g.userData.pick);
-      upgraded = true;
-    }
-    if (this.activeDraft?.kind === kind) {
-      this.setDraft(this.activeDraft);
-      upgraded = true;
-    }
-    if (upgraded) {
-      if (this._lastRoom) this.updateLiveState(this._lastRoom);
-      else this._assignPracticalLightPool?.();
-      this.renderer.shadowMap.needsUpdate = true;
-      this.onAssetUpgrade?.();
-    }
-  }
-
   _buildFurnitureItem(parent, kind, x, z, targetW, targetD, lit = true, ghost = false, lightColor = "#ffbe6f", binding = null) {
     let g;
     let liveTarget = null;
-    let pendingAsset = false;
     if (kind === "plant") {
       g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)));
     } else {
       g = new THREE.Group();
       g.position.set(x, 0, z);
 
-      const assetBuilt = FURNITURE_ASSETS[kind]
-        ? this._populateAssetFurniture(g, kind, targetW, targetD, lit, ghost, lightColor)
-        : null;
-      if (assetBuilt) {
-        liveTarget = assetBuilt.liveTarget;
+      const modelBuilt = buildFurnitureModel(this, g, kind, targetW, targetD, { lit, ghost, lightColor });
+      if (modelBuilt) {
+        liveTarget = modelBuilt.liveTarget;
       } else if (kind === "rug" || kind === "runner_rug") {
         this._addBox(
           g,
@@ -112,61 +44,6 @@ export class SceneFurnitureMethods {
           false,
           true
         );
-      } else if (kind === "chair") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 0.58 * 1.15, 0.56 * 1.15, 0, 0, 0.62);
-        const coral = this._stdMat("#d57a62", 0.86);
-        const cushion = this._stdMat("#e39179", 0.88);
-        this._addRoundedBox(g, 0.54, 0.18, 0.52, 0, 0.15, 0, coral, 0.035);
-        this._addRoundedBox(g, 0.54, 0.4, 0.13, 0, 0.38, -0.19, coral, 0.035);
-        this._addRoundedBox(g, 0.1, 0.24, 0.46, -0.23, 0.28, 0.02, coral, 0.025);
-        this._addRoundedBox(g, 0.1, 0.24, 0.46, 0.23, 0.28, 0.02, coral, 0.025);
-        this._addRoundedBox(g, 0.36, 0.08, 0.36, 0, 0.27, 0.04, cushion, 0.025);
-        g.scale.set(targetW / 0.58, 1, targetD / 0.56);
-      } else if (kind === "sofa") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 1.2 * 1.15, 0.62 * 1.15, 0, 0, 0.62);
-        const olive = this._stdMat("#768658", 0.88);
-        const seat = this._stdMat("#879867", 0.88);
-        this._addRoundedBox(g, 1.18, 0.2, 0.58, 0, 0.16, 0, olive, 0.035);
-        this._addRoundedBox(g, 1.18, 0.4, 0.14, 0, 0.35, -0.22, olive, 0.035);
-        this._addRoundedBox(g, 0.12, 0.28, 0.52, -0.53, 0.28, 0.02, olive, 0.028);
-        this._addRoundedBox(g, 0.12, 0.28, 0.52, 0.53, 0.28, 0.02, olive, 0.028);
-        this._addRoundedBox(g, 0.92, 0.09, 0.4, 0, 0.28, 0.05, seat, 0.025);
-        this._addRoundedBox(g, 0.22, 0.18, 0.12, -0.32, 0.39, -0.07, this._stdMat("#e9e0d2", 0.9), 0.028);
-        this._addRoundedBox(g, 0.28, 0.06, 0.34, 0.32, 0.32, 0.14, this._stdMat("#ebe1d3", 0.92), 0.02);
-        g.scale.set(targetW / 1.2, 1, targetD / 0.62);
-      } else if (kind === "bed") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 1.04 * 1.15, 1.24 * 1.15, 0, 0, 0.62);
-        this._addRoundedBox(g, 1.0, 0.6, 0.1, 0, 0.32, -0.56, this._stdMat("#8c847c", 0.85), 0.03);
-        this._addRoundedBox(g, 0.98, 0.2, 1.16, 0, 0.12, 0.02, this._stdMat("#f6f2eb", 0.85), 0.03);
-        this._addRoundedBox(g, 1.0, 0.13, 0.82, 0, 0.2, 0.19, this._stdMat("#587385", 0.88), 0.03);
-        this._addRoundedBox(g, 1.02, 0.055, 0.28, 0, 0.27, 0.44, this._stdMat("#e8dfd0", 0.9), 0.018);
-        this._addRoundedBox(g, 0.38, 0.11, 0.24, -0.22, 0.28, -0.37, this._stdMat("#f5efe6", 0.9), 0.03);
-        this._addRoundedBox(g, 0.38, 0.11, 0.24, 0.22, 0.28, -0.37, this._stdMat("#3d5566", 0.9), 0.03);
-        g.scale.set(targetW / 1.04, 1, targetD / 1.24);
-      } else if (kind === "desk") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 0.96, 0.55, 0, 0, 0.62);
-        this._addBox(g, 0.88, 0.04, 0.46, 0, 0.48, 0, this.kit.matWoodLight);
-        for (const [lx, lz] of [[-0.38, -0.18], [0.38, -0.18], [-0.38, 0.18], [0.38, 0.18]]) {
-          this._addBox(g, 0.036, 0.48, 0.036, lx, 0.24, lz, this.kit.matMetalDark);
-        }
-        this._addBox(g, 0.24, 0.016, 0.18, 0.12, 0.51, 0, this.kit.matStainless);
-        const scr = this._addBox(g, 0.24, 0.16, 0.014, 0.12, 0.58, -0.085, this.kit.matMetalDark);
-        scr.rotation.x = -0.22;
-        g.scale.set(targetW / 0.9, 1, targetD / 0.52);
-      } else if (kind === "console") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 0.36, 0.72, 0, 0, 0.55);
-        this._addBox(g, 0.28, 0.48, 0.68, 0, 0.25, 0, this.kit.matWoodLight);
-        this._addBox(g, 0.3, 0.03, 0.7, 0, 0.5, 0, this.kit.matWoodMid);
-        if (!ghost) {
-          const lamp = this._addPracticalLamp(g, 0, 0.57, 0.16, "#ffc175", 1.25, 3.4, 0.075, lit, 1);
-          liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffc175" };
-        }
-        g.scale.set(targetW / 0.32, 1, targetD / 0.72);
       } else if (kind === "kitchen_counter") {
         if (!ghost) this._addShadowBlob(g, 1.12, 0.58, 0, 0, 0.62);
         this._addRoundedBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, this._stdMat("#9c9186", 0.8), 0.026);
@@ -187,23 +64,6 @@ export class SceneFurnitureMethods {
         this._addRoundedBox(g, 0.025, 0.32, 0.025, 0.19, 0.94, 0.248, this.kit.matMetalDark, 0.008);
         this._addRoundedBox(g, 0.025, 0.38, 0.025, 0.19, 0.46, 0.248, this.kit.matMetalDark, 0.008);
         g.scale.set(targetW / 0.56, 1, targetD / 0.52);
-      } else if (kind === "dining_table") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 0.98, 0.72, 0, 0, 0.58);
-        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.038, 22), this.kit.matWoodLight);
-        top.position.y = 0.46;
-        top.castShadow = true;
-        g.add(top);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.44, 12), this.kit.matWoodMid);
-        leg.position.y = 0.22;
-        g.add(leg);
-        const teal = this._stdMat("#5e8392", 0.84);
-        for (const offset of [-0.38, 0.38]) {
-          this._addBox(g, 0.24, 0.055, 0.24, offset, 0.27, 0, teal);
-          this._addBox(g, 0.045, 0.25, 0.24, offset + (offset < 0 ? -0.1 : 0.1), 0.4, 0, teal);
-          this._addBox(g, 0.035, 0.24, 0.035, offset, 0.13, 0, this.kit.matMetalDark);
-        }
-        g.scale.set(targetW / 1.04, 1, targetD / 0.68);
       } else if (kind === "bathtub") {
         if (!ghost) this._addShadowBlob(g, 1.02, 0.78, 0, 0, 0.58);
         const whiteCer = this._stdMat("#f6f8f8", 0.38);
@@ -329,90 +189,6 @@ export class SceneFurnitureMethods {
         g.add(glassDoor);
         this._addBox(g, 0.46, 0.08, 0.02, 0, 0.59, 0.265, this.kit.matMetalDark);
         g.scale.set(targetW / 0.58, 1, targetD / 0.56);
-      } else if (kind === "floor_lamp") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        if (!ghost) this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.5);
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.03, 16), this.kit.matMetalDark);
-        base.position.y = 0.015;
-        g.add(base);
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.96, 10), this.kit.matWoodMid);
-        pole.position.y = 0.49;
-        pole.castShadow = true;
-        g.add(pole);
-        const shadeMat = new THREE.MeshStandardMaterial({
-          color: lit ? "#fff3db" : "#d9d2c5",
-          emissive: lightColor,
-          emissiveIntensity: lit ? 0.65 : 0,
-          roughness: 0.6,
-        });
-        const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.22, 16), shadeMat);
-        shade.position.y = 1.03;
-        shade.castShadow = true;
-        g.add(shade);
-        if (!ghost) {
-          const lamp = this._addPracticalLamp(g, 0, 1.0, 0, lightColor, 1.35, 3.6, 0.05, lit, 2);
-          liveTarget = { kind: "floor_lamp", outerShadeMat: shadeMat, ...lamp };
-        }
-        g.scale.set(targetW / 0.36, 1, targetD / 0.36);
-      } else if (kind === "bookcase" || kind === "dresser") {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        const shelf = kind === "bookcase";
-        if (shelf) {
-          if (!ghost) this._addShadowBlob(g, 0.92 * 1.15, 0.38 * 1.15, 0, 0, 0.62);
-          this._addBox(g, 0.9, 1.1, 0.04, 0, 0.56, -0.14, this.kit.matWoodMid);
-          for (const lx of [-0.43, 0.43]) this._addBox(g, 0.035, 1.12, 0.32, lx, 0.56, 0, this.kit.matMetalDark);
-          for (let row = 0; row < 4; row++) {
-            const sy = 0.12 + row * 0.32;
-            this._addBox(g, 0.86, 0.03, 0.3, 0, sy, 0, this.kit.matWoodLight);
-            if (row < 3) {
-              for (let b = 0; b < 4; b++) {
-                this._addBox(
-                  g,
-                  0.06,
-                  0.17 + (b % 2) * 0.04,
-                  0.2,
-                  -0.3 + b * 0.09,
-                  sy + 0.1,
-                  0,
-                  this._stdMat(["#d68b72", "#698796", "#e4c98c", "#749272"][b], 0.82)
-                );
-              }
-            }
-          }
-          g.scale.set(targetW / 0.92, 1, targetD / 0.38);
-        } else {
-          if (!ghost) this._addShadowBlob(g, 0.82 * 1.15, 0.46 * 1.15, 0, 0, 0.62);
-          this._addBox(g, 0.78, 0.48, 0.42, 0, 0.25, 0, this.kit.matWoodLight);
-          this._addBox(g, 0.72, 0.18, 0.03, 0, 0.35, 0.22, this.kit.matWoodMid);
-          this._addBox(g, 0.72, 0.18, 0.03, 0, 0.14, 0.22, this.kit.matWoodMid);
-          g.scale.set(targetW / 0.82, 1, targetD / 0.46);
-        }
-      } else {
-        if (FURNITURE_ASSETS[kind]) pendingAsset = true;
-        // table or side_table
-        const round = kind === "side_table";
-        if (round) {
-          if (!ghost) this._addShadowBlob(g, 0.5 * 1.15, 0.5 * 1.15, 0, 0, 0.62);
-          const top = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 20), this.kit.matWoodLight);
-          top.position.y = 0.36;
-          top.castShadow = true;
-          g.add(top);
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.34, 12), this.kit.matWoodMid);
-          leg.position.y = 0.17;
-          g.add(leg);
-          if (!ghost) {
-            const lamp = this._addPracticalLamp(g, 0, 0.45, 0, "#ffba6b", 1.1, 3.0, 0.08, lit, 1);
-            liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffba6b" };
-          }
-          g.scale.set(targetW / 0.5, 1, targetD / 0.5);
-        } else {
-          if (!ghost) this._addShadowBlob(g, 0.82 * 1.15, 0.6 * 1.15, 0, 0, 0.62);
-          this._addBox(g, 0.78, 0.045, 0.56, 0, 0.42, 0, this.kit.matWoodLight);
-          for (const [lx, lz] of [[-0.33, -0.22], [0.33, -0.22], [-0.33, 0.22], [0.33, 0.22]]) {
-            this._addBox(g, 0.04, 0.41, 0.04, lx, 0.205, lz, this.kit.matWoodMid);
-          }
-          g.scale.set(targetW / 0.82, 1, targetD / 0.6);
-        }
       }
       parent.add(g);
     }
@@ -436,9 +212,8 @@ export class SceneFurnitureMethods {
         obj.castShadow = false;
         obj.receiveShadow = false;
       });
-    } else {
-      if (liveTarget) g.userData.liveTarget = liveTarget;
-      if (pendingAsset) g.userData.pendingAsset = { kind, targetW, targetD, lit, lightColor };
+    } else if (liveTarget) {
+      g.userData.liveTarget = liveTarget;
     }
     return g;
   }

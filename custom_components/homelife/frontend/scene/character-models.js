@@ -592,6 +592,24 @@ function buildMori(g, accentColor, readingBook) {
   }
 }
 
+export const PROCEDURAL_CHARACTER_KINDS = [
+  "mori",
+  "person_casual",
+  "person_cozy",
+  "person_glasses",
+  "person_formal",
+  "person_active",
+  "person_classic",
+  "person_relaxed",
+  "person_maker",
+  "robot",
+  "cat",
+  "dog",
+  "dog_shiba",
+  "dog_husky",
+  "fox",
+];
+
 export function buildCharacterModel(ctx, g, kind, accentColor, { readingBook = false, x = 0, z = 0 } = {}) {
   if (kind === "mori") {
     buildMori(g, accentColor, readingBook);

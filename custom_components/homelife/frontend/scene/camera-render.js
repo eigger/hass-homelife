@@ -369,7 +369,6 @@ export class SceneCameraRenderMethods {
     this.envRenderTarget = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
-    this.assets?.dispose?.();
     this.pool?.dispose?.();
     this.kit.dispose();
     this.renderer.dispose();

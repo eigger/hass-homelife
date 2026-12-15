@@ -135,7 +135,10 @@ class EditingMixin:
         """Move a structural shared-wall door opening."""
         door = self.apartment.move_door(x, y, axis, room_id, side, offset)
         self._changed(dt_util.utcnow().timestamp())
-        return asdict(door)
+        payload = asdict(door)
+        if payload.get("color") == "default":
+            payload.pop("color", None)
+        return payload
 
     @callback
     def async_remove_door(self, x: float, y: float, axis: str) -> None:
@@ -380,6 +383,18 @@ class EditingMixin:
     ) -> None:
         """Apply a furniture finish and publish the updated home."""
         self.apartment.set_furniture_finish(item_id, color, material)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_opening_finish(self, opening_id: str, color: str) -> None:
+        """Apply an opening color and publish the updated home."""
+        self.apartment.set_opening_finish(opening_id, color)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_door_finish(self, x: float, y: float, axis: str, color: str) -> None:
+        """Apply a shared-wall door color and publish the updated home."""
+        self.apartment.set_door_finish(x, y, axis, color)
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

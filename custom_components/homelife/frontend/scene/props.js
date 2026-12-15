@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { OPENING_COLORS } from "../interior-finishes.js";
 import { WALL_T, WALL_H, MID_H, CAP_H, YARD_Y } from "./shared.js";
 
 export class ScenePropMethods {
@@ -129,34 +130,82 @@ export class ScenePropMethods {
     g.scale.setScalar(scale);
     this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, 0.004);
 
+    // Three short wooden feet + ceramic pot with terracotta rim collar
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.3;
+      const foot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.011, 0.028, 8),
+        this.kit.matWoodMid
+      );
+      foot.position.set(Math.cos(a) * 0.068, 0.014, Math.sin(a) * 0.068);
+      foot.castShadow = true;
+      g.add(foot);
+    }
+
     const pot = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.085, 0.19, 14),
-      this._stdMat("#e8e3d9", 0.78)
+      new THREE.CylinderGeometry(0.115, 0.088, 0.185, 16),
+      this._stdMat("#efe9de", 0.72)
     );
-    pot.position.y = 0.095;
+    pot.position.y = 0.112;
     pot.castShadow = true;
+    pot.receiveShadow = true;
     g.add(pot);
 
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.121, 0.118, 0.036, 16),
+      this._stdMat("#d68868", 0.78)
+    );
+    rim.position.y = 0.194;
+    rim.castShadow = true;
+    g.add(rim);
+
     const soil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.095, 0.095, 0.02, 12),
+      new THREE.CylinderGeometry(0.102, 0.102, 0.02, 12),
       this._stdMat("#4e3929", 0.92)
     );
-    soil.position.y = 0.185;
+    soil.position.y = 0.202;
     g.add(soil);
 
-    const leafColors = ["#5d8746", "#6c9952", "#4e753b", "#7ca85f"];
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2;
-      const height = 0.27 + (i % 3) * 0.09;
-      const r = 0.055 + (i % 2) * 0.045;
+    // Slender angled stems & multi-tiered botanical foliage blades
+    const stemMat = this._stdMat("#4c743a", 0.8);
+    const leafColors = ["#4a7a3b", "#5d8f48", "#70a357", "#83b566"];
+    const stems = [
+      [0.0, 0.0, 0.19, 0.0, 0.0],
+      [0.04, 0.02, 0.17, 0.22, -0.18],
+      [-0.045, 0.015, 0.16, -0.24, 0.16],
+      [0.015, -0.045, 0.15, 0.14, 0.24],
+      [-0.02, -0.04, 0.14, -0.18, -0.22],
+      [0.025, 0.04, 0.13, 0.28, 0.12],
+    ];
+    for (const [sx, sz, h, rx, rz] of stems) {
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, h, 8), stemMat);
+      stem.position.set(sx, 0.2 + h * 0.45, sz);
+      stem.rotation.set(rx, 0, rz);
+      g.add(stem);
+    }
+
+    const leaves = [
+      [0.0, 0.39, 0.0, 0.0, 0.12, 0.15, 0.095, 0],
+      [-0.065, 0.35, 0.045, 0.42, 0.32, 0.45, 0.088, 1],
+      [0.07, 0.36, 0.035, -0.35, -0.28, 0.42, 0.088, 2],
+      [0.02, 0.34, -0.07, 0.38, -0.1, -0.4, 0.085, 3],
+      [-0.04, 0.33, -0.055, -0.32, 0.24, -0.36, 0.084, 0],
+      [0.095, 0.29, 0.055, 0.55, -0.45, 0.5, 0.08, 2],
+      [-0.095, 0.28, 0.05, 0.52, 0.48, -0.45, 0.08, 3],
+      [0.085, 0.27, -0.06, -0.48, -0.42, 0.38, 0.078, 1],
+      [-0.08, 0.27, -0.065, -0.45, 0.45, -0.38, 0.078, 2],
+      [0.0, 0.29, 0.09, 0.65, 0.0, 0.1, 0.076, 3],
+      [0.0, 0.28, -0.09, -0.62, 0.0, -0.1, 0.076, 1],
+    ];
+    for (const [lx, ly, lz, rx, ry, rz, size, ci] of leaves) {
       const leaf = new THREE.Mesh(
-        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.08, 10, 8),
-        this._stdMat(leafColors[i % leafColors.length], 0.8)
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(size, 10, 8),
+        this._stdMat(leafColors[ci % leafColors.length], 0.78)
       );
-      if (this.pool) leaf.scale.set(0.08 * 1.2, 0.08 * 0.55, 0.08 * 0.8);
-      else leaf.scale.set(1.2, 0.55, 0.8);
-      leaf.position.set(Math.cos(angle) * r, height, Math.sin(angle) * r);
-      leaf.rotation.set(0.3, -angle, 0.25);
+      if (this.pool) leaf.scale.set(size * 0.85, size * 0.36, size * 1.38);
+      else leaf.scale.set(0.85, 0.36, 1.38);
+      leaf.position.set(lx, ly, lz);
+      leaf.rotation.set(rx, ry, rz);
       leaf.castShadow = true;
       g.add(leaf);
     }
@@ -174,30 +223,105 @@ export class ScenePropMethods {
     parent.add(g);
   }
 
-  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster) {
+  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster, interiorSign = 1, { joinLeft = false, joinRight = false, color = "default" } = {}) {
     const group = new THREE.Group();
     group.position.set(wx, 0, wz);
     if (axis === "vertical") group.rotation.y = -Math.PI / 2;
 
+    const baseboardMat = this._stdMat("#f0e9dd", 0.82);
     if (sillH > 0.01) this._addBox(group, len, sillH, WALL_T, 0, sillH / 2, 0, wallMaterial);
+    if (sillH > 0.1) {
+      this._addBox(group, len, 0.068, WALL_T + 0.016, 0, 0.034, 0, baseboardMat);
+    }
     const topH = Math.max(0.04, height - (sillH + winH));
     this._addBox(group, len, topH, WALL_T, 0, height - topH / 2, 0, wallMaterial);
     this._addRoundedBox(group, len + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
 
+    // Projecting window sill ledge kept within cell bounds (flush on joined edges)
+    if (sillH > 0.05) {
+      const sillLeft = joinLeft ? -len / 2 : -len / 2 + 0.004;
+      const sillRight = joinRight ? len / 2 : len / 2 - 0.004;
+      this._addRoundedBox(
+        group,
+        sillRight - sillLeft,
+        0.036,
+        WALL_T + 0.065,
+        (sillLeft + sillRight) / 2,
+        sillH,
+        0,
+        this._stdMat("#e7dccb", 0.78),
+        0.01
+      );
+    }
+
     const frameT = 0.04;
+    const customHex = OPENING_COLORS[color] ?? null;
+    const closedColor = customHex ?? "#2d333b";
+    const openColor = customHex ?? "#4e8ca3";
+    const woodFrame = color === "oak" || color === "walnut";
     const frameMat = new THREE.MeshStandardMaterial({
-      color: isOpen ? "#4e8ca3" : "#2d333b",
-      roughness: isOpen ? 0.45 : 0.45,
-      metalness: isOpen ? 0.1 : 0.45,
+      color: isOpen ? openColor : closedColor,
+      roughness: customHex ? (woodFrame ? 0.72 : 0.48) : 0.45,
+      metalness: customHex ? (woodFrame ? 0.04 : 0.18) : (isOpen ? 0.1 : 0.45),
     });
     const panes = len > 0.85 ? 2 : 1;
+    const stileOffset = len / 2 - frameT / 2;
     for (let i = 0; i <= panes; i++) {
-      this._addBox(group, frameT, winH, WALL_T * 0.68, -len / 2 + (len * i) / panes, sillH + winH / 2, 0, frameMat);
+      const sx = panes === 1
+        ? (i === 0 ? -stileOffset : stileOffset)
+        : -stileOffset + (stileOffset * 2 * i) / panes;
+      this._addBox(group, frameT, winH, WALL_T * 0.68, sx, sillH + winH / 2, 0, frameMat);
     }
     this._addBox(group, len, frameT, WALL_T * 0.68, 0, sillH + frameT / 2, 0, frameMat);
     this._addBox(group, len, frameT, WALL_T * 0.68, 0, sillH + winH - frameT / 2, 0, frameMat);
+    // Horizontal transom bar across upper third + subtle cream inner sash trim & latch
+    this._addBox(group, len - frameT * 2, 0.022, WALL_T * 0.55, 0, sillH + winH * 0.72, 0, frameMat);
+    const sashTrimMat = this._stdMat("#f4efe6", 0.76);
+    this._addBox(group, len - frameT * 2, 0.016, WALL_T * 0.56, 0, sillH + frameT + 0.008, 0, sashTrimMat, false, false);
+    this._addBox(group, 0.022, 0.032, WALL_T * 0.74, 0, sillH + winH * 0.44, 0, this.kit.matStainless, false, false);
 
-    const glassW = len - frameT;
+    // Interior-facing curtain rod and soft tied linen drapes (omitting interior edges on joined windows)
+    if (sillH > 0.05 && winH >= 0.45) {
+      const zIn = interiorSign * (WALL_T / 2 + 0.026);
+      const rodY = Math.min(height - 0.03, sillH + winH + 0.045);
+      const rodLeft = joinLeft ? -len / 2 : -len / 2 + 0.024;
+      const rodRight = joinRight ? len / 2 : len / 2 - 0.024;
+      const rodLen = Math.max(0.1, rodRight - rodLeft);
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.008, 0.008, rodLen, 8),
+        this.kit.matMetalDark
+      );
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set((rodLeft + rodRight) / 2, rodY, zIn);
+      group.add(rod);
+      if (!joinLeft) {
+        const finialL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.kit.matMetalDark);
+        finialL.position.set(rodLeft, rodY, zIn);
+        group.add(finialL);
+      }
+      if (!joinRight) {
+        const finialR = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.kit.matMetalDark);
+        finialR.position.set(rodRight, rodY, zIn);
+        group.add(finialR);
+      }
+
+      const curtainMat = this._stdMat("#f3ece0", 0.9);
+      const tieMat = this._stdMat("#c2a98b", 0.84);
+      const curtainH = winH + 0.08;
+      const curtainY = rodY - curtainH / 2 - 0.005;
+      if (!joinLeft) {
+        const cx = -len / 2 + 0.095;
+        this._addRoundedBox(group, 0.15, curtainH, 0.028, cx, curtainY, zIn, curtainMat, 0.01, true, false);
+        this._addRoundedBox(group, 0.158, 0.022, 0.034, cx, curtainY - curtainH * 0.12, zIn, tieMat, 0.006, false, false);
+      }
+      if (!joinRight) {
+        const cx = len / 2 - 0.095;
+        this._addRoundedBox(group, 0.15, curtainH, 0.028, cx, curtainY, zIn, curtainMat, 0.01, true, false);
+        this._addRoundedBox(group, 0.158, 0.022, 0.034, cx, curtainY - curtainH * 0.12, zIn, tieMat, 0.006, false, false);
+      }
+    }
+
+    const glassW = len - frameT * 2;
     const glassH = winH - frameT;
     const glass = new THREE.Mesh(
       this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
@@ -220,7 +344,18 @@ export class ScenePropMethods {
       false
     );
     hit.visible = false;
-    group.userData.animTarget = { kind: "window", glass, glassW, glassH, len, sillH, winH, frameMat };
+    group.userData.animTarget = {
+      kind: "window",
+      glass,
+      glassW,
+      glassH,
+      len,
+      sillH,
+      winH,
+      frameMat,
+      closedColor,
+      openColor,
+    };
     parent.add(group);
     return group;
   }
@@ -231,14 +366,17 @@ export class ScenePropMethods {
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
     this._addBox(g, length, height, WALL_T, 0, height / 2, 0, wallMaterial);
+    // Warm cream baseboard molding along the wall floor edge
+    this._addBox(g, length, 0.068, WALL_T + 0.016, 0, 0.034, 0, this._stdMat("#f0e9dd", 0.82));
     if (height >= MID_H) {
+      this._addBox(g, length, 0.022, WALL_T + 0.012, 0, height - 0.012, 0, this._stdMat("#dfd7ca", 0.84));
       this._addRoundedBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
     }
     parent.add(g);
     return g;
   }
 
-  _addDoorwayFrame(parent, doorW, doorH, x, z, axis, totalH, isOpen = false, wallMaterial = this.kit.matPlaster) {
+  _addDoorwayFrame(parent, doorW, doorH, x, z, axis, totalH, isOpen = false, wallMaterial = this.kit.matPlaster, color = "default") {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
@@ -246,14 +384,38 @@ export class ScenePropMethods {
       this._addBox(g, doorW, totalH - doorH, WALL_T, 0, doorH + (totalH - doorH) / 2, 0, wallMaterial);
       this._addRoundedBox(g, doorW + 0.01, CAP_H, WALL_T + 0.01, 0, totalH + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
     }
-    this._addBox(g, 0.042, doorH, WALL_T + 0.02, -doorW / 2 + 0.021, doorH / 2, 0, this.kit.matWoodMid);
-    this._addBox(g, 0.042, doorH, WALL_T + 0.02, doorW / 2 - 0.021, doorH / 2, 0, this.kit.matWoodMid);
-    this._addBox(g, doorW, 0.042, WALL_T + 0.02, 0, doorH - 0.021, 0, this.kit.matWoodMid);
+    const customHex = OPENING_COLORS[color] ?? null;
+    const frameMat = customHex ? this._stdMat(customHex, 0.72, 0.05) : this.kit.matWoodMid;
+    const leafHex = customHex
+      ? `#${new THREE.Color(customHex).lerp(new THREE.Color("#f5efe6"), 0.1).getHexString()}`
+      : null;
+    const panelHex = customHex
+      ? `#${new THREE.Color(customHex).multiplyScalar(0.84).getHexString()}`
+      : "#d8b389";
+    const leafMat = leafHex ? this._stdMat(leafHex, 0.74, 0.04) : this.kit.matWoodLight;
+
+    // Door jambs, projecting molding trim, header, and threshold strip
+    this._addBox(g, 0.042, doorH, WALL_T + 0.02, -doorW / 2 + 0.021, doorH / 2, 0, frameMat);
+    this._addBox(g, 0.042, doorH, WALL_T + 0.02, doorW / 2 - 0.021, doorH / 2, 0, frameMat);
+    this._addBox(g, doorW, 0.042, WALL_T + 0.02, 0, doorH - 0.021, 0, frameMat);
+    this._addBox(g, 0.026, doorH + 0.02, WALL_T + 0.028, -doorW / 2 + 0.012, doorH / 2 + 0.01, 0, frameMat);
+    this._addBox(g, 0.026, doorH + 0.02, WALL_T + 0.028, doorW / 2 - 0.012, doorH / 2 + 0.01, 0, frameMat);
+    this._addBox(g, doorW + 0.03, 0.026, WALL_T + 0.028, 0, doorH + 0.008, 0, frameMat);
+    this._addBox(g, doorW - 0.06, 0.016, WALL_T + 0.018, 0, 0.008, 0, this.kit.matWoodLight);
 
     const leaf = new THREE.Group();
     leaf.position.set(-doorW / 2 + 0.04, 0, 0);
     leaf.rotation.y = 0.85;
-    this._addBox(leaf, doorW - 0.08, doorH - 0.04, 0.036, (doorW - 0.08) / 2, (doorH - 0.04) / 2, 0, this.kit.matWoodLight);
+    const leafW = doorW - 0.08;
+    const leafH = doorH - 0.04;
+    this._addBox(leaf, leafW, leafH, 0.036, leafW / 2, leafH / 2, 0, leafMat);
+    const panelMat = this._stdMat(panelHex, 0.8);
+    this._addBox(leaf, leafW * 0.66, leafH * 0.34, 0.042, leafW / 2, leafH * 0.7, 0, panelMat, false, false);
+    this._addBox(leaf, leafW * 0.66, leafH * 0.32, 0.042, leafW / 2, leafH * 0.25, 0, panelMat, false, false);
+    const brassMat = this._stdMat("#d7aa64", 0.35, 0.45);
+    for (const zSide of [-0.028, 0.028]) {
+      this._addBox(leaf, 0.06, 0.018, 0.016, leafW - 0.075, leafH * 0.47, zSide, brassMat, false, false);
+    }
     leaf.visible = Boolean(isOpen);
     g.add(leaf);
     g.userData.animTarget = { kind: "door", leaf };
@@ -267,39 +429,62 @@ export class ScenePropMethods {
     const g = new THREE.Group();
     g.position.set(x, YARD_Y, z);
     g.scale.setScalar(scale);
-    this._addShadowBlob(parent, 0.85 * scale, 0.85 * scale, x, z, 0.5, YARD_Y + 0.005);
+    this._addShadowBlob(parent, 0.92 * scale, 0.92 * scale, x, z, 0.5, YARD_Y + 0.005);
 
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.07, 0.105, 0.65, 12),
-      this._stdMat("#7d5438", 0.86)
-    );
-    trunk.position.y = 0.325;
+    const barkMat = this._stdMat("#7a5339", 0.86);
+    // Flared root base + tapered trunk + 2 fork branches
+    const rootFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.14, 12), barkMat);
+    rootFlare.position.y = 0.07;
+    rootFlare.castShadow = true;
+    g.add(rootFlare);
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.098, 0.56, 12), barkMat);
+    trunk.position.y = 0.36;
     trunk.castShadow = true;
     g.add(trunk);
 
-    for (const [px, py, pz, r, col] of [
-      [-0.17, 0.66, 0.07, 0.26, "#5d9644"],
-      [0.17, 0.64, -0.05, 0.25, "#6aa64d"],
-      [0.0, 0.89, 0.0, 0.32, "#79b859"],
+    for (const [bx, by, bz, rz, rx] of [
+      [-0.1, 0.58, 0.03, 0.48, 0.14],
+      [0.11, 0.56, -0.03, -0.45, -0.12],
     ]) {
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.24, 10), barkMat);
+      branch.position.set(bx, by, bz);
+      branch.rotation.set(rx, 0, rz);
+      branch.castShadow = true;
+      g.add(branch);
+    }
+
+    // 6 layered foliage puffs with individual materials so updateGarden() tints trees seasonally
+    const puffs = [
+      [-0.2, 0.68, 0.07, 0.24, "#528a3d", true],
+      [0.2, 0.66, -0.05, 0.23, "#5f9946", true],
+      [0.0, 0.72, 0.17, 0.22, "#6da952", false],
+      [0.0, 0.73, -0.16, 0.21, "#66a24c", false],
+      [-0.08, 0.86, 0.0, 0.26, "#76b258", true],
+      [0.04, 0.96, 0.02, 0.29, "#7cb85e", true],
+    ];
+    for (const [px, py, pz, r, col, hasSnow] of puffs) {
       const leaf = new THREE.Mesh(
         this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 14, 12),
-        this._stdMat(col, 0.84)
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.84 })
       );
-      if (this.pool) leaf.scale.set(r * 1.06, r * 0.88, r * 1.06);
-      else leaf.scale.set(1.06, 0.88, 1.06);
+      if (this.pool) leaf.scale.set(r * 1.08, r * 0.88, r * 1.08);
+      else leaf.scale.set(1.08, 0.88, 1.08);
       leaf.position.set(px, py, pz);
       leaf.castShadow = true;
       g.add(leaf);
+      this.gardenBushes.push({ mesh: leaf, color: col });
 
-      const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(r * 0.98, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
-        this.kit.matSnow
-      );
-      cap.scale.set(1.06 * scale, 0.86 * scale, 1.06 * scale);
-      cap.position.set(x + px * scale, YARD_Y + (py + 0.03) * scale, z + pz * scale);
-      cap.castShadow = true;
-      this.snowGroup.add(cap);
+      if (hasSnow) {
+        const cap = new THREE.Mesh(
+          new THREE.SphereGeometry(r * 0.98, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48),
+          this.kit.matSnow
+        );
+        cap.scale.set(1.08 * scale, 0.86 * scale, 1.08 * scale);
+        cap.position.set(x + px * scale, YARD_Y + (py + 0.025) * scale, z + pz * scale);
+        cap.castShadow = true;
+        this.snowGroup.add(cap);
+      }
     }
     parent.add(g);
   }
@@ -308,42 +493,80 @@ export class ScenePropMethods {
     const g = new THREE.Group();
     g.position.set(x, YARD_Y, z);
     g.scale.setScalar(scale);
-    this._addShadowBlob(parent, 0.52 * scale, 0.52 * scale, x, z, 0.44, YARD_Y + 0.005);
+    this._addShadowBlob(parent, 0.56 * scale, 0.56 * scale, x, z, 0.44, YARD_Y + 0.005);
 
-    for (const [px, py, pz, r, col] of [
-      [-0.085, 0.095, 0.035, 0.13, "#5d9644"],
-      [0.085, 0.095, -0.02, 0.125, "#68a34d"],
-      [0.0, 0.16, 0.01, 0.15, "#76b457"],
-    ]) {
+    const puffs = [
+      [-0.1, 0.095, 0.04, 0.125, "#5d9644", true],
+      [0.1, 0.095, -0.02, 0.125, "#68a34d", true],
+      [0.0, 0.1, 0.09, 0.11, "#629c48", false],
+      [-0.04, 0.12, -0.075, 0.115, "#599142", false],
+      [0.0, 0.165, 0.01, 0.15, "#76b457", true],
+    ];
+    for (const [px, py, pz, r, col, hasSnow] of puffs) {
       const bush = new THREE.Mesh(
         this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 12, 10),
         new THREE.MeshStandardMaterial({ color: col, roughness: 0.86 })
       );
-      if (this.pool) bush.scale.set(r * 1.08, r * 0.84, r * 1.08);
-      else bush.scale.set(1.08, 0.84, 1.08);
+      if (this.pool) bush.scale.set(r * 1.1, r * 0.84, r * 1.1);
+      else bush.scale.set(1.1, 0.84, 1.1);
       bush.position.set(px, py, pz);
       bush.castShadow = true;
       g.add(bush);
       this.gardenBushes.push({ mesh: bush, color: col });
 
-      const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(r * 0.96, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.46),
-        this.kit.matSnow
+      if (hasSnow) {
+        const cap = new THREE.Mesh(
+          new THREE.SphereGeometry(r * 0.96, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.46),
+          this.kit.matSnow
+        );
+        cap.scale.set(1.1 * scale, 0.82 * scale, 1.1 * scale);
+        cap.position.set(x + px * scale, YARD_Y + (py + 0.02) * scale, z + pz * scale);
+        this.snowGroup.add(cap);
+      }
+    }
+
+    // Small rounded river pebbles tucked at bush base
+    for (const [rx, rz, rr, col] of [
+      [-0.16, 0.12, 0.032, "#c9c2b6"],
+      [0.14, 0.13, 0.026, "#afa89d"],
+      [0.04, 0.17, 0.022, "#c9c2b6"],
+    ]) {
+      const pebble = new THREE.Mesh(
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(rr, 8, 6),
+        this._stdMat(col, 0.88)
       );
-      cap.scale.set(1.08 * scale, 0.82 * scale, 1.08 * scale);
-      cap.position.set(x + px * scale, YARD_Y + (py + 0.02) * scale, z + pz * scale);
-      this.snowGroup.add(cap);
+      if (this.pool) pebble.scale.set(rr * 1.25, rr * 0.65, rr * 1.1);
+      else pebble.scale.set(1.25, 0.65, 1.1);
+      pebble.position.set(rx, rr * 0.45, rz);
+      g.add(pebble);
     }
 
     if (hasFlowers) {
-      const fCols = ["#fff4d6", "#f4978e", "#ffd966"];
-      [[-0.075, 0.2, 0.075], [0.085, 0.19, 0.065], [0, 0.27, 0.045]].forEach(([fx, fy, fz], idx) => {
-        const fl = new THREE.Mesh(
-          this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.028, 8, 6),
+      const fCols = ["#fff4d6", "#f4978e", "#ffd966", "#e2c2f5", "#fff4d6"];
+      const centerMat = this._stdMat("#ffd257", 0.65);
+      [
+        [-0.085, 0.2, 0.085],
+        [0.095, 0.195, 0.07],
+        [0.0, 0.275, 0.045],
+        [-0.11, 0.17, -0.02],
+        [0.045, 0.205, 0.13],
+      ].forEach(([fx, fy, fz], idx) => {
+        const fl = new THREE.Group();
+        fl.position.set(fx, fy, fz);
+        const petals = new THREE.Mesh(
+          this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.026, 8, 6),
           this._stdMat(fCols[idx], 0.72)
         );
-        if (this.pool) fl.scale.setScalar(0.028);
-        fl.position.set(fx, fy, fz);
+        if (this.pool) petals.scale.set(0.028, 0.018, 0.028);
+        else petals.scale.set(1.08, 0.7, 1.08);
+        fl.add(petals);
+        const center = new THREE.Mesh(
+          this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.011, 6, 6),
+          centerMat
+        );
+        if (this.pool) center.scale.setScalar(0.011);
+        center.position.y = 0.01;
+        fl.add(center);
         g.add(fl);
         this.flowerMeshes.push(fl);
       });

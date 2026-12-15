@@ -1,0 +1,773 @@
+import * as THREE from "../vendor/three.module.min.js";
+
+export const PROCEDURAL_FURNITURE_KINDS = [
+  "sofa",
+  "chair",
+  "bed",
+  "desk",
+  "table",
+  "dining_table",
+  "side_table",
+  "bookcase",
+  "dresser",
+  "console",
+  "floor_lamp",
+];
+
+const FURNITURE_KIND_SET = new Set(PROCEDURAL_FURNITURE_KINDS);
+
+function addMesh(parent, geometry, material, x = 0, y = 0, z = 0, opts = {}) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  if (opts.rx) mesh.rotation.x = opts.rx;
+  if (opts.ry) mesh.rotation.y = opts.ry;
+  if (opts.rz) mesh.rotation.z = opts.rz;
+  if (opts.sx !== undefined || opts.sy !== undefined || opts.sz !== undefined) {
+    mesh.scale.set(opts.sx ?? 1, opts.sy ?? 1, opts.sz ?? 1);
+  }
+  mesh.castShadow = opts.cast ?? true;
+  mesh.receiveShadow = opts.receive ?? true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addTaperedLegs(parent, positions, topR, botR, height, material, splay = 0.08) {
+  for (const [lx, lz] of positions) {
+    const leg = addMesh(
+      parent,
+      new THREE.CylinderGeometry(topR, botR, height, 10),
+      material,
+      lx,
+      height / 2,
+      lz
+    );
+    if (splay > 0) {
+      leg.rotation.z = lx < 0 ? -splay : lx > 0 ? splay : 0;
+      leg.rotation.x = lz < 0 ? splay : lz > 0 ? -splay : 0;
+    }
+  }
+}
+
+function buildSofa(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.75, targetW);
+  const d = Math.max(0.45, targetD);
+  const height = 0.56;
+  const legH = 0.085;
+  const armW = Math.min(0.11, w * 0.12);
+  const backD = Math.min(0.14, d * 0.24);
+  const innerW = Math.max(0.42, w - armW * 2 + 0.02);
+  const seatD = Math.max(0.28, d - backD * 0.65);
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.14, d * 1.14, 0, 0, 0.58);
+
+  // Primary finishable upholstery surface first for applyFurnitureFinish
+  const upholsteryMat = ctx._stdMat("#7b8e60", 0.88);
+  const cushionMat = ctx._stdMat("#879a6c", 0.9);
+  const woodLegMat = ctx.kit.matWoodMid;
+  const creamPillowMat = ctx._stdMat("#efe6d8", 0.9);
+  const terracottaPillowMat = ctx._stdMat("#d9896c", 0.88);
+  const throwMat = ctx._stdMat("#ebe1d3", 0.92);
+
+  // Lower deck
+  ctx._addRoundedBox(g, w - 0.02, 0.13, d - 0.04, 0, legH + 0.065, 0.01, upholsteryMat, 0.03);
+  // Split plush seat cushions
+  const cushionW = (innerW - 0.025) / 2;
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(
+      g,
+      cushionW,
+      0.095,
+      seatD,
+      side * (cushionW / 2 + 0.006),
+      legH + 0.155,
+      0.04,
+      cushionMat,
+      0.028
+    );
+  }
+  // Slightly reclined backrest
+  const backrest = ctx._addRoundedBox(
+    g,
+    w - 0.02,
+    0.34,
+    backD,
+    0,
+    legH + 0.285,
+    -d / 2 + backD / 2 + 0.01,
+    upholsteryMat,
+    0.035
+  );
+  backrest.rotation.x = -0.1;
+  // Rounded armrests
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(
+      g,
+      armW,
+      0.24,
+      d - 0.06,
+      side * (w / 2 - armW / 2),
+      legH + 0.21,
+      0.01,
+      upholsteryMat,
+      0.032
+    );
+  }
+
+  // 4 tapered mid-century wood legs
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.09, -d / 2 + 0.08],
+      [w / 2 - 0.09, -d / 2 + 0.08],
+      [-w / 2 + 0.09, d / 2 - 0.08],
+      [w / 2 - 0.09, d / 2 - 0.08],
+    ],
+    0.02,
+    0.013,
+    legH + 0.01,
+    woodLegMat,
+    0.1
+  );
+
+  // Accent pillows
+  const pLeft = ctx._addRoundedBox(
+    g,
+    0.18,
+    0.16,
+    0.085,
+    -innerW * 0.3,
+    legH + 0.27,
+    -d / 2 + backD + 0.045,
+    creamPillowMat,
+    0.028
+  );
+  pLeft.rotation.set(-0.22, 0.24, 0.1);
+  const pRight = ctx._addRoundedBox(
+    g,
+    0.16,
+    0.145,
+    0.08,
+    -innerW * 0.15,
+    legH + 0.26,
+    -d / 2 + backD + 0.075,
+    terracottaPillowMat,
+    0.026
+  );
+  pRight.rotation.set(-0.26, -0.18, -0.08);
+
+  // Folded throw blanket draped over right armrest
+  ctx._addRoundedBox(g, armW + 0.03, 0.04, 0.24, w / 2 - armW / 2, legH + 0.335, 0.04, throwMat, 0.016);
+  ctx._addRoundedBox(g, 0.036, 0.19, 0.23, w / 2 + 0.008, legH + 0.245, 0.04, throwMat, 0.014);
+
+  return { liveTarget: null, height };
+}
+
+function buildChair(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.42, targetW);
+  const d = Math.max(0.42, targetD);
+  const height = 0.54;
+  const legH = 0.09;
+  const armW = Math.min(0.085, w * 0.16);
+  const backD = Math.min(0.12, d * 0.24);
+  const innerW = Math.max(0.24, w - armW * 2 + 0.01);
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.58);
+
+  // Primary upholstery first
+  const coralMat = ctx._stdMat("#d67e66", 0.86);
+  const seatCushionMat = ctx._stdMat("#e09079", 0.88);
+  const lumbarMat = ctx._stdMat("#f1e8da", 0.9);
+
+  ctx._addRoundedBox(g, w - 0.02, 0.12, d - 0.03, 0, legH + 0.06, 0.01, coralMat, 0.03);
+  ctx._addRoundedBox(g, innerW, 0.085, d - backD * 0.7, 0, legH + 0.145, 0.03, seatCushionMat, 0.026);
+  const back = ctx._addRoundedBox(
+    g,
+    w - 0.02,
+    0.34,
+    backD,
+    0,
+    legH + 0.28,
+    -d / 2 + backD / 2 + 0.01,
+    coralMat,
+    0.032
+  );
+  back.rotation.x = -0.12;
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(
+      g,
+      armW,
+      0.22,
+      d - 0.05,
+      side * (w / 2 - armW / 2),
+      legH + 0.205,
+      0.015,
+      coralMat,
+      0.028
+    );
+  }
+
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.07, -d / 2 + 0.07],
+      [w / 2 - 0.07, -d / 2 + 0.07],
+      [-w / 2 + 0.07, d / 2 - 0.07],
+      [w / 2 - 0.07, d / 2 - 0.07],
+    ],
+    0.018,
+    0.012,
+    legH + 0.01,
+    ctx.kit.matWoodMid,
+    0.12
+  );
+
+  const lumbar = ctx._addRoundedBox(
+    g,
+    innerW * 0.72,
+    0.13,
+    0.075,
+    0,
+    legH + 0.24,
+    -d / 2 + backD + 0.04,
+    lumbarMat,
+    0.024
+  );
+  lumbar.rotation.x = -0.22;
+
+  return { liveTarget: null, height };
+}
+
+function buildBed(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.75, targetW);
+  const d = Math.max(0.95, targetD);
+  const height = 0.52;
+  const legH = 0.065;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.1, 0, 0, 0.6);
+
+  // Primary finishable duvet/comforter added first so applyFurnitureFinish recolors the bedding
+  const duvetMat = ctx._stdMat("#587385", 0.88);
+  const mattressMat = ctx._stdMat("#f6f2eb", 0.86);
+  const sheetCuffMat = ctx._stdMat("#ece4d6", 0.9);
+  const runnerMat = ctx._stdMat("#d79b78", 0.9);
+  const pillowLightMat = ctx._stdMat("#f7f3eb", 0.9);
+  const pillowAccentMat = ctx._stdMat("#3f5869", 0.88);
+
+  const duvetD = d * 0.68;
+  const duvetZ = d * 0.14;
+  ctx._addRoundedBox(g, w * 0.98, 0.115, duvetD, 0, legH + 0.165, duvetZ, duvetMat, 0.032);
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(
+      g,
+      0.045,
+      0.085,
+      duvetD * 0.96,
+      side * (w * 0.49 - 0.01),
+      legH + 0.135,
+      duvetZ,
+      duvetMat,
+      0.016
+    );
+  }
+
+  // Wood frame & slatted headboard
+  ctx._addRoundedBox(g, w * 0.98, 0.075, d - 0.03, 0, legH + 0.035, 0.01, ctx.kit.matWoodLight, 0.018);
+  const headZ = -d / 2 + 0.04;
+  ctx._addRoundedBox(g, w, 0.46, 0.06, 0, legH + 0.23, headZ, ctx.kit.matWoodMid, 0.02);
+  ctx._addRoundedBox(g, w + 0.02, 0.04, 0.075, 0, height - 0.02, headZ, ctx.kit.matWoodLight, 0.014);
+  const slatCount = 5;
+  for (let i = 0; i < slatCount; i++) {
+    const sx = ((i / (slatCount - 1)) - 0.5) * (w * 0.72);
+    ctx._addBox(g, 0.045, 0.24, 0.014, sx, legH + 0.32, headZ + 0.032, ctx.kit.matWoodLight);
+  }
+
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.07, -d / 2 + 0.07],
+      [w / 2 - 0.07, -d / 2 + 0.07],
+      [-w / 2 + 0.07, d / 2 - 0.07],
+      [w / 2 - 0.07, d / 2 - 0.07],
+    ],
+    0.022,
+    0.015,
+    legH + 0.01,
+    ctx.kit.matWoodMid,
+    0.05
+  );
+
+  // Mattress & folded sheet cuff
+  ctx._addRoundedBox(g, w * 0.92, 0.125, d - 0.1, 0, legH + 0.125, 0.03, mattressMat, 0.028);
+  ctx._addRoundedBox(g, w * 0.99, 0.05, 0.14, 0, legH + 0.205, duvetZ - duvetD / 2 + 0.045, sheetCuffMat, 0.018);
+  ctx._addRoundedBox(g, w * 1.0, 0.028, 0.2, 0, legH + 0.222, d / 2 - 0.15, runnerMat, 0.012);
+
+  // Two plump pillows angled slightly against headboard
+  const pillowW = Math.min(0.36, w * 0.38);
+  for (const [idx, side] of [[-1, 0], [1, 1]].map(([, i]) => [i === 0 ? -1 : 1, i])) {
+    const pMat = idx < 0 ? pillowLightMat : pillowAccentMat;
+    const pillow = ctx._addRoundedBox(
+      g,
+      pillowW,
+      0.09,
+      0.21,
+      idx * (w * 0.22),
+      legH + 0.23,
+      headZ + 0.14,
+      pMat,
+      0.028
+    );
+    pillow.rotation.x = 0.24;
+    pillow.rotation.z = idx * -0.04;
+  }
+
+  return { liveTarget: null, height };
+}
+
+function buildDesk(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.65, targetW);
+  const d = Math.max(0.4, targetD);
+  const height = 0.5;
+  const topT = 0.036;
+  const legH = height - topT;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.12, 0, 0, 0.58);
+
+  // Primary light-wood desktop & side drawer cabinet
+  ctx._addRoundedBox(g, w, topT, d, 0, height - topT / 2, 0, ctx.kit.matWoodLight, 0.014);
+  const cabW = Math.min(0.24, w * 0.28);
+  const cabX = w / 2 - cabW / 2 - 0.035;
+  ctx._addRoundedBox(g, cabW, 0.18, d - 0.06, cabX, height - topT - 0.09, 0, ctx.kit.matWoodLight, 0.012);
+
+  // Slim under-apron & drawer front/pull
+  ctx._addBox(g, w - 0.08, 0.035, d - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid);
+  ctx._addRoundedBox(g, cabW - 0.025, 0.075, 0.016, cabX, height - topT - 0.055, (d - 0.06) / 2 + 0.004, ctx.kit.matWoodMid, 0.006);
+  ctx._addRoundedBox(g, cabW - 0.025, 0.075, 0.016, cabX, height - topT - 0.14, (d - 0.06) / 2 + 0.004, ctx.kit.matWoodMid, 0.006);
+  ctx._addBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.055, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark);
+  ctx._addBox(g, 0.06, 0.012, 0.014, cabX, height - topT - 0.14, (d - 0.06) / 2 + 0.016, ctx.kit.matMetalDark);
+
+  // 4 tapered dark metal legs + rear stretcher
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.055, -d / 2 + 0.055],
+      [w / 2 - 0.055, -d / 2 + 0.055],
+      [-w / 2 + 0.055, d / 2 - 0.055],
+      [w / 2 - 0.055, d / 2 - 0.055],
+    ],
+    0.018,
+    0.012,
+    legH,
+    ctx.kit.matMetalDark,
+    0.04
+  );
+  ctx._addBox(g, w - 0.12, 0.02, 0.02, 0, 0.14, -d / 2 + 0.06, ctx.kit.matMetalDark);
+
+  // Laptop + notebook + ceramic mug
+  const lapX = Math.min(0.12, w * 0.14);
+  ctx._addRoundedBox(g, 0.23, 0.014, 0.17, lapX, height + 0.007, 0.02, ctx.kit.matStainless, 0.004);
+  const lid = ctx._addRoundedBox(g, 0.23, 0.155, 0.012, lapX, height + 0.076, -0.068, ctx.kit.matMetalDark, 0.004);
+  lid.rotation.x = -0.22;
+  const screen = ctx._addBox(g, 0.205, 0.13, 0.006, lapX, height + 0.076, -0.062, ctx._stdMat("#26384d", 0.3), false, false);
+  screen.rotation.x = -0.22;
+
+  ctx._addRoundedBox(g, 0.13, 0.016, 0.17, -w * 0.24, height + 0.008, 0.03, ctx._stdMat("#e9dfd0", 0.86), 0.004);
+  addMesh(g, new THREE.CylinderGeometry(0.026, 0.022, 0.055, 12), ctx._stdMat("#d68b72", 0.7), -w * 0.28, height + 0.028, -0.09);
+  addMesh(g, new THREE.CylinderGeometry(0.021, 0.021, 0.008, 10), ctx._stdMat("#382b24", 0.4), -w * 0.28, height + 0.053, -0.09, { cast: false });
+
+  return { liveTarget: null, height };
+}
+
+function buildLowTable(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.55, targetW);
+  const d = Math.max(0.4, targetD);
+  const height = 0.42;
+  const topT = 0.036;
+  const legH = height - topT;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.14, d * 1.14, 0, 0, 0.56);
+
+  // Primary wood top first
+  ctx._addRoundedBox(g, w, topT, d, 0, height - topT / 2, 0, ctx.kit.matWoodLight, 0.018);
+
+  // Recessed lower shelf & splayed tapered legs
+  ctx._addRoundedBox(g, w * 0.82, 0.022, d * 0.74, 0, 0.14, 0, ctx.kit.matWoodMid, 0.01);
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.08, -d / 2 + 0.07],
+      [w / 2 - 0.08, -d / 2 + 0.07],
+      [-w / 2 + 0.08, d / 2 - 0.07],
+      [w / 2 - 0.08, d / 2 - 0.07],
+    ],
+    0.019,
+    0.012,
+    legH,
+    ctx.kit.matWoodMid,
+    0.09
+  );
+
+  // Tabletop tray & stacked art book
+  ctx._addRoundedBox(g, 0.24, 0.016, 0.18, -w * 0.14, height + 0.008, 0.02, ctx._stdMat("#ece3d4", 0.82), 0.006);
+  const book = ctx._addRoundedBox(g, 0.17, 0.022, 0.13, w * 0.16, height + 0.011, -0.02, ctx._stdMat("#698796", 0.82), 0.006);
+  book.rotation.y = 0.18;
+  addMesh(g, new THREE.CylinderGeometry(0.028, 0.024, 0.05, 12), ctx._stdMat("#d9896c", 0.72), -w * 0.14, height + 0.038, 0.02);
+
+  return { liveTarget: null, height };
+}
+
+function buildDiningTable(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.7, targetW);
+  const d = Math.max(0.5, targetD);
+  const height = 0.48;
+  const topT = 0.036;
+  const legH = height - topT;
+  const tableW = w * 0.66;
+  const tableD = d * 0.82;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.12, 0, 0, 0.56);
+
+  // Primary tabletop surface first
+  ctx._addRoundedBox(g, tableW, topT, tableD, 0, height - topT / 2, 0, ctx.kit.matWoodLight, 0.016);
+
+  // Apron & 4 sturdy tapered legs
+  ctx._addBox(g, tableW - 0.08, 0.035, tableD - 0.08, 0, height - topT - 0.018, 0, ctx.kit.matWoodMid);
+  addTaperedLegs(
+    g,
+    [
+      [-tableW / 2 + 0.06, -tableD / 2 + 0.06],
+      [tableW / 2 - 0.06, -tableD / 2 + 0.06],
+      [-tableW / 2 + 0.06, tableD / 2 - 0.06],
+      [tableW / 2 - 0.06, tableD / 2 - 0.06],
+    ],
+    0.022,
+    0.014,
+    legH,
+    ctx.kit.matWoodMid,
+    0.04
+  );
+
+  // Coordinated dining chairs tucked at opposite ends
+  const chairBackMat = ctx._stdMat("#5e8392", 0.84);
+  const chairSeatH = 0.25;
+  const chairOffset = tableW / 2 + 0.095;
+  for (const side of [-1, 1]) {
+    const cx = side * chairOffset;
+    ctx._addRoundedBox(g, 0.22, 0.04, 0.24, cx, chairSeatH, 0, ctx.kit.matWoodMid, 0.012);
+    ctx._addRoundedBox(
+      g,
+      0.042,
+      0.22,
+      0.22,
+      cx + side * 0.09,
+      chairSeatH + 0.12,
+      0,
+      chairBackMat,
+      0.014
+    );
+    for (const [lx, lz] of [[-0.08, -0.09], [0.08, -0.09], [-0.08, 0.09], [0.08, 0.09]]) {
+      ctx._addBox(g, 0.026, chairSeatH, 0.026, cx + lx, chairSeatH / 2, lz, ctx.kit.matMetalDark);
+    }
+  }
+
+  // Ceramic centerpiece bowl
+  addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ctx._stdMat("#f3ede2", 0.65), 0, height + 0.022, 0);
+
+  return { liveTarget: null, height };
+}
+
+function buildSideTable(ctx, g, targetW, targetD, lit, ghost) {
+  const radius = Math.max(0.18, Math.min(targetW, targetD) * 0.48);
+  const height = 0.38;
+  const topT = 0.03;
+
+  if (!ghost) ctx._addShadowBlob(g, targetW * 1.15, targetD * 1.15, 0, 0, 0.56);
+
+  // Primary round beveled tabletop first
+  addMesh(g, new THREE.CylinderGeometry(radius, radius * 0.96, topT, 20), ctx.kit.matWoodLight, 0, height - topT / 2, 0);
+
+  // Lower shelf & 3 splayed tripod legs
+  addMesh(g, new THREE.CylinderGeometry(radius * 0.7, radius * 0.7, 0.02, 18), ctx.kit.matWoodMid, 0, 0.13, 0);
+  for (let i = 0; i < 3; i++) {
+    const angle = (i / 3) * Math.PI * 2 + 0.4;
+    const lx = Math.cos(angle) * (radius * 0.62);
+    const lz = Math.sin(angle) * (radius * 0.62);
+    const leg = addMesh(
+      g,
+      new THREE.CylinderGeometry(0.016, 0.011, height - topT, 10),
+      ctx.kit.matWoodMid,
+      lx,
+      (height - topT) / 2,
+      lz
+    );
+    leg.rotation.z = -Math.cos(angle) * 0.1;
+    leg.rotation.x = Math.sin(angle) * 0.1;
+  }
+
+  // Small brass/wood table lamp stem + practical shade
+  addMesh(g, new THREE.CylinderGeometry(0.045, 0.055, 0.022, 14), ctx.kit.matWoodMid, 0, height + 0.011, 0);
+  addMesh(g, new THREE.CylinderGeometry(0.014, 0.016, 0.06, 10), ctx._stdMat("#d7aa64", 0.38, 0.4), 0, height + 0.045, 0);
+
+  let liveTarget = null;
+  if (!ghost) {
+    const lamp = ctx._addPracticalLamp(g, 0, height + 0.07, 0, "#ffba6b", 1.1, 3.0, 0.08, lit, 1);
+    liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffba6b" };
+  }
+  return { liveTarget, height };
+}
+
+function buildBookcase(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.65, targetW);
+  const d = Math.max(0.28, targetD);
+  const height = 1.08;
+  const sideT = 0.032;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.15, 0, 0, 0.58);
+
+  // Primary wood frame (crown, side panels, plinth, shelves) added first
+  ctx._addRoundedBox(g, w + 0.02, 0.035, d + 0.015, 0, height - 0.018, 0, ctx.kit.matWoodLight, 0.01);
+  for (const side of [-1, 1]) {
+    ctx._addBox(g, sideT, height - 0.04, d - 0.02, side * (w / 2 - sideT / 2), height / 2 - 0.01, 0, ctx.kit.matWoodLight);
+  }
+  ctx._addBox(g, w - sideT * 2, 0.06, d - 0.04, 0, 0.03, 0, ctx.kit.matWoodLight);
+  const shelfYs = [0.08, 0.36, 0.64, 0.88];
+  for (const sy of shelfYs) {
+    ctx._addBox(g, w - sideT * 2, 0.026, d - 0.03, 0, sy, 0.005, ctx.kit.matWoodLight);
+  }
+
+  // Recessed back panel & slim dark metal vertical accents
+  ctx._addBox(g, w - sideT * 2, height - 0.08, 0.022, 0, height / 2, -d / 2 + 0.016, ctx.kit.matWoodMid);
+  for (const side of [-1, 1]) {
+    ctx._addBox(g, 0.018, height, 0.022, side * (w / 2 + 0.002), height / 2, d / 2 - 0.015, ctx.kit.matMetalDark);
+  }
+
+  // Rich shelf decorations
+  const bookColors = ["#d68b72", "#698796", "#e4c98c", "#749272", "#c97b84"];
+  const innerW = w - sideT * 2 - 0.06;
+
+  // Bottom shelf: woven basket + horizontal books
+  ctx._addRoundedBox(g, innerW * 0.38, 0.16, d * 0.72, -innerW * 0.26, shelfYs[0] + 0.093, 0.01, ctx._stdMat("#c8a87e", 0.9), 0.016);
+  ctx._addRoundedBox(g, 0.19, 0.032, 0.14, innerW * 0.22, shelfYs[0] + 0.03, 0.01, ctx._stdMat("#698796", 0.82), 0.006);
+  ctx._addRoundedBox(g, 0.16, 0.028, 0.12, innerW * 0.22, shelfYs[0] + 0.06, 0.01, ctx._stdMat("#e4c98c", 0.82), 0.006);
+
+  // Second shelf: vertical + leaning book stack and framed photo
+  for (let b = 0; b < 4; b++) {
+    const bh = 0.16 + (b % 2) * 0.035;
+    ctx._addRoundedBox(
+      g,
+      0.048,
+      bh,
+      d * 0.62,
+      -innerW * 0.34 + b * 0.056,
+      shelfYs[1] + 0.013 + bh / 2,
+      0.01,
+      ctx._stdMat(bookColors[b], 0.82),
+      0.006
+    );
+  }
+  const leanBook = ctx._addRoundedBox(
+    g,
+    0.044,
+    0.17,
+    d * 0.62,
+    -innerW * 0.34 + 4 * 0.056 + 0.025,
+    shelfYs[1] + 0.092,
+    0.01,
+    ctx._stdMat(bookColors[4], 0.82),
+    0.006
+  );
+  leanBook.rotation.z = 0.28;
+  ctx._addBox(g, 0.12, 0.15, 0.018, innerW * 0.26, shelfYs[1] + 0.088, -0.02, ctx._stdMat("#5a4738", 0.78));
+  ctx._addBox(g, 0.09, 0.115, 0.022, innerW * 0.26, shelfYs[1] + 0.088, -0.016, ctx._stdMat("#f4ede0", 0.88), false, false);
+
+  // Third shelf: tiny potted succulent + round ceramic vase + 3 books
+  addMesh(g, new THREE.CylinderGeometry(0.044, 0.034, 0.068, 12), ctx._stdMat("#d98b6c", 0.78), -innerW * 0.3, shelfYs[2] + 0.047, 0.01);
+  addMesh(g, new THREE.SphereGeometry(0.046, 10, 8), ctx._stdMat("#6e9d59", 0.82), -innerW * 0.3, shelfYs[2] + 0.098, 0.01, { sy: 0.72 });
+  addMesh(g, new THREE.CylinderGeometry(0.032, 0.048, 0.12, 12), ctx._stdMat("#efe8dc", 0.52), -innerW * 0.04, shelfYs[2] + 0.073, 0.01);
+  for (let b = 0; b < 3; b++) {
+    const bh = 0.15 + ((b + 1) % 2) * 0.035;
+    ctx._addRoundedBox(
+      g,
+      0.048,
+      bh,
+      d * 0.62,
+      innerW * 0.18 + b * 0.056,
+      shelfYs[2] + 0.013 + bh / 2,
+      0.01,
+      ctx._stdMat(bookColors[(b + 2) % bookColors.length], 0.82),
+      0.006
+    );
+  }
+
+  // Top shelf: bookends & small sculptural accent
+  for (let b = 0; b < 4; b++) {
+    const bh = 0.13 + (b % 2) * 0.025;
+    ctx._addRoundedBox(
+      g,
+      0.046,
+      bh,
+      d * 0.58,
+      -innerW * 0.26 + b * 0.054,
+      shelfYs[3] + 0.013 + bh / 2,
+      0.01,
+      ctx._stdMat(bookColors[(b + 1) % bookColors.length], 0.82),
+      0.006
+    );
+  }
+  addMesh(g, new THREE.SphereGeometry(0.048, 12, 10), ctx._stdMat("#7ea49b", 0.55), innerW * 0.26, shelfYs[3] + 0.058, 0.01);
+
+  return { liveTarget: null, height };
+}
+
+function buildDresser(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.58, targetW);
+  const d = Math.max(0.36, targetD);
+  const height = 0.56;
+  const legH = 0.075;
+  const topT = 0.032;
+  const caseH = height - legH - topT;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.14, d * 1.14, 0, 0, 0.58);
+
+  // Primary light-wood chest + 3 beveled drawer fronts added first
+  ctx._addRoundedBox(g, w - 0.03, caseH, d - 0.03, 0, legH + caseH / 2, 0, ctx.kit.matWoodLight, 0.014);
+  const drawerH = (caseH - 0.06) / 3;
+  const pullXs = [];
+  for (let i = 0; i < 3; i++) {
+    const dy = legH + 0.035 + drawerH * (i + 0.5) + (i - 1) * 0.006;
+    ctx._addRoundedBox(g, w - 0.08, drawerH - 0.012, 0.022, 0, dy, (d - 0.03) / 2 + 0.008, ctx.kit.matWoodLight, 0.007);
+    pullXs.push(dy);
+  }
+
+  // Overhanging mid-wood top slab, short tapered legs, and dark metal bar pulls
+  ctx._addRoundedBox(g, w + 0.015, topT, d + 0.015, 0, height - topT / 2, 0.005, ctx.kit.matWoodMid, 0.012);
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.065, -d / 2 + 0.06],
+      [w / 2 - 0.065, -d / 2 + 0.06],
+      [-w / 2 + 0.065, d / 2 - 0.06],
+      [w / 2 - 0.065, d / 2 - 0.06],
+    ],
+    0.02,
+    0.014,
+    legH + 0.01,
+    ctx.kit.matWoodMid,
+    0.08
+  );
+  for (const dy of pullXs) {
+    ctx._addBox(g, Math.min(0.14, w * 0.22), 0.014, 0.016, 0, dy, (d - 0.03) / 2 + 0.024, ctx.kit.matMetalDark);
+  }
+
+  return { liveTarget: null, height };
+}
+
+function buildConsole(ctx, g, targetW, targetD, lit, ghost) {
+  const w = Math.max(0.42, targetW);
+  const d = Math.max(0.32, targetD);
+  const height = 0.51;
+  const legH = 0.095;
+  const topT = 0.03;
+  const bodyH = height - legH - topT;
+  const cubbyH = bodyH * 0.34;
+  const doorH = bodyH - cubbyH - 0.02;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.14, d * 1.14, 0, 0, 0.55);
+
+  // Primary light-wood console body + twin paneled cabinet doors first
+  ctx._addRoundedBox(g, w - 0.03, bodyH, d - 0.03, 0, legH + bodyH / 2, 0, ctx.kit.matWoodLight, 0.012);
+  const doorW = (w - 0.09) / 2;
+  const doorY = legH + cubbyH + doorH / 2 + 0.01;
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(
+      g,
+      doorW,
+      doorH,
+      0.02,
+      side * (doorW / 2 + 0.008),
+      doorY,
+      (d - 0.03) / 2 + 0.008,
+      ctx.kit.matWoodLight,
+      0.006
+    );
+  }
+
+  // Overhanging top, tapered legs, dark knobs, open lower cubby recess & linens/books
+  ctx._addRoundedBox(g, w + 0.015, topT, d + 0.015, 0, height - topT / 2, 0, ctx.kit.matWoodMid, 0.012);
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.06, -d / 2 + 0.06],
+      [w / 2 - 0.06, -d / 2 + 0.06],
+      [-w / 2 + 0.06, d / 2 - 0.06],
+      [w / 2 - 0.06, d / 2 - 0.06],
+    ],
+    0.018,
+    0.012,
+    legH + 0.01,
+    ctx.kit.matWoodMid,
+    0.08
+  );
+  for (const side of [-1, 1]) {
+    addMesh(g, new THREE.SphereGeometry(0.011, 8, 8), ctx.kit.matMetalDark, side * 0.032, doorY, (d - 0.03) / 2 + 0.024);
+  }
+  ctx._addBox(g, w - 0.08, cubbyH - 0.02, 0.025, 0, legH + cubbyH / 2, (d - 0.03) / 2 - 0.004, ctx.kit.matWoodMid);
+  ctx._addRoundedBox(g, w * 0.34, 0.038, d * 0.55, -w * 0.18, legH + 0.032, 0.04, ctx._stdMat("#efe7da", 0.9), 0.01);
+  ctx._addRoundedBox(g, w * 0.28, 0.026, d * 0.45, w * 0.16, legH + 0.025, 0.04, ctx._stdMat("#698796", 0.84), 0.006);
+
+  // Small tabletop lamp base & practical shade
+  addMesh(g, new THREE.CylinderGeometry(0.044, 0.052, 0.024, 14), ctx.kit.matMetalDark, 0, height + 0.012, d * 0.22);
+  addMesh(g, new THREE.CylinderGeometry(0.014, 0.016, 0.048, 10), ctx._stdMat("#d7aa64", 0.38, 0.4), 0, height + 0.04, d * 0.22);
+
+  let liveTarget = null;
+  if (!ghost) {
+    const lamp = ctx._addPracticalLamp(g, 0, height + 0.06, d * 0.22, "#ffc175", 1.25, 3.4, 0.075, lit, 1);
+    liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffc175" };
+  }
+  return { liveTarget, height };
+}
+
+function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
+  const height = 1.12;
+  if (!ghost) ctx._addShadowBlob(g, Math.max(0.36, targetW * 1.15), Math.max(0.36, targetD * 1.15), 0, 0, 0.5);
+
+  // Primary finishable pole & collar added first (non-emissive)
+  addMesh(g, new THREE.CylinderGeometry(0.017, 0.021, 0.95, 12), ctx.kit.matWoodMid, 0, 0.505, 0);
+  addMesh(g, new THREE.CylinderGeometry(0.036, 0.048, 0.03, 14), ctx.kit.matWoodMid, 0, 0.04, 0);
+
+  // Weighted dark metal base + upper brass collar
+  addMesh(g, new THREE.CylinderGeometry(0.12, 0.135, 0.028, 18), ctx.kit.matMetalDark, 0, 0.014, 0);
+  addMesh(g, new THREE.CylinderGeometry(0.022, 0.022, 0.04, 12), ctx._stdMat("#d7aa64", 0.35, 0.45), 0, 0.96, 0);
+
+  // Open-ended tapered linen drum shade
+  const shadeMat = new THREE.MeshStandardMaterial({
+    color: lit ? "#fff3db" : "#d9d2c5",
+    emissive: lightColor,
+    emissiveIntensity: lit ? 0.65 : 0,
+    roughness: 0.62,
+    side: THREE.DoubleSide,
+  });
+  addMesh(g, new THREE.CylinderGeometry(0.105, 0.155, 0.24, 18, 1, true), shadeMat, 0, 1.0, 0);
+
+  let liveTarget = null;
+  if (!ghost) {
+    const lamp = ctx._addPracticalLamp(g, 0, 0.99, 0, lightColor, 1.35, 3.6, 0.055, lit, 2);
+    liveTarget = { kind: "floor_lamp", outerShadeMat: shadeMat, ...lamp, defaultColor: lightColor };
+  }
+  return { liveTarget, height };
+}
+
+export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, lightColor = "#ffbe6f" } = {}) {
+  if (!FURNITURE_KIND_SET.has(kind)) return null;
+  if (kind === "sofa") return buildSofa(ctx, g, targetW, targetD, ghost);
+  if (kind === "chair") return buildChair(ctx, g, targetW, targetD, ghost);
+  if (kind === "bed") return buildBed(ctx, g, targetW, targetD, ghost);
+  if (kind === "desk") return buildDesk(ctx, g, targetW, targetD, ghost);
+  if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
+  if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
+  if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);
+  if (kind === "bookcase") return buildBookcase(ctx, g, targetW, targetD, ghost);
+  if (kind === "dresser") return buildDresser(ctx, g, targetW, targetD, ghost);
+  if (kind === "console") return buildConsole(ctx, g, targetW, targetD, lit, ghost);
+  if (kind === "floor_lamp") return buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor);
+  return null;
+}

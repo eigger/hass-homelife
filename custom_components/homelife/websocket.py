@@ -22,6 +22,7 @@ from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
     FURNITURE_SIZES,
+    OPENING_COLORS,
     OPENING_KINDS,
     ROOM_SIZES,
     SIDES,
@@ -719,6 +720,38 @@ def websocket_set_furniture_finish(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/set_opening_finish",
+        vol.Required("opening_id"): str,
+        vol.Required("color"): vol.In(OPENING_COLORS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_opening_finish(hass, connection, msg) -> None:
+    """Set a placed window or door opening's frame color."""
+    _runtime(hass).async_set_opening_finish(msg["opening_id"], msg["color"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_door_finish",
+        vol.Required("x"): vol.Coerce(float),
+        vol.Required("y"): vol.Coerce(float),
+        vol.Required("axis"): vol.In(("horizontal", "vertical")),
+        vol.Required("color"): vol.In(OPENING_COLORS),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_door_finish(hass, connection, msg) -> None:
+    """Set a shared-wall door's frame and leaf color."""
+    _runtime(hass).async_set_door_finish(msg["x"], msg["y"], msg["axis"], msg["color"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/move_space",
         vol.Required("room_id"): str,
         vol.Required("anchor"): str,
@@ -990,6 +1023,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_rename_object,
         websocket_set_room_finishes,
         websocket_set_furniture_finish,
+        websocket_set_opening_finish,
+        websocket_set_door_finish,
         websocket_interact_resident,
         websocket_add_resident,
         websocket_update_resident,
