@@ -1,6 +1,16 @@
 import * as THREE from "../vendor/three.module.min.js";
-import { makeRoundedPlateGeo, makeSkyTexture } from "../diorama-materials.js";
+import { makeRoundedPlateGeo, makeSkyTexture, makeMoonPhaseTexture } from "../diorama-materials.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
+import { STARS, CONSTELLATION_LINES } from "./constellations.js";
+import {
+  SKY_HEADING_DEG,
+  localSiderealTimeRad,
+  equatorialToHorizontal,
+  resolveSunPosition,
+  computeMoonState,
+  horizontalToSkyVector,
+  twilightFactor,
+} from "./astronomy.js";
 
 const WEATHER_THEMES = {
   day: {
@@ -17,6 +27,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#dfd7c9",
     practicalScale: 0.9,
+    envIntensity: 0.55,
   },
   cloud: {
     skyTop: "#75889b",
@@ -32,6 +43,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#d1cbc0",
     practicalScale: 0.92,
+    envIntensity: 0.42,
   },
   rain: {
     skyTop: "#4f647c",
@@ -47,6 +59,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.08,
     stoneColor: "#8b97a0",
     practicalScale: 1.12,
+    envIntensity: 0.45,
   },
   snow: {
     skyTop: "#7d96ae",
@@ -62,6 +75,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#e6eef6",
     practicalScale: 1.04,
+    envIntensity: 0.5,
   },
   fog: {
     skyTop: "#9aa9b4",
@@ -77,6 +91,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#cbc8c0",
     practicalScale: 0.98,
+    envIntensity: 0.36,
   },
   night: {
     skyTop: "#152038",
@@ -92,6 +107,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#6f7782",
     practicalScale: 1.32,
+    envIntensity: 0.18,
   },
   neutral: {
     skyTop: "#778ba0",
@@ -107,6 +123,7 @@ const WEATHER_THEMES = {
     turfMetal: 0.0,
     stoneColor: "#d6cfc2",
     practicalScale: 0.95,
+    envIntensity: 0.45,
   },
 };
 
@@ -230,7 +247,7 @@ export class SceneEnvironmentMethods {
       const mbZ = ez + stepDz * 0.68 + (stepDx ? 0.55 : 0);
       this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
       this._addBox(this.houseRoot, 0.06, 0.3, 0.06, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
-      this._addBox(this.houseRoot, 0.17, 0.13, 0.22, mbX, YARD_Y + 0.34, mbZ, new THREE.MeshStandardMaterial({ color: "#d66857", roughness: 0.6 }));
+      this._addRoundedBox(this.houseRoot, 0.17, 0.13, 0.22, mbX, YARD_Y + 0.34, mbZ, this._stdMat("#d66857", 0.72), 0.025);
       this._addBox(this.snowGroup, 0.16, 0.038, 0.21, mbX, YARD_Y + 0.415, mbZ, this.kit.matSnow);
 
       puddleSpots.push([ex + stepDx * 0.9 - (stepDz ? 0.48 : 0), ez + stepDz * 0.9 - (stepDx ? 0.48 : 0), 0.36, 0.24]);
@@ -287,8 +304,8 @@ export class SceneEnvironmentMethods {
   }
 
   _buildSkyAndWeatherFX() {
-    disposeObjectTree(this.skyFxGroup, this.sharedMaterials);
-    disposeObjectTree(this.weatherFxGroup, this.sharedMaterials);
+    disposeObjectTree(this.skyFxGroup, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.weatherFxGroup, this.sharedMaterials, this.sharedGeometries);
     this.skyFxGroup.clear();
     this.weatherFxGroup.clear();
     this.cloudMeshes = [];
@@ -306,12 +323,12 @@ export class SceneEnvironmentMethods {
     this.sunGroup.add(sunSprite);
     this.skyFxGroup.add(this.sunGroup);
 
-    // 3D Crescent Moon
+    // 3D Crescent Moon (dynamic lunar phase texture)
     this.moonGroup = new THREE.Group();
     this.moonGroup.position.set(4.35, 2.05, -2.1);
-    const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.kit.texMoon, transparent: true, depthWrite: false }));
-    moonSprite.scale.set(1.75, 1.75, 1);
-    this.moonGroup.add(moonSprite);
+    this.moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.kit.texMoon, transparent: true, depthWrite: false }));
+    this.moonSprite.scale.set(1.85, 1.85, 1);
+    this.moonGroup.add(this.moonSprite);
     this.skyFxGroup.add(this.moonGroup);
 
     // Drifting 3D Fluffy Clouds
@@ -388,24 +405,45 @@ export class SceneEnvironmentMethods {
     this.snowGroupFX.add(this.snowNear, this.snowFar);
     this.weatherFxGroup.add(this.snowGroupFX);
 
-    // Night stars
-    const starCount = 130;
-    const starPos = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const th = Math.random() * Math.PI * 2;
-      const ph = Math.random() * Math.PI * 0.46;
-      const r = 22;
-      starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
-      starPos[i * 3 + 1] = r * Math.cos(ph) + 1.4;
-      starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
-    }
+    // Real night-sky stars & constellations
+    this.starIndex = new Map(STARS.map((s, idx) => [s[0], idx]));
+    const starPos = new Float32Array(STARS.length * 3);
+    const starCol = new Float32Array(STARS.length * 3);
+    const tmpCol = new THREE.Color();
+    STARS.forEach(([, , , mag, hex], idx) => {
+      tmpCol.set(hex || "#f6f8ff");
+      const brightness = Math.max(0.45, Math.min(1.0, 1.08 - mag * 0.14));
+      starCol[idx * 3] = tmpCol.r * brightness;
+      starCol[idx * 3 + 1] = tmpCol.g * brightness;
+      starCol[idx * 3 + 2] = tmpCol.b * brightness;
+    });
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
-    this.starSystem = new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ color: "#f6f8ff", map: this.kit.texParticle, size: 0.22, transparent: true, opacity: 0.9, depthWrite: false })
-    );
+    starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+    this.starMat = new THREE.PointsMaterial({
+      vertexColors: true,
+      map: this.kit.texParticle,
+      size: 0.26,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    this.starSystem = new THREE.Points(starGeo, this.starMat);
+    this.starSystem.frustumCulled = false;
     this.weatherFxGroup.add(this.starSystem);
+
+    const linePos = new Float32Array(CONSTELLATION_LINES.length * 6);
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+    this.constellationMat = new THREE.LineBasicMaterial({
+      color: "#a8cdf8",
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    this.constellationLines = new THREE.LineSegments(lineGeo, this.constellationMat);
+    this.constellationLines.frustumCulled = false;
+    this.weatherFxGroup.add(this.constellationLines);
 
     // Night garden fireflies
     this.fireflyGroup = new THREE.Group();
@@ -416,6 +454,7 @@ export class SceneEnvironmentMethods {
       this.fireflies.push({ mesh: orb, mat: fMat, bx: 0, by: 0.12, bz: 0, phase: i * 1.1 });
     }
     this.weatherFxGroup.add(this.fireflyGroup);
+    this._updateCelestialSky();
   }
 
   _positionFireflies() {
@@ -442,21 +481,231 @@ export class SceneEnvironmentMethods {
     if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
   }
 
+  setSkyHeading(heading) {
+    const valid = Object.hasOwn(SKY_HEADING_DEG, heading) ? heading : "south";
+    this.skyHeading = valid;
+    if (this.celestial) this.celestial.heading = valid;
+    if (this.starSystem) this._updateCelestialSky();
+  }
+
+  setCelestial({ lat, lon, date, sunState, heading } = {}) {
+    if (!this.celestial) this.celestial = { lat: 37.5665, lon: 126.978, date: null, sunState: null, heading: "south" };
+    if (Number.isFinite(lat)) this.celestial.lat = lat;
+    if (Number.isFinite(lon)) this.celestial.lon = lon;
+    if (date !== undefined) this.celestial.date = date;
+    if (sunState !== undefined) this.celestial.sunState = sunState;
+    if (heading && Object.hasOwn(SKY_HEADING_DEG, heading)) {
+      this.skyHeading = heading;
+      this.celestial.heading = heading;
+    }
+    if (this.starSystem) this._updateCelestialSky();
+  }
+
+  _skyBowlPosition(altitudeDeg, azimuthDeg, radius, heading, yBase = 0.4, ySpan = 1.9) {
+    const altRad = (Math.max(0, altitudeDeg) * Math.PI) / 180;
+    const horizR = radius * (0.88 + 0.12 * Math.cos(altRad));
+    const unit = horizontalToSkyVector(0, azimuthDeg, horizR, heading);
+    return {
+      x: unit.x,
+      y: yBase + Math.sin(altRad) * ySpan,
+      z: unit.z,
+    };
+  }
+
+  _getMoonPhaseTexture(phase) {
+    const step = Math.round((((phase % 1) + 1) % 1) * 24) % 24;
+    let tex = this.moonPhaseTextures?.get(step);
+    if (!tex) {
+      tex = makeMoonPhaseTexture(step / 24);
+      this.moonPhaseTextures?.set(step, tex);
+    }
+    return tex;
+  }
+
+  _updateCelestialSky() {
+    if (!this.starSystem || !this.celestial) return;
+    const c = this.celestial;
+    const date = c.date ?? new Date();
+    const lat = Number.isFinite(c.lat) ? c.lat : 37.5665;
+    const lon = Number.isFinite(c.lon) ? c.lon : 126.978;
+    const heading = c.heading || this.skyHeading || "south";
+    const t = WEATHER_THEMES[this.weather?.sky] ?? WEATHER_THEMES.neutral;
+
+    const sun = resolveSunPosition({ sunState: c.sunState, date, lat, lon });
+    const moon = computeMoonState(date, lat, lon);
+    const tw = twilightFactor(sun.altitudeDeg);
+    const explicitNight = this.weather?.sky === "night";
+    const isNightSky = explicitNight || tw.mode === "night";
+    const isTwilight = !explicitNight && tw.mode === "twilight" && ["day", "cloud", "neutral"].includes(this.weather?.sky);
+
+    const skyR = Math.max(5.5, Math.max(this.bounds?.width ?? 9, this.bounds?.depth ?? 6) * 0.62);
+
+    // 1. Sky gradient & lighting (blending sunrise/sunset warmth or astro night)
+    let skyTop = t.skyTop;
+    let skyBottom = t.skyBottom;
+    let dirColor = t.dirColor;
+    let dirInt = t.dirInt;
+    let hemiSky = t.hemiSky;
+    let hemiGround = t.hemiGround;
+    let hemiInt = t.hemiInt;
+    let envIntensity = t.envIntensity ?? 0.45;
+    let practicalScale = t.practicalScale;
+    let cacheKey = `${skyTop}|${skyBottom}`;
+
+    if (isTwilight) {
+      const wStep = Math.round(tw.warmth * 10);
+      const w = wStep / 10;
+      const topC = new THREE.Color(t.skyTop).lerp(new THREE.Color("#2b3d63"), w * 0.78);
+      const botC = new THREE.Color(t.skyBottom).lerp(new THREE.Color("#f0a472"), w * 0.82);
+      skyTop = `#${topC.getHexString()}`;
+      skyBottom = `#${botC.getHexString()}`;
+      cacheKey = `tw_${this.weather?.sky}_${wStep}`;
+      dirColor = `#${new THREE.Color(t.dirColor).lerp(new THREE.Color("#ffb070"), w * 0.85).getHexString()}`;
+      dirInt = t.dirInt * (0.52 + 0.48 * tw.daylight);
+      hemiSky = `#${new THREE.Color(t.hemiSky).lerp(new THREE.Color("#d9a998"), w * 0.6).getHexString()}`;
+      hemiInt = t.hemiInt * (0.72 + 0.28 * tw.daylight);
+      envIntensity = (t.envIntensity ?? 0.45) * (0.55 + 0.45 * tw.daylight);
+      practicalScale = t.practicalScale * (1 + 0.25 * w);
+    } else if (!explicitNight && tw.mode === "night") {
+      const nt = WEATHER_THEMES.night;
+      skyTop = nt.skyTop;
+      skyBottom = nt.skyBottom;
+      cacheKey = `${skyTop}|${skyBottom}`;
+      dirColor = nt.dirColor;
+      dirInt = nt.dirInt * (0.75 + 0.55 * moon.fraction);
+      hemiSky = nt.hemiSky;
+      hemiGround = nt.hemiGround;
+      hemiInt = nt.hemiInt;
+      envIntensity = nt.envIntensity;
+      practicalScale = nt.practicalScale;
+    }
+
+    let skyTex = this.skyTextures?.get(cacheKey);
+    if (!skyTex) {
+      skyTex = makeSkyTexture(skyTop, skyBottom);
+      this.skyTextures?.set(cacheKey, skyTex);
+    }
+    this.skyTexture = skyTex;
+    this.scene.background = skyTex;
+
+    this.hemiLight.color.set(hemiSky);
+    this.hemiLight.groundColor.set(hemiGround);
+    this.hemiLight.intensity = hemiInt;
+    this.dirLight.color.set(dirColor);
+    this.dirLight.intensity = dirInt;
+    if ("environmentIntensity" in this.scene) {
+      this.scene.environmentIntensity = envIntensity;
+    }
+
+    // 2. Real Sun & Moon 3D position + directional shadow vector
+    const skyScale = Math.min(1.4, skyR / 5.5);
+    const sunPos = this._skyBowlPosition(sun.altitudeDeg, sun.azimuthDeg, skyR * 0.96, heading, -0.35, 1.55 * skyScale);
+    this.sunGroup.position.set(sunPos.x, sunPos.y, sunPos.z);
+    this.sunGroup.visible = !isNightSky && sun.altitudeDeg > -2 && ["day", "cloud", "neutral"].includes(this.weather?.sky);
+
+    const moonPos = this._skyBowlPosition(moon.altitudeDeg, moon.azimuthDeg, skyR * 0.96, heading, -0.35, 1.55 * skyScale);
+    this.moonGroup.position.set(moonPos.x, moonPos.y, moonPos.z);
+    if (this.moonSprite) {
+      const phaseTex = this._getMoonPhaseTexture(moon.phase);
+      if (this.moonSprite.material.map !== phaseTex) {
+        this.moonSprite.material.map = phaseTex;
+        this.moonSprite.material.needsUpdate = true;
+      }
+    }
+    this.moonGroup.visible = moon.altitudeDeg > 0 && (isNightSky || sun.altitudeDeg < 2);
+
+    const lightElev = sun.altitudeDeg > -4
+      ? Math.max(18, sun.altitudeDeg)
+      : (moon.altitudeDeg > 4 ? Math.max(20, moon.altitudeDeg) : 42);
+    const lightAzim = sun.altitudeDeg > -4
+      ? sun.azimuthDeg
+      : (moon.altitudeDeg > 4 ? moon.azimuthDeg : 210);
+    const lightVec = horizontalToSkyVector(lightElev, lightAzim, 11.5, heading);
+    const movedLight = this.dirLight.position.distanceToSquared(this._scratchVec.set(lightVec.x, lightVec.y, lightVec.z)) > 0.01;
+    if (movedLight) {
+      this.dirLight.position.set(lightVec.x, lightVec.y, lightVec.z);
+      if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    this._practicalScale = practicalScale;
+    const sconceOn = isNightSky || ["rain", "fog"].includes(this.weather?.sky);
+    for (const s of this.exteriorSconces) {
+      if (s.request) s.request.active = sconceOn;
+      s.shadeMat.emissiveIntensity = sconceOn ? 1.45 : 0;
+      s.shadeMat.color.set(sconceOn ? "#fff4df" : "#c8c2b8");
+    }
+    this._assignPracticalLightPool?.();
+
+    for (const sb of this.sunbeams) {
+      sb.opacity = !isNightSky && this.weather?.sky === "day" && sun.altitudeDeg > 0 ? 0.24 * (0.4 + 0.6 * tw.daylight) : 0.0;
+    }
+
+    // 3. Real 360° Night Sky Stars & Constellations
+    const showStars = this.quality !== "low" && (explicitNight || sun.altitudeDeg < -3);
+    this.starSystem.visible = showStars;
+    this.constellationLines.visible = showStars;
+    this.fireflyGroup.visible = this.quality === "high" && isNightSky;
+
+    if (showStars) {
+      const fade = explicitNight ? 1 : Math.max(0, Math.min(1, (-3 - sun.altitudeDeg) / 7));
+      this.starMat.opacity = 0.95 * fade;
+      this.constellationMat.opacity = 0.34 * fade;
+
+      const lst = localSiderealTimeRad(date, lon);
+      const starR = skyR * 1.05;
+      const posAttr = this.starSystem.geometry.attributes.position;
+      const posArr = posAttr.array;
+      const visibleCoords = new Float32Array(STARS.length * 3);
+      const visibleFlag = new Uint8Array(STARS.length);
+
+      for (let i = 0; i < STARS.length; i++) {
+        const [, raH, decD] = STARS[i];
+        const hz = equatorialToHorizontal((raH * Math.PI) / 12, (decD * Math.PI) / 180, lat, lst);
+        if (hz.altitudeDeg >= 2) {
+          const p = this._skyBowlPosition(hz.altitudeDeg, hz.azimuthDeg, starR, heading, -0.45, 1.65 * skyScale);
+          posArr[i * 3] = p.x;
+          posArr[i * 3 + 1] = p.y;
+          posArr[i * 3 + 2] = p.z;
+          visibleCoords[i * 3] = p.x;
+          visibleCoords[i * 3 + 1] = p.y;
+          visibleCoords[i * 3 + 2] = p.z;
+          visibleFlag[i] = 1;
+        } else {
+          posArr[i * 3] = 0;
+          posArr[i * 3 + 1] = -100;
+          posArr[i * 3 + 2] = 0;
+        }
+      }
+      posAttr.needsUpdate = true;
+
+      const lineAttr = this.constellationLines.geometry.attributes.position;
+      const lineArr = lineAttr.array;
+      for (let i = 0; i < CONSTELLATION_LINES.length; i++) {
+        const [idA, idB] = CONSTELLATION_LINES[i];
+        const ia = this.starIndex.get(idA);
+        const ib = this.starIndex.get(idB);
+        const base = i * 6;
+        if (ia !== undefined && ib !== undefined && visibleFlag[ia] && visibleFlag[ib]) {
+          lineArr[base] = visibleCoords[ia * 3];
+          lineArr[base + 1] = visibleCoords[ia * 3 + 1];
+          lineArr[base + 2] = visibleCoords[ia * 3 + 2];
+          lineArr[base + 3] = visibleCoords[ib * 3];
+          lineArr[base + 4] = visibleCoords[ib * 3 + 1];
+          lineArr[base + 5] = visibleCoords[ib * 3 + 2];
+        } else {
+          lineArr[base] = lineArr[base + 2] = lineArr[base + 3] = lineArr[base + 5] = 0;
+          lineArr[base + 1] = lineArr[base + 4] = -100;
+        }
+      }
+      lineAttr.needsUpdate = true;
+    }
+  }
+
   setWeather(weather) {
     this.weather = weather ?? weatherScene();
     const t = WEATHER_THEMES[this.weather.sky] ?? WEATHER_THEMES.neutral;
 
-    if (this.skyTexture) this.skyTexture.dispose();
-    this.skyTexture = makeSkyTexture(t.skyTop, t.skyBottom);
-    this.scene.background = this.skyTexture;
     this.scene.fog = this.weather.sky === "fog" ? new THREE.FogExp2("#bcc8d0", 0.032) : null;
-
-    this.hemiLight.color.set(t.hemiSky);
-    this.hemiLight.groundColor.set(t.hemiGround);
-    this.hemiLight.intensity = t.hemiInt;
-    this.dirLight.color.set(t.dirColor);
-    this.dirLight.intensity = t.dirInt;
-    this.dirLight.position.set(...t.dirPos);
 
     this.kit.matTurf.color.set(t.turfColor);
     this.kit.matTurf.map = this.weather.sky === "snow" ? null : this.kit.texGrass;
@@ -466,21 +715,11 @@ export class SceneEnvironmentMethods {
     this.kit.matSteppingStone.color.set(t.stoneColor);
     this.kit.matSteppingStone.roughness = this.weather.sky === "rain" ? 0.28 : 0.72;
 
-    for (const p of this.practicalLights) p.light.intensity = p.baseIntensity * t.practicalScale;
-    const sconceOn = ["night", "rain", "fog"].includes(this.weather.sky);
-    for (const s of this.exteriorSconces) {
-      s.light.intensity = sconceOn ? s.baseIntensity * t.practicalScale : 0;
-      s.shadeMat.emissiveIntensity = sconceOn ? 1.45 : 0;
-      s.shadeMat.color.set(sconceOn ? "#fff4df" : "#c8c2b8");
-    }
-    for (const sb of this.sunbeams) sb.opacity = this.weather.sky === "day" ? 0.14 : 0.0;
     this.updateGarden();
 
     if (this.snowGroup) this.snowGroup.visible = this.weather.sky === "snow";
     if (this.puddleGroup) this.puddleGroup.visible = this.weather.sky === "rain";
 
-    this.sunGroup.visible = this.weather.sky === "day";
-    this.moonGroup.visible = this.weather.sky === "night";
     this.cloudGroup.visible = this.weather.sky === "day" || this.weather.sky === "cloud";
     this.cloudMats.forEach((m, idx) => {
       m.color.set(this.weather.sky === "cloud" ? "#e3ebf2" : "#ffffff");
@@ -491,8 +730,7 @@ export class SceneEnvironmentMethods {
     this.rainMat.opacity = this.weather.heavy ? 0.28 : 0.2;
     this.rainSystem.visible = this.quality !== "low" && this.weather.motion === "rain";
     this.snowGroupFX.visible = this.quality !== "low" && this.weather.motion === "snow";
-    this.starSystem.visible = this.quality === "high" && this.weather.sky === "night";
-    this.fireflyGroup.visible = this.quality === "high" && this.weather.sky === "night";
+    this._updateCelestialSky();
     this.renderer.shadowMap.needsUpdate = true;
   }
 }

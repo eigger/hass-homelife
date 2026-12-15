@@ -14,7 +14,7 @@ const server = createServer(async (req, res) => {
   if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {
     const data = await readFile(file);
-    res.writeHead(200, {"content-type": ({".js":"text/javascript", ".css":"text/css", ".webp":"image/webp"})[extname(file)] ?? "application/octet-stream"}); res.end(data);
+    res.writeHead(200, {"content-type": ({".js":"text/javascript", ".css":"text/css", ".webp":"image/webp", ".png":"image/png", ".gltf":"model/gltf+json", ".glb":"model/gltf-binary", ".bin":"application/octet-stream"})[extname(file)] ?? "application/octet-stream"}); res.end(data);
   } catch { res.writeHead(404).end(); }
 });
 

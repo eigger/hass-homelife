@@ -1,4 +1,5 @@
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
+import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { messages } from "./strings.js";
 
 // This card deliberately exposes only the existing admin-only subscription.
@@ -39,8 +40,8 @@ export class HomeLifeCard extends HTMLElement {
       queueMicrotask(() => {
         if (!this.contextLost) return;
         this.contextLost = false;
-        this.signature = undefined; this.weatherSet = false;
-        if (this.isConnected && this.active() && this.room?.apartment) { this.status(""); this.drawRoom(); }
+        this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false;
+        if (this.isConnected && this.active() && this.room?.apartment) { this.status(""); this.renderer?.rebuildEnvironment?.(); this.drawRoom(); }
       });
     });
     const distance = () => { const [a, b] = [...this.pointers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
@@ -79,7 +80,7 @@ export class HomeLifeCard extends HTMLElement {
     if (this.room) this.drawWeather();
   }
   connectedCallback() { this.resize.observe(this.canvas); this.intersection?.observe(this); document.addEventListener("visibilitychange", this.visibility); this.motion.addEventListener("change", this.motionChanged); this.translate(); this.watch(); }
-  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.weatherSet = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
+  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
   active() { return this.isConnected && !document.hidden && this.visible; }
   syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && this.room?.apartment && !this.renderer) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
@@ -98,13 +99,20 @@ export class HomeLifeCard extends HTMLElement {
   status(key) { this.error = key; const node = this.shadowRoot.querySelector(".status"); node.textContent = key ? (this.copy?.[key] ?? key) : ""; node.hidden = !key; }
   drawRoom() {
     if (!this.active() || this.contextLost || !this.room?.apartment) return;
-    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
-    const room = this.room, world = room.apartment;
-    const signature = JSON.stringify([world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes, world.lights, world.bindings, world.rotations, world.labels, room.lamp, room.chair, room.resident.position, room.resident.activity, room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id, room.book.trace?.location, room.book.trace?.at, room.tutorial]);
-    if (signature !== this.signature) { this.signature = signature; this.renderer.setRoom(room, { roomId: this.focus || room.id }); this.applyFocus(); } else this.renderer.setResidents(room);
+    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.onAssetUpgrade = () => this.wake(); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
+    const room = this.room;
+    const signature = structureSignature(room);
+    const liveSig = liveStateSignature(room);
+    if (signature !== this.signature) {
+      this.signature = signature; this.liveSignature = liveSig;
+      this.renderer.setRoom(room, { roomId: this.focus || room.id }); this.applyFocus();
+    } else if (liveSig !== this.liveSignature) {
+      this.liveSignature = liveSig;
+      this.renderer.updateLiveState(room);
+    } else this.renderer.setResidents(room);
     this.renderer.setSeason(room.season); this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
   }
-  drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const id = this.room?.weather_entity_id || Object.keys(states).find((key) => key.startsWith("weather.")); const condition = states[id]?.state; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); this.wake(); } }
+  drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const id = this.room?.weather_entity_id || Object.keys(states).find((key) => key.startsWith("weather.")); const condition = states[id]?.state; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); this.wake(); } let heading = "south"; try { const saved = localStorage.getItem("homelife.skyHeading"); if (["south", "north", "east", "west"].includes(saved)) heading = saved; } catch { /* default south */ } const sunState = states["sun.sun"]; const lat = this._hass?.config?.latitude; const lon = this._hass?.config?.longitude; const key = `${lat ?? ""},${lon ?? ""},${sunState?.attributes?.elevation ?? ""},${sunState?.attributes?.azimuth ?? ""},${heading}`; const now = Date.now(); if (key !== this._celestialKey || !this._celestialAt || now - this._celestialAt > 60000) { this._celestialKey = key; this._celestialAt = now; this.renderer.setCelestial({ lat, lon, sunState, heading }); } }
   renderInfo() {
     if (!this.room?.apartment || !this.copy) return;
     const world = this.room.apartment, previous = this.focus || "";

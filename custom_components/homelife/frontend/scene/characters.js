@@ -17,11 +17,11 @@ export class SceneCharacterMethods {
     }
 
     const accentColor = color || (kind === "mori" ? "#98bd5e" : kind === "cat" ? "#e5a365" : kind === "dog" ? "#c98b55" : kind === "robot" ? "#6bb7d8" : "#6c92b8");
-    const darkMat = kind === "robot" ? null : new THREE.MeshStandardMaterial({ color: "#2d3b27", roughness: 0.3 });
-    const cheekMat = ["mori", "person_casual", "person_cozy"].includes(kind) ? new THREE.MeshStandardMaterial({ color: "#f39d89", roughness: 0.7 }) : null;
+    const darkMat = kind === "robot" ? null : this._stdMat("#2d3b27", 0.35);
+    const cheekMat = ["mori", "person_casual", "person_cozy"].includes(kind) ? this._stdMat("#f39d89", 0.78) : null;
 
     if (kind === "mori") {
-      const moriMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.65 });
+      const moriMat = this._stdMat(accentColor, 0.76);
       const body = new THREE.Mesh(new THREE.SphereGeometry(0.145, 20, 16), moriMat);
       body.scale.set(1.0, 1.08, 0.95);
       body.position.y = 0.14;
@@ -57,10 +57,10 @@ export class SceneCharacterMethods {
         pages.rotation.x = 0.48;
       }
     } else if (kind === "person_casual" || kind === "person_cozy") {
-      const skinMat = new THREE.MeshStandardMaterial({ color: "#f6d2b5", roughness: 0.72 });
-      const outfitMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.78 });
-      const pantMat = new THREE.MeshStandardMaterial({ color: kind === "person_cozy" ? "#504b48" : "#3a4d66", roughness: 0.85 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: kind === "person_cozy" ? "#5b3b2c" : "#2f2a28", roughness: 0.8 });
+      const skinMat = this._stdMat("#f6d2b5", 0.8);
+      const outfitMat = this._stdMat(accentColor, 0.84);
+      const pantMat = this._stdMat(kind === "person_cozy" ? "#504b48" : "#3a4d66", 0.86);
+      const hairMat = this._stdMat(kind === "person_cozy" ? "#5b3b2c" : "#2f2a28", 0.85);
 
       const legH = 0.15;
       for (const lx of [-0.04, 0.04]) {
@@ -195,7 +195,7 @@ export class SceneCharacterMethods {
 
     const hitPad = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.18, 0.44, 10),
-      new THREE.MeshBasicMaterial({ visible: false })
+      this._hitMat()
     );
     hitPad.position.y = 0.2;
     g.add(hitPad);
@@ -230,7 +230,7 @@ export class SceneCharacterMethods {
       const oldPosition = existing ? { x: existing.group.position.x + cx, y: existing.group.position.z + cz, roomId: existing.currentRoomId } : previousResidents.get(change.id);
       if (existing && change.kind !== "move") {
         this.residentRoot.remove(existing.group);
-        disposeObjectTree(existing.group, this.sharedMaterials);
+        disposeObjectTree(existing.group, this.sharedMaterials, this.sharedGeometries);
         this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== existing.group);
         this.residentGroups.delete(change.id);
       }
@@ -294,7 +294,16 @@ export class SceneCharacterMethods {
       const dx = point.x - cx - info.group.position.x;
       const dz = point.y - cz - info.group.position.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > 0.001) info.group.rotation.y = Math.atan2(dx, dz);
+      if (distance > 0.001) {
+        const targetYaw = Math.atan2(dx, dz);
+        if (animateMotion) {
+          let diff = ((targetYaw - info.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          info.group.rotation.y += diff * Math.min(1, dt * 10);
+        } else {
+          info.group.rotation.y = targetYaw;
+        }
+      }
       if (distance > remaining) {
         info.group.position.x += dx * remaining / distance;
         info.group.position.z += dz * remaining / distance;

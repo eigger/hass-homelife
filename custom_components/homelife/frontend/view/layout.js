@@ -78,6 +78,7 @@ export const dioramaLayout = `
               <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
               <label class="quality-control"><span data-diorama-text="graphicsQuality"></span><select class="quality-select"><option value="low" data-diorama-text="qualityLow"></option><option value="balanced" data-diorama-text="qualityBalanced"></option><option value="high" data-diorama-text="qualityHigh"></option></select></label>
               <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
+              <label class="orientation-control"><span data-diorama-text="skyHeading"></span><select class="orientation-select"><option value="south" data-diorama-text="headingSouth"></option><option value="north" data-diorama-text="headingNorth"></option><option value="east" data-diorama-text="headingEast"></option><option value="west" data-diorama-text="headingWest"></option></select></label>
             </div>
           </details>
         </div>

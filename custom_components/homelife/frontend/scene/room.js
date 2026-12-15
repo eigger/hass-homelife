@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, wallCellOf, doorKeyOf } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
+import { bindingIndicatorColor } from "./furniture.js";
 
 const CURB_H = 0.14;
 
@@ -82,11 +83,11 @@ export class SceneRoomMethods {
       y: info.group.position.z + this.worldOrigin.cz,
       roomId: info.currentRoomId,
     }]));
-    disposeObjectTree(this.houseRoot, this.sharedMaterials);
+    disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
-    disposeObjectTree(this.residentRoot, this.sharedMaterials);
+    disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
     this.residentRoot.clear();
     this.residentVisuals.clear();
     this.pickResidentTargets = [];
@@ -96,12 +97,17 @@ export class SceneRoomMethods {
     this.pickOpeningTargets = [];
     this.pickFurnitureTargets = [];
     this.fixtureGroups.clear();
+    this.fixtureStates.clear();
     this.furnitureGroups.clear();
+    this.furnitureLiveTargets.clear();
     this.openingGroups.clear();
+    this.openingAnimTargets.clear();
     this.doorGroups.clear();
+    this.bindingIndicators.clear();
     this.residentGroups.clear();
     this.cutawayWalls = [];
     this.spacesById.clear();
+    this.practicalRequests = [];
     this.practicalLights = [];
     this.emissiveBulbs = [];
     this.exteriorSconces = [];
@@ -114,8 +120,10 @@ export class SceneRoomMethods {
     this.moriGroup = null;
     this.moriVisit = null;
     this.moriSleeping = false;
+    this.moriPoseKey = null;
     this.lampPulseMat = null;
     this.lampGroup = null;
+    this.lampLiveTarget = null;
     this.bookWorldPos = null;
     this.hiddenDraftTarget = null;
     this.hiddenOpeningTarget = null;
@@ -191,6 +199,7 @@ export class SceneRoomMethods {
 
     const baseMetrics = this._buildDioramaBase(spaces, balcony, entrySpec, minX, maxX, minY, maxY, cx, cz);
     this.bounds = { width: baseMetrics.baseW, depth: baseMetrics.baseD, baseZ: baseMetrics.baseZ };
+    this._fitShadowFrustum();
     this._positionFireflies();
 
     // Room floor slabs & hit targets
@@ -215,6 +224,17 @@ export class SceneRoomMethods {
       floor.userData = { roomId: s.id, space: s };
       this.houseRoot.add(floor);
       this.interactiveFloors.push(floor);
+
+      if (this.kit.texCornerAO) {
+        const ao = new THREE.Mesh(
+          this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
+          new THREE.MeshBasicMaterial({ map: this.kit.texCornerAO, transparent: true, opacity: 0.72, depthWrite: false })
+        );
+        ao.scale.set(s.width, s.height, 1);
+        ao.rotation.x = -Math.PI / 2;
+        ao.position.set(rx, 0.006, rz);
+        this.houseRoot.add(ao);
+      }
     }
 
     // Rear balcony geometry if present
@@ -264,28 +284,29 @@ export class SceneRoomMethods {
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const entryOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
         this._addBox(doorGroup, 0.96, 0.96, WALL_T, 0, 0.48, 0, wallMaterial);
-        this._addBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, 0.98, 0, this.kit.matWallCap);
+        this._addRoundedBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, 0.98, 0, this.kit.matWallCap, 0.014);
         const leafPivot = new THREE.Group();
         leafPivot.position.set(-0.34, 0, 0.055);
-        if (entryOpen) leafPivot.rotation.y = 0.78;
-        this._addBox(leafPivot, 0.52, 0.86, 0.05, 0.26, 0.43, 0, new THREE.MeshStandardMaterial({ color: "#4e4946", roughness: 0.6 }));
+        leafPivot.rotation.y = entryOpen ? 0.78 : 0;
+        this._addRoundedBox(leafPivot, 0.52, 0.86, 0.05, 0.26, 0.43, 0, this._stdMat("#4e4946", 0.65), 0.016);
         this._addBox(leafPivot, 0.07, 0.025, 0.04, 0.42, 0.43, 0.03, this.kit.matStainless);
         doorGroup.add(leafPivot);
         this._addBox(doorGroup, 1.0, 0.14, 0.44, 0, -0.07, 0.22, this.kit.matSlab, true, true);
         this._addBox(doorGroup, 0.08, 0.11, 0.055, 0.27, 0.7, 0.08, this.kit.matMetalDark);
         this._addExteriorSconce(doorGroup, 0.27, 0.66, 0.11);
-        const hit = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.04, 0.36), new THREE.MeshBasicMaterial({ visible: false }));
-        hit.position.set(0, 0.5, 0.04);
-        doorGroup.add(hit);
-        this._addBindingIndicator(doorGroup, 0, 1.12, 0, opBinding);
+        this._addBox(doorGroup, 1.0, 1.04, 0.36, 0, 0.5, 0.04, this._hitMat(), false, false);
+        const opKey = `opening:${opening.id}`;
+        this._addBindingIndicator(doorGroup, 0, 1.12, 0, opBinding, opKey);
         this.houseRoot.add(doorGroup);
         this._tagPick(doorGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(doorGroup);
+        this.openingAnimTargets.set(opening.id, { kind: "entry_door", leafPivot });
         this.openingGroups.set(opening.id, {
           group: doorGroup,
           axis,
           height: 1.0,
           length: 0.96,
+          indicatorPos: [0, 1.12, 0],
           worldPos: new THREE.Vector3(fdX, 1.18, fdZ),
         });
 
@@ -335,14 +356,16 @@ export class SceneRoomMethods {
           if (entry.kind === "opening") {
             const op = entry.opening;
             const opBinding = world.bindings?.[`opening:${op.id}`];
-            this._addBindingIndicator(frame, 0, doorH + 0.1, 0, opBinding);
+            this._addBindingIndicator(frame, 0, doorH + 0.1, 0, opBinding, `opening:${op.id}`);
             this._tagPick(frame, { type: "opening", id: op.id, roomId: op.room_id, kind: op.kind });
             this.pickOpeningTargets.push(frame);
+            if (frame.userData.animTarget) this.openingAnimTargets.set(op.id, frame.userData.animTarget);
             this.openingGroups.set(op.id, {
               group: frame,
               axis,
               height: doorH,
               length: openW,
+              indicatorPos: [0, doorH + 0.1, 0],
               worldPos: new THREE.Vector3(frame.position.x, doorH + 0.16, frame.position.z),
             });
           } else {
@@ -372,14 +395,16 @@ export class SceneRoomMethods {
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
         const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, winH, pH, isOpen, wallMaterial);
-        this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding);
+        this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
+        if (wGroup.userData.animTarget) this.openingAnimTargets.set(opening.id, wGroup.userData.animTarget);
         this.openingGroups.set(opening.id, {
           group: wGroup,
           axis,
           height: pH,
           length: 1.0,
+          indicatorPos: [0, pH + 0.12, 0],
           worldPos: new THREE.Vector3(wx, pH + 0.18, wz),
         });
       } else if (opening?.kind === "window" && !shared) {
@@ -389,18 +414,20 @@ export class SceneRoomMethods {
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
         const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, wH, isOpen, wallMaterial);
-        this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding);
+        this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
+        if (wGroup.userData.animTarget) this.openingAnimTargets.set(opening.id, wGroup.userData.animTarget);
         this.openingGroups.set(opening.id, {
           group: wGroup,
           axis,
           height: wH,
           length: 1.0,
+          indicatorPos: [0, wH + 0.12, 0],
           worldPos: new THREE.Vector3(wx, wH + 0.18, wz),
         });
       } else if (isFrontCurb) {
-        this._addBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb);
+        this._addRoundedBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb, 0.014);
         continue;
       } else {
         addWall(1.02, wx, wz);
@@ -450,22 +477,37 @@ export class SceneRoomMethods {
         const swapped = rotDeg % 180 === 90;
         const effW = swapped ? targetD : targetW;
         const effD = swapped ? targetW : targetD;
-        this._addBindingIndicator(group, 0, item.kind === "floor_lamp" ? 1.24 : 0.72, 0, binding);
-        const hitPad = new THREE.Mesh(
-          new THREE.BoxGeometry(Math.max(0.38, effW), 0.35, Math.max(0.38, effD)),
-          new THREE.MeshBasicMaterial({ visible: false })
+        const indY = item.kind === "floor_lamp" ? 1.24 : 0.72;
+        this._addBindingIndicator(group, 0, indY, 0, binding, `furniture:${item.id}`);
+        const hitPad = this._addBox(
+          this.houseRoot,
+          Math.max(0.38, effW),
+          0.35,
+          Math.max(0.38, effD),
+          fx,
+          0.18,
+          fz,
+          this._hitMat(),
+          false,
+          false
         );
-        hitPad.position.set(fx, 0.18, fz);
-        this.houseRoot.add(hitPad);
         const pick = { type: "furniture", id: item.id, roomId: item.room_id, kind: item.kind };
         this._tagPick(group, pick);
         this._tagPick(hitPad, pick);
         this.pickFurnitureTargets.push(group, hitPad);
+        if (group.userData.liveTarget) {
+          this.furnitureLiveTargets.set(item.id, { item, space, target: group.userData.liveTarget });
+        }
+        if (group.userData.pendingAsset) {
+          group.userData.pendingAsset.item = item;
+          group.userData.pendingAsset.space = space;
+        }
         this.furnitureGroups.set(item.id, {
           group,
           width: effW,
           depth: effD,
           roomId: item.room_id,
+          indicatorPos: [0, indY, 0],
           worldPos: new THREE.Vector3(fx, 0.85, fz),
         });
       }
@@ -516,46 +558,60 @@ export class SceneRoomMethods {
       const diffuser = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.125, 0.045, 20), diffuserMat);
       diffuser.position.y = -0.02;
       fg.add(diffuser);
-      if (on) this.emissiveBulbs.push({ mat: diffuserMat, baseEmissive: 1.8 });
+      const bulbEntry = { mat: diffuserMat, baseEmissive: on ? 1.8 : 0 };
+      this.emissiveBulbs.push(bulbEntry);
 
-      if (on) {
-        const pt = new THREE.PointLight(col, 3.6 * strength, Math.max(space.width, space.height) * 2.4, 1.05);
-        pt.position.y = -0.06;
-        fg.add(pt);
-        this.practicalLights.push({ light: pt, baseIntensity: 3.6 * strength });
+      const anchor = new THREE.Object3D();
+      anchor.position.y = -0.06;
+      fg.add(anchor);
+      const lightRequest = {
+        kind: "ceiling",
+        anchor,
+        color: col,
+        baseIntensity: 3.6 * strength,
+        distance: Math.max(space.width, space.height) * 2.4,
+        decay: 1.05,
+        priority: 3,
+        active: on,
+      };
+      this.practicalRequests.push(lightRequest);
 
-        const wash = new THREE.Mesh(
-          new THREE.PlaneGeometry(Math.max(0.4, space.width - 0.08), Math.max(0.4, space.height - 0.08)),
-          new THREE.MeshBasicMaterial({
-            map: this.kit.texRoomGlow,
-            color: col,
-            transparent: true,
-            opacity: Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom)),
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          })
-        );
-        wash.rotation.x = -Math.PI / 2;
-        wash.position.set(space.x + space.width / 2 - cx, 0.011, space.y + space.height / 2 - cz);
-        this.houseRoot.add(wash);
-      } else {
-        const guide = new THREE.Mesh(
-          new THREE.CircleGeometry(0.24, 20),
-          new THREE.MeshBasicMaterial({
-            color: "#aab4be",
-            transparent: true,
-            opacity: 0.06,
-            depthWrite: false,
-          })
-        );
-        guide.rotation.x = -Math.PI / 2;
-        guide.position.y = -1.264;
-        fg.add(guide);
-      }
+      const washMat = new THREE.MeshBasicMaterial({
+        map: this.kit.texRoomGlow,
+        color: col,
+        transparent: true,
+        opacity: Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom)),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const wash = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.max(0.4, space.width - 0.08), Math.max(0.4, space.height - 0.08)),
+        washMat
+      );
+      wash.rotation.x = -Math.PI / 2;
+      wash.position.set(space.x + space.width / 2 - cx, 0.011, space.y + space.height / 2 - cz);
+      wash.visible = on;
+      this.houseRoot.add(wash);
+
+      const guide = new THREE.Mesh(
+        new THREE.CircleGeometry(0.24, 20),
+        new THREE.MeshBasicMaterial({
+          color: "#aab4be",
+          transparent: true,
+          opacity: 0.06,
+          depthWrite: false,
+        })
+      );
+      guide.rotation.x = -Math.PI / 2;
+      guide.position.y = -1.264;
+      guide.visible = !on;
+      fg.add(guide);
+
+      this.fixtureStates.set(light.id, { diffuserMat, bulbEntry, wash, washMat, guide, lightRequest, space });
 
       const hit = new THREE.Mesh(
         new THREE.SphereGeometry(0.26, 10, 8),
-        new THREE.MeshBasicMaterial({ visible: false })
+        this._hitMat()
       );
       fg.add(hit);
       this.houseRoot.add(fg);
@@ -565,41 +621,23 @@ export class SceneRoomMethods {
     }
 
     // Mori (sleeping in bed, reading in chair/desk, or walking between rooms)
-    const home = byId.get(room.id);
-    const visit = room.resident.visit;
-    const sleeping = !visit && room.resident.activity === "sleep";
-    if (sleeping && home) {
-      const userBed = (world.furniture ?? []).find((f) => f.room_id === home.id && f.kind === "bed");
-      const [bxPct, byPct] = userBed ? [userBed.x, userBed.y] : [81, 42];
-      this._buildMori(home.x + (home.width * bxPct) / 100 - cx, home.y + (home.height * byPct) / 100 - cz, false, true, home.id);
-    } else {
-      const mori = findVisibleMoriSpot(room, world);
-      this._buildMori(mori.x - cx, mori.y - cz, mori.sitting, false, mori.room?.id ?? room.id);
-      if (visit && visit.phase !== "visit" && home) {
-        const [rx, ry] = room.resident.position ?? [47, 67];
-        const homePt = [home.x + (home.width * rx) / 100, home.y + (home.height * ry) / 100];
-        const guestRoom = byId.get(visit.room_id);
-        const guestPt = guestRoom
-          ? [guestRoom.x + guestRoom.width * 0.5, guestRoom.y + guestRoom.height * 0.68]
-          : homePt;
-        const doorPt = visit.door ?? [(homePt[0] + guestPt[0]) / 2, (homePt[1] + guestPt[1]) / 2];
-        this.moriVisit = {
-          steps: visit.phase === "back" ? [guestPt, doorPt, homePt] : [homePt, doorPt, guestPt],
-          duration: Math.max(0.2, visit.duration || 1.25),
-          elapsed: visit.elapsed || 0,
-          receivedAt: performance.now(),
-          cx,
-          cz,
-        };
-      }
-    }
+    this._syncMori(room, world, byId, cx, cz);
 
     this.setResidents(room, previousResidents);
 
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
-      const beamMat = new THREE.MeshBasicMaterial({ color: "#fff2c2", transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide });
-      const beam = new THREE.Mesh(new THREE.PlaneGeometry(s.width * 0.44, s.height * 0.65), beamMat);
+      const beamMat = new THREE.MeshBasicMaterial({
+        map: this.kit.texSunbeam ?? null,
+        color: "#fff2c2",
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const beam = new THREE.Mesh(this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1), beamMat);
+      beam.scale.set(s.width * 0.52, s.height * 0.72, 1);
       beam.rotation.x = -Math.PI / 2;
       beam.rotation.z = 0.25;
       beam.position.set(s.x - cx + s.width * 0.55, 0.012, s.y - cz + s.height * 0.45);
@@ -609,13 +647,13 @@ export class SceneRoomMethods {
 
     // Flat selection border (selected room + selected fixture/furniture)
     this.selectionMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
+      this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ color: "#ffd875", transparent: true, opacity: 0.11, depthWrite: false })
     );
     this.selectionMesh.rotation.x = -Math.PI / 2;
     this.selectionMesh.position.y = 0.014;
     const border = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+      this.pool ? this.pool.unitEdgesPlane : makeEdgesGeometry(new THREE.PlaneGeometry(1, 1)),
       new THREE.LineBasicMaterial({ color: "#ffd875", transparent: true, opacity: 0.85 })
     );
     border.position.z = 0.002;
@@ -624,7 +662,7 @@ export class SceneRoomMethods {
     this.houseRoot.add(this.selectionMesh);
 
     this.objectSelectionMesh = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+      this.pool ? this.pool.unitEdgesPlane : makeEdgesGeometry(new THREE.PlaneGeometry(1, 1)),
       new THREE.LineBasicMaterial({ color: "#8ee6ff", transparent: true, opacity: 0.95 })
     );
     this.objectSelectionMesh.rotation.x = -Math.PI / 2;
@@ -632,7 +670,7 @@ export class SceneRoomMethods {
     this.houseRoot.add(this.objectSelectionMesh);
 
     this.openingSelectionMesh = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+      this.pool ? this.pool.unitEdgesBox : makeEdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
       new THREE.LineBasicMaterial({ color: "#8ee6ff", transparent: true, opacity: 0.96 })
     );
     this.openingSelectionMesh.visible = false;
@@ -650,6 +688,234 @@ export class SceneRoomMethods {
     if (this.activeDraft) this.setDraft(this.activeDraft);
     if (this.activeOpeningKind) this.setOpeningDraft(this.activeOpeningKind, this.activeOpeningIgnore);
     this.setWeather(this.weather);
+    this._assignPracticalLightPool();
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  _fitShadowFrustum() {
+    if (!this.dirLight?.shadow) return;
+    const halfW = Math.max(4.5, this.bounds.width * 0.68 + 1.2);
+    const halfD = Math.max(4.2, this.bounds.depth * 0.68 + 1.4);
+    this.dirLight.shadow.camera.left = -halfW;
+    this.dirLight.shadow.camera.right = halfW;
+    this.dirLight.shadow.camera.top = halfD;
+    this.dirLight.shadow.camera.bottom = -halfD;
+    this.dirLight.target?.position.set(0, 0, this.bounds.baseZ ?? 0);
+    this.dirLight.target?.updateMatrixWorld();
+    this.dirLight.shadow.camera.updateProjectionMatrix();
+  }
+
+  _syncMori(room, world, byId, cx, cz) {
+    const home = byId.get(room.id);
+    const visit = room.resident.visit;
+    const sleeping = !visit && room.resident.activity === "sleep";
+    let mx = 0;
+    let mz = 0;
+    let sitting = false;
+    let moriRoomId = room.id;
+
+    if (sleeping && home) {
+      const userBed = (world.furniture ?? []).find((f) => f.room_id === home.id && f.kind === "bed");
+      const [bxPct, byPct] = userBed ? [userBed.x, userBed.y] : [81, 42];
+      mx = home.x + (home.width * bxPct) / 100 - cx;
+      mz = home.y + (home.height * byPct) / 100 - cz;
+      moriRoomId = home.id;
+    } else {
+      const mori = findVisibleMoriSpot(room, world);
+      mx = mori.x - cx;
+      mz = mori.y - cz;
+      sitting = mori.sitting;
+      moriRoomId = mori.room?.id ?? room.id;
+    }
+
+    const poseKey = `${sleeping}|${sitting}`;
+    if (this.moriGroup && this.moriPoseKey === poseKey) {
+      this.moriGroup.position.set(mx, this.moriBaseY, mz);
+      const moriInfo = this.residentGroups.get("mori");
+      if (moriInfo) moriInfo.worldPos.set(mx, this.moriBaseY + 0.48, mz);
+      this._tagPick(this.moriGroup, { type: "resident", id: "mori", isMori: true, roomId: moriRoomId });
+    } else {
+      if (this.moriGroup) {
+        this.houseRoot.remove(this.moriGroup);
+        this.pickPropTargets = this.pickPropTargets.filter((t) => t !== this.moriGroup);
+        disposeObjectTree(this.moriGroup, this.sharedMaterials, this.sharedGeometries);
+        this.moriGroup = null;
+      }
+      this._buildMori(mx, mz, sitting, sleeping, moriRoomId);
+      this.moriPoseKey = poseKey;
+    }
+
+    if (!sleeping && visit && visit.phase !== "visit" && home) {
+      const [rx, ry] = room.resident.position ?? [47, 67];
+      const homePt = [home.x + (home.width * rx) / 100, home.y + (home.height * ry) / 100];
+      const guestRoom = byId.get(visit.room_id);
+      const guestPt = guestRoom
+        ? [guestRoom.x + guestRoom.width * 0.5, guestRoom.y + guestRoom.height * 0.68]
+        : homePt;
+      const doorPt = visit.door ?? [(homePt[0] + guestPt[0]) / 2, (homePt[1] + guestPt[1]) / 2];
+      this.moriVisit = {
+        steps: visit.phase === "back" ? [guestPt, doorPt, homePt] : [homePt, doorPt, guestPt],
+        duration: Math.max(0.2, visit.duration || 1.25),
+        elapsed: visit.elapsed || 0,
+        receivedAt: performance.now(),
+        cx,
+        cz,
+      };
+    } else {
+      this.moriVisit = null;
+    }
+  }
+
+  updateLiveState(room) {
+    const world = room?.apartment;
+    if (!world || !this.worldOrigin) return;
+    const { cx, cz } = this.worldOrigin;
+    const byId = this.spacesById;
+    let geometryChanged = false;
+
+    // 1. Ceiling lights
+    const litFixturesByRoom = new Map();
+    for (const light of world.lights ?? []) {
+      if (light.state === "on") {
+        litFixturesByRoom.set(light.room_id, (litFixturesByRoom.get(light.room_id) ?? 0) + 1);
+      }
+    }
+    for (const light of world.lights ?? []) {
+      const st = this.fixtureStates?.get(light.id);
+      if (!st) continue;
+      const on = light.state === "on";
+      const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
+      const col = rgbToHex(light.rgb_color, "#ffd396");
+      const litInRoom = Math.max(1, litFixturesByRoom.get(st.space.id) ?? 1);
+      st.diffuserMat.color.set(on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab");
+      st.diffuserMat.emissive.set(col);
+      st.diffuserMat.emissiveIntensity = on ? 1.8 : 0;
+      if (st.bulbEntry) st.bulbEntry.baseEmissive = on ? 1.8 : 0;
+      st.wash.visible = on;
+      st.washMat.color.set(col);
+      st.washMat.opacity = Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom));
+      st.guide.visible = !on;
+      st.lightRequest.active = on;
+      st.lightRequest.color = col;
+      st.lightRequest.baseIntensity = 3.6 * strength;
+    }
+
+    // 2. Bedroom simulation lamp
+    if (this.lampLiveTarget) {
+      const lampOn = room.lamp?.state === "on";
+      this.lampLiveTarget.shadeMat.color.set(lampOn ? "#fff4df" : "#d8d1c5");
+      this.lampLiveTarget.shadeMat.emissiveIntensity = lampOn ? 1.45 : 0;
+      if (this.lampLiveTarget.request) this.lampLiveTarget.request.active = lampOn;
+    }
+
+    // 3. Furniture live effects (TV, AC, Purifier, Lamps)
+    for (const [itemId, entry] of this.furnitureLiveTargets ?? []) {
+      const { item, space, target } = entry;
+      const binding = world.bindings?.[`furniture:${itemId}`];
+      const powerBound = binding && ["light", "switch", "fan", "media_player", "climate", "humidifier"].includes(binding.domain);
+      const effectiveLit = powerBound
+        ? ["on", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(binding.state)
+        : this._roomIsLit(world, room, space);
+      const lightColor = binding?.rgb_color ? rgbToHex(binding.rgb_color, target.defaultColor || "#ffbe6f") : (target.defaultColor || "#ffbe6f");
+
+      if (target.kind === "tv") {
+        const tvActive = Boolean(binding && ["on", "playing", "paused"].includes(binding.state));
+        target.screenMat.color.set(tvActive ? "#356c9c" : "#1c2430");
+        target.screenMat.emissive.set(tvActive ? "#5aa4e6" : effectiveLit ? "#2c4664" : "#000000");
+        target.screenMat.emissiveIntensity = tvActive ? 1.1 : effectiveLit ? 0.55 : 0;
+      } else if (target.kind === "air_conditioner") {
+        const acOn = Boolean(binding && !["off", "unavailable", "unknown"].includes(binding.state));
+        const acWarm = binding?.state === "heat";
+        target.ledMat.color.set(acOn ? (acWarm ? "#ffaa70" : "#74e4ff") : effectiveLit ? "#74e4ff" : "#89949e");
+        target.ledMat.emissive.set(acOn ? (acWarm ? "#ff8845" : "#5cd8ff") : effectiveLit ? "#5cd8ff" : "#000000");
+        target.ledMat.emissiveIntensity = acOn ? 1.2 : effectiveLit ? 0.9 : 0;
+        if (target.breezeGroup) {
+          target.breezeGroup.visible = acOn;
+          for (const bm of target.breezeMats ?? []) bm.color.set(acWarm ? "#ffba82" : "#9ceeff");
+        }
+      } else if (target.kind === "air_purifier") {
+        const purOn = Boolean(binding && ["on", "auto", "fan_only"].includes(binding.state));
+        target.topRingMat.color.set(purOn ? "#8ff2be" : "#2d333b");
+        target.topRingMat.emissive.set(purOn ? "#55db98" : "#000000");
+        target.topRingMat.emissiveIntensity = purOn ? 0.9 : 0;
+        if (target.breezeGroup) target.breezeGroup.visible = purOn;
+      } else if (target.kind === "floor_lamp" || target.kind === "practical_lamp") {
+        if (target.outerShadeMat) {
+          target.outerShadeMat.color.set(effectiveLit ? "#fff3db" : "#d9d2c5");
+          target.outerShadeMat.emissive.set(lightColor);
+          target.outerShadeMat.emissiveIntensity = effectiveLit ? 0.65 : 0;
+        }
+        if (target.shadeMat) {
+          target.shadeMat.color.set(effectiveLit ? "#fff4df" : "#d8d1c5");
+          target.shadeMat.emissive.set(lightColor);
+          target.shadeMat.emissiveIntensity = effectiveLit ? 1.45 : 0;
+        }
+        if (target.request) {
+          target.request.active = effectiveLit;
+          target.request.color = lightColor;
+        }
+      }
+    }
+
+    // 4. Binding indicator orbs
+    const seenIndicators = new Set();
+    for (const [key, binding] of Object.entries(world.bindings ?? {})) {
+      seenIndicators.add(key);
+      const existing = this.bindingIndicators.get(key);
+      if (existing) {
+        existing.orb.visible = true;
+        existing.mat.color.set(bindingIndicatorColor(binding));
+      } else {
+        const [type, id] = key.split(":");
+        const holder = type === "furniture" ? this.furnitureGroups.get(id) : type === "opening" ? this.openingGroups.get(id) : null;
+        if (holder?.group && holder.indicatorPos) {
+          this._addBindingIndicator(holder.group, ...holder.indicatorPos, binding, key);
+        }
+      }
+    }
+    for (const [key, existing] of this.bindingIndicators) {
+      if (!seenIndicators.has(key)) existing.orb.visible = false;
+    }
+
+    // 5. Openings (doors/windows open state)
+    for (const op of world.openings ?? []) {
+      const anim = this.openingAnimTargets.get(op.id);
+      if (!anim) continue;
+      const opBinding = world.bindings?.[`opening:${op.id}`];
+      const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
+      if (anim.kind === "entry_door") {
+        const nextRot = isOpen ? 0.78 : 0;
+        if (anim.leafPivot.rotation.y !== nextRot) {
+          anim.leafPivot.rotation.y = nextRot;
+          geometryChanged = true;
+        }
+      } else if (anim.kind === "door") {
+        if (anim.leaf.visible !== isOpen) {
+          anim.leaf.visible = isOpen;
+          geometryChanged = true;
+        }
+      } else if (anim.kind === "window") {
+        const nextScaleX = isOpen ? anim.glassW * 0.5 : anim.glassW;
+        if (Math.abs(anim.glass.scale.x - nextScaleX) > 0.001) {
+          anim.glass.scale.x = nextScaleX;
+          anim.glass.position.x = isOpen ? anim.len * 0.24 : 0;
+          anim.glass.position.z = isOpen ? 0.015 : 0;
+          anim.frameMat.color.set(isOpen ? "#4e8ca3" : "#2d333b");
+          geometryChanged = true;
+        }
+      }
+    }
+
+    // 6. Mori & Residents
+    const prevPos = this.moriGroup ? [this.moriGroup.position.x, this.moriGroup.position.z] : null;
+    const prevPose = this.moriPoseKey;
+    this._syncMori(room, world, byId, cx, cz);
+    if (this.moriGroup && (!prevPos || prevPose !== this.moriPoseKey || prevPos[0] !== this.moriGroup.position.x || prevPos[1] !== this.moriGroup.position.z)) {
+      geometryChanged = true;
+    }
+    this.setResidents(room);
+
+    this._assignPracticalLightPool();
+    if (geometryChanged) this.renderer.shadowMap.needsUpdate = true;
   }
 }

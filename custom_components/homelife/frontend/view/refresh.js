@@ -23,6 +23,7 @@ export class ViewRefreshMethods {
       this.find('[data-diorama-action="ambient-sound"]').textContent = copy[this.ambient.enabled ? "ambientMute" : "ambientEnable"];
       this.find(".quality-select").setAttribute("aria-label", copy.graphicsQuality);
       this.find(".frame-rate-select").setAttribute("aria-label", copy.frameRate);
+      this.find(".orientation-select").setAttribute("aria-label", copy.skyHeading);
       this.root.querySelectorAll("[data-diorama-title]").forEach((node) => {
         node.title = copy[node.dataset.dioramaTitle];
       });
