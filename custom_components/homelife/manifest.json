@@ -10,6 +10,7 @@
     "frontend",
     "http",
     "light",
+    "lovelace",
     "panel_custom",
     "websocket_api"
   ],

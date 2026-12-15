@@ -58,7 +58,9 @@ When upgrading an existing installation, keep the same integration entry. HomeLi
 
 ## Dashboard card
 
-Register `/homelife_frontend/latest/lovelace-card.js` as a **JavaScript module** under **Settings → Dashboards → Resources** (versioned paths like `/homelife_frontend/<version>/lovelace-card.js` also remain available for cache-pinned setups).
+HomeLife registers its card module automatically when the integration loads. Refresh the browser, edit your chosen dashboard, and select **HomeLife** from the card picker or add a manual card with the YAML below.
+
+If you manage dashboard resources in YAML, add `/homelife_frontend/latest/lovelace-card.js` with `type: module` under `lovelace.resources`.
 
 ```yaml
 type: custom:homelife-card

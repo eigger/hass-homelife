@@ -1,9 +1,11 @@
-"""HomeLife integration and Home Assistant sidebar lifecycle."""
+"""HomeLife integration, sidebar panel, and dashboard card resource."""
 
+import re
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend, lovelace, panel_custom
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
@@ -19,6 +21,8 @@ from .websocket import async_register_commands
 type HomeLifeConfigEntry = ConfigEntry[RoomRuntime]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARD_RESOURCE_URL = f"/{DOMAIN}_frontend/latest/lovelace-card.js"
+CARD_RESOURCE_PATH = re.compile(rf"/{DOMAIN}_frontend/[^/]+/lovelace-card\.js")
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -45,11 +49,39 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def _async_register_card_resource(hass: HomeAssistant, version: str) -> None:
+    """Add the HomeLife card module to UI-managed dashboard resources."""
+    resources = hass.data[lovelace.LOVELACE_DATA].resources
+    if not isinstance(resources, ResourceStorageCollection):
+        return
+
+    # Load the stored entries before checking for an existing registration.
+    await resources.async_get_info()
+    versioned_url = f"/{DOMAIN}_frontend/{version}/lovelace-card.js"
+    outdated_id = None
+    for resource in resources.async_items():
+        if resource["type"] != "module":
+            continue
+        path = resource["url"].partition("?")[0].partition("#")[0]
+        if path in (CARD_RESOURCE_URL, versioned_url):
+            return
+        if outdated_id is None and CARD_RESOURCE_PATH.fullmatch(path):
+            outdated_id = resource["id"]
+
+    if outdated_id is None:
+        await resources.async_create_item(
+            {"res_type": "module", "url": CARD_RESOURCE_URL}
+        )
+    else:
+        await resources.async_update_item(outdated_id, {"url": CARD_RESOURCE_URL})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> bool:
-    """Restore the room and expose the HomeLife sidebar panel."""
+    """Restore the room and register the HomeLife frontend."""
     data = hass.data[DOMAIN]
     runtime = RoomRuntime(hass)
     await runtime.async_load()
+    await _async_register_card_resource(hass, data["version"])
     await panel_custom.async_register_panel(
         hass,
         DOMAIN,

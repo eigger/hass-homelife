@@ -58,7 +58,9 @@ Home Assistant를 재시작하고 **설정 → 기기 및 서비스 → 통합 �
 
 ## 대시보드 카드
 
-**설정 → 대시보드 → 리소스**에서 `/homelife_frontend/latest/lovelace-card.js`를 **JavaScript 모듈**로 등록합니다(캐시 고정이 필요하면 `/homelife_frontend/<version>/lovelace-card.js` 경로도 사용할 수 있습니다).
+HomeLife 통합이 로드되면 카드 모듈이 자동으로 등록됩니다. 브라우저를 새로고침한 뒤 원하는 대시보드를 편집하고, 카드 목록에서 **HomeLife**를 선택하거나 아래 YAML로 수동 카드를 추가하세요.
+
+대시보드 리소스를 YAML로 관리한다면 `lovelace.resources`에 `/homelife_frontend/latest/lovelace-card.js`를 `type: module`로 추가하세요.
 
 ```yaml
 type: custom:homelife-card

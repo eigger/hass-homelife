@@ -3,11 +3,13 @@
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components import frontend
+from homeassistant.components import frontend, lovelace
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.resources import RESOURCE_STORAGE_KEY
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
 from homeassistant.loader import async_get_integration
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.const import DOMAIN
@@ -34,7 +36,7 @@ async def test_static_path_uses_cache_headers(hass):
     assert config.call_args_list[1].kwargs["cache_headers"] is False
 
 
-async def test_panel_lifecycle(hass, entry, hass_client):
+async def test_panel_lifecycle(hass, entry, hass_client, hass_ws_client):
     """The versioned module is served and the admin panel survives a reload."""
     panel = hass.data[frontend.DATA_PANELS][DOMAIN]
     assert panel.require_admin
@@ -65,9 +67,12 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert len(assets) >= 40
     for asset in assets:
         assert (await client.get(f"{frontend_path}/{asset}")).status == 200
-    assert (
-        await client.get("/homelife_frontend/latest/lovelace-card.js")
-    ).status == 200
+    ws_client = await hass_ws_client()
+    await ws_client.send_json_auto_id({"type": "lovelace/resources"})
+    (card_resource,) = (await ws_client.receive_json())["result"]
+    assert card_resource["type"] == "module"
+    assert card_resource["url"] == "/homelife_frontend/latest/lovelace-card.js"
+    assert (await client.get(card_resource["url"])).status == 200
 
     scene = await client.get(f"{frontend_path}/diorama-scene.js")
     assert "setQuality" in await scene.text()
@@ -80,6 +85,43 @@ async def test_panel_lifecycle(hass, entry, hass_client):
     assert DOMAIN not in hass.data[frontend.DATA_PANELS]
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert list(hass.data[frontend.DATA_PANELS]).count(DOMAIN) == 1
+    assert hass.data[lovelace.LOVELACE_DATA].resources.async_items() == [card_resource]
+
+
+@pytest.mark.parametrize("manual_path", ["latest", "current", "1.0.0"])
+async def test_existing_card_resource(hass, hass_storage, manual_path):
+    """Reuse persisted manual resources and repair outdated versioned URLs."""
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    path = version if manual_path == "current" else manual_path
+    url = f"/homelife_frontend/{path}/lovelace-card.js?v=123"
+    manual = {"id": "homelife", "url": url, "type": "module"}
+    unrelated = {"id": "other", "url": "/local/other-card.js", "type": "module"}
+    hass_storage[RESOURCE_STORAGE_KEY] = {
+        "key": RESOURCE_STORAGE_KEY,
+        "version": 1,
+        "data": {"items": [manual, unrelated]},
+    }
+    config_entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+
+    if manual_path == "1.0.0":
+        url = "/homelife_frontend/latest/lovelace-card.js"
+    assert hass.data[lovelace.LOVELACE_DATA].resources.async_items() == [
+        {**manual, "url": url},
+        unrelated,
+    ]
+
+
+async def test_yaml_card_resources(hass):
+    """The integration loads with YAML-managed resources."""
+    assert await async_setup_component(
+        hass, "lovelace", {"lovelace": {"resource_mode": "yaml"}}
+    )
+    config_entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    config_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    assert hass.data[lovelace.LOVELACE_DATA].resources.async_items() == []
 
 
 async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_token):
