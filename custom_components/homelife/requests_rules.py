@@ -41,7 +41,14 @@ LEVEL_OFF = 10.0
 SCORE_THRESHOLD = 0.1
 SELECT_SCALE = 0.3
 DEFAULT_ACCEPT = 0.6
-RELATIONSHIP_FACTOR = 1.0  # a constant until the relationship model arrives
+RELATIONSHIP_FACTOR = 1.0  # neutral default: no trust earned yet
+TRUST_SCALE = 500.0  # full trust (100) raises the request score by 20%
+
+
+def relationship_factor(trust: float) -> float:
+    """Scale a request score by earned trust: 1.0 at none, 1.2 at full trust."""
+    return RELATIONSHIP_FACTOR + max(0.0, min(100.0, trust)) / TRUST_SCALE
+
 
 DEFAULT_DAILY_LIMIT = 3
 MAX_DAILY_LIMIT = 10

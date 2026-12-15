@@ -14,7 +14,7 @@ from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .simulation import RESIDENT_ID
+from .const import RESIDENT_ID
 
 CONFIRM_SECONDS = 30
 

@@ -14,6 +14,8 @@ from homeassistant.util import dt as dt_util
 from .apartment import Apartment
 from .const import (
     DOMAIN,
+    RESIDENT_ID,
+    ROOM_ID,
 )
 from .household import clean_household
 from .requests_rules import clean_settings, default_settings
@@ -23,7 +25,6 @@ from .room_relationship import clean_rhythm
 from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
-from .simulation import RESIDENT_ID, ROOM_ID
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.world"

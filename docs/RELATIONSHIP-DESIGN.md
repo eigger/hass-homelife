@@ -2,7 +2,9 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> 기준: 최초 분석 `86f7394`, **재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후)**. 이 문서는 설계 제안이며 코드 변경은 포함하지 않는다.
+> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 이 PR. P9(습도·조도 불편)·P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+>
+> 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
 > **재검토 메모 (2610a2a):** #57로 주민 종류가 15종(`RESIDENT_KINDS`)으로 늘고 `PET_KINDS`(cat·dog·dog_shiba·dog_husky·fox)가 생겼으며, `scene/characters.js`가 GLB 캐릭터 모델 기반으로 재작성됐다(`mori`는 여전히 절차적 모델·전용 그룹). #56은 대시보드 카드 리소스를 자동 등록한다 — D7의 “패널·대시보드 카드에서만 노출”과 일치. 설계 변경 사항: ① 종별 기본 선호(§5.1)는 `kind` 문자열이 아니라 `PET_KINDS`/사람/로봇 범주로 유도, ② P0.5의 장면 작업은 새 `characters.js` 구조를 기준으로 한다, ③ 펫 반응(`pet_cat/pet_dog/pet_fox`)은 관계 모델(P5)의 상호작용 입력으로 그대로 사용. 그 외 결정 D1–D11과 로드맵은 유효.
 > 표기: **[확인]** 코드에서 직접 확인한 사실 · **[추론]** 코드에 근거한 추론 · **[미확인]** 이번 조사에서 확인하지 못한 항목
@@ -11,21 +13,23 @@
 
 | # | 주제 | 결정 | 설계 영향 |
 | --- | --- | --- | --- |
-| D1 | 모리 모델 | **추가 주민 모델(`ResidentMember`)로 통합** | `simulation.py`의 `Resident`/`Room.advance` 생활 로직 제거, 모리는 `id="mori"`인 일반 주민 |
+| D1 | 모리 모델 | **추가 주민 모델(`ResidentMember`)로 통합** | `Resident`/`Room.advance` 생활 로직 제거(구현됨, `simulation.py` 자체도 P8에서 제거), 모리는 `id="mori"`인 일반 주민 |
 | D2 | 조명 튜토리얼 | **첫 실행 온보딩으로 유지** | `Tutorial` 상태 머신은 온보딩 모듈로 분리. 책 흔적(`Trace`)은 “소등 반응” 일반 규칙의 한 결과로 재정의 |
-| D3 | 데이터 호환 | **저장 데이터 전체 리셋 허용, 마이그레이션 없음** | 새 저장 키/버전으로 시작, 구 파일은 읽지 않으며 **백업도 만들지 않는다**(개발 단계·단일 사용자). 마이그레이션·백업 코드와 테스트 불필요 |
+| D3 | 데이터 호환 | **(역사적 결정: P7까지) 저장 데이터 전체 리셋 허용, 마이그레이션 없음** | 새 저장 키/버전으로 시작, 구 파일은 읽지 않으며 **백업도 만들지 않는다**(개발 단계·단일 사용자). 마이그레이션·백업 코드와 테스트 불필요. **P7에서 형식이 동결되어(`homelife.world` v1) 이후에는 기본값 채우기 마이그레이션만 쓴다** |
 | D4 | 요청 설정 위치 | **HomeLife 패널 안** | 편집 모드에서 오브제별 “주민이 요청할 수 있음” 토글 + 집 설정(조용한 시간·일일 한도·재실 엔티티) |
 | D5 | 재실 판단 | **선택 사용** | 기본: 조용한 시간 + 패널 시청 여부. 사용자가 `person.*`를 고르면 `not_home`일 때 요청 생성 안 함 |
 | D6 | 다중 사용자 | **하나의 ‘집 사람’** | 관계는 주민당 1개. `response.by`에 `user_id`는 기록만 해 두어 향후 분리 가능하게 |
 | D7 | 알림 채널 | **패널 안에서만** | HA 알림·notify 연동 없음. 요청은 패널/대시보드 카드에서만 노출 |
 | D8 | 잠금장치 탭 토글 | **현재대로 유지** | 라이브 화면 직접 조작은 변경 없음. 단, **주민 요청 대상에서는 `lock` 영구 제외**(별개 경로) |
 | D9 | 벽지 해금 보상 | (기본값) 현재 도전 과제 유지, 출석·반복형으로 확장하지 않음 | 추억과의 연결은 P6에서 재검토 |
-| D10 | 리셋 허용 기간 | **P7 완료까지** 형식이 바뀌면 리셋 허용 | 각 단계는 필요하면 저장 형식을 바꾸고 읽을 수 없으면 백업 없이 새로 시작(새 필드는 기본값으로 채움). P7 완료 시점에 형식을 동결하고 이후엔 기본값 채우기 마이그레이션 |
+| D10 | 리셋 허용 기간 | **(역사적: P7 완료까지)** 형식이 바뀌면 리셋 허용 → **P7에서 동결 완료** | 각 단계는 필요하면 저장 형식을 바꾸고 읽을 수 없으면 백업 없이 새로 시작(새 필드는 기본값으로 채움). P7 완료 시점에 형식을 동결하고 이후엔 기본값 채우기 마이그레이션 |
 | D11 | 온보딩 중 모리 | **온보딩 중 모리 생활 고정** | 조명을 연결해 온보딩이 진행 중(`GAME_ON`·`EXTERNAL_OFF`)일 때만 모리를 침실 책상 독서 상태로 고정하고 욕구 감소를 멈춘다. 연결 전(`CONNECT`)과 완료 후(`DONE`)에는 일반 생활. 소등 반응(흔적)은 온보딩의 마지막 단계에서 한 번 발생 |
 
 ---
 
 ## 1. 기존 HomeLife 구현 현황
+
+> **[기록]** 이 절은 P0 착수 전(`86f7394`/`2610a2a`)의 분석이다. `simulation.py`의 `Resident`·`Tutorial`, `player_bond` 등은 이후 단계에서 제거·대체되었으므로 현재 코드와 다를 수 있다.
 
 ### 1.1 전체 구조 [확인]
 
@@ -71,6 +75,8 @@
 ---
 
 ## 3. 현재 구현과 목표 시스템의 차이 (Gap Analysis)
+
+> **[기록]** 구현 전 시점의 Gap 분석이다. 여기서 🆕·🔧로 표시된 항목은 P0–P7에서 대부분 구현되었다(실제 구성은 §4.3·§11 참고).
 
 분류: ✅ 이미 구현 · 🟡 부분 구현 · 🔧 기존 기능 확장 · 🆕 신규 · ⚠️ 기존 구조와 충돌 · ❓ 추가 검토
 
@@ -155,11 +161,25 @@
 | Decision System | `_evaluate_residents`, `choose_activity`, `Room.advance` | 고정 임계값을 선호 기반 불편도로 교체, 요청은 별도 후보 |
 | Request Management | 없음 | `room_requests.py` + `requests_rules.py` |
 | Communication | `strings.js`, `resident-thought.js`, `home-conditions.js` | 백엔드가 `message{kind, key, params}` 생성, 프런트는 문장만 렌더 |
-| Relationship | `player_bond` | `room_relationship.py` 다차원 모델 |
+| Relationship | `player_bond` | `room_relationship.py` (`familiarity`·`trust`·`shared`, 관찰 리듬), `household.py` (집 단위 이해) |
 | Experience Memory | `journal`, `memories`, `memory_marks` | 에피소드 스키마 확장, 선별·망각 |
 | Adaptation | 습관 카운터 | 선호 학습(EMA), 요청 방식 학습 |
 | Safety Policy | `require_admin`, 도메인 화이트리스트 | `safety.py` 요청 허용 목록·범위·조용한 시간 |
 | Presentation | 디오라마, 생각 풍선, 안내 | 요청 카드, 추억 카드 (패널·대시보드 카드 안에서만, D7) |
+
+**구현된 보조 모듈(P2–P7):**
+
+| 모듈 | 책임 |
+| --- | --- |
+| `requests_apply.py` | “수락하고 실행”이 취할 수 있는 안전한 단일 동작을 기기 상태에서 순수하게 계획(호출은 하지 않고, 호출자가 재검증 후 사용자 컨텍스트로 실행) |
+| `household.py` | 집 전체가 편안해하는 온도 학습(거절 사유와 사용자 setpoint 기반, 반감기 30일) |
+| `room_memories.py` | 세계가 진행되며 공유된 경험을 관찰·기록하고 회상 |
+| `room_notices.py` | 답하지 않아도 되는 주민 알림(내일 비, 열린 창 등)과 부재 중 요약 |
+| `growth.py` | 현재 실제 환경 경험에 따른 느린 선호 학습(월 상한·기준점 범위) |
+| `room_onboarding.py` | 첫 실행 조명 온보딩 상태 머신(D2) |
+| `memory_rules.py` | 추억의 살리언스·중복 제거·요약·망각 규칙 |
+
+소등 반응 규칙(`lights_out_reaction`)과 상수는 `feelings.py`로, 공용 식별자(`ROOM_ID`·`RESIDENT_ID`)와 가구 분류(`SEAT_KINDS`·`READING_KINDS`)는 `const.py`로 옮겼고 `simulation.py`는 제거되었다(P8).
 
 ---
 
@@ -270,14 +290,17 @@
 
 ### 7.1 관계 차원 (주민 × 사용자 1쌍)
 
-| 차원 | 의미 | 갱신 | 행동으로 드러나는 방식 |
-| --- | --- | --- | --- |
-| `familiarity` | 함께한 시간 | 패널 관찰 시간(구독 중 시간), 의미 있는 상호작용. **탭 횟수가 아닌 일 단위 상한** | 인사 빈도, 다가와서 말 걸기, 말투 변주 |
-| `trust` | 부탁해도 괜찮다는 감각 | Resolved(수락 경로) ↑, Declined는 **변화 없음**, Expired 미미 ↓ 후 하한 | 요청 문장 직접도, 사소한 요청 허용 |
-| `understanding` | 사용자 취향·생활 이해 | 거절 사유 “이 온도가 좋아”, 사용자가 실제 설정하는 setpoint 분포, 활동 시간대 히스토그램(24칸) | 사용자 선호 범위 안이면 요청 대신 자가 대처, 사용자가 쉬는 시간대에 이야기 |
-| `shared` | 공유된 경험 목록 | 추억 생성 시 참조 id 추가 | 회상 대사, 추억 앨범 |
-| `independence` | 주민의 자립 성향(성격+경험) | 요청 없이 해결한 성공 경험 ↑ | 요청 빈도 자연 감소 |
+> **구현 현황:** `room_relationship.py`의 `clean_relationship`이 주민별로 저장하는 값은 `familiarity`·`trust`·`shared`(와 일 단위 상한·대화 창 보조 필드)뿐이다. `understanding`은 주민이 아니라 집 단위(`household.py`)로, `independence`는 `feelings.py`의 성향(trait)으로 구현되었다.
 
+| 차원 | 의미 | 갱신 (구현) | 행동으로 드러나는 방식 |
+| --- | --- | --- | --- |
+| `familiarity` | 함께한 시간 | 패널 관찰 1시간당 +1, 상호작용 1회당 +0.25. **하루 합계 상한 2**, 0–100 | 인사 빈도, 다가와서 말 걸기(10 이상이면 `familiar`, 미만이면 `new` 대사) |
+| `trust` | 부탁해도 괜찮다는 감각 | 수락한 요청이 검증되어 Resolved가 되면 +1(상한 100). **절대 감소하지 않는다** — Declined·Expired는 변화 없음(각각 `expected_accept`만 학습) | 요청 점수에 `1.0 + trust/500` 배율(`requests_rules.relationship_factor`, 최대 ×1.2) |
+| `understanding` | 사용자 취향·생활 이해 | **집 단위**(`household.py`): 사유가 있는 거절(“이 온도가 좋아”)과 사용자의 실제 setpoint에서 cold/hot 편안 온도를 학습. 반감기 30일, 최소 3회 관찰 후 반영 | 학습된 범위 안이면 요청 대신 자가 대처 |
+| `shared` | 공유된 경험 목록 | 추억 생성 시 참조 id 추가(최대 100개) | 회상 대사, 추억 앨범 |
+| `independence` | 주민의 자립 성향(성격+경험) | `feelings.py` trait. 스스로 해결한 경험은 올리고, 검증된 수락 요청은 내림. 시작점에서 크게 벗어나지 않게 제한 | 요청 빈도 자연 감소 |
+
+- **`user_rhythm`:** 24칸(시간대별) 관찰 초. 지수이동평균(EMA)이 아니라 하루마다 ×0.9로 감쇠하는 누적값이며, 해당 시각에 **30분(1800초) 이상** 관찰된 경우에만 하루 한 번(60초 창) 일상 대화가 시작된다. 대화 창(`talk_until`·`talk_hour`)은 저장되어 재시작 후에도 유지된다(P8).
 - 기존 `player_bond`·`mori_player`는 제거한다(D3: 값 이관 없음). UI의 단일 “친밀도 바”도 제거하고 관계는 행동과 대사로 드러낸다.
 - 관리자 사용자가 여럿이어도 관계는 주민당 하나의 ‘집 사람’과의 관계다(D6). 응답 레코드에는 `user_id`만 기록해 두어 나중에 분리할 수 있게 한다.
 - **거절은 관계를 해치지 않는다**: 거절은 `expected_accept[kind]`(요청 방식 학습)만 바꾼다. 관계 차원은 거절로 감소하지 않는다.
@@ -313,7 +336,7 @@
 
 ## 9. 데이터 모델 및 상태 머신
 
-### 9.1 저장 형식 (새 형식, D3에 따라 구 데이터와 비호환)
+### 9.1 저장 형식 (P7에서 동결, `homelife.world` v1)
 
 ```text
 # ResidentMember 확장 (apartment.py)
@@ -352,7 +375,9 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 
 모리는 `apartment.residents["mori"]`의 일반 주민이다. 루트의 `room`(모리 `Resident`·`Trace`·`chair_spot`)과 `mori_player`는 없어지고, 루트에는 `onboarding: {state, light_id, confirm...}`과 `traces: list`가 남는다. 관계는 주민당 1개(`ResidentMember.relationship`, D6).
 
-### 9.2 저장 형식 전환 (D3: 리셋, 마이그레이션 없음)
+### 9.2 저장 형식 전환 (D3: 리셋, 마이그레이션 없음 — 역사적, P7에서 동결)
+
+> **P7 이후:** 저장 형식은 `homelife.world` 버전 1로 동결되었다. 앞으로의 변경은 새 필드에 기본값을 채우는 마이그레이션만 사용하며, 아래의 “리셋 허용” 서술은 P7까지의 역사적 정책이다.
 
 - 새 저장 키(예: `homelife.world`)와 버전 1로 시작한다. 구 `homelife.room` v3 파일은 **읽지 않는다**.
 - 개발 단계·단일 사용자이므로 **백업은 만들지 않는다.** `homelife.world`에 읽을 수 있는 데이터가 있으면 복원하고, 없거나(구 파일만 있는 경우 포함) 읽을 수 없으면 기본 집 + 모리로 새 세계를 시작한다. 구 파일 감지·백업 코드는 없다. 읽을 수 없는 경우에만 일지에 `world_reset` 항목 1건을 남긴다.
@@ -369,7 +394,8 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 | 주민 결정 코드에서 HA 서비스 호출 금지 | 순수 모듈은 `hass` 비참조 + 테스트로 `hass.services.async_call` 미호출 검증 |
 | 실제 변경은 사용자 명령 또는 사용자 사전 설정만 | `websocket.py` `respond_request`(`@require_admin`, 사용자 `Context`) |
 | 요청 가능 기기 = 사용자 허용 목록(기본 비어 있음, 옵트인) | `safety.py` `allowed(entity_id, action)` |
-| 민감 도메인 영구 제외 | `lock`, `alarm_control_panel`, `garage_door` cover, `siren`, `valve`, 차고·현관 관련 `cover` |
+| 민감 도메인 영구 제외 | `lock`, `alarm_control_panel`, `siren`, `valve`, `camera` 도메인 전체, 그리고 `device_class`가 `garage`·`gate`·`door`인 `cover` (`safety.py` `EXCLUDED_DOMAINS`·`EXCLUDED_COVER_CLASSES`) |
+| 요청 가능 도메인 | `light`, `switch`(조명 용도의 `floor_lamp` 가구 또는 조명 연결에 한함), `climate`, `cover`(창문만), `media_player`, `fan`. kind별 허용 도메인(`KIND_DOMAINS`): `light_up`·`light_down`→light/switch, `heat`→climate, `cool`→climate/fan, `sunlight`→cover, `music`→media_player |
 | 냉난방 범위 | 사용자 설정 min/max setpoint, 1회 변경폭 ≤ 1.5°C, `hvac_mode` 전환은 요청 대상 아님(기본) |
 | 조명·미디어 | 조명 on/off/밝기 단계, 미디어는 재생/일시정지만(볼륨·소스 변경 제외) |
 | 서버측 재검증 | 실행 직전 `entity_id`가 요청 레코드와 일치하는지, 허용 목록·범위 재확인(프런트 값 불신) |
@@ -388,7 +414,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 
 | 파일 | 변경 |
 | --- | --- |
-| `simulation.py` | 모리 생활 로직(`Resident`, `Room.advance`, 고정 좌표) 제거. 소등 반응 규칙은 `feelings.py`로, `Tutorial`은 `onboarding.py`로 이동 (D1·D2) |
+| `simulation.py` | 모리 생활 로직 제거(P0.5), 소등 반응 규칙·상수는 `feelings.py`, 공용 식별자·가구 분류는 `const.py`로 이동하고 **파일 삭제**(P8). `Tutorial`은 `room_onboarding.py`로 이동 (D1·D2) |
 | `apartment.py` | `ResidentMember` 필드 추가, 기본 집에 모리를 주민으로 생성, `requestable` 오브제 허용 목록 |
 | `room.py` | Mixin 등록, `_tick`/`_schedule_and_publish`에 요청 만료·검증 시점 웨이크업 추가 |
 | `room_environment.py` | 신호 수집 확장(습도·조도·sun·person·커튼) 또는 `room_perception.py`로 위임 |
@@ -396,10 +422,10 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 | `room_lighting.py` | `_light_changed`에서 요청 검증 훅 호출(상태 변화 → 술어 재평가) |
 | `room_residents.py` | 상호작용 → 관계 모델, `_collect_memories` → 살리언스 기반 |
 | `room_storage.py` | 새 저장 키·버전 1로 재작성, 구 파일은 읽지도 백업하지도 않음, 기존 마이그레이션·백업 코드 제거 (D3). 요청 복원 재평가 |
-| `room_lighting.py` (튜토리얼 부분) | `_update_tutorial`, `async_set_light`의 확인 로직을 `onboarding.py`로 이동 |
+| `room_lighting.py` (튜토리얼 부분) | `_update_tutorial`, `async_set_light`의 확인 로직을 `room_onboarding.py`로 이동 |
 | `websocket.py` | `respond_request`, `request_settings` 조회/저장, `set_requestable`(오브제별 허용) |
 | 프런트 편집 모드 | 오브제 정보 패널에 “주민이 요청할 수 있음” 토글, 집 설정에 조용한 시간·일일 한도·재실 엔티티 (D4) |
-| 신규 | `room_onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `room_requests.py`, `room_relationship.py`, `memory_rules.py`, `safety.py` |
+| 신규 | `room_onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `requests_apply.py`, `room_requests.py`, `room_relationship.py`, `household.py`, `memory_rules.py`, `room_memories.py`, `room_notices.py`, `growth.py`, `safety.py` |
 | 프런트 | `view/requests.js`(요청 카드), `resident-thought.js`(백엔드 mood/discomfort 사용), `view/home-conditions.js`(비·창문 안내를 백엔드 메시지로 이전), `view/journal.js`·`memory-album.js`(추억 카드), `strings.js` |
 | 테스트 | 각 순수 모듈 단위 테스트, 런타임 통합 테스트, 프런트 요청 카드 테스트 |
 
@@ -459,6 +485,19 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 - **범위:** 선호 드리프트(경험 기반 EMA, 월 단위 상한), 습관이 루틴 가중치에 반영, 장기 시뮬레이션 하니스(가상 30–90일)로 집별 분화 확인.
 - **완료 기준:** 서로 다른 환경 트레이스를 입력한 동일 초기 주민이 측정 가능한 선호·행동 차이를 보임
 
+### P8. 리뷰 후속 정리 (이 PR)
+- **범위:** ① `requests_rules.RELATIONSHIP_FACTOR` 주석 정정과 trust→배율 공식을 `relationship_factor()`로 명명·테스트, ② `clean_relationship`이 `talk_until`·`talk_hour`를 검증해 보존(재시작해도 대화 창 유지), ③ `simulation.py` 제거(소등 반응 → `feelings.py`, 식별자·가구 분류 → `const.py`), ④ 본 문서를 P0–P7 구현에 맞게 동기화.
+- **완료 기준:** 동작 변화 없이 테스트 통과, 저장 형식 변경 없음(필드 보존만 추가)
+
+### P9. 습도·조도 불편 (계획)
+- **범위:** 인식층이 이미 제공하는 습도·조도(lux) 값을 불편도 축으로 추가하고 자가 대처(`coping`)와 연결한다. **새 요청 kind는 만들지 않는다.**
+
+### P10. 오늘의 이야기 (계획, 시나리오 6)
+- **범위:** 학습된 `user_rhythm` 시간대에 주민이 그날 겪은 에피소드 하나를 들려준다.
+
+### P11. 선호 성장 확장 (계획)
+- **범위:** P7의 성장을 온도 밖으로 넓혀 밝기·햇빛·음악 선호에도 적용한다. 월 상한·기준점 범위는 P7과 같은 규칙을 쓴다.
+
 **선택(후순위):** 로컬 LLM 문장 다듬기(옵트인, 결정에는 미사용). HA 알림 채널(D7)과 사용자별 관계(D6)는 이번 범위에서 제외하되 재검토 가능.
 
 ---
@@ -500,11 +539,13 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 - **모리 통합 범위(P0.5):** 백엔드·프런트 모두 모리 전용 경로가 많아 회귀 위험이 크다 → P0.5를 단독 PR로, 온보딩 시나리오를 브라우저 테스트로 고정.
 - **패널에서만 보이는 요청(D7):** 사용자가 패널을 자주 열지 않으면 요청 대부분이 조용히 만료된다. 이는 의도된 동작(압박 없음)이지만, 요청이 “아무도 모르게 사라지는” 경험이 되지 않도록 다음에 패널을 열 때 “그동안 있었던 일”로 요약해 보여준다.
 
-- **반복 리셋(D10):** P7까지 단계마다 사용자 데이터가 초기화될 수 있다(백업 없음) → 릴리스 노트에 명시, 여러 단계를 한 릴리스로 묶어 리셋 횟수를 줄인다.
+- ~~**반복 리셋(D10):**~~ **해소됨.** P7에서 저장 형식이 동결되어(`homelife.world` v1) 이후 단계는 데이터를 초기화하지 않고 기본값 채우기 마이그레이션만 쓴다.
 
 **결정 완료:** D1–D11 (§0). 현재 남은 미결 사항 없음.
 
 ### 14.1 P0.5 착수 자료: 모리 전용 경로 조사 결과 [확인]
+
+> **[기록]** P0.5 착수 전 조사 결과다. 해당 경로는 P0.5에서 일반 주민 경로로 통합되었고, 언급된 `test_simulation.py`는 P8에서 `test_lights_out.py`로 이름이 바뀌었다.
 
 `mori*`, `snapshot.resident`, `trace`, `tutorial` 참조를 grep으로 집계한 결과(vendor 제외).
 

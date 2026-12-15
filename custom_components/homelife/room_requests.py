@@ -620,7 +620,9 @@ class RequestsMixin:
                     member.traits["independence"],
                     expected,
                     f"{member.id}:{kind}:{int(signal.since or 0)}",
-                    relationship=1.0 + member.relationship["trust"] / 500.0,
+                    relationship=rules.relationship_factor(
+                        member.relationship["trust"]
+                    ),
                 )
                 axis = rules.AXIS_FOR_KIND.get(kind)
                 if axis and (

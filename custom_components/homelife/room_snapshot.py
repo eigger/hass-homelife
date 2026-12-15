@@ -20,10 +20,9 @@ from .apartment import (
     OPENING_KINDS,
     ROOM_SIZES,
 )
-from .const import PET_KINDS
+from .const import PET_KINDS, READING_KINDS, ROOM_ID
 from .room_perception import normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
-from .simulation import READING_KINDS, ROOM_ID
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase"},

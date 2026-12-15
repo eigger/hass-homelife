@@ -9,10 +9,9 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .const import PET_KINDS
+from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social
-from .simulation import RESIDENT_ID, ROOM_ID
 
 MAX_JOURNAL_ENTRIES = 100
 MAX_MEMORIES = 100
