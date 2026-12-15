@@ -313,6 +313,8 @@ export class ViewRefreshMethods {
 
     this.refreshRequestable(bindingOpen ? null : info);
     this.refreshRequestSettings();
+    this.find('[data-diorama-action="reset-world"]').disabled = this.pending;
+    this.find(".world-reset-preset").disabled = this.pending;
     this.refreshFinishForms(selected, info, bindingOpen);
     this.find(".plan-binding").hidden = !bindingOpen;
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);

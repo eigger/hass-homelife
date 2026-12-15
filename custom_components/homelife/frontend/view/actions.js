@@ -365,6 +365,14 @@ export class ViewActionMethods {
           void this.request("remove_space", { room_id: this.roomId });
         }
         return;
+      case "reset-world": {
+        const preset = this.find(".world-reset-preset").selectedOptions[0];
+        const message = this.copy.confirmWorldReset.replace("{preset}", () => preset.textContent);
+        if (await this.confirmAction(message, this.copy.resetWorld)) {
+          await this.request("reset_world", { preset: preset.value });
+        }
+        return;
+      }
       case "confirm-cancel":
         this.find(".confirm-dialog")?.close("cancel");
         return;

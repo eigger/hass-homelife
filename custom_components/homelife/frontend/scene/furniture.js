@@ -26,6 +26,7 @@ export class SceneFurnitureMethods {
       const modelBuilt = buildFurnitureModel(this, g, kind, targetW, targetD, { lit, ghost, lightColor });
       if (modelBuilt) {
         liveTarget = modelBuilt.liveTarget;
+        g.userData.residentAnchor = modelBuilt.residentAnchor;
       } else if (kind === "rug" || kind === "runner_rug") {
         this._addBox(
           g,

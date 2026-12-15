@@ -351,6 +351,15 @@ export const dioramaLayout = `
           <button type="submit" data-diorama-text="requestSettingsSave"></button>
           <p class="request-settings-status" role="status"></p>
         </form>
+        <div class="world-reset">
+          <label><span data-diorama-text="worldPreset"></span>
+            <select class="world-reset-preset">
+              <option value="tutorial" data-diorama-text="worldPresetTutorial"></option>
+              <option value="minimal" data-diorama-text="worldPresetMinimal"></option>
+            </select>
+          </label>
+          <button class="danger" type="button" data-diorama-action="reset-world" data-diorama-text="resetWorld"></button>
+        </div>
       </div>
       </div>
     </aside>
@@ -359,7 +368,7 @@ export const dioramaLayout = `
         <p id="confirm-dialog-message" class="confirm-dialog-message"></p>
         <div class="dialog-actions">
           <button type="button" value="cancel" data-diorama-action="confirm-cancel" data-diorama-text="cancel"></button>
-          <button type="submit" class="danger confirm-dialog-ok" value="confirm" data-diorama-text="deleteObject"></button>
+          <button type="submit" class="danger confirm-dialog-ok" value="confirm"></button>
         </div>
       </form>
     </dialog>

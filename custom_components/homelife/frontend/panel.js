@@ -40,7 +40,7 @@ const layout = `
       ${dioramaLayout}
     </main>
   </div>
-  <dialog aria-labelledby="light-title">
+  <dialog class="light-dialog" aria-labelledby="light-title">
     <form method="dialog">
       <h2 id="light-title" data-text="connect"></h2>
       <label for="light-choice" data-text="choose"></label>
@@ -58,10 +58,13 @@ class HomeLifePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = layout;
     this.find = (selector) => this.shadowRoot.querySelector(selector);
+    this.lightDialog = this.find(".light-dialog");
+    this.lightChoice = this.lightDialog.querySelector("select");
+    this.lightSubmit = this.lightDialog.querySelector("[type=submit]");
     this.panel = undefined;
     this.language = "en";
-    this.onboardingDismissed = false;
-    try { this.onboardingDismissed = localStorage.getItem("homelife.onboarding.dismissed") === "1"; } catch { /* Guidance remains available. */ }
+    this.onboardingDismissedFor = null;
+    try { this.onboardingDismissedFor = localStorage.getItem("homelife.onboarding.dismissed"); } catch { /* Guidance remains available. */ }
     this.diorama = new DioramaView(this.find(".diorama-workspace"), {
       request: (command, payload, destination) => this.request(command, payload, destination),
       requestError: () => this.lastRequestError,
@@ -83,14 +86,14 @@ class HomeLifePanel extends HTMLElement {
       this.render();
     };
     this.shadowRoot.addEventListener("click", (event) => void this.clicked(event));
-    this.find("dialog form").addEventListener("submit", (event) => {
+    this.lightDialog.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
       void this.request(
         "bind",
-        { entity_id: this.find("dialog select").value },
+        { entity_id: this.lightChoice.value },
         "dialog",
       ).then((ok) => {
-        if (ok) this.find("dialog").close();
+        if (ok) this.lightDialog.close();
       });
     });
   }
@@ -243,9 +246,14 @@ class HomeLifePanel extends HTMLElement {
           if (reason && traceAt(room) !== traceAt(this.room)) {
             this.diorama.reasonResidentId = null;
           }
+          const worldReset = room && this.room && room.world_id !== this.room.world_id;
           this.room = room;
           this.live = Boolean(room);
           this.loadError = room ? "" : "room_unavailable";
+          if (worldReset) {
+            this.lightDialog.close();
+            this.diorama.resetWorldView(room.id);
+          }
           this.render();
         },
         { type: "homelife/subscribe" },
@@ -274,7 +282,7 @@ class HomeLifePanel extends HTMLElement {
   async request(command, data = {}, destination = "room") {
     if (this.pending || !this.live) return false;
     const status = this.find(
-      destination === "dialog" ? ".dialog-status" : ".error",
+      destination === "dialog" ? ".light-dialog .dialog-status" : ".error",
     );
     this.lastRequestError = "";
     if (destination !== "card") {
@@ -306,12 +314,12 @@ class HomeLifePanel extends HTMLElement {
   }
 
   async chooseLight() {
-    const dialog = this.find("dialog");
-    const status = this.find(".dialog-status");
-    const select = this.find("dialog select");
+    const dialog = this.lightDialog;
+    const status = dialog.querySelector(".dialog-status");
+    const select = this.lightChoice;
     select.replaceChildren();
     select.disabled = true;
-    this.find("dialog [type=submit]").disabled = true;
+    this.lightSubmit.disabled = true;
     dialog.showModal();
     status.textContent = this.copy.loading;
     try {
@@ -346,13 +354,13 @@ class HomeLifePanel extends HTMLElement {
     const { action } = event.target.closest("button")?.dataset ?? {};
     if (!action) return;
     if (action === "onboarding-dismiss") {
-      this.onboardingDismissed = true;
-      try { localStorage.setItem("homelife.onboarding.dismissed", "1"); } catch { /* Dismiss for this session. */ }
+      this.onboardingDismissedFor = this.room?.world_id ?? "1";
+      try { localStorage.setItem("homelife.onboarding.dismissed", this.onboardingDismissedFor); } catch { /* Dismiss for this session. */ }
       this.render();
     } else if (action === "onboarding-connect") {
       if (this.live && !this.pending) await this.chooseLight();
     } else if (action === "cancel") {
-      this.find("dialog").close();
+      this.lightDialog.close();
     } else if (action === "whole-home") {
       this.diorama.showWholeHomeView();
     } else if (action === "live-mode") {
@@ -379,10 +387,10 @@ class HomeLifePanel extends HTMLElement {
     editBtn.disabled = !room?.apartment || !this.live;
     liveBtn.setAttribute("aria-pressed", String(!this.diorama.editing));
     editBtn.setAttribute("aria-pressed", String(this.diorama.editing));
-    this.find("dialog [type=submit]").disabled =
-      !this.live || this.find("dialog select").disabled || this.pending;
+    this.lightSubmit.disabled = !this.live || this.lightChoice.disabled || this.pending;
     const onboarding = this.find(".onboarding");
-    onboarding.hidden = this.onboardingDismissed || this.diorama.editing || !room || Boolean(room.lamp?.entity_id);
+    onboarding.hidden = this.onboardingDismissedFor === (room?.world_id ?? "1")
+      || this.diorama.editing || !room || Boolean(room.lamp?.entity_id || room.lamp?.hidden);
     onboarding.querySelector('[data-action="onboarding-connect"]').disabled = !this.live || this.pending;
     const status = this.find(".panel-status");
     status.textContent = this.loadError ? copy[this.loadError] : "";

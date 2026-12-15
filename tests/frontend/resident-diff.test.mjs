@@ -46,7 +46,7 @@ test("resident updates reuse the house and dispose replaced character resources"
   assert.equal(renderer.residentGroups.get("a").group.position.x, 1.2);
   assert.ok(renderer.residentGroups.get("a").walk);
   renderer.advanceResidentWalk(renderer.residentGroups.get("a"), 0, false);
-  assert.ok(Math.abs(renderer.residentGroups.get("a").group.position.x - 1.8) < 0.2);
+  assert.ok(Math.abs(renderer.residentGroups.get("a").group.position.x - 1.8) < 0.001);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, activity: "sleep" }] } });
   assert.equal(created, 2); assert.equal(disposed, 2);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [] } });

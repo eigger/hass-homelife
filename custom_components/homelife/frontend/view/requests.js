@@ -176,8 +176,10 @@ export class ViewRequestMethods {
 
   // What ended while the user was away, as short dismissible lines (at most five).
   async loadAwaySummary() {
+    const worldId = this.room?.world_id;
     try {
       const result = await this.awaySummary?.();
+      if (worldId !== this.room?.world_id) return;
       const fresh = Array.isArray(result?.items) ? result.items : [];
       const known = new Set(fresh.map(({ id }) => id));
       this.awayItems = [...fresh, ...(this.awayItems ?? []).filter(({ id }) => !known.has(id))].slice(0, 5);

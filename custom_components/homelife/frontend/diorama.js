@@ -3,7 +3,7 @@ import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { residentThought, storyText } from "./resident-thought.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
-import { RESIDENT_COLORS, options } from "./view/catalog.js";
+import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
 import { ViewRefreshMethods } from "./view/refresh.js";
 import { ViewPlacementMethods } from "./view/placement.js";
@@ -270,7 +270,7 @@ export class DioramaView {
           return;
         }
       }
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.target.closest?.(".confirm-dialog")) return;
       const camera = this.find(".camera-settings");
       if (camera.open && camera.contains(event.target)) {
         camera.open = false;
@@ -483,9 +483,10 @@ export class DioramaView {
   roomName(space, world = this.world, copy = this.copy) {
     if (!space) return copy?.homeLayout ?? "";
     if (space.name) return space.name;
-    const rooms = world?.spaces?.filter((room) => room.kind === space.kind) ?? [];
+    const kind = roomNameKind(space);
+    const rooms = world?.spaces?.filter((room) => roomNameKind(room) === kind) ?? [];
     const index = rooms.findIndex((room) => room.id === space.id);
-    return index > 0 ? `${copy[space.kind]} ${index + 1}` : copy[space.kind];
+    return index > 0 ? `${copy[kind]} ${index + 1}` : copy[kind];
   }
 
   furnitureName(kind) {
@@ -496,7 +497,7 @@ export class DioramaView {
     if (!this.copy) return "";
     if (this.focused && this.world) {
       const space = this.world.spaces.find(({ id }) => id === this.roomId);
-      if (space) return space.id === this.room?.id ? (space.name || this.copy.myRoom) : this.roomName(space);
+      if (space) return this.roomName(space);
     }
     return this.copy.homeLayout;
   }
@@ -587,13 +588,17 @@ export class DioramaView {
     return `${tempC}°C`;
   }
 
-  confirmAction(message) {
+  confirmAction(message, label = this.copy.deleteObject) {
     const dialog = this.find(".confirm-dialog");
     if (!dialog || typeof dialog.showModal !== "function") {
-      return Promise.resolve(typeof window?.confirm === "function" ? window.confirm(message) : true);
+      return Promise.resolve(
+        typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(message),
+      );
     }
+    if (dialog.open) return Promise.resolve(false);
     this.find(".confirm-dialog-message").textContent = message;
-    if (dialog.open) dialog.close("cancel");
+    this.find(".confirm-dialog-ok").textContent = label;
+    dialog.returnValue = "";
     return new Promise((resolve) => {
       const onClose = () => {
         dialog.removeEventListener("close", onClose);
@@ -602,6 +607,23 @@ export class DioramaView {
       dialog.addEventListener("close", onClose);
       dialog.showModal();
     });
+  }
+
+  resetWorldView(roomId) {
+    this.undoMoves = [];
+    this.redoMoves = [];
+    this.awayItems = [];
+    this.selectedResidentId = null;
+    this.residentCardOpen = false;
+    this.viewingMode = false;
+    this.journalOpen = false;
+    this.journalFilter = "all";
+    this.journalDate = "";
+    this.journalResident = "";
+    this.find(".confirm-dialog")?.close("cancel");
+    this.setEditing(false);
+    this.selectRoom(roomId);
+    this.showWholeHomeView();
   }
 
   cancelScenePreparation() {

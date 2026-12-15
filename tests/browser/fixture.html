@@ -60,10 +60,40 @@ connection.subscribeMessage = async (fn, message) => {
   if (!deferInitialState) fn(structuredClone(state));
   return async () => callbacks.delete(fn);
 };
+const starterState = structuredClone(state);
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
-const hass = { locale: {language:"en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
+const hass = { locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
   async callWS(data) {
     window.fixture.calls.push(data);
+    if (data.type === "homelife/reset_world") {
+      Object.assign(state, structuredClone(starterState), { world_id: crypto.randomUUID() });
+      const minimal = data.preset === "minimal";
+      state.onboarding.state = minimal ? "done" : "connect";
+      state.lamp.hidden = minimal;
+      state.apartment.residents = state.apartment.residents.filter(({ id }) => id === "mori");
+      if (minimal) {
+        state.apartment.spaces = state.apartment.spaces.filter(({ id }) => id === "home");
+        state.apartment.doors = [];
+      }
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/remove_space") {
+      state.apartment.spaces = state.apartment.spaces.filter(({ id }) => id !== data.room_id);
+      state.apartment.doors = state.apartment.doors.filter(({ rooms }) => !rooms.includes(data.room_id));
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/remove_resident") {
+      state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/apply_furniture_history" && data.desired === null) {
+      state.apartment.furniture = state.apartment.furniture.filter(({ id }) => id !== data.item_id);
+      window.fixture.publish();
+      return true;
+    }
     if (hasHomeConditions && data.type === "homelife/areas") return [
       { id: "bedroom", name: "Bedroom" }, { id: "food_prep", name: "Food prep" },
     ];

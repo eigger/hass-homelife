@@ -20,21 +20,18 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .apartment import (
-    Apartment,
-)
 from .const import (
     DOMAIN,
     SIGNAL_ROOM,
+    WorldPreset,
 )
-from .requests_rules import default_settings
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_growth import GrowthMixin
 from .room_lighting import LightingMixin
 from .room_memories import MemoryMixin
 from .room_notices import NoticesMixin
-from .room_onboarding import Onboarding, OnboardingMixin
+from .room_onboarding import OnboardingMixin
 from .room_perception import PerceptionMixin
 from .room_relationship import RelationshipMixin
 from .room_requests import RequestsMixin
@@ -93,51 +90,19 @@ class RoomRuntime(
 ):
     """Run one room independently of connected browsers."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(
+        self, hass: HomeAssistant, preset: WorldPreset = WorldPreset.TUTORIAL
+    ) -> None:
         """Set up the room's storage and runtime handles."""
         self.hass = hass
-        self.user_rhythm = [0.0] * 24
-        self.rhythm_date = ""
+        self.initial_preset = preset
         self._observed_at = None
         self.store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True
         )
-        self.onboarding = Onboarding()
-        self.apartment = Apartment.starter()
-        self.traces: list[dict[str, Any]] = []
-        self.requests: list[dict[str, Any]] = []
-        self.request_budget: dict[str, Any] = {
-            "date": "",
-            "used": {},
-            "last_by_kind": {},
-        }
-        self.request_settings: dict[str, Any] = default_settings()
-        self._desires_dirty = False
-        self.notices: list[dict[str, Any]] = []
-        self.notice_state: dict[str, Any] = {
-            "forecast_date": None,
-            "windows_open": [],
-            "adapted": {},
-        }
-        self.household_prefs: dict[str, dict[str, Any]] = {}
-        self._apply_contexts: list[str] = []
-        self.last_seen: dict[str, float] = {}
-        self._window_closed_at: dict[str, float] = {}
-        self._forecast_checked_at = -1e12
+        self._initialize_world(preset)
         self._forecast_checking = False
-        self._requests_checked_at: float | None = None
-        self._world_dirty = False
-        self.weather_entity_id: str | None = None
-        self.lamp_room_id: str | None = None
-        self.lamp_position: tuple[int, int] | None = None
-        self.lamp_hidden: bool = False
-        self.journal: list[dict[str, Any]] = []
-        self.memories: list[dict[str, Any]] = []
-        self._memory_observations: dict[str, dict[str, Any]] = {}
-        # (resident, date:hour) pairs that already tried to tell a story this hour.
-        self._story_tried: set[tuple[str, str]] = set()
-        self.season_marker: str | None = None
-        self.unlocks: set[str] = set()
+        self._resetting_world = False
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self._toggling_entities: set[str] = set()
@@ -147,14 +112,11 @@ class RoomRuntime(
         self._room_sensor_ids: set[str] = set()
         self._registry_listeners: list[Callable[[], None]] = []
         self._forecast_lock = asyncio.Lock()
-        self._forecast_cache = None
         self._publish_timer: Callable[[], None] | None = None
         self._last_bound_publish = 0.0
         self.light = "unavailable"
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
-        self._confirm_until = 0.0
-        self._confirm_context: str | None = None
         self._command_running = False
 
     @callback

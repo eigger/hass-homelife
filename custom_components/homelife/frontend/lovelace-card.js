@@ -3,6 +3,7 @@ import { structureSignature, liveStateSignature } from "./scene/state-signature.
 import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
 import { activeRequests, requestCardModel } from "./request-card.js";
+import { roomNameKind } from "./view/catalog.js";
 
 // This card deliberately exposes only the existing admin-only subscription.
 export class HomeLifeCard extends HTMLElement {
@@ -167,7 +168,7 @@ export class HomeLifeCard extends HTMLElement {
       this.select.replaceChildren();
       const add = (value, label) => { const option = document.createElement("option"); option.value = value; option.textContent = label; this.select.append(option); };
       add("", this.copy.wholeHome);
-      for (const space of world.spaces) add(space.id, space.name || this.copy[space.kind] || space.id);
+      for (const space of world.spaces) add(space.id, space.name || this.copy[roomNameKind(space)] || space.id);
       if (previous && !world.spaces.some((space) => space.id === previous)) add(previous, `${previous} (${this.copy.liveResidentUnknown})`);
       this.select.value = previous;
     }

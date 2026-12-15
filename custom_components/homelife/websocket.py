@@ -36,6 +36,7 @@ from .const import (
     RESIDENT_KINDS,
     SIGNAL_ROOM,
     VALID_ROTATIONS,
+    WorldPreset,
 )
 from .room import RoomRuntime, async_add_subscriber
 
@@ -993,6 +994,20 @@ def websocket_away_summary(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {"items": items})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reset_world",
+        vol.Required("preset"): vol.In(tuple(WorldPreset)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_reset_world(hass, connection, msg) -> None:
+    """Start a new world from the selected preset."""
+    await _runtime(hass).async_reset_world(WorldPreset(msg["preset"]))
+    connection.send_result(msg["id"])
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the HomeLife WebSocket commands."""
@@ -1045,5 +1060,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_respond_request,
         websocket_dismiss_notice,
         websocket_away_summary,
+        websocket_reset_world,
     ):
         websocket_api.async_register_command(hass, handler)

@@ -249,10 +249,12 @@ class NoticesMixin:
 
     async def async_refresh_forecast_notice(self) -> None:
         """Announce rain tomorrow once for that date, from the shared forecast."""
+        world_id = self.world_id
         forecast = await self.async_tomorrow_forecast()
         date = forecast.get("date")
         if (
-            forecast.get("rain") is not True
+            world_id != self.world_id
+            or forecast.get("rain") is not True
             or not isinstance(date, str)
             or self.notice_state["forecast_date"] == date
         ):
