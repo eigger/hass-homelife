@@ -6,11 +6,14 @@ ever ``{kind, key, params}``; the frontend writes the sentence.
 """
 
 import math
+import re
 from collections.abc import Callable, Iterable
+from datetime import date as _date
 from hashlib import sha256
 from typing import Any
 
 MAX_EVENTS = 12
+_SLOT = re.compile(r"\d{4}-\d{2}-\d{2}:(?:\d|1\d|2[0-3])")  # "<local date>:<hour>"
 EVENT_KEEP = 3 * 86400.0  # coping events older than this are never told
 AXIS_FOR_KIND = {
     "heat": "cold",
@@ -39,12 +42,23 @@ def unit(key: str) -> float:
     return int.from_bytes(sha256(key.encode()).digest()[:4], "big") / 2**32
 
 
-def _number(raw: Any, default: float, low: float, high: float) -> float:
+def finite(raw: Any) -> float | None:
+    """A finite float for a real number (not a bool), else None.
+
+    Saved JSON can hold integers too big for a float; they are garbage, not a crash.
+    """
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return default
-    if not math.isfinite(raw):
-        return default
-    return max(low, min(high, float(raw)))
+        return None
+    try:
+        value = float(raw)
+    except OverflowError, ValueError, TypeError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _number(raw: Any, default: float, low: float, high: float) -> float:
+    value = finite(raw)
+    return default if value is None else max(low, min(high, value))
 
 
 def clean_params(raw: Any) -> dict[str, Any]:
@@ -59,11 +73,7 @@ def clean_params(raw: Any) -> dict[str, Any]:
             continue
         if isinstance(value, str):
             result[key] = value[:40]
-        elif (
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
-        ):
+        elif finite(value) is not None:
             result[key] = value
     return result
 
@@ -75,6 +85,12 @@ def clean_story(raw: Any) -> dict[str, Any] | None:
     ident, kind, key = raw.get("id"), raw.get("kind"), raw.get("key")
     date, slot = raw.get("date"), raw.get("slot")
     if not all(isinstance(x, str) and x for x in (ident, kind, key, date, slot)):
+        return None
+    try:
+        date = _date.fromisoformat(date).isoformat()
+    except ValueError:
+        return None
+    if not _SLOT.fullmatch(slot) or not slot.startswith(f"{date}:"):
         return None
     return {
         "id": ident[:80],

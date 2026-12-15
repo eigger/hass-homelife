@@ -190,11 +190,8 @@ def clean_number(
     raw: Any, default: float, low: float = 0.0, high: float = 1.0
 ) -> float:
     """Return a finite number in range, or the default for anything else."""
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return default
-    if raw != raw or raw in (float("inf"), float("-inf")):
-        return default
-    return clamp(float(raw), low, high)
+    value = stories.finite(raw)
+    return default if value is None else clamp(value, low, high)
 
 
 def unit(key: str) -> float:

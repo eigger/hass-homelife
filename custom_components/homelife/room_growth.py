@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.util import dt as dt_util
 
-from . import feelings, growth
+from . import growth
 from . import requests_rules as rules
 from .room_perception import SUN_ENTITY_ID, normalize_sun, opening_is_open
 
@@ -23,11 +23,8 @@ class GrowthMixin:
     def _exposure_context(self, now: float, weather: str | None) -> dict[str, bool]:
         """What the home can offer at all, once per evaluation."""
         sun = normalize_sun(self.hass.states.get(SUN_ENTITY_ID), now)
-        covers = [self._room_cover_open(room_id) for room_id in self._bound_by_room()]
         return {
             "bright": rules.bright_day(sun.value if sun.valid else None, weather),
-            # Without a curtain or blind that reports its state, sun says nothing.
-            "covers": any(state is not None for state in covers),
             "music": self._home_has_music(),
         }
 
@@ -74,7 +71,7 @@ class GrowthMixin:
             and isinstance(lux.value, (int, float))
         )
         level = (
-            min(1.0, max(0.0, float(lux.value)) / feelings.LUX_ENOUGH)
+            min(1.0, max(0.0, float(lux.value)) / growth.LIGHT_FULL_LUX)
             if real_lux
             else 0.0
         )
@@ -86,15 +83,16 @@ class GrowthMixin:
             real_lux and activity in LIGHT_ACTIVITIES,
             level,
         )
-        # Sunlight: a bright day, awake, in a home whose curtains can say; the share
-        # of that time spent in a room with the curtain open.
-        sunlit = self._room_cover_open(room_id) is True
+        # Sunlight: a bright day, awake, in a room whose curtain or blind can say; the
+        # share of that time spent with it open. Rooms without one teach nothing.
+        cover_open = self._room_cover_open(room_id)
+        sunlit = cover_open is True
         changed |= growth.observe(
             member,
             "sunlight",
             local,
             now,
-            awake and context["bright"] and context["covers"],
+            awake and context["bright"] and cover_open is not None,
             1.0 if sunlit else 0.0,
         )
         # Music: awake, in a home with a player; the share spent where it is playing.

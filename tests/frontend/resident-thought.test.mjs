@@ -85,6 +85,16 @@ test("shared memories are recalled only during a learned-hour conversation", () 
   assert.equal(residentThought({ memory_recall: "first_snow", daily_talk: "new", comfort: "cold" }), "cold");
 });
 
+test("a story this language cannot word falls back to the recall, then the greeting", () => {
+  // Usable by the backend's account, but the language has no word for it: the diorama
+  // then asks again without the story, as the dialog does.
+  const story = { kind: "request", key: "request_verified", params: { request_kind: "heat" } };
+  const member = { daily_talk: "new", memory_recall: "first_snow", daily_story: story };
+  assert.equal(residentThought(member), "story_request_verified");
+  assert.equal(residentThought({ ...member, daily_story: null }), "recall_first_snow");
+  assert.equal(residentThought({ ...member, memory_recall: null, daily_story: null }), "daily_talk_new");
+});
+
 test("a story told today replaces the plain greeting and recall, in both languages", () => {
   const story = { kind: "request", key: "request_verified", params: { request_kind: "heat" } };
   assert.equal(residentThought({ daily_talk: "new", daily_story: story }), "story_request_verified");

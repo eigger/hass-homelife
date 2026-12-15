@@ -814,9 +814,10 @@ export class DioramaView {
         thought.hidden = true;
       } else {
         const story = key.startsWith("story_") ? member.daily_story : null;
-        // A story this language cannot word (unknown kind of request) is the greeting.
+        // A story this language cannot word (unknown kind of request) falls back the
+        // way the dialog does: a memory recall first, then the greeting.
         const told = story ? storyText(this.copy, story) : null;
-        const shown = story && told === null ? `daily_talk_${member.daily_talk}` : key;
+        const shown = story && told === null ? residentThought({ ...member, daily_story: null }) : key;
         const text = `${this.copy[`emotion_${shown}`]} · ${told ?? this.copy[`thought_${shown}`]}`;
         if (thought.textContent !== text) thought.textContent = text;
         thought.hidden = false;

@@ -34,6 +34,18 @@ LEISURE_PREFERENCES = {
 class SnapshotMixin:
     """Building the state snapshot sent to the frontend."""
 
+    @staticmethod
+    def _member_view(member) -> dict[str, Any]:
+        """The saved resident as a snapshot sends it: internals of growth and stories stay home."""
+        view = asdict(member)
+        view.pop("growth", None)
+        view["relationship"] = {
+            key: value
+            for key, value in view["relationship"].items()
+            if key not in ("events", "story")
+        }
+        return view
+
     @callback
     def snapshot(self, now: float) -> dict[str, Any]:
         """Read the authoritative room for both camera views."""
@@ -601,7 +613,7 @@ class SnapshotMixin:
             )
             result.append(
                 {
-                    **asdict(member),
+                    **self._member_view(member),
                     "current_room_id": current_room_id,
                     "activity": activity,
                     "x": x,
