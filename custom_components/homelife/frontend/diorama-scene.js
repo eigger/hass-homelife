@@ -1,7 +1,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { createMaterialKit } from "./diorama-materials.js";
 import { createResourcePool } from "./scene/resource-pool.js";
-import { createAssetLibrary } from "./scene/asset-library.js";
 import { ScenePropMethods } from "./scene/props.js";
 import { SceneEnvironmentMethods, weatherScene } from "./scene/environment.js";
 import { SceneFurnitureMethods } from "./scene/furniture.js";
@@ -181,15 +180,6 @@ export class Diorama3DRenderer {
     this._lastCutawayKey = "";
     this._practicalScale = 0.95;
     this._disposed = false;
-    this.onAssetUpgrade = null;
-    this.onAssetProgress = null;
-
-    this.assets = createAssetLibrary({
-      sharedMaterials: this.sharedMaterials,
-      sharedGeometries: this.sharedGeometries,
-      onAssetReady: (kind) => this._onAssetReady(kind),
-      onProgress: (progress) => this.onAssetProgress?.(progress),
-    });
 
     this.envRenderTarget = null;
     this._buildStudioEnvironment();
@@ -236,7 +226,7 @@ export class Diorama3DRenderer {
   }
 
   getAssetProgress() {
-    return this.assets?.getProgress?.() ?? { loaded: 0, total: 0, pending: 0 };
+    return { loaded: 0, total: 0, pending: 0 };
   }
 
   rebuildEnvironment() {
@@ -290,7 +280,6 @@ export class Diorama3DRenderer {
       mat.bumpMap = this.kit.matPlaster.bumpMap;
       mat.needsUpdate = true;
     }
-    this.assets?.setAnisotropy?.(Math.min(maxAniso, ANISOTROPY_LEVELS[this.quality] ?? 4));
     if (this.envRenderTarget) {
       this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
     }

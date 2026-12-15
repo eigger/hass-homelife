@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
-import { WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
+import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
 
@@ -212,8 +212,31 @@ export class SceneRoomMethods {
         this._addBox(this.houseRoot, 0.04, 0.44, balcony.depth, bx + sx, 0.22, bz, this.kit.matMetalDark);
       }
       this._addPottedPlant(this.houseRoot, bx - balcony.width * 0.24, bz, 0.78);
-      this._addBox(this.houseRoot, 0.34, 0.2, 0.32, bx + balcony.width * 0.2, 0.13, bz - 0.04, this.kit.matWoodMid);
-      this._addBox(this.houseRoot, 0.34, 0.26, 0.05, bx + balcony.width * 0.2, 0.29, bz - 0.18, this.kit.matWoodMid);
+      // Slatted wooden balcony lounge chair + small round side table
+      const chX = bx + balcony.width * 0.22;
+      const chZ = bz - 0.04;
+      for (const [lx, lz] of [[-0.14, -0.13], [0.14, -0.13], [-0.14, 0.13], [0.14, 0.13]]) {
+        this._addBox(this.houseRoot, 0.03, 0.16, 0.03, chX + lx, 0.08, chZ + lz, this.kit.matWoodMid);
+      }
+      for (const sz of [-0.1, -0.02, 0.06, 0.13]) {
+        this._addRoundedBox(this.houseRoot, 0.34, 0.024, 0.055, chX, 0.17, chZ + sz, this.kit.matWoodLight, 0.008);
+      }
+      for (const sx of [-0.155, 0.155]) {
+        this._addBox(this.houseRoot, 0.032, 0.12, 0.32, chX + sx, 0.24, chZ, this.kit.matWoodMid);
+      }
+      for (const by of [0.24, 0.31, 0.38]) {
+        const backSlat = this._addRoundedBox(this.houseRoot, 0.31, 0.042, 0.026, chX, by, chZ - 0.155, this.kit.matWoodLight, 0.008);
+        backSlat.rotation.x = -0.14;
+      }
+      const bTblX = bx + balcony.width * 0.02;
+      const bTblZ = bz + 0.06;
+      const bTblTop = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.022, 14), this.kit.matWoodLight);
+      bTblTop.position.set(bTblX, 0.21, bTblZ);
+      bTblTop.castShadow = true;
+      this.houseRoot.add(bTblTop);
+      const bTblLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.034, 0.2, 10), this.kit.matWoodMid);
+      bTblLeg.position.set(bTblX, 0.1, bTblZ);
+      this.houseRoot.add(bTblLeg);
 
       this._addBox(this.snowGroup, balcony.width - 0.08, 0.036, balcony.depth - 0.08, bx, 0.018, bz, this.kit.matSnow, false, true);
       this._addBox(this.snowGroup, balcony.width + 0.04, 0.035, 0.06, bx, 0.485, bz - balcony.depth / 2 + 0.02, this.kit.matSnow, true, true);
@@ -249,13 +272,28 @@ export class SceneRoomMethods {
         const entryOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
         this._addBox(doorGroup, 0.96, 0.96, WALL_T, 0, 0.48, 0, wallMaterial);
         this._addRoundedBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, 0.98, 0, this.kit.matWallCap, 0.014);
+        // Outer wooden entry door frame surround
+        const entryColor = OPENING_COLORS[opening.color] ?? null;
+        const entryFrameMat = entryColor ? this._stdMat(entryColor, 0.72, 0.05) : this.kit.matWoodMid;
+        const entryLeafMat = entryColor ? this._stdMat(entryColor, 0.65, 0.06) : this._stdMat("#4e4946", 0.65);
+        const entryPanelHex = entryColor
+          ? `#${new THREE.Color(entryColor).multiplyScalar(0.78).getHexString()}`
+          : "#3c3735";
+        this._addBox(doorGroup, 0.046, 0.89, WALL_T + 0.032, -0.355, 0.445, 0, entryFrameMat);
+        this._addBox(doorGroup, 0.046, 0.89, WALL_T + 0.032, 0.205, 0.445, 0, entryFrameMat);
+        this._addBox(doorGroup, 0.61, 0.046, WALL_T + 0.032, -0.075, 0.885, 0, entryFrameMat);
         const leafPivot = new THREE.Group();
         leafPivot.position.set(-0.34, 0, 0.055);
         leafPivot.rotation.y = entryOpen ? 0.78 : 0;
-        this._addRoundedBox(leafPivot, 0.52, 0.86, 0.05, 0.26, 0.43, 0, this._stdMat("#4e4946", 0.65), 0.016);
-        this._addBox(leafPivot, 0.07, 0.025, 0.04, 0.42, 0.43, 0.03, this.kit.matStainless);
+        this._addRoundedBox(leafPivot, 0.52, 0.86, 0.05, 0.26, 0.43, 0, entryLeafMat, 0.016);
+        this._addBox(leafPivot, 0.28, 0.24, 0.054, 0.26, 0.64, 0, this._stdMat("#7b8fa2", 0.3), false, false);
+        this._addRoundedBox(leafPivot, 0.32, 0.26, 0.058, 0.26, 0.24, 0, this._stdMat(entryPanelHex, 0.72), 0.008, false, false);
+        this._addBox(leafPivot, 0.07, 0.025, 0.04, 0.42, 0.43, 0.03, this._stdMat("#d7aa64", 0.35, 0.45));
         doorGroup.add(leafPivot);
         this._addBox(doorGroup, 1.0, 0.14, 0.44, 0, -0.07, 0.22, this.kit.matSlab, true, true);
+        // Textured cozy doormat on exterior threshold step
+        this._addRoundedBox(doorGroup, 0.52, 0.016, 0.28, -0.08, 0.008, 0.26, this._stdMat("#b98b60", 0.94), 0.008, false, true);
+        this._addRoundedBox(doorGroup, 0.42, 0.018, 0.2, -0.08, 0.01, 0.26, this._stdMat("#936a46", 0.95), 0.006, false, true);
         this._addBox(doorGroup, 0.08, 0.11, 0.055, 0.27, 0.7, 0.08, this.kit.matMetalDark);
         this._addExteriorSconce(doorGroup, 0.27, 0.66, 0.11);
         this._addBox(doorGroup, 1.0, 1.04, 0.36, 0, 0.5, 0.04, this._hitMat(), false, false);
@@ -306,6 +344,7 @@ export class SceneRoomMethods {
           const doorH = Math.min(1.24, height - 0.1);
           const opBinding = entry.kind === "opening" ? world.bindings?.[`opening:${entry.opening.id}`] : null;
           const doorOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
+          const doorColor = entry.kind === "opening" ? entry.opening.color : entry.door.color;
           const frame = this._addDoorwayFrame(
             this.houseRoot,
             openW,
@@ -315,7 +354,8 @@ export class SceneRoomMethods {
             axis,
             height,
             doorOpen,
-            wallMaterial
+            wallMaterial,
+            doorColor ?? "default"
           );
           if (entry.kind === "opening") {
             const op = entry.opening;
@@ -352,13 +392,27 @@ export class SceneRoomMethods {
       const centerPos = along + 0.5;
       const wx = horizontal ? centerPos - cx : fixed - cx;
       const wz = horizontal ? fixed - cz : centerPos - cz;
+      const interiorSign = horizontal ? (rear ? 1 : -1) : (rear ? -1 : 1);
 
       if (opening?.kind === "patio_door" && !shared) {
         const pH = isFrontCurb ? CURB_H : height;
         const winH = Math.max(0.28, pH - 0.14);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, 0.02, winH, pH, isOpen, wallMaterial);
+        const wGroup = this._addWindowSegment(
+          this.houseRoot,
+          1.0,
+          axis,
+          wx,
+          wz,
+          0.02,
+          winH,
+          pH,
+          isOpen,
+          wallMaterial,
+          interiorSign,
+          { color: opening.color ?? "default" }
+        );
         this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
@@ -377,7 +431,23 @@ export class SceneRoomMethods {
         const winH = Math.max(0.36, wH - sillH - 0.12);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        const wGroup = this._addWindowSegment(this.houseRoot, 1.0, axis, wx, wz, sillH, winH, wH, isOpen, wallMaterial);
+        const isSameWindow = (adj) => Boolean(adj && adj.kind === "window" && adj.room_id === opening.room_id);
+        const prevOp = openingsByCell.get(`${axis},${fixed},${along - 1}`);
+        const nextOp = openingsByCell.get(`${axis},${fixed},${along + 1}`);
+        const wGroup = this._addWindowSegment(
+          this.houseRoot,
+          1.0,
+          axis,
+          wx,
+          wz,
+          sillH,
+          winH,
+          wH,
+          isOpen,
+          wallMaterial,
+          interiorSign,
+          { joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default" }
+        );
         this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this._tagPick(wGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(wGroup);
@@ -461,10 +531,6 @@ export class SceneRoomMethods {
         this.pickFurnitureTargets.push(group, hitPad);
         if (group.userData.liveTarget) {
           this.furnitureLiveTargets.set(item.id, { item, space, target: group.userData.liveTarget });
-        }
-        if (group.userData.pendingAsset) {
-          group.userData.pendingAsset.item = item;
-          group.userData.pendingAsset.space = space;
         }
         this.furnitureGroups.set(item.id, {
           group,
@@ -798,7 +864,7 @@ export class SceneRoomMethods {
           anim.glass.scale.x = nextScaleX;
           anim.glass.position.x = isOpen ? anim.len * 0.24 : 0;
           anim.glass.position.z = isOpen ? 0.015 : 0;
-          anim.frameMat.color.set(isOpen ? "#4e8ca3" : "#2d333b");
+          anim.frameMat.color.set(isOpen ? (anim.openColor ?? "#4e8ca3") : (anim.closedColor ?? "#2d333b"));
           geometryChanged = true;
         }
       }

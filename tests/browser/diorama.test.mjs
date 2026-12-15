@@ -395,19 +395,23 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
   } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 });
 
-test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dialog, and auto-expands mobile inspector", async () => {
+test("real Chromium renders procedural furniture, preserves edit selects, uses confirm dialog, and auto-expands mobile inspector", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
     const errors = [];
+    const assetRequests = [];
     page.on("pageerror", (error) => errors.push(error.stack || error.message));
-    page.on("response", (response) => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
+    page.on("response", (response) => {
+      if (response.url().includes("/assets/")) assetRequests.push(response.url());
+      if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+    });
 
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.firstFrameRendered);
 
-    // Seed real furniture (triggers GLTF loads), non-first-side window, light, and resident room_id.
+    // Seed procedural furniture, non-first-side window, light, and resident room_id.
     await page.evaluate(() => {
       const s = window.fixture.state;
       s.apartment.furniture = [
@@ -428,8 +432,22 @@ test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dial
     await page.waitForFunction(() => {
       const d = document.querySelector("homelife-panel")?.diorama;
       const p = d?.renderer?.getAssetProgress?.();
-      return p && p.total >= 2 && p.pending === 0 && d.loadingEl?.hidden && d.assetProgressEl?.hidden;
+      const fg = d?.renderer?.furnitureGroups;
+      return p && p.pending === 0 && d.loadingEl?.hidden && d.assetProgressEl?.hidden && fg?.has("f_sofa") && fg?.has("f_bed");
     });
+
+    const furnitureMeshCounts = await page.evaluate(() => {
+      const fg = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups;
+      const count = (id) => {
+        let meshes = 0;
+        fg.get(id)?.group?.traverse((o) => { if (o.isMesh) meshes++; });
+        return meshes;
+      };
+      return { sofa: count("f_sofa"), bed: count("f_bed") };
+    });
+    assert.ok(furnitureMeshCounts.sofa > 0);
+    assert.ok(furnitureMeshCounts.bed > 0);
+    assert.deepEqual(assetRequests, []);
 
     const checks = await page.evaluate(async () => {
       const panel = document.querySelector("homelife-panel");

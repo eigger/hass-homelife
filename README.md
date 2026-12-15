@@ -77,7 +77,7 @@ The administrator-only card is read-only. It shows the live diorama and resident
 - [Game design and architecture](docs/GAME-DESIGN.md) · [Repository standards and verification](STANDARDS.md)
 - With Node.js 22, run `npm ci` and `npm test` for frontend unit tests. Run `npx playwright install chromium` and `npm run test:browser` for browser tests.
 - Run `pytest tests/components/homelife/ -v` for backend tests and `ruff check custom_components tests` for Python linting.
-- 3D rendering uses [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt) and furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt).
+- 3D rendering uses [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt) and all 3D furniture, resident, and prop models are procedurally built in-house with Three.js.
 
 <!-- hass-standards:support:start -->
 ## Support

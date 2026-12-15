@@ -69,6 +69,7 @@ WALL_FINISHES = ("default", "cream", "sage", "blue", "blush", "lavender", "gold"
 FLOOR_FINISHES = ("default", "oak", "tile", "dark")
 FURNITURE_COLORS = ("default", "cream", "sage", "navy", "clay")
 FURNITURE_MATERIALS = ("default", "matte", "satin")
+OPENING_COLORS = ("default", "white", "charcoal", "oak", "walnut", "sage", "navy")
 
 
 @dataclass
@@ -104,6 +105,7 @@ class Door:
     x: float
     y: float
     axis: str
+    color: str = "default"
 
 
 @dataclass
@@ -140,6 +142,7 @@ class Opening:
     side: str
     offset: int
     kind: str
+    color: str = "default"
 
 
 @dataclass
@@ -281,7 +284,13 @@ class Apartment:
         spaces = {item["id"]: Space(**item) for item in data["spaces"]}
         doors = _restore_items(
             data["doors"],
-            lambda item: Door(tuple(item["rooms"]), item["x"], item["y"], item["axis"]),
+            lambda item: Door(
+                tuple(item["rooms"]),
+                item["x"],
+                item["y"],
+                item["axis"],
+                item.get("color", "default"),
+            ),
             "door",
         )
         lights = {
@@ -395,7 +404,14 @@ class Apartment:
                 }
                 for space in self.spaces.values()
             ],
-            "doors": [asdict(door) for door in self.doors],
+            "doors": [
+                {
+                    key: value
+                    for key, value in asdict(door).items()
+                    if key != "color" or value != "default"
+                }
+                for door in self.doors
+            ],
             "lights": [asdict(light) for light in self.lights.values()],
             "furniture": [
                 {
@@ -405,7 +421,14 @@ class Apartment:
                 }
                 for item in self.furniture.values()
             ],
-            "openings": [asdict(op) for op in self.openings.values()],
+            "openings": [
+                {
+                    key: value
+                    for key, value in asdict(op).items()
+                    if key != "color" or value != "default"
+                }
+                for op in self.openings.values()
+            ],
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
             "labels": dict(self.labels),
@@ -618,6 +641,26 @@ class Apartment:
         if color not in FURNITURE_COLORS or material not in FURNITURE_MATERIALS:
             raise HomeAssistantError("invalid_finish")
         item.color, item.material = color, material
+
+    def set_opening_finish(self, opening_id: str, color: str) -> None:
+        """Set validated frame or door color on a placed opening."""
+        if (opening := self.openings.get(opening_id)) is None:
+            raise HomeAssistantError("invalid_opening")
+        if color not in OPENING_COLORS:
+            raise HomeAssistantError("invalid_finish")
+        opening.color = color
+
+    def _door_index(self, x: float, y: float, axis: str) -> int:
+        for index, door in enumerate(self.doors):
+            if door.axis == axis and abs(door.x - x) < 0.05 and abs(door.y - y) < 0.05:
+                return index
+        raise HomeAssistantError("invalid_opening")
+
+    def set_door_finish(self, x: float, y: float, axis: str, color: str) -> None:
+        """Set validated frame and leaf color on a shared-wall door."""
+        if color not in OPENING_COLORS:
+            raise HomeAssistantError("invalid_finish")
+        self.doors[self._door_index(x, y, axis)].color = color
 
     def remove_space(self, room_id: str) -> None:
         """Remove a room at the end of a branch and its fixtures."""
@@ -989,28 +1032,13 @@ class Apartment:
 
     def remove_door(self, x: float, y: float, axis: str) -> None:
         """Remove a structural shared-wall door opening."""
-        for index, door in enumerate(self.doors):
-            if door.axis == axis and abs(door.x - x) < 0.05 and abs(door.y - y) < 0.05:
-                del self.doors[index]
-                return
-        raise HomeAssistantError("invalid_opening")
+        del self.doors[self._door_index(x, y, axis)]
 
     def move_door(
         self, x: float, y: float, axis: str, room_id: str, side: str, offset: int
     ) -> Door:
         """Move a structural shared-wall door to another shared wall cell."""
-        match_idx = next(
-            (
-                index
-                for index, door in enumerate(self.doors)
-                if door.axis == axis
-                and abs(door.x - x) < 0.05
-                and abs(door.y - y) < 0.05
-            ),
-            None,
-        )
-        if match_idx is None:
-            raise HomeAssistantError("invalid_opening")
+        match_idx = self._door_index(x, y, axis)
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
         cell = self._wall_cell(space, side, offset)
@@ -1037,7 +1065,7 @@ class Apartment:
             raise HomeAssistantError("opening_occupied")
         door_x = cell_along + 0.5 if cell_axis == "horizontal" else float(cell_fixed)
         door_y = float(cell_fixed) if cell_axis == "horizontal" else cell_along + 0.5
-        moved = Door(shared_rooms, door_x, door_y, cell_axis)
+        moved = Door(shared_rooms, door_x, door_y, cell_axis, target_door.color)
         self.doors[match_idx] = moved
         return moved
 

@@ -169,6 +169,14 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             {"item_id": "starter_chair", "color": "sage", "material": "matte"},
         ),
         (
+            "set_opening_finish",
+            {"opening_id": "starter_win_bed_n", "color": "oak"},
+        ),
+        (
+            "set_door_finish",
+            {"x": 3.0, "y": 1.5, "axis": "vertical", "color": "sage"},
+        ),
+        (
             "move_space",
             {
                 "room_id": "kitchen",

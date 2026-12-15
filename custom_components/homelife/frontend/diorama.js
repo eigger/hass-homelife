@@ -209,6 +209,20 @@ export class DioramaView {
       const { color, material } = event.currentTarget.elements;
       await this.request("set_furniture_finish", { item_id: item.id, color: color.value, material: material.value });
     });
+    this.find(".opening-finish-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const { color } = event.currentTarget.elements;
+      if (this.opening) {
+        await this.request("set_opening_finish", { opening_id: this.opening.id, color: color.value });
+      } else if (this.doorSelection) {
+        await this.request("set_door_finish", {
+          x: this.doorSelection.x,
+          y: this.doorSelection.y,
+          axis: this.doorSelection.axis,
+          color: color.value,
+        });
+      }
+    });
     const placement = this.find(".plan-placement");
     placement.addEventListener("change", (event) => {
       if (event.target.name === "targetRoom" && this.draft) {
@@ -324,8 +338,6 @@ export class DioramaView {
     if (this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
-      this.renderer.onAssetUpgrade = () => this.wake();
-      this.renderer.onAssetProgress = () => this.updateLoadingProgress();
       this.renderer.setSkyHeading(this.skyHeading);
       this.renderer.setQuality(this.quality);
       this.renderer.setAutoCutaway(this.autoCutaway);

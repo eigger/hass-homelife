@@ -1,5 +1,6 @@
 const COLORS = { cream: "#e8ddc8", sage: "#8ca481", navy: "#5c7792", clay: "#c47e67" };
 export const WALL_COLORS = { cream: "#f6e7cf", sage: "#bed0b5", blue: "#c2d2df", blush: "#ecc5c7", lavender: "#d3c6e3", gold: "#ead5a2" };
+export const OPENING_COLORS = { white: "#f2eee6", charcoal: "#2d333b", oak: "#b98a5b", walnut: "#5c4030", sage: "#7a9276", navy: "#465c75" };
 
 // Recolor one primary surface, never shared materials or animated/emissive effects.
 export function applyFurnitureFinish(group, finish, sharedMaterials) {

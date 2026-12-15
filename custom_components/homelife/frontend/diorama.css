@@ -1099,7 +1099,7 @@
   .live-resident-card { max-height: clamp(190px, calc(100dvh - 320px), 420px); }
 }
 
-.room-finish-form, .furniture-finish-form {
+.room-finish-form, .furniture-finish-form, .opening-finish-form {
   display: grid;
   gap: 8px;
   padding-top: 12px;

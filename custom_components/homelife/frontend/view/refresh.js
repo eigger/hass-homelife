@@ -484,6 +484,24 @@ export class ViewRefreshMethods {
     if (!furnitureForm.hidden && this.furniture) {
       setup(furnitureForm, this.furniture, [["color", ["default", "cream", "sage", "navy", "clay"]], ["material", ["default", "matte", "satin"]]]);
     }
+    const openingForm = this.find(".opening-finish-form");
+    const liveDoor = info?.targetType === "door" && this.doorSelection
+      ? this.world?.doors?.find(
+          (d) =>
+            d.axis === this.doorSelection.axis &&
+            Math.abs(d.x - this.doorSelection.x) < 0.05 &&
+            Math.abs(d.y - this.doorSelection.y) < 0.05
+        )
+      : null;
+    const openingTarget = info?.targetType === "opening" && this.opening
+      ? this.opening
+      : liveDoor
+        ? { id: this.doorSelection.key, color: liveDoor.color ?? "default" }
+        : null;
+    openingForm.hidden = bindingOpen || !openingTarget;
+    if (!openingForm.hidden && openingTarget) {
+      setup(openingForm, openingTarget, [["color", ["default", "white", "charcoal", "oak", "walnut", "sage", "navy"]]]);
+    }
   }
 
   refreshRoomPlacement(selected) {

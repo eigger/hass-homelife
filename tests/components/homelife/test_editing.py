@@ -1274,3 +1274,100 @@ async def test_area_registry_unavailable_keeps_entity_picker_usable(
     assert (await _command(client, "set_room_area", room_id="home", area_id=None))[
         "success"
     ]
+
+
+async def test_opening_and_door_finishes_persist_reset_and_survive_move(
+    hass, entry, hass_ws_client
+):
+    """Opening and structural door colors validate, persist, survive door moves, and reset."""
+    client = await hass_ws_client()
+    initial = (await _room(await hass_ws_client()))["apartment"]
+    opening = next(op for op in initial["openings"] if op["kind"] == "window")
+    door = initial["doors"][0]
+
+    assert (
+        await _command(
+            client, "set_opening_finish", opening_id=opening["id"], color="oak"
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "set_door_finish",
+            x=door["x"],
+            y=door["y"],
+            axis=door["axis"],
+            color="sage",
+        )
+    )["success"]
+
+    bad_opening = await _command(
+        client, "set_opening_finish", opening_id="missing", color="oak"
+    )
+    assert not bad_opening["success"]
+    bad_color = await _command(
+        client, "set_opening_finish", opening_id=opening["id"], color="bad"
+    )
+    assert not bad_color["success"]
+    bad_door = await _command(
+        client, "set_door_finish", x=99.0, y=99.0, axis="vertical", color="sage"
+    )
+    assert not bad_door["success"]
+
+    await entry.runtime_data.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    client = await hass_ws_client()
+    reloaded = (await _room(await hass_ws_client()))["apartment"]
+    reloaded_op = next(op for op in reloaded["openings"] if op["id"] == opening["id"])
+    reloaded_door = next(
+        d
+        for d in reloaded["doors"]
+        if d["axis"] == door["axis"]
+        and abs(d["x"] - door["x"]) < 0.05
+        and abs(d["y"] - door["y"]) < 0.05
+    )
+    assert reloaded_op["color"] == "oak"
+    assert reloaded_door["color"] == "sage"
+
+    moved = await _command(
+        client,
+        "move_door",
+        x=door["x"],
+        y=door["y"],
+        axis=door["axis"],
+        room_id="home",
+        side="east",
+        offset=0,
+    )
+    assert moved["success"]
+    assert moved["result"]["color"] == "sage"
+
+    assert (
+        await _command(
+            client, "set_opening_finish", opening_id=opening["id"], color="default"
+        )
+    )["success"]
+    assert (
+        await _command(
+            client,
+            "set_door_finish",
+            x=moved["result"]["x"],
+            y=moved["result"]["y"],
+            axis=moved["result"]["axis"],
+            color="default",
+        )
+    )["success"]
+
+    after_reset = (await _room(await hass_ws_client()))["apartment"]
+    reset_op = next(op for op in after_reset["openings"] if op["id"] == opening["id"])
+    reset_door = next(
+        d
+        for d in after_reset["doors"]
+        if d["axis"] == moved["result"]["axis"]
+        and abs(d["x"] - moved["result"]["x"]) < 0.05
+        and abs(d["y"] - moved["result"]["y"]) < 0.05
+    )
+    assert "color" not in reset_op
+    assert "color" not in reset_door

@@ -144,7 +144,7 @@ export class HomeLifeCard extends HTMLElement {
   }
   drawRoom() {
     if (!this.active() || this.contextLost || !this.room?.apartment) return;
-    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.onAssetUpgrade = () => this.wake(); this.renderer.onAssetProgress = () => this.updateLoadingProgress(); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
+    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
     const room = this.room;
     const signature = structureSignature(room);
     const liveSig = liveStateSignature(room);

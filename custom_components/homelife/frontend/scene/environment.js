@@ -298,9 +298,18 @@ export class SceneEnvironmentMethods {
       const mbX = ex + stepDx * 0.68 + (stepDz ? 0.55 : 0);
       const mbZ = ez + stepDz * 0.68 + (stepDx ? 0.55 : 0);
       this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
-      this._addBox(this.houseRoot, 0.06, 0.3, 0.06, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
-      this._addRoundedBox(this.houseRoot, 0.17, 0.13, 0.22, mbX, YARD_Y + 0.34, mbZ, this._stdMat("#d66857", 0.72), 0.025);
-      this._addBox(this.snowGroup, 0.16, 0.038, 0.21, mbX, YARD_Y + 0.415, mbZ, this.kit.matSnow);
+      this._addBox(this.houseRoot, 0.08, 0.025, 0.08, mbX, YARD_Y + 0.012, mbZ, this.kit.matMetalDark);
+      this._addBox(this.houseRoot, 0.055, 0.3, 0.055, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
+      const mbMat = this._stdMat("#d66857", 0.72);
+      this._addRoundedBox(this.houseRoot, 0.16, 0.085, 0.22, mbX, YARD_Y + 0.33, mbZ, mbMat, 0.014);
+      const mbTop = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.215, 12), mbMat);
+      mbTop.rotation.x = Math.PI / 2;
+      mbTop.position.set(mbX, YARD_Y + 0.37, mbZ);
+      mbTop.castShadow = true;
+      this.houseRoot.add(mbTop);
+      this._addBox(this.houseRoot, 0.11, 0.022, 0.016, mbX, YARD_Y + 0.34, mbZ + 0.11, this.kit.matMetalDark, false, false);
+      this._addBox(this.houseRoot, 0.012, 0.075, 0.02, mbX + 0.086, YARD_Y + 0.36, mbZ - 0.02, this._stdMat("#d94e45", 0.65));
+      this._addBox(this.snowGroup, 0.15, 0.034, 0.21, mbX, YARD_Y + 0.44, mbZ, this.kit.matSnow);
 
       puddleSpots.push([ex + stepDx * 0.9 - (stepDz ? 0.48 : 0), ez + stepDz * 0.9 - (stepDx ? 0.48 : 0), 0.36, 0.24]);
     }
@@ -309,6 +318,66 @@ export class SceneEnvironmentMethods {
     this._addGardenTree(this.houseRoot, baseW / 2 - 0.46, baseZ - 0.72, 0.95);
     this._addGardenBush(this.houseRoot, -baseW / 2 + 0.54, baseZ + baseD / 2 - 0.54, 0.92, true);
     this._addGardenBush(this.houseRoot, baseW / 2 - 0.54, baseZ + baseD / 2 - 0.54, 0.88, true);
+
+    // Low miniature timber garden fences along outer rear corners (avoiding entrance & balcony)
+    const entEx = entrance ? entrance.x - cx : Infinity;
+    const entEz = entrance ? entrance.y - cz : Infinity;
+    const balMinX = balcony ? balcony.x - cx - 0.25 : Infinity;
+    const balMaxX = balcony ? balcony.x - cx + balcony.width + 0.25 : -Infinity;
+    const balMinZ = balcony ? balcony.y - cz - 0.25 : Infinity;
+    const balMaxZ = balcony ? balcony.y - cz + balcony.depth + 0.25 : -Infinity;
+    const clearOfAccess = (x, z) => {
+      if (entrance && Math.hypot(x - entEx, z - entEz) < 1.05) return false;
+      if (balcony && x >= balMinX && x <= balMaxX && z >= balMinZ && z <= balMaxZ) return false;
+      return true;
+    };
+
+    const rearFenceZ = baseZ - baseD / 2 + 0.26;
+    for (const side of [-1, 1]) {
+      const fStart = side < 0 ? -baseW / 2 + 0.34 : baseW / 2 - 1.14;
+      const fEnd = side < 0 ? -baseW / 2 + 1.14 : baseW / 2 - 0.34;
+      const fMid = (fStart + fEnd) / 2;
+      if (clearOfAccess(fMid, rearFenceZ)) {
+        const span = Math.abs(fEnd - fStart);
+        for (let p = 0; p < 3; p++) {
+          const px = fStart + (span * p) / 2;
+          this._addBox(this.houseRoot, 0.045, 0.23, 0.045, px, YARD_Y + 0.115, rearFenceZ, this.kit.matWoodMid);
+        }
+        this._addBox(this.houseRoot, span + 0.04, 0.032, 0.024, fMid, YARD_Y + 0.18, rearFenceZ, this.kit.matWoodLight);
+        this._addBox(this.houseRoot, span + 0.04, 0.032, 0.024, fMid, YARD_Y + 0.095, rearFenceZ, this.kit.matWoodLight);
+        this._addBox(this.snowGroup, span + 0.04, 0.022, 0.032, fMid, YARD_Y + 0.205, rearFenceZ, this.kit.matSnow);
+      }
+    }
+
+    // Accent garden pebbles near yard corners & trees + two path bollard lanterns
+    for (const [sx, sz, sr] of [
+      [-baseW / 2 + 0.72, baseZ - 0.56, 0.055],
+      [-baseW / 2 + 0.82, baseZ - 0.48, 0.038],
+      [baseW / 2 - 0.72, baseZ - 0.54, 0.05],
+      [-baseW / 2 + 0.92, baseZ + baseD / 2 - 0.36, 0.048],
+      [baseW / 2 - 0.94, baseZ + baseD / 2 - 0.34, 0.044],
+    ]) {
+      if (!clearOfAccess(sx, sz)) continue;
+      const stone = new THREE.Mesh(
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(sr, 10, 8),
+        this.kit.matSteppingStone
+      );
+      if (this.pool) stone.scale.set(sr * 1.35, sr * 0.55, sr * 1.1);
+      else stone.scale.set(1.35, 0.55, 1.1);
+      stone.position.set(sx, YARD_Y + sr * 0.4, sz);
+      stone.receiveShadow = true;
+      this.houseRoot.add(stone);
+    }
+
+    const lanternZ = baseZ + baseD / 2 - 0.28;
+    for (const lx of [-baseW / 2 + 0.92, baseW / 2 - 0.92]) {
+      if (!clearOfAccess(lx, lanternZ)) continue;
+      this._addShadowBlob(this.houseRoot, 0.22, 0.22, lx, lanternZ, 0.42, YARD_Y + 0.005);
+      this._addBox(this.houseRoot, 0.06, 0.025, 0.06, lx, YARD_Y + 0.012, lanternZ, this.kit.matMetalDark);
+      this._addBox(this.houseRoot, 0.042, 0.2, 0.042, lx, YARD_Y + 0.12, lanternZ, this.kit.matMetalDark);
+      this._addExteriorSconce(this.houseRoot, lx, YARD_Y + 0.22, lanternZ, "#ffcf82", 1.15, 2.4, 0.032);
+      this._addBox(this.houseRoot, 0.072, 0.016, 0.072, lx, YARD_Y + 0.255, lanternZ, this.kit.matMetalDark);
+    }
 
     // Snow drifts around yard
     for (const [dx, dz, rw, rd] of [
