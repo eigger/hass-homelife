@@ -1,5 +1,5 @@
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
-import { wallCellOf, doorKeyOf } from "../scene/shared.js";
+import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
 
 function validSlotsForKind(world, kind, ignoreTarget = null) {
@@ -67,6 +67,7 @@ export class ViewPlacementMethods {
     if (!this.draft || !this.world?.spaces.some((s) => s.id === roomId)) return;
     this.draft.roomId = roomId;
     this.roomId = roomId;
+    this.updatePlacementLimits();
     if (snapCenter) {
       this.setDraft(50, 50);
       this.renderer?.enterPlacementCamera(roomId);
@@ -86,6 +87,35 @@ export class ViewPlacementMethods {
     elements.x.value = this.draft.x;
     elements.y.value = this.draft.y;
     this.renderer?.updateDraftPosition(this.draft.x, this.draft.y);
+    this.refreshPlacementValidity();
+    this.wake();
+  }
+
+  refreshPlacementValidity() {
+    if (!this.draft) return null;
+    const error = furniturePlacementError(this.world, this.draft, this.room?.lamp);
+    this.find(".plan-placement .confirm-placement").disabled = this.pending || Boolean(error);
+    const hint = this.find(".plan-placement .placement-hint");
+    const text = this.copy[error ?? (this.draft.kind ? "placeFurniture" : "placeLight")];
+    if (hint.textContent !== text) hint.textContent = text;
+    this.renderer?.setDraftValidity(!error);
+    return error;
+  }
+
+  updatePlacementLimits() {
+    const draft = this.draft;
+    const size = this.draftSize(draft);
+    const space = this.world.spaces.find(({ id }) => id === draft.roomId);
+    const isLamp = draft.targetType === "lamp";
+    const footprint = space && (size || isLamp) ? furnitureRect(space, size, 50, 50, draft.rotation) : null;
+    const { elements } = this.find(".plan-placement");
+    const minX = footprint ? (footprint.halfWidth + FURNITURE_WALL_CLEARANCE) * 100 / space.width : 10;
+    const minY = footprint ? (footprint.halfDepth + FURNITURE_WALL_CLEARANCE) * 100 / space.height : 10;
+    for (const [input, minimum, value] of [[elements.x, minX, draft.x], [elements.y, minY, draft.y]]) {
+      input.min = Math.min(50, Math.max(isLamp ? 10 : 0, Math.ceil(minimum - 1e-9)));
+      input.max = 100 - Number(input.min);
+      input.value = value;
+    }
   }
 
   beginPlacement(mode, kind) {
@@ -93,7 +123,6 @@ export class ViewPlacementMethods {
     this.mode = mode;
     const isLamp = mode === "move-lamp";
     const object = mode === "move" ? this.fixture : mode === "move-furniture" ? this.furniture : null;
-    const [width, height] = kind ? this.world.furniture_sizes[kind] : [20, 20];
     if (isLamp) {
       this.lightId = undefined;
       this.itemId = undefined;
@@ -126,12 +155,7 @@ export class ViewPlacementMethods {
       originalY: object?.y,
       historyBefore: mode === "move-furniture" ? furnitureHistoryState(object, this.world) : null,
     };
-    const { elements } = this.find(".plan-placement");
-    for (const [input, size, value] of [[elements.x, width, x], [elements.y, height, y]]) {
-      input.min = Math.ceil(size / 2);
-      input.max = 100 - Number(input.min);
-      input.value = value;
-    }
+    this.updatePlacementLimits();
     this.renderer?.enterPlacementCamera(this.roomId);
     this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
     this.syncCameraFlags();
@@ -142,7 +166,10 @@ export class ViewPlacementMethods {
   rotateDraft() {
     if (!this.draft?.kind || this.pending) return;
     this.draft.rotation = ((this.draft.rotation ?? 0) + 90) % 360;
+    this.updatePlacementLimits();
+    this.setDraft(this.draft.x, this.draft.y, false);
     this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+    this.refreshPlacementValidity();
     this.wake();
   }
 
@@ -161,7 +188,7 @@ export class ViewPlacementMethods {
   }
 
   async confirmPlacement() {
-    if (this.pending || !this.draftTargetIsCurrent()) return;
+    if (this.pending || !this.draftTargetIsCurrent() || this.refreshPlacementValidity()) return;
     const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation, historyBefore } = this.draft;
     let result;
     if (targetType === "lamp") {
@@ -175,13 +202,13 @@ export class ViewPlacementMethods {
       const target = objectId
         ? { [kind ? "item_id" : "light_id"]: objectId, expected_x: originalX, expected_y: originalY,
             ...(kind ? { expected_room_id: originalRoomId } : {}), ...(roomId !== originalRoomId ? { room_id: roomId } : {}) }
-        : { room_id: roomId, ...(kind ? { kind } : {}) };
+        : { room_id: roomId, ...(kind ? { kind, rotation: rotation ?? 0 } : {}) };
       result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
       if (result && !objectId) {
         if (kind) this.nextItemId = result.item_id;
         else this.nextLightId = result.light_id;
       }
-      const startingRotation = objectId ? (this.world?.rotations?.[objectId] ?? 0) : 0;
+      const startingRotation = objectId ? (this.world?.rotations?.[objectId] ?? 0) : rotation ?? 0;
       let finalRotation = startingRotation;
       if (result && kind && (rotation ?? 0) !== finalRotation) {
         const rotated = await this.request("rotate_furniture", { item_id: objectId || result.item_id, rotation: rotation ?? 0 });

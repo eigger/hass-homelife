@@ -6,6 +6,8 @@ import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree } from "./shared.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
+const HUMAN_SCALE = 1.55;
+const COMPANION_SCALE = 1.25;
 const SEAT_KINDS = new Set(["chair", "sofa", "dining_table"]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 const DEFAULT_ACCENTS = {
@@ -22,9 +24,12 @@ export class SceneCharacterMethods {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot) {
     const g = new THREE.Group();
     const isPet = PET_KINDS.has(kind);
+    const sleepTilt = sleeping && !isPet ? -Math.PI / 2 : 0;
+    const baseScale = isPet || kind === "mori" ? COMPANION_SCALE : HUMAN_SCALE;
+    g.scale.setScalar(baseScale);
     g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: isPet };
     g.rotation.order = "YXZ";
-    if (sleeping) g.rotation.x = -Math.PI / 2;
+    g.rotation.x = sleepTilt;
     if (!sitting && !sleeping) {
       this._addShadowBlob(g, isPet ? 0.28 : 0.34, isPet ? 0.28 : 0.34, 0, 0, 0.56, -0.016);
     }
@@ -48,11 +53,16 @@ export class SceneCharacterMethods {
     let baseY = 0.02;
     let centeredSleepZ = 0;
     if (sleeping) {
-      const bounds = new THREE.Box3().setFromObject(g, true);
+      const bounds = new THREE.Box3();
+      const part = new THREE.Box3();
+      g.updateWorldMatrix(true, true);
+      g.traverseVisible((node) => {
+        if (node.isMesh) bounds.union(part.setFromObject(node, true));
+      });
       baseY -= bounds.min.y;
       centeredSleepZ = -(bounds.min.z + bounds.max.z) / 2;
     } else if (sitting && !isPet) {
-      baseY -= g.userData.rig.legs[0]?.position.y ?? 0;
+      baseY -= (g.userData.rig.legs[0]?.position.y ?? 0) * baseScale;
     }
     g.position.set(x, baseY, z);
 
@@ -63,8 +73,8 @@ export class SceneCharacterMethods {
     hitPad.position.y = 0.2;
     g.add(hitPad);
     parent.add(g);
-    return { group: g, baseY, poseBaseY: baseY, centeredSleepZ, sleeping,
-      worldPos: new THREE.Vector3(x, baseY + (isPet ? 0.34 : 0.48), z) };
+    const labelHeight = (sleeping ? (isPet ? 0.27 : 0.24) : isPet ? 0.34 : 0.48) * baseScale;
+    return { group: g, baseY, baseScale, poseBaseY: baseY, centeredSleepZ, sleeping, sleepTilt, labelHeight };
   }
 
   setResidents(room, previousResidents = new Map()) {
@@ -80,14 +90,15 @@ export class SceneCharacterMethods {
     const { cx, cz } = this.worldOrigin;
     for (const change of changes) {
       const existing = this.residentGroups.get(change.id);
-      const oldPosition = existing ? { x: existing.group.position.x + cx, y: existing.group.position.z + cz, roomId: existing.currentRoomId } : previousResidents.get(change.id);
-      if (existing && change.kind !== "move") {
-        this.residentRoot.remove(existing.group);
-        disposeObjectTree(existing.group, this.sharedMaterials, this.sharedGeometries);
-        this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== existing.group);
+      const oldPosition = existing ? {
+        x: existing.group.position.x + cx, y: existing.group.position.z + cz,
+        roomId: existing.currentRoomId, furnitureId: existing.walk ? undefined : existing.furnitureId,
+      } : previousResidents.get(change.id);
+      if (change.kind === "remove") {
+        if (existing) this._disposeResident(existing);
         this.residentGroups.delete(change.id);
+        continue;
       }
-      if (change.kind === "remove") continue;
       const member = members.get(change.id);
       const space = this.spacesById.get(member.current_room_id) ?? this.spacesById.get(room.id);
       if (!space) {
@@ -99,12 +110,9 @@ export class SceneCharacterMethods {
       const sleeping = ["sleep", "nap"].includes(member.activity);
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
-      const built = change.kind === "move" ? existing
+      let built = change.kind === "move" ? existing
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
       if (!built) { next.delete(change.id); continue; }
-      built.activity = member.activity;
-      built.reaction = member.player?.reaction ?? null;
-      built.sitting = sitting;
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       const usesFurniturePose = (sleeping && furniture?.kind === "bed")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
@@ -114,34 +122,68 @@ export class SceneCharacterMethods {
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
       if (anchor) {
-        target.set(anchor.x, anchor.y, anchor.z + (sleeping ? built.centeredSleepZ : 0))
-          .applyEuler(model.rotation).add(model.position);
+        target.set(anchor.x, anchor.y, anchor.z).multiply(model.scale);
+        if (sleeping) target.z += built.centeredSleepZ;
+        target.applyEuler(model.rotation).add(model.position);
         yaw = furnitureYaw + anchor.yaw;
       } else if (furniture) {
         const dx = space.x + (space.width * furniture.x) / 100 - cx - rx;
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
         yaw = !sleeping && Math.hypot(dx, dz) > 0.01 ? Math.atan2(dx, dz) : furnitureYaw;
       }
+      let goal = { x: target.x + cx, y: target.z + cz, roomId: space.id };
+      const radius = member.kind === "fox" ? 0.25 : PET_KINDS.has(member.kind) ? 0.24 : member.kind === "mori" ? 0.20 : 0.22;
+      const start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+      const wantedFurniture = anchor ? furniture.id : undefined;
+      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture
+        && Math.hypot(start.x - goal.x, start.y - goal.y) < 0.02;
+      const route = atSamePose ? [goal] : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp });
+      let furnitureId = wantedFurniture;
+      let seated = sitting;
+      if (!route) {
+        if (built !== existing) this._disposeResident(built);
+        if (existing) {
+          next.set(change.id, this.residentVisuals.get(change.id) ?? {});
+          continue;
+        }
+        next.delete(change.id);
+        const fallback = residentRoute(world, null, start ?? goal, { radius, lamp: room.lamp });
+        if (!fallback) continue;
+        next.set(change.id, {});
+        goal = fallback[0];
+        target.y = 0;
+        furnitureId = undefined;
+        seated = false;
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot);
+      } else if (!anchor) {
+        goal = route.at(-1);
+      }
+      if (existing && built !== existing) this._disposeResident(existing);
+      built.activity = member.activity;
+      built.reaction = member.player?.reaction ?? null;
+      built.sitting = seated;
+      built.furnitureId = furnitureId;
       built.baseY = target.y + (built.poseBaseY ?? built.baseY);
-      const goal = { x: target.x + cx, y: target.z + cz, roomId: space.id };
-      const changedPosition = oldPosition && (oldPosition.roomId !== goal.roomId || Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.02);
-      const route = changedPosition ? residentRoute(world, oldPosition, goal) : null;
-      const start = oldPosition ?? goal;
-      built.walk = route?.length ? { points: route, index: 0, goal } : null;
-      const initial = built.walk ? start : goal;
+      built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
+      const initial = built.walk ? (start.furnitureId ? route[0] : start) : goal;
       built.currentRoomId = initial.roomId;
       built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
-      built.worldPos.set(target.x, built.baseY + (PET_KINDS.has(member.kind) ? 0.34 : 0.48), target.z);
       built.finalRotation = yaw;
-      built.group.rotation.set(built.walk || !sleeping ? 0 : -Math.PI / 2, yaw, 0, "YXZ");
-      built.group.scale.setScalar(1);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting, sleeping, activity: member.activity, motion: false });
+      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
+      built.group.scale.setScalar(built.baseScale);
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
     this.residentVisuals = next;
     this.pickResidentTargets = [...this.residentRoot.children];
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  _disposeResident(info) {
+    this.residentRoot.remove(info.group);
+    disposeObjectTree(info.group, this.sharedMaterials, this.sharedGeometries);
+    this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== info.group);
   }
 
   advanceResidentWalk(info, dt, animateMotion) {
@@ -180,7 +222,7 @@ export class SceneCharacterMethods {
       walk.index++;
     }
     info.walk = null;
-    info.group.rotation.x = info.sleeping ? -Math.PI / 2 : 0;
+    info.group.rotation.x = info.sleepTilt;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });

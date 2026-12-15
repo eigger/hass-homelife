@@ -2,9 +2,21 @@
 export function applyCharacterMotion(rig, { walking = false, sleeping = false, sitting = false, activity = "", reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const swing = motion && walking ? Math.sin(time * 9 + phase) : 0;
+  const curled = rig.pet && sleeping && !walking;
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
-    leg.rotation.x = walking ? swing * 0.55 * direction : sitting && !rig.pet ? -Math.PI / 2 : 0;
+    leg.rotation.x = walking ? swing * 0.55 * direction
+      : curled ? (index < 2 ? 1.35 : -1.25) : sitting && !rig.pet ? -Math.PI / 2 : 0;
+    if (rig.petPose) leg.position.y = curled ? 0.041 : 0.068;
+  }
+  if (rig.petPose) {
+    const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
+    body.position.y = curled ? -0.03 : 0;
+    head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
+    head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
+    tailPivot.visible = !curled && !(fox && walking);
+    tuckedTail.visible = !tailPivot.visible;
+    tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = walking ? -swing * 0.5 * (index === 0 ? 1 : -1)

@@ -33,7 +33,7 @@ test("resident updates reuse the house and dispose replaced character resources"
     geometry.addEventListener("dispose", () => disposed++);
     material.addEventListener("dispose", () => disposed++);
     group.add(new THREE.Mesh(geometry, material)); parent.add(group);
-    return { group, baseY: 0, sleeping, worldPos: new THREE.Vector3(x, 0.48, z) };
+    return { group, baseY: 0, baseScale: 1, sleeping, sleepTilt: 0, labelHeight: 0.48 };
   };
   const member = { id: "a", kind: "cat", color: "#fff", activity: "rest", current_room_id: "home", x: 40, y: 50 };
   const room = { id: "home", apartment: { residents: [member], spaces: [...renderer.spacesById.values()], furniture: [], furniture_sizes: {}, rotations: {} } };
@@ -47,6 +47,13 @@ test("resident updates reuse the house and dispose replaced character resources"
   assert.ok(renderer.residentGroups.get("a").walk);
   renderer.advanceResidentWalk(renderer.residentGroups.get("a"), 0, false);
   assert.ok(Math.abs(renderer.residentGroups.get("a").group.position.x - 1.8) < 0.001);
+  const nextRoom = { id: "next", x: 3, y: 0, width: 3, height: 3 };
+  renderer.spacesById.set(nextRoom.id, nextRoom);
+  renderer.setResidents({ ...room, apartment: {
+    ...room.apartment, spaces: [...renderer.spacesById.values()], residents: [{ ...member, current_room_id: nextRoom.id }],
+  } });
+  assert.equal(renderer.residentGroups.get("a").currentRoomId, "home");
+  assert.ok(Math.abs(character.position.x - 1.8) < 0.001);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, activity: "sleep" }] } });
   assert.equal(created, 2); assert.equal(disposed, 2);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [] } });

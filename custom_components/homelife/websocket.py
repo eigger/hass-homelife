@@ -258,6 +258,9 @@ _FURNITURE_POSITION = {
         vol.Required("type"): f"{DOMAIN}/add_furniture",
         vol.Required("room_id"): str,
         vol.Required("kind"): vol.In(FURNITURE_SIZES),
+        vol.Optional("rotation", default=0): vol.All(
+            _strict_int, vol.In(VALID_ROTATIONS)
+        ),
         **_FURNITURE_POSITION,
     }
 )
@@ -266,7 +269,7 @@ _FURNITURE_POSITION = {
 def websocket_add_furniture(hass, connection, msg) -> None:
     """Place a furniture item inside the selected room."""
     item_id = _runtime(hass).async_add_furniture(
-        msg["room_id"], msg["kind"], msg["x"], msg["y"]
+        msg["room_id"], msg["kind"], msg["x"], msg["y"], msg["rotation"]
     )
     connection.send_result(msg["id"], {"item_id": item_id})
 

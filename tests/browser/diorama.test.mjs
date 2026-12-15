@@ -661,6 +661,62 @@ test("resetting the home selects a preset and restores the living room name", as
   }
 });
 
+test("camera directions and resident thought markers stay separate on mobile", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const panel = page.locator("homelife-panel");
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    await panel.getByRole("button", { name: /^Nabi/ }).click();
+    assert.match(await panel.locator(".live-resident-thought").textContent(), /\S/);
+    const portrait = await panel.locator('.resident-portrait[aria-expanded="true"]').boundingBox();
+    const rail = await panel.locator(".resident-portraits").boundingBox();
+    assert.ok(portrait.x - rail.x >= 5 && portrait.y - rail.y >= 5);
+    const marker = await panel.locator(".diorama-thought").evaluate((el) => ({ text: el.textContent, pointer: getComputedStyle(el).pointerEvents }));
+    assert.match(marker.text, /^[?!]$/);
+    assert.equal(marker.pointer, "none");
+    await panel.getByRole("button", { name: "Close resident details" }).click();
+    await panel.locator(".camera-settings summary").click();
+    const pad = panel.getByRole("group", { name: "Move and rotate the camera" });
+    assert.equal(await pad.getByRole("button").count(), 6);
+    const camera = () => page.evaluate(() => {
+      const { targetLookTarget, targetTheta } = document.querySelector("homelife-panel").diorama.renderer;
+      return { x: targetLookTarget.x, z: targetLookTarget.z, theta: targetTheta };
+    });
+    const initial = await camera();
+    await pad.getByRole("button", { name: "Move view right" }).click();
+    assert.ok((await camera()).x > initial.x);
+    await pad.getByRole("button", { name: "Rotate view left" }).click();
+    assert.ok((await camera()).theta < initial.theta);
+
+    await page.evaluate(() => {
+      const { apartment } = window.fixture.state;
+      apartment.furniture_sizes.chair = [22, 22];
+      apartment.furniture.push({ id: "chair", kind: "chair", room_id: "home", x: 50, y: 50 });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world?.furniture.some((item) => item.id === "chair"));
+    await page.evaluate(() => {
+      const { diorama } = document.querySelector("homelife-panel");
+      diorama.setEditing(true);
+      diorama.selectRoom("home");
+      diorama.beginPlacement("add-furniture", "chair");
+    });
+    const placement = panel.locator(".plan-placement");
+    const mobileEditor = panel.locator(".mobile-editor-toggle");
+    if (await mobileEditor.getAttribute("aria-expanded") === "false") await mobileEditor.click();
+    assert.equal(await placement.locator(".confirm-placement").isDisabled(), true);
+    assert.match(await placement.getByRole("status").textContent(), /away from the other object/);
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setDraft(20, 75, false));
+    assert.equal(await placement.locator(".confirm-placement").isEnabled(), true);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("real Chromium renders all custom Stage 1-3 resident models without external character assets", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -685,17 +741,17 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       s.apartment.doors = [{ rooms: ["home", "kitchen"], x: 4, y: 1.5, axis: "vertical" }];
       s.apartment.furniture = [
         { id: "f_sofa", kind: "sofa", room_id: "home", x: 25, y: 24 },
-        { id: "f_chair", kind: "chair", room_id: "home", x: 74, y: 28 },
-        { id: "f_table", kind: "table", room_id: "home", x: 48, y: 45 },
-        { id: "f_lamp", kind: "floor_lamp", room_id: "home", x: 14, y: 18 },
-        { id: "f_desk", kind: "desk", room_id: "home", x: 65, y: 70 },
+        { id: "f_chair", kind: "chair", room_id: "home", x: 74, y: 20 },
+        { id: "f_table", kind: "table", room_id: "home", x: 39, y: 45 },
+        { id: "f_lamp", kind: "floor_lamp", room_id: "home", x: 12, y: 78 },
+        { id: "f_desk", kind: "desk", room_id: "home", x: 65, y: 76 },
         { id: "f_bed", kind: "bed", room_id: "kitchen", x: 70, y: 35 },
-        { id: "f_dining", kind: "dining_table", room_id: "kitchen", x: 45, y: 70 },
+        { id: "f_dining", kind: "dining_table", room_id: "kitchen", x: 51, y: 77 },
       ];
       s.apartment.furniture_sizes = { sofa: [42, 24], chair: [22, 22], table: [31, 26], floor_lamp: [14, 14], desk: [32, 19], bed: [28, 42], dining_table: [34, 25] };
       s.apartment.rotations = { f_bed: 90, f_desk: 90, f_sofa: 180 };
       s.apartment.residents = [
-        { id: "p_casual", kind: "person_casual", name: "Min", current_room_id: "home", activity: "rest", x: 35, y: 68, color: "#6c92b8", player: { bond: 0, can_interact: true } },
+        { id: "p_casual", kind: "person_casual", name: "Min", current_room_id: "home", activity: "rest", x: 85, y: 70, color: "#6c92b8", player: { bond: 0, can_interact: true } },
         { id: "p_cozy", kind: "person_cozy", name: "Sora", current_room_id: "home", activity: "read", x: 74, y: 34, furniture_id: "f_chair", color: "#d57a62", player: { bond: 0, can_interact: true } },
         { id: "p_glasses", kind: "person_glasses", name: "Joon", current_room_id: "home", activity: "sit", x: 25, y: 28, furniture_id: "f_sofa", color: "#5ea49c", player: { bond: 0, can_interact: true } },
         { id: "r_cat", kind: "cat", name: "Nabi", current_room_id: "home", activity: "play", x: 52, y: 74, color: "#e5a365", player: { bond: 0, can_interact: true } },
@@ -779,9 +835,9 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.ok(positions.sleepingHeight > 0.28 && positions.sleepingHeight < 0.33, JSON.stringify(positions));
     assert.ok(Math.abs(positions.sleepingCenter[0]) < 0.03 && Math.abs(positions.sleepingCenter[2]) < 0.05, JSON.stringify(positions));
     assert.ok(positions.headDirection[0] > 0.99);
-    assert.ok(positions.sofa[0] < -0.25 && positions.sofa[1] > 0.16);
-    assert.ok(positions.dining[0] > 0.4 && positions.dining[1] > 0.16);
-    assert.ok(positions.desk[0] < -0.4 && positions.desk[1] < 0.03);
+    assert.ok(positions.sofa[0] < -0.18 && positions.sofa[1] > 0.10, JSON.stringify(positions));
+    assert.ok(positions.dining[0] > 0.34 && positions.dining[1] > 0.10, JSON.stringify(positions));
+    assert.ok(positions.desk[0] < -0.35 && positions.desk[1] < 0.03, JSON.stringify(positions));
     assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();

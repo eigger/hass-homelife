@@ -3,8 +3,23 @@
 import pytest
 from homeassistant.const import STATE_ON
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 
 from .helpers import LIGHT, _command, _layout, _room, _set_state
+
+
+def test_room_resize_cannot_push_rotated_furniture_into_walls():
+    """Keep the room and furniture intact when the rotated footprint won't fit."""
+    from custom_components.homelife.apartment import Apartment
+
+    apartment = Apartment.starter(minimal=True)
+    bed = apartment.add_furniture("home", "bed", 50, 50, rotation=90)
+    with pytest.raises(HomeAssistantError, match="furniture_outside_room"):
+        apartment.resize_space("home", 1, 3)
+    assert apartment.spaces["home"].width == 3
+    assert apartment.rotations[bed.id] == 90
+    apartment.resize_space("home", 2, 3)
+    assert apartment.spaces["home"].width == 2
 
 
 async def test_remove_fixture_and_end_room(hass, entry, hass_ws_client):
@@ -202,12 +217,22 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
     client = await hass_ws_client()
     initial = (await _room(await hass_ws_client()))["apartment"]["furniture"]
     chair = next(item for item in initial if item["id"] == "starter_chair")
+    overlapping = await _command(
+        client,
+        "move_furniture",
+        item_id=chair["id"],
+        expected_x=chair["x"],
+        expected_y=chair["y"],
+        x=76,
+        y=65,
+    )
+    assert overlapping["error"]["message"] == "furniture_overlaps"
     move = {
         "item_id": chair["id"],
         "expected_x": chair["x"],
         "expected_y": chair["y"],
-        "x": 76,
-        "y": 65,
+        "x": 55,
+        "y": 75,
     }
     assert (await _command(client, "move_furniture", **move))["success"]
     stale = await _command(client, "move_furniture", **(move | {"x": 67}))
@@ -216,8 +241,8 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
         client,
         "move_furniture",
         item_id=chair["id"],
-        expected_x=76,
-        expected_y=65,
+        expected_x=55,
+        expected_y=75,
         expected_room_id="kitchen",
         x=67,
         y=65,
@@ -229,10 +254,10 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
     )
     assert invalid["error"]["message"] == "furniture_outside_room"
     bed = await _command(
-        client, "add_furniture", room_id="home", kind="bed", x=58, y=31
+        client, "add_furniture", room_id="home", kind="bed", x=20, y=50
     )
     table = await _command(
-        client, "add_furniture", room_id="kitchen", kind="table", x=45, y=69
+        client, "add_furniture", room_id="kitchen", kind="table", x=45, y=35
     )
     assert bed["success"] and table["success"]
     # Move placed table across rooms into home
@@ -243,27 +268,27 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
             item_id=table["result"]["item_id"],
             room_id="home",
             expected_x=45,
-            expected_y=69,
-            x=60,
-            y=60,
+            expected_y=35,
+            x=50,
+            y=45,
         )
     )["success"]
     saved = await _room(await hass_ws_client())
     by_id = {item["id"]: item for item in saved["apartment"]["furniture"]}
-    assert (by_id["starter_chair"]["x"], by_id["starter_chair"]["y"]) == (76, 65)
+    assert (by_id["starter_chair"]["x"], by_id["starter_chair"]["y"]) == (55, 75)
     assert by_id[bed["result"]["item_id"]] | {"kind": "bed"} == {
         "id": bed["result"]["item_id"],
         "room_id": "home",
         "kind": "bed",
-        "x": 58,
-        "y": 31,
+        "x": 20,
+        "y": 50,
     }
     assert by_id[table["result"]["item_id"]] == {
         "id": table["result"]["item_id"],
         "room_id": "home",
         "kind": "table",
-        "x": 60,
-        "y": 60,
+        "x": 50,
+        "y": 45,
     }
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -674,7 +699,13 @@ async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_clie
 
     # Move desk lamp to hall, verify persistence, then remove it
     assert (await _command(client, "bind", entity_id=LIGHT))["success"]
+    overlapping_lamp = await _command(client, "move_lamp", room_id="hall", x=35, y=36)
+    assert overlapping_lamp["error"]["message"] == "furniture_overlaps"
     assert (await _command(client, "move_lamp", room_id="hall", x=55, y=45))["success"]
+    overlapping_plant = await _command(
+        client, "add_furniture", room_id="hall", kind="plant", x=55, y=45
+    )
+    assert overlapping_plant["error"]["message"] == "furniture_overlaps"
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
     room = await _room(await hass_ws_client())
@@ -826,6 +857,19 @@ async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client):
 async def test_rotate_and_rename_objects_persist_and_prune(hass, entry, hass_ws_client):
     """Furniture rotation and custom object names persist across reload and prune on delete."""
     client = await hass_ws_client()
+    blocked = await _command(client, "rotate_furniture", item_id="starter_bed")
+    assert blocked["error"]["message"] == "furniture_outside_room"
+    assert (
+        await _command(
+            client,
+            "move_furniture",
+            item_id="starter_bed",
+            expected_x=81,
+            expected_y=42,
+            x=75,
+            y=42,
+        )
+    )["success"]
     # Incremental rotation 0 -> 90 -> 180, explicit 270, invalid rejected
     r1 = await _command(client, "rotate_furniture", item_id="starter_bed")
     assert r1["success"] and r1["result"] == {"rotation": 90}
@@ -983,7 +1027,7 @@ async def test_interior_finishes_persist_reset_and_follow_deletion(
         )
     )["success"]
     placed = await _command(
-        client, "add_furniture", room_id="kitchen", kind="chair", x=50, y=50
+        client, "add_furniture", room_id="kitchen", kind="chair", x=35, y=40
     )
     item_id = placed["result"]["item_id"]
     assert (
@@ -1014,8 +1058,11 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
 ):
     """History atomically compares and restores furniture, finishes and bindings."""
     client = await hass_ws_client()
+    assert (await _command(client, "remove_furniture", item_id="starter_chair"))[
+        "success"
+    ]
     added = await _command(
-        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+        client, "add_furniture", room_id="home", kind="sofa", x=45, y=50, rotation=180
     )
     item_id = added["result"]["item_id"]
     assert (
@@ -1049,11 +1096,11 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
         "id": item_id,
         "room_id": "home",
         "kind": "sofa",
-        "x": 50,
+        "x": 45,
         "y": 50,
         "color": "sage",
         "material": "satin",
-        "rotation": 0,
+        "rotation": 180,
         "label": "Sofa",
         "entity_id": LIGHT,
     }
@@ -1117,7 +1164,7 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
     )
     assert denied["error"]["message"] == "history_unsupported"
     hass.states.async_remove(LIGHT)
-    moved = rotated | {"x": 60}
+    moved = rotated | {"x": 50}
     assert (
         await _command(
             client,
@@ -1410,7 +1457,8 @@ def _bound_sofa(runtime, entity_id="climate.ac"):
     """A sofa bound to an entity that residents may ask about."""
     from custom_components.homelife.apartment import Furniture
 
-    runtime.apartment.furniture["sofa1"] = Furniture("sofa1", "home", "sofa", 50, 50)
+    runtime.apartment.furniture.pop("starter_chair", None)
+    runtime.apartment.furniture["sofa1"] = Furniture("sofa1", "home", "sofa", 45, 50)
     runtime.apartment.bindings["furniture:sofa1"] = entity_id
     runtime.apartment.requestable["furniture:sofa1"] = ["heat"]
 
@@ -1571,7 +1619,7 @@ async def test_bool_is_not_an_integer_for_websocket_commands(
     )
     assert resized["error"]["code"] == "invalid_format"
     valid = await _command(
-        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+        client, "add_furniture", room_id="home", kind="sofa", x=45, y=75
     )
     assert valid["success"]
 
@@ -1595,7 +1643,7 @@ async def test_identifiers_with_a_trailing_newline_are_rejected(
     """An id or clock time with a trailing line break is not a valid one."""
     client = await hass_ws_client()
     added = await _command(
-        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+        client, "add_furniture", room_id="home", kind="sofa", x=45, y=75
     )
     item_id = added["result"]["item_id"]
     bad = await _command(

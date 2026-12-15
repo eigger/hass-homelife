@@ -290,6 +290,7 @@ test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, ha
       ],
       openings: [
         { id: "op_patio", room_id: "home", kind: "patio_door", side: "south", offset: 0 },
+        { id: "op_window", room_id: "home", kind: "window", side: "north", offset: 0 },
       ],
       furniture: [],
       furniture_sizes: {},
@@ -306,13 +307,28 @@ test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, ha
   assert.equal(ctx.doorGroups.size, 1);
   const doorEntry = [...ctx.doorGroups.values()][0];
   assert.ok(Math.abs(doorEntry.length - 0.68) < 1e-6);
-  // pickOpeningTargets should have 1 doorway frame + 1 patio_door, not 2 half-door frames
-  assert.equal(ctx.pickOpeningTargets.length, 2);
+  assert.equal(ctx.pickOpeningTargets.length, 3);
 
   // South patio_door header/cap should be built at >= 0.54 height, not sliced at CURB_H=0.14
   const patioGroup = ctx.openingGroups.get("op_patio").group;
   const patioBox = new THREE.Box3().setFromObject(patioGroup);
   assert.ok(patioBox.max.y >= 0.54);
+
+  const windowGroup = ctx.openingGroups.get("op_window").group;
+  ctx.focusedRoomId = "home";
+  ctx.autoCutaway = true;
+  ctx.camera = { position: new THREE.Vector3(0.5, 2, -3) };
+  ctx.updateWallCutaways();
+  assert.equal(windowGroup.scale.y, 0.15);
+  assert.equal(patioGroup.scale.y, 1);
+  ctx.camera.position.set(3, 2, 0);
+  ctx.updateWallCutaways();
+  assert.equal(windowGroup.scale.y, 1);
+  assert.equal(doorEntry.group.scale.y, 0.15);
+  ctx.camera.position.set(-1, 2, 3);
+  ctx.updateWallCutaways();
+  assert.equal(doorEntry.group.scale.y, 1);
+  assert.equal(patioGroup.scale.y, 0.15);
 
   // Empty apartment early return clears selectionMesh, snowGroup, puddleGroup
   ctx.setRoom({ apartment: { spaces: [] } });

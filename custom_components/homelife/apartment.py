@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
+from itertools import chain
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
@@ -69,6 +70,8 @@ FURNITURE_SIZES = {
     "plant": (16, 16),
     "floor_lamp": (14, 14),
 }
+WALKABLE_FURNITURE = {"rug", "runner_rug"}
+FURNITURE_WALL_CLEARANCE = 0.10
 OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
 WALL_FINISHES = ("default", "cream", "sage", "blue", "blush", "lavender", "gold")
 FLOOR_FINISHES = ("default", "oak", "tile", "dark")
@@ -518,7 +521,14 @@ class Apartment:
         self._prune_invalid_openings()
         return space.id
 
-    def resize_space(self, room_id: str, width: int, height: int) -> None:
+    def resize_space(
+        self,
+        room_id: str,
+        width: int,
+        height: int,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> None:
         """Resize an existing room while preserving doors and avoiding overlaps."""
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
@@ -595,6 +605,25 @@ class Apartment:
                     ok = False
                     break
             if ok:
+                for item in chain(
+                    self.furniture.values(), (placed_lamp,) if placed_lamp else ()
+                ):
+                    if item.room_id != room_id:
+                        continue
+                    placement = (
+                        item.kind,
+                        item.x,
+                        item.y,
+                        self.rotations.get(item.id, 0),
+                        item.id,
+                    )
+                    error = self._furniture_position_error(
+                        cand, *placement, placed_lamp
+                    )
+                    if error and error != self._furniture_position_error(
+                        space, *placement, placed_lamp
+                    ):
+                        raise HomeAssistantError(error)
                 self.spaces[room_id] = cand
                 self.doors = next_doors
                 self._prune_invalid_openings()
@@ -954,15 +983,31 @@ class Apartment:
         else:
             self.bindings[key] = entity_id
 
-    def rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
+    def rotate_furniture(
+        self,
+        item_id: str,
+        rotation: int | None = None,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> int:
         """Rotate a furniture item by 90 degrees or set an explicit rotation."""
-        self.get_furniture(item_id)
+        item = self.get_furniture(item_id)
         if rotation is None:
             next_rot = (self.rotations.get(item_id, 0) + 90) % 360
         else:
             if rotation not in VALID_ROTATIONS:
                 raise HomeAssistantError("invalid_rotation")
             next_rot = rotation
+        if (next_rot - self.rotations.get(item_id, 0)) % 180:
+            self._check_furniture_position(
+                item.room_id,
+                item.kind,
+                item.x,
+                item.y,
+                next_rot,
+                item_id,
+                placed_lamp=placed_lamp,
+            )
         if next_rot == 0:
             self.rotations.pop(item_id, None)
         else:
@@ -1175,13 +1220,28 @@ class Apartment:
         self.doors = candidate
         return moved
 
-    def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:
+    def add_furniture(
+        self,
+        room_id: str,
+        kind: str,
+        x: int,
+        y: int,
+        rotation: int = 0,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> Furniture:
         """Put an item in a room."""
         if room_id not in self.spaces:
             raise HomeAssistantError("invalid_space")
-        self._check_furniture_position(kind, x, y)
+        if rotation not in VALID_ROTATIONS:
+            raise HomeAssistantError("invalid_rotation")
+        self._check_furniture_position(
+            room_id, kind, x, y, rotation, placed_lamp=placed_lamp
+        )
         item_id = uuid4().hex
         item = self.furniture[item_id] = Furniture(item_id, room_id, kind, x, y)
+        if rotation:
+            self.rotations[item_id] = rotation
         return item
 
     def move_furniture(
@@ -1192,6 +1252,8 @@ class Apartment:
         expected: tuple[int, int],
         room_id: str | None = None,
         expected_room_id: str | None = None,
+        *,
+        placed_lamp: Furniture | None = None,
     ) -> None:
         """Move an item within or across rooms after checking its previous position."""
         item = self.get_furniture(item_id)
@@ -1202,7 +1264,16 @@ class Apartment:
         target_room = item.room_id if room_id is None else room_id
         if target_room not in self.spaces:
             raise HomeAssistantError("invalid_space")
-        self._check_furniture_position(item.kind, x, y)
+        if (target_room, x, y) != (item.room_id, item.x, item.y):
+            self._check_furniture_position(
+                target_room,
+                item.kind,
+                x,
+                y,
+                self.rotations.get(item_id, 0),
+                item_id,
+                placed_lamp=placed_lamp,
+            )
         item.room_id = target_room
         item.x, item.y = x, y
 
@@ -1213,10 +1284,70 @@ class Apartment:
         return item
 
     @staticmethod
-    def _check_furniture_position(kind: str, x: int, y: int) -> None:
-        width, height = FURNITURE_SIZES[kind]
-        if not (width <= 2 * x <= 200 - width and height <= 2 * y <= 200 - height):
-            raise HomeAssistantError("furniture_outside_room")
+    def _furniture_footprint(
+        space: Space, kind: str, rotation: int
+    ) -> tuple[float, float]:
+        if kind == "lamp":
+            return 0.21, 0.21
+        catalog_width, catalog_depth = FURNITURE_SIZES[kind]
+        width = catalog_width * min(space.width, 3) / 100
+        depth = catalog_depth * min(space.height, 3) / 100
+        return (depth, width) if rotation % 180 == 90 else (width, depth)
+
+    def _check_furniture_position(
+        self,
+        room_id: str,
+        kind: str,
+        x: int,
+        y: int,
+        rotation: int = 0,
+        ignore_id: str | None = None,
+        *,
+        placed_lamp: Furniture | None = None,
+    ) -> None:
+        error = self._furniture_position_error(
+            self.spaces[room_id], kind, x, y, rotation, ignore_id, placed_lamp
+        )
+        if error:
+            raise HomeAssistantError(error)
+
+    def _furniture_position_error(
+        self,
+        space: Space,
+        kind: str,
+        x: int,
+        y: int,
+        rotation: int,
+        ignore_id: str | None,
+        placed_lamp: Furniture | None,
+    ) -> str | None:
+        width, depth = self._furniture_footprint(space, kind, rotation)
+        center_x, center_y = x * space.width / 100, y * space.height / 100
+        if (
+            min(center_x, space.width - center_x) + 1e-9
+            < width / 2 + FURNITURE_WALL_CLEARANCE
+            or min(center_y, space.height - center_y) + 1e-9
+            < depth / 2 + FURNITURE_WALL_CLEARANCE
+        ):
+            return "furniture_outside_room"
+        for item in chain(
+            self.furniture.values(), (placed_lamp,) if placed_lamp else ()
+        ):
+            if item.room_id != space.id or item.id == ignore_id:
+                continue
+            if (item.kind in WALKABLE_FURNITURE) != (kind in WALKABLE_FURNITURE):
+                continue
+            other_width, other_depth = self._furniture_footprint(
+                space, item.kind, self.rotations.get(item.id, 0)
+            )
+            if (
+                abs(center_x - item.x * space.width / 100) + 1e-9
+                < (width + other_width) / 2
+                and abs(center_y - item.y * space.height / 100) + 1e-9
+                < (depth + other_depth) / 2
+            ):
+                return "furniture_overlaps"
+        return None
 
     def add_light(self, room_id: str, x: int, y: int) -> CeilingLight:
         """Add a virtual ceiling light to a valid position in the room."""

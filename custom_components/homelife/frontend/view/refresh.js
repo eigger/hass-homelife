@@ -247,7 +247,7 @@ export class ViewRefreshMethods {
         this.draft.roomId,
       );
     }
-    this.find(".placement-hint").textContent = copy[this.draft?.kind ? "placeFurniture" : "placeLight"];
+    this.refreshPlacementValidity();
     const rotateDraftBtn = this.find("[data-diorama-action=rotate-draft]");
     if (rotateDraftBtn) {
       rotateDraftBtn.hidden = !this.draft?.kind;
@@ -322,7 +322,7 @@ export class ViewRefreshMethods {
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
     this.refreshFurniturePicker(bindingOpen);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit]:not(.plan-resize-room button):not(.opening-placement button), [data-diorama-action=connect-existing]",
+      "form button[type=submit]:not(.plan-resize-room button, .opening-placement button, .plan-placement button), [data-diorama-action=connect-existing]",
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }

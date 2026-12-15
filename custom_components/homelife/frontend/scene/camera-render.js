@@ -42,6 +42,20 @@ export class SceneCameraRenderMethods {
     if (this.targetPhi > 0.35) this.isTopView = false;
   }
 
+  panCamera(right, forward) {
+    const step = THREE.MathUtils.clamp(this.targetRadius * 0.075, 0.35, 1.15);
+    const sin = Math.sin(this.targetTheta);
+    const cos = Math.cos(this.targetTheta);
+    const target = this.targetLookTarget;
+    const { width, depth } = this.bounds;
+    target.x = THREE.MathUtils.clamp(target.x + (right * cos - forward * sin) * step, -width / 2, width / 2);
+    target.z = THREE.MathUtils.clamp(target.z - (right * sin + forward * cos) * step, -depth / 2, depth / 2);
+  }
+
+  rotateCamera(direction) {
+    this.targetTheta += direction * Math.PI / 6;
+  }
+
   zoom(deltaY) {
     this.targetRadius = THREE.MathUtils.clamp(
       this.targetRadius + deltaY * 0.006,
@@ -158,13 +172,17 @@ export class SceneCameraRenderMethods {
       return this._projectWorldPoint(this.furnitureGroups.get(target.id)?.worldPos);
     }
     if (target.type === "opening") {
-      return this._projectWorldPoint(this.openingGroups.get(target.id)?.worldPos);
+      const opening = this.openingGroups.get(target.id);
+      if (!opening) return null;
+      this._scratchWorldVec.copy(opening.worldPos);
+      this._scratchWorldVec.y *= opening.group.scale.y;
+      return this._projectWorldPoint(this._scratchWorldVec);
     }
     if (target.type === "resident") {
       const resident = this.residentGroups.get(target.id);
       if (!resident) return null;
       resident.group.getWorldPosition(this._scratchWorldVec);
-      this._scratchWorldVec.y += resident.worldPos.y - resident.baseY;
+      this._scratchWorldVec.y += resident.labelHeight;
       return this._projectWorldPoint(this._scratchWorldVec);
     }
     if (target.type === "lamp" && this.lampGroup) {
@@ -203,7 +221,7 @@ export class SceneCameraRenderMethods {
       this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
     );
     this.camera.lookAt(this.lookTarget);
-    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.y.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.focusedRoomId},${this.autoCutaway},${this.editMode}`;
+    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.lookTarget.x.toFixed(3)},${this.lookTarget.z.toFixed(3)},${this.focusedRoomId},${this.autoCutaway},${this.editMode}`;
     if (cutawayKey !== this._lastCutawayKey || this._cutawayAnimating) {
       this._lastCutawayKey = cutawayKey;
       this.updateWallCutaways(dt, animateMotion);
@@ -232,7 +250,7 @@ export class SceneCameraRenderMethods {
     if (!animateMotion) {
       for (const info of this.residentGroups.values()) {
         info.group.position.y = info.baseY;
-        info.group.scale.setScalar(1);
+        info.group.scale.setScalar(info.baseScale);
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
@@ -244,7 +262,7 @@ export class SceneCameraRenderMethods {
         if (info.walk) {
           info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
         } else if (info.sleeping) {
-          info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
+          info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
         } else {
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);

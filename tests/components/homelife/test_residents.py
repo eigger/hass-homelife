@@ -450,8 +450,8 @@ async def test_removing_furniture_a_room_or_by_history_repoints_books(hass, entr
     """A book on deleted furniture goes to a desk that is left, however it was deleted."""
     runtime = entry.runtime_data
     resident = runtime.async_add_resident("Reader", "cat", "kitchen")
-    first = runtime.async_add_furniture("kitchen", "desk", 50, 50)
-    second = runtime.async_add_furniture("kitchen", "desk", 40, 40)
+    first = runtime.async_add_furniture("kitchen", "desk", 30, 40)
+    second = runtime.async_add_furniture("kitchen", "desk", 74, 36)
     runtime.traces = [_book(resident, first)]
     state = runtime._furniture_history_state(first)
     runtime.async_apply_furniture_history(first, state, None)

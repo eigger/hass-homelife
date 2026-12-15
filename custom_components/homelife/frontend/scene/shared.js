@@ -5,6 +5,56 @@ export const WALL_H = 1.54;
 export const MID_H = 0.54;
 export const CAP_H = 0.045;
 export const YARD_Y = -0.13;
+export const FURNITURE_WALL_CLEARANCE = 0.10;
+export const PLACED_LAMP_DIAMETER = 0.21;
+
+export function isFloorCovering(kind) {
+  return kind === "rug" || kind === "runner_rug";
+}
+
+export function furnitureFootprint(size, space) {
+  // The catalog proportions describe a standard 3-cell room. Larger rooms
+  // add floor space without stretching the furniture along either axis.
+  return [size[0] * Math.min(space.width, 3) / 100, size[1] * Math.min(space.height, 3) / 100];
+}
+
+export function furnitureRect(space, size, x, y, rotation = 0) {
+  const [width, depth] = size ? furnitureFootprint(size, space) : [PLACED_LAMP_DIAMETER, PLACED_LAMP_DIAMETER];
+  const swapped = rotation % 180 === 90;
+  return {
+    x: space.x + x * space.width / 100,
+    y: space.y + y * space.height / 100,
+    halfWidth: (swapped ? depth : width) / 2,
+    halfDepth: (swapped ? width : depth) / 2,
+  };
+}
+
+export function furnitureIncludingPlacedLamp(world, lamp) {
+  const furniture = world.furniture ?? [];
+  if (lamp?.hidden || !lamp?.room_id || lamp.position?.length !== 2) return furniture;
+  const [x, y] = lamp.position;
+  return [...furniture, { id: "lamp", kind: "lamp", room_id: lamp.room_id, x, y }];
+}
+
+export function furniturePlacementError(world, draft, lamp) {
+  const space = world?.spaces?.find(({ id }) => id === draft.roomId);
+  const size = world?.furniture_sizes?.[draft.kind];
+  if (!space || (!size && draft.targetType !== "lamp")) return null;
+  const rect = furnitureRect(space, size, draft.x, draft.y, draft.rotation);
+  const minX = Math.min(rect.x - space.x, space.x + space.width - rect.x);
+  const minY = Math.min(rect.y - space.y, space.y + space.height - rect.y);
+  if (minX + 1e-9 < rect.halfWidth + FURNITURE_WALL_CLEARANCE
+      || minY + 1e-9 < rect.halfDepth + FURNITURE_WALL_CLEARANCE) return "furniture_outside_room";
+  for (const item of furnitureIncludingPlacedLamp(world, lamp)) {
+    const otherSize = world.furniture_sizes?.[item.kind];
+    if ((!otherSize && item.kind !== "lamp") || item.room_id !== space.id || item.id === draft.objectId
+        || isFloorCovering(item.kind) !== isFloorCovering(draft.kind)) continue;
+    const other = furnitureRect(space, otherSize, item.x, item.y, world.rotations?.[item.id]);
+    if (Math.abs(rect.x - other.x) + 1e-9 < rect.halfWidth + other.halfWidth
+        && Math.abs(rect.y - other.y) + 1e-9 < rect.halfDepth + other.halfDepth) return "furniture_overlaps";
+  }
+  return null;
+}
 
 export function rgbToHex(rgb, fallback = "#ffbe6f") {
   if (!Array.isArray(rgb) || rgb.length < 3) return fallback;
