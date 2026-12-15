@@ -14,7 +14,7 @@ from homeassistant.core import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import feelings
+from . import feelings, growth
 from .apartment import (
     FURNITURE_SIZES,
     OPENING_KINDS,
@@ -22,7 +22,7 @@ from .apartment import (
 )
 from .const import PET_KINDS
 from .room_perception import normalize_weather
-from .routine import choose_activity, resident_room
+from .routine import choose_activity, habit_slot, resident_room
 from .simulation import READING_KINDS, ROOM_ID
 
 LEISURE_PREFERENCES = {
@@ -186,6 +186,12 @@ class SnapshotMixin:
                 local_hour(now),
                 member.personality,
                 member.habits,
+                habit_slot=habit_slot(
+                    dt_util.as_local(datetime.fromtimestamp(now, UTC))
+                    .date()
+                    .toordinal(),
+                    member.id,
+                ),
             )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
@@ -226,6 +232,12 @@ class SnapshotMixin:
                         local_hour(now),
                         other.personality,
                         other.habits,
+                        habit_slot=habit_slot(
+                            dt_util.as_local(datetime.fromtimestamp(now, UTC))
+                            .date()
+                            .toordinal(),
+                            other.id,
+                        ),
                     )
                     == "rest"
                 ),
@@ -237,6 +249,12 @@ class SnapshotMixin:
             )
             temp_axis = None
             if not pinned:
+                if update_plan and growth.learn_temperature(
+                    member,
+                    temp_readings.get(current_room_id),
+                    dt_util.as_local(datetime.fromtimestamp(now, UTC)).date(),
+                ):
+                    self._world_dirty = True
                 if update_plan and feelings.apply_temperature(
                     member, temp_readings.get(current_room_id), now
                 ):

@@ -203,6 +203,11 @@ class ResidentsMixin:
                 lambda timestamp: (
                     dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
                 ),
+                local_day=lambda timestamp: (
+                    dt_util.as_local(datetime.fromtimestamp(timestamp, UTC))
+                    .date()
+                    .toordinal()
+                ),
             )
         self._world_dirty = False
         plans = self._plan_residents(now)

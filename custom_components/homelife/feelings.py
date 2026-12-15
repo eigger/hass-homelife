@@ -188,7 +188,7 @@ def complete_preferences(
         ideal, tolerance = PET_TEMPERATURE
     else:
         ideal, tolerance = PEOPLE_TEMPERATURE
-    ideal += (unit(f"{resident_id}:ideal") - 0.5) * 2 * IDEAL_OFFSET
+    ideal = round(ideal + (unit(f"{resident_id}:ideal") - 0.5) * 2 * IDEAL_OFFSET, 2)
     light = 0.5 + 0.4 * traits["curiosity"]
     if kind == "robot" or kind in PET_KINDS:
         light = 0.3
@@ -198,7 +198,7 @@ def complete_preferences(
     temperature = temperature if isinstance(temperature, dict) else {}
     return {
         "temperature": {
-            "ideal": round(clean_number(temperature.get("ideal"), ideal, 5, 40), 2),
+            "ideal": round(clean_number(temperature.get("ideal"), ideal, 5, 40), 4),
             "tolerance": round(
                 clean_number(temperature.get("tolerance"), tolerance, 0.5, 20), 2
             ),

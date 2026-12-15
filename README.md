@@ -29,13 +29,15 @@ HomeLife requires **Home Assistant 2026.9.3 or later**. Use an administrator acc
 
 Restart Home Assistant, go to **Settings → Devices & services → Add integration**, and select **HomeLife**.
 
-When upgrading an existing installation, keep the same integration entry. HomeLife migrates the saved layout, device links, and book trace.
+When upgrading, keep the same integration entry. Existing `homelife.world` data is preserved; new fields receive defaults. The earlier `homelife.room` format is not migrated.
 
 ## Quick start
 
 1. Open **HomeLife** from the sidebar to explore the furnished 3D starter home in **Live**. Drag to orbit, scroll or pinch to zoom, and use the camera controls to switch views. **Auto cutaway** lowers walls that block the focused room.
 2. To connect a real light, switch to **Edit**, select the bedroom lamp or a ceiling light, and link a Home Assistant light or switch. Return to **Live** and tap the fixture to test it. Changes made at the physical switch also appear in the diorama.
 3. To try the reading routine, turn the bedroom light back on and wait for Mori to start reading at the desk. Then leave the panel and turn off the linked light. When you return, look for the book at the desk or reading chair and select it to see what happened.
+
+Residents gradually adapt their preferred temperature to fresh, real room readings, within monthly and long-term limits. Other environmental preferences keep their initial values.
 
 ## Build and connect your home
 
