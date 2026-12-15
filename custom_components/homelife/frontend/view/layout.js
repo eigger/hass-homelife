@@ -134,8 +134,7 @@ export const dioramaLayout = `
           <div class="placement-actions">
             <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
             <button type="button" data-diorama-action="rotate-draft" data-diorama-text="rotateObject" hidden></button>
-            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
-            <button class="danger" type="button" data-diorama-action="remove-placement" data-diorama-text="deleteObject" hidden></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancelPlacement"></button>
           </div>
         </form>
         <form class="opening-placement" hidden>
@@ -148,8 +147,7 @@ export const dioramaLayout = `
           </div>
           <div class="placement-actions">
             <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
-            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
-            <button class="danger" type="button" data-diorama-action="remove-opening-draft" data-diorama-text="deleteObject" hidden></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancelPlacement"></button>
           </div>
         </form>
         <div class="object-inspector" hidden>

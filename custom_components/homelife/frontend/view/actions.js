@@ -328,16 +328,6 @@ export class ViewActionMethods {
         this.residentColor = button.dataset.color;
         this.refresh();
         return;
-      case "remove-opening-draft":
-        void this.removeSelectedOpening();
-        return;
-      case "remove-placement":
-        void this.removeObject(
-          this.draft?.targetType === "lamp"
-            ? "lamp"
-            : this.draft?.kind ? "furniture" : "fixture",
-        );
-        return;
       case "remove-space":
         if (await this.confirmAction(this.copy.confirmRoom)) {
           void this.request("remove_space", { room_id: this.roomId });

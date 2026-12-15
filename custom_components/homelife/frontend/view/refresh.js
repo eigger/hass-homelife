@@ -248,18 +248,10 @@ export class ViewRefreshMethods {
       );
     }
     this.find(".placement-hint").textContent = copy[this.draft?.kind ? "placeFurniture" : "placeLight"];
-    const removeDraft = this.find("[data-diorama-action=remove-placement]");
-    removeDraft.hidden = !this.draft?.objectId && this.draft?.targetType !== "lamp";
-    removeDraft.disabled = this.pending;
     const rotateDraftBtn = this.find("[data-diorama-action=rotate-draft]");
     if (rotateDraftBtn) {
       rotateDraftBtn.hidden = !this.draft?.kind;
       rotateDraftBtn.disabled = this.pending;
-    }
-    const removeOpeningDraft = this.find("[data-diorama-action=remove-opening-draft]");
-    if (removeOpeningDraft) {
-      removeOpeningDraft.hidden = !this.movingOpening;
-      removeOpeningDraft.disabled = this.pending;
     }
     for (const input of this.find(".plan-placement").querySelectorAll("input, select")) input.disabled = this.pending;
 

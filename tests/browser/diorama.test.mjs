@@ -252,6 +252,7 @@ test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dial
         side: opForm.elements.side.value,
         offset: opForm.elements.offset.value,
       };
+      const openingMoveHasDelete = Boolean(opForm.querySelector('[data-diorama-text="deleteObject"]:not([hidden])'));
       sr.querySelector(".diorama-workspace").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       const cancelledByEsc = d.openingDraftKind === null;
 
@@ -272,16 +273,48 @@ test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dial
       d.renderer.pickAt = oldPick;
       const expandedOnMobile = !sidebar.hasAttribute("data-collapsed");
 
-      return { residentSelects, openingSelects, cancelledByEsc, dialogOpened, dialogClosed, expandedOnMobile };
+      const placement = sr.querySelector(".plan-placement");
+      const cancelPlacement = placement.querySelector('[data-diorama-action="cancel"]');
+      const deleteObject = sr.querySelector('[data-diorama-action="delete-object"]');
+      const callsBeforePlacement = window.fixture.calls.length;
+
+      sr.querySelector('[data-category="furniture"]').click();
+      sr.querySelector('[data-diorama-action="furniture-kind"][data-kind="sofa"]').click();
+      const addPreview = !placement.hidden && d.draft?.mode === "add-furniture" && !d.draft.objectId;
+      const addHasDelete = Boolean(deleteObject.getClientRects().length);
+      const cancelPlacementLabel = cancelPlacement.textContent;
+      cancelPlacement.click();
+      const addCancelled = placement.hidden && d.draft === null;
+
+      d.selectRoom("home", undefined, "f_sofa");
+      sr.querySelector('[data-diorama-action="move-object"]').click();
+      const moveHasDelete = Boolean(placement.querySelector('[data-diorama-text="deleteObject"]:not([hidden])'))
+        || Boolean(deleteObject.getClientRects().length);
+      cancelPlacement.click();
+      const deleteAvailableAfterCancel = Boolean(deleteObject.getClientRects().length) && d.furniture?.id === "f_sofa";
+
+      return {
+        residentSelects, openingSelects, openingMoveHasDelete, cancelledByEsc, dialogOpened, dialogClosed, expandedOnMobile,
+        addPreview, addHasDelete, cancelPlacementLabel, addCancelled, moveHasDelete, deleteAvailableAfterCancel,
+        placementCalls: window.fixture.calls.slice(callsBeforePlacement),
+      };
     });
 
     assert.deepEqual(checks, {
       residentSelects: { kind: "cat", room: "kitchen" },
       openingSelects: { room: "kitchen", side: "east", offset: "1" },
+      openingMoveHasDelete: false,
       cancelledByEsc: true,
       dialogOpened: true,
       dialogClosed: true,
       expandedOnMobile: true,
+      addPreview: true,
+      addHasDelete: false,
+      cancelPlacementLabel: "Cancel placement",
+      addCancelled: true,
+      moveHasDelete: false,
+      deleteAvailableAfterCancel: true,
+      placementCalls: [],
     });
     assert.deepEqual(errors, []);
     await page.close();
