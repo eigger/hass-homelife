@@ -17,6 +17,8 @@ export function residentThought(member) {
   if (member.coping?.kind) return `coping_${member.coping.kind}`;
   if (member.comfort === "cold" || activeDiscomfort(member, "cold")) return "cold";
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
+  if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";
+  if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
   if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";

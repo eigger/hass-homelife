@@ -340,6 +340,43 @@ class PerceptionMixin:
         return found
 
     @callback
+    def _room_candidate_states(
+        self, room_id: str, items: list[tuple[str, str, str]]
+    ) -> list[State | None]:
+        """Entities bound in a room, then sensors HA places in the room's area."""
+        entity_ids = [entity_id for _, _, entity_id in items]
+        entity_ids += [
+            entity_id
+            for entity_id in getattr(self, "_room_sensor_sources", {}).get(room_id, {})
+            if entity_id not in entity_ids
+        ]
+        return [self.hass.states.get(entity_id) for entity_id in entity_ids]
+
+    @callback
+    def _room_humidity_readings(self, now: float) -> dict[str, Reading]:
+        """The humidity each room's sensors report (rooms without a sensor are absent)."""
+        bound = self._bound_by_room()
+        found: dict[str, Reading] = {}
+        for room_id in self.apartment.spaces:
+            candidates = self._room_candidate_states(room_id, bound.get(room_id, []))
+            reading = first_valid([normalize_humidity(s, now) for s in candidates])
+            if reading is not MISSING:
+                found[room_id] = reading
+        return found
+
+    @callback
+    def _room_illuminance_readings(self, now: float) -> dict[str, Reading]:
+        """The lux each room's sensors report (rooms without a sensor are absent)."""
+        bound = self._bound_by_room()
+        found: dict[str, Reading] = {}
+        for room_id in self.apartment.spaces:
+            candidates = self._room_candidate_states(room_id, bound.get(room_id, []))
+            reading = first_valid([normalize_illuminance(s, now) for s in candidates])
+            if reading is not MISSING:
+                found[room_id] = reading
+        return found
+
+    @callback
     def _lit_reading(self, room_id: str, now: float) -> Reading:
         """Report a room's light: real when a bound light speaks, else virtual."""
         sources: list[tuple[str | None, str]] = []
@@ -371,15 +408,7 @@ class PerceptionMixin:
         rooms: dict[str, RoomView] = {}
         for room_id in self.apartment.spaces:
             items = bound.get(room_id, [])
-            entity_ids = [entity_id for _, _, entity_id in items]
-            entity_ids += [
-                entity_id
-                for entity_id in getattr(self, "_room_sensor_sources", {}).get(
-                    room_id, {}
-                )
-                if entity_id not in entity_ids
-            ]
-            candidates = [states.get(entity_id) for entity_id in entity_ids]
+            candidates = self._room_candidate_states(room_id, items)
             windows = [
                 states.get(entity_id)
                 for kind, obj, entity_id in items

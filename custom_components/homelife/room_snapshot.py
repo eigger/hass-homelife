@@ -154,6 +154,8 @@ class SnapshotMixin:
         if not self.apartment.residents:
             return []
         temp_readings = self._room_temperature_readings(now)
+        humidity_readings = self._room_humidity_readings(now)
+        lux_readings = self._room_illuminance_readings(now)
         weather = self._weather_condition()
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
@@ -204,7 +206,11 @@ class SnapshotMixin:
                 # A room chosen to cope stays chosen until the room that was left is fine.
                 if member.refuge:
                     refuge = feelings.sticky_refuge(
-                        member, temp_readings, lit_rooms, now
+                        member,
+                        temp_readings,
+                        lit_rooms,
+                        now,
+                        humidity_readings,
                     )
                     if refuge is None and update_plan:
                         member.refuge = None
@@ -247,6 +253,7 @@ class SnapshotMixin:
                 current_room_id, lit_rooms
             )
             temp_axis = None
+            humidity_axis = None
             if not pinned:
                 if update_plan and growth.learn_temperature(
                     member,
@@ -268,7 +275,23 @@ class SnapshotMixin:
                         temp_readings,
                         now,
                     )
-            comfort = temp_axis or "cozy"
+                # Humidity is felt too, but temperature is the louder complaint.
+                if update_plan and feelings.apply_humidity(
+                    member, humidity_readings.get(current_room_id), now
+                ):
+                    self._world_dirty = True
+                humidity_axis = feelings.active_humidity_axis(member)
+                if humidity_axis and not temp_axis and reaction is None and update_plan:
+                    self._choose_temperature_coping(
+                        member,
+                        humidity_axis,
+                        current_room_id,
+                        room_items,
+                        humidity_readings,
+                        now,
+                    )
+            climate_axis = temp_axis or humidity_axis
+            comfort = climate_axis or "cozy"
             coping: dict[str, str] | None = None
 
             target_item = None
@@ -300,16 +323,16 @@ class SnapshotMixin:
                 activity = "cook"
             elif urgent_fun:
                 activity = "play"
-            elif temp_axis:
-                fallback = "cold_rest" if temp_axis == "cold" else "hot_rest"
-                kind = member.discomfort[temp_axis].get("coping") or fallback
-                chosen = self._coping_target(kind, room_items)
+            elif climate_axis:
+                fallback = f"{climate_axis}_rest"
+                kind = member.discomfort[climate_axis].get("coping") or fallback
+                chosen = self._coping_target(kind, room_items, bool(room_windows))
                 if chosen is None:
                     if update_plan:
-                        self._coping_abandoned(member, temp_axis)
-                    kind, chosen = fallback, (fallback, None)
+                        self._coping_abandoned(member, climate_axis)
+                    kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
-                coping = {"axis": temp_axis, "kind": kind}
+                coping = {"axis": climate_axis, "kind": kind}
             elif (
                 weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
             ):
@@ -404,6 +427,7 @@ class SnapshotMixin:
                     self._cope_with_darkness(
                         member,
                         now,
+                        lux=lux_readings.get(current_room_id),
                         update_plan=update_plan,
                         lit_rooms=lit_rooms,
                         room_id=current_room_id,
@@ -445,7 +469,7 @@ class SnapshotMixin:
                     self._coping_abandoned(member, coping["axis"])
                 coping = (
                     {"axis": coping["axis"], "kind": f"{coping['axis']}_rest"}
-                    if coping["axis"] in feelings.TEMPERATURE_AXES
+                    if coping["axis"] in feelings.CLIMATE_AXES
                     else None
                 )
 
@@ -575,6 +599,7 @@ class SnapshotMixin:
         if entry.get("coping") and (held or entry.get("refuge")):
             return
         kinds = {item.kind for item in room_items}
+        windows = self._room_context(room_id, set())[1]
         options: dict[str, str | None] = {}
         if axis == "cold":
             options["cold_rest"] = None
@@ -588,7 +613,7 @@ class SnapshotMixin:
                 "cold", room_id, readings, member.preferences
             ):
                 options["move_warmer"] = other
-        else:
+        elif axis == "hot":
             options["hot_rest"] = None
             if "kitchen_counter" in kinds:
                 options["cool_drink"] = None
@@ -598,6 +623,24 @@ class SnapshotMixin:
                 "hot", room_id, readings, member.preferences
             ):
                 options["move_cooler"] = other
+        elif axis == "humid":
+            options["humid_rest"] = None
+            if windows:
+                options["window_air"] = None
+            if "air_conditioner" in kinds:
+                options["ac_dry"] = None
+            if other := feelings.better_room(
+                "humid", room_id, readings, member.preferences
+            ):
+                options["move_drier"] = other
+        else:
+            options["dry_rest"] = None
+            if "kitchen_counter" in kinds:
+                options["water_drink"] = None
+            if other := feelings.better_room(
+                "dry", room_id, readings, member.preferences
+            ):
+                options["move_moister"] = other
         avoid = entry.get("avoid")
         if avoid in options and len(options) > 1:
             del options[avoid]
@@ -624,7 +667,7 @@ class SnapshotMixin:
             self._world_dirty = True
 
     @staticmethod
-    def _coping_target(kind: str, room_items):
+    def _coping_target(kind: str, room_items, has_window: bool = False):
         """Return (activity, furniture) for a coping option, or None if it cannot be done here."""
 
         def first(*kinds):
@@ -633,6 +676,18 @@ class SnapshotMixin:
                 None,
             )
 
+        if kind in ("humid_rest", "dry_rest"):
+            return "rest", None
+        if kind in ("move_drier", "move_moister"):
+            return "rest", None
+        if kind == "window_air":
+            return ("window", None) if has_window else None
+        if kind == "ac_dry":
+            unit = first("air_conditioner")
+            return ("rest", unit) if unit else None
+        if kind == "water_drink":
+            counter = first("kitchen_counter")
+            return ("cook", counter) if counter else None
         if kind in ("blanket", "move_warmer", "move_cooler"):
             seat = first("sofa", "chair")
             if seat or kind != "blanket":
@@ -657,6 +712,7 @@ class SnapshotMixin:
         now,
         *,
         update_plan,
+        lux=None,
         lit_rooms,
         room_id,
         room_items,
@@ -664,11 +720,15 @@ class SnapshotMixin:
         activity,
         target_item,
     ):
-        """Track the discomfort of wanting to read in the dark and act on it."""
+        """Track the discomfort of wanting to read in the dark and act on it.
+
+        A real lux reading in an unlit room says how dark it really is; daylight
+        enough to read by is no discomfort at all.
+        """
         wants_light = activity == "read"
         if update_plan:
             pressure = feelings.dark_pressure(
-                room_lit, wants_light, member.preferences, member.traits
+                room_lit, wants_light, member.preferences, member.traits, lux
             )
             if feelings.apply_pressures(member, {"dark": pressure}, now):
                 self._world_dirty = True

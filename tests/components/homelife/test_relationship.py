@@ -58,6 +58,8 @@ async def test_legacy_bond_discarded_and_other_data_kept(hass, entry):
 
 
 async def test_talk_window_survives_reload(hass, entry, freezer):
+    # A fixed mid-hour moment, so now + 10 never crosses into the next hour.
+    freezer.move_to("2026-03-04 09:30:00+00:00")
     runtime = entry.runtime_data
     member = runtime.apartment.residents["mori"]
     now = datetime.now(UTC).timestamp()
@@ -72,6 +74,21 @@ async def test_talk_window_survives_reload(hass, entry, freezer):
     assert runtime._relationship_talk(restored, now + 90) is None
 
 
+async def test_save_without_talk_fields_restores_with_defaults(hass, entry, freezer):
+    freezer.move_to("2026-03-04 09:30:00+00:00")
+    runtime = entry.runtime_data
+    now = datetime.now(UTC).timestamp()
+    saved = runtime._storage_data()
+    for resident in saved["apartment"]["residents"]:
+        resident["relationship"].pop("talk_until", None)
+        resident["relationship"].pop("talk_hour", None)
+    runtime._restore_world(saved, now)
+    restored = runtime.apartment.residents["mori"]
+    assert restored.relationship["talk_until"] == 0.0
+    assert restored.relationship["talk_hour"] == 0
+    assert runtime._relationship_talk(restored, now) is None
+
+
 def test_clean_relationship_talk_fields_are_validated():
     from custom_components.homelife.room_relationship import clean_relationship
 
@@ -79,6 +96,7 @@ def test_clean_relationship_talk_fields_are_validated():
         {"talk_until": float("nan"), "talk_hour": 99, "talk_date": "2026-01-01"}
     )
     assert bad["talk_until"] == 0.0 and bad["talk_hour"] == 0
+    assert clean_relationship({"talk_hour": True})["talk_hour"] == 0
     ok = clean_relationship({"talk_until": 1.7e9, "talk_hour": 7})
     assert ok["talk_until"] == 1.7e9 and ok["talk_hour"] == 7
 

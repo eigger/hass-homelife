@@ -35,6 +35,24 @@ test("residents show how they cope and feel from backend state", () => {
   assert.equal(residentActivityKey({ activity: "cook", coping: null }), "act_cook");
 });
 
+test("humidity discomfort and its ways of coping are shown, in both languages", () => {
+  assert.equal(residentThought({ comfort: "humid", activity: "rest" }), "humid");
+  assert.equal(residentThought({ comfort: "cozy", discomfort: { dry: { level: 40, active: true } }, activity: "rest" }), "dry");
+  assert.equal(residentThought({ comfort: "cozy", discomfort: { humid: { level: 5, active: false } }, activity: "rest" }), "resting");
+  // Temperature is the louder complaint when both are active.
+  assert.equal(residentThought({ comfort: "cold", discomfort: { dry: { level: 90, active: true } }, activity: "rest" }), "cold");
+  assert.equal(residentThought({ comfort: "dry", coping: { axis: "dry", kind: "water_drink" }, activity: "cook" }), "coping_water_drink");
+  const kinds = ["humid_rest", "window_air", "ac_dry", "move_drier", "dry_rest", "water_drink", "move_moister"];
+  for (const copy of [messages.en, messages.ko]) {
+    for (const thought of ["humid", "dry"]) assert.ok(copy[`emotion_${thought}`] && copy[`thought_${thought}`]);
+    for (const kind of kinds) {
+      assert.ok(copy[`emotion_coping_${kind}`] && copy[`thought_coping_${kind}`] && copy[`coping_${kind}`], kind);
+    }
+    for (const kind of kinds.filter((k) => !k.endsWith("_rest"))) assert.ok(copy[`adapt_${kind}`], kind);
+  }
+  assert.equal(adaptationLines({ prefers: [{ axis: "dry", kind: "water_drink" }], asks_less: [] }, messages.en)[0], "Learned: drinks water when the air is dry");
+});
+
 test("adaptation lines say what was learned, in the language of the card, without numbers", () => {
   for (const copy of [messages.en, messages.ko]) {
     assert.deepEqual(adaptationLines(null, copy), []);
