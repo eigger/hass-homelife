@@ -611,6 +611,8 @@ def test_urgent_play_uses_table(hass):
 
 def test_empty_room_and_single_object_breaks(hass):
     """A lone plant does not need constant watering, and pets do not do chores."""
+    from homeassistant.util import dt as dt_util
+
     from custom_components.homelife.apartment import Furniture
     from custom_components.homelife.room import RoomRuntime
 
@@ -624,9 +626,11 @@ def test_empty_room_and_single_object_breaks(hass):
     assert runtime._visit_rooms() == ["home"]
     activities = set()
     pet_activities = set()
+    noon = dt_util.now().replace(hour=12, minute=0, second=0)
+    start = int(noon.timestamp() // 55)
     for member in runtime.apartment.residents.values():
         member.energy = 70
-    for slot in range(785, 798):
+    for slot in range(start, start + 24):
         person, pet = runtime._evaluate_residents(
             slot * 55, {"home"}, update_plan=False
         )
@@ -640,7 +644,7 @@ def test_empty_room_and_single_object_breaks(hass):
     # A well-rested pet stays available for play even in an empty room.
     for energy in (80, 100):
         runtime.apartment.residents["b"].energy = energy
-        for slot in range(785, 798):
+        for slot in range(start, start + 24):
             _, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
             assert pet["activity"] in {"play", "groom"}
 
