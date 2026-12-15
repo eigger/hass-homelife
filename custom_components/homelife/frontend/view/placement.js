@@ -54,7 +54,9 @@ export class ViewPlacementMethods {
     if (!draft || this.mode !== draft.mode || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
     if (draft.targetType === "lamp") return Boolean(!this.room?.lamp?.hidden);
     if (!draft.objectId) return this.roomId === draft.roomId;
-    const item = draft.kind ? this.world?.furniture?.find((f) => f.id === draft.objectId) : this.fixture;
+    const item = draft.kind
+      ? this.world?.furniture?.find((f) => f.id === draft.objectId)
+      : this.world?.lights?.find((l) => l.id === draft.objectId);
     return Boolean(
       item && item.room_id === draft.originalRoomId && item.id === draft.objectId
       && item.x === draft.originalX && item.y === draft.originalY,
@@ -269,7 +271,10 @@ export class ViewPlacementMethods {
     const submit = form.querySelector("[type=submit]");
     if (!slots.length) {
       status.textContent = this.copy.opening_unavailable;
-      for (const el of form.querySelectorAll("select")) el.disabled = true;
+      for (const el of form.querySelectorAll("select")) {
+        el.replaceChildren();
+        el.disabled = true;
+      }
       submit.disabled = true;
       return;
     }

@@ -47,7 +47,9 @@ export class ViewRefreshMethods {
     const selected = world.spaces.find((space) => space.id === this.roomId) ?? world.spaces[0];
     this.roomId = selected.id;
     const fixtures = world.lights.filter((light) => light.room_id === selected.id);
-    if (!fixtures.some(({ id }) => id === this.lightId)) this.lightId = undefined;
+    if (!fixtures.some(({ id }) => id === this.lightId) && (!this.draft || this.draft.objectId !== this.lightId)) {
+      this.lightId = undefined;
+    }
     if (world.furniture?.some(({ id }) => id === this.nextItemId)) {
       this.itemId = this.nextItemId;
       this.nextItemId = null;
@@ -177,7 +179,7 @@ export class ViewRefreshMethods {
     }
     for (const panel of this.root.querySelectorAll("[data-edit-panel]")) {
       const name = panel.dataset.editPanel;
-      panel.hidden = this.editing ? name !== this.editTab : name === "rooms";
+      panel.hidden = this.editing ? name !== this.editTab : name !== "objects";
     }
     if (this.liveStatusEl) {
       if (this.editing || this.rendererFailed) {
@@ -320,7 +322,7 @@ export class ViewRefreshMethods {
     this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
     this.refreshFurniturePicker(bindingOpen);
     for (const button of this.root.querySelectorAll(
-      "form button[type=submit]:not(.plan-resize-room button), [data-diorama-action=connect-existing]",
+      "form button[type=submit]:not(.plan-resize-room button):not(.opening-placement button), [data-diorama-action=connect-existing]",
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }

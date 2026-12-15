@@ -41,16 +41,23 @@ export class HomeLifeCard extends HTMLElement {
     this.pointers = new Map();
     this.pinchDistance = 0;
     this.contextLost = false;
+    this.needsEnvRebuild = false;
+    this.rendererFailed = false;
     this.firstFrameRendered = false;
     this.canvas.addEventListener("webglcontextlost", (event) => {
-      event.preventDefault(); this.contextLost = true; this.firstFrameRendered = false; this.pointers.clear(); this.pinchDistance = 0; this.stop(); this.status("contextLost");
+      event.preventDefault(); this.contextLost = true; this.needsEnvRebuild = true; this.firstFrameRendered = false; this.pointers.clear(); this.pinchDistance = 0; this.stop(); this.status("contextLost");
     });
     this.canvas.addEventListener("webglcontextrestored", () => {
       queueMicrotask(() => {
         if (!this.contextLost) return;
         this.contextLost = false;
         this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined;
-        if (this.isConnected && this.active() && this.room?.apartment) { this.status(""); this.renderer?.rebuildEnvironment?.(); this.drawRoom(); }
+        if (this.isConnected && this.active() && this.room?.apartment) {
+          this.needsEnvRebuild = false;
+          this.status("");
+          this.renderer?.rebuildEnvironment?.();
+          this.drawRoom();
+        }
       });
     });
     const distance = () => { const [a, b] = [...this.pointers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
@@ -72,7 +79,18 @@ export class HomeLifeCard extends HTMLElement {
     this.canvas.addEventListener("pointerup", release); this.canvas.addEventListener("pointercancel", release); this.canvas.addEventListener("lostpointercapture", release);
     this.canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.renderer?.zoom(e.deltaY); this.wake(); }, { passive: false });
     this.showLive(false);
-    this.frame = (time) => { this.raf = undefined; if (!this.active() || !this.renderer) return; if (!this.lastFrame || time - this.lastFrame >= 1000 / 30) { const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0; this.lastFrame = time; const gl = this.renderer.renderer.getContext(); if (gl.isContextLost()) return; try { this.renderer.render(time, dt, !this.motion.matches); } catch (error) { if (gl.isContextLost()) return; throw error; } if (!this.firstFrameRendered) { this.firstFrameRendered = true; this.updateLoadingProgress(); } } if (!this.motion.matches || this.renderer.isSettling()) this.wake(); };
+    this.frame = (time) => {
+      this.raf = undefined;
+      if (!this.active() || !this.renderer) return;
+      if (this.lastFrame && time - this.lastFrame < 1000 / 30) { this.wake(); return; }
+      const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0;
+      this.lastFrame = time;
+      const gl = this.renderer.renderer.getContext();
+      if (gl.isContextLost()) return;
+      try { this.renderer.render(time, dt, !this.motion.matches); } catch (error) { if (gl.isContextLost()) return; throw error; }
+      if (!this.firstFrameRendered) { this.firstFrameRendered = true; this.updateLoadingProgress(); }
+      if (!this.motion.matches || this.renderer.isSettling()) this.wake();
+    };
   }
   setConfig(config) {
     if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
@@ -96,9 +114,9 @@ export class HomeLifeCard extends HTMLElement {
     if (this.room) this.drawWeather();
   }
   connectedCallback() { this.resize.observe(this.canvas); this.intersection?.observe(this); document.addEventListener("visibilitychange", this.visibility); this.motion.addEventListener("change", this.motionChanged); this.translate(); this.watch(); }
-  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
+  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.needsEnvRebuild = false; this.rendererFailed = false; this.pointers.clear(); this.pinchDistance = 0; }
   active() { return this.isConnected && !document.hidden && this.visible; }
-  syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && this.room?.apartment && !this.renderer) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.endSubscription(); this.stop(); } }
+  syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && !this.rendererFailed && this.room?.apartment && (!this.renderer || this.needsEnvRebuild)) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.rendererFailed = false; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
   unwatch() { this.connection?.removeEventListener("ready", this.ready); this.connection?.removeEventListener("disconnected", this.disconnected); this.connection = null; }
   endSubscription() { this.subscription = null; clearTimeout(this.retry); this.retry = undefined; if (this.unsubscribe) Promise.resolve(this.unsubscribe()).catch(() => {}); this.unsubscribe = null; }
@@ -106,7 +124,7 @@ export class HomeLifeCard extends HTMLElement {
     if (!this.connection || !this.active()) return;
     this.endSubscription(); const token = Symbol(); this.subscription = token; this.status("");
     try {
-      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; this.showLive(Boolean(room?.apartment)); if (room?.apartment) { if (!this.contextLost) this.status(""); this.drawRoom(); } else this.status("room_unavailable"); }, { type: "homelife/subscribe" }, { resubscribe: false });
+      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; this.showLive(Boolean(room?.apartment)); if (room?.apartment) { if (!this.contextLost && !this.rendererFailed) this.status(""); this.drawRoom(); } else this.status("room_unavailable"); }, { type: "homelife/subscribe" }, { resubscribe: false });
       if (this.subscription === token) this.unsubscribe = unsubscribe; else await unsubscribe();
     } catch (error) {
       if (this.subscription === token) {
@@ -144,8 +162,22 @@ export class HomeLifeCard extends HTMLElement {
     }
   }
   drawRoom() {
-    if (!this.active() || this.contextLost || !this.room?.apartment) return;
-    if (!this.renderer) { try { this.renderer = new Diorama3DRenderer(this.canvas); this.renderer.setQuality(this.config?.quality ?? "balanced"); } catch { this.status("dioramaUnavailable"); return; } }
+    if (!this.active() || this.contextLost || this.rendererFailed || !this.room?.apartment) return;
+    if (!this.renderer) {
+      try {
+        this.renderer = new Diorama3DRenderer(this.canvas);
+        this.renderer.setQuality(this.config?.quality ?? "balanced");
+      } catch {
+        this.rendererFailed = true;
+        this.status("dioramaUnavailable");
+        return;
+      }
+    }
+    if (this.needsEnvRebuild) {
+      this.needsEnvRebuild = false;
+      this.status("");
+      this.renderer.rebuildEnvironment?.();
+    }
     const room = this.room;
     const signature = structureSignature(room);
     const liveSig = liveStateSignature(room);
@@ -190,11 +222,22 @@ export class HomeLifeCard extends HTMLElement {
     const world = this.room?.apartment;
     const open = world && this.copy ? activeRequests(this.room.requests) : [];
     host.hidden = !open.length;
+    const locale = this._lang === "ko" ? "ko-KR" : "en-US";
+    const isFahrenheit = this._hass?.config?.unit_system?.temperature === "°F";
+    const formatTemperature = (value) => (
+      !Number.isFinite(value) ? "" : isFahrenheit ? `${(value * 9 / 5 + 32).toFixed(1)}°F` : `${value}°C`
+    );
+    const formatTime = (at) => new Date(at * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
     const lines = open.map((request) => {
       const member = world.residents?.find((item) => item.id === request.resident_id);
       const space = world.spaces.find((item) => item.id === request.room_id);
       const name = member?.id === "mori" && member.name === "Mori" ? this.copy.residentName : (member?.name ?? request.resident_name);
-      const model = requestCardModel(request, this.copy, { residentName: name, roomName: space?.name || this.copy[space?.kind] || "", formatTemperature: (value) => `${value}°C` });
+      const model = requestCardModel(request, this.copy, {
+        residentName: name,
+        roomName: space ? (space.name || this.copy[roomNameKind(space)] || "") : "",
+        formatTemperature,
+        formatTime,
+      });
       return [`${name}: ${model.text}`, [model.status, this.copy.requestReadOnly].filter(Boolean).join(" ")];
     });
     const sig = JSON.stringify(lines);
