@@ -19,7 +19,9 @@ def clean_relationship(value):
         v = value.get(key, default)
         return (
             max(0.0, min(high, float(v)))
-            if isinstance(v, (int, float)) and math.isfinite(v)
+            if isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
             else default
         )
 
@@ -149,6 +151,8 @@ class RelationshipMixin:
                 and (
                     self._story_told_today(other, date)
                     or (rel["talk_date"] == date and rel["talk_hour"] == hour)
+                    # Already had its one try this hour: it does not compete again.
+                    or (other.id, slot) in self._story_tried
                 )
             ):
                 continue

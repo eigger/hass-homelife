@@ -155,6 +155,8 @@ def test_same_humidity_different_preferences(hass, monkeypatch):
         "ideal": 30.0,
         "tolerance": 8.0,
     }
+    # As a reload would: a preference set from outside is its own growth anchor.
+    runtime.apartment.residents["a"].growth["humidity"]["anchor"] = 30.0
     result = _by_id(runtime._resident_members_snapshot(NOON, {"home"}))
     assert result["a"]["comfort"] == "humid"
     assert result["a"]["coping"]["axis"] == "humid"

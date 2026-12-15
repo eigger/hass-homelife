@@ -11,8 +11,9 @@ Two kinds of axes learn from two kinds of experience:
   the local day in the room the resident is in.
 * Exposure axes (light, sunlight, music) add up how much of the resident's awake time
   was spent in that experience; the day is settled once, when the next local day
-  begins. Time is only counted for the gap between two ticks of at most MAX_STEP, so
-  offline periods and restarts are never replayed.
+  begins. Time is only counted for the gap between two ticks of at most MAX_STEP: a
+  restart shorter than that is credited (the load-time world advance), longer
+  offline periods are never replayed.
 
 Nothing here reads estimated or virtual values: callers pass only real observations.
 """
@@ -43,6 +44,10 @@ UNIT_ANCHOR_LIMIT = 0.06
 # sunlight the share of bright-day waking time with the curtain open, music the share
 # of waking time with music playing in the room.
 LIGHT_FULL = 1.0
+# Growth's own reference for "a bright room", in lux. Deliberately higher than the
+# discomfort threshold (feelings.LUX_ENOUGH = 100, "enough to see by"): with that one
+# every ordinary room would count as full and light could only ever climb.
+LIGHT_FULL_LUX = 400.0
 SUNLIGHT_FULL = 0.8
 MUSIC_FULL = 0.5
 
@@ -161,10 +166,6 @@ def _nudge(member, axis, observed, day):
     spec = AXES[axis]
     state = _state(member, axis)
     current = current_value(member.preferences, axis)
-    if abs(state["anchor"] - current) > spec.anchor + 1e-9:
-        # The preference was set from outside: it is the new starting point, not
-        # something to be pulled back to a forgotten anchor.
-        state["anchor"] = float(current)
     month = day[:7]
     if month != state["month"]:
         state["month"], state["used"] = month, 0.0

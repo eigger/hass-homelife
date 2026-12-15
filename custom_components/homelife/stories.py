@@ -6,11 +6,14 @@ ever ``{kind, key, params}``; the frontend writes the sentence.
 """
 
 import math
+import re
 from collections.abc import Callable, Iterable
+from datetime import date as _date
 from hashlib import sha256
 from typing import Any
 
 MAX_EVENTS = 12
+_SLOT = re.compile(r"\d{4}-\d{2}-\d{2}:(?:\d|1\d|2[0-3])")  # "<local date>:<hour>"
 EVENT_KEEP = 3 * 86400.0  # coping events older than this are never told
 AXIS_FOR_KIND = {
     "heat": "cold",
@@ -75,6 +78,12 @@ def clean_story(raw: Any) -> dict[str, Any] | None:
     ident, kind, key = raw.get("id"), raw.get("kind"), raw.get("key")
     date, slot = raw.get("date"), raw.get("slot")
     if not all(isinstance(x, str) and x for x in (ident, kind, key, date, slot)):
+        return None
+    try:
+        date = _date.fromisoformat(date).isoformat()
+    except ValueError:
+        return None
+    if not _SLOT.fullmatch(slot) or not slot.startswith(f"{date}:"):
         return None
     return {
         "id": ident[:80],

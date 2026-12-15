@@ -353,6 +353,21 @@ async def test_a_resident_who_only_greeted_tells_in_a_later_hour(hass, entry, fr
             assert runtime._daily_story(member, moment) is None
 
 
+async def test_a_competitor_that_already_tried_this_hour_does_not_block_others(
+    hass, entry, freezer
+):
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    now, date = _setup(runtime, freezer, "tama")
+    tama = runtime.apartment.residents["tama"]
+    hour = dt_util.as_local(datetime.fromtimestamp(now, UTC)).hour
+    _memory(runtime, "first_snow", mori, now, date)
+    _memory(runtime, "first_music", tama, now, date)  # the better story
+    assert runtime._pick_story(mori, date, hour) is None  # tama would win
+    runtime._story_tried.add(("tama", f"{date}:{hour}"))
+    assert runtime._pick_story(mori, date, hour)["key"] == "memory_first_snow"
+
+
 async def test_the_story_slot_stays_unspent_without_a_story(hass, entry, freezer):
     """A greeting in an hour with nothing to tell leaves the story open for later."""
     runtime = entry.runtime_data
@@ -462,6 +477,28 @@ def test_clean_story_fields_reject_garbage():
     assert ok["events"] == [
         {"key": "moved_hot", "at": 5.0, "salience": 10.0, "params": {"axis": "hot"}}
     ]
+
+
+def test_story_date_and_slot_must_be_well_formed_and_bool_is_not_a_number():
+    base = {
+        "id": "m:1",
+        "kind": "memory",
+        "key": "memory_first_snow",
+        "date": "2026-03-04",
+        "slot": "2026-03-04:9",
+    }
+    assert stories.clean_story(base)["slot"] == "2026-03-04:9"
+    for bad in (
+        {"date": "yesterday"},
+        {"date": "2026-03-05"},  # the slot is of another day
+        {"slot": "2026-03-04:24"},
+        {"slot": "2026-03-04:9" + "x" * 500},
+        {"slot": "9"},
+    ):
+        assert stories.clean_story({**base, **bad}) is None, bad
+    clean = clean_relationship({"familiarity": True, "trust": 3, "talk_until": True})
+    assert clean["familiarity"] == 0.0 and clean["trust"] == 3.0
+    assert clean["talk_until"] == 0.0
 
 
 def test_events_are_capped_and_forgotten():

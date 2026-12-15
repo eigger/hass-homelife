@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #70, P10(오늘의 이야기)은 #71, P11(온도 밖의 선호 성장)은 #72에서 구현했다. 로드맵은 P11까지 모두 완료됐다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** 로드맵 P0–P11 완료. P0–P7(PR #58–#68), P8(리뷰 후속 정리·문서 동기화) #69, P9(습도·조도 불편) #70, P10(오늘의 이야기) #71, P11(온도 밖의 선호 성장) #72, P8–P11 최종 리뷰 정리 PR #PRNUM. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -176,6 +176,8 @@
 | `room_memories.py` | 세계가 진행되며 공유된 경험을 관찰·기록하고 회상 |
 | `room_notices.py` | 답하지 않아도 되는 주민 알림(내일 비, 열린 창 등)과 부재 중 요약 |
 | `growth.py` | 현재 실제 환경 경험에 따른 느린 선호 학습(월 상한·기준점 범위) |
+| `room_growth.py` | 틱마다 주민이 겪은 밝기·햇빛·음악 경험을 읽어 `growth`에 넘김(P11) |
+| `stories.py` | 오늘 있었던 일 중 하나를 순수·결정적으로 골라 `{kind, key, params}` 이야기로 만듦(P10) |
 | `room_onboarding.py` | 첫 실행 조명 온보딩 상태 머신(D2) |
 | `memory_rules.py` | 추억의 살리언스·중복 제거·요약·망각 규칙 |
 
@@ -195,7 +197,7 @@
 
 **성격 특성 벡터 [제안]**: `sociability`, `activity`, `sensitivity`(불편 민감도), `independence`(요청보다 자가 해결 선호), `curiosity`. 기존 `calm/playful/social`은 프리셋 값으로 매핑하여 호환한다. 신규 주민은 프리셋 + 작은 시드 편차(해시 기반, 결정적).
 
-**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 습도 `ideal ± tolerance`(P9 구현), 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감). **P11부터 온도·습도 `ideal`, 밝기·햇빛·음악 선호는 모두 경험에 따라 천천히 자란다**(축마다 기준점·월 예산·하루 한 번; §12 P11). `tolerance`와 성격 특성은 자라지 않는다.
+**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 습도 `ideal ± tolerance`(P9 구현), 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감). **P11부터 온도·습도 `ideal`, 밝기·햇빛·음악 선호는 모두 경험에 따라 천천히 자란다**(축마다 기준점·월 예산·하루 한 번; §12 P11). `growth.py`는 `tolerance`와 성격 특성을 바꾸지 않는다(`independence`만 §7.1·P4대로 대처 경험으로 조금 움직인다).
 
 ### 5.2 결정 루프 (기존 `_evaluate_residents`에 끼워 넣기)
 
@@ -290,7 +292,7 @@
 
 ### 7.1 관계 차원 (주민 × 사용자 1쌍)
 
-> **구현 현황:** `room_relationship.py`의 `clean_relationship`이 주민별로 저장하는 값은 `familiarity`·`trust`·`shared`(와 일 단위 상한·대화 창 보조 필드, P10의 오늘의 이야기 필드 `story`·`told`·`events`)뿐이다. `understanding`은 주민이 아니라 집 단위(`household.py`)로, `independence`는 `feelings.py`의 성향(trait)으로 구현되었다.
+> **구현 현황:** `room_relationship.py`의 `clean_relationship`이 주민별로 저장하는 값은 `familiarity`·`trust`·`shared`(와 일 단위 상한·대화 창 보조 필드, P10의 오늘의 이야기 필드 `story`·`events`, `told`는 P11에서 제거)뿐이다. `understanding`은 주민이 아니라 집 단위(`household.py`)로, `independence`는 `feelings.py`의 성향(trait)으로 구현되었다.
 
 | 차원 | 의미 | 갱신 (구현) | 행동으로 드러나는 방식 |
 | --- | --- | --- | --- |
@@ -390,7 +392,7 @@ growth.light|sunlight|music: {anchor, month, used, last_date,      # 노출 축
   # at = 직전 틱 시각. 읽기 실패·불일치 값은 모두 기본값(anchor=현재 선호, 나머지 0/"")으로 채운다.
 discomfort.*.abandoned: true      # 고른 대처를 못 하고 *_rest로 대신한 에피소드(학습·이야기 제외)
 preferences.humidity.ideal, preferences.light|sunlight|music: 소수 4자리까지 저장
-  # (기본값은 이전처럼 2자리, 성장한 값만 더 촘촘함)
+  # (기본값은 유도식의 자릿수: 습도 ideal 1자리, 밝기·햇빛·음악 2자리. 성장한 값만 4자리)
 
 # relationship (room_relationship.clean_relationship)
 familiarity, trust, daily_date, daily_gain, talk_date, talk_until, talk_hour,
@@ -466,7 +468,7 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 | `room_lighting.py` (튜토리얼 부분) | `_update_tutorial`, `async_set_light`의 확인 로직을 `room_onboarding.py`로 이동 |
 | `websocket.py` | `respond_request`, `request_settings` 조회/저장, `set_requestable`(오브제별 허용) |
 | 프런트 편집 모드 | 오브제 정보 패널에 “주민이 요청할 수 있음” 토글, 집 설정에 조용한 시간·일일 한도·재실 엔티티 (D4) |
-| 신규 | `room_onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `requests_apply.py`, `room_requests.py`, `room_relationship.py`, `household.py`, `memory_rules.py`, `room_memories.py`, `room_notices.py`, `growth.py`, `safety.py` |
+| 신규 | `room_onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `requests_apply.py`, `room_requests.py`, `room_relationship.py`, `household.py`, `memory_rules.py`, `room_memories.py`, `room_notices.py`, `growth.py`, `room_growth.py`, `stories.py`, `safety.py` |
 | 프런트 | `view/requests.js`(요청 카드), `resident-thought.js`(백엔드 mood/discomfort 사용), `view/home-conditions.js`(비·창문 안내를 백엔드 메시지로 이전), `view/journal.js`·`memory-album.js`(추억 카드), `strings.js` |
 | 테스트 | 각 순수 모듈 단위 테스트, 런타임 통합 테스트, 프런트 요청 카드 테스트 |
 
@@ -576,13 +578,14 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 | 음악 | `music` 0–1 | 0.02 | ±0.06 | 깨어 있는 시간 중 방에서 음악이 재생된 비율 |
 
 - **표본 축(온도·습도):** 현지 날짜당 최대 한 번, 현재 방의 신선(6시간 이내)·유효·`source == "real"` 값 하나로 `ideal`을 EMA로 움직인다. 온도의 산술을 일반화한 `_nudge`를 함께 쓰므로 P7 동작(0.6/월, ±2, 90일 테스트)은 그대로다.
-- **노출 축(밝기·햇빛·음악):** 값 하나가 하루를 대표하지 못하므로 틱마다 “경험할 수 있었던 시간(opportunity)”과 “경험한 정도(level 0–1)”를 쌓고(`growth.observe`), **다음 현지 날짜의 첫 틱에서 하루를 한 번 정산**한다(그날의 기회가 `MIN_SEEN`=30분 이상일 때만). 정산값 = 평균 level을 `full`로 나눈 비율 → 선호 범위(0–1)의 목표점 → 기준점 ±한도로 자른 뒤 5% EMA·월 예산. 한 틱이 셈하는 시간은 직전 틱과의 간격이 `MAX_STEP`(900초, 루틴 STEP) 이하일 때만이고, 더 길면(오프라인·재시작·하루 한 틱) 0으로 쳐서 재생하지 않는다. 진행 중인 날(`day`·`seen`·`total`·`at`)은 저장되어 재시작해도 이어진다(저장은 평소 저장 주기에 실려 간다).
-  - **밝기:** 기회 = 활동이 `read·cook·play·sit·social·snack·music`이고 방에 *실제·신선·유효한 lux* 센서값이 있음. level = `min(1, lux/LUX_ENOUGH)`(P9의 100lx와 같은 기준: 그 이상은 충분히 밝음), `full`=1. **lux가 없으면 배우지 않는다.** 조명 켜짐/꺼짐만으로는 어두운 램프와 밝은 방을 구분하지 못하고(이미 `light` 선호가 곱해지는 값이라 순환), 켜짐 상태는 가상일 수도 있어 의미가 없다고 판단했다. 수면·낮잠·휴식·TV(어두운 편이 정상)는 기회가 아니다.
-  - **햇빛:** 기회 = 깨어 있고 `bright_day`(해 고도 ≥ 15°, 맑음·구름 조금; P2 요청 규칙과 같은 판정)이고 집에 *상태를 알려 주는 커튼/블라인드(`cover.*` 바인딩)* 가 하나라도 있음(없으면 햇빛에 대해 아무것도 알 수 없음). level = 주민이 있는 방에 열린 커튼이 있으면 1, 아니면 0. `full`=0.8(맑은 날 깨어 있는 시간의 80%를 햇빛 속에서 보내면 최대).
+- **노출 축(밝기·햇빛·음악):** 값 하나가 하루를 대표하지 못하므로 틱마다 “경험할 수 있었던 시간(opportunity)”과 “경험한 정도(level 0–1)”를 쌓고(`growth.observe`), **다음 현지 날짜의 첫 틱에서 하루를 한 번 정산**한다(그날의 기회가 `MIN_SEEN`=30분 이상일 때만). 정산값 = 평균 level을 `full`로 나눈 비율 → 선호 범위(0–1)의 목표점 → 기준점 ±한도로 자른 뒤 5% EMA·월 예산. 한 틱이 셈하는 시간은 직전 틱과의 간격이 `MAX_STEP`(900초, 루틴 STEP) 이하일 때만이다. 따라서 15분 이하의 재시작은 로드 시 `_advance_world`가 이어서 셈하고, 그보다 긴 공백(오프라인·하루 한 틱)은 0으로 쳐서 재생하지 않으며, 오래 비운 뒤에는 마지막으로 본 날 하나만 그 날짜·그 달 예산으로 한 번 정산하고 빠진 날은 정산하지 않는다. 진행 중인 날(`day`·`seen`·`total`·`at`)은 저장되어 재시작해도 이어진다(저장은 평소 저장 주기에 실려 간다).
+  - **밝기:** 기회 = 활동이 `read·cook·play·sit·social·snack·music`이고 방에 *실제·신선·유효한 lux* 센서값이 있음. level = `min(1, lux/LIGHT_FULL_LUX)`(`growth.LIGHT_FULL_LUX`=400lx: 성장 전용 “밝은 방” 기준. 불편 판정의 `LUX_ENOUGH`=100lx(“보기에 충분”)를 그대로 쓰면 보통 방이 늘 가득 차서 밝기가 오르기만 하므로 분리했다), `full`=1. **lux가 없으면 배우지 않는다.** 조명 켜짐/꺼짐만으로는 어두운 램프와 밝은 방을 구분하지 못하고(이미 `light` 선호가 곱해지는 값이라 순환), 켜짐 상태는 가상일 수도 있어 의미가 없다고 판단했다. 수면·낮잠·휴식·TV(어두운 편이 정상)는 기회가 아니다.
+  - **햇빛:** 기회 = 깨어 있고 `bright_day`(해 고도 ≥ 15°, 맑음·구름 조금; P2 요청 규칙과 같은 판정)이고 주민이 *지금 있는 방*에 상태를 알려 주는 커튼/블라인드(`cover.*` 바인딩)가 있음(없는 방의 시간은 햇빛에 대해 아무것도 말하지 않으므로 세지 않는다. 다른 방의 블라인드가 있다고 해서 커튼 없는 방의 주민이 햇빛 선호를 잃지 않는다). level = 주민이 있는 방에 열린 커튼이 있으면 1, 아니면 0. `full`=0.8(맑은 날 깨어 있는 시간의 80%를 햇빛 속에서 보내면 최대).
   - **음악:** 기회 = 깨어 있고 집에 TV가 아닌 가구에 바인딩된 사용 가능한 `media_player`가 있음. level = 주민이 있는 방에서 기존 `_room_music_playing`이 참이면 1. `full`=0.5(깨어 있는 시간의 절반이 음악이면 최대).
-- **구조:** `growth.py`(순수 산술: `AXES` 한도, `clean_growth`, `learn_sample`, `observe`), `room_growth.py`(`GrowthMixin`: 틱의 경험 읽기·집의 가능성), `room_snapshot.py`가 계획 틱(`update_plan`)에서 비고정 주민에 대해 호출한다. 선호가 밖에서 바뀌어 기준점과 한도 이상 벌어졌으면 그 값을 새 기준점으로 삼는다(되돌리지 않음).
-- **저장:** `homelife.world` v1 유지. `growth`의 온도 필드는 최상위 그대로, 새 축은 `growth.<축>`에 중첩하고 없거나 깨지면 기준점=현재 선호·나머지 0으로 채운다(P10 저장 로드 테스트). 선호는 소수 4자리까지 저장한다(기본값은 이전처럼 2자리).
-- **테스트:** 습도 한도·하루 한 번·잘못된 입력, 노출 정산(다음 날에만, 월 예산·기준점 한도 양방향), 틱 간격 재생 금지·`MIN_SEEN`·기회 없음, estimated/virtual/stale 조도 무시·커튼·플레이어가 없는 집, 온보딩 고정 제외, P10 저장 로드, 외부에서 바뀐 선호의 재기준점, **두 집(어둡고 조용하고 커튼 닫힘 vs 밝고 음악이 나오고 커튼 열림) 75일 하니스**에서 같은 주민의 밝기·햇빛·음악 선호가 모두 0.05 이상 벌어지되 월 예산·기준점 한도 안에 머묾(중간 재시작 포함).
+- **구조:** `growth.py`(순수 산술: `AXES` 한도, `clean_growth`, `learn_sample`, `observe`), `room_growth.py`(`GrowthMixin`: 틱의 경험 읽기·집의 가능성), `room_snapshot.py`가 계획 틱(`update_plan`)에서 비고정 주민에 대해 호출한다. **저장에서 읽을 때** 기준점과 한도 이상 벌어진 선호는 새 기준점이 된다(`clean_growth`; 되돌리지 않음). 틱마다의 `_nudge`에는 이 분기가 없다.
+- **안전 경계:** 성장은 요청의 욕구 수준에 *선호*(`sunlight_level`·`music_level`, P7부터 편안함 밴드)를 거쳐서만 닿고, 안전·허용 목록·예산·습도 판정에는 영향을 주지 않으며 어느 축도 기준점 ±0.06(온도·습도는 ±2·±5)을 넘지 못한다.
+- **저장:** `homelife.world` v1 유지. `growth`의 온도 필드는 최상위 그대로, 새 축은 `growth.<축>`에 중첩하고 없거나 깨지면 기준점=현재 선호·나머지 0으로 채운다(P10 저장 로드 테스트). 선호는 소수 4자리까지 저장한다(기본값은 유도식의 자릿수: 습도 ideal 1자리, 밝기·햇빛·음악 2자리, 성장한 값만 4자리).
+- **테스트:** 습도 한도·하루 한 번·잘못된 입력, 노출 정산(다음 날에만, 월 예산·기준점 한도 양방향), 틱 간격 재생 금지·`MIN_SEEN`·기회 없음, estimated/virtual/stale 조도 무시·커튼·플레이어가 없는 집, 온보딩 고정 제외, P10 저장 로드, 저장을 거쳐 외부에서 바뀐 선호의 재기준점, 다른 방의 블라인드가 햇빛 선호를 깎지 않음, 150lx 집과 600lx 집의 밝기 성장 방향 분기, 장기 오프라인 뒤 마지막 날만 정산, **두 집(어둡고 조용하고 커튼 닫힘 vs 밝고 음악이 나오고 커튼 열림) 75일 하니스**에서 같은 주민의 밝기·햇빛·음악 선호가 모두 0.05 이상 벌어지되 월 예산·기준점 한도 안에 머묾(중간 재시작 포함).
 - **완료 기준:** 서로 다른 밝기·음악·햇빛 경험을 한 같은 초기 주민이 한도 안에서 측정 가능하게 다른 선호를 갖고, 기존 온도 성장 동작과 저장 형식은 그대로다.
 
 **선택(후순위):** 로컬 LLM 문장 다듬기(옵트인, 결정에는 미사용). HA 알림 채널(D7)과 사용자별 관계(D6)는 이번 범위에서 제외하되 재검토 가능.
@@ -647,6 +650,12 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 | 테스트 | `test_init.py`(30), `test_simulation.py`(20), `test_residents.py`(18), `test_storage.py`(16), `test_routine.py`(11), 프런트·브라우저 테스트 일부 | 모리 시뮬레이션·튜토리얼·저장 복원 검증 — 대부분 재작성 또는 삭제 대상 |
 
 **P0.5 작업 방향:** 장면 쪽은 모리 전용 그룹을 일반 주민 캐릭터 렌더링(`kind: "mori"`, 이미 `RESIDENT_KINDS`에 존재)으로 흡수하고, 화면 상태는 `snapshot.resident` 대신 `apartment.residents`에서 `id="mori"`를 찾도록 바꾼다. 책 흔적은 `snapshot.traces` 목록으로 일반화한다. 백엔드·프런트 스냅샷 형식이 함께 바뀌므로 한 PR에서 같이 변경해야 한다.
+
+### 14.2 남은 메모 (P8–P11 최종 리뷰, 수용한 항목)
+
+- `water_drink`·`warm_drink`·`cool_drink`는 활동으로 `cook`을 쓰므로 배고픔과 요리 습관에도 반영된다. 나중에 한 곳에서 고친다.
+- 온도·습도 성장 표본은 자정 직후 첫 틱(밤의 기후)을 하루의 값으로 쓴다. 나중에 “깨어 있을 때만”으로 바꿀 수 있다.
+- `growth`와 `perceive`의 커튼·음악 정의가 조금 다르다(성장은 방의 커튼 상태·재생 여부, 인식은 집 단위 신호).
 
 ---
 

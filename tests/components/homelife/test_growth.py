@@ -254,6 +254,27 @@ def test_exposure_ignores_gaps_short_days_and_nothing_to_experience():
     assert member.growth["light"]["seen"] == 0
 
 
+def test_days_missed_while_offline_are_not_settled():
+    """After a long absence only the last day seen is settled, once, on its own date."""
+    member = _member()
+    start = member.preferences["music"]
+    _day_of(member, 29, 8, music=1.0)  # 2026-01-30, in January
+    assert member.growth["music"]["last_date"] == ""
+    # Back after a week: one tick on 2026-02-06 settles January 30 and nothing more.
+    now = datetime(2026, 2, 6, 9, tzinfo=UTC).timestamp()
+    assert growth.observe(member, "music", date(2026, 2, 6), now, True, 1.0)
+    state = member.growth["music"]
+    assert state["last_date"] == "2026-01-30" and state["month"] == "2026-01"
+    gained = member.preferences["music"] - start
+    assert 0 < gained <= growth.UNIT_MONTHLY_LIMIT + 1e-9
+    assert state["used"] == pytest.approx(gained, abs=1e-6)
+    # The new day starts fresh; the days in between were never replayed.
+    assert state["day"] == "2026-02-06" and state["seen"] == 0
+    after = member.preferences["music"]
+    growth.observe(member, "music", date(2026, 2, 6), now + 900, True, 1.0)
+    assert member.preferences["music"] == after
+
+
 def test_p10_era_saves_load_with_every_new_axis_at_the_current_preference():
     member = _member()
     member.preferences["light"] = 0.7
@@ -299,6 +320,11 @@ def test_p10_era_saves_load_with_every_new_axis_at_the_current_preference():
 def test_preferences_set_from_outside_become_the_new_anchor():
     member = _member()
     member.preferences["humidity"]["ideal"] = 20.0  # far from the anchor it started at
+    # Saved and read back: the load-time cleanup adopts it as the new starting point.
+    saved = Apartment.starter().dump()
+    saved["residents"] = [asdict(member)]
+    member = Apartment.restore(saved).residents["a"]
+    assert member.growth["humidity"]["anchor"] == 20.0
     growth.learn_humidity(member, Reading(60.0, "real", 0, True), date(2026, 1, 1))
     assert member.growth["humidity"]["anchor"] == 20.0
     assert 20.0 < member.preferences["humidity"]["ideal"] <= 20.0 + 1.5
@@ -359,6 +385,49 @@ def test_homes_with_different_light_music_and_sun_make_different_residents(
             assert member.growth[axis]["used"] <= growth.UNIT_MONTHLY_LIMIT + 1e-6
     # A real sample of the day: neither home has a humidity sensor, so none moved.
     assert dull.preferences["humidity"] == vivid.preferences["humidity"]
+
+
+def _home_run(hass, monkeypatch, lux, covers, days=60, *, in_study=False):
+    """One resident's 60 days in a home with the given brightness and covers."""
+    from custom_components.homelife.apartment import Furniture
+
+    from .test_humidity_light import _lux
+
+    member = _person("a", HOMEBODY)
+    furniture = [Furniture("desk", "home", "desk", 40, 40)]
+    runtime = _runtime(hass, furniture=furniture, residents=[member])
+    runtime.apartment.bindings = {}
+    for name, room in covers:
+        runtime.apartment.furniture[name] = Furniture(name, room, "curtain", 20, 20)
+        runtime.apartment.bindings[f"furniture:{name}"] = f"cover.{name}"
+        hass.states.async_set(f"cover.{name}", "closed")
+    hass.states.async_set("sun.sun", "above_horizon", {"elevation": 50})
+    _readings(monkeypatch, runtime, {"home": 21.0})
+    _lit(monkeypatch, runtime, {"home"})
+    _lux(monkeypatch, runtime, {"home": lux})
+    start = datetime(2026, 1, 1, 8, tzinfo=UTC).timestamp()
+    for day in range(days):
+        for tick in range(13 * 4):
+            runtime._plan_residents(start + day * 86400 + tick * 900)
+    return member
+
+
+def test_sunlight_only_counts_in_rooms_whose_cover_can_say(hass, monkeypatch):
+    """A blind in another room must not teach a resident in a cover-less room."""
+    member = _home_run(hass, monkeypatch, 150.0, [("blind", "elsewhere")])
+    assert member.growth["sunlight"]["seen"] == 0
+    assert member.growth["sunlight"]["last_date"] == ""
+    assert member.preferences["sunlight"] == member.growth["sunlight"]["anchor"]
+
+
+def test_light_growth_tells_a_normal_room_from_a_bright_one(hass, monkeypatch):
+    dim = _home_run(hass, monkeypatch, 150.0, [])
+    bright = _home_run(hass, monkeypatch, 600.0, [])
+    start = dim.growth["light"]["anchor"]
+    assert bright.growth["light"]["anchor"] == start
+    # 150 lx is plenty to see by (discomfort) but not a bright diet: it pulls down.
+    assert dim.preferences["light"] < start
+    assert bright.preferences["light"] > start or start >= 1.0 - 1e-9
 
 
 def test_nothing_is_learned_from_estimates_or_a_home_that_cannot_say(hass, monkeypatch):
