@@ -623,15 +623,17 @@ def test_empty_room_and_single_object_breaks(hass):
     }
     assert runtime._visit_rooms() == ["home"]
     activities = set()
+    pet_activities = set()
     for slot in range(785, 798):
         person, pet = runtime._evaluate_residents(
             slot * 55, {"home"}, update_plan=False
         )
         activities.add(person["activity"])
-        assert pet["activity"] == "groom"
+        pet_activities.add(pet["activity"])
         if person["activity"] == "water_plant":
             assert person["furniture_id"] == "pot"
     assert activities == {"water_plant", "sweep", "nap"}
+    assert pet_activities == {"play", "groom", "nap"}
 
 
 def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):

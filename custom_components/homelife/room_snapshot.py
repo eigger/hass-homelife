@@ -84,10 +84,10 @@ def _leisure_target(items, reserved, member, slot, *, fun_only=False, windows=Fa
                 return "nap", bed
             if windows and turn % 3 == 0:
                 return "window", None
-            if pet:
-                return "groom", None
             if not choices and (member.energy < 60 or turn % 3 == 1):
                 return "nap", None
+            if pet:
+                return ("groom" if turn % 3 == 0 else "play"), None
             return "sweep", None
     if not choices:
         return "play", None

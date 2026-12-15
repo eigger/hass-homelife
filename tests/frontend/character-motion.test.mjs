@@ -196,3 +196,25 @@ test("conversation and player attention keep the seated pose", () => {
   assert.equal(rig.legs[0].rotation.x, -Math.PI / 2);
   assert.equal(rig.arms[1].rotation.x, 0);
 });
+
+test("attention renews only on interaction and resumes the latest plan once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  const seen = [];
+  renderer.setResidents = room => seen.push(room);
+  const wake = () => seen.push("wake");
+  renderer.focusResident("a", wake);
+  renderer.deferredResidentRoom = "latest";
+  t.mock.timers.tick(10000);
+  renderer.focusResident("a", wake);
+  t.mock.timers.tick(5000);
+  assert.equal(renderer.residentFocus.id, "a");
+  assert.deepEqual(seen, []);
+  t.mock.timers.tick(10000);
+  assert.equal(renderer.residentFocus, null);
+  assert.deepEqual(seen, ["latest", "wake"]);
+  renderer.focusResident("b", wake);
+  renderer.focusResident(null);
+  t.mock.timers.tick(15000);
+  assert.deepEqual(seen, ["latest", "wake"]);
+});
