@@ -398,7 +398,7 @@ export class ViewPlacementMethods {
       : kind === "lamp" ? "confirmLamp" : "confirmFixture";
     const target = kind === "furniture"
       ? this.furniture
-      : kind === "lamp" ? (this.lampSelected || this.draft?.targetType === "lamp") : this.fixture;
+      : kind === "lamp" ? this.lampSelected : this.fixture;
     if (!target || !(await this.confirmAction(this.copy[confirmKey]))) return;
     const before = kind === "furniture" ? furnitureHistoryState(target, this.world) : null;
     const result = await (
@@ -451,6 +451,7 @@ export class ViewPlacementMethods {
   }
 
   deleteSelectedObject() {
+    if (this.draft || this.openingDraftKind) return;
     if (this.fixture) void this.removeObject("fixture");
     else if (this.furniture) void this.removeObject("furniture");
     else if (this.lampSelected) void this.removeObject("lamp");
