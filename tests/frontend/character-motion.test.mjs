@@ -75,3 +75,80 @@ test("interaction waves only with motion and without disturbing sleep", () => {
   applyCharacterMotion(rig, { reaction: "greet", sleeping: true, motion: true, time: 1 });
   assert.equal(rig.arms[1].rotation.x, 0);
 });
+
+test("mixer-backed rigs select actions, advance dt, and snap cleanly on reduced motion", () => {
+  const updates = [];
+  const makeAction = (name) => ({
+    name,
+    time: 5,
+    played: 0,
+    stopped: 0,
+    fadeIns: 0,
+    fadeOuts: 0,
+    reset() { this.time = 0; return this; },
+    setEffectiveTimeScale() { return this; },
+    setEffectiveWeight() { return this; },
+    fadeIn() { this.fadeIns++; return this; },
+    fadeOut() { this.fadeOuts++; return this; },
+    play() { this.played++; return this; },
+    stop() { this.stopped++; return this; },
+  });
+  const rig = {
+    mixer: { update(dt) { updates.push(dt); } },
+    actions: {
+      idle: makeAction("idle"),
+      walk: makeAction("walk"),
+      sit: makeAction("sit"),
+      greet: makeAction("greet"),
+    },
+    activeAction: null,
+  };
+  applyCharacterMotion(rig, { walking: true, motion: true, dt: 0.05 });
+  assert.equal(rig.activeAction.name, "walk");
+  assert.equal(updates.at(-1), 0.05);
+
+  applyCharacterMotion(rig, { sitting: true, motion: true, dt: 0.5 });
+  assert.equal(rig.activeAction.name, "sit");
+  assert.equal(rig.actions.walk.fadeOuts, 1);
+  assert.equal(updates.at(-1), 0.1);
+
+  applyCharacterMotion(rig, { reaction: "pet_fox", motion: false, dt: 0.05 });
+  assert.equal(rig.activeAction.name, "greet");
+  assert.equal(rig.activeAction.time, 0);
+  assert.equal(updates.at(-1), 0);
+});
+
+test("mori leaf sway animates when awake and resets when sleeping or reduced motion", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  renderer.residentRoot = new THREE.Group();
+  renderer.pickPropTargets = [];
+  renderer.residentGroups = new Map();
+  renderer._tagPick = () => {};
+  renderer._buildMori(0, 0, false, false, "home");
+  const leaves = renderer.moriGroup.userData.rig.leaves;
+  assert.equal(leaves.length, 2);
+  const base0 = leaves[0].baseRotZ;
+  applyCharacterMotion(renderer.moriGroup.userData.rig, { motion: true, time: 1.0, sleeping: false });
+  assert.notEqual(leaves[0].mesh.rotation.z, base0);
+  applyCharacterMotion(renderer.moriGroup.userData.rig, { motion: false, time: 1.0, sleeping: false });
+  assert.equal(leaves[0].mesh.rotation.z, base0);
+  applyCharacterMotion(renderer.moriGroup.userData.rig, { motion: true, time: 1.0, sleeping: true });
+  assert.equal(leaves[0].mesh.rotation.z, base0);
+});
+
+test("expanded resident kinds fall back cleanly to procedural rigs", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  renderer.residentRoot = new THREE.Group();
+  const person = renderer._buildCharacterGroup("person_glasses", "#6c92b8", 0, 0, false, false, false, renderer.residentRoot);
+  const shiba = renderer._buildCharacterGroup("dog_shiba", "#d89252", 0.5, 0, false, false, false, renderer.residentRoot);
+  const fox = renderer._buildCharacterGroup("fox", "#d97343", 1.0, 0, false, false, false, renderer.residentRoot);
+  assert.equal(person.group.userData.rig.legs.length, 2);
+  assert.equal(shiba.group.userData.rig.pet, true);
+  assert.equal(fox.group.userData.rig.legs.length, 4);
+});

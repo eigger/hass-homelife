@@ -265,15 +265,15 @@ export class SceneCameraRenderMethods {
         } else if (info.sleeping) {
           info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
         } else {
-          const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_play"].includes(info.reaction);
+          const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx, dt });
         idx++;
       }
-      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t });
+      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t, dt });
       for (const tail of this.animatedTails) {
-        const reacting = ["pet_cat", "pet_dog", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
+        const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
         tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
       }
       for (const fx of this.breezeFX) {
@@ -371,6 +371,7 @@ export class SceneCameraRenderMethods {
     }
     this.dirLight?.dispose?.();
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
+    for (const info of this.residentGroups?.values() ?? []) this._disposeCharacterRig?.(info.group);
     disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.previewGroup, this.sharedMaterials, this.sharedGeometries);

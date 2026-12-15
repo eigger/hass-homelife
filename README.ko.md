@@ -76,7 +76,7 @@ quality: balanced       # 선택 사항. 그래픽 품질 (low, balanced, high)
 - [게임 설계와 구현 구조](docs/GAME-DESIGN.md) · [저장소 표준과 검증](STANDARDS.md)
 - Node.js 22 환경에서 `npm ci`와 `npm test`로 프런트엔드 단위 테스트를 실행합니다. 브라우저 테스트는 `npx playwright install chromium` 실행 후 `npm run test:browser`로 실행합니다.
 - 백엔드 테스트는 `pytest tests/components/homelife/ -v`로, Python 린트는 `ruff check custom_components tests`로 실행합니다.
-- 3D 렌더링에는 [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt)를 사용하며, 가구 모델에는 [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt)가 포함됩니다.
+- 3D 렌더링에는 [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt)를 사용하며, 가구 모델에는 [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt), 주민 모델에는 [Kenney Mini Characters 2.0 (CC0)](custom_components/homelife/frontend/assets/LICENSE-KENNEY.txt)과 [Quaternius Cube World Kit & Ultimate Animated Animal Pack (CC0)](custom_components/homelife/frontend/assets/LICENSE-QUATERNIUS.txt)가 포함됩니다.
 
 <!-- hass-standards:support:start -->
 ## 지원

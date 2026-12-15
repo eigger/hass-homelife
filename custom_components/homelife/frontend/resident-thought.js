@@ -2,7 +2,7 @@
 export function residentThought(member, mori) {
   const reaction = member ? member.player?.reaction : mori?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
-  if (["greet", "play", "pet_cat", "pet_dog", "pet_play"].includes(reaction)) return `interaction_${reaction}`;
+  if (["greet", "play", "pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(reaction)) return `interaction_${reaction}`;
   if (!member) {
     if (!mori) return null;
     if (Number.isFinite(mori.temperature) && mori.temperature < 19) return "cold";
