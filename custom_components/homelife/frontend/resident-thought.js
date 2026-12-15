@@ -23,6 +23,7 @@ export function residentThought(member) {
   if (needs && Number.isFinite(needs.hunger) && needs.hunger < 40) return "hungry";
   if (needs && Number.isFinite(needs.fun) && needs.fun < 45) return "bored";
   if (member.activity === "sleep" || member.activity === "nap") return "sleepy";
+  if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
   if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";

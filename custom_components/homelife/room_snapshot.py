@@ -508,12 +508,14 @@ class SnapshotMixin:
                     "adaptation": feelings.adaptation_summary(member),
                     "social_peer_id": social_peer.id if activity == "social" else None,
                     "player": self._player_snapshot(
-                        member.player_bond,
                         member.player_last_at,
                         member.player_reaction,
                         member.player_reaction_until,
                         now,
                     ),
+                    "daily_talk": self._relationship_talk(member, now)
+                    if self._observed_at is not None
+                    else None,
                     "needs": {
                         "energy": round(member.energy),
                         "hunger": round(member.hunger),

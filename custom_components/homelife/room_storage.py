@@ -19,6 +19,7 @@ from .household import clean_household
 from .requests_rules import clean_settings, default_settings
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
+from .room_relationship import clean_rhythm
 from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
@@ -88,6 +89,8 @@ class StorageMixin:
         self.notice_state = clean_notice_state(None)
         self.last_seen = {}
         self.household_prefs = {}
+        self.user_rhythm = [0.0] * 24
+        self.rhythm_date = ""
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
@@ -156,6 +159,13 @@ class StorageMixin:
         self.notice_state = clean_notice_state(saved.get("notice_state"))
         self.last_seen = clean_last_seen(saved.get("last_seen"))
         self.household_prefs = clean_household(saved.get("household_prefs"))
+        self.user_rhythm = clean_rhythm(saved.get("user_rhythm"))
+        try:
+            self.rhythm_date = (
+                datetime.fromisoformat(saved.get("rhythm_date", "")).date().isoformat()
+            )
+        except ValueError, TypeError:
+            self.rhythm_date = ""
         restored = [clean_request(item) for item in _dict_list(saved.get("requests"))]
         self.requests = [item for item in restored if item is not None]
         self._trim_requests()
@@ -187,7 +197,10 @@ class StorageMixin:
 
     async def async_save(self, _event: Event | None = None) -> None:
         """Flush the current world, including its simulation clock."""
-        self._advance_world(dt_util.utcnow().timestamp(), schedule_save=False)
+        now = dt_util.utcnow().timestamp()
+        if self._observed_at is not None:
+            self._observe_until(now)
+        self._advance_world(now, schedule_save=False)
         await self.store.async_save(self._storage_data())
 
     @callback
@@ -228,4 +241,6 @@ class StorageMixin:
                 axis: dict(stat) for axis, stat in self.household_prefs.items()
             },
             "last_seen": dict(self.last_seen),
+            "user_rhythm": list(self.user_rhythm),
+            "rhythm_date": self.rhythm_date,
         }

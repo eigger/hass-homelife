@@ -75,8 +75,7 @@ export class ViewResidentMethods {
     const activity = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;
-    this.setText(".player-bond", `${copy.playerBond}: ${player?.bond ?? 0}/100`);
-    this.setText(".player-dialog", player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "") : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt);
+    this.setText(".player-dialog", player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "") : member?.daily_talk ? copy[`dailyTalk_${member.daily_talk}`] : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt);
     for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
       button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);
       button.disabled = this.pending || !this.live || !player?.can_interact;

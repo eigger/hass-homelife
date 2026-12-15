@@ -168,7 +168,7 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
         assert greeting["success"]
         assert greeting["result"]["reaction"] == "reading"
         assert (mori.energy, mori.hunger) == before
-        assert mori.player_bond == 1
+        assert mori.relationship["familiarity"] == 0.25
         response = await _command(
             client, "interact_resident", resident_id=cat_id, interaction="pet"
         )
@@ -185,9 +185,9 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     assert await hass.config_entries.async_setup(entry.entry_id)
     snapshot = await _room(await hass_ws_client())
     mori = next(r for r in snapshot["apartment"]["residents"] if r["id"] == "mori")
-    assert mori["player"]["bond"] == 1
+    assert mori["relationship"]["familiarity"] == 0.25
     pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
-    assert pet["player"]["bond"] == 1 and not pet["player"]["can_interact"]
+    assert pet["relationship"]["familiarity"] == 0.25 and not pet["player"]["can_interact"]
     assert pet["player"]["reaction"] == "pet_cat"
     await _advance(hass, freezer, 16)
     snapshot = await _room(await hass_ws_client())
@@ -237,7 +237,7 @@ async def test_sleeping_pet_interaction_does_not_boost_fun(hass, entry, hass_ws_
     )
     assert result["result"]["reaction"] == "sleepy"
     assert member.fun == pytest.approx(20)
-    assert member.player_bond == 1
+    assert member.relationship["familiarity"] == 0.25
 
 
 async def test_play_raises_awake_resident_fun(
@@ -259,7 +259,7 @@ async def test_play_raises_awake_resident_fun(
     )
     assert result["success"] and result["result"]["reaction"] == "play"
     assert resident.fun == pytest.approx(48)
-    assert resident.player_bond == 1
+    assert resident.relationship["familiarity"] == 0.25
 
 
 async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(

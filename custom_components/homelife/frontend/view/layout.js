@@ -35,7 +35,6 @@ export const dioramaLayout = `
               <label><span data-diorama-text="needFun"></span><meter min="0" max="100" class="need-fun"></meter><output class="need-fun-value"></output></label>
             </div>
             <div class="resident-player">
-              <strong class="player-bond"></strong>
               <p class="player-dialog" role="status"></p>
               <div class="player-actions">
                 <button type="button" data-diorama-action="interact-resident" data-interaction="greet" data-diorama-text="interactionGreet"></button>

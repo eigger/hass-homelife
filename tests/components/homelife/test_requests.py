@@ -457,13 +457,13 @@ def test_pending_expires_after_45_minutes(house):
     """Unanswered requests quietly lapse; nobody is penalized."""
     request = house.asked()
     member = house.runtime.apartment.residents["a"]
-    before = (member.player_bond, dict(member.expected_accept))
+    before = (member.relationship["familiarity"], dict(member.expected_accept))
     house.run(request["created_at"] + 44 * 60 - house.now)
     assert request["state"] == "pending"
     house.run(2 * 60)
     assert (request["state"], request["resolution"]) == ("expired", "timeout")
     # No relationship value moves; the expectation barely does (nobody answered).
-    assert member.player_bond == before[0]
+    assert member.relationship["familiarity"] == before[0]
     assert 0.55 < member.expected_accept["heat"] < before[1]["heat"]
     assert {k: v for k, v in member.expected_accept.items() if k != "heat"} == {
         k: v for k, v in before[1].items() if k != "heat"
@@ -513,7 +513,7 @@ def test_decline_picks_another_way_and_costs_nothing(house):
     member = house.runtime.apartment.residents["a"]
     before = member.discomfort["cold"]["coping"]
     snapshot = (
-        member.player_bond,
+        member.relationship["familiarity"],
         dict(member.expected_accept),
         dict(member.coping_value),
     )
@@ -526,7 +526,7 @@ def test_decline_picks_another_way_and_costs_nothing(house):
     after = member.discomfort["cold"]["coping"]
     assert after and after != before
     assert member.discomfort["cold"]["avoid"] == before
-    assert (member.player_bond, member.expected_accept, member.coping_value) == snapshot
+    assert (member.relationship["familiarity"], member.expected_accept, member.coping_value) == snapshot
     assert house.runtime.journal[-1]["event"] == "request_declined"
     # The same need does not immediately ask again: the kind is on cooldown.
     house.run(1800)
