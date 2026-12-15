@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 
 from homeassistant.util import dt as dt_util
 
+from . import stories
+
 DAILY_LIMIT = 2.0
 
 
@@ -41,6 +43,10 @@ def clean_relationship(value):
         "shared": [x for x in value.get("shared", []) if isinstance(x, str)][:100]
         if isinstance(value.get("shared"), list)
         else [],
+        # P10: the one story told today, what was told, and what was gone through.
+        "story": stories.clean_story(value.get("story")),
+        "told": stories.clean_told(value.get("told")),
+        "events": stories.clean_events(value.get("events")),
     }
 
 
@@ -100,6 +106,61 @@ class RelationshipMixin:
                 add_familiarity(member, start, seconds / 3600.0)
             start = end
 
+    def _story_candidates(self, member, date):
+        """What happened to this resident on this local date."""
+        return stories.candidates(
+            member.id,
+            date,
+            local_date,
+            memories=self.memories,
+            requests=self.requests,
+            events=member.relationship["events"],
+        )
+
+    def _pick_story(self, member, date, hour):
+        """Today's story for this resident, if it is theirs to tell in this hour.
+
+        One resident per household tells a story in an hour: the one whose story is
+        most salient (a hash of date, hour and id breaks ties, so it is fair and
+        stable). The others greet as usual and tell nothing today.
+        """
+        if self._onboarding_pinned(member):
+            return None
+        slot = f"{date}:{hour}"
+        residents = sorted(self.apartment.residents.values(), key=lambda m: m.id)
+        if any(
+            (other.relationship["story"] or {}).get("slot") == slot
+            for other in residents
+            if other.id != member.id
+        ):
+            return None
+        winner = None
+        for other in residents:
+            rel = other.relationship
+            if self._onboarding_pinned(other) or (
+                other.id != member.id and rel["talk_date"] == date
+            ):
+                continue
+            top = stories.best(
+                self._story_candidates(other, date), rel["told"], f"{date}:{other.id}"
+            )
+            if top is None:
+                continue
+            rank = (top[1]["salience"], stories.unit(f"{slot}:{other.id}"))
+            if winner is None or rank > winner[0]:
+                winner = (rank, other.id, top[1])
+        if winner is None or winner[1] != member.id:
+            return None
+        story = winner[2]
+        return {
+            "id": story["id"],
+            "kind": story["kind"],
+            "key": story["key"],
+            "params": story["params"],
+            "date": date,
+            "slot": slot,
+        }
+
     def _relationship_talk(self, member, now):
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         self._decay_rhythm(local.date().isoformat())
@@ -107,13 +168,31 @@ class RelationshipMixin:
         if self.user_rhythm[local.hour] < 1800:
             return None
         date = local.date().isoformat()
-        if member.relationship["talk_date"] != date:
-            member.relationship["talk_date"] = date
-            member.relationship["talk_until"] = now + 60
-            member.relationship["talk_hour"] = local.hour
+        rel = member.relationship
+        if rel["talk_date"] != date:
+            story = self._pick_story(member, date, local.hour)
+            rel["talk_date"] = date
+            rel["talk_until"] = now + 60
+            rel["talk_hour"] = local.hour
+            rel["story"] = story
+            if story:
+                rel["told"] = [*rel["told"], story["id"]][-stories.MAX_TOLD :]
             self.store.async_delay_save(self._storage_data, 1)
-        if member.relationship.get(
-            "talk_hour"
-        ) == local.hour and now < member.relationship.get("talk_until", 0):
-            return "familiar" if member.relationship["familiarity"] >= 10 else "new"
+        if rel.get("talk_hour") == local.hour and now < rel.get("talk_until", 0):
+            return "familiar" if rel["familiarity"] >= 10 else "new"
+        return None
+
+    def _daily_story(self, member, now):
+        """The story being told right now as {kind, key, params}, else None."""
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        rel = member.relationship
+        story = rel["story"]
+        if (
+            story
+            and story["date"] == local.date().isoformat()
+            and rel["talk_date"] == story["date"]
+            and rel["talk_hour"] == local.hour
+            and now < rel["talk_until"]
+        ):
+            return {k: story[k] for k in ("kind", "key", "params")}
         return None

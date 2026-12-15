@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
-import { residentThought, residentActivityKey, localizedHabit, adaptationLines } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { residentThought, residentActivityKey, localizedHabit, adaptationLines, storyText, STORY_KEYS } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("residentThought and localizedHabit prioritize comfort, needs, reactions and activities", () => {
   assert.equal(residentThought({ comfort: "cold", needs: { energy: 5 } }), "cold");
@@ -83,4 +83,24 @@ test("shared memories are recalled only during a learned-hour conversation", () 
   assert.equal(residentThought({ memory_recall: "first_snow", daily_talk: "new" }), "recall_first_snow");
   assert.equal(residentThought({ memory_recall: "first_snow" }), "resting");
   assert.equal(residentThought({ memory_recall: "first_snow", daily_talk: "new", comfort: "cold" }), "cold");
+});
+
+test("a story told today replaces the plain greeting and recall, in both languages", () => {
+  const story = { kind: "request", key: "request_verified", params: { request_kind: "heat" } };
+  assert.equal(residentThought({ daily_talk: "new", daily_story: story }), "story_request_verified");
+  assert.equal(residentThought({ daily_talk: "new", memory_recall: "first_snow", daily_story: { kind: "memory", key: "memory_first_snow", params: {} } }), "story_memory_first_snow");
+  // No greeting window, a needy resident, or an unknown key: the story is not shown.
+  assert.equal(residentThought({ daily_story: story, activity: "rest" }), "resting");
+  assert.equal(residentThought({ daily_talk: "new", daily_story: story, comfort: "cold" }), "cold");
+  assert.equal(residentThought({ daily_talk: "new", daily_story: { kind: "x", key: "nope", params: {} } }), "daily_talk_new");
+  for (const copy of [messages.en, messages.ko]) {
+    for (const key of STORY_KEYS) {
+      assert.ok(copy[`emotion_story_${key}`] && copy[`thought_story_${key}`], key);
+    }
+    assert.equal(storyText(copy, story).includes("{"), false);
+    assert.ok(storyText(copy, story).includes(copy.request_kind_heat));
+    assert.ok(storyText(copy, { kind: "memory", key: "milestone_habit", params: { activity: "cook" } }).includes(copy.habit_cook));
+    assert.equal(storyText(copy, { key: "unknown", params: {} }), null);
+    assert.equal(storyText(copy, null), null);
+  }
 });

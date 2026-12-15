@@ -10,6 +10,7 @@ from collections.abc import Iterable, Mapping
 from hashlib import sha256
 from typing import Any, Protocol
 
+from . import stories
 from .const import PET_KINDS, REQUEST_KINDS
 
 TRAIT_KEYS = ("sociability", "activity", "sensitivity", "independence", "curiosity")
@@ -64,6 +65,12 @@ HUMIDITY_IDEAL_OFFSET = 3.0
 HUMIDITY_PRESSURE = 2.5  # discomfort per percentage point beyond the band
 HUMIDITY_MOVE_DELTA = 8.0  # another room must be this many points better
 HUMIDITY_REFUGE_MARGIN = 5.0
+# Humidity cannot be asked for, so coping with it never ends by itself. After this
+# long the resident has done what they can and carries on with the day for a while
+# (then tries again if the air is still bad).
+HUMIDITY_COPE_SECONDS = 1200.0
+HUMIDITY_CALM_SECONDS = 3 * 3600.0
+WET_WEATHER = ("rainy", "pouring", "snowy", "snowy-rainy", "lightning-rainy", "hail")
 
 # Illuminance (lux): the light a reader needs. A real reading refines how dark an
 # unlit room is; without one the lit / unlit switch alone decides, as before.
@@ -293,9 +300,13 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
         }
         if isinstance(avoid, str) and avoid in COPING_WEIGHTS:
             result[axis]["avoid"] = avoid
-        for flag in ("learned", "escalated"):
+        for flag in ("learned", "escalated", "ran"):
             if entry.get(flag) is True:
                 result[axis][flag] = True
+        if axis in HUMIDITY_AXES and (
+            calm := clean_number(entry.get("calm_until"), 0.0, 0.0, 1e12)
+        ):
+            result[axis]["calm_until"] = calm
         if rerolls := int(clean_number(entry.get("rerolls"), 0, 0, 100)):
             result[axis]["rerolls"] = rerolls
     return result
@@ -512,7 +523,7 @@ def advance_axis(
     if entry and active:
         # After a no: the way of coping to skip, and how often it was redone; and
         # whether this episode's way of coping was already learned from or escalated.
-        for key in ("avoid", "rerolls", "learned", "escalated"):
+        for key in ("avoid", "rerolls", "learned", "escalated", "ran", "calm_until"):
             if entry.get(key):
                 result[key] = entry[key]
     return result
@@ -525,7 +536,7 @@ def apply_pressures(member, pressures: Mapping[str, float], now: float) -> bool:
         old = member.discomfort.get(axis)
         new = advance_axis(old, target, now)
         if old and old.get("active") and not (new and new["active"]):
-            close_episode(member, old, now)
+            close_episode(member, old, now, axis)
         if new is None:
             member.discomfort.pop(axis, None)
         else:
@@ -609,10 +620,20 @@ def nudge_independence(member, delta: float) -> None:
     member.traits["independence"] = round(value, 3)
 
 
-def close_episode(member, entry: Mapping[str, Any], now: float) -> None:
-    """An active discomfort ended: learn from how it went when no request was needed."""
+def close_episode(
+    member, entry: Mapping[str, Any], now: float, axis: str | None = None
+) -> None:
+    """An active discomfort ended: learn from how it went when no request was needed.
+
+    Humidity can never be asked for, so it says nothing about self-reliance, and it
+    only teaches a way of coping that actually ran (temperature can take over).
+    """
     kind = entry.get("coping")
     if not entry.get("active") or entry.get("escalated") or not kind:
+        return
+    axis = axis or COPING_AXIS.get(kind)
+    humidity = axis in HUMIDITY_AXES
+    if humidity and not entry.get("ran"):
         return
     if not entry.get("learned"):
         quick = now - float(entry.get("coping_at", 0.0)) <= COPING_SUCCESS_WINDOW
@@ -622,7 +643,56 @@ def close_episode(member, entry: Mapping[str, Any], now: float) -> None:
             COPING_OUTCOME_CLEARED if quick else COPING_OUTCOME_LATE,
         )
     if now - float(entry.get("since", now)) >= INDEPENDENCE_MIN_EPISODE:
-        nudge_independence(member, INDEPENDENCE_UP)
+        if not humidity:
+            nudge_independence(member, INDEPENDENCE_UP)
+        if kind not in PLAIN_COPING:
+            moved = kind in MOVE_KINDS
+            stories.record_event(
+                member,
+                f"{'moved' if moved else 'coped'}_{axis}",
+                now,
+                stories.HUMIDITY_SALIENCE
+                if humidity
+                else stories.MOVED_SALIENCE
+                if moved
+                else stories.COPED_SALIENCE,
+                {"axis": axis, "coping": kind},
+            )
+
+
+def pace_humidity(member, axis: str, now: float) -> bool:
+    """Bound how long humidity coping takes over the day; return whether it changed.
+
+    After HUMIDITY_COPE_SECONDS of coping the resident goes back to their routine for
+    HUMIDITY_CALM_SECONDS; the discomfort itself stays (comfort, mood), and when the
+    calm ends a way of coping is chosen again.
+    """
+    entry = member.discomfort.get(axis)
+    if not entry or not entry.get("active"):
+        return False
+    calm = entry.get("calm_until", 0.0)
+    if calm:
+        if now < calm:
+            return False
+        del entry["calm_until"]
+        return True
+    if not entry.get("coping") or now - entry.get("coping_at", 0.0) < (
+        HUMIDITY_COPE_SECONDS
+    ):
+        return False
+    entry["calm_until"] = now + HUMIDITY_CALM_SECONDS
+    entry["coping"], entry["refuge"] = None, None
+    entry.pop("ran", None)
+    entry.pop("learned", None)
+    if member.refuge and member.refuge["axis"] == axis:
+        member.refuge = None
+    return True
+
+
+def humidity_calm(member, axis: str | None, now: float) -> bool:
+    """Whether this humidity is currently being lived with as part of normal routine."""
+    entry = member.discomfort.get(axis) if axis else None
+    return bool(entry and now < entry.get("calm_until", 0.0))
 
 
 def learn_expected_accept(
@@ -713,11 +783,14 @@ def sticky_refuge(
         return room if room in lit and origin not in lit else None
     if axis in HUMIDITY_AXES:
         low, high = humidity_band(member.preferences)
-        margin = HUMIDITY_REFUGE_MARGIN
+        # A band narrower than twice the margin must still be able to hold the origin.
+        margin = min(
+            HUMIDITY_REFUGE_MARGIN, member.preferences["humidity"]["tolerance"] / 2
+        )
         readings = humidity_readings or {}
     else:
         low, high = _band(member.preferences)
-        margin = REFUGE_MARGIN
+        margin = min(REFUGE_MARGIN, member.preferences["temperature"]["tolerance"] / 2)
     here, there = readings.get(room), readings.get(origin)
     if reading_weight(here) and not low <= here.value <= high:
         return None

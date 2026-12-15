@@ -7,6 +7,26 @@ export function residentActivityKey(member) {
   return member?.coping?.kind ? `coping_${member.coping.kind}` : `act_${member?.activity}`;
 }
 
+// The stories a resident can tell about today (the backend sends only {kind, key, params}).
+export const STORY_KEYS = [
+  "memory_first_snow", "memory_rain_window", "memory_tropical_night", "memory_first_music",
+  "memory_first_request", "memory_first_interaction", "milestone_habit", "milestone_friend",
+  "request_verified", "request_naturally", "request_declined",
+  ...["coped", "moved"].flatMap((verb) => ["cold", "hot", "dark", "humid", "dry"].map((axis) => `${verb}_${axis}`)),
+];
+
+// The sentence of a story: the wording for its key, with {what} filled from its params.
+export function storyText(copy, story, field = "thought") {
+  if (!story || !STORY_KEYS.includes(story.key)) return null;
+  const text = copy?.[`${field}_story_${story.key}`];
+  if (typeof text !== "string") return null;
+  const params = story.params ?? {};
+  const what = params.request_kind ? copy[`request_kind_${params.request_kind}`]
+    : params.activity ? (copy[`habit_${params.activity}`] ?? copy[`act_${params.activity}`])
+    : params.peer;
+  return text.replace("{what}", typeof what === "string" ? what : "");
+}
+
 // Derive a small, non-persistent impression from the current simulation snapshot.
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
@@ -25,6 +45,7 @@ export function residentThought(member) {
   if (needs && Number.isFinite(needs.hunger) && needs.hunger < 40) return "hungry";
   if (needs && Number.isFinite(needs.fun) && needs.fun < 45) return "bored";
   if (member.activity === "sleep" || member.activity === "nap") return "sleepy";
+  if (member.daily_talk && member.daily_story && STORY_KEYS.includes(member.daily_story.key)) return `story_${member.daily_story.key}`;
   if (member.daily_talk && ["first_snow", "rain_window", "tropical_night", "first_music", "first_request", "first_interaction"].includes(member.memory_recall)) return `recall_${member.memory_recall}`;
   if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
   if (member.activity === "snack") return "snack";
