@@ -3,6 +3,20 @@ import { journalParticipants, matchesParticipant } from "../journal-filter.js";
 import { options } from "./catalog.js";
 
 export class ViewJournalMethods {
+  formatJournalEvent(entry) {
+    if (!entry || !this.copy) return null;
+    let text = this.copy[`journal_${entry.event}`] ?? entry.event;
+    if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
+    if (entry.event === "friend_memory") {
+      const peer = entry.peer_id === "mori" && (!entry.peer_name || entry.peer_name === "Mori")
+        ? this.copy.residentName
+        : (entry.peer_name || entry.detail);
+      text = text.replace("{friend}", peer);
+    }
+    if (entry.event.startsWith("request_")) text = text.replace("{request}", this.copy[`request_kind_${entry.detail}`] ?? entry.detail);
+    return text;
+  }
+
   refreshJournalDrawer() {
     if (!this.journalDrawerEl || !this.copy) return;
     const visible = !this.editing && this.journalOpen && !this.viewingMode;
@@ -41,10 +55,7 @@ export class ViewJournalMethods {
         }
         const textEl = document.createElement("span");
         const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
-        let text = this.copy[`journal_${entry.event}`] ?? entry.event;
-        if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
-        if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
-        if (entry.event.startsWith("request_")) text = text.replace("{request}", this.copy[`request_kind_${entry.detail}`] ?? entry.detail);
+        const text = this.formatJournalEvent(entry);
         textEl.textContent = entry.event.startsWith("season_") || entry.event === "world_reset" ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
         if (entry.kind) {
           li.classList.add("memory-card");
@@ -84,7 +95,7 @@ export class ViewJournalMethods {
     const container = this.find(".album-photos");
     const captureBtn = this.find('[data-diorama-action="capture-photo"]');
     const photoSig = `${this.albumVersion ?? 0}:${this.language}:${JSON.stringify(this.room?.memories ?? [])}:${this.copy.albumPhoto}:${this.copy.deletePhoto}:${Boolean(this.renderer)}:${this.contextLost}`;
-    if (container.dataset.sig === photoSig && container.childElementCount >= 0) {
+    if (container.dataset.sig === photoSig) {
       return;
     }
     try {
@@ -99,7 +110,7 @@ export class ViewJournalMethods {
           img.alt = this.copy.albumPhoto;
           const caption = document.createElement("figcaption");
           const memory = (this.room?.memories ?? []).find((item) => item.id === photo.memory_id);
-          const label = memory ? this.copy[`journal_${memory.event}`] : null;
+          const label = memory ? this.formatJournalEvent(memory) : null;
           caption.textContent = new Date(photo.at).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US") + (label ? ` · ${label}` : "");
           const remove = document.createElement("button");
           remove.type = "button";

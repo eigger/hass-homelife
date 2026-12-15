@@ -50,10 +50,14 @@ export class ViewRequestMethods {
     for (const request of unseenNotices(requests, seen)) {
       seen.add(request.id);
       notices.set(request.id, { request, until: now + NOTICE_MS });
-      clearTimeout(this.requestNoticeTimer);
-      this.requestNoticeTimer = setTimeout(() => this.refreshRequests(), NOTICE_MS + 50);
     }
     for (const [id, notice] of notices) if (notice.until <= now) notices.delete(id);
+    clearTimeout(this.requestNoticeTimer);
+    this.requestNoticeTimer = undefined;
+    if (notices.size) {
+      const nextExpiry = Math.min(...[...notices.values()].map((item) => item.until));
+      this.requestNoticeTimer = setTimeout(() => this.refreshRequests(), Math.max(0, nextExpiry - now) + 50);
+    }
 
     const cards = activeRequests(requests).map((request) => this.requestModel(request));
     const noticeCards = [...notices.values()]
@@ -175,11 +179,13 @@ export class ViewRequestMethods {
   }
 
   // What ended while the user was away, as short dismissible lines (at most five).
-  async loadAwaySummary() {
-    const worldId = this.room?.world_id;
+  async loadAwaySummary(expectedWorldId = this.room?.world_id) {
+    const worldId = expectedWorldId;
     try {
       const result = await this.awaySummary?.();
-      if (worldId !== this.room?.world_id) return;
+      if (this.root?.isConnected === false) return;
+      const currentWorldId = this.room?.world_id;
+      if (worldId !== undefined && currentWorldId !== undefined && worldId !== currentWorldId) return;
       const fresh = Array.isArray(result?.items) ? result.items : [];
       const known = new Set(fresh.map(({ id }) => id));
       this.awayItems = [...fresh, ...(this.awayItems ?? []).filter(({ id }) => !known.has(id))].slice(0, 5);
@@ -262,19 +268,31 @@ export class ViewRequestMethods {
     const settings = this.room?.request_settings;
     form.hidden = !this.editing || !settings;
     if (form.hidden) return;
-    if (this.editTab === "settings" && !this.requestSettingsLoading && !this.requestCandidates) {
+    if (
+      this.editTab === "settings"
+      && this.live
+      && !this.pending
+      && !this.requestSettingsLoading
+      && !this.requestCandidates
+      && !this.requestSettingsFailed
+    ) {
       this.requestSettingsLoading = true;
       void this.request("request_settings").then((data) => {
-        if (data) this.requestCandidates = data.presence_candidates ?? [];
         this.requestSettingsLoading = false;
-        form.dataset.signature = "";
-        this.refreshRequestSettings();
+        if (data) {
+          this.requestCandidates = data.presence_candidates ?? [];
+          this.requestSettingsFailed = false;
+          form.dataset.signature = "";
+          this.refreshRequestSettings();
+        } else {
+          this.requestSettingsFailed = true;
+        }
       });
     }
     const { copy } = this;
     const candidates = this.requestCandidates ?? [];
     const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id)]);
-    if (form.dataset.signature === signature || form.contains(this.root.activeElement ?? document.activeElement)) return;
+    if (form.dataset.signature === signature || form.contains(this.root.getRootNode?.()?.activeElement ?? document.activeElement)) return;
     form.dataset.signature = signature;
     form.elements.quietFrom.value = settings.quiet_hours[0];
     form.elements.quietTo.value = settings.quiet_hours[1];

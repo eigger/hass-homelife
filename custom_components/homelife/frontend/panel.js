@@ -195,6 +195,8 @@ class HomeLifePanel extends HTMLElement {
     window.removeEventListener("resize", this.resizePanel);
     this.endSubscription();
     this.unwatchConnection();
+    this.room = undefined;
+    this.lightDialogToken = (this.lightDialogToken ?? 0) + 1;
   }
 
   watchConnection() {
@@ -238,6 +240,7 @@ class HomeLifePanel extends HTMLElement {
     this.loadError = "";
     this.render();
     try {
+      let awayLoaded = false;
       const unsubscribe = await this.connection.subscribeMessage(
         (room) => {
           if (this.subscription !== subscription) return;
@@ -251,17 +254,21 @@ class HomeLifePanel extends HTMLElement {
           this.live = Boolean(room);
           this.loadError = room ? "" : "room_unavailable";
           if (worldReset) {
+            this.lightDialogToken = (this.lightDialogToken ?? 0) + 1;
             this.lightDialog.close();
             this.diorama.resetWorldView(room.id);
           }
           this.render();
+          if (room && !awayLoaded) {
+            awayLoaded = true;
+            void this.diorama.loadAwaySummary(room.world_id);
+          }
         },
         { type: "homelife/subscribe" },
         { resubscribe: false },
       );
       if (this.subscription === subscription) {
         this.unsubscribe = unsubscribe;
-        void this.diorama.loadAwaySummary();
       } else await unsubscribe();
     } catch (error) {
       if (this.subscription !== subscription) return;
@@ -315,6 +322,8 @@ class HomeLifePanel extends HTMLElement {
 
   async chooseLight() {
     const dialog = this.lightDialog;
+    if (dialog.open) return;
+    const token = (this.lightDialogToken = (this.lightDialogToken ?? 0) + 1);
     const status = dialog.querySelector(".dialog-status");
     const select = this.lightChoice;
     select.replaceChildren();
@@ -325,6 +334,8 @@ class HomeLifePanel extends HTMLElement {
     try {
       const areaId = this.room?.apartment?.spaces?.find((space) => space.id === (this.room?.lamp?.room_id || this.room?.id))?.area_id;
       const lights = rankAreaMatches(await this._hass.callWS({ type: "homelife/lights" }), areaId);
+      if (token !== this.lightDialogToken || !dialog.open || this.isConnected === false) return;
+      select.replaceChildren();
       for (const light of lights) {
         const label = [
           areaId && light.area_id === areaId ? this.copy.areaRecommended : null,
@@ -337,14 +348,14 @@ class HomeLifePanel extends HTMLElement {
           .join(" · ");
         select.add(new Option(label, light.entity_id));
       }
-      if (
-        lights.some((light) => light.entity_id === this.room?.lamp.entity_id)
-      ) {
-        select.value = this.room.lamp.entity_id;
+      const currentLampEntity = this.room?.lamp?.entity_id;
+      if (currentLampEntity && lights.some((light) => light.entity_id === currentLampEntity)) {
+        select.value = currentLampEntity;
       }
       select.disabled = lights.length === 0;
       status.textContent = lights.length ? "" : this.copy.noLights;
     } catch (error) {
+      if (token !== this.lightDialogToken || !dialog.open || this.isConnected === false) return;
       status.textContent = this.copy[this.errorKey(error)];
     }
     this.render();
@@ -374,6 +385,7 @@ class HomeLifePanel extends HTMLElement {
   }
 
   render() {
+    if (this.isConnected === false) return;
     const { room, copy } = this;
     if (!copy) return;
     this.diorama.setLoadError(Boolean(this.loadError));

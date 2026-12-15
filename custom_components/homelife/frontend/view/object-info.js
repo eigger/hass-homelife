@@ -399,8 +399,8 @@ export class ViewObjectMethods {
           .filter(Boolean)
           .map((room) => this.roomName(room))
       : [];
-    if (!isObjectMode && selected && this.room.lamp.entity_id === entityId) {
-      const bedroom = this.world.spaces.find((room) => room.id === this.room.id);
+    if (!isObjectMode && selected && this.room.lamp?.entity_id === entityId) {
+      const bedroom = this.world.spaces.find((room) => room.id === (this.room.lamp.room_id || this.room.id));
       if (bedroom) rooms.push(`${this.roomName(bedroom)} (${this.copy.lamp})`);
     }
     const selDomain = selected ? (selected.domain || selected.entity_id.split(".")[0]) : "";

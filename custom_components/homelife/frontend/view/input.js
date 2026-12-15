@@ -168,6 +168,7 @@ export class ViewInputMethods {
     this.canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.contextLost = true;
+      this.needsEnvRebuild = true;
       this.firstFrameRendered = false;
       this.resetGesture();
       this.stop();
@@ -191,6 +192,7 @@ export class ViewInputMethods {
         const renderer = this.ensureRenderer();
         if (renderer && this.room?.apartment) {
           renderer.rebuildEnvironment?.();
+          this.needsEnvRebuild = false;
           renderer.setRoom(this.room, {
             roomId: this.roomId,
             lightId: this.lightId,

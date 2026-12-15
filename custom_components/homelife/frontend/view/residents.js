@@ -31,6 +31,7 @@ export class ViewResidentMethods {
       return;
     }
     const residents = world.residents ?? [];
+    if (!residents.length) this.residentCardOpen = false;
     if (!residents.some((r) => r.id === this.selectedResidentId)) {
       this.selectedResidentId = residents[0]?.id ?? null;
     }
@@ -67,9 +68,10 @@ export class ViewResidentMethods {
       button.setAttribute("aria-pressed", String(item.id === this.selectedResidentId));
       button.setAttribute("aria-expanded", String(item.id === this.selectedResidentId && this.residentCardOpen));
     }
-    this.find(".live-resident-card").hidden = !this.residentCardOpen;
-    this.find(".diorama-stage").toggleAttribute("data-resident-open", this.residentCardOpen);
     const member = residents.find((r) => r.id === this.selectedResidentId);
+    const cardOpen = this.residentCardOpen && Boolean(member);
+    this.find(".live-resident-card").hidden = !cardOpen;
+    this.find(".diorama-stage").toggleAttribute("data-resident-open", cardOpen);
     const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
     const activity = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
@@ -98,7 +100,7 @@ export class ViewResidentMethods {
     this.setText(".live-resident-habit", habit ? `${copy.habit}: ${localizedHabit(copy, habit[0])}` : "");
     const affinity = member && Object.entries(member.affinity ?? {}).filter(([id]) => residents.some((r) => r.id === id)).sort((a, b) => b[1] - a[1])[0];
     const friend = affinity && residents.find((r) => r.id === affinity[0]);
-    this.setText(".live-resident-affinity", friend ? `${copy.sharedTime}: ${friend.name} · ${Math.floor(affinity[1] / 60)} ${copy.minutes}` : "");
+    this.setText(".live-resident-affinity", friend ? `${copy.sharedTime}: ${this.residentName(friend)} · ${Math.floor(affinity[1] / 60)} ${copy.minutes}` : "");
     const [learned = "", asks = ""] = member ? adaptationLines(member.adaptation, copy) : [];
     this.setText(".live-resident-adaptation", learned);
     this.setText(".live-resident-adaptation-asks", asks);

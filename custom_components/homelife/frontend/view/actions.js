@@ -137,6 +137,7 @@ export class ViewActionMethods {
     if (action === "delete-photo") {
       try {
         deletePhoto(localStorage, Number(button.dataset.photoIndex));
+        this.albumVersion = (this.albumVersion ?? 0) + 1;
         this.find(".album-status").textContent = "";
         this.refreshAlbum();
       } catch {
@@ -214,6 +215,7 @@ export class ViewActionMethods {
       if (action === "edit-tab") {
         this.preserveScroll(() => {
           this.editTab = button.dataset.editTab;
+          if (this.editTab === "settings") this.requestSettingsFailed = false;
           this.refresh();
         });
       } else {

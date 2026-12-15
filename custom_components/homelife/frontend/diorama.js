@@ -335,7 +335,7 @@ export class DioramaView {
   }
 
   ensureRenderer() {
-    if (this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
+    if (this.root?.isConnected === false || this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
       this.renderer.setSkyHeading(this.skyHeading);
@@ -416,6 +416,12 @@ export class DioramaView {
   disconnect() {
     this.cancelScenePreparation();
     this.stopResidentForecast();
+    clearTimeout(this.requestNoticeTimer);
+    this.requestNoticeTimer = undefined;
+    this.requestSettingsLoading = false;
+    this.requestSettingsFailed = false;
+    this.requestCandidates = undefined;
+    this.needsEnvRebuild = false;
     this.resetGesture?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
@@ -454,7 +460,7 @@ export class DioramaView {
 
   wake() {
     if (
-      this.root.hidden || document.hidden || !this.stageVisible || this.contextLost
+      this.root?.isConnected === false || this.root.hidden || document.hidden || !this.stageVisible || this.contextLost
       || !this.renderer || this.frame !== undefined
     ) return;
     this.frame = requestAnimationFrame(this.renderFrame);
@@ -544,6 +550,7 @@ export class DioramaView {
     }
     this.preserveScroll(() => this.refresh());
     requestAnimationFrame(() => {
+      if (this.root?.isConnected === false) return;
       this.renderer?.resize();
       this.wake();
     });
@@ -610,6 +617,18 @@ export class DioramaView {
   }
 
   resetWorldView(roomId) {
+    clearTimeout(this.requestNoticeTimer);
+    this.requestNoticeTimer = undefined;
+    this.requestNotices?.clear();
+    this.requestNoticesSeen?.clear();
+    this.requestsPrimed = false;
+    this.requestErrors?.clear();
+    this.requestSettingsLoading = false;
+    this.requestSettingsFailed = false;
+    this.requestCandidates = undefined;
+    this.homeQuestionResident = null;
+    this.homeConditionsRoom = null;
+    this.reasonResidentId = null;
     this.undoMoves = [];
     this.redoMoves = [];
     this.awayItems = [];
@@ -642,18 +661,25 @@ export class DioramaView {
     }
 
     const world = room?.apartment;
-    if (world && !this.renderer && !this.rendererFailed && !this.contextLost && !this.loadError && !prepareNow) {
+    if (world && !this.renderer && !this.rendererFailed && !this.contextLost && !this.loadError && !prepareNow && this.root?.isConnected !== false) {
       this.updateLoadingProgress(true);
       this.prepareScene = () => this.update(room, hass, copy, live, pending, true);
       // Let the browser paint the scene progress before synchronous WebGL setup.
       this.scenePreparationFrame ??= requestAnimationFrame(() => {
-        this.scenePreparationFrame = requestAnimationFrame(() => this.prepareScene());
+        this.scenePreparationFrame = requestAnimationFrame(() => {
+          if (this.root?.isConnected !== false) this.prepareScene?.();
+        });
       });
       return;
     }
     this.cancelScenePreparation();
     const hadRenderer = Boolean(this.renderer);
     const renderer = world && !this.loadError ? this.ensureRenderer() : this.renderer;
+    if (renderer && this.needsEnvRebuild && !this.contextLost && !this.rendererFailed && this.root?.isConnected !== false && !this.root.hidden) {
+      renderer.rebuildEnvironment?.();
+      this.needsEnvRebuild = false;
+      if (this.fallbackEl) this.fallbackEl.hidden = true;
+    }
     const rendererCreated = !hadRenderer && Boolean(renderer);
     const roomChanged = room !== this.room || (Boolean(room?.apartment) && Boolean(renderer) && !this.signature);
     if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }
