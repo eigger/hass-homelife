@@ -3,9 +3,11 @@ import { journalParticipants, matchesParticipant } from "../journal-filter.js";
 import { options } from "./catalog.js";
 
 export class ViewJournalMethods {
-  formatJournalEvent(entry) {
+  formatJournalEvent(entry, { fallbackToEvent = true } = {}) {
     if (!entry || !this.copy) return null;
-    let text = this.copy[`journal_${entry.event}`] ?? entry.event;
+    const template = this.copy[`journal_${entry.event}`];
+    if (!template) return fallbackToEvent ? entry.event : null;
+    let text = template;
     if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
     if (entry.event === "friend_memory") {
       const peer = entry.peer_id === "mori" && (!entry.peer_name || entry.peer_name === "Mori")
@@ -54,7 +56,9 @@ export class ViewJournalMethods {
           timeEl.textContent = dt.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
         }
         const textEl = document.createElement("span");
-        const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
+        const who = entry.resident_id === "mori" && (!entry.resident_name || entry.resident_name === "Mori")
+          ? this.copy.residentName
+          : entry.resident_name;
         const text = this.formatJournalEvent(entry);
         textEl.textContent = entry.event.startsWith("season_") || entry.event === "world_reset" ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
         if (entry.kind) {
@@ -110,7 +114,7 @@ export class ViewJournalMethods {
           img.alt = this.copy.albumPhoto;
           const caption = document.createElement("figcaption");
           const memory = (this.room?.memories ?? []).find((item) => item.id === photo.memory_id);
-          const label = memory ? this.formatJournalEvent(memory) : null;
+          const label = memory ? this.formatJournalEvent(memory, { fallbackToEvent: false }) : null;
           caption.textContent = new Date(photo.at).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US") + (label ? ` · ${label}` : "");
           const remove = document.createElement("button");
           remove.type = "button";

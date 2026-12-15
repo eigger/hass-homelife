@@ -315,8 +315,10 @@ export class DioramaView {
       ? new IntersectionObserver((entries) => {
           this.stageVisible = entries[0]?.isIntersecting ?? false;
           void this.ambient.setVisible(this.stageVisible && !document.hidden && !this.root.hidden).catch(() => {});
-          if (this.stageVisible) this.wake();
-          else this.stop();
+          if (this.stageVisible) {
+            if (!document.hidden && !this.root.hidden) this.recoverWebGLContext();
+            this.wake();
+          } else this.stop();
         })
       : null;
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -325,7 +327,10 @@ export class DioramaView {
     this.onVisibilityChange = () => {
       void this.ambient.setVisible(!document.hidden && this.stageVisible && !this.root.hidden).catch(() => {});
       if (document.hidden) { this.resetGesture?.(); this.stop(); }
-      else if (!this.root.hidden) this.wake();
+      else if (!this.root.hidden) {
+        this.recoverWebGLContext();
+        this.wake();
+      }
     };
     this.weather = weatherScene();
     this.rendererFailed = false;
@@ -418,6 +423,7 @@ export class DioramaView {
     this.stopResidentForecast();
     clearTimeout(this.requestNoticeTimer);
     this.requestNoticeTimer = undefined;
+    this.requestSettingsToken = (this.requestSettingsToken ?? 0) + 1;
     this.requestSettingsLoading = false;
     this.requestSettingsFailed = false;
     this.requestCandidates = undefined;
@@ -623,6 +629,7 @@ export class DioramaView {
     this.requestNoticesSeen?.clear();
     this.requestsPrimed = false;
     this.requestErrors?.clear();
+    this.requestSettingsToken = (this.requestSettingsToken ?? 0) + 1;
     this.requestSettingsLoading = false;
     this.requestSettingsFailed = false;
     this.requestCandidates = undefined;
@@ -651,10 +658,55 @@ export class DioramaView {
     this.prepareScene = undefined;
   }
 
+  recoverWebGLContext() {
+    if (
+      !this.needsEnvRebuild
+      || this.contextLost
+      || this.rendererFailed
+      || this.root?.isConnected === false
+      || this.root.hidden
+    ) return false;
+    const renderer = this.renderer ?? this.ensureRenderer();
+    if (!renderer) return false;
+    renderer.rebuildEnvironment?.();
+    this.needsEnvRebuild = false;
+    if (this.room?.apartment) {
+      renderer.setRoom(this.room, {
+        roomId: this.roomId,
+        lightId: this.lightId,
+        itemId: this.itemId,
+        openingId: this.openingId,
+        doorKey: this.doorSelection?.key ?? null,
+        lampSelected: this.lampSelected,
+      });
+      this.signature = structureSignature(this.room);
+      this.liveSignature = liveStateSignature(this.room);
+      renderer.setSeason(this.room.season);
+      this.season = this.room.season;
+      renderer.setEditMode(this.editing);
+      if (this.focused) renderer.focusRoom(this.roomId);
+      if (this.topView) renderer.setTopView(true);
+      this.restoreCamera = false;
+      renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
+      renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
+      renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+      renderer.setWeather(this.weather);
+      if (this._lastCelestialInput) {
+        renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });
+        this.lastCelestialAt = Date.now();
+      }
+    }
+    if (this.fallbackEl) this.fallbackEl.hidden = true;
+    this.updateLoadingProgress?.();
+    return true;
+  }
+
   update(room, hass, copy, live, pending, prepareNow = false) {
+    const reconnected = Boolean(live) && !this.live;
     this.copy = copy;
     this.live = live;
     this.pending = pending || !live;
+    if (reconnected) this.requestSettingsFailed = false;
     if (hass) {
       this.language = (hass.locale?.language ?? hass.language ?? "en").startsWith("ko") ? "ko" : "en";
       this.tempUnit = hass.config?.unit_system?.temperature === "°F" ? "°F" : "°C";
@@ -675,11 +727,7 @@ export class DioramaView {
     this.cancelScenePreparation();
     const hadRenderer = Boolean(this.renderer);
     const renderer = world && !this.loadError ? this.ensureRenderer() : this.renderer;
-    if (renderer && this.needsEnvRebuild && !this.contextLost && !this.rendererFailed && this.root?.isConnected !== false && !this.root.hidden) {
-      renderer.rebuildEnvironment?.();
-      this.needsEnvRebuild = false;
-      if (this.fallbackEl) this.fallbackEl.hidden = true;
-    }
+    if (renderer) this.recoverWebGLContext();
     const rendererCreated = !hadRenderer && Boolean(renderer);
     const roomChanged = room !== this.room || (Boolean(room?.apartment) && Boolean(renderer) && !this.signature);
     if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }

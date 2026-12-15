@@ -42,6 +42,8 @@ function makeElement(tag = "div") {
     add(opt) { children.push(opt); },
     close() {},
     remove() {},
+    addEventListener() {},
+    removeEventListener() {},
     setAttribute(k, v) { attributes.set(k, String(v)); },
     getAttribute(k) { return attributes.get(k) ?? null; },
     toggleAttribute(k, force) {
@@ -420,29 +422,20 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
   assert.deepEqual(statusCalls, ["dioramaUnavailable"]);
 
   // Throttled frame under prefers-reduced-motion reschedules via wake()
-  const card3 = Object.create(HomeLifeCard.prototype);
   let wakes = 0;
   let renders = 0;
-  card3.active = () => true;
-  card3.motion = { matches: true };
-  card3.lastFrame = 1000;
-  card3.wake = () => { wakes++; };
-  card3.renderer = {
-    renderer: { getContext: () => ({ isContextLost: () => false }) },
-    render: () => { renders++; },
-    isSettling: () => false,
-  };
-  // Build frame callback via constructor logic equivalent by calling HomeLifeCard constructor with minimal shadowRoot
   const origDoc = globalThis.document;
   const origMatchMedia = globalThis.window.matchMedia;
   const origResizeObserver = globalThis.ResizeObserver;
   const origIntersectionObserver = globalThis.IntersectionObserver;
+  const hasAttach = Object.hasOwn(HTMLElement.prototype, "attachShadow");
+  const protoAttach = HTMLElement.prototype.attachShadow;
+  const hasToggle = Object.hasOwn(HTMLElement.prototype, "toggleAttribute");
+  const protoToggle = HTMLElement.prototype.toggleAttribute;
   try {
     globalThis.ResizeObserver = class { observe() {} disconnect() {} };
     globalThis.IntersectionObserver = undefined;
     globalThis.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
-    // Quick direct test of frame from an instance using Object.assign on attachShadow
-    const protoAttach = HTMLElement.prototype.attachShadow;
     HTMLElement.prototype.attachShadow = function () {
       const root = makeElement();
       const canvas = makeElement("canvas");
@@ -457,7 +450,6 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
     };
     HTMLElement.prototype.toggleAttribute = () => {};
     const realCard = new HomeLifeCard();
-    HTMLElement.prototype.attachShadow = protoAttach;
 
     realCard.active = () => true;
     realCard.lastFrame = 1000;
@@ -485,7 +477,17 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
     realCard.drawRoom();
     assert.equal(rebuilt, 1);
     assert.equal(realCard.needsEnvRebuild, false);
+
+    // syncVisibility resets rendererFailed when card becomes inactive so returning retries WebGL
+    realCard.rendererFailed = true;
+    realCard.active = () => false;
+    realCard.syncVisibility();
+    assert.equal(realCard.rendererFailed, false);
   } finally {
+    if (hasAttach) HTMLElement.prototype.attachShadow = protoAttach;
+    else delete HTMLElement.prototype.attachShadow;
+    if (hasToggle) HTMLElement.prototype.toggleAttribute = protoToggle;
+    else delete HTMLElement.prototype.toggleAttribute;
     globalThis.document = origDoc;
     globalThis.window.matchMedia = origMatchMedia;
     globalThis.ResizeObserver = origResizeObserver;
@@ -630,4 +632,150 @@ test("HomeLifePanel guards disconnected render and chooseLight races/null lamp",
   };
   await panel.chooseLight();
   assert.equal(panel.lightChoice.options.length, 1);
+});
+
+test("late request_settings responses are ignored on reset/disconnect and reconnect clears requestSettingsFailed", async () => {
+  const form = makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "climateMin", "climateMax"]);
+  const view = Object.create(DioramaView.prototype);
+  let resolveReq;
+  view.copy = messages.en;
+  view.language = "en";
+  view.editing = true;
+  view.editTab = "settings";
+  view.live = true;
+  view.pending = false;
+  view.room = {
+    request_settings: { quiet_hours: ["23:00", "07:00"], daily_limit: 3, climate_min: 18, climate_max: 28, presence_entity: "" },
+  };
+  view.root = {
+    isConnected: true,
+    dataset: {},
+    getRootNode: () => ({ activeElement: null }),
+  };
+  view.find = (sel) => (sel === ".request-settings-form" ? form : makeElement());
+  view.request = () => new Promise((r) => { resolveReq = r; });
+  view.setEditing = () => {};
+  view.selectRoom = () => {};
+  view.showWholeHomeView = () => {};
+
+  view.refreshRequestSettings();
+  assert.equal(view.requestSettingsLoading, true);
+  view.resetWorldView("home");
+  resolveReq({ presence_candidates: [{ entity_id: "person.late", name: "Late" }] });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(view.requestCandidates, undefined);
+
+  // Live reconnect (false -> true) clears requestSettingsFailed
+  view.requestSettingsFailed = true;
+  view.live = false;
+  view.rendererFailed = true;
+  view.root.hidden = false;
+  view.syncResidentForecast = () => {};
+  view.source = makeElement("select");
+  view.refresh = () => {};
+  view.setText = () => {};
+  view.updateLoadingProgress = () => {};
+  view.update(undefined, null, messages.en, true, false);
+  assert.equal(view.requestSettingsFailed, false);
+});
+
+test("hidden-restored WebGL context recovers immediately when visibility returns", () => {
+  const prevResize = globalThis.ResizeObserver;
+  const prevMatchMedia = globalThis.matchMedia;
+  const prevIntersection = globalThis.IntersectionObserver;
+  const prevDoc = globalThis.document;
+  try {
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+    globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+    globalThis.IntersectionObserver = undefined;
+    const root = makeElement("section");
+    root.isConnected = true;
+    root.querySelector = () => makeElement();
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {}, createElement: (t) => makeElement(t) };
+
+    const view = new DioramaView(root, {});
+    let rebuilt = 0;
+    let setRoomCalls = 0;
+    let wakes = 0;
+    view.needsEnvRebuild = true;
+    view.contextLost = false;
+    view.rendererFailed = false;
+    view.stageVisible = true;
+    view.fallbackEl = makeElement();
+    view.fallbackEl.hidden = false;
+    view.wake = () => { wakes++; };
+    view.room = { id: "home", season: "spring", apartment: { spaces: [{ id: "home", x: 0, y: 0, width: 2, height: 2 }] } };
+    view.renderer = {
+      rebuildEnvironment: () => { rebuilt++; },
+      setRoom: () => { setRoomCalls++; },
+      setSeason: () => {},
+      setEditMode: () => {},
+      setDraft: () => {},
+      setOpeningDraft: () => {},
+      setRoomPreview: () => {},
+      setWeather: () => {},
+    };
+
+    view.onVisibilityChange();
+    assert.equal(rebuilt, 1);
+    assert.equal(setRoomCalls, 1);
+    assert.equal(view.needsEnvRebuild, false);
+    assert.equal(view.fallbackEl.hidden, true);
+    assert.equal(wakes, 1);
+  } finally {
+    globalThis.ResizeObserver = prevResize;
+    globalThis.matchMedia = prevMatchMedia;
+    globalThis.IntersectionObserver = prevIntersection;
+    globalThis.document = prevDoc;
+  }
+});
+
+test("journal preserves renamed Mori subject and album omits untranslated event IDs from captions", () => {
+  const prevStorage = globalThis.localStorage;
+  const prevDoc = globalThis.document;
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  globalThis.document = { hidden: false, createElement: (tag) => makeElement(tag) };
+
+  try {
+    savePhoto(globalThis.localStorage, "data:image/jpeg;base64,YQ==", 1000, "mem_unknown");
+
+    const view = Object.create(DioramaView.prototype);
+    Object.assign(view, ViewJournalMethods.prototype);
+    view.copy = messages.ko;
+    view.language = "ko";
+    view.editing = false;
+    view.journalOpen = true;
+    view.viewingMode = false;
+    view.journalFilter = "all";
+    view.journalDate = "";
+    view.journalResident = "";
+    view.renderer = {};
+    view.contextLost = false;
+    view.albumVersion = 1;
+    view.journalDrawerEl = makeElement();
+    view.room = {
+      journal: [{ at: 100, resident_id: "mori", resident_name: "새싹", event: "habit_memory", detail: "sleep" }],
+      memories: [{ id: "mem_unknown", at: 200, resident_id: "mori", resident_name: "새싹", event: "future_unknown_event" }],
+      unlocks: [],
+    };
+    view.world = { residents: [] };
+    const nodes = new Map();
+    view.find = (sel) => {
+      if (!nodes.has(sel)) nodes.set(sel, makeElement());
+      return nodes.get(sel);
+    };
+
+    view.refreshJournalDrawer();
+    const list = view.find(".journal-list");
+    assert.equal(list.children.length, 1);
+    assert.ok(list.children[0].children[1].textContent.startsWith("새싹"));
+
+    const caption = view.find(".album-photos").children[0].children[1].textContent;
+    assert.ok(!caption.includes("future_unknown_event"));
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.document = prevDoc;
+  }
 });

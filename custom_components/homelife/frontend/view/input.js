@@ -1,6 +1,5 @@
 import { canStartFurnitureDrag } from "../editor-gestures.js";
 import { linkedEntityForHit, createLongPress } from "../ha-area.js";
-import { structureSignature, liveStateSignature } from "../scene/state-signature.js";
 import { TOGGLEABLE_DOMAINS } from "./catalog.js";
 
 export class ViewInputMethods {
@@ -189,37 +188,8 @@ export class ViewInputMethods {
         this.lastCelestialAt = 0;
         this.restoreCamera = true;
         if (!this.root.isConnected || this.root.hidden) return;
-        const renderer = this.ensureRenderer();
-        if (renderer && this.room?.apartment) {
-          renderer.rebuildEnvironment?.();
-          this.needsEnvRebuild = false;
-          renderer.setRoom(this.room, {
-            roomId: this.roomId,
-            lightId: this.lightId,
-            itemId: this.itemId,
-            openingId: this.openingId,
-            doorKey: this.doorSelection?.key ?? null,
-            lampSelected: this.lampSelected,
-          });
-          this.signature = structureSignature(this.room);
-          this.liveSignature = liveStateSignature(this.room);
-          renderer.setSeason(this.room.season);
-          this.season = this.room.season;
-          renderer.setEditMode(this.editing);
-          if (this.focused) renderer.focusRoom(this.roomId);
-          if (this.topView) renderer.setTopView(true);
-          this.restoreCamera = false;
-          renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
-          renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
-          renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+        if (this.room?.apartment && this.recoverWebGLContext()) {
           this.condition = savedCondition;
-          renderer.setWeather(this.weather);
-          if (this._lastCelestialInput) {
-            renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });
-            this.lastCelestialAt = Date.now();
-          }
-          if (this.fallbackEl) this.fallbackEl.hidden = true;
-          this.updateLoadingProgress?.();
           this.wake();
         }
       });

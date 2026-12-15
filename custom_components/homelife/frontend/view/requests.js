@@ -276,8 +276,10 @@ export class ViewRequestMethods {
       && !this.requestCandidates
       && !this.requestSettingsFailed
     ) {
+      const token = (this.requestSettingsToken = (this.requestSettingsToken ?? 0) + 1);
       this.requestSettingsLoading = true;
       void this.request("request_settings").then((data) => {
+        if (token !== this.requestSettingsToken || this.root?.isConnected === false) return;
         this.requestSettingsLoading = false;
         if (data) {
           this.requestCandidates = data.presence_candidates ?? [];
