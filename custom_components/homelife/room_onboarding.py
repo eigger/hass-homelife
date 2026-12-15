@@ -86,8 +86,11 @@ class OnboardingMixin:
             self._command_running = False
 
     def _onboarding_pinned(self, member) -> bool:
-        """Whether this resident is held at the desk until onboarding is done."""
-        return member.id == RESIDENT_ID and self.onboarding.state != OnboardingStep.DONE
+        """Whether this resident is held at the desk during the light check."""
+        return member.id == RESIDENT_ID and self.onboarding.state in (
+            OnboardingStep.GAME_ON,
+            OnboardingStep.EXTERNAL_OFF,
+        )
 
     @callback
     def _onboarding_resume(self) -> bool:

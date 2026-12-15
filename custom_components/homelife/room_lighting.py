@@ -27,7 +27,7 @@ from .const import (
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
 )
-from .onboarding import OnboardingStep
+from .room_onboarding import OnboardingStep
 from .simulation import (
     LIGHTS_OUT_SECONDS,
     READING_KINDS,

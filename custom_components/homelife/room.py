@@ -27,10 +27,10 @@ from .const import (
     DOMAIN,
     SIGNAL_ROOM,
 )
-from .onboarding import Onboarding, OnboardingMixin
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
+from .room_onboarding import Onboarding, OnboardingMixin
 from .room_perception import PerceptionMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin

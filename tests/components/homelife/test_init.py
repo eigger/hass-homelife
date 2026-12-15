@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
 
@@ -615,6 +616,8 @@ async def test_bound_sensor_updates_are_coalesced(hass, entry, hass_ws_client, f
     """Rapid bound-sensor updates publish once; unrelated attributes are ignored."""
     sensor = "sensor.desk_power"
     hass.states.async_set(sensor, "1", {"unit_of_measurement": "W"})
+    # Hold Mori still so resident schedule wakes do not add snapshots here.
+    entry.runtime_data.onboarding.state = OnboardingStep.GAME_ON
     client = await hass_ws_client()
     assert (
         await _command(

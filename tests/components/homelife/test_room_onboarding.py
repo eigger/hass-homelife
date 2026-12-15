@@ -7,7 +7,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife.onboarding import OnboardingStep
+from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
 
@@ -42,8 +42,7 @@ async def test_new_world_has_mori_as_an_ordinary_resident(entry, hass_ws_client)
         "calm",
         "home",
     )
-    assert (mori["current_room_id"], mori["activity"]) == ("home", "read")
-    assert mori["furniture_id"] == "starter_desk"
+    assert mori["current_room_id"] == "home"
 
 
 async def test_onboarding_flow_end_to_end(hass, entry, hass_ws_client, freezer):
@@ -194,6 +193,7 @@ async def test_ceiling_light_lights_out_during_onboarding_leaves_no_book(
     hass, entry, hass_ws_client
 ):
     """Mori stays pinned: only the final onboarding step produces the reaction."""
+    entry.runtime_data.onboarding.state = OnboardingStep.GAME_ON
     client = await hass_ws_client()
     created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
     request = {"light_id": created["result"]["light_id"], "entity_id": None}
@@ -331,6 +331,7 @@ async def test_other_residents_live_normally_during_onboarding(hass, entry, free
     """Only Mori is pinned; everyone else's needs keep moving."""
     freezer.move_to(_noon())
     runtime = entry.runtime_data
+    runtime.onboarding.state = OnboardingStep.GAME_ON
     member_id = runtime.async_add_resident("Bo", "cat", "home")
     await _advance(hass, freezer, 1)
     freezer.tick(timedelta(hours=3))
@@ -338,3 +339,57 @@ async def test_other_residents_live_normally_during_onboarding(hass, entry, free
     assert runtime.apartment.residents[member_id].hunger < 80
     assert runtime.apartment.residents["mori"].hunger == 80
     assert runtime.apartment.residents["mori"].energy == 80
+
+
+async def test_mori_is_pinned_only_during_the_light_check(hass, entry, freezer):
+    """Connect and done are free; game_on and external_off hold him at the desk."""
+    freezer.move_to(_noon())
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    states = {
+        OnboardingStep.CONNECT: False,
+        OnboardingStep.GAME_ON: True,
+        OnboardingStep.EXTERNAL_OFF: True,
+        OnboardingStep.DONE: False,
+    }
+    for state, pinned in states.items():
+        runtime.onboarding.state = state
+        assert runtime._onboarding_pinned(mori) is pinned
+    assert not runtime._onboarding_pinned(
+        runtime.apartment.residents[runtime.async_add_resident("Bo", "cat", "home")]
+    )
+
+
+async def test_mori_lives_normally_without_a_lamp(hass, entry, freezer):
+    """A home that never binds a lamp keeps Mori's needs moving."""
+    freezer.move_to(_noon())
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    await _advance(hass, freezer, 1)
+    assert runtime.onboarding.state == OnboardingStep.CONNECT
+    before = (mori.energy, mori.hunger, mori.fun)
+    freezer.tick(timedelta(hours=3))
+    runtime._advance_world(dt_util.utcnow().timestamp())
+    assert (mori.energy, mori.hunger, mori.fun) != before
+
+
+async def test_removing_the_lamp_mid_onboarding_unpins_mori(hass, entry, freezer):
+    """Back in connect Mori resumes his life without a catch-up burst."""
+    freezer.move_to(_noon())
+    runtime = entry.runtime_data
+    runtime.async_bind(LIGHT)
+    await _advance(hass, freezer, 1)
+    mori = runtime.apartment.residents["mori"]
+    assert runtime._onboarding_pinned(mori)
+    freezer.tick(timedelta(hours=5))
+    runtime._advance_world(dt_util.utcnow().timestamp())
+    held = (mori.hunger, mori.energy)
+    assert held == (80, 80)  # frozen while pinned
+    runtime.async_remove_lamp()
+    assert runtime.onboarding.state == OnboardingStep.CONNECT
+    assert not runtime._onboarding_pinned(mori)
+    runtime._advance_world(dt_util.utcnow().timestamp())
+    assert (mori.hunger, mori.energy) == held
+    freezer.tick(timedelta(hours=1))
+    runtime._advance_world(dt_util.utcnow().timestamp())
+    assert (mori.hunger, mori.energy) != held

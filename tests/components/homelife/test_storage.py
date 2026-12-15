@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.const import DOMAIN
-from custom_components.homelife.onboarding import OnboardingStep
+from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
 
@@ -262,6 +262,7 @@ async def test_downtime_does_not_move_a_pinned_moris_needs(
 ):
     """Offline hours pass for everyone but Mori while onboarding is unfinished."""
     data = _seed_world(hass_storage)
+    data["onboarding"] = {"state": "game_on", "light_id": LIGHT}
     now = dt_util.utcnow().timestamp()
     for member in data["apartment"]["residents"]:
         member.update(
@@ -270,7 +271,7 @@ async def test_downtime_does_not_move_a_pinned_moris_needs(
     entry, room = await _setup(hass, hass_ws_client)
     mori = next(r for r in room["apartment"]["residents"] if r["id"] == "mori")
     assert mori["needs"]["energy"] == 70
-    assert entry.runtime_data.onboarding.state == OnboardingStep.CONNECT
+    assert entry.runtime_data.onboarding.state == OnboardingStep.GAME_ON
 
 
 async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):

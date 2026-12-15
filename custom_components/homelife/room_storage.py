@@ -17,7 +17,7 @@ from .apartment import Apartment
 from .const import (
     DOMAIN,
 )
-from .onboarding import Onboarding, OnboardingStep
+from .room_onboarding import Onboarding, OnboardingStep
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
 from .simulation import RESIDENT_ID, ROOM_ID

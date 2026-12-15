@@ -6,8 +6,8 @@ import pytest
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife.onboarding import OnboardingStep
 from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
 
@@ -156,8 +156,9 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     runtime.light = STATE_ON
     cat = runtime.apartment.residents[cat_id]
     cat.fun = 45
+    runtime.onboarding.state = OnboardingStep.GAME_ON
     mori = runtime.apartment.residents["mori"]
-    before = (mori.energy, mori.hunger, mori.planned_activity)
+    before = (mori.energy, mori.hunger)
     with patch.object(
         type(hass.services), "async_call", new_callable=AsyncMock
     ) as call_service:
@@ -166,7 +167,7 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
         )
         assert greeting["success"]
         assert greeting["result"]["reaction"] == "reading"
-        assert (mori.energy, mori.hunger, mori.planned_activity) == before
+        assert (mori.energy, mori.hunger) == before
         assert mori.player_bond == 1
         response = await _command(
             client, "interact_resident", resident_id=cat_id, interaction="pet"

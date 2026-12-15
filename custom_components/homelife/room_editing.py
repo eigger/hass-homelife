@@ -22,7 +22,7 @@ from .const import (
     ENTITY_LINK_DOMAINS,
     VALID_ROTATIONS,
 )
-from .onboarding import OnboardingStep
+from .room_onboarding import OnboardingStep
 from .simulation import READING_KINDS, RESIDENT_ID
 
 DEFAULT_ROOM_NAMES = {
