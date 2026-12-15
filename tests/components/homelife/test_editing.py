@@ -1,6 +1,5 @@
 """Exercise floor-plan, furniture, opening, finish and entity editing."""
 
-
 from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 
@@ -26,7 +25,6 @@ async def test_remove_fixture_and_end_room(hass, entry, hass_ws_client):
     assert apartment["lights"] == []
     assert [space["id"] for space in apartment["spaces"]] == ["home", "hall"]
     assert [door["rooms"] for door in apartment["doors"]] == [["home", "hall"]]
-
 
 
 async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_client):
@@ -95,7 +93,6 @@ async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_cli
     assert await hass.config_entries.async_setup(entry.entry_id)
     restored = await _room(await hass_ws_client())
     assert restored["apartment"] == apartment
-
 
 
 async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_client):
@@ -167,7 +164,6 @@ async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_c
     assert (await _room(await hass_ws_client()))["apartment"] == after
 
 
-
 async def test_chair_placement_and_removal_persist_before_light_setup(
     hass, entry, hass_ws_client
 ):
@@ -187,7 +183,6 @@ async def test_chair_placement_and_removal_persist_before_light_setup(
     assert (await _room(await hass_ws_client()))["chair"]["position"] == chair["spots"][
         "corner"
     ]
-
 
 
 async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_client):
@@ -276,7 +271,6 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
     assert bed["result"]["item_id"] not in {item["id"] for item in after}
 
 
-
 async def test_starter_objects_and_openings_can_be_cleared_and_placed(
     hass, entry, hass_ws_client
 ):
@@ -358,7 +352,6 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
     assert reloaded["openings"] == snapshot["openings"]
 
 
-
 async def test_custom_room_size_and_resize_survives_reload(hass, entry, hass_ws_client):
     """Custom room sizes on add and resizing existing rooms validate and persist."""
     client = await hass_ws_client()
@@ -394,7 +387,6 @@ async def test_custom_room_size_and_resize_survives_reload(hass, entry, hass_ws_
     assert (by_id["home"]["width"], by_id["home"]["height"]) == (2, 3)
 
 
-
 async def test_room_name_persists_and_room_can_be_deleted(hass, entry, hass_ws_client):
     """Create, rename, reload, find and remove a room through the admin API."""
     client = await hass_ws_client()
@@ -426,7 +418,6 @@ async def test_room_name_persists_and_room_can_be_deleted(hass, entry, hass_ws_c
     )
 
 
-
 async def test_weather_source_is_validated_saved_and_reset(hass, entry, hass_ws_client):
     """Weather preferences can be shared by panels and reset to automatic."""
     source = "weather.home"
@@ -454,7 +445,6 @@ async def test_weather_source_is_validated_saved_and_reset(hass, entry, hass_ws_
     assert (await _room(await hass_ws_client()))["weather_entity_id"] == source
     assert (await _command(client, "set_weather_source", entity_id=None))["success"]
     assert (await _room(await hass_ws_client()))["weather_entity_id"] is None
-
 
 
 async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_client):
@@ -508,7 +498,6 @@ async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_cl
     assert stale["error"]["message"] == "fixture_moved"
     fixture = entry.runtime_data.apartment.lights[light_id]
     assert (fixture.x, fixture.y) == (60, 70)
-
 
 
 async def test_move_opening_and_door_survives_reload(hass, entry, hass_ws_client):
@@ -598,7 +587,6 @@ async def test_move_opening_and_door_survives_reload(hass, entry, hass_ws_client
     )
 
 
-
 async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_client):
     """Ceiling lights and the bedroom desk lamp can move across rooms or be removed."""
     client = await hass_ws_client()
@@ -667,7 +655,6 @@ async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_clie
     after_remove = await _room(await hass_ws_client())
     assert after_remove["lamp"]["hidden"] is True
     assert after_remove["lamp"]["entity_id"] is None
-
 
 
 async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client):
@@ -794,7 +781,6 @@ async def test_object_entity_and_sensor_linking(hass, entry, hass_ws_client):
     assert final_bindings == {}
 
 
-
 async def test_rotate_and_rename_objects_persist_and_prune(hass, entry, hass_ws_client):
     """Furniture rotation and custom object names persist across reload and prune on delete."""
     client = await hass_ws_client()
@@ -876,7 +862,6 @@ async def test_rotate_and_rename_objects_persist_and_prune(hass, entry, hass_ws_
     after = (await _room(await hass_ws_client()))["apartment"]
     assert after["rotations"] == {}
     assert after["labels"] == {f"fixture:{light_id}": "Main Light"}
-
 
 
 async def test_interior_finishes_persist_reset_and_follow_deletion(
@@ -980,7 +965,6 @@ async def test_interior_finishes_persist_reset_and_follow_deletion(
     ) == ("default",) * 4
     assert not any(space["id"] == "kitchen" for space in snap["spaces"])
     assert not any(item["id"] == item_id for item in snap["furniture"])
-
 
 
 async def test_furniture_history_restores_identity_and_rejects_stale_changes(
@@ -1135,7 +1119,6 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
     assert unsupported["error"]["message"] == "history_unsupported"
 
 
-
 async def test_room_area_link_persists_and_stale_area_can_be_cleared(
     hass, entry, hass_ws_client
 ):
@@ -1171,7 +1154,6 @@ async def test_room_area_link_persists_and_stale_area_can_be_cleared(
     )
 
 
-
 async def test_area_registry_unavailable_keeps_entity_picker_usable(
     hass, entry, hass_ws_client, monkeypatch
 ):
@@ -1194,4 +1176,3 @@ async def test_area_registry_unavailable_keeps_entity_picker_usable(
     assert (await _command(client, "set_room_area", room_id="home", area_id=None))[
         "success"
     ]
-

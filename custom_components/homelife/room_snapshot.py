@@ -209,8 +209,10 @@ class SnapshotMixin:
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
         reserved: set[str] = set()
+
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+
         for member in sorted(
             self.apartment.residents.values(), key=lambda item: item.id
         ):
