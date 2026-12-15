@@ -9,6 +9,7 @@ import { ViewRefreshMethods } from "./view/refresh.js";
 import { ViewPlacementMethods } from "./view/placement.js";
 import { ViewObjectMethods } from "./view/object-info.js";
 import { ViewResidentMethods } from "./view/residents.js";
+import { ViewHomeConditionMethods } from "./view/home-conditions.js";
 import { ViewJournalMethods } from "./view/journal.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { installMixin } from "./class-mixin.js";
@@ -36,6 +37,7 @@ export class DioramaView {
     this.areaLoading = false;
     this.areaError = false;
     this.areaToken = 0;
+    this.roomAreaRows = new Map();
     this.openLampDialog = openLampDialog;
     this.onHeadingChange = onHeadingChange;
 
@@ -113,6 +115,12 @@ export class DioramaView {
       this.request("set_weather_source", { entity_id: this.source.value || null }),
     );
     this.roomSelect.addEventListener("change", () => this.selectRoom(this.roomSelect.value));
+    this.find(".home-conditions-room").addEventListener("change", (event) => {
+      this.homeConditionsRoom = event.target.value;
+      this.refreshHomeConditions();
+      this.overlayCache = null;
+      this.wake();
+    });
     const qualitySelect = this.find(".quality-select");
     qualitySelect.value = this.quality;
     qualitySelect.addEventListener("change", () => {
@@ -169,13 +177,22 @@ export class DioramaView {
       const name = event.currentTarget.elements.roomName.value.trim();
       if (name && (await this.request("rename_space", { room_id: this.roomId, name }))) this.refresh();
     });
-    this.find(".room-area-form [name=area]").addEventListener("change", () => {
-      const space = this.world?.spaces.find((item) => item.id === this.roomId);
-      if (space) this.refreshRoomArea(space);
-    });
-    this.find(".room-area-form").addEventListener("submit", async (event) => {
+    this.find(".room-area-list").addEventListener("change", () => this.refreshRoomAreas());
+    this.find(".room-area-list").addEventListener("toggle", (event) => {
+      if (event.target.open) this.refreshRoomAreas();
+    }, true);
+    this.find(".room-area-list").addEventListener("submit", async (event) => {
       event.preventDefault();
-      await this.request("set_room_area", { room_id: this.roomId, area_id: event.currentTarget.elements.area.value || null });
+      const form = event.target;
+      const roomId = form.closest(".room-area-row")?.dataset.roomId;
+      const room = this.world?.spaces.find(({ id }) => id === roomId);
+      const areaId = form.elements.area.value;
+      if (!room || form.hidden || form.querySelector('[type="submit"]').disabled || !areaId) return;
+      await this.request("set_room_area", {
+        room_id: roomId,
+        area_id: areaId,
+        expected_area_id: room.area_id ?? null,
+      });
     });
     this.find(".room-finish-form").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -381,6 +398,7 @@ export class DioramaView {
 
   disconnect() {
     this.cancelScenePreparation();
+    this.stopResidentForecast();
     this.resetGesture?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
@@ -634,6 +652,7 @@ export class DioramaView {
     const preference = room?.weather_entity_id;
     const { entities, id, state } = chooseWeather(hass?.states, preference);
     const condition = live && hasWeather(state) ? state.state : undefined;
+    this.syncResidentForecast(hass, condition ? id : null);
     const temperature = condition ? state.attributes?.temperature : undefined;
     const unit = state?.attributes?.temperature_unit ?? hass?.config?.unit_system?.temperature ?? "";
     const weather = weatherScene(condition);
@@ -853,5 +872,6 @@ installMixin(DioramaView.prototype, ViewRefreshMethods);
 installMixin(DioramaView.prototype, ViewPlacementMethods);
 installMixin(DioramaView.prototype, ViewObjectMethods);
 installMixin(DioramaView.prototype, ViewResidentMethods);
+installMixin(DioramaView.prototype, ViewHomeConditionMethods);
 installMixin(DioramaView.prototype, ViewJournalMethods);
 installMixin(DioramaView.prototype, ViewActionMethods);

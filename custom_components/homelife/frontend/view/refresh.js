@@ -322,7 +322,7 @@ export class ViewRefreshMethods {
     )) {
       button.disabled = this.pending || Boolean(button.closest(".plan-binding") && this.loadingBindings);
     }
-    this.refreshRoomArea(selected);
+    if (this.editing && this.editTab === "rooms") this.refreshRoomAreas();
     if (bindingOpen) {
       if (this.bindingLights) this.updateBindingStatus();
       else this.find(".plan-binding button[type=submit]").disabled = true;
@@ -365,21 +365,103 @@ export class ViewRefreshMethods {
     }
   }
 
-  refreshRoomArea(room) {
-    const form = this.find(".room-area-form");
-    const available = this.areas ?? [];
-    const saved = room.area_id ?? "";
-    const entries = [["", this.copy.noArea], ...available.map((area) => [area.id, area.name])];
-    if (saved && !available.some((area) => area.id === saved)) entries.push([saved, `${this.copy.areaMissing}: ${saved}`]);
-    options(form.elements.area, entries);
-    const signature = `${room.id}:${saved}`;
-    if (form.dataset.saved !== signature) { form.elements.area.value = saved; form.dataset.saved = signature; }
-    const missing = saved && !this.areaLoading && !this.areaError && !available.some((area) => area.id === saved);
-    this.find(".room-area-status").textContent = this.areaLoading ? this.copy.loading : this.areaError ? this.copy.areaUnavailable : missing ? this.copy.areaMissing : "";
-    form.elements.area.disabled = this.pending || this.areaLoading;
-    form.querySelector('[type="submit"]').disabled = this.pending || this.areaLoading;
-    form.querySelector('[data-diorama-action="import-area-name"]').disabled = this.pending || this.areaLoading || !available.some((area) => area.id === form.elements.area.value);
-    form.querySelector('[data-diorama-action="refresh-areas"]').disabled = this.pending || this.areaLoading;
+  refreshRoomAreas() {
+    const { copy, world } = this;
+    if (!copy || !world) return;
+    const list = this.find(".room-area-list");
+    const template = this.find(".room-area-row-template");
+    const areaNames = new Map((this.areas ?? []).map(({ id, name }) => [id, name]));
+    const choices = [["", copy.selectArea], ...areaNames];
+    const busy = this.pending || this.areaLoading;
+    const roomIds = new Set(world.spaces.map(({ id }) => id));
+    for (const [id, row] of this.roomAreaRows) {
+      if (!roomIds.has(id)) {
+        row.remove();
+        this.roomAreaRows.delete(id);
+      }
+    }
+
+    let next = list.firstElementChild;
+    let hasUnlinked = false;
+    for (const room of world.spaces) {
+      let row = this.roomAreaRows.get(room.id);
+      if (!row) {
+        row = template.content.firstElementChild.cloneNode(true);
+        row.dataset.roomId = room.id;
+        this.roomAreaRows.set(room.id, row);
+      }
+      if (row !== next) list.insertBefore(row, next);
+      next = row.nextElementSibling;
+      const roomName = this.roomName(room);
+      const linked = Boolean(room.area_id && room.area_name !== null);
+      const areaName = room.area_name ?? areaNames.get(room.area_id);
+      const status = row.querySelector(".room-area-status");
+      row.toggleAttribute("data-linked", linked);
+      row.querySelector(".room-area-name").textContent = roomName;
+      const label = linked ? (areaName ?? room.area_id) : room.area_id ? copy.areaMissing : copy.noArea;
+      if (status.textContent !== label) status.textContent = label;
+
+      const form = row.querySelector("form");
+      form.hidden = linked;
+      if (!linked) {
+        hasUnlinked = true;
+        const select = form.elements.area;
+        options(select, choices);
+        select.setAttribute("aria-label", copy.chooseAreaForRoom.replace("{room}", () => roomName));
+        select.disabled = busy || !areaNames.size;
+        const submit = form.querySelector('[type="submit"]');
+        submit.textContent = copy.saveArea;
+        submit.disabled = select.disabled || !areaNames.has(select.value);
+      }
+      const useName = row.querySelector(".room-area-import");
+      useName.hidden = !linked || !areaName || areaName === roomName;
+      useName.disabled = this.pending;
+      useName.textContent = copy.importAreaName;
+      useName.setAttribute("aria-label", copy.importAreaNameForRoom.replace("{room}", () => roomName));
+      this.refreshAreaSensorDetails(row, linked ? room.area_id : null);
+    }
+
+    const refresh = this.find('[data-diorama-action="refresh-areas"]');
+    refresh.hidden = !hasUnlinked;
+    refresh.disabled = busy;
+    const feedback = !hasUnlinked ? "" : this.areaLoading ? copy.loading
+      : this.areaError ? copy.areaUnavailable : areaNames.size ? "" : copy.noAreasAvailable;
+    this.setText(".room-area-feedback", feedback);
+  }
+
+  refreshAreaSensorDetails(row, areaId) {
+    const details = row.querySelector(".room-area-sensors");
+    details.hidden = !areaId;
+    if (!areaId) {
+      details.open = false;
+      return;
+    }
+
+    const sensors = this.room?.area_sensors?.[areaId] ?? [];
+    const summary = details.querySelector("summary");
+    const count = this.copy.areaSensorCount.replace("{count}", () => String(sensors.length));
+    if (summary.textContent !== count) summary.textContent = count;
+    if (!details.open) return;
+
+    const values = this.live
+      ? sensors.map((sensor) => [sensor.name, this.formatEntityState(sensor)])
+      : [];
+    const empty = details.querySelector(".room-area-sensors-empty");
+    empty.hidden = Boolean(values.length);
+    empty.textContent = this.live ? this.copy.areaSensorsEmpty : this.copy.unavailable;
+    const list = details.querySelector(".room-area-readings");
+    const signature = JSON.stringify(values);
+    if (list.dataset.values === signature) return;
+    list.dataset.values = signature;
+    list.replaceChildren(...values.map(([name, value]) => {
+      const reading = document.createElement("div");
+      const label = document.createElement("dt");
+      label.textContent = name;
+      const state = document.createElement("dd");
+      state.textContent = value;
+      reading.append(label, state);
+      return reading;
+    }));
   }
 
   refreshFinishForms(room, info, bindingOpen) {

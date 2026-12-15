@@ -56,6 +56,91 @@ test("panel keeps startup progress visible until the first home frame", async ()
   }
 });
 
+test("residents report room conditions and the editor links areas from the room list", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?home-conditions`);
+    const panel = page.locator("homelife-panel");
+    const notices = panel.locator(".resident-home-notices");
+    await notices.getByText(/Nabi.*Rain tomorrow/).waitFor();
+    await notices.getByRole("button", { name: "Dismiss resident message" }).click();
+    await panel.getByRole("button", { name: /Nabi/ }).click();
+    await panel.getByRole("button", { name: "Ask about the house" }).click();
+    const answer = panel.locator(".resident-home-conditions");
+    assert.equal(await answer.locator("select").inputValue(), "kitchen");
+    assert.match(await answer.textContent(), /43 %/);
+    assert.doesNotMatch(await answer.textContent(), /18\.5/);
+    await answer.locator("select").selectOption("home");
+    assert.match(await answer.textContent(), /18\.5 °C/);
+    assert.doesNotMatch(await answer.textContent(), /43 %/);
+    await answer.locator("select").selectOption("");
+    assert.match(await answer.textContent(), /Kitchen humidity/);
+    assert.match(await answer.textContent(), /Bedroom thermometer/);
+
+    await page.evaluate(() => {
+      window.fixture.state.room_sensors.kitchen[1].state = "open";
+      window.fixture.publish();
+    });
+    await notices.getByText(/Nabi.*window in Kitchen is open/i).waitFor();
+    await notices.getByRole("button", { name: "Dismiss resident message" }).click();
+    await page.evaluate(() => window.fixture.publish());
+    await notices.waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => window.fixture.calls.filter(({ type }) =>
+      type === "homelife/tomorrow_forecast").length), 1);
+
+    await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.setEditing(true);
+      view.selectRoom("home");
+      view.find(".diorama-sidebar").removeAttribute("data-collapsed");
+      view.find("#edit-tab-rooms").click();
+    });
+    const areas = panel.locator(".room-area-list");
+    assert.equal(await areas.locator(".room-area-row").count(), 2);
+    const bedroom = areas.locator('[data-room-id="home"]');
+    const kitchen = areas.locator('[data-room-id="kitchen"]');
+    assert.equal(await bedroom.locator(".room-area-status").textContent(), "Bedroom");
+    assert.equal(await bedroom.locator("select").isVisible(), false);
+    const bedroomSensors = bedroom.locator(".room-area-sensors");
+    const bedroomCount = bedroomSensors.locator("summary");
+    assert.equal(await bedroomCount.textContent(), "Sensors · 1");
+    assert.equal(await bedroomSensors.locator("dl").isVisible(), false);
+    await bedroomCount.click();
+    await bedroomSensors.getByText("Bedroom thermometer").waitFor();
+    assert.equal(await bedroomSensors.locator("dd").textContent(), "18.5 °C");
+    await page.evaluate(() => {
+      window.fixture.state.area_sensors.bedroom[0].state = "20";
+      window.fixture.publish();
+    });
+    await bedroomSensors.getByText("20 °C").waitFor();
+    assert.equal(await bedroomSensors.evaluate((details) => details.open), true);
+    await bedroomCount.click();
+    assert.equal(await bedroomSensors.locator("dl").isVisible(), false);
+
+    assert.equal(await kitchen.locator(".room-area-status").textContent(), "No linked area");
+    assert.equal(await kitchen.locator(".room-area-sensors").isVisible(), false);
+    const kitchenSelect = kitchen.getByRole("combobox", { name: "Home Assistant area for Kitchen" });
+    await kitchenSelect.selectOption("food_prep");
+    await page.evaluate(() => window.fixture.publish());
+    assert.equal(await kitchenSelect.inputValue(), "food_prep");
+    await kitchen.getByRole("button", { name: "Save area link" }).click();
+    await kitchen.locator(".room-area-status").filter({ hasText: /^Food prep$/ }).waitFor();
+    assert.equal(await kitchenSelect.isVisible(), false);
+    await kitchen.getByText("Sensors · 0", { exact: true }).click();
+    await kitchen.getByText("No sensors in this area.").waitFor();
+    assert.equal(await panel.locator("#diorama-room").inputValue(), "home");
+    assert.deepEqual(await page.evaluate(() => window.fixture.calls.find(({ type }) =>
+      type === "homelife/set_room_area")), {
+      type: "homelife/set_room_area", room_id: "kitchen", area_id: "food_prep", expected_area_id: null,
+    });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("real Chromium renders panel and card, preserves quality and cleans up", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({headless:true, args:["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]});

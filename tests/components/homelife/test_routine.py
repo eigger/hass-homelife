@@ -131,6 +131,39 @@ def test_adding_resident_schedules_routine_tick(hass, monkeypatch):
     assert now > 0
 
 
+def test_personalities_choose_distinct_leisure_when_needs_are_met(hass):
+    """Calm readers, playful rug users and social sitters choose different targets."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.furniture = {
+        kind: Furniture(kind, "home", kind, 50, 50)
+        for kind in ("bookcase", "rug", "sofa")
+    }
+    runtime.apartment.residents = {
+        personality: ResidentMember(
+            personality,
+            personality,
+            "person_casual",
+            "home",
+            personality=personality,
+        )
+        for personality in ("calm", "playful", "social")
+    }
+
+    residents = runtime._resident_members_snapshot(43200, {"home"})
+    assert {
+        item["personality"]: (item["activity"], item["furniture_kind"])
+        for item in residents
+    } == {
+        "calm": ("read", "bookcase"),
+        "playful": ("play", "rug"),
+        "social": ("sit", "sofa"),
+    }
+
+
 def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatch):
     """Only active, supported states on bound objects produce reactions."""
     from custom_components.homelife.apartment import Furniture, Opening

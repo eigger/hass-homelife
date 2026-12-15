@@ -1,4 +1,5 @@
 <!doctype html>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body { margin: 0 } homelife-card { display:block; height:420px }</style>
 <homelife-panel></homelife-panel>
@@ -21,6 +22,23 @@ const state = {
 const callbacks = new Set();
 const connection = new EventTarget();
 const deferInitialState = new URLSearchParams(location.search).has("defer-initial-state");
+const hasHomeConditions = new URLSearchParams(location.search).has("home-conditions");
+if (hasHomeConditions) {
+  state.local_date = "2026-12-15";
+  state.apartment.residents[0].personality = "playful";
+  Object.assign(state.apartment.spaces[0], { area_id: "bedroom", area_name: "Bedroom" });
+  state.room_sensors = {
+    home: [{ entity_id: "sensor.bedroom_temperature", name: "Bedroom thermometer",
+      device_class: "temperature", state: "18.5", unit: "°C" }],
+    kitchen: [
+      { entity_id: "sensor.kitchen_humidity", name: "Kitchen humidity",
+        device_class: "humidity", state: "43", unit: "%" },
+      { entity_id: "binary_sensor.kitchen_window", name: "Kitchen window",
+        device_class: "window", state: "closed" },
+    ],
+  };
+  state.area_sensors = { bedroom: [...state.room_sensors.home] };
+}
 connection.subscribeMessage = async (fn, message) => {
   if (message.type !== "homelife/subscribe") throw Error("Unexpected subscription");
   callbacks.add(fn);
@@ -28,8 +46,23 @@ connection.subscribeMessage = async (fn, message) => {
   return async () => callbacks.delete(fn);
 };
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
-const hass = { locale: {language:"en"}, states: {}, config: {unit_system:{temperature:"°C"}}, connection,
-  async callWS(data) { window.fixture.calls.push(data); if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return []; throw Error(`Unexpected command ${data.type}`); }
+const hass = { locale: {language:"en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
+  async callWS(data) {
+    window.fixture.calls.push(data);
+    if (hasHomeConditions && data.type === "homelife/areas") return [
+      { id: "bedroom", name: "Bedroom" }, { id: "food_prep", name: "Food prep" },
+    ];
+    if (hasHomeConditions && data.type === "homelife/set_room_area") {
+      const room = state.apartment.spaces.find(({ id }) => id === data.room_id);
+      room.area_id = data.area_id;
+      room.area_name = "Food prep";
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return [];
+    if (hasHomeConditions && data.type === "homelife/tomorrow_forecast") return { date: "2026-12-16", entity_id: "weather.home", rain: true };
+    throw Error(`Unexpected command ${data.type}`);
+  }
 };
 const panel = document.querySelector("homelife-panel"); panel.hass = hass;
 const card = document.querySelector("homelife-card"); card.setConfig({type:"custom:homelife-card", mini:true, quality:"low", room:"kitchen"}); card.hass = hass;

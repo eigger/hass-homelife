@@ -87,6 +87,8 @@ export class ViewResidentMethods {
     const friend = affinity && residents.find((r) => r.id === affinity[0]);
     this.setText(".live-resident-affinity", friend ? `${copy.sharedTime}: ${friend.name} · ${Math.floor(affinity[1] / 60)} ${copy.minutes}` : "");
     this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
+    this.refreshHomeConditions();
+    this.refreshHomeNotices();
   }
 
   refreshResidentsPanel() {
