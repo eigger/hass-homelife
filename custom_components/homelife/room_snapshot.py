@@ -1,6 +1,5 @@
 """Building the state snapshot sent to the frontend."""
 
-import math
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -22,6 +21,7 @@ from .apartment import (
     ROOM_SIZES,
 )
 from .const import PET_KINDS
+from .room_perception import normalize_weather
 from .routine import choose_activity, resident_room
 from .simulation import (
     CHAIR_SPOTS,
@@ -89,6 +89,7 @@ class SnapshotMixin:
                 "trace": asdict(room.trace) if room.trace else None,
             },
             "environment": self._environment_snapshot(),
+            "environment_view": self.perceive(now).as_dict(),
             "room_sensors": self._sensor_readings(self._room_sensor_sources),
             "area_sensors": self._sensor_readings(self._area_sensor_sources),
             "local_date": dt_util.as_local(datetime.fromtimestamp(now, UTC))
@@ -101,50 +102,16 @@ class SnapshotMixin:
 
     def _room_temperatures(self) -> dict[str, float]:
         """Read temperature sensors and climate current_temperature per room in °C."""
-        temps: dict[str, float] = {}
-        for key, entity_id in self.apartment.bindings.items():
-            kind, _, obj_id = key.partition(":")
-            if kind == "furniture":
-                obj = self.apartment.furniture.get(obj_id)
-                room_id = obj.room_id if obj else None
-            elif kind == "opening":
-                op = self.apartment.openings.get(obj_id)
-                room_id = op.room_id if op else None
-            else:
-                room_id = None
-            if not room_id or (state := self.hass.states.get(entity_id)) is None:
-                continue
-            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
-            raw_val: Any = None
-            if state.domain == "climate":
-                raw_val = state.attributes.get("current_temperature")
-                unit = unit or self.hass.config.units.temperature_unit
-            elif state.domain == "sensor" and (
-                state.attributes.get("device_class") == "temperature"
-                or unit in ("°C", "°F")
-            ):
-                raw_val = state.state
-            if raw_val in (None, "unknown", "unavailable"):
-                continue
-            try:
-                val = float(raw_val)
-            except TypeError, ValueError:
-                continue
-            if not math.isfinite(val):
-                continue
-            if unit == "°F":
-                val = (val - 32.0) * 5.0 / 9.0
-            temps[room_id] = round(val, 1)
-        return temps
+        readings = self._room_temperature_readings(dt_util.utcnow().timestamp())
+        return {
+            room_id: reading.value
+            for room_id, reading in readings.items()
+            if reading.valid
+        }
 
     def _weather_condition(self) -> str | None:
-        source = self._weather_source()
-        state = self.hass.states.get(source) if source else None
-        return (
-            state.state
-            if state and state.state not in ("unknown", "unavailable", "")
-            else None
-        )
+        reading = normalize_weather(self._weather_state(), dt_util.utcnow().timestamp())
+        return reading.value if reading.valid else None
 
     def _environment_snapshot(self) -> dict[str, Any]:
         return {

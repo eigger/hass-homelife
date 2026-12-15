@@ -32,6 +32,7 @@ from .const import (
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
+from .room_perception import PerceptionMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_VERSION, ApartmentStore, StorageMixin
@@ -78,6 +79,7 @@ class RoomRuntime(
     ResidentsMixin,
     SnapshotMixin,
     EnvironmentMixin,
+    PerceptionMixin,
 ):
     """Run one room independently of connected browsers."""
 
