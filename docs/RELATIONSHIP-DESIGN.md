@@ -295,7 +295,7 @@
 | 차원 | 의미 | 갱신 (구현) | 행동으로 드러나는 방식 |
 | --- | --- | --- | --- |
 | `familiarity` | 함께한 시간 | 패널 관찰 1시간당 +1, 상호작용 1회당 +0.25. **하루 합계 상한 2**, 0–100 | 인사 빈도, 다가와서 말 걸기(10 이상이면 `familiar`, 미만이면 `new` 대사) |
-| `trust` | 부탁해도 괜찮다는 감각 | 수락한 요청이 검증되어 Resolved가 되면 +1(상한 100). **절대 감소하지 않는다** — Declined·Expired는 변화 없음. 거절·만료는 `expected_accept`만 학습하고, 사유가 `i_like_it`인 기후 kind(heat·cool)의 거절은 추가로 집 단위 `household_prefs`를 학습한다(`room_requests._learn_from_end`) | 요청 점수에 `1.0 + trust/500` 배율(`requests_rules.relationship_factor`, 최대 ×1.2) |
+| `trust` | 부탁해도 괜찮다는 감각 | 수락한 요청이 검증되어 Resolved가 되면 +1(상한 100). **절대 감소하지 않는다** — Declined·Expired는 변화 없음. 사유가 `i_like_it`인 기후 kind(heat·cool)의 거절은 `expected_accept` 대신 집 단위 `household_prefs`를 학습하고(`expected_accept`는 바뀌지 않음), 그 밖의 모든 거절·만료는 `expected_accept`만 학습한다(`room_requests._learn_from_end`) | 요청 점수에 `1.0 + trust/500` 배율(`requests_rules.relationship_factor`, 최대 ×1.2) |
 | `understanding` | 사용자 취향·생활 이해 | **집 단위**(`household.py`): 사유가 있는 거절(“이 온도가 좋아”)과 사용자의 실제 setpoint에서 cold/hot 편안 온도를 학습. 반감기 30일, 최소 3회 관찰 후 반영 | 학습된 범위 안이면 요청 대신 자가 대처 |
 | `shared` | 공유된 경험 목록 | 추억 생성 시 참조 id 추가(최대 100개) | 회상 대사, 추억 앨범 |
 | `independence` | 주민의 자립 성향(성격+경험) | `feelings.py` trait. 스스로 해결한 경험은 올리고, 검증된 수락 요청은 내림. 시작점에서 크게 벗어나지 않게 제한 | 요청 빈도 자연 감소 |
@@ -523,7 +523,7 @@ interaction_date, shared
   - **`glare` 축은 만들지 않았다:** 방 단위 lux 하나로는 햇빛 방향·커튼 위치를 알 수 없고, 대응할 가상 대처가 마땅치 않으며(커튼은 실제 기기 제어와 이어짐), 설계 원칙(요청·실제 제어 없음)을 단순하게 유지하기 위해서다.
   - **프런트엔드:** `resident-thought.js`가 `humid`·`dry` 생각을, `strings.js`(ko·en)가 새 감정·생각·활동 라벨·학습 문구를 제공한다.
   - **저장:** `homelife.world` v1 유지. 위 §9.1의 새 필드는 모두 누락 시 기본값(P8 저장 로드 테스트).
-- **완료 기준:** 같은 습도·조도에서 선호가 다른 주민이 다르게 행동하고, 센서가 invalid·stale·없음이어도 불편·크래시가 없다. 이전 저장이 기본값으로 로드된다.
+- **완료 기준:** 같은 습도·조도에서 선호가 다른 주민이 다르게 행동하고, 센서가 invalid·없음이면 불편이 없고, stale·virtual이면 절반 가중치로만 반영되며, 어떤 경우에도 크래시가 없다. 이전 저장이 기본값으로 로드된다.
 
 ### P10. 오늘의 이야기 (계획, 시나리오 6)
 - **범위:** 학습된 `user_rhythm` 시간대에 주민이 그날 겪은 에피소드 하나를 들려준다.
