@@ -8,3 +8,15 @@ export function bubbleFits(x, y, width, height, stageWidth, stageHeight, obstacl
   return !obstacles.some((other) => rect.left < other.right && rect.right > other.left
     && rect.top < other.bottom && rect.bottom > other.top);
 }
+
+export const SHADOW_REFRESH_INTERVAL_MS = 50;
+
+// Decide whether the (manually updated) shadow map must be refreshed this frame
+// while characters move. Static scenes never refresh; when motion stops one
+// final refresh lands the shadow at the resting position.
+export function shadowRefreshDue({ moving, wasMoving, enabled, now, lastRefresh, everyFrame = false }) {
+  if (!enabled) return false;
+  if (!moving) return Boolean(wasMoving);
+  if (everyFrame || lastRefresh == null) return true;
+  return now - lastRefresh >= SHADOW_REFRESH_INTERVAL_MS;
+}

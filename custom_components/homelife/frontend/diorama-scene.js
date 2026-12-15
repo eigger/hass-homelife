@@ -3,6 +3,7 @@ import { createMaterialKit, makeRoundedPlateGeo, makeSkyTexture } from "./dioram
 import { shouldCutWall } from "./camera-walls.js";
 import { planResidentUpdates } from "./resident-diff.js";
 import { residentRoute } from "./resident-routing.js";
+import { shadowRefreshDue } from "./render-policy.js";
 import { applyCharacterMotion } from "./character-motion.js";
 import { WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "./interior-finishes.js";
 
@@ -2948,6 +2949,24 @@ export class Diorama3DRenderer {
     for (const [id, info] of this.residentGroups) {
       if (id !== "mori" && info.walk) this.advanceResidentWalk(info, dt, animateMotion);
     }
+    let residentWalking = false;
+    for (const [id, info] of this.residentGroups) {
+      if (id !== "mori" && info.walk) { residentWalking = true; break; }
+    }
+    const shadowMoving = residentWalking || Boolean(this._moriMoving);
+    if (shadowRefreshDue({
+      moving: shadowMoving,
+      wasMoving: Boolean(this._shadowWasMoving),
+      enabled: this.renderer.shadowMap.enabled,
+      now,
+      lastRefresh: this._lastShadowRefresh,
+      everyFrame: this.quality === "high",
+    })) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this._lastShadowRefresh = now;
+    }
+    this._shadowWasMoving = shadowMoving;
+    this._moriMoving = false;
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         if (id === "mori") continue;
@@ -2972,6 +2991,7 @@ export class Diorama3DRenderer {
           const wx = ax + (bx - ax) * localT - cx;
           const wz = az + (bz - az) * localT - cz;
           this.moriGroup.position.set(wx, this.moriBaseY + Math.abs(Math.sin(t * 10)) * 0.035, wz);
+          this._moriMoving = progress < 1;
         } else if (this.moriSleeping) {
           this.moriGroup.scale.setScalar(1 + Math.sin(t * 2.1) * 0.035);
         } else {
