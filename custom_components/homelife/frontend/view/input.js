@@ -221,6 +221,11 @@ export class ViewInputMethods {
       return;
     }
     const hit = this.renderer.pickAt(clientX, clientY);
+    if (!this.editing && this.residentCardOpen && hit?.type !== "resident") {
+      this.residentCardOpen = false;
+      this.refreshLiveResident();
+      this.wake();
+    }
     if (!hit) {
       if (!this.editing && this.liveEntityTarget) {
         this.liveEntityTarget = null;
@@ -280,6 +285,7 @@ export class ViewInputMethods {
       if (hit.type === "resident") {
         if (hit.roomId) this.selectRoom(hit.roomId);
         this.selectedResidentId = hit.id;
+        this.attendResident();
         this.residentCardOpen = true;
         this.refreshLiveResident();
         this.liveEntityTarget = { type: "resident", id: hit.id };

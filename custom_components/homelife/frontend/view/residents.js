@@ -22,9 +22,21 @@ const RESIDENT_KINDS = [
 const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 
 export class ViewResidentMethods {
+  attendResident() {
+    this.renderer?.focusResident?.(this.selectedResidentId, () => this.wake());
+    this.wake();
+  }
+
   refreshLiveResident() {
     const { copy, world, room } = this;
     const hud = this.find(".live-residents");
+    if (this.renderer?.residentFocus && (
+      !this.residentCardOpen || this.editing || !room ||
+      !world?.residents?.some((member) => member.id === this.renderer.residentFocus.id)
+    )) {
+      this.renderer.focusResident(null);
+      this.wake();
+    }
     hud.hidden = this.editing || !world || !room;
     if (hud.hidden || !copy) {
       this.find(".diorama-stage").removeAttribute("data-resident-open");
@@ -74,7 +86,9 @@ export class ViewResidentMethods {
     this.find(".diorama-stage").toggleAttribute("data-resident-open", cardOpen);
     const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
-    const activity = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
+    const action = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
+    const activity = member?.social_peer_id && member.activity !== "social"
+      ? [action, copy.act_social].join(" · ") : action;
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;
     const toldStory = storyText(copy, member?.daily_story);

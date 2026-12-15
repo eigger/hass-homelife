@@ -144,25 +144,25 @@ def resident_room(member, space_ids: list[str], now: float) -> str:
     if member.room_id not in space_ids or not space_ids:
         return "home"
     slot = int(now // 55) + sum(ord(ch) for ch in member.id)
-    if slot % 2 == 0 or len(space_ids) == 1:
+    return _room_for_slot(member, space_ids, slot)
+
+
+def _room_for_slot(member, space_ids, slot):
+    """Stay home for three activity ticks before a short visit."""
+    if slot % 4 != 1 or len(space_ids) == 1:
         return member.room_id
-    return space_ids[(slot // 2) % len(space_ids)]
+    return space_ids[(slot // 4) % len(space_ids)]
 
 
 def _shared_seconds(first, second, space_ids: list[str], start: int, end: int) -> int:
     """Count shared time with one room-schedule cycle and two partial intervals."""
-    cycle_slots = 2 * max(1, len(space_ids))
+    cycle_slots = 4 * max(1, len(space_ids))
     seeds = [sum(map(ord, member.id)) for member in (first, second)]
 
     def room_at_slot(member, seed, slot):
         if member.room_id not in space_ids or not space_ids:
             return "home"
-        shifted = slot + seed
-        return (
-            member.room_id
-            if shifted % 2 == 0
-            else space_ids[(shifted // 2) % len(space_ids)]
-        )
+        return _room_for_slot(member, space_ids, slot + seed)
 
     matches = [
         room_at_slot(first, seeds[0], slot) == room_at_slot(second, seeds[1], slot)

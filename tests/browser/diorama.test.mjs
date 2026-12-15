@@ -838,6 +838,32 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.ok(positions.sofa[0] < -0.18 && positions.sofa[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.dining[0] > 0.34 && positions.dining[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.desk[0] < -0.35 && positions.desk[1] < 0.03, JSON.stringify(positions));
+    // A reader keeps the book and pose until the viewer ends the interaction.
+    const panel = page.locator("homelife-panel");
+    await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();
+    await page.evaluate(() => {
+      const members = window.fixture.state.apartment.residents;
+      Object.assign(members.find((m) => m.id === "p_cozy"), {
+        activity: "sweep", furniture_id: null, furniture_kind: null, x: 55, y: 45,
+      });
+      members.find((m) => m.id === "p_glasses").activity = "nap";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      return renderer.residentGroups.get("p_glasses").sleeping;
+    });
+    assert.ok(await page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      return renderer.residentFocus?.id === "p_cozy" &&
+        renderer.residentGroups.get("p_cozy").group.userData.rig.book?.visible;
+    }));
+    await panel.locator('[data-diorama-action="close-resident"]').click();
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const info = renderer.residentGroups.get("p_cozy");
+      return !renderer.residentFocus && info.activity === "sweep" && info.group.userData.rig.prop?.visible;
+    });
     assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();

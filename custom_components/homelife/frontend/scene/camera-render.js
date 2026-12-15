@@ -206,6 +206,30 @@ export class SceneCameraRenderMethods {
     return results;
   }
 
+  focusResident(id, wake) {
+    clearTimeout(this.focusTimer);
+    if (this.residentFocus?.id !== id) {
+      this.residentFocus = null;
+      const room = this.deferredResidentRoom;
+      this.deferredResidentRoom = null;
+      if (room) this.setResidents(room);
+    }
+    if (!id) return;
+    this.residentFocus = { id };
+    // Only pause this viewer. World updates and other residents keep running.
+    this.focusTimer = setTimeout(() => {
+      this.focusResident(null);
+      wake();
+    }, 15000);
+  }
+
+  _residentAttention(id, info) {
+    if (this.residentFocus?.id !== id) return null;
+    const { position, rotation } = info.group;
+    const yaw = Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z);
+    return { focused: true, focusYaw: yaw - rotation.y };
+  }
+
   render(now, dt, animateMotion) {
     const ease = 1 - Math.exp(-9 * Math.max(dt, 0.001));
     const previousTheta = this.theta;
@@ -228,11 +252,11 @@ export class SceneCameraRenderMethods {
     }
 
     for (const [id, info] of this.residentGroups) {
-      if (info.walk) this.advanceResidentWalk(info, dt, animateMotion);
+      if (info.walk && id !== this.residentFocus?.id) this.advanceResidentWalk(info, dt, animateMotion);
     }
     let residentWalking = false;
-    for (const info of this.residentGroups.values()) {
-      if (info.walk) { residentWalking = true; break; }
+    for (const [id, info] of this.residentGroups) {
+      if (info.walk && id !== this.residentFocus?.id) { residentWalking = true; break; }
     }
     const shadowMoving = residentWalking;
     if (shadowRefreshDue({
@@ -248,18 +272,21 @@ export class SceneCameraRenderMethods {
     }
     this._shadowWasMoving = shadowMoving;
     if (!animateMotion) {
-      for (const info of this.residentGroups.values()) {
-        info.group.position.y = info.baseY;
+      for (const [id, info] of this.residentGroups) {
+        info.group.position.y = info.walk ? 0.02 : info.baseY;
         info.group.scale.setScalar(info.baseScale);
-        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, walking: Boolean(info.walk), motion: false, ...this._residentAttention(id, info) });
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
     }
     if (animateMotion) {
       const t = now / 1000;
       let idx = 0;
-      for (const info of this.residentGroups.values()) {
-        if (info.walk) {
+      for (const [id, info] of this.residentGroups) {
+        const attention = this._residentAttention(id, info);
+        if (info.walk && attention) {
+          info.group.position.y = 0.02;
+        } else if (info.walk) {
           info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
         } else if (info.sleeping) {
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
@@ -267,7 +294,7 @@ export class SceneCameraRenderMethods {
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
         idx++;
       }
       for (const tail of this.animatedTails) {
@@ -361,6 +388,8 @@ export class SceneCameraRenderMethods {
   }
 
   dispose() {
+    clearTimeout(this.focusTimer);
+    this.deferredResidentRoom = null;
     this._disposed = true;
     this._lastRoom = null;
     if (this.dirLight?.shadow?.map) {

@@ -31,6 +31,94 @@ LEISURE_PREFERENCES = {
 }
 
 
+LEISURE_ACTIVITIES = {
+    "sofa": "sit",
+    "chair": "sit",
+    "dining_table": "sit",
+    "desk": "read",
+    "bookcase": "read",
+    "kitchen_counter": "cook",
+    "rug": "play",
+    "runner_rug": "play",
+    "table": "play",
+}
+
+
+CHORES = {
+    "plant": "water_plant",
+    "washer": "laundry",
+    "kitchen_counter": "wash_dishes",
+    "bathtub": "bathe",
+}
+
+
+def _leisure_target(items, reserved, member, slot, *, fun_only=False, windows=False):
+    """Rotate through interests, chores and quiet breaks without changing HA devices."""
+    free = [item for item in items if item.id not in reserved]
+    pet = member.kind in PET_KINDS
+    choices = [
+        item
+        for item in free
+        if item.kind in LEISURE_ACTIVITIES
+        and (not pet or item.kind in ("chair", "sofa", "rug", "runner_rug"))
+        and (not fun_only or LEISURE_ACTIVITIES[item.kind] in ("read", "play"))
+    ]
+    turn = slot // 2
+    if not fun_only:
+        # A quiet reading corner supports the existing light-response routine.
+        if member.personality == "calm" and all(
+            item.kind in ("desk", "chair", "bookcase", "bed") for item in free
+        ):
+            reader = next(
+                (item for item in choices if item.kind in READING_KINDS), None
+            )
+            if reader:
+                return "read", reader
+        chores = [item for item in free if item.kind in CHORES]
+        if not pet and chores and turn % (4 if choices else 2) == 0:
+            target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
+            return CHORES[target.kind], target
+        if not choices or turn % 11 == 4:
+            bed = next((i for i in free if i.kind in ("bed", "sofa")), None)
+            if bed and (member.energy < 65 or (not choices and turn % 3 == 1)):
+                return "nap", bed
+            if windows and turn % 3 == 0:
+                return "window", None
+            if pet:
+                return "groom", None
+            if not choices and (member.energy < 60 or turn % 3 == 1):
+                return "nap", None
+            return "sweep", None
+    if not choices:
+        return "play", None
+    preferred = LEISURE_PREFERENCES.get(member.personality, ())
+    if fun_only:
+        preferred = ("rug", "runner_rug", "table")
+    favourites = [item for item in choices if item.kind in preferred]
+    pool = favourites if favourites and turn % 5 != 3 else choices
+    target = pool[turn % len(pool)]
+    return LEISURE_ACTIVITIES[target.kind], target
+
+
+def _pair_friends(awake):
+    """Pair only residents who ended up in the same room, keeping both poses."""
+    for index, (member, view) in enumerate(awake):
+        if view["social_peer_id"] is not None:
+            continue
+        for peer, other in awake[index + 1 :]:
+            if (
+                other["social_peer_id"] is None
+                and view["current_room_id"] == other["current_room_id"]
+                and member.affinity.get(peer.id, 0)
+                >= (1800 if member.personality == "social" else 3600)
+                and peer.affinity.get(member.id, 0)
+                >= (1800 if peer.personality == "social" else 3600)
+            ):
+                view["social_peer_id"] = peer.id
+                other["social_peer_id"] = member.id
+                break
+
+
 class SnapshotMixin:
     """Building the state snapshot sent to the frontend."""
 
@@ -182,7 +270,7 @@ class SnapshotMixin:
         lux_readings = self._room_illuminance_readings(now)
         weather = self._weather_condition()
         exposure = self._exposure_context(now, weather) if update_plan else None
-        space_ids = list(self.apartment.spaces)
+        space_ids = self._visit_rooms()
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
@@ -217,9 +305,7 @@ class SnapshotMixin:
                 return refuge, False
             return room_id, bool(res.refuge)
 
-        effective_rooms = {
-            res.id: base_room(res)[0] for res in self.apartment.residents.values()
-        }
+        awake = []
 
         # Pinned residents choose first so nobody takes their desk.
         for member in sorted(
@@ -288,7 +374,6 @@ class SnapshotMixin:
                         and new_refuge != current_room_id
                     ):
                         current_room_id = new_refuge
-                        effective_rooms[member.id] = current_room_id
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
@@ -325,40 +410,10 @@ class SnapshotMixin:
                         and new_refuge != current_room_id
                     ):
                         current_room_id = new_refuge
-                        effective_rooms[member.id] = current_room_id
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
-            social_peer = next(
-                (
-                    other
-                    for other in self.apartment.residents.values()
-                    if other.id != member.id
-                    and member.affinity.get(other.id, 0)
-                    >= (1800 if member.personality == "social" else 3600)
-                    and not self._onboarding_pinned(other)
-                    and effective_rooms.get(other.id) == current_room_id
-                    and other.affinity.get(member.id, 0)
-                    >= (1800 if other.personality == "social" else 3600)
-                    and choose_activity(
-                        other.energy,
-                        other.hunger,
-                        other.fun,
-                        local_hour(now),
-                        other.personality,
-                        other.habits,
-                        habit_slot=habit_slot(
-                            dt_util.as_local(datetime.fromtimestamp(now, UTC))
-                            .date()
-                            .toordinal(),
-                            other.id,
-                        ),
-                    )
-                    == "rest"
-                ),
-                None,
-            )
-
+            tv_id = None
             climate_axis = temp_axis or humidity_axis
             # While humidity is lived with (calm) the routine goes on, but the
             # resident still feels it: comfort says so, as the bubble does.
@@ -395,7 +450,9 @@ class SnapshotMixin:
             elif urgent_food:
                 activity = "cook"
             elif urgent_fun:
-                activity = "play"
+                activity, target_item = _leisure_target(
+                    room_items, reserved, member, slot, fun_only=True
+                )
             elif climate_axis:
                 fallback = f"{climate_axis}_rest"
                 kind = member.discomfort[climate_axis].get("coping") or fallback
@@ -430,71 +487,31 @@ class SnapshotMixin:
                     room_items, room_windows
                 ):
                     activity, target_item, target_window = device_reaction
-                elif social_peer and routine == "rest":
-                    activity = "social"
+                elif routine in ("sleep", "cook"):
+                    # The reservation pass below finds a free bed or cooking spot.
+                    activity = routine
                 else:
-                    preferred = {
-                        "sleep": ("bed",),
-                        "cook": ("kitchen_counter", "fridge", "dining_table"),
-                        "play": ("rug", "runner_rug", "bookcase"),
-                        "rest": (),
-                    }[routine]
-                    target_item = next(
-                        (
-                            item
-                            for kind in preferred
-                            for item in room_items
-                            if item.kind == kind
-                        ),
-                        None,
+                    activity, target_item = _leisure_target(
+                        room_items,
+                        reserved,
+                        member,
+                        slot,
+                        windows=bool(room_windows),
+                        fun_only=routine == "play",
                     )
-                    if target_item:
-                        activity = {"sleep": "sleep", "cook": "cook", "play": "play"}[
-                            routine
-                        ]
-                        if target_item.kind == "bookcase":
-                            activity = "read"
-                    elif routine != "rest":
-                        activity = routine
-                    else:
-                        candidates = [
-                            i
-                            for i in room_items
-                            if i.kind
-                            in (
-                                "sofa",
-                                "chair",
-                                "dining_table",
-                                "desk",
-                                "bookcase",
-                                "kitchen_counter",
-                                "rug",
-                                "runner_rug",
-                            )
-                        ]
-                        preferred_leisure = LEISURE_PREFERENCES.get(
-                            member.personality, ()
-                        )
-                        candidates = [
-                            item
-                            for item in candidates
-                            if item.kind in preferred_leisure
-                        ] or candidates
-                        if candidates:
-                            target_item = candidates[(slot // 2) % len(candidates)]
-                            if target_item.kind in ("sofa", "chair", "dining_table"):
-                                activity = "sit"
-                            elif target_item.kind in ("desk", "bookcase"):
-                                activity = "read"
-                            elif target_item.kind == "kitchen_counter":
-                                activity = "cook"
-                            else:
-                                activity = (
-                                    "play"
-                                    if member.personality == "playful"
-                                    or member.kind in PET_KINDS
-                                    else "rest"
-                                )
+            if activity == "tv" and target_item:
+                tv_id = target_item.id
+                target_item = next(
+                    (
+                        item
+                        for kind in ("sofa", "chair")
+                        for item in room_items
+                        if item.kind == kind and item.id not in reserved
+                    ),
+                    target_item,
+                )
+            if target_item and activity in ("tv", "nap", *CHORES.values()):
+                reserved.add(target_item.id)
 
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
@@ -593,9 +610,14 @@ class SnapshotMixin:
                 y = target_item.y
                 if target_item.kind == "tv":
                     y = min(84, y + 18)
+                elif target_item.kind == "table":
+                    y += 24 if y <= 60 else -24
                 elif target_item.kind in (
                     "kitchen_counter",
                     "bookcase",
+                    "plant",
+                    "washer",
+                    "bathtub",
                 ) or activity in ("music", "vacuum", "airflow"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
@@ -612,10 +634,6 @@ class SnapshotMixin:
                     if win.side in ("east", "west")
                     else (20 if win.side == "north" else 80)
                 )
-                furniture_id = None
-                furniture_kind = None
-            elif activity == "social":
-                x, y = 50, 50
                 furniture_id = None
                 furniture_kind = None
             else:
@@ -654,7 +672,8 @@ class SnapshotMixin:
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),
-                    "social_peer_id": social_peer.id if activity == "social" else None,
+                    "social_peer_id": None,
+                    "tv_id": tv_id,
                     "player": self._player_snapshot(
                         member.player_last_at,
                         member.player_reaction,
@@ -676,11 +695,32 @@ class SnapshotMixin:
                     },
                 }
             )
+            if (
+                not pinned
+                and not reaction
+                and not coping
+                and activity not in ("sleep", "nap", "bathe")
+            ):
+                awake.append((member, result[-1]))
             if update_plan and not pinned:
                 feelings.update_wellbeing(
                     member, now, (member.energy + member.hunger + member.fun) / 3
                 )
+        if slot_base % 3 != 1:
+            _pair_friends(awake)
         return result
+
+    def _visit_rooms(self):
+        """Schedule visits only to rooms with things to use or friends to visit."""
+        destinations = {
+            item.room_id
+            for item in self.apartment.furniture.values()
+            if item.kind in LEISURE_ACTIVITIES
+            or item.kind in CHORES
+            or item.kind in ("bed", "tv", "fridge")
+        }
+        destinations.update(res.room_id for res in self.apartment.residents.values())
+        return [key for key in self.apartment.spaces if key in destinations]
 
     def _room_context(self, room_id: str, lit_rooms: set[str]):
         """Furniture, windows and light of one room."""

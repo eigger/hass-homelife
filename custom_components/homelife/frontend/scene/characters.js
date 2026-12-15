@@ -20,6 +20,46 @@ const DEFAULT_ACCENTS = {
   robot: "#6bb7d8",
 };
 
+// Props belong to the disposable resident tree and only appear at the destination.
+function addChoreProp(group, { activity, id }) {
+  const rig = group.userData.rig;
+  if (!rig || rig.pet || rig.prop) return;
+  const prop = new THREE.Group();
+  const part = (geometry, color, x, y, z, tilt = 0) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color }));
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = tilt;
+    prop.add(mesh);
+  };
+  // A resident keeps the same tool across snapshots, even if the route changes.
+  if (activity === "sweep" && id.charCodeAt(id.length - 1) % 2) {
+    part(new THREE.BoxGeometry(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0.18);
+    part(new THREE.BoxGeometry(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.215);
+    part(new THREE.CylinderGeometry(0.012, 0.012, 0.205, 10), "#a3b6c4", 0, 0.108, 0.123, -0.54);
+    part(new THREE.CylinderGeometry(0.038, 0.033, 0.084, 12), "#d85b47", 0, 0.198, 0.079, -0.54);
+    part(new THREE.CylinderGeometry(0.04, 0.04, 0.028, 12), "#384655", 0, 0.239, 0.053, -0.54);
+  } else if (activity === "sweep") {
+    part(new THREE.CylinderGeometry(0.009, 0.009, 0.36, 8), "#99572b", 0, 0.198, 0.083, -0.38);
+    part(new THREE.BoxGeometry(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0.145);
+    for (let i = -3; i <= 3; i++) {
+      part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
+    }
+  } else if (activity === "water_plant") {
+    part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
+    part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
+    part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
+  } else if (activity === "wash_dishes") {
+    part(new THREE.CylinderGeometry(0.077, 0.055, 0.018, 18), "#eefaff", 0, 0, 0, 0.8);
+    part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
+  } else if (activity === "laundry") {
+    part(new THREE.BoxGeometry(0.18, 0.07, 0.1), "#c58957", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
+    part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
+  } else return;
+  group.add(prop);
+  rig.prop = prop;
+}
+
 export class SceneCharacterMethods {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot) {
     const g = new THREE.Group();
@@ -40,10 +80,21 @@ export class SceneCharacterMethods {
     // A book stays visible in the static pose when motion is reduced.
     if (readingBook && kind !== "mori" && !isPet) {
       const book = new THREE.Group();
-      book.position.set(0, kind === "robot" ? 0.16 : 0.15, 0.14);
-      book.rotation.x = 0.4;
-      this._addBox(book, 0.18, 0.02, 0.12, 0, 0, 0, new THREE.MeshStandardMaterial({ color: "#4e779a", roughness: 0.7 }));
-      this._addBox(book, 0.16, 0.012, 0.10, 0, 0.015, 0, new THREE.MeshStandardMaterial({ color: "#f7f1e3", roughness: 0.9 }));
+      book.position.set(0, kind === "robot" ? 0.15 : 0.17, 0.115);
+      book.rotation.x = -0.54;
+      const cover = new THREE.MeshStandardMaterial({ color: "#32618e", roughness: 0.7 });
+      const paper = new THREE.MeshStandardMaterial({ color: "#fff6da", roughness: 0.9 });
+      const ink = new THREE.MeshStandardMaterial({ color: "#7d8a95" });
+      for (const side of [-1, 1]) {
+        const page = new THREE.Group();
+        page.rotation.z = side * 0.26;
+        this._addBox(page, 0.103, 0.011, 0.134, side * 0.051, 0, 0, cover);
+        this._addBox(page, 0.095, 0.012, 0.122, side * 0.048, 0.011, 0, paper);
+        for (const line of [-0.025, 0, 0.025]) {
+          this._addBox(page, 0.062, 0.002, 0.006, side * 0.047, 0.018, line, ink);
+        }
+        book.add(page);
+      }
       g.add(book);
       g.userData.rig.book = book;
     }
@@ -84,12 +135,42 @@ export class SceneCharacterMethods {
       const existing = this.residentGroups.get(member.id);
       if (existing) existing.reaction = member.player?.reaction ?? null;
     }
+    if (this.residentFocus) {
+      if ((world.residents ?? []).some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
+      else {
+        clearTimeout(this.focusTimer);
+        this.residentFocus = this.deferredResidentRoom = null;
+      }
+    }
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
-    if (!changes.length) return;
+    // Conversation can start or stop without invalidating a seat or walking route.
+    const updateGaze = () => {
+      for (const member of world.residents ?? []) {
+        const info = this.residentGroups.get(member.id);
+        const rig = info?.group.userData.rig;
+        if (!rig) continue;
+        const peer = this.residentGroups.get(member.social_peer_id);
+        rig.talking = Boolean(peer);
+        rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
+        const target = peer?.group ?? this.furnitureGroups?.get(member.tv_id)?.group;
+        const destination = info.walk?.goal;
+        const other = peer?.walk?.goal;
+        const dx = (other ? other.x - this.worldOrigin.cx : target?.position.x)
+          - (destination ? destination.x - this.worldOrigin.cx : info.group.position.x);
+        const dz = (other ? other.y - this.worldOrigin.cz : target?.position.z)
+          - (destination ? destination.y - this.worldOrigin.cz : info.group.position.z);
+        rig.lookYaw = target ? Math.atan2(dx, dz) - info.finalRotation : 0;
+      }
+    };
+    if (!changes.length) return updateGaze();
     const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
     const { cx, cz } = this.worldOrigin;
     for (const change of changes) {
       const existing = this.residentGroups.get(change.id);
+      if (existing && this.residentFocus?.id === change.id && change.kind !== "remove") {
+        next.set(change.id, this.residentVisuals.get(change.id));
+        continue;
+      }
       const oldPosition = existing ? {
         x: existing.group.position.x + cx, y: existing.group.position.z + cz,
         roomId: existing.currentRoomId, furnitureId: existing.walk ? undefined : existing.furnitureId,
@@ -106,7 +187,7 @@ export class SceneCharacterMethods {
         continue;
       }
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
-      const sitting = ["sit", "tv"].includes(member.activity) || (member.activity === "read" && SEAT_KINDS.has(furniture?.kind));
+      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "read" && SEAT_KINDS.has(furniture?.kind));
       const sleeping = ["sleep", "nap"].includes(member.activity);
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
@@ -114,7 +195,8 @@ export class SceneCharacterMethods {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
-      const usesFurniturePose = (sleeping && furniture?.kind === "bed")
+      const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
+        || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       const anchor = usesFurniturePose ? model?.userData.residentAnchor : null;
@@ -123,9 +205,11 @@ export class SceneCharacterMethods {
       let yaw = 0;
       if (anchor) {
         target.set(anchor.x, anchor.y, anchor.z).multiply(model.scale);
-        if (sleeping) target.z += built.centeredSleepZ;
+        const sofaNap = sleeping && furniture.kind === "sofa";
+        if (sofaNap) target.x = built.centeredSleepZ;
+        else if (sleeping) target.z += built.centeredSleepZ;
         target.applyEuler(model.rotation).add(model.position);
-        yaw = furnitureYaw + anchor.yaw;
+        yaw = furnitureYaw + anchor.yaw + (sofaNap ? Math.PI / 2 : 0);
       } else if (furniture) {
         const dx = space.x + (space.width * furniture.x) / 100 - cx - rx;
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
@@ -159,6 +243,7 @@ export class SceneCharacterMethods {
         goal = route.at(-1);
       }
       if (existing && built !== existing) this._disposeResident(existing);
+      addChoreProp(built.group, member);
       built.activity = member.activity;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
@@ -175,6 +260,7 @@ export class SceneCharacterMethods {
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
+    updateGaze();
     this.residentVisuals = next;
     this.pickResidentTargets = [...this.residentRoot.children];
     this.renderer.shadowMap.needsUpdate = true;

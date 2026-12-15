@@ -199,7 +199,7 @@ class ResidentsMixin:
             for member_id, member in self.apartment.residents.items()
             if not self._onboarding_pinned(member)
         }
-        advance_social(living, list(self.apartment.spaces), now)
+        advance_social(living, self._visit_rooms(), now)
         for member in self.apartment.residents.values():
             if self._onboarding_pinned(member):
                 # Pinned during onboarding: the clock stands still.

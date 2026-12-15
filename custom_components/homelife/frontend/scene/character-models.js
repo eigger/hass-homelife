@@ -269,6 +269,7 @@ function buildHuman(g, kind, accentColor) {
   }
 
   // Soft Nendoroid/Animal-Crossing rounded head (no harsh self-shadowing across the face)
+  const firstHeadPart = g.children.length;
   const headY = 0.37;
   const headR = 0.106;
   addPart(g, new THREE.SphereGeometry(headR, 26, 22), skinMat, 0, headY, 0, {
@@ -371,6 +372,19 @@ function buildHuman(g, kind, accentColor) {
       cast: false,
     });
   }
+  pivotHead(g, rig, firstHeadPart, headY);
+}
+
+// The face, hair and accessories share one pivot for nods and attention.
+function pivotHead(group, rig, first, y) {
+  const head = new THREE.Group();
+  head.position.y = y;
+  for (const part of group.children.slice(first)) {
+    part.position.y -= y;
+    head.add(part);
+  }
+  group.add(head);
+  rig.head = head;
 }
 
 function buildPet(ctx, g, kind, accentColor, x, z) {
@@ -568,6 +582,7 @@ function buildRobot(g, accentColor) {
     rig.arms.push(shoulder);
   }
 
+  const firstHeadPart = g.children.length;
   const headY = 0.312;
   addPart(g, new THREE.SphereGeometry(0.104, 24, 18), shellMat, 0, headY, 0, { sx: 1.12, sy: 0.88, sz: 0.94 });
   addPart(g, new THREE.SphereGeometry(0.084, 20, 14), visorMat, 0, headY - 0.004, 0.036, { sx: 1.08, sy: 0.72, sz: 0.78, cast: false });
@@ -579,6 +594,7 @@ function buildRobot(g, accentColor) {
   }
   addPart(g, new THREE.CapsuleGeometry(0.008, 0.052, 4, 8), darkMat, 0, headY + 0.11, 0);
   addPart(g, new THREE.SphereGeometry(0.022, 12, 10), new THREE.MeshBasicMaterial({ color: "#8ff2be" }), 0, headY + 0.15, 0, { cast: false });
+  pivotHead(g, rig, firstHeadPart, headY);
 }
 
 function buildMori(g, accentColor, readingBook) {

@@ -150,3 +150,49 @@ test("the drink activity raises the arms like cooking, without animation when mo
   applyCharacterMotion(rig, { activity: "unknown_activity", motion: false });
   assert.equal(rig.arms[0].rotation.x, 0);
 });
+
+test("household props stay with a focused resident and are replaced on release", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  const space = { id: "home", x: 0, y: 0, width: 3, height: 3 };
+  Object.assign(renderer, {
+    kit: { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() },
+    houseRoot: new THREE.Group(), residentRoot: new THREE.Group(), animatedTails: [],
+    worldOrigin: { cx: 0, cz: 0 }, spacesById: new Map([["home", space]]),
+    residentGroups: new Map(), residentVisuals: new Map(), sharedMaterials: new Set(),
+    renderer: { shadowMap: {} },
+  });
+  const member = { id: "a", kind: "person_casual", activity: "sweep", current_room_id: "home", x: 40, y: 50 };
+  const room = { id: "home", apartment: { residents: [member], spaces: [space], furniture: [], furniture_sizes: {}, rotations: {} } };
+  renderer.setResidents(room);
+  const getRig = () => renderer.residentGroups.get("a").group.userData.rig;
+  const rig = getRig();
+  assert.ok(rig.prop.children.length > 1);
+  applyCharacterMotion(rig, { activity: "sweep", walking: true });
+  assert.equal(rig.prop.visible, false);
+  applyCharacterMotion(rig, { activity: "sweep", focused: true, focusYaw: 1.6 });
+  assert.ok(rig.prop.visible && rig.head.rotation.y > 0);
+  const disposed = [];
+  rig.prop.children[0].geometry.addEventListener("dispose", () => disposed.push("vacuum"));
+  renderer.focusResident("a", () => {});
+  member.activity = "read";
+  renderer.setResidents(room);
+  assert.equal(getRig(), rig);
+  renderer.focusResident(null);
+  assert.deepEqual(disposed, ["vacuum"]);
+  assert.equal(getRig().book.children.length, 2);
+  for (const activity of ["water_plant", "wash_dishes", "laundry"]) {
+    member.activity = activity;
+    renderer.setResidents(room);
+    assert.ok(getRig().prop.visible);
+  }
+});
+
+test("conversation and player attention keep the seated pose", () => {
+  const rig = { ...makeRig(), head: new THREE.Group(), talking: true, speakerOffset: 0, lookYaw: -1 };
+  applyCharacterMotion(rig, { activity: "sit", sitting: true, time: 1 });
+  assert.ok(rig.head.rotation.y < 0 && rig.arms[1].rotation.x < 0);
+  applyCharacterMotion(rig, { activity: "sit", sitting: true, focused: true, focusYaw: 1, time: 1 });
+  assert.ok(rig.head.rotation.y > 0);
+  assert.equal(rig.legs[0].rotation.x, -Math.PI / 2);
+  assert.equal(rig.arms[1].rotation.x, 0);
+});

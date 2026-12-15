@@ -85,6 +85,7 @@ export class SceneFurnitureMethods {
         this._addRoundedBox(g, 0.025, 0.38, 0.025, 0.19, 0.46, 0.248, this.kit.matMetalDark, 0.008);
         g.scale.set(targetW / 0.56, 1, targetD / 0.52);
       } else if (kind === "bathtub") {
+        g.userData.residentAnchor = { x: 0, y: 0.13, z: -0.06, yaw: Math.PI / 2 };
         if (!ghost) this._addShadowBlob(g, 1.02, 0.78, 0, 0, 0.58);
         const whiteCer = this._stdMat("#f6f8f8", 0.38);
         this._addRoundedBox(g, 0.94, 0.4, 0.56, 0, 0.2, -0.06, whiteCer, 0.06);

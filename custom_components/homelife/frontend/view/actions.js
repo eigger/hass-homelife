@@ -82,11 +82,13 @@ export class ViewActionMethods {
     }
     if (action === "interact-resident") {
       if (!this.editing && this.live && !this.pending) {
+        this.attendResident();
         await this.request("interact_resident", { resident_id: this.selectedResidentId, interaction: button.dataset.interaction });
       }
       return;
     }
     if (action === "ask-home-conditions") {
+      this.attendResident();
       this.homeQuestionResident = this.homeQuestionResident === this.selectedResidentId
         ? null : this.selectedResidentId;
       this.homeConditionsRoom = undefined;
@@ -119,6 +121,7 @@ export class ViewActionMethods {
       const id = button.dataset.residentId;
       this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;
       this.selectedResidentId = id;
+      if (this.residentCardOpen) this.attendResident();
       this.refreshLiveResident();
       this.overlayCache = null;
       this.wake();

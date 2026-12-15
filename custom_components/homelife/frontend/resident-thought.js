@@ -60,6 +60,8 @@ export function residentThought(member) {
   if (member.daily_talk && storyUsable(member.daily_story)) return `story_${member.daily_story.key}`;
   if (member.daily_talk && ["first_snow", "rain_window", "tropical_night", "first_music", "first_request", "first_interaction"].includes(member.memory_recall)) return `recall_${member.memory_recall}`;
   if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
+  if (member.social_peer_id) return "social";
+  if (["sweep", "wash_dishes", "water_plant", "laundry", "bathe", "groom"].includes(member.activity)) return member.activity;
   if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";
