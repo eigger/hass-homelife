@@ -124,11 +124,11 @@ export class ScenePropMethods {
     return room.lamp?.state === "on";
   }
 
-  _addPottedPlant(parent, x, z, scale = 1, baseY = 0) {
+  _addPottedPlant(parent, x, z, scale = 1, baseY = 0, ghost = false) {
     const g = new THREE.Group();
     g.position.set(x, baseY, z);
     g.scale.setScalar(scale);
-    this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, 0.004);
+    if (!ghost) this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, 0.004);
 
     // Three short wooden feet + ceramic pot with terracotta rim collar
     for (let i = 0; i < 3; i++) {
@@ -331,7 +331,7 @@ export class ScenePropMethods {
     glass.position.set(isOpen ? len * 0.24 : 0, sillH + winH / 2, isOpen ? 0.015 : 0);
     group.add(glass);
 
-    const hit = this._addBox(
+    this._addBox(
       group,
       len,
       Math.max(winH + sillH, 1.0),
@@ -343,7 +343,6 @@ export class ScenePropMethods {
       false,
       false
     );
-    hit.visible = false;
     group.userData.animTarget = {
       kind: "window",
       glass,

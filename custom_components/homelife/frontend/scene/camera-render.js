@@ -114,8 +114,12 @@ export class SceneCameraRenderMethods {
   }
 
   resetCamera() {
-    if (this.focusedRoomId) this.focusRoom(this.focusedRoomId);
-    else this.showWholeHome();
+    if (this.focusedRoomId && this.interactiveFloors.some((f) => f.userData.roomId === this.focusedRoomId)) {
+      this.focusRoom(this.focusedRoomId);
+      this.targetTheta = 0;
+    } else {
+      this.showWholeHome();
+    }
   }
 
   isSettling() {
@@ -282,12 +286,12 @@ export class SceneCameraRenderMethods {
         for (let i = 0; i < arr.length; i += 6) {
           arr[i] -= dt * 0.35;
           arr[i + 1] -= dt * fallSpeed;
-          arr[i + 3] = arr[i] - 0.03;
-          arr[i + 4] = arr[i + 1] - 0.18;
           if (arr[i + 1] < YARD_Y) {
             arr[i] = (Math.random() - 0.5) * 14;
             arr[i + 1] = 5.6;
           }
+          arr[i + 3] = arr[i] - 0.03;
+          arr[i + 4] = arr[i + 1] - 0.18;
         }
         attr.needsUpdate = true;
 

@@ -18,7 +18,7 @@ export class SceneFurnitureMethods {
     let g;
     let liveTarget = null;
     if (kind === "plant") {
-      g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)));
+      g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)), 0, ghost);
     } else {
       g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -240,11 +240,11 @@ export class SceneFurnitureMethods {
     const ox = home.x - cx;
     const oz = home.y - cz;
     const desk = (world.furniture ?? []).find((item) => item.room_id === home.id && item.kind === "desk");
-    const lampOn = room.lamp.state === "on";
+    const lampOn = room.lamp?.state === "on";
     const hasCustomPos = Array.isArray(room.lamp?.position) && room.lamp.position.length === 2;
     const lampSpace = (hasCustomPos && byId.get(room.lamp.room_id)) || home;
 
-    if (!room.lamp?.hidden && (hasCustomPos || desk || room.lamp.entity_id || room.onboarding?.state !== "done")) {
+    if (!room.lamp?.hidden && (hasCustomPos || desk || room.lamp?.entity_id || room.onboarding?.state !== "done")) {
       const onDesk = !hasCustomPos && Boolean(desk);
       const lx = hasCustomPos
         ? lampSpace.x - cx + (lampSpace.width * room.lamp.position[0]) / 100
@@ -257,7 +257,7 @@ export class SceneFurnitureMethods {
       if (!onDesk) this._addShadowBlob(lampGroup, 0.28, 0.28, 0, 0, 0.5);
       this._addBox(lampGroup, 0.08, onDesk ? 0.1 : 0.48, 0.08, 0, onDesk ? 0.05 : 0.24, 0, this.kit.matWoodMid);
       const lamp = this._addPracticalLamp(lampGroup, 0, onDesk ? 0.13 : 0.52, 0, "#ffbe6f", 2.0, 4.4, 0.105, lampOn, 2);
-      if (!room.lamp.entity_id || room.onboarding?.state !== "done") {
+      if (!room.lamp?.entity_id || room.onboarding?.state !== "done") {
         this.lampPulseMat = new THREE.MeshBasicMaterial({
           color: "#ffd875", transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false,
         });

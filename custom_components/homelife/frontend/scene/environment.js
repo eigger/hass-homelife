@@ -57,7 +57,7 @@ function pinSkyBackdropDepth(mat) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <project_vertex>",
-      "#include <project_vertex>\nif (gl_Position.w > 0.0) { gl_Position.z = gl_Position.w * 0.9998; }",
+      "#include <project_vertex>\nif (gl_Position.w > 0.0 && gl_Position.z <= gl_Position.w) { gl_Position.z = gl_Position.w * 0.9998; }",
     );
   };
   mat.customProgramCacheKey = () => "homelife-sky-backdrop-depth";
@@ -538,9 +538,11 @@ export class SceneEnvironmentMethods {
       starCol[idx * 3 + 1] = tmpCol.g * brightness;
       starCol[idx * 3 + 2] = tmpCol.b * brightness;
     });
+    this.starBaseColors = new Float32Array(starCol);
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
     starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+    starGeo.setDrawRange(0, 0);
     this.starMat = pinSkyBackdropDepth(new THREE.PointsMaterial({
       vertexColors: true,
       map: this.kit.texParticle,
@@ -557,6 +559,7 @@ export class SceneEnvironmentMethods {
     const linePos = new Float32Array(CONSTELLATION_LINES.length * 6);
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+    lineGeo.setDrawRange(0, 0);
     this.constellationMat = pinSkyBackdropDepth(new THREE.LineBasicMaterial({
       color: "#a8cdf8",
       transparent: true,
@@ -791,49 +794,54 @@ export class SceneEnvironmentMethods {
       const starR = skyR * 0.95;
       const posAttr = this.starSystem.geometry.attributes.position;
       const posArr = posAttr.array;
+      const colAttr = this.starSystem.geometry.attributes.color;
+      const colArr = colAttr.array;
       const visibleCoords = new Float32Array(STARS.length * 3);
       const visibleFlag = new Uint8Array(STARS.length);
+      let starCount = 0;
 
       for (let i = 0; i < STARS.length; i++) {
         const [, raH, decD] = STARS[i];
         const hz = equatorialToHorizontal((raH * Math.PI) / 12, (decD * Math.PI) / 180, lat, lst);
         if (hz.altitudeDeg >= 2) {
           const p = this._skyBowlPosition(hz.altitudeDeg, hz.azimuthDeg, starR, heading, 0.85, 2.4 * skyScale, 0.22);
-          posArr[i * 3] = p.x;
-          posArr[i * 3 + 1] = p.y;
-          posArr[i * 3 + 2] = p.z;
+          posArr[starCount * 3] = p.x;
+          posArr[starCount * 3 + 1] = p.y;
+          posArr[starCount * 3 + 2] = p.z;
+          colArr[starCount * 3] = this.starBaseColors[i * 3];
+          colArr[starCount * 3 + 1] = this.starBaseColors[i * 3 + 1];
+          colArr[starCount * 3 + 2] = this.starBaseColors[i * 3 + 2];
+          starCount++;
           visibleCoords[i * 3] = p.x;
           visibleCoords[i * 3 + 1] = p.y;
           visibleCoords[i * 3 + 2] = p.z;
           visibleFlag[i] = 1;
-        } else {
-          posArr[i * 3] = 0;
-          posArr[i * 3 + 1] = -100;
-          posArr[i * 3 + 2] = 0;
         }
       }
       posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      this.starSystem.geometry.setDrawRange(0, starCount);
 
       const lineAttr = this.constellationLines.geometry.attributes.position;
       const lineArr = lineAttr.array;
+      let lineVertCount = 0;
       for (let i = 0; i < CONSTELLATION_LINES.length; i++) {
         const [idA, idB] = CONSTELLATION_LINES[i];
         const ia = this.starIndex.get(idA);
         const ib = this.starIndex.get(idB);
-        const base = i * 6;
         if (ia !== undefined && ib !== undefined && visibleFlag[ia] && visibleFlag[ib]) {
+          const base = lineVertCount * 3;
           lineArr[base] = visibleCoords[ia * 3];
           lineArr[base + 1] = visibleCoords[ia * 3 + 1];
           lineArr[base + 2] = visibleCoords[ia * 3 + 2];
           lineArr[base + 3] = visibleCoords[ib * 3];
           lineArr[base + 4] = visibleCoords[ib * 3 + 1];
           lineArr[base + 5] = visibleCoords[ib * 3 + 2];
-        } else {
-          lineArr[base] = lineArr[base + 2] = lineArr[base + 3] = lineArr[base + 5] = 0;
-          lineArr[base + 1] = lineArr[base + 4] = -100;
+          lineVertCount += 2;
         }
       }
       lineAttr.needsUpdate = true;
+      this.constellationLines.geometry.setDrawRange(0, lineVertCount);
     }
   }
 

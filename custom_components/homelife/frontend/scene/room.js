@@ -5,7 +5,7 @@ import { bindingIndicatorColor } from "./furniture.js";
 
 const CURB_H = 0.14;
 
-function edgesFor(spaces) {
+export function edgesFor(spaces) {
   const edges = new Map();
   for (const room of spaces) {
     const { x, y, width, height } = room;
@@ -27,12 +27,12 @@ function edgesFor(spaces) {
   for (const edge of edges.values()) {
     if (edge.shared) continue;
     if (edge.axis === "horizontal" && edge.rear) {
-      edge.occluded = spaces.some((s) => s.y < edge.fixed && s.x + s.width > edge.along - 0.5);
+      edge.occluded = spaces.some((s) => s.y < edge.fixed && s.x + s.width > edge.along - 0.5 && s.x < edge.along + 1.5);
     } else if (edge.axis === "vertical") {
       edge.occluded = spaces.some((s) =>
         edge.rear
-          ? s.x < edge.fixed && s.y + s.height > edge.along - 0.5
-          : s.x >= edge.fixed && s.y + s.height > edge.along - 0.5
+          ? s.x < edge.fixed && s.y + s.height > edge.along - 0.5 && s.y < edge.along + 1.5
+          : s.x >= edge.fixed && s.y + s.height > edge.along - 0.5 && s.y < edge.along + 1.5
       );
     }
   }
@@ -70,6 +70,8 @@ export class SceneRoomMethods {
     this.bindingIndicators.clear();
     this.residentGroups.clear();
     this.cutawayWalls = [];
+    this._lastCutawayKey = "";
+    this._cutawayAnimating = false;
     this.spacesById.clear();
     this.practicalRequests = [];
     this.exteriorSconces = [];
@@ -87,6 +89,9 @@ export class SceneRoomMethods {
     this.hiddenOpeningTarget = null;
     this.objectSelectionMesh = null;
     this.openingSelectionMesh = null;
+    this.selectionMesh = null;
+    this.snowGroup = null;
+    this.puddleGroup = null;
 
     if (!room?.apartment?.spaces?.length) {
       this._lastRoom = null;
@@ -244,6 +249,7 @@ export class SceneRoomMethods {
 
     // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
     const allDoors = world.doors ?? [];
+    const doorSpans = new Map();
     for (const edge of edges) {
       const { axis, fixed, along, rear, occluded, room: sp, shared } = edge;
       const horizontal = axis === "horizontal";
@@ -339,27 +345,26 @@ export class SceneRoomMethods {
             const segCenter = (cursor + dStart) / 2;
             addWall(segLen, horizontal ? segCenter - cx : fixed - cx, horizontal ? fixed - cz : segCenter - cz);
           }
-          const openW = dEnd - dStart;
-          const openCenter = (dStart + dEnd) / 2;
           const doorH = Math.min(1.24, height - 0.1);
           const opBinding = entry.kind === "opening" ? world.bindings?.[`opening:${entry.opening.id}`] : null;
           const doorOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
           const doorColor = entry.kind === "opening" ? entry.opening.color : entry.door.color;
-          const frame = this._addDoorwayFrame(
-            this.houseRoot,
-            openW,
-            doorH,
-            horizontal ? openCenter - cx : fixed - cx,
-            horizontal ? fixed - cz : openCenter - cz,
-            axis,
-            height,
-            doorOpen,
-            wallMaterial,
-            doorColor ?? "default"
-          );
           if (entry.kind === "opening") {
+            const openW = dEnd - dStart;
+            const openCenter = (dStart + dEnd) / 2;
+            const frame = this._addDoorwayFrame(
+              this.houseRoot,
+              openW,
+              doorH,
+              horizontal ? openCenter - cx : fixed - cx,
+              horizontal ? fixed - cz : openCenter - cz,
+              axis,
+              height,
+              doorOpen,
+              wallMaterial,
+              doorColor ?? "default"
+            );
             const op = entry.opening;
-            const opBinding = world.bindings?.[`opening:${op.id}`];
             this._addBindingIndicator(frame, 0, doorH + 0.1, 0, opBinding, `opening:${op.id}`);
             this._tagPick(frame, { type: "opening", id: op.id, roomId: op.room_id, kind: op.kind });
             this.pickOpeningTargets.push(frame);
@@ -375,9 +380,12 @@ export class SceneRoomMethods {
           } else {
             const d = entry.door;
             const dKey = doorKeyOf(d);
-            this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
-            this.pickOpeningTargets.push(frame);
-            this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
+            let span = doorSpans.get(dKey);
+            if (!span) {
+              span = { door: d, axis, fixed, horizontal, slices: [] };
+              doorSpans.set(dKey, span);
+            }
+            span.slices.push({ start: dStart, end: dEnd, height, wallMaterial });
           }
           cursor = dEnd;
         }
@@ -395,7 +403,7 @@ export class SceneRoomMethods {
       const interiorSign = horizontal ? (rear ? 1 : -1) : (rear ? -1 : 1);
 
       if (opening?.kind === "patio_door" && !shared) {
-        const pH = isFrontCurb ? CURB_H : height;
+        const pH = Math.max(0.54, height);
         const winH = Math.max(0.28, pH - 0.14);
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const isOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
@@ -475,6 +483,39 @@ export class SceneRoomMethods {
           : this._addBox(this.snowGroup, WALL_T + 0.04, 0.056, 1.04, wx, capY, wz, this.kit.matSnow, true, true);
         if (!opening && this.cutawayWalls.length) this.cutawayWalls[this.cutawayWalls.length - 1].snow = snow;
       }
+    }
+
+    for (const [dKey, span] of doorSpans) {
+      const { door: d, axis, fixed, horizontal, slices } = span;
+      const spanStart = Math.min(...slices.map((s) => s.start));
+      const spanEnd = Math.max(...slices.map((s) => s.end));
+      const openW = spanEnd - spanStart;
+      if (openW <= 0.02) continue;
+      const openCenter = (spanStart + spanEnd) / 2;
+      const minHeight = Math.min(...slices.map((s) => s.height));
+      const doorH = Math.min(1.24, minHeight - 0.1);
+      const frame = this._addDoorwayFrame(
+        this.houseRoot,
+        openW,
+        doorH,
+        horizontal ? openCenter - cx : fixed - cx,
+        horizontal ? fixed - cz : openCenter - cz,
+        axis,
+        doorH,
+        false,
+        slices[0].wallMaterial,
+        d.color ?? "default"
+      );
+      for (const slice of slices) {
+        const sliceW = slice.end - slice.start;
+        if (sliceW <= 0.01 || slice.height <= doorH) continue;
+        const localX = (slice.start + slice.end) / 2 - openCenter;
+        this._addBox(frame, sliceW, slice.height - doorH, WALL_T, localX, doorH + (slice.height - doorH) / 2, 0, slice.wallMaterial);
+        this._addRoundedBox(frame, sliceW + 0.01, CAP_H, WALL_T + 0.01, localX, slice.height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+      }
+      this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
+      this.pickOpeningTargets.push(frame);
+      this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
     }
 
     // User furniture (interactive 3D groups)
@@ -701,6 +742,9 @@ export class SceneRoomMethods {
     this.openingSelectionMesh.visible = false;
     this.houseRoot.add(this.openingSelectionMesh);
 
+    if (this.focusedRoomId && !this.spacesById.has(this.focusedRoomId)) {
+      this.focusedRoomId = null;
+    }
     this._updateDefaultFraming(layoutChanged);
     this.setSelection({
       roomId: sel.roomId ?? this.selectedRoomId,
@@ -833,7 +877,10 @@ export class SceneRoomMethods {
         const [type, id] = key.split(":");
         const holder = type === "furniture" ? this.furnitureGroups.get(id) : type === "opening" ? this.openingGroups.get(id) : null;
         if (holder?.group && holder.indicatorPos) {
-          this._addBindingIndicator(holder.group, ...holder.indicatorPos, binding, key);
+          const entry = this._addBindingIndicator(holder.group, ...holder.indicatorPos, binding, key);
+          if (entry && holder.group.userData.pick) {
+            this._tagPick(entry.orb, holder.group.userData.pick);
+          }
         }
       }
     }

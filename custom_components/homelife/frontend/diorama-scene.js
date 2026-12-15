@@ -187,41 +187,48 @@ export class Diorama3DRenderer {
   }
 
   _buildStudioEnvironment() {
+    let domeGeo = null;
+    let domeMat = null;
+    let panelGeo = null;
+    let warmPanelMat = null;
+    let coolPanelMat = null;
+    let pmrem = null;
     try {
       const envScene = new THREE.Scene();
-      const domeGeo = new THREE.SphereGeometry(12, 16, 12);
-      const domeMat = new THREE.MeshBasicMaterial({ color: "#dbe8f4", side: THREE.BackSide });
+      domeGeo = new THREE.SphereGeometry(12, 16, 12);
+      domeMat = new THREE.MeshBasicMaterial({ color: "#dbe8f4", side: THREE.BackSide });
       envScene.add(new THREE.Mesh(domeGeo, domeMat));
 
       const skyLight = new THREE.HemisphereLight("#fff8eb", "#b8a894", 1.8);
       envScene.add(skyLight);
 
-      const panelGeo = new THREE.PlaneGeometry(8, 8);
-      const warmPanelMat = new THREE.MeshBasicMaterial({ color: "#fff1d6", side: THREE.DoubleSide });
+      panelGeo = new THREE.PlaneGeometry(8, 8);
+      warmPanelMat = new THREE.MeshBasicMaterial({ color: "#fff1d6", side: THREE.DoubleSide });
       const warmPanel = new THREE.Mesh(panelGeo, warmPanelMat);
       warmPanel.position.set(-6, 7, 5);
       warmPanel.lookAt(0, 0, 0);
       envScene.add(warmPanel);
 
-      const coolPanelMat = new THREE.MeshBasicMaterial({ color: "#d4e6f8", side: THREE.DoubleSide });
+      coolPanelMat = new THREE.MeshBasicMaterial({ color: "#d4e6f8", side: THREE.DoubleSide });
       const coolPanel = new THREE.Mesh(panelGeo, coolPanelMat);
       coolPanel.position.set(6, 5, -4);
       coolPanel.lookAt(0, 0, 0);
       envScene.add(coolPanel);
 
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem = new THREE.PMREMGenerator(this.renderer);
       this.envRenderTarget?.dispose();
       this.envRenderTarget = pmrem.fromScene(envScene, 0.04);
-      pmrem.dispose();
-      domeGeo.dispose();
-      domeMat.dispose();
-      panelGeo.dispose();
-      warmPanelMat.dispose();
-      coolPanelMat.dispose();
       this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
     } catch {
       this.envRenderTarget = null;
       this.scene.environment = null;
+    } finally {
+      pmrem?.dispose();
+      domeGeo?.dispose();
+      domeMat?.dispose();
+      panelGeo?.dispose();
+      warmPanelMat?.dispose();
+      coolPanelMat?.dispose();
     }
   }
 

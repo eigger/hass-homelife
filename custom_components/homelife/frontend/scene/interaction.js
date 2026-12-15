@@ -2,6 +2,13 @@ import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
 import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
 
+function isObjectVisible(obj) {
+  for (let cur = obj; cur; cur = cur.parent) {
+    if (!cur.visible) return false;
+  }
+  return true;
+}
+
 export class SceneInteractionMethods {
   setSelection({ roomId, lightId = null, itemId = null, openingId = null, doorKey = null, lampSelected = false } = {}) {
     this.selectedRoomId = roomId ?? this.selectedRoomId;
@@ -374,7 +381,8 @@ export class SceneInteractionMethods {
     ]) {
       if (!list.length) continue;
       const hits = this.raycaster.intersectObjects(list, true);
-      if (hits[0]?.object.userData.pick) return hits[0].object.userData.pick;
+      const hit = hits.find((item) => item.object.userData.pick && isObjectVisible(item.object));
+      if (hit) return hit.object.userData.pick;
     }
     if (this.interactiveFloors.length) {
       const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);

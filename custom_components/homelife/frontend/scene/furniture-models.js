@@ -756,7 +756,7 @@ function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
   let liveTarget = null;
   if (!ghost) {
     const lamp = ctx._addPracticalLamp(g, 0, 0.99, 0, lightColor, 1.35, 3.6, 0.055, lit, 2);
-    liveTarget = { kind: "floor_lamp", outerShadeMat: shadeMat, ...lamp, defaultColor: lightColor };
+    liveTarget = { kind: "floor_lamp", outerShadeMat: shadeMat, ...lamp, defaultColor: "#ffbe6f" };
   }
   return { liveTarget, height };
 }

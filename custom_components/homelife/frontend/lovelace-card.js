@@ -49,7 +49,7 @@ export class HomeLifeCard extends HTMLElement {
       queueMicrotask(() => {
         if (!this.contextLost) return;
         this.contextLost = false;
-        this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false;
+        this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined;
         if (this.isConnected && this.active() && this.room?.apartment) { this.status(""); this.renderer?.rebuildEnvironment?.(); this.drawRoom(); }
       });
     });
@@ -96,7 +96,7 @@ export class HomeLifeCard extends HTMLElement {
     if (this.room) this.drawWeather();
   }
   connectedCallback() { this.resize.observe(this.canvas); this.intersection?.observe(this); document.addEventListener("visibilitychange", this.visibility); this.motion.addEventListener("change", this.motionChanged); this.translate(); this.watch(); }
-  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
+  disconnectedCallback() { this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.pointers.clear(); this.pinchDistance = 0; }
   active() { return this.isConnected && !document.hidden && this.visible; }
   syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && this.room?.apartment && !this.renderer) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
@@ -156,7 +156,8 @@ export class HomeLifeCard extends HTMLElement {
       this.liveSignature = liveSig;
       this.renderer.updateLiveState(room);
     } else this.renderer.setResidents(room);
-    this.renderer.setSeason(room.season); this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
+    if (room.season !== this.season || !this.seasonSet) { this.season = room.season; this.seasonSet = true; this.renderer.setSeason(room.season); }
+    this.drawWeather(); this.renderInfo(); this.renderer.resize(); this.wake();
   }
   drawWeather() { if (!this.renderer) return; const states = this._hass?.states ?? {}; const hasValid = (st) => st && !["unknown", "unavailable", ""].includes(st.state); let id = this.room?.weather_entity_id; if (!id) { const ids = Object.keys(states).filter((key) => key.startsWith("weather.")).sort(); id = ids.find((key) => hasValid(states[key])) ?? ids[0]; } const condition = hasValid(states[id]) ? states[id]?.state : undefined; if (condition !== this.condition || !this.weatherSet) { this.condition = condition; this.weatherSet = true; this.renderer.setWeather(weatherScene(condition)); this.wake(); } const now = Date.now(); if (!this._skyHeading || !this._skyHeadingAt || now - this._skyHeadingAt > 60000) { let heading = "south"; try { const saved = localStorage.getItem("homelife.skyHeading"); if (["south", "north", "east", "west"].includes(saved)) heading = saved; } catch { /* default south */ } this._skyHeading = heading; this._skyHeadingAt = now; } const sunState = states["sun.sun"]; const lat = this._hass?.config?.latitude; const lon = this._hass?.config?.longitude; const key = `${lat ?? ""},${lon ?? ""},${sunState?.attributes?.elevation ?? ""},${sunState?.attributes?.azimuth ?? ""},${this._skyHeading}`; if (key !== this._celestialKey || !this._celestialAt || now - this._celestialAt > 60000) { this._celestialKey = key; this._celestialAt = now; this.renderer.setCelestial({ lat, lon, sunState, heading: this._skyHeading }); } }
   renderInfo() {
