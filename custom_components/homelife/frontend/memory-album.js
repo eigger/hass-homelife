@@ -13,11 +13,11 @@ export function readAlbum(storage) {
     && photo.data.length <= PHOTO_LIMIT).slice(-ALBUM_LIMIT);
 }
 
-export function savePhoto(storage, data, at) {
+export function savePhoto(storage, data, at, memoryId = null) {
   if (!data.startsWith("data:image/jpeg;base64,") || data.length > PHOTO_LIMIT) throw new Error("photo too large");
   const photos = readAlbum(storage);
   if (photos.length >= ALBUM_LIMIT) throw new Error("album full");
-  photos.push({ at, data });
+  photos.push({ at, data, ...(typeof memoryId === "string" && memoryId ? { memory_id: memoryId } : {}) });
   storage.setItem(ALBUM_KEY, JSON.stringify(photos));
   return photos;
 }

@@ -79,6 +79,7 @@ class StorageMixin:
         self.lamp_hidden = False
         self.journal = []
         self.memories = []
+        self._memory_observations = {}
         self.season_marker = None
         self.unlocks = set()
         self.requests = []
@@ -143,6 +144,7 @@ class StorageMixin:
         self.lamp_hidden = bool(saved.get("lamp_hidden", False))
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
+        self._memory_observations = {}
         marker = saved.get("season_marker")
         self.season_marker = marker if isinstance(marker, str) else None
         unlocks = saved.get("unlocks")

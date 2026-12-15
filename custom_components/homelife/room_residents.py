@@ -82,6 +82,14 @@ class ResidentsMixin:
                 event="interaction",
                 detail=action,
             )
+            self._remember(
+                member,
+                "first_interaction",
+                now,
+                member.room_id,
+                activity=activity,
+                detail=action,
+            )
         member.player_last_at = now
         member.player_reaction = reaction
         member.player_reaction_until = now + REACTION_SECONDS
@@ -197,7 +205,8 @@ class ResidentsMixin:
                 ),
             )
         self._world_dirty = False
-        self._plan_residents(now)
+        plans = self._plan_residents(now)
+        self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
         if self._world_dirty and schedule_save:
             self.store.async_delay_save(self._storage_data, 1)
@@ -222,7 +231,7 @@ class ResidentsMixin:
                         event="habit_memory",
                         detail=activity,
                     )
-                    self.memories.append(dict(self.journal[-1]))
+                    self._retain_milestone(self.journal[-1], marker, now)
                     self.unlocks.add("lavender")
                     created = True
             for other_id, seconds in member.affinity.items():
@@ -243,13 +252,11 @@ class ResidentsMixin:
                         peer_id=other.id,
                         peer_name=other.name,
                     )
-                    self.memories.append(dict(self.journal[-1]))
+                    self._retain_milestone(self.journal[-1], marker, now)
                     self.unlocks.add("gold")
                     created = True
-        if created:
-            self.memories = self.memories[-MAX_MEMORIES:]
-            if schedule_save:
-                self.store.async_delay_save(self._storage_data, 1)
+        if created and schedule_save:
+            self.store.async_delay_save(self._storage_data, 1)
 
     def _season(self, now: float) -> tuple[str, str]:
         """Use Home Assistant local time and latitude for meteorological seasons."""

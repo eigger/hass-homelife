@@ -14,3 +14,13 @@ test("memory album enforces capacity, validates JPEG data URLs, deletes and hand
   assert.throws(() => savePhoto(storage, "data:image/png;base64,YQ==", 10));
   assert.throws(() => savePhoto({ getItem() { throw new Error("blocked"); } }, photo, 10));
 });
+
+test("photos optionally retain memory links while older photos remain readable", () => {
+  const data = new Map();
+  const storage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const photo = "data:image/jpeg;base64,YQ==";
+  savePhoto(storage, photo, 1);
+  savePhoto(storage, photo, 2, "memory-1");
+  assert.equal(readAlbum(storage)[0].memory_id, undefined);
+  assert.equal(readAlbum(storage)[1].memory_id, "memory-1");
+});

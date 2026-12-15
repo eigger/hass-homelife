@@ -60,3 +60,9 @@ test("learned-hour conversation appears after urgent needs and reactions", () =>
     assert.ok(copy.thought_daily_talk_familiar && copy.emotion_daily_talk_familiar);
   }
 });
+
+test("shared memories are recalled only during a learned-hour conversation", () => {
+  assert.equal(residentThought({ memory_recall: "first_snow", daily_talk: "new" }), "recall_first_snow");
+  assert.equal(residentThought({ memory_recall: "first_snow" }), "resting");
+  assert.equal(residentThought({ memory_recall: "first_snow", daily_talk: "new", comfort: "cold" }), "cold");
+});
