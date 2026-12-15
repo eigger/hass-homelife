@@ -249,7 +249,7 @@ export class SceneRoomMethods {
 
     // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
     const allDoors = world.doors ?? [];
-    const emittedDoors = new Set();
+    const doorSpans = new Map();
     for (const edge of edges) {
       const { axis, fixed, along, rear, occluded, room: sp, shared } = edge;
       const horizontal = axis === "horizontal";
@@ -380,26 +380,12 @@ export class SceneRoomMethods {
           } else {
             const d = entry.door;
             const dKey = doorKeyOf(d);
-            if (!emittedDoors.has(dKey)) {
-              emittedDoors.add(dKey);
-              const openW = 0.68;
-              const openCenter = entry.alongVal;
-              const frame = this._addDoorwayFrame(
-                this.houseRoot,
-                openW,
-                doorH,
-                horizontal ? openCenter - cx : fixed - cx,
-                horizontal ? fixed - cz : openCenter - cz,
-                axis,
-                height,
-                doorOpen,
-                wallMaterial,
-                doorColor ?? "default"
-              );
-              this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
-              this.pickOpeningTargets.push(frame);
-              this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
+            let span = doorSpans.get(dKey);
+            if (!span) {
+              span = { door: d, axis, fixed, horizontal, slices: [] };
+              doorSpans.set(dKey, span);
             }
+            span.slices.push({ start: dStart, end: dEnd, height, wallMaterial });
           }
           cursor = dEnd;
         }
@@ -497,6 +483,39 @@ export class SceneRoomMethods {
           : this._addBox(this.snowGroup, WALL_T + 0.04, 0.056, 1.04, wx, capY, wz, this.kit.matSnow, true, true);
         if (!opening && this.cutawayWalls.length) this.cutawayWalls[this.cutawayWalls.length - 1].snow = snow;
       }
+    }
+
+    for (const [dKey, span] of doorSpans) {
+      const { door: d, axis, fixed, horizontal, slices } = span;
+      const spanStart = Math.min(...slices.map((s) => s.start));
+      const spanEnd = Math.max(...slices.map((s) => s.end));
+      const openW = spanEnd - spanStart;
+      if (openW <= 0.02) continue;
+      const openCenter = (spanStart + spanEnd) / 2;
+      const minHeight = Math.min(...slices.map((s) => s.height));
+      const doorH = Math.min(1.24, minHeight - 0.1);
+      const frame = this._addDoorwayFrame(
+        this.houseRoot,
+        openW,
+        doorH,
+        horizontal ? openCenter - cx : fixed - cx,
+        horizontal ? fixed - cz : openCenter - cz,
+        axis,
+        doorH,
+        false,
+        slices[0].wallMaterial,
+        d.color ?? "default"
+      );
+      for (const slice of slices) {
+        const sliceW = slice.end - slice.start;
+        if (sliceW <= 0.01 || slice.height <= doorH) continue;
+        const localX = (slice.start + slice.end) / 2 - openCenter;
+        this._addBox(frame, sliceW, slice.height - doorH, WALL_T, localX, doorH + (slice.height - doorH) / 2, 0, slice.wallMaterial);
+        this._addRoundedBox(frame, sliceW + 0.01, CAP_H, WALL_T + 0.01, localX, slice.height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+      }
+      this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
+      this.pickOpeningTargets.push(frame);
+      this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });
     }
 
     // User furniture (interactive 3D groups)

@@ -19,11 +19,14 @@ function makeRoomRenderer() {
   const ctx = Object.create(Diorama3DRenderer.prototype);
   const pool = createResourcePool();
   const mat = new THREE.MeshStandardMaterial();
+  const matPlaster = new THREE.MeshStandardMaterial();
+  const matWallCap = new THREE.MeshStandardMaterial();
+  const matWoodMid = new THREE.MeshStandardMaterial();
   const tex = new THREE.Texture();
   ctx.pool = pool;
   ctx.quality = "balanced";
   ctx.sharedGeometries = pool.sharedGeometries;
-  ctx.sharedMaterials = new Set([pool.matInvisibleHit, mat]);
+  ctx.sharedMaterials = new Set([pool.matInvisibleHit, mat, matPlaster, matWallCap, matWoodMid]);
   ctx.kit = {
     matBalconyFloor: mat,
     matBathFloor: mat,
@@ -34,13 +37,13 @@ function makeRoomRenderer() {
     matLivingFloor: mat,
     matMetalDark: mat,
     matOakFloor: mat,
-    matPlaster: mat,
+    matPlaster,
     matSlab: mat,
     matSnow: mat,
     matStainless: mat,
-    matWallCap: mat,
+    matWallCap,
     matWoodLight: mat,
-    matWoodMid: mat,
+    matWoodMid,
     texBlob: tex,
     texCornerAO: null,
     texRoomGlow: null,
@@ -302,7 +305,7 @@ test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, ha
   assert.equal(ctx.focusedRoomId, null);
   assert.equal(ctx.doorGroups.size, 1);
   const doorEntry = [...ctx.doorGroups.values()][0];
-  assert.equal(doorEntry.length, 0.68);
+  assert.ok(Math.abs(doorEntry.length - 0.68) < 1e-6);
   // pickOpeningTargets should have 1 doorway frame + 1 patio_door, not 2 half-door frames
   assert.equal(ctx.pickOpeningTargets.length, 2);
 
@@ -370,4 +373,111 @@ test("HomeLifeCard drawRoom calls setSeason only when room.season changes", () =
   card.room = makeRoom("autumn");
   card.drawRoom();
   assert.equal(seasonCalls, 2);
+});
+
+test("doorSpans clamps doorway width at wall end without protruding past wall boundary", () => {
+  const ctx = makeRoomRenderer();
+  ctx.setRoom({
+    id: "a",
+    lamp: null,
+    onboarding: { state: "done" },
+    apartment: {
+      spaces: [
+        { id: "a", kind: "bedroom", x: 0, y: 0, width: 2, height: 2 },
+        { id: "b", kind: "hallway", x: 0, y: 2, width: 2, height: 2 },
+      ],
+      doors: [
+        { axis: "horizontal", x: 0.2, y: 2, rooms: ["a", "b"] },
+      ],
+      openings: [],
+      furniture: [],
+      furniture_sizes: {},
+      lights: [],
+      bindings: {},
+    },
+  });
+
+  assert.equal(ctx.doorGroups.size, 1);
+  const doorEntry = [...ctx.doorGroups.values()][0];
+  assert.ok(Math.abs(doorEntry.length - 0.54) < 1e-6);
+  // Wall starts at world x = 0 -> local x = -cx = -1.0; visible frame jambs stay >= -1.0 (only <= 0.015 trim)
+  const wallStartX = -ctx.worldOrigin.cx;
+  let minVisibleX = Infinity;
+  doorEntry.group.updateMatrixWorld(true);
+  doorEntry.group.traverse((obj) => {
+    if (!obj.isMesh || obj.material?.visible === false) return;
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.min.x < minVisibleX) minVisibleX = box.min.x;
+  });
+  assert.ok(minVisibleX >= wallStartX - 0.02);
+});
+
+test("boundary doors preserve per-slice wall material and minHeight across unequal wall cells", () => {
+  const ctx = makeRoomRenderer();
+  ctx.setRoom({
+    id: "a",
+    lamp: null,
+    onboarding: { state: "done" },
+    apartment: {
+      spaces: [
+        { id: "a", kind: "bedroom", x: 0, y: 0, width: 2, height: 2, wallpaper: "sage" },
+        { id: "b", kind: "hallway", x: 2, y: 0, width: 2, height: 1, wallpaper: "blush" },
+        { id: "c", kind: "kitchen", x: 2, y: 1, width: 2, height: 1, wallpaper: "blue" },
+      ],
+      doors: [
+        { axis: "vertical", x: 2, y: 1, rooms: ["a", "b", "c"] },
+      ],
+      openings: [],
+      furniture: [],
+      furniture_sizes: {},
+      lights: [],
+      bindings: {},
+    },
+  });
+
+  assert.equal(ctx.doorGroups.size, 1);
+  const tJunctionDoor = [...ctx.doorGroups.values()][0];
+  assert.ok(Math.abs(tJunctionDoor.length - 0.68) < 1e-6);
+  const lintelColorSigs = new Set(
+    tJunctionDoor.group.children
+      .filter((child) => child.isMesh && child.position.y >= tJunctionDoor.height + 0.05 && child.material !== ctx.kit.matWallCap)
+      .map((child) => {
+        const list = Array.isArray(child.material) ? child.material : [child.material];
+        return list.map((m) => m.color.getHexString()).join(",");
+      })
+  );
+  assert.equal(lintelColorSigs.size, 2);
+
+  // Mixed-height boundary door: cell [0,1] shared (WALL_H=1.54), cell [1,2] occluded (MID_H=0.54)
+  ctx.setRoom({
+    id: "a",
+    lamp: null,
+    onboarding: { state: "done" },
+    apartment: {
+      spaces: [
+        { id: "a", kind: "bedroom", x: 0, y: 0, width: 2, height: 2 },
+        { id: "b", kind: "hallway", x: 2, y: 0, width: 1, height: 1 },
+        { id: "c", kind: "kitchen", x: 3, y: 1, width: 1, height: 1 },
+      ],
+      doors: [
+        { axis: "vertical", x: 2, y: 1, rooms: ["a", "b"] },
+      ],
+      openings: [],
+      furniture: [],
+      furniture_sizes: {},
+      lights: [],
+      bindings: {},
+    },
+  });
+
+  assert.equal(ctx.doorGroups.size, 1);
+  const mixedDoor = [...ctx.doorGroups.values()][0];
+  assert.ok(Math.abs(mixedDoor.height - 0.44) < 1e-6);
+  const lintelHeights = mixedDoor.group.children
+    .filter((child) => child.isMesh && child.position.y >= mixedDoor.height + 0.02 && child.material !== ctx.kit.matWallCap && child.material !== ctx.kit.matWoodMid)
+    .map((child) => child.scale.y)
+    .sort((x, y) => x - y);
+  assert.equal(lintelHeights.length, 2);
+  assert.ok(Math.abs(lintelHeights[0] - (0.54 - 0.44)) < 1e-6);
+  assert.ok(Math.abs(lintelHeights[1] - (1.54 - 0.44)) < 1e-6);
 });
