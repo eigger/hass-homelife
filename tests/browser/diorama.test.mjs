@@ -34,6 +34,53 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
         return {panelRenderer: !!panel.diorama.renderer.renderer.getContext(), cardQuality: card.renderer.quality, cardFocus: card.renderer.focusedRoomId, cardShadows: card.renderer.renderer.shadowMap.enabled, resident: card.shadowRoot.querySelector(".residents").textContent};
       });
       assert.ok(info.panelRenderer); assert.equal(info.cardQuality, "low"); assert.equal(info.cardFocus, "kitchen"); assert.equal(info.cardShadows, false); assert.match(info.resident, /Nabi/);
+      phase = "sky and shadows";
+      const sky = await page.evaluate(async () => {
+        const { Box3, Vector3 } = await import("/vendor/three.module.min.js");
+        const { CAP_H, WALL_H, WALL_T } = await import("/scene/shared.js");
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        const weather = scene.weather;
+        const celestial = { ...scene.celestial };
+        const sunlight = { attributes: { elevation: 29, azimuth: 180 } };
+        const lightAlignment = (body) => {
+          const target = scene.dirLight.target.position;
+          const light = scene.dirLight.position.clone().sub(target).setY(0).normalize();
+          const bearing = body.position.clone().sub(target).setY(0).normalize();
+          return light.dot(bearing);
+        };
+        scene.setWeather({ sky: "day" });
+        scene.setCelestial({ heading: "south", sunState: sunlight });
+        scene.render(performance.now(), 1, false);
+        const projectY = (x, y, z) => new Vector3(x, y, z).project(scene.camera).y;
+        const backWallZ = Math.min(...window.fixture.state.apartment.spaces.map(({ y }) => y)) - scene.worldOrigin.cz - WALL_T / 2;
+        const backWallTop = projectY(0, WALL_H + CAP_H, backWallZ);
+        const gapInPixels = (projectedY) => (projectedY - backWallTop) * scene.canvas.clientHeight / 2;
+        const cloudGap = gapInPixels(Math.min(...scene.cloudMeshes.filter(({ mesh }) => mesh.visible).map(({ mesh }) => {
+          const { min, max } = new Box3().setFromObject(mesh);
+          return projectY(0, min.y, max.z);
+        })));
+        const diskGap = (body, radius) => gapInPixels(projectY(body.position.x, body.position.y - radius, body.position.z));
+        const sunGap = diskGap(scene.sunGroup, 0.28);
+        const backEdge = scene.bounds.baseZ - scene.bounds.depth / 2;
+        const sunBehindYard = scene.sunGroup.visible && scene.sunGroup.position.z < backEdge;
+        const cloudsBehindYard = scene.cloudGroup.visible && scene.cloudMeshes.every(({ mesh }) => (
+          scene.cloudGroup.position.z + mesh.position.z < backEdge
+        ));
+        const sunAligned = lightAlignment(scene.sunGroup);
+        scene.setCelestial({ sunState: { attributes: { elevation: 29, azimuth: 0 } } });
+        const foregroundSunHidden = !scene.sunGroup.visible;
+        scene.setWeather({ sky: "night" });
+        scene.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-12-15T08:00:00Z") });
+        const moonBehindYard = scene.moonGroup.visible && scene.moonGroup.position.z < backEdge;
+        const moonAligned = lightAlignment(scene.moonGroup);
+        const moonGap = diskGap(scene.moonGroup, 0.30);
+        scene.setCelestial(celestial);
+        scene.setWeather(weather);
+        return { sunBehindYard, cloudsBehindYard, foregroundSunHidden, moonBehindYard, sunAligned, moonAligned, cloudGap, sunGap, moonGap };
+      });
+      assert.ok(sky.sunBehindYard && sky.cloudsBehindYard && sky.foregroundSunHidden && sky.moonBehindYard, JSON.stringify(sky));
+      assert.ok(sky.sunAligned > 0.9999 && sky.moonAligned > 0.9999, JSON.stringify(sky));
+      assert.ok(Math.min(sky.cloudGap, sky.sunGap, sky.moonGap) >= 12, JSON.stringify(sky));
       // Exercise UI state before losing real WebGL contexts.
       await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; window.fixture.state.season = "autumn"; window.fixture.publish(); d.selectRoom("kitchen"); d.focusRoomView("kitchen"); d.topView = true; d.renderer.setTopView(true); d.setEditing(true); });
       await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.editing);
