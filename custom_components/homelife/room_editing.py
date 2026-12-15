@@ -154,30 +154,42 @@ class EditingMixin:
         self.apartment.get_furniture(item_id)
         del self.apartment.furniture[item_id]
         self.apartment.bindings.pop(f"furniture:{item_id}", None)
+        self.apartment.requestable.pop(f"furniture:{item_id}", None)
         self.apartment.rotations.pop(item_id, None)
         self.apartment.labels.pop(f"furniture:{item_id}", None)
         self._watch_light()
         now = dt_util.utcnow().timestamp()
+        self._prune_traces(now)
+        self._changed(now)
+
+    @callback
+    def _prune_traces(self, now: float) -> None:
+        """Drop books of residents who left; send others' books to a surviving desk."""
+        self.traces = [
+            trace
+            for trace in self.traces
+            if trace["resident_id"] in self.apartment.residents
+        ]
         for trace in self.traces:
-            if trace["furniture_id"] != item_id:
+            if (
+                trace["furniture_id"] is None
+                or trace["furniture_id"] in self.apartment.furniture
+            ):
                 continue
-            member = self.apartment.residents.get(trace["resident_id"])
+            member = self.apartment.residents[trace["resident_id"]]
             desk = next(
                 (
                     piece
                     for piece in sorted(
                         self.apartment.furniture.values(), key=lambda i: i.id
                     )
-                    if member
-                    and piece.kind in READING_KINDS
-                    and piece.room_id == member.room_id
+                    if piece.kind in READING_KINDS and piece.room_id == member.room_id
                 ),
                 None,
             )
             trace["furniture_id"] = desk.id if desk else None
             if trace["location"] == "chair":
                 trace.update(location="desk", reason="chairRemoved", at=now)
-        self._changed(now)
 
     def _furniture_history_state(self, item_id: str) -> dict[str, Any] | None:
         item = self.apartment.furniture.get(item_id)
@@ -246,9 +258,13 @@ class EditingMixin:
         else:
             del self.apartment.furniture[item_id]
         key = f"furniture:{item_id}"
+        previous_entity = self.apartment.bindings.get(key)
         self.apartment.rotations.pop(item_id, None)
         self.apartment.labels.pop(key, None)
         self.apartment.bindings.pop(key, None)
+        if not desired or desired["entity_id"] != previous_entity:
+            # Consent to be asked about one device does not carry to another.
+            self.apartment.requestable.pop(key, None)
         if desired:
             if desired["rotation"]:
                 self.apartment.rotations[item_id] = desired["rotation"]
@@ -256,8 +272,11 @@ class EditingMixin:
                 self.apartment.labels[key] = desired["label"]
             if desired["entity_id"]:
                 self.apartment.bindings[key] = desired["entity_id"]
+        now = dt_util.utcnow().timestamp()
+        if not desired:
+            self._prune_traces(now)
         self._watch_light()
-        self._changed(dt_util.utcnow().timestamp())
+        self._changed(now)
 
     @callback
     def async_set_weather_source(self, entity_id: str | None) -> None:
@@ -335,7 +354,7 @@ class EditingMixin:
         for space in self.apartment.spaces.values():
             kind = "living" if space.id == ROOM_ID else space.kind
             counts[kind] += 1
-            if space.area_id is not None:
+            if space.area_id is not None or space.area_unlinked:
                 continue
             index = counts[kind]
             suffix = f" {index}" if index > 1 else ""
@@ -367,6 +386,8 @@ class EditingMixin:
             if registry.async_get_area(area_id) is None:
                 raise HomeAssistantError("area_not_found")
         space.area_id = area_id
+        # An explicit unlink must not be undone by matching the room's name again.
+        space.area_unlinked = area_id is None
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
@@ -443,7 +464,10 @@ class EditingMixin:
             self.lamp_position = None
         self._match_unlinked_room_areas()
         self._watch_light()
-        self._changed(dt_util.utcnow().timestamp())
+        now = dt_util.utcnow().timestamp()
+        self._prune_traces(now)
+        self._update_requests(now, create=False)
+        self._changed(now)
 
     @callback
     def async_remove_fixture(self, light_id: str) -> None:
@@ -452,6 +476,7 @@ class EditingMixin:
             raise HomeAssistantError("light_busy")
         fixture = self.apartment.get_light(light_id)
         del self.apartment.lights[fixture.id]
+        self.apartment.requestable.pop(f"light:{fixture.id}", None)
         self.apartment.labels.pop(f"fixture:{fixture.id}", None)
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())

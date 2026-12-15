@@ -41,6 +41,13 @@ from .const import (
 from .room import RoomRuntime, async_add_subscriber
 
 
+def _strict_int(value):
+    """Accept a real integer only; a JSON true or false is not a number here."""
+    if type(value) is not int:
+        raise vol.Invalid("expected int")
+    return value
+
+
 def _runtime(hass: HomeAssistant) -> RoomRuntime:
     if (runtime := hass.data[DOMAIN]["room"]) is None:
         raise HomeAssistantError("room_unavailable")
@@ -226,11 +233,11 @@ async def websocket_light(hass, connection, msg) -> None:
 
 
 _POSITION = {
-    vol.Required("x"): vol.All(int, vol.Range(min=10, max=90)),
-    vol.Required("y"): vol.All(int, vol.Range(min=10, max=90)),
+    vol.Required("x"): vol.All(_strict_int, vol.Range(min=10, max=90)),
+    vol.Required("y"): vol.All(_strict_int, vol.Range(min=10, max=90)),
 }
 _BINDING = vol.Any(None, cv.entity_id)
-_FURNITURE_COORDINATE = vol.All(int, vol.Range(min=0, max=100))
+_FURNITURE_COORDINATE = vol.All(_strict_int, vol.Range(min=0, max=100))
 _FURNITURE_POSITION = {
     vol.Required("x"): _FURNITURE_COORDINATE,
     vol.Required("y"): _FURNITURE_COORDINATE,
@@ -258,7 +265,7 @@ def websocket_add_furniture(hass, connection, msg) -> None:
 _HISTORY_FURNITURE = vol.Schema(
     {
         vol.Required("id"): vol.All(
-            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+$")
+            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+\Z")
         ),
         vol.Required("room_id"): str,
         vol.Required("kind"): str,
@@ -277,7 +284,7 @@ _HISTORY_FURNITURE = vol.Schema(
     {
         vol.Required("type"): f"{DOMAIN}/apply_furniture_history",
         vol.Required("item_id"): vol.All(
-            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+$")
+            str, vol.Length(min=1, max=64), vol.Match(r"^[A-Za-z0-9_-]+\Z")
         ),
         vol.Required("expected"): vol.Any(None, _HISTORY_FURNITURE),
         vol.Required("desired"): vol.Any(None, _HISTORY_FURNITURE),
@@ -324,7 +331,7 @@ def websocket_move_furniture(hass, connection, msg) -> None:
         vol.Required("type"): f"{DOMAIN}/add_opening",
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): int,
+        vol.Required("offset"): _strict_int,
         vol.Required("kind"): vol.In(OPENING_KINDS),
     }
 )
@@ -344,7 +351,7 @@ def websocket_add_opening(hass, connection, msg) -> None:
         vol.Required("opening_id"): str,
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): int,
+        vol.Required("offset"): _strict_int,
     }
 )
 @websocket_api.require_admin
@@ -376,7 +383,7 @@ def websocket_remove_opening(hass, connection, msg) -> None:
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): int,
+        vol.Required("offset"): _strict_int,
     }
 )
 @websocket_api.require_admin
@@ -625,7 +632,7 @@ def websocket_remove_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-_ROOM_DIM = vol.All(int, vol.Range(min=1, max=6))
+_ROOM_DIM = vol.All(_strict_int, vol.Range(min=1, max=6))
 
 
 @websocket_api.websocket_command(
@@ -757,11 +764,11 @@ def websocket_set_door_finish(hass, connection, msg) -> None:
         vol.Required("room_id"): str,
         vol.Required("anchor"): str,
         vol.Required("side"): vol.In(SIDES),
-        vol.Required("offset"): int,
-        vol.Required("expected_x"): int,
-        vol.Required("expected_y"): int,
-        vol.Required("target_x"): int,
-        vol.Required("target_y"): int,
+        vol.Required("offset"): _strict_int,
+        vol.Required("expected_x"): _strict_int,
+        vol.Required("expected_y"): _strict_int,
+        vol.Required("target_x"): _strict_int,
+        vol.Required("target_y"): _strict_int,
     }
 )
 @websocket_api.require_admin
@@ -825,10 +832,10 @@ def websocket_remove_fixture(hass, connection, msg) -> None:
         vol.Required("light_id"): str,
         **_POSITION,
         vol.Inclusive("expected_x", "expected_position"): vol.All(
-            int, vol.Range(min=10, max=90)
+            _strict_int, vol.Range(min=10, max=90)
         ),
         vol.Inclusive("expected_y", "expected_position"): vol.All(
-            int, vol.Range(min=10, max=90)
+            _strict_int, vol.Range(min=10, max=90)
         ),
         vol.Optional("room_id"): str,
     }
@@ -880,7 +887,7 @@ async def websocket_set_fixture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-_CLOCK = vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")
+_CLOCK = vol.Match(r"^([01]\d|2[0-3]):[0-5]\d\Z")
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/request_settings"})
@@ -895,7 +902,7 @@ def websocket_request_settings(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/set_request_settings",
         vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
-        vol.Optional("daily_limit"): vol.All(int, vol.Range(min=0, max=10)),
+        vol.Optional("daily_limit"): vol.All(_strict_int, vol.Range(min=0, max=10)),
         vol.Optional("presence_entity"): _BINDING,
         vol.Optional("climate_min"): vol.All(vol.Coerce(float), vol.Range(5, 35)),
         vol.Optional("climate_max"): vol.All(vol.Coerce(float), vol.Range(5, 35)),

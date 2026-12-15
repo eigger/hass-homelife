@@ -11,11 +11,13 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import CONF_WORLD_PRESET, DOMAIN, SIGNAL_ROOM, TITLE, WorldPreset
 from .room import RoomRuntime
+from .room_storage import STORAGE_KEY, STORAGE_VERSION
 from .websocket import async_register_commands
 
 type HomeLifeConfigEntry = ConfigEntry[RoomRuntime]
@@ -109,3 +111,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) ->
     async_dispatcher_send(hass, SIGNAL_ROOM, None)
     await entry.runtime_data.async_stop()
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> None:
+    """Forget the saved world so a re-added integration starts from its chosen preset."""
+    await Store(hass, STORAGE_VERSION, STORAGE_KEY).async_remove()

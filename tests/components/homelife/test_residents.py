@@ -418,3 +418,71 @@ async def test_expanded_resident_kinds_and_pet_interactions(
     )
     assert not pet_person["success"]
     assert pet_person["error"]["message"] == "invalid_interaction"
+
+
+def _book(resident_id, furniture_id, location="desk"):
+    return {
+        "resident_id": resident_id,
+        "prop": "book",
+        "location": location,
+        "furniture_id": furniture_id,
+        "reason": "read",
+        "at": 0.0,
+    }
+
+
+async def test_removing_a_resident_drops_their_book_and_observations(hass, entry):
+    """Nothing keyed by a resident outlives them."""
+    runtime = entry.runtime_data
+    stayer = runtime.async_add_resident("Stay", "cat", "home")
+    leaver = runtime.async_add_resident("Leave", "cat", "home")
+    runtime.traces = [_book(stayer, None), _book(leaver, None)]
+    runtime._memory_observations = {
+        f"{leaver}:first_snow": {"since": 0, "last": 0, "recorded": False},
+        f"{stayer}:first_snow": {"since": 0, "last": 0, "recorded": False},
+    }
+    runtime.async_remove_resident(leaver)
+    assert [trace["resident_id"] for trace in runtime.traces] == [stayer]
+    assert list(runtime._memory_observations) == [f"{stayer}:first_snow"]
+
+
+async def test_removing_furniture_a_room_or_by_history_repoints_books(hass, entry):
+    """A book on deleted furniture goes to a desk that is left, however it was deleted."""
+    runtime = entry.runtime_data
+    resident = runtime.async_add_resident("Reader", "cat", "kitchen")
+    first = runtime.async_add_furniture("kitchen", "desk", 50, 50)
+    second = runtime.async_add_furniture("kitchen", "desk", 40, 40)
+    runtime.traces = [_book(resident, first)]
+    state = runtime._furniture_history_state(first)
+    runtime.async_apply_furniture_history(first, state, None)
+    assert runtime.traces[0]["furniture_id"] == second
+    # Deleting the whole room takes the desk too; the reader moves home to its desk.
+    runtime.async_remove_space("kitchen")
+    assert runtime.apartment.residents[resident].room_id == "home"
+    assert runtime.traces[0]["furniture_id"] == "starter_desk"
+
+
+async def test_removing_a_room_settles_requests(hass, entry, monkeypatch):
+    """Requests are re-evaluated without creating new ones when a room goes."""
+    runtime = entry.runtime_data
+    calls = []
+    monkeypatch.setattr(
+        runtime, "_update_requests", lambda now, create=True: calls.append(create)
+    )
+    runtime.async_remove_space("kitchen")
+    assert calls == [False]
+
+
+async def test_interaction_is_recorded_where_the_resident_is(hass, entry, monkeypatch):
+    """The journal and memory use the room they are in, not their assigned one."""
+    runtime = entry.runtime_data
+    resident = runtime.async_add_resident("Pat", "person_casual", "home")
+    view = {"id": resident, "activity": "idle", "current_room_id": "kitchen"}
+    monkeypatch.setattr(
+        runtime, "snapshot", lambda now: {"apartment": {"residents": [view]}}
+    )
+    with patch.object(runtime, "_remember") as remember:
+        runtime.async_interact_resident(resident, "greet")
+    logged = [e for e in runtime.journal if e["event"] == "interaction"][-1]
+    assert logged["room_id"] == "kitchen"
+    assert remember.call_args.args[3] == "kitchen"

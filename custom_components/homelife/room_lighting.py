@@ -134,6 +134,7 @@ class LightingMixin:
         if entity_id:
             self._validate_fixture_binding(light.room_id, entity_id)
         light.entity_id, light.on = entity_id, False
+        self.apartment.requestable.pop(f"light:{light_id}", None)
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 

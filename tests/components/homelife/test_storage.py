@@ -350,3 +350,71 @@ async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):
     # An explicit step does advance the world.
     runtime._advance_world(dt_util.utcnow().timestamp())
     assert runtime.apartment.dump() != before[0]
+
+
+def test_restore_cleans_needs_reaction_and_furniture_kinds():
+    """Out-of-range needs, half-formed reactions and unknown furniture are repaired."""
+    data = Apartment.starter().dump()
+    data["furniture"].append(
+        {"id": "ghost", "room_id": "home", "kind": "hologram", "x": 5, "y": 5}
+    )
+    base = {"id": "a", "name": "A", "kind": "cat", "room_id": "home"}
+    data["residents"] = [
+        {
+            **base,
+            "energy": 900,
+            "hunger": "full",
+            "fun": float("nan"),
+            "reaction": {"x": 1},
+        },
+        {
+            **base,
+            "id": "b",
+            "reaction": {"activity": "sit", "until": "later"},
+        },
+        {
+            **base,
+            "id": "c",
+            "energy": -5,
+            "reaction": {"activity": "sit", "until": 50.0, "room_id": "home"},
+        },
+    ]
+    restored = Apartment.restore(data)
+    assert "ghost" not in restored.furniture
+    first, second, third = (restored.residents[key] for key in "abc")
+    assert (first.energy, first.hunger, first.fun) == (100.0, 80.0, 80.0)
+    assert first.reaction is None and second.reaction is None
+    assert third.energy == 0.0
+    assert third.reaction == {"activity": "sit", "until": 50.0, "room_id": "home"}
+
+
+def test_restore_without_the_home_room_is_unreadable():
+    """A save with no bedroom cannot be a world; the loader starts a fresh one."""
+    data = Apartment.starter().dump()
+    data["spaces"] = [space for space in data["spaces"] if space["id"] != "home"]
+    with pytest.raises(KeyError):
+        Apartment.restore(data)
+
+
+async def test_save_without_the_home_room_starts_a_new_world(
+    hass, hass_storage, hass_ws_client
+):
+    """The unreadable-world path handles a restored plan that lost its bedroom."""
+    apartment = Apartment.starter().dump()
+    apartment["spaces"] = [s for s in apartment["spaces"] if s["id"] != "home"]
+    _seed_world(hass_storage, apartment=apartment)
+    _, room = await _setup(hass, hass_ws_client)
+    assert "home" in [space["id"] for space in room["apartment"]["spaces"]]
+    assert room["journal"][0]["detail"] == "corrupt"
+
+
+def test_area_unlinked_is_saved_only_when_set_and_read_tolerantly():
+    """Old saves load; a non-boolean flag counts as not set."""
+    data = Apartment.starter().dump()
+    assert all("area_unlinked" not in space for space in data["spaces"])
+    data["spaces"][0]["area_unlinked"] = "yes"
+    assert not Apartment.restore(data).spaces["home"].area_unlinked
+    data["spaces"][0]["area_unlinked"] = True
+    restored = Apartment.restore(data)
+    assert restored.spaces["home"].area_unlinked
+    assert restored.dump()["spaces"][0]["area_unlinked"] is True

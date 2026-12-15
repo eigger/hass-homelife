@@ -1,5 +1,6 @@
 """Exercise floor-plan, furniture, opening, finish and entity editing."""
 
+import pytest
 from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 
@@ -289,7 +290,7 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
     assert "fridge" in {item["kind"] for item in initial["furniture"]}
     assert "window" in {op["kind"] for op in initial["openings"]}
 
-    # Delete all starter objects and all starter openings & structural doors
+    # Delete all starter objects and openings; structural doors stay
     for item in initial["furniture"]:
         assert (await _command(client, "remove_furniture", item_id=item["id"]))[
             "success"
@@ -298,12 +299,12 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
         assert (await _command(client, "remove_opening", opening_id=op["id"]))[
             "success"
         ]
+    # Structural doors keep the home connected, so none of the starter ones can go.
     for door in initial["doors"]:
-        assert (
-            await _command(
-                client, "remove_door", x=door["x"], y=door["y"], axis=door["axis"]
-            )
-        )["success"]
+        blocked = await _command(
+            client, "remove_door", x=door["x"], y=door["y"], axis=door["axis"]
+        )
+        assert blocked["error"]["message"] == "door_disconnects"
 
     # Place an appliance + a window + an interior shared-wall door, rejecting invalid cells
     tv = await _command(client, "add_furniture", room_id="home", kind="tv", x=50, y=50)
@@ -344,7 +345,7 @@ async def test_starter_objects_and_openings_can_be_cleared_and_placed(
             "kind": "door",
         }
     ]
-    assert snapshot["doors"] and len(snapshot["doors"]) == 1
+    assert len(snapshot["doors"]) == 3
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1371,3 +1372,207 @@ async def test_opening_and_door_finishes_persist_reset_and_survive_move(
     )
     assert "color" not in reset_op
     assert "color" not in reset_door
+
+
+def _bound_sofa(runtime, entity_id="climate.ac"):
+    """A sofa bound to an entity that residents may ask about."""
+    from custom_components.homelife.apartment import Furniture
+
+    runtime.apartment.furniture["sofa1"] = Furniture("sofa1", "home", "sofa", 50, 50)
+    runtime.apartment.bindings["furniture:sofa1"] = entity_id
+    runtime.apartment.requestable["furniture:sofa1"] = ["heat"]
+
+
+async def test_rebinding_to_another_entity_drops_request_consent(hass, entry):
+    """Consent given for one device does not carry over to a different one."""
+    runtime = entry.runtime_data
+    hass.states.async_set("climate.ac", "off")
+    hass.states.async_set("climate.other", "off")
+    _bound_sofa(runtime)
+    runtime.async_bind_object("furniture", "sofa1", "climate.ac")
+    assert "furniture:sofa1" in runtime.apartment.requestable
+    runtime.async_bind_object("furniture", "sofa1", "climate.other")
+    assert "furniture:sofa1" not in runtime.apartment.requestable
+    runtime.apartment.requestable["furniture:sofa1"] = ["heat"]
+    runtime.async_bind_object("furniture", "sofa1", None)
+    assert "furniture:sofa1" not in runtime.apartment.requestable
+
+
+async def test_history_changes_to_the_entity_drop_request_consent(hass, entry):
+    """Undo or redo that swaps or removes the device resets its consent."""
+    runtime = entry.runtime_data
+    hass.states.async_set("climate.ac", "off")
+    hass.states.async_set("climate.other", "off")
+    _bound_sofa(runtime)
+    key = "furniture:sofa1"
+    same = runtime._furniture_history_state("sofa1")
+    runtime.async_apply_furniture_history("sofa1", same, same | {"rotation": 90})
+    assert key in runtime.apartment.requestable
+    runtime.async_apply_furniture_history(
+        "sofa1",
+        runtime._furniture_history_state("sofa1"),
+        same | {"entity_id": "climate.other"},
+    )
+    assert key not in runtime.apartment.requestable
+    runtime.apartment.requestable[key] = ["heat"]
+    runtime.async_apply_furniture_history(
+        "sofa1", runtime._furniture_history_state("sofa1"), None
+    )
+    assert key not in runtime.apartment.requestable
+    # Bringing the item back does not bring the old consent back.
+    runtime.async_apply_furniture_history("sofa1", None, same)
+    assert key not in runtime.apartment.requestable
+
+
+async def test_removing_furniture_or_a_fixture_drops_request_consent(hass, entry):
+    """A removed object cannot leave a yes behind for a later object of that id."""
+    runtime = entry.runtime_data
+    hass.states.async_set("climate.ac", "off")
+    _bound_sofa(runtime)
+    assert "furniture:sofa1" in runtime.apartment.requestable
+    runtime.async_remove_furniture("sofa1")
+    assert "furniture:sofa1" not in runtime.apartment.requestable
+    light_id = runtime.async_add_fixture("home", 50, 50)
+    runtime.apartment.requestable[f"light:{light_id}"] = ["on"]
+    assert f"light:{light_id}" in runtime.apartment.requestable
+    runtime.async_remove_fixture(light_id)
+    assert f"light:{light_id}" not in runtime.apartment.requestable
+
+
+async def test_rebinding_a_fixture_drops_request_consent(hass, entry):
+    """Binding a ceiling fixture to another light resets what residents may ask."""
+    runtime = entry.runtime_data
+    hass.states.async_set("light.other", "off")
+    light_id = runtime.async_add_fixture("home", 50, 50)
+    key = f"light:{light_id}"
+    runtime.async_bind_fixture(light_id, LIGHT)
+    runtime.apartment.requestable[key] = ["on"]
+    runtime.async_bind_fixture(light_id, LIGHT)  # unchanged: nothing to forget
+    assert key in runtime.apartment.requestable
+    runtime.async_bind_fixture(light_id, "light.other")
+    assert key not in runtime.apartment.requestable
+
+
+async def test_unlinking_a_room_area_is_not_undone_by_name_matching(hass, entry):
+    """An explicit unlink survives rename, restart and area registry changes."""
+    from homeassistant.helpers import area_registry as ar
+
+    runtime = entry.runtime_data
+    area = ar.async_get(hass).async_create("Bedroom")
+    runtime.async_set_room_area("home", area.id)
+    runtime.async_set_room_area("home", None)
+    space = runtime.apartment.spaces["home"]
+    assert space.area_id is None and space.area_unlinked
+    assert runtime._match_unlinked_room_areas() is False
+    assert space.area_id is None
+    # It persists and the panel payload does not carry the flag.
+    saved = runtime._storage_data()["apartment"]
+    assert [item for item in saved["spaces"] if item["id"] == "home"][0][
+        "area_unlinked"
+    ]
+    assert "area_unlinked" not in runtime.snapshot(0)["apartment"]["spaces"][0]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    reloaded = entry.runtime_data
+    assert reloaded.apartment.spaces["home"].area_id is None
+    assert reloaded.apartment.spaces["home"].area_unlinked
+    # Linking again clears the flag.
+    reloaded.async_set_room_area("home", area.id)
+    assert not reloaded.apartment.spaces["home"].area_unlinked
+    assert "area_unlinked" not in reloaded._storage_data()["apartment"]["spaces"][0]
+
+
+def _tree():
+    from custom_components.homelife.apartment import Apartment
+
+    return Apartment.starter()
+
+
+def test_door_removal_and_move_cannot_disconnect_the_home():
+    """Doors that are the only way into a room stay, wherever they would go."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    apartment = _tree()
+    first, second = apartment.doors
+    for door in apartment.doors:
+        with pytest.raises(HomeAssistantError, match="door_disconnects"):
+            apartment.remove_door(door.x, door.y, door.axis)
+    assert len(apartment.doors) == 2
+    # Moving the hall-kitchen door onto the bedroom's own wall would cut the kitchen off.
+    with pytest.raises(HomeAssistantError, match="door_disconnects"):
+        apartment.move_door(second.x, second.y, second.axis, "home", "east", 0)
+    assert apartment.doors == [first, second]
+    # A door that keeps the same two rooms joined may still move along its wall.
+    moved = apartment.move_door(first.x, first.y, first.axis, "home", "east", 0)
+    assert moved.rooms == ("home", "hall")
+    # With a second route in place, one of the two doors can go.
+    apartment.doors.append(type(first)(("home", "kitchen"), 3, 0.5, "vertical"))
+    apartment.remove_door(moved.x, moved.y, moved.axis)
+    assert len(apartment.doors) == 2
+
+
+def test_resize_and_move_keep_the_door_color():
+    """Door colors survive their room being resized or moved."""
+    apartment = _tree()
+    apartment.set_door_finish(3, 2.62, "vertical", "navy")
+    apartment.set_door_finish(4, 1.62, "vertical", "sage")
+    apartment.resize_space("hall", 1, 2)
+    assert [door.color for door in apartment.doors] == ["navy", "sage"]
+    apartment.resize_space("home", 3, 2)
+    assert [door.color for door in apartment.doors] == ["navy", "sage"]
+    apartment.move_space("kitchen", "hall", "south", 0, (4, 0), (3, 2))
+    assert apartment.doors[1].color == "sage"
+    assert apartment.doors[1].rooms == ("hall", "kitchen")
+
+
+async def test_bool_is_not_an_integer_for_websocket_commands(
+    hass, entry, hass_ws_client
+):
+    """JSON true must not pass as the number 1 in a coordinate or size."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="sofa", x=True, y=50
+    )
+    assert added["error"]["code"] == "invalid_format"
+    resized = await _command(
+        client, "resize_space", room_id="home", width=True, height=3
+    )
+    assert resized["error"]["code"] == "invalid_format"
+    valid = await _command(
+        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+    )
+    assert valid["success"]
+
+
+async def test_identifiers_with_a_trailing_newline_are_rejected(
+    hass, entry, hass_ws_client
+):
+    """An id or clock time with a trailing line break is not a valid one."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="sofa", x=50, y=50
+    )
+    item_id = added["result"]["item_id"]
+    bad = await _command(
+        client,
+        "apply_furniture_history",
+        item_id=f"{item_id}\n",
+        expected=None,
+        desired=None,
+    )
+    assert bad["error"]["code"] == "invalid_format"
+    clock = await _command(
+        client, "set_request_settings", quiet_hours=["22:00\n", "07:00"]
+    )
+    assert clock["error"]["code"] == "invalid_format"
+    assert (
+        await _command(client, "set_request_settings", quiet_hours=["22:00", "07:00"])
+    )["success"]
+
+
+def test_resident_color_must_fully_match_a_hex_color():
+    """A trailing newline does not make a color valid."""
+    from custom_components.homelife.apartment import Apartment
+
+    assert Apartment._clean_resident_color("#aabbcc") == "#aabbcc"
+    assert Apartment._clean_resident_color("#aabbcc\n") == "#6c92b8"

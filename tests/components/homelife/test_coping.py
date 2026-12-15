@@ -485,3 +485,60 @@ def test_a_dark_room_refuge_holds_until_the_origin_is_lit(hass, monkeypatch):
         for step in range(0, 300, 55)
     ]
     assert "home" in later and member.refuge is None
+
+
+def test_deleting_the_refuge_room_ends_the_hold_and_the_coping(hass, monkeypatch):
+    """A resident does not stay held by, or keep coping towards, a room that is gone."""
+    runtime = _runtime(
+        hass, rooms=("home", "kitchen"), residents=[_person("a", RUNNER)]
+    )
+    member = runtime.apartment.residents["a"]
+    _readings(monkeypatch, runtime, {"home": 15.0, "kitchen": 22.0})
+    runtime._resident_members_snapshot(NOON, {"home", "kitchen"})
+    assert member.refuge["room_id"] == "kitchen"
+    member.discomfort["cold"] = {
+        "level": 50.0,
+        "since": NOON,
+        "at": NOON,
+        "active": True,
+        "coping": "move_warm",
+        "coping_at": NOON,
+        "refuge": "kitchen",
+    }
+    runtime.apartment.remove_space("kitchen")
+    assert member.refuge is None
+    entry = member.discomfort["cold"]
+    assert (entry["refuge"], entry["coping"], entry["coping_at"]) == (None, None, 0.0)
+
+
+def test_removing_the_room_a_resident_left_also_ends_the_hold(hass):
+    """The hold names the origin as well; without that room it has no purpose."""
+    runtime = _runtime(
+        hass, rooms=("home", "kitchen"), residents=[_person("a", RUNNER)]
+    )
+    member = runtime.apartment.residents["a"]
+    member.refuge = {"room_id": "home", "origin": "kitchen", "axis": "cold", "at": NOON}
+    member.discomfort["cold"] = {
+        "level": 50.0,
+        "since": NOON,
+        "at": NOON,
+        "active": True,
+        "coping": "move_warm",
+        "coping_at": NOON,
+        "refuge": "home",
+    }
+    runtime.apartment.remove_space("kitchen")
+    assert member.refuge is None
+    # Without this, refuge_room would keep the resident in "home" all episode.
+    assert member.discomfort["cold"]["refuge"] is None
+
+
+def test_a_hold_on_a_missing_room_is_ended_by_the_planner(hass, monkeypatch):
+    """A saved refuge in a room that no longer exists is released, not obeyed."""
+    runtime = _runtime(hass, rooms=("home",), residents=[_person("a", RUNNER)])
+    member = runtime.apartment.residents["a"]
+    _readings(monkeypatch, runtime, {"home": 15.0})
+    member.refuge = {"room_id": "ghost", "origin": "home", "axis": "cold", "at": NOON}
+    [snap] = runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert member.refuge is None
+    assert snap["current_room_id"] == "home"

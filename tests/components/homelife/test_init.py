@@ -821,3 +821,16 @@ async def test_weather_selection_is_sorted_and_watched(hass, entry, hass_ws_clie
     await hass.async_block_till_done()
     pushed = await client.receive_json()
     assert pushed["event"]["environment"]["weather"] == "rainy"
+
+
+async def test_removing_the_entry_forgets_the_saved_world(hass, hass_storage, entry):
+    """A re-added integration starts from its chosen preset, not the old world."""
+    assert (
+        "homelife.world" in hass_storage
+        or await entry.runtime_data.async_save() is None
+    )
+    await hass.async_block_till_done()
+    assert "homelife.world" in hass_storage
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "homelife.world" not in hass_storage
