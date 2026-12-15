@@ -315,7 +315,7 @@
 
 ### 9.1 저장 형식 (새 형식, D3에 따라 구 데이터와 비호환)
 
-```python
+```text
 # ResidentMember 확장 (apartment.py)
 traits: dict[str, float]            # sociability, activity, sensitivity, independence, curiosity
 preferences: dict[str, Any]         # {"temperature": {"ideal": 22.0, "tolerance": 2.0}, "light": {...}, "sunlight": 0.6, "music": 0.4}
@@ -336,7 +336,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 # 오브제별 허용: apartment.requestable = {"furniture:<id>": ["turn_on", "turn_off"], "light:<id>": [...]}
 ```
 
-```python
+```text
 # 요청 레코드
 {
   "id": "rq_...", "resident_id": "mori", "kind": "heat",
