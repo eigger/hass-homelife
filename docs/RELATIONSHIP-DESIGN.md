@@ -21,7 +21,7 @@
 | D8 | 잠금장치 탭 토글 | **현재대로 유지** | 라이브 화면 직접 조작은 변경 없음. 단, **주민 요청 대상에서는 `lock` 영구 제외**(별개 경로) |
 | D9 | 벽지 해금 보상 | (기본값) 현재 도전 과제 유지, 출석·반복형으로 확장하지 않음 | 추억과의 연결은 P6에서 재검토 |
 | D10 | 리셋 허용 기간 | **P7 완료까지** 형식이 바뀌면 리셋 허용 | 각 단계는 저장 형식 버전을 올리고 구 파일은 백업 후 새로 시작. P7 완료 시점에 형식을 동결하고 이후엔 기본값 채우기 마이그레이션 |
-| D11 | 온보딩 중 모리 | **온보딩 중 모리 생활 고정** | 온보딩이 `DONE`이 될 때까지 모리는 침실 책상 독서 상태로 고정, 욕구 감소 정지. 소등 반응(흔적)은 온보딩의 마지막 단계에서만 발생 |
+| D11 | 온보딩 중 모리 | **온보딩 중 모리 생활 고정** | 조명을 연결해 온보딩이 진행 중(`GAME_ON`·`EXTERNAL_OFF`)일 때만 모리를 침실 책상 독서 상태로 고정하고 욕구 감소를 멈춘다. 연결 전(`CONNECT`)과 완료 후(`DONE`)에는 일반 생활. 소등 반응(흔적)은 온보딩의 마지막 단계에서 한 번 발생 |
 
 ---
 
@@ -198,7 +198,7 @@
 
 - **소등 반응 일반화:** 기존 `Room.lights_out`의 세 갈래(피곤 → 수면 / 의자 있음 → 독서 의자로 / 의자 없음 → 책 두고 휴식)는 “독서 중 방이 어두워짐” 이벤트에 대한 일반 반응 규칙으로 옮기고, 모든 주민에게 적용한다. 피로도는 `energy`로 대체(`SLEEPY=60` ↔ `energy < 40` 근사).
 - **흔적(Trace):** 책 흔적은 “소등 반응이 남긴 소품”으로 일반화한다(`{resident_id, prop: "book", location, reason, at}`). 모리 외 주민도 흔적을 남길 수 있다.
-- **온보딩:** `Tutorial`(CONNECT → GAME_ON → EXTERNAL_OFF → DONE)은 `onboarding.py`로 분리해 첫 실행 시 모리가 진행하는 안내 이벤트로 유지한다. D11에 따라 온보딩이 `DONE`이 될 때까지 모리는 침실 책상 독서 상태로 고정되고 욕구는 줄지 않는다(다른 주민은 정상 생활). 마지막 단계(실제 스위치로 소등)에서 소등 반응 규칙이 한 번 실행되어 책 흔적을 남기고, 그 순간부터 모리는 일반 주민 결정 루프에 합류한다. 완료 후에는 일반 요청 시스템이 이어받는다(예: 독서 중 어두움 → “불을 조금 켜줄 수 있어?”).
+- **온보딩:** `Tutorial`(CONNECT → GAME_ON → EXTERNAL_OFF → DONE)은 `room_onboarding.py`로 분리해 첫 실행 시 모리가 진행하는 안내 이벤트로 유지한다(HA `onboarding` 통합과 이름 충돌을 피함). D11에 따라 조명을 연결한 뒤 온보딩이 `DONE`이 될 때까지 모리는 침실 책상 독서 상태로 고정되고 욕구는 줄지 않는다(다른 주민은 정상 생활). 마지막 단계(실제 스위치로 소등)에서 소등 반응 규칙이 한 번 실행되어 책 흔적을 남기고, 그 순간부터 모리는 일반 주민 결정 루프에 합류한다. 완료 후에는 일반 요청 시스템이 이어받는다(예: 독서 중 어두움 → “불을 조금 켜줄 수 있어?”).
 - **방문(`_resident_visit`):** 모리 전용 방문 연출은 일반 주민의 방 이동(`resident_room`)으로 대체한다.
 
 ---
@@ -399,7 +399,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 | `room_lighting.py` (튜토리얼 부분) | `_update_tutorial`, `async_set_light`의 확인 로직을 `onboarding.py`로 이동 |
 | `websocket.py` | `respond_request`, `request_settings` 조회/저장, `set_requestable`(오브제별 허용) |
 | 프런트 편집 모드 | 오브제 정보 패널에 “주민이 요청할 수 있음” 토글, 집 설정에 조용한 시간·일일 한도·재실 엔티티 (D4) |
-| 신규 | `onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `room_requests.py`, `room_relationship.py`, `memory_rules.py`, `safety.py` |
+| 신규 | `room_onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `room_requests.py`, `room_relationship.py`, `memory_rules.py`, `safety.py` |
 | 프런트 | `view/requests.js`(요청 카드), `resident-thought.js`(백엔드 mood/discomfort 사용), `view/home-conditions.js`(비·창문 안내를 백엔드 메시지로 이전), `view/journal.js`·`memory-album.js`(추억 카드), `strings.js` |
 | 테스트 | 각 순수 모듈 단위 테스트, 런타임 통합 테스트, 프런트 요청 카드 테스트 |
 
@@ -417,7 +417,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 
 ### P0.5. 모리 통합과 저장 형식 재정의 (D1·D2·D3)
 - **범위:** 모리를 `ResidentMember("mori")`로 생성, `simulation.py` 생활 로직 제거, 소등 반응(수면/독서 의자/책 두고 휴식)을 모든 주민 공통 규칙으로 일반화, 책 흔적을 `traces`로 일반화, `Tutorial`을 `onboarding.py`로 분리, 새 저장 키·버전으로 재작성(구 파일은 백업만), 프런트의 모리 전용 경로(`snapshot.resident`, `mori.*`)를 주민 목록으로 통합.
-- **변경:** `simulation.py`, `apartment.py`, `room.py`, `room_lighting.py`, `room_residents.py`, `room_snapshot.py`, `room_storage.py`, 신규 `onboarding.py`, 프런트 `diorama.js`·`view/residents.js`·`resident-thought.js`·`scene/characters.js` 등, 관련 테스트
+- **변경:** `simulation.py`, `apartment.py`, `room.py`, `room_lighting.py`, `room_residents.py`, `room_snapshot.py`, `room_storage.py`, 신규 `room_onboarding.py`, 프런트 `diorama.js`·`view/residents.js`·`resident-thought.js`·`scene/characters.js` 등, 관련 테스트
 - **의존:** P0 · **위험:** 범위가 가장 넓은 단계. 온보딩 흐름(조명 연결 → 켜기 → 실제 스위치로 끄기 → 책 흔적 확인)과 README 빠른 시작 시나리오가 그대로 동작해야 함
 - **완료 기준:** 온보딩 중 모리는 책상 독서로 고정되고 욕구가 줄지 않음(D11), 온보딩 완료 후 모리가 일반 주민으로 생활함, 구 저장 파일이 있어도 오류 없이 새 세계 시작 + 백업 생성, 다른 주민도 소등 시 흔적을 남김, 프런트·백엔드 테스트 통과
 

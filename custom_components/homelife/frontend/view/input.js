@@ -258,8 +258,8 @@ export class ViewInputMethods {
     }
     if (hit.type === "book") {
       if (this.roomId !== this.room?.id) this.selectRoom(this.room.id);
-      if (this.room?.book?.trace) {
-        this.reasonOpen = !this.reasonOpen;
+      if (hit.residentId && this.room?.traces?.some((trace) => trace.resident_id === hit.residentId)) {
+        this.reasonResidentId = this.reasonResidentId === hit.residentId ? null : hit.residentId;
         this.refresh();
       }
       return;
@@ -307,10 +307,10 @@ export class ViewInputMethods {
       this.updateEntityBadge();
       if (hit.type === "resident") {
         if (hit.roomId) this.selectRoom(hit.roomId);
-        this.selectedResidentId = hit.isMori ? "mori" : hit.id;
+        this.selectedResidentId = hit.id;
         this.residentCardOpen = true;
         this.refreshLiveResident();
-        this.liveEntityTarget = { type: "resident", id: hit.id, isMori: hit.isMori };
+        this.liveEntityTarget = { type: "resident", id: hit.id };
         this.updateEntityBadge();
         return;
       }
@@ -333,20 +333,13 @@ export class ViewInputMethods {
       }
     };
     if (hit.type === "resident") {
-      if (hit.isMori) {
+      const member = this.world?.residents?.find((r) => r.id === hit.id);
+      if (member) {
         this.preserveScroll(() => {
           this.editTab = "residents";
-          this.selectRoom(hit.roomId || this.room?.id);
+          this.selectRoom(hit.roomId || member.current_room_id || this.room?.id);
+          this.openResidentForm(member);
         });
-      } else {
-        const member = this.world?.residents?.find((r) => r.id === hit.id);
-        if (member) {
-          this.preserveScroll(() => {
-            this.editTab = "residents";
-            this.selectRoom(hit.roomId || member.current_room_id || this.room?.id);
-            this.openResidentForm(member);
-          });
-        }
       }
       expandMobileInspector();
       return;

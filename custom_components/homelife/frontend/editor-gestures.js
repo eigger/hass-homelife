@@ -7,7 +7,7 @@ export function snapToEdges(value, min, max, enabled, threshold = 4) {
 }
 
 export function furnitureHistoryState(item, world) {
-  if (!item || item.id === "chair") return null;
+  if (!item) return null;
   return {
     id: item.id, room_id: item.room_id, kind: item.kind, x: item.x, y: item.y,
     color: item.color ?? "default", material: item.material ?? "default",

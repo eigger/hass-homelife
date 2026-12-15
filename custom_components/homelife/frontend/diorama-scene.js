@@ -168,12 +168,9 @@ export class Diorama3DRenderer {
     this.activeOpeningIgnore = null;
     this.lampGroup = null;
     this.lampLiveTarget = null;
-    this.moriPoseKey = null;
     this.activePreview = null;
     this.activeOpeningKind = null;
-    this.bookWorldPos = null;
-    this.moriVisit = null;
-    this.moriSleeping = false;
+    this.bookWorldPos = new Map();
     this.lampPulseMat = null;
 
     this.floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -190,9 +187,7 @@ export class Diorama3DRenderer {
     this.assets = createAssetLibrary({
       sharedMaterials: this.sharedMaterials,
       sharedGeometries: this.sharedGeometries,
-      onAssetReady: (kind, category) => (
-        category === "character" ? this._onCharacterAssetReady(kind) : this._onAssetReady(kind)
-      ),
+      onAssetReady: (kind) => this._onAssetReady(kind),
       onProgress: (progress) => this.onAssetProgress?.(progress),
     });
 

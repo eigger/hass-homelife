@@ -313,8 +313,8 @@ class PerceptionMixin:
     def _lit_reading(self, room_id: str, now: float) -> Reading:
         """Report a room's light: real when a bound light speaks, else virtual."""
         sources: list[tuple[str | None, str]] = []
-        if self.room.light_id and (self.lamp_room_id or ROOM_ID) == room_id:
-            sources.append((self.room.light_id, self.light))
+        if self.onboarding.light_id and (self.lamp_room_id or ROOM_ID) == room_id:
+            sources.append((self.onboarding.light_id, self.light))
         for fixture in self.apartment.lights.values():
             if fixture.room_id == room_id:
                 sources.append((fixture.entity_id, self._fixture_state(fixture)))

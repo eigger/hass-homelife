@@ -7,42 +7,9 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.simulation import DURATION, Activity, Tutorial
+from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
-
-
-async def test_mori_visits_the_room_beyond_the_shared_door(
-    hass, entry, hass_ws_client, freezer
-):
-    """The plan receives outbound, visiting and return phases during a rest."""
-    client = await hass_ws_client()
-    created = await _command(client, "add_fixture", room_id="home", x=50, y=50)
-    assert (
-        await _command(
-            client,
-            "set_fixture",
-            light_id=created["result"]["light_id"],
-            entity_id=None,
-            on=True,
-        )
-    )["success"]
-    watcher = await hass_ws_client()
-    assert (await _room(watcher))["resident"]["visit"] is None
-    for seconds, phase in ((7, "out"), (3, "visit"), (12, "back")):
-        await _advance(hass, freezer, seconds)
-        resident = (await watcher.receive_json())["event"]["resident"]
-        assert resident["activity"] == Activity.REST
-        assert resident["visit"]["phase"] == phase
-        assert resident["visit"]["room_id"] == "hall"
-        assert resident["visit"]["door"] == [3, 2.62]
-
-    await _advance(hass, freezer, 3)
-    assert (await watcher.receive_json())["event"]["resident"]["visit"] is None
-    await _advance(hass, freezer, DURATION[Activity.REST] - 25)
-    assert (await watcher.receive_json())["event"]["resident"][
-        "activity"
-    ] == Activity.DESK
 
 
 async def test_multi_residents_environment_and_journal(
@@ -83,7 +50,7 @@ async def test_multi_residents_environment_and_journal(
         )
     )["error"]["message"] == "invalid_resident_name"
     extra_ids = []
-    for i in range(6):
+    for i in range(5):
         res = await _command(
             client,
             "add_resident",
@@ -131,9 +98,9 @@ async def test_multi_residents_environment_and_journal(
 
     # Trigger a lights-out journal entry for Mori too
     entry.runtime_data.async_bind(LIGHT)
-    entry.runtime_data.room.tutorial = Tutorial.DONE
+    entry.runtime_data.onboarding.state = OnboardingStep.EXTERNAL_OFF
     await _set_state(hass, STATE_ON)
-    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
+    await _advance(hass, freezer, 1)
     await _set_state(hass, STATE_OFF)
 
     # Rebind a chilly sensor in home and inspect snapshot
@@ -157,7 +124,7 @@ async def test_multi_residents_environment_and_journal(
     snap = await _room(await hass_ws_client())
     assert snap["environment"]["room_temperatures"] == {"home": 17.0}
     residents = {r["id"]: r for r in snap["apartment"]["residents"]}
-    assert set(residents) == {alice_id, coco_id}
+    assert set(residents) == {alice_id, coco_id, "mori"}
     assert residents[alice_id]["name"] == "Alice Kim"
     assert residents[alice_id]["kind"] == "person_cozy"
     assert residents[alice_id]["room_id"] == "home"
@@ -178,7 +145,6 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     hass, entry, hass_ws_client, freezer
 ):
     """Mori and a pet respond locally; reading and HA services are untouched."""
-    from dataclasses import asdict
     from unittest.mock import AsyncMock, patch
 
     client = await hass_ws_client()
@@ -190,11 +156,9 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     runtime.light = STATE_ON
     cat = runtime.apartment.residents[cat_id]
     cat.fun = 45
-    now = dt_util.utcnow().timestamp()
-    runtime.room.resident.activity = Activity.DESK
-    runtime.room.resident.updated_at = now
-    runtime.room.resident.due_at = now + 300
-    before = asdict(runtime.room.resident)
+    runtime.onboarding.state = OnboardingStep.GAME_ON
+    mori = runtime.apartment.residents["mori"]
+    before = (mori.energy, mori.hunger)
     with patch.object(
         type(hass.services), "async_call", new_callable=AsyncMock
     ) as call_service:
@@ -203,7 +167,8 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
         )
         assert greeting["success"]
         assert greeting["result"]["reaction"] == "reading"
-        assert asdict(runtime.room.resident) == before
+        assert (mori.energy, mori.hunger) == before
+        assert mori.player_bond == 1
         response = await _command(
             client, "interact_resident", resident_id=cat_id, interaction="pet"
         )
@@ -219,7 +184,8 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
     snapshot = await _room(await hass_ws_client())
-    assert snapshot["resident"]["player"]["bond"] == 1
+    mori = next(r for r in snapshot["apartment"]["residents"] if r["id"] == "mori")
+    assert mori["player"]["bond"] == 1
     pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
     assert pet["player"]["bond"] == 1 and not pet["player"]["can_interact"]
     assert pet["player"]["reaction"] == "pet_cat"
@@ -236,11 +202,9 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
 async def test_sleeping_interaction_and_invalid_pet_action(hass, entry, hass_ws_client):
     """Sleeping Mori receives a quiet response without changing their activity."""
     client = await hass_ws_client()
-    now = dt_util.utcnow().timestamp()
     runtime = entry.runtime_data
-    runtime.room.resident.activity = Activity.SLEEP
-    runtime.room.resident.updated_at = now
-    runtime.room.resident.due_at = now + 300
+    runtime.onboarding.state = OnboardingStep.DONE
+    runtime.apartment.residents["mori"].energy = 10
     invalid = await _command(
         client, "interact_resident", resident_id="mori", interaction="pet"
     )
@@ -249,7 +213,14 @@ async def test_sleeping_interaction_and_invalid_pet_action(hass, entry, hass_ws_
         client, "interact_resident", resident_id="mori", interaction="greet"
     )
     assert quiet["result"]["reaction"] == "sleepy"
-    assert runtime.room.resident.activity == Activity.SLEEP
+    mori = next(
+        r
+        for r in runtime.snapshot(dt_util.utcnow().timestamp())["apartment"][
+            "residents"
+        ]
+        if r["id"] == "mori"
+    )
+    assert mori["activity"] in ("sleep", "nap")
 
 
 async def test_sleeping_pet_interaction_does_not_boost_fun(hass, entry, hass_ws_client):
@@ -341,24 +312,6 @@ async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(
         ]
         == "gold"
     )
-
-
-async def test_collectibles_migrate_previous_memories_and_bonds(
-    hass, entry, monkeypatch
-):
-    """Older saves retain credit for accomplishments made before collections."""
-    runtime = entry.runtime_data
-    saved = runtime._storage_data()
-    saved.pop("unlocks")
-    saved["mori_player"]["bond"] = 1
-    saved["memories"] = [{"event": "habit_memory"}, {"event": "friend_memory"}]
-
-    async def load():
-        return saved
-
-    monkeypatch.setattr(runtime.store, "async_load", load)
-    await runtime.async_load()
-    assert runtime.unlocks == {"blush", "lavender", "gold"}
 
 
 async def test_season_uses_local_date_hemisphere_and_persists_once(

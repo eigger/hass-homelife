@@ -170,10 +170,9 @@ export class HomeLifeCard extends HTMLElement {
       this.select.value = previous;
     }
     const list = this.shadowRoot.querySelector(".residents");
-    const members = [{ name: this.copy.residentName, activity: this.room.resident?.activity, mori: true }, ...(world.residents ?? [])];
-    const items = members.map((member) => {
-      const activity = member.mori ? this.copy[`${member.activity ?? "rest"}Activity`] : this.copy[`act_${member.activity}`];
-      return member.mori && activity ? activity : `${member.name}: ${activity || this.copy.liveResidentUnknown}`;
+    const items = (world.residents ?? []).map((member) => {
+      const name = member.id === "mori" && member.name === "Mori" ? this.copy.residentName : member.name;
+      return `${name}: ${this.copy[`act_${member.activity}`] || this.copy.liveResidentUnknown}`;
     });
     const resSig = JSON.stringify(items);
     if (list.dataset.sig !== resSig) {

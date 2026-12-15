@@ -8,11 +8,9 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 function sampleRoom() {
   return {
     id: "home",
-    tutorial: "done",
+    onboarding: { state: "done", light_id: "light.desk" },
+    traces: [{ resident_id: "mori", prop: "book", location: "desk", furniture_id: "f1", reason: "tired", at: 1 }],
     lamp: { id: "lamp", entity_id: "light.desk", state: "on", room_id: "home", position: [30, 30] },
-    chair: { spot: "window", position: [59, 26] },
-    resident: { activity: "read", position: [47, 67], sleepy: false, visit: null, player: { reaction: null } },
-    book: { trace: { location: "desk", at: "2026-01-01T00:00:00Z" } },
     apartment: {
       spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3, wallpaper: "cream", floor: "oak", lit: false, name: "Bedroom", area_id: "area_1" }],
       doors: [],
@@ -40,8 +38,7 @@ test("structureSignature ignores live light/binding/resident state changes while
   liveChanged.apartment.bindings["furniture:f1"].state = "23.1";
   liveChanged.apartment.labels["furniture:f1"] = "Renamed Label";
   liveChanged.lamp.state = "off";
-  liveChanged.resident.activity = "sleep";
-  liveChanged.book.trace.at = "2026-01-01T01:00:00Z";
+  liveChanged.traces[0].at = 2;
 
   assert.equal(structureSignature(liveChanged), baseStruct);
   assert.notEqual(liveStateSignature(liveChanged), baseLive);
@@ -49,6 +46,13 @@ test("structureSignature ignores live light/binding/resident state changes while
   const structChanged = sampleRoom();
   structChanged.apartment.furniture[0].x = 55;
   assert.notEqual(structureSignature(structChanged), baseStruct);
+
+  const bookMoved = sampleRoom();
+  bookMoved.traces[0].location = "chair";
+  assert.notEqual(structureSignature(bookMoved), baseStruct);
+  const noBook = sampleRoom();
+  noBook.traces = [];
+  assert.notEqual(structureSignature(noBook), baseStruct);
 });
 
 test("disposeObjectTree skips sharedGeometries and sharedMaterials and disposes unique resources", () => {

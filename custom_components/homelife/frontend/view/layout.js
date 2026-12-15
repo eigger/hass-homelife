@@ -303,16 +303,6 @@ export const dioramaLayout = `
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>
       <div id="edit-panel-residents" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-residents" data-edit-panel="residents" hidden>
-        <div class="resident-item mori-card">
-          <div class="resident-item-info">
-            <span class="resident-swatch" style="background:#98bd5e"></span>
-            <div class="resident-item-text">
-              <strong data-diorama-text="residentName"></strong>
-              <span class="mori-summary"></span>
-            </div>
-          </div>
-          <span class="ha-domain-badge" data-diorama-text="originalResident"></span>
-        </div>
         <div class="resident-list"></div>
         <button type="button" data-diorama-action="new-resident" data-diorama-text="addResident"></button>
         <form class="plan-resident-form" hidden>

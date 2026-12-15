@@ -167,7 +167,7 @@ export class ViewActionMethods {
 
     if (action === "focus-resident") {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
-      const roomId = member ? member.current_room_id : (this.room?.resident?.visit?.room_id || this.room?.id);
+      const roomId = member ? member.current_room_id : this.room?.id;
       if (roomId && this.world?.spaces.some((space) => space.id === roomId)) {
         this.selectRoom(roomId);
         this.focusRoomView(roomId);

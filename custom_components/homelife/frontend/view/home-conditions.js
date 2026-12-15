@@ -76,7 +76,7 @@ export class ViewHomeConditionMethods {
     if (!open) return;
 
     const member = world.residents?.find(({ id }) => id === this.selectedResidentId);
-    const current = member ? member.current_room_id : (room.resident?.visit?.room_id ?? room.id);
+    const current = member ? member.current_room_id : room.id;
     const selected = this.homeConditionsRoom ?? current ?? "";
     const scope = this.find(".home-conditions-room");
     options(scope, [["", copy.wholeHome], ...world.spaces.map((space) => [space.id, this.roomName(space)])],
@@ -214,7 +214,7 @@ export class ViewHomeConditionMethods {
       message.type = "button";
       message.dataset.dioramaAction = "inspect-home-sensor";
       message.dataset.entityId = entityId;
-      message.textContent = `${speaker?.name ?? copy.residentName} · ${text}`;
+      message.textContent = `${speaker ? this.residentName(speaker) : copy.residentName} · ${text}`;
       const close = document.createElement("button");
       close.type = "button";
       close.dataset.dioramaAction = "dismiss-home-notice";

@@ -183,20 +183,18 @@ export class ViewRefreshMethods {
       if (this.editing || this.rendererFailed) {
         this.liveStatusEl.hidden = true;
       } else {
-        const done = room.bedroom_ready ?? room.tutorial === "done";
-        const activity = room.resident?.activity ?? "rest";
-        const visit = room.resident?.visit;
-        const trace = room.book?.trace;
-        const statusHint = !done
+        const step = room.onboarding?.state ?? "done";
+        const mori = world.residents?.find((member) => member.id === "mori");
+        const statusHint = step !== "done"
           ? copy[
-              room.tutorial === "connect"
+              step === "connect"
                 ? "connectHint"
-                : room.tutorial === "game_on" && room.lamp.state === "on"
+                : step === "game_on" && room.lamp.state === "on"
                   ? "startOff"
-                  : room.tutorial
+                  : step
             ]
-          : !trace && activity === "desk" ? copy.tryLeaving : "";
-        const statusActivity = copy[visit ? "awayActivity" : `${activity}Activity`];
+          : mori && !room.traces?.length && mori.activity === "read" ? copy.tryLeaving : "";
+        const statusActivity = mori ? `${this.residentName(mori)}: ${copy[`act_${mori.activity}`] ?? mori.activity}` : "";
         this.liveStatusEl.textContent = statusHint || `${statusActivity} · ${copy.litRooms} ${litCount}`;
         this.liveStatusEl.hidden = false;
       }

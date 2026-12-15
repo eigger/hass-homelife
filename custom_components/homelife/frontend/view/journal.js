@@ -44,7 +44,7 @@ export class ViewJournalMethods {
         let text = this.copy[`journal_${entry.event}`] ?? entry.event;
         if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
         if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
-        textEl.textContent = entry.event.startsWith("season_") ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
+        textEl.textContent = entry.event.startsWith("season_") || entry.event === "world_reset" ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
         li.append(timeEl, textEl);
         return li;
       }));

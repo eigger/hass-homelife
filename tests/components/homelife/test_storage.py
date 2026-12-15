@@ -1,4 +1,4 @@
-"""Exercise storage migrations, persistence and corrupt-save recovery."""
+"""Exercise the world store: fresh installs, round trips and starting over."""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -10,267 +10,268 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.const import DOMAIN
+from custom_components.homelife.room_onboarding import OnboardingStep
 
-from .helpers import LIGHT, _advance, _room, _set_state
-
-
-@pytest.mark.parametrize("spot", [None, "window"])
-async def test_v2_chair_migrates_to_furniture(hass, hass_storage, hass_ws_client, spot):
-    """A missing or previously moved chair retains its placement across the upgrade."""
-    apartment = Apartment.starter().dump()
-    del apartment["furniture"]
-    now = dt_util.utcnow().timestamp()
-    hass_storage["homelife.room"] = {
-        "key": "homelife.room",
-        "version": 2,
-        "minor_version": 1,
-        "data": {
-            "saved_at": now,
-            "apartment": apartment,
-            "light_id": None,
-            "tutorial": "connect",
-            "chair_spot": spot,
-            "resident": {"activity": "rest", "updated_at": now},
-            "trace": None,
-        },
-    }
-    entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    room = await _room(await hass_ws_client())
-    assert room["chair"]["spot"] == spot
-    assert room["apartment"]["furniture"] == (
-        [{"id": "chair", "room_id": "home", "kind": "chair", "x": 52, "y": 34}]
-        if spot
-        else []
-    )
+from .helpers import LIGHT, _advance, _command, _room, _set_state
 
 
-async def test_legacy_bedroom_storage_migrates(hass, hass_storage, hass_ws_client):
-    """The V1 chair, trace and light survive insertion into the floor plan."""
-    now = dt_util.utcnow().timestamp()
-    hass_storage["homelife.room"] = {
-        "key": "homelife.room",
-        "version": 1,
-        "minor_version": 1,
-        "data": {
-            "saved_at": now - 2,
-            "light_id": LIGHT,
-            "tutorial": "done",
-            "chair_spot": "corner",
-            "resident": {
-                "activity": "sleep",
-                "fatigue": 62,
-                "updated_at": now - 10,
-                "due_at": now + 80,
-            },
-            "trace": {
-                "location": "desk",
-                "activity": "sleep",
-                "reason": "tired",
-                "at": now - 10,
-            },
-        },
-    }
-    await _set_state(hass, STATE_OFF)
-    entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    room = await _room(await hass_ws_client())
-    assert room["lamp"]["entity_id"] == LIGHT
-    assert room["chair"]["spot"] == "corner"
-    assert {
-        "id": "chair",
-        "room_id": "home",
-        "kind": "chair",
-        "x": 64,
-        "y": 76,
-    } in room["apartment"]["furniture"]
-    assert room["book"]["trace"]["reason"] == "tired"
-    assert [space["kind"] for space in room["apartment"]["spaces"]] == [
-        "bedroom",
-        "hallway",
-        "kitchen",
-    ]
-
-
-def _seed_room(hass_storage, **overrides):
-    """Store a current-version save whose apartment carries one extra sofa."""
+def _seed_world(hass_storage, **overrides):
+    """Store a current world whose apartment carries one extra sofa."""
     apartment = Apartment.starter().dump()
     apartment["furniture"].append(
         {"id": "sofa1", "room_id": "home", "kind": "sofa", "x": 20, "y": 60}
     )
-    now = dt_util.utcnow().timestamp()
     data = {
-        "saved_at": now,
+        "saved_at": dt_util.utcnow().timestamp(),
         "apartment": apartment,
-        "light_id": None,
-        "tutorial": "connect",
-        "chair_spot": "rug",
-        "resident": {"activity": "rest", "updated_at": now},
-        "trace": None,
+        "onboarding": {"state": "connect", "light_id": None},
+        "traces": [],
         **overrides,
     }
-    hass_storage["homelife.room"] = {
-        "key": "homelife.room",
-        "version": 3,
+    hass_storage["homelife.world"] = {
+        "key": "homelife.world",
+        "version": 1,
         "minor_version": 1,
         "data": data,
     }
     return data
 
 
-def _backups(hass_storage):
-    return {
-        key: value
-        for key, value in hass_storage.items()
-        if key.startswith("homelife.room.corrupt_")
+def _seed_legacy(hass_storage, version=3):
+    hass_storage["homelife.room"] = {
+        "key": "homelife.room",
+        "version": version,
+        "minor_version": 1,
+        "data": {
+            "saved_at": dt_util.utcnow().timestamp(),
+            "apartment": Apartment.starter().dump(),
+            "light_id": LIGHT,
+            "tutorial": "done",
+            "chair_spot": "rug",
+            "resident": {"activity": "rest", "updated_at": 0},
+            "trace": None,
+        },
     }
 
 
-async def _setup_seeded(hass, hass_ws_client):
+async def _setup(hass, hass_ws_client):
     entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    return await _room(await hass_ws_client())
+    return entry, await _room(await hass_ws_client())
 
 
-async def test_missing_room_keys_keep_the_apartment(
-    hass, hass_storage, hass_ws_client, caplog
-):
-    """A save that lost its room part still restores the world."""
-    data = _seed_room(hass_storage, light_id=LIGHT)
-    del data["resident"], data["trace"]
-    room = await _setup_seeded(hass, hass_ws_client)
-    assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
-    assert room["lamp"]["entity_id"] is None
-    assert "Reset the Mori room" in caplog.text
-    backups = _backups(hass_storage)
-    assert len(backups) == 1
-    assert next(iter(backups)) in caplog.text
-    assert next(iter(backups.values()))["data"]["light_id"] == LIGHT
+def _ids(room):
+    return [item["id"] for item in room["apartment"]["furniture"]]
 
 
-async def test_bad_tutorial_value_resets_only_the_room(
+async def test_fresh_install_starts_with_the_starter_home_and_mori(
     hass, hass_storage, hass_ws_client
 ):
-    """An unknown tutorial step is a room fault, not an apartment fault."""
-    _seed_room(hass_storage, tutorial="nonsense", light_id=LIGHT)
-    room = await _setup_seeded(hass, hass_ws_client)
-    assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
-    assert room["lamp"]["entity_id"] is None
-    assert len(_backups(hass_storage)) == 1
+    """No saved data means the starter home, Mori, and no reset notice."""
+    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
+        _, room = await _setup(hass, hass_ws_client)
+    assert [item["id"] for item in room["apartment"]["residents"]] == ["mori"]
+    assert room["onboarding"] == {"state": "connect", "light_id": None}
+    assert [i["event"] for i in room["journal"]] == ["season_winter"]
+    assert not copy.called
+
+
+async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_client):
+    """Everything the world keeps comes back after a reload."""
+    await _set_state(hass, STATE_OFF)
+    entry, _ = await _setup(hass, hass_ws_client)
+    client = await hass_ws_client()
+    runtime = entry.runtime_data
+    assert (await _command(client, "bind", entity_id=LIGHT))["success"]
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="sofa", x=30, y=60
+    )
+    assert added["success"]
+    await _command(client, "add_resident", name="Ann", kind="cat", room_id="home")
+    runtime.traces.append(
+        {
+            "resident_id": "mori",
+            "prop": "book",
+            "location": "chair",
+            "furniture_id": "starter_chair",
+            "reason": "rested",
+            "at": 12.5,
+        }
+    )
+    runtime.unlocks.add("blush")
+    saved = await _room(await hass_ws_client())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert hass_storage["homelife.world"]["data"]["traces"] == runtime.traces
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    restored = await _room(await hass_ws_client())
+    assert restored["onboarding"] == {"state": "game_on", "light_id": LIGHT}
+    assert restored["traces"] == saved["traces"] == entry.runtime_data.traces
+    assert restored["unlocks"] == ["blush"]
+    assert restored["apartment"]["furniture"] == saved["apartment"]["furniture"]
+    assert [r["name"] for r in restored["apartment"]["residents"]] == ["Mori", "Ann"]
+    assert "world_reset" not in [item["event"] for item in restored["journal"]]
+    assert "room" not in hass_storage["homelife.world"]["data"]
+    assert "mori_player" not in hass_storage["homelife.world"]["data"]
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+async def test_old_room_file_is_backed_up_once_and_a_new_world_starts(
+    hass, hass_storage, hass_ws_client, version, caplog
+):
+    """The previous format is never read: copied aside, then a fresh world."""
+    _seed_legacy(hass_storage, version)
+    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
+        entry, room = await _setup(hass, hass_ws_client)
+        assert "sofa1" not in _ids(room)
+        assert [item["id"] for item in room["apartment"]["residents"]] == ["mori"]
+        assert room["lamp"]["entity_id"] is None
+        assert room["onboarding"]["state"] == "connect"
+        assert room["traces"] == []
+        [reset] = [i for i in room["journal"] if i["event"] == "world_reset"]
+        assert (reset["resident_id"], reset["detail"]) == ("mori", "legacy")
+        source, target = copy.call_args.args
+        assert source.endswith("homelife.room")
+        assert "homelife.room.backup_" in target
+        assert target.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] in caplog.text
+        assert hass_storage["homelife.world"]["data"]["journal"][0] == reset
+
+        # The next start finds the new world and leaves the old file alone.
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        assert copy.call_count == 1
+    assert "homelife.room" in hass_storage
+
+
+async def test_backup_failure_only_warns(hass, hass_storage, hass_ws_client, caplog):
+    """A failed raw-file copy cannot block the new world."""
+    _seed_legacy(hass_storage)
+    with patch(
+        "custom_components.homelife.room_storage.shutil.copyfile",
+        side_effect=FileNotFoundError("gone"),
+    ):
+        _, room = await _setup(hass, hass_ws_client)
+    assert room["apartment"]["spaces"]
+    assert "could not back up the old file" in caplog.text
 
 
 @pytest.mark.parametrize("garbage", [None, "oops", 7, {"spaces": 3}, {}])
-async def test_garbage_apartment_falls_back_to_the_starter(
-    hass, hass_storage, hass_ws_client, garbage, caplog
+async def test_garbage_apartment_starts_a_new_world(
+    hass, hass_storage, hass_ws_client, garbage
 ):
-    """An unreadable apartment is replaced by the starter and preserved."""
-    _seed_room(hass_storage, apartment=garbage)
-    room = await _setup_seeded(hass, hass_ws_client)
-    assert "sofa1" not in [item["id"] for item in room["apartment"]["furniture"]]
-    assert "apartment and Mori room" in caplog.text
-    (backup,) = _backups(hass_storage).values()
-    assert backup["data"]["apartment"] == garbage
+    """An unreadable apartment is replaced, not partially restored."""
+    _seed_world(hass_storage, apartment=garbage)
+    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
+        _, room = await _setup(hass, hass_ws_client)
+    assert "sofa1" not in _ids(room)
+    assert room["journal"][0]["event"] == "world_reset"
+    assert room["journal"][0]["detail"] == "corrupt"
+    assert copy.call_args.args[0].endswith("homelife.world")
 
 
-async def test_non_dict_save_is_preserved_and_reset(hass, hass_storage, hass_ws_client):
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"onboarding": {"state": "nonsense", "light_id": LIGHT}},
+        {"onboarding": None},
+        {"onboarding": {"state": "done", "light_id": 5}},
+    ],
+)
+async def test_bad_onboarding_starts_a_new_world(
+    hass, hass_storage, hass_ws_client, overrides
+):
+    """A world that cannot say where onboarding stands starts over."""
+    _seed_world(hass_storage, **overrides)
+    _, room = await _setup(hass, hass_ws_client)
+    assert "sofa1" not in _ids(room)
+    assert room["journal"][0]["event"] == "world_reset"
+
+
+async def test_non_dict_save_starts_a_new_world(hass, hass_storage, hass_ws_client):
     """Even a save that is not a dictionary cannot block setup."""
-    _seed_room(hass_storage)
-    hass_storage["homelife.room"]["data"] = ["not", "a", "dict"]
-    room = await _setup_seeded(hass, hass_ws_client)
+    _seed_world(hass_storage)
+    hass_storage["homelife.world"]["data"] = ["not", "a", "dict"]
+    _, room = await _setup(hass, hass_ws_client)
     assert room["apartment"]["spaces"]
-    assert len(_backups(hass_storage)) == 1
+    assert room["journal"][0]["event"] == "world_reset"
 
 
 async def test_wrong_optional_types_do_not_crash_the_load(
     hass, hass_storage, hass_ws_client
 ):
     """Optional fields of the wrong type fall back to empty values."""
-    _seed_room(
+    _seed_world(
         hass_storage,
         journal="nope",
         memories=5,
         unlocks=3,
-        mori_player=[1],
+        traces="x",
         lamp_position="x",
         lamp_room_id=["a"],
         weather_entity_id=4,
         season_marker=[],
     )
-    room = await _setup_seeded(hass, hass_ws_client)
-    assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
-    assert not _backups(hass_storage)
+    _, room = await _setup(hass, hass_ws_client)
+    assert "sofa1" in _ids(room)
+    assert room["traces"] == []
+    assert "world_reset" not in [item["event"] for item in room["journal"]]
 
 
-async def test_malformed_furniture_item_is_skipped(
-    hass, hass_storage, hass_ws_client, caplog
-):
-    """One broken furniture entry costs only that entry."""
-    data = _seed_room(hass_storage)
+async def test_malformed_items_are_skipped(hass, hass_storage, hass_ws_client, caplog):
+    """A broken furniture entry or a trace of a departed resident costs only itself."""
+    data = _seed_world(
+        hass_storage,
+        traces=[
+            {
+                "resident_id": "ghost",
+                "prop": "book",
+                "location": "desk",
+                "furniture_id": None,
+                "reason": "tired",
+                "at": 1,
+            },
+            {
+                "resident_id": "mori",
+                "prop": "book",
+                "location": "chair",
+                "furniture_id": "starter_chair",
+                "reason": "rested",
+                "at": 2,
+            },
+            {
+                "resident_id": "mori",
+                "prop": "book",
+                "location": "desk",
+                "furniture_id": None,
+                "reason": "tired",
+                "at": 3,
+            },
+        ],
+    )
     data["apartment"]["furniture"].append({"id": "broken", "kind": "sofa"})
     data["apartment"]["furniture"].append("junk")
-    room = await _setup_seeded(hass, hass_ws_client)
-    ids = [item["id"] for item in room["apartment"]["furniture"]]
-    assert "sofa1" in ids
-    assert "broken" not in ids
+    _, room = await _setup(hass, hass_ws_client)
+    ids = _ids(room)
+    assert "sofa1" in ids and "broken" not in ids
     assert "Skipping malformed saved furniture" in caplog.text
-    assert not _backups(hass_storage)
+    assert [(t["resident_id"], t["at"]) for t in room["traces"]] == [("mori", 2)]
 
 
-async def test_valid_save_restores_without_a_backup(hass, hass_storage, hass_ws_client):
-    """A healthy save is neither reset nor copied."""
-    _seed_room(hass_storage, light_id=LIGHT, tutorial="done", chair_spot="window")
-    await _set_state(hass, STATE_OFF)
-    room = await _setup_seeded(hass, hass_ws_client)
-    assert room["lamp"]["entity_id"] == LIGHT
-    assert room["chair"]["spot"] == "window"
-    assert "sofa1" in [item["id"] for item in room["apartment"]["furniture"]]
-    assert not _backups(hass_storage)
-
-
-async def test_failing_migration_falls_back_and_copies_the_file(
-    hass, hass_storage, hass_ws_client, caplog
+async def test_downtime_does_not_move_a_pinned_moris_needs(
+    hass, hass_storage, hass_ws_client, freezer
 ):
-    """A save that cannot be migrated cannot block setup, and the file is kept."""
-    _seed_room(hass_storage)
-    with (
-        patch(
-            "custom_components.homelife.room.ApartmentStore._async_migrate_func",
-            side_effect=ValueError("bad legacy save"),
-        ),
-        patch("custom_components.homelife.room_storage.shutil.copyfile") as copy,
-    ):
-        hass_storage["homelife.room"]["version"] = 2
-        room = await _setup_seeded(hass, hass_ws_client)
-    assert "sofa1" not in [item["id"] for item in room["apartment"]["furniture"]]
-    assert room["apartment"]["spaces"]
-    source, target = copy.call_args.args
-    assert source.endswith("homelife.room")
-    assert target.rsplit("homelife.room.", 1)[1].startswith("corrupt_")
-    assert target.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] in caplog.text
-
-
-async def test_failing_migration_tolerates_a_missing_file(
-    hass, hass_storage, hass_ws_client, caplog
-):
-    """A failed raw-file copy only warns."""
-    _seed_room(hass_storage)
-    hass_storage["homelife.room"]["version"] = 2
-    with (
-        patch(
-            "custom_components.homelife.room.ApartmentStore._async_migrate_func",
-            side_effect=TypeError("bad legacy save"),
-        ),
-        patch(
-            "custom_components.homelife.room_storage.shutil.copyfile",
-            side_effect=FileNotFoundError("gone"),
-        ),
-    ):
-        room = await _setup_seeded(hass, hass_ws_client)
-    assert room["apartment"]["spaces"]
-    assert "could not back up the old file" in caplog.text
+    """Offline hours pass for everyone but Mori while onboarding is unfinished."""
+    data = _seed_world(hass_storage)
+    data["onboarding"] = {"state": "game_on", "light_id": LIGHT}
+    now = dt_util.utcnow().timestamp()
+    for member in data["apartment"]["residents"]:
+        member.update(
+            needs_updated_at=now - 6 * 3600, planned_activity="read", energy=70.0
+        )
+    entry, room = await _setup(hass, hass_ws_client)
+    mori = next(r for r in room["apartment"]["residents"] if r["id"] == "mori")
+    assert mori["needs"]["energy"] == 70
+    assert entry.runtime_data.onboarding.state == OnboardingStep.GAME_ON
 
 
 async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):

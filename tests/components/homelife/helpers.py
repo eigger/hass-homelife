@@ -29,3 +29,8 @@ async def _advance(hass, freezer, seconds):
     freezer.tick(timedelta(seconds=seconds))
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()
+
+
+def _layout(apartment):
+    """The floor plan without the residents, whose clocks move with time."""
+    return {key: value for key, value in apartment.items() if key != "residents"}

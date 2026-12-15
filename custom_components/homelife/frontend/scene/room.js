@@ -39,46 +39,10 @@ function edgesFor(spaces) {
   return [...edges.values()];
 }
 
-function findVisibleMoriSpot(room, apartment) {
-  const byId = new Map(apartment.spaces.map((s) => [s.id, s]));
-  const home = byId.get(room.id);
-  const visit = room.resident.visit;
-  const visiting = visit && visit.phase !== "out" ? byId.get(visit.room_id) : null;
-  if (!visiting) {
-    if (!home) return { x: 1.5, y: 1.5, sitting: false };
-    const [rx, ry] = room.resident.position ?? [47, 67];
-    return {
-      x: home.x + (home.width * rx) / 100,
-      y: home.y + (home.height * ry) / 100,
-      sitting: room.resident.activity === "chair" || room.resident.activity === "desk",
-      room: home,
-    };
-  }
-  const obstacles = (apartment.furniture ?? []).filter(
-    (f) => f.room_id === visiting.id && f.kind !== "rug" && apartment.furniture_sizes?.[f.kind]
-  );
-  const candidates = [[50, 76], [28, 72], [72, 72], [50, 50], [30, 48], [72, 48]];
-  for (const [cx, cy] of candidates) {
-    const blocked = obstacles.some((f) => {
-      const [fw, fd] = apartment.furniture_sizes[f.kind];
-      return Math.abs(cx - f.x) < fw * 0.52 + 8 && Math.abs(cy - f.y) < fd * 0.52 + 8;
-    });
-    if (!blocked) {
-      return {
-        x: visiting.x + (visiting.width * cx) / 100,
-        y: visiting.y + (visiting.height * cy) / 100,
-        sitting: false,
-        room: visiting,
-      };
-    }
-  }
-  return { x: visiting.x + visiting.width * 0.5, y: visiting.y + visiting.height * 0.72, sitting: false, room: visiting };
-}
-
 export class SceneRoomMethods {
   setRoom(room, selection) {
     const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
-    const previousResidents = new Map([...this.residentGroups].filter(([id]) => id !== "mori").map(([id, info]) => [id, {
+    const previousResidents = new Map([...this.residentGroups].map(([id, info]) => [id, {
       x: info.group.position.x + this.worldOrigin.cx,
       y: info.group.position.z + this.worldOrigin.cz,
       roomId: info.currentRoomId,
@@ -115,14 +79,10 @@ export class SceneRoomMethods {
     this.sunbeams = [];
     this.breezeFX = [];
     this.animatedTails = [];
-    this.moriGroup = null;
-    this.moriVisit = null;
-    this.moriSleeping = false;
-    this.moriPoseKey = null;
     this.lampPulseMat = null;
     this.lampGroup = null;
     this.lampLiveTarget = null;
-    this.bookWorldPos = null;
+    this.bookWorldPos.clear();
     this.hiddenDraftTarget = null;
     this.hiddenOpeningTarget = null;
     this.objectSelectionMesh = null;
@@ -622,9 +582,6 @@ export class SceneRoomMethods {
       this.fixtureGroups.set(light.id, fg);
     }
 
-    // Mori (sleeping in bed, reading in chair/desk, or walking between rooms)
-    this._syncMori(room, world, byId, cx, cz);
-
     this.setResidents(room, previousResidents);
 
     // Sunny window sunbeam planes
@@ -705,67 +662,6 @@ export class SceneRoomMethods {
     this.dirLight.target?.position.set(0, 0, this.bounds.baseZ ?? 0);
     this.dirLight.target?.updateMatrixWorld();
     this.dirLight.shadow.camera.updateProjectionMatrix();
-  }
-
-  _syncMori(room, world, byId, cx, cz) {
-    const home = byId.get(room.id);
-    const visit = room.resident.visit;
-    const sleeping = !visit && room.resident.activity === "sleep";
-    let mx = 0;
-    let mz = 0;
-    let sitting = false;
-    let moriRoomId = room.id;
-
-    if (sleeping && home) {
-      const userBed = (world.furniture ?? []).find((f) => f.room_id === home.id && f.kind === "bed");
-      const [bxPct, byPct] = userBed ? [userBed.x, userBed.y] : [81, 42];
-      mx = home.x + (home.width * bxPct) / 100 - cx;
-      mz = home.y + (home.height * byPct) / 100 - cz;
-      moriRoomId = home.id;
-    } else {
-      const mori = findVisibleMoriSpot(room, world);
-      mx = mori.x - cx;
-      mz = mori.y - cz;
-      sitting = mori.sitting;
-      moriRoomId = mori.room?.id ?? room.id;
-    }
-
-    const poseKey = `${sleeping}|${sitting}`;
-    if (this.moriGroup && this.moriPoseKey === poseKey) {
-      this.moriGroup.position.set(mx, this.moriBaseY, mz);
-      const moriInfo = this.residentGroups.get("mori");
-      if (moriInfo) moriInfo.worldPos.set(mx, this.moriBaseY + 0.48, mz);
-      this._tagPick(this.moriGroup, { type: "resident", id: "mori", isMori: true, roomId: moriRoomId });
-    } else {
-      if (this.moriGroup) {
-        this.houseRoot.remove(this.moriGroup);
-        this.pickPropTargets = this.pickPropTargets.filter((t) => t !== this.moriGroup);
-        disposeObjectTree(this.moriGroup, this.sharedMaterials, this.sharedGeometries);
-        this.moriGroup = null;
-      }
-      this._buildMori(mx, mz, sitting, sleeping, moriRoomId);
-      this.moriPoseKey = poseKey;
-    }
-
-    if (!sleeping && visit && visit.phase !== "visit" && home) {
-      const [rx, ry] = room.resident.position ?? [47, 67];
-      const homePt = [home.x + (home.width * rx) / 100, home.y + (home.height * ry) / 100];
-      const guestRoom = byId.get(visit.room_id);
-      const guestPt = guestRoom
-        ? [guestRoom.x + guestRoom.width * 0.5, guestRoom.y + guestRoom.height * 0.68]
-        : homePt;
-      const doorPt = visit.door ?? [(homePt[0] + guestPt[0]) / 2, (homePt[1] + guestPt[1]) / 2];
-      this.moriVisit = {
-        steps: visit.phase === "back" ? [guestPt, doorPt, homePt] : [homePt, doorPt, guestPt],
-        duration: Math.max(0.2, visit.duration || 1.25),
-        elapsed: visit.elapsed || 0,
-        receivedAt: performance.now(),
-        cx,
-        cz,
-      };
-    } else {
-      this.moriVisit = null;
-    }
   }
 
   updateLiveState(room) {
@@ -908,13 +804,7 @@ export class SceneRoomMethods {
       }
     }
 
-    // 6. Mori & Residents
-    const prevPos = this.moriGroup ? [this.moriGroup.position.x, this.moriGroup.position.z] : null;
-    const prevPose = this.moriPoseKey;
-    this._syncMori(room, world, byId, cx, cz);
-    if (this.moriGroup && (!prevPos || prevPose !== this.moriPoseKey || prevPos[0] !== this.moriGroup.position.x || prevPos[1] !== this.moriGroup.position.z)) {
-      geometryChanged = true;
-    }
+    // 6. Residents
     this.setResidents(room);
 
     this._assignPracticalLightPool();

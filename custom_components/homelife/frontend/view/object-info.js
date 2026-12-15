@@ -211,14 +211,6 @@ export class ViewObjectMethods {
       return;
     }
     if (this.liveEntityTarget.type === "resident") {
-      if (this.liveEntityTarget.isMori) {
-        const activity = this.room?.resident?.activity ?? "rest";
-        const visit = this.room?.resident?.visit;
-        const text = this.copy[visit ? "awayActivity" : `${activity}Activity`];
-        const temp = this.room?.environment?.room_temperatures?.[visit?.room_id || this.room?.id];
-        this.entityBadgeEl.textContent = Number.isFinite(temp) ? `${text} · ${this.formatRoomTemp(temp)}` : text;
-        return;
-      }
       const member = this.world?.residents?.find((r) => r.id === this.liveEntityTarget.id);
       if (!member) {
         this.entityBadgeEl.hidden = true;
@@ -227,8 +219,8 @@ export class ViewObjectMethods {
       const act = this.copy[`act_${member.activity}`] ?? member.activity;
       const temp = this.room?.environment?.room_temperatures?.[member.current_room_id];
       this.entityBadgeEl.textContent = Number.isFinite(temp)
-        ? `${member.name} · ${act} (${this.formatRoomTemp(temp)})`
-        : `${member.name} · ${act}`;
+        ? `${this.residentName(member)} · ${act} (${this.formatRoomTemp(temp)})`
+        : `${this.residentName(member)} · ${act}`;
       return;
     }
     const binding = this.world?.bindings?.[this.liveEntityTarget.key];

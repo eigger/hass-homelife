@@ -36,7 +36,6 @@ from .const import (
     VALID_ROTATIONS,
 )
 from .room import RoomRuntime, async_add_subscriber
-from .simulation import CHAIR_SPOTS
 
 
 def _runtime(hass: HomeAssistant) -> RoomRuntime:
@@ -213,20 +212,6 @@ async def websocket_light(hass, connection, msg) -> None:
     await _runtime(hass).async_set_light(
         entity_id=msg["entity_id"], turn_on=msg["on"], context=connection.context(msg)
     )
-    connection.send_result(msg["id"])
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): f"{DOMAIN}/chair",
-        vol.Required("spot"): vol.Any(None, vol.In(CHAIR_SPOTS)),
-    }
-)
-@websocket_api.require_admin
-@callback
-def websocket_chair(hass, connection, msg) -> None:
-    """Move, restore or remove the reading chair."""
-    _runtime(hass).async_move_chair(msg["spot"])
     connection.send_result(msg["id"])
 
 
@@ -865,7 +850,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_tomorrow_forecast,
         websocket_bind,
         websocket_light,
-        websocket_chair,
         websocket_add_furniture,
         websocket_move_furniture,
         websocket_apply_furniture_history,

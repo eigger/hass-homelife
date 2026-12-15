@@ -1,4 +1,4 @@
-"""Light binding, fixtures and the tutorial driven by light changes."""
+"""Light binding, fixtures and the lights-out reaction to observed changes."""
 
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
@@ -27,14 +27,14 @@ from .const import (
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
 )
+from .room_onboarding import OnboardingStep
 from .simulation import (
-    RESIDENT_ID,
+    LIGHTS_OUT_SECONDS,
+    READING_KINDS,
     ROOM_ID,
-    Activity,
-    Tutorial,
+    SEAT_KINDS,
+    lights_out_reaction,
 )
-
-CONFIRM_SECONDS = 30
 
 
 def _light_value(state: State | None) -> str:
@@ -70,56 +70,7 @@ def _bound_state_changed(old: State | None, new: State | None) -> bool:
 
 
 class LightingMixin:
-    """Light binding, fixtures and the tutorial driven by light changes."""
-
-    @callback
-    def async_bind(self, entity_id: str) -> None:
-        """Select a supported lighting control and start its tutorial."""
-        self._validate_lighting_entity(entity_id)
-        if self._command_running:
-            raise HomeAssistantError("light_busy")
-        if self.room.light_id == entity_id:
-            return
-        self.room.light_id = entity_id
-        self.lamp_hidden = False
-        self.room.tutorial = Tutorial.GAME_ON
-        self._confirm_until = 0
-        self._confirm_context = None
-        now = dt_util.utcnow().timestamp()
-        self.room.resident.begin(Activity.REST, now)
-        self.room.resident.due_at = None
-        self._watch_light()
-        self._changed(now)
-
-    async def async_set_light(
-        self, *, entity_id: str, turn_on: bool, context: Context
-    ) -> None:
-        """Send a single explicit light command and wait for state feedback."""
-        if self._command_running:
-            raise HomeAssistantError("light_busy")
-        if self.room.light_id is None or self.light not in (STATE_ON, STATE_OFF):
-            raise HomeAssistantError("light_unavailable")
-        if entity_id != self.room.light_id:
-            raise HomeAssistantError("light_changed")
-        if self.light == (STATE_ON if turn_on else STATE_OFF):
-            return
-        verify_on = turn_on and self.room.tutorial == Tutorial.GAME_ON
-        if verify_on:
-            now = dt_util.utcnow().timestamp()
-            if now < self._confirm_until:
-                raise HomeAssistantError("light_busy")
-            self._confirm_until = now + CONFIRM_SECONDS
-            self._confirm_context = context.id
-        self._command_running = True
-        try:
-            await self._async_set_lighting_entity(entity_id, turn_on, context)
-        except BaseException:
-            if verify_on:
-                self._confirm_until = 0
-                self._confirm_context = None
-            raise
-        finally:
-            self._command_running = False
+    """Light binding, fixtures and the lights-out reaction to observed changes."""
 
     @callback
     def async_bind_object(
@@ -185,12 +136,9 @@ class LightingMixin:
             return
         if entity_id:
             self._validate_fixture_binding(light.room_id, entity_id)
-        before = self._bedroom_lit()
         light.entity_id, light.on = entity_id, False
         self._watch_light()
-        now = dt_util.utcnow().timestamp()
-        self._update_bedroom(before, now, lights_out=False)
-        self._changed(now)
+        self._changed(dt_util.utcnow().timestamp())
 
     @callback
     def _validate_lighting_entity(self, entity_id: str) -> None:
@@ -217,10 +165,11 @@ class LightingMixin:
         if fixture.entity_id != entity_id:
             raise HomeAssistantError("light_changed")
         if entity_id is None:
-            before = self._bedroom_lit()
-            fixture.on = turn_on
             now = dt_util.utcnow().timestamp()
-            self._update_bedroom(before, now, lights_out=not turn_on)
+            before = self._lit_rooms()
+            readers = self._readers(now, before) if not turn_on else []
+            fixture.on = turn_on
+            self._react_to_lights_out(before, readers, now)
             self._changed(now)
             return
         if self._command_running:
@@ -229,7 +178,10 @@ class LightingMixin:
             raise HomeAssistantError("light_unavailable")
         if self._fixture_state(fixture) == (STATE_ON if turn_on else STATE_OFF):
             return
-        if entity_id == self.room.light_id and self.room.tutorial != Tutorial.DONE:
+        if (
+            entity_id == self.onboarding.light_id
+            and self.onboarding.state != OnboardingStep.DONE
+        ):
             await self.async_set_light(
                 entity_id=entity_id, turn_on=turn_on, context=context
             )
@@ -269,22 +221,6 @@ class LightingMixin:
                 lit_rooms.add(fixture.room_id)
         return lit_rooms
 
-    def _bedroom_lit(self) -> bool:
-        return (
-            self.light == STATE_ON and (self.lamp_room_id or ROOM_ID) == ROOM_ID
-        ) or any(
-            fixture.room_id == ROOM_ID and self._fixture_state(fixture) == STATE_ON
-            for fixture in self.apartment.lights.values()
-        )
-
-    def _bedroom_ready(self) -> bool:
-        return self.room.tutorial == Tutorial.DONE or (
-            self.room.tutorial == Tutorial.CONNECT
-            and any(
-                fixture.room_id == ROOM_ID for fixture in self.apartment.lights.values()
-            )
-        )
-
     @callback
     def _watch_light(self) -> None:
         if self._light_listener is not None:
@@ -293,7 +229,7 @@ class LightingMixin:
         light_entities = {
             fixture.entity_id for fixture in self.apartment.lights.values()
         }
-        light_entities.add(self.room.light_id)
+        light_entities.add(self.onboarding.light_id)
         light_entities.discard(None)
         self._light_states = {
             entity_id: _light_value(self.hass.states.get(entity_id))
@@ -323,7 +259,7 @@ class LightingMixin:
                 candidates[0].entity_id if candidates else None,
             )
         self._watched_weather = weather_entity
-        self.light = self._light_states.get(self.room.light_id, "unavailable")
+        self.light = self._light_states.get(self.onboarding.light_id, "unavailable")
         watched = light_entities | self._bound_entities | self._room_sensor_ids
         if weather_entity:
             watched = watched | {weather_entity}
@@ -332,26 +268,73 @@ class LightingMixin:
                 self.hass, watched, self._light_changed
             )
 
+    def _readers(self, now: float, lit_rooms: set[str]) -> list[dict]:
+        """Find who is reading at a desk or bookcase under the given lighting."""
+        self._advance_world(now)
+        return [
+            item
+            for item in self._evaluate_residents(now, lit_rooms, update_plan=False)
+            if item["activity"] == "read"
+            and item["furniture_kind"] in READING_KINDS
+            and item["current_room_id"] in lit_rooms
+        ]
+
     @callback
-    def _update_bedroom(self, previous: bool, now: float, *, lights_out: bool) -> None:
-        if not self._bedroom_ready():
-            return
-        prev_trace_at = self.room.trace.at if self.room.trace else None
-        self.room.advance(now, lamp_on=previous)
-        lit = self._bedroom_lit()
-        if previous and not lit and lights_out:
-            self.room.lights_out(now)
-            if self.room.trace and self.room.trace.at != prev_trace_at:
-                self._log_journal(
-                    now,
-                    resident_id=RESIDENT_ID,
-                    resident_name="Mori",
-                    room_id=ROOM_ID,
-                    event=self.room.trace.reason,
-                    detail=self.room.trace.location,
-                )
-        elif not previous and lit:
-            self.room.light_on(now)
+    def _react_to_lights_out(
+        self, before: set[str], readers: list[dict], now: float
+    ) -> None:
+        """Let each reader in a room that just went dark choose what to do."""
+        dark = before - self._lit_rooms()
+        for reader in readers:
+            member = self.apartment.residents.get(reader["id"])
+            if (
+                member is None
+                or reader["current_room_id"] not in dark
+                or self._onboarding_pinned(member)
+            ):
+                continue
+            room_id = reader["current_room_id"]
+            seat = next(
+                (
+                    item
+                    for item in sorted(
+                        self.apartment.furniture.values(), key=lambda i: i.id
+                    )
+                    if item.room_id == room_id and item.kind in SEAT_KINDS
+                ),
+                None,
+            )
+            activity, location, reason = lights_out_reaction(
+                member.energy, seat is not None
+            )
+            furniture_id = seat.id if location == "chair" else reader["furniture_id"]
+            member.reaction = {
+                "activity": activity,
+                "furniture_id": furniture_id if activity == "read" else None,
+                "room_id": room_id,
+                "until": now + LIGHTS_OUT_SECONDS[activity],
+            }
+            member.planned_activity = activity
+            self.traces = [
+                trace for trace in self.traces if trace["resident_id"] != member.id
+            ] + [
+                {
+                    "resident_id": member.id,
+                    "prop": "book",
+                    "location": location,
+                    "furniture_id": furniture_id,
+                    "reason": reason,
+                    "at": now,
+                }
+            ]
+            self._log_journal(
+                now,
+                resident_id=member.id,
+                resident_name=member.name,
+                room_id=room_id,
+                event=reason,
+                detail=location,
+            )
 
     @callback
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
@@ -369,37 +352,16 @@ class LightingMixin:
             ):
                 self._throttle_publish()
             return
-        bedroom_was_lit = self._bedroom_lit()
         old = _light_value(event.data["old_state"])
         new = _light_value(event.data["new_state"])
         previous = self._light_states[entity_id]
+        before = self._lit_rooms()
+        # Only an observed on-to-off change is a lights-out; look before it lands.
+        lights_out = previous == old == STATE_ON and new == STATE_OFF
+        readers = self._readers(now, before) if lights_out else []
         self._light_states[entity_id] = new
-        if entity_id == self.room.light_id:
+        if entity_id == self.onboarding.light_id:
             self.light = new
-            self._update_tutorial(event, previous, old, new, now)
-        self._update_bedroom(
-            bedroom_was_lit,
-            now,
-            lights_out=previous == old == STATE_ON and new == STATE_OFF,
-        )
+            self._update_onboarding(event, previous, old, new, now)
+        self._react_to_lights_out(before, readers, now)
         self._changed(now)
-
-    def _update_tutorial(
-        self, event, previous: str, old: str, new: str, now: float
-    ) -> None:
-        if self.room.tutorial == Tutorial.GAME_ON and new == STATE_ON:
-            if previous != STATE_ON and now <= self._confirm_until:
-                # Some lights report hardware feedback without the caller's context.
-                if self._confirm_context in (
-                    event.context.id,
-                    event.context.parent_id,
-                ) or (not event.context.user_id and not event.context.parent_id):
-                    self.room.tutorial = Tutorial.EXTERNAL_OFF
-                self._confirm_context = None
-                self._confirm_until = 0
-        elif self.room.tutorial == Tutorial.EXTERNAL_OFF and new == STATE_OFF:
-            if previous == old == STATE_ON:
-                self.room.tutorial = Tutorial.DONE
-                self.room.resident.begin(Activity.REST, now)
-            elif previous != STATE_OFF:
-                self.room.tutorial = Tutorial.GAME_ON

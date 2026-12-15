@@ -31,11 +31,11 @@ export class ViewResidentMethods {
       return;
     }
     const residents = world.residents ?? [];
-    if (this.selectedResidentId !== "mori" && !residents.some((r) => r.id === this.selectedResidentId)) {
-      this.selectedResidentId = "mori";
+    if (!residents.some((r) => r.id === this.selectedResidentId)) {
+      this.selectedResidentId = residents[0]?.id ?? null;
     }
     const portraits = this.find(".resident-portraits");
-    const members = [{ id: "mori", name: copy.residentName, kind: "mori", color: "#98bd5e" }, ...residents];
+    const members = residents.map((member) => ({ ...member, name: this.residentName(member) }));
     const ids = new Set(members.map((item) => item.id));
     for (const [id, button] of this.portraitButtons) {
       if (!ids.has(id)) { button.remove(); this.portraitButtons.delete(id); }
@@ -70,22 +70,19 @@ export class ViewResidentMethods {
     this.find(".live-resident-card").hidden = !this.residentCardOpen;
     this.find(".diorama-stage").toggleAttribute("data-resident-open", this.residentCardOpen);
     const member = residents.find((r) => r.id === this.selectedResidentId);
-    const visit = room.resident?.visit;
-    const roomId = member ? member.current_room_id : (visit?.room_id || room.id);
+    const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
-    const activity = member
-      ? (copy[`act_${member.activity}`] ?? member.activity)
-      : copy[visit ? "awayActivity" : `${room.resident?.activity ?? "rest"}Activity`];
+    const activity = member ? (copy[`act_${member.activity}`] ?? member.activity) : "";
     const temperature = room.environment?.room_temperatures?.[roomId];
-    const player = member ? member.player : room.resident?.player;
+    const player = member?.player;
     this.setText(".player-bond", `${copy.playerBond}: ${player?.bond ?? 0}/100`);
     this.setText(".player-dialog", player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "") : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt);
     for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
       button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);
       button.disabled = this.pending || !this.live || !player?.can_interact;
     }
-    this.setText(".live-resident-name", member?.name ?? copy.residentName);
-    this.setText(".live-resident-kind", copy[`char_${member?.kind ?? "mori"}`] ?? member?.kind ?? "");
+    this.setText(".live-resident-name", member ? this.residentName(member) : "");
+    this.setText(".live-resident-kind", copy[`char_${member?.kind}`] ?? member?.kind ?? "");
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.find(".live-resident-activity").title = copy.residentActivityLabel;
@@ -111,17 +108,6 @@ export class ViewResidentMethods {
   refreshResidentsPanel() {
     const { copy, world, room } = this;
     if (!copy || !world || !room) return;
-    const moriSummary = this.find(".mori-summary");
-    if (moriSummary) {
-      const act = room.resident?.activity ?? "rest";
-      const visit = room.resident?.visit;
-      const bedSpace = world.spaces.find((s) => s.id === (visit?.room_id || room.id));
-      moriSummary.textContent = [
-        bedSpace ? this.roomName(bedSpace) : null,
-        copy[visit ? "awayActivity" : `${act}Activity`],
-      ].filter(Boolean).join(" · ");
-    }
-
     const listEl = this.find(".resident-list");
     const residents = world.residents ?? [];
     const listSig = JSON.stringify([
@@ -144,7 +130,7 @@ export class ViewResidentMethods {
           const text = document.createElement("div");
           text.className = "resident-item-text";
           const nameEl = document.createElement("strong");
-          nameEl.textContent = member.name;
+          nameEl.textContent = this.residentName(member);
           const subEl = document.createElement("span");
           const sp = world.spaces.find((s) => s.id === member.current_room_id);
           subEl.textContent = [
