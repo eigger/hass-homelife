@@ -1,0 +1,432 @@
+"""Furniture, opening, space and fixture editing commands."""
+
+from dataclasses import asdict
+from typing import Any
+
+from homeassistant.core import (
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.util import dt as dt_util
+
+from .apartment import (
+    FURNITURE_COLORS,
+    FURNITURE_MATERIALS,
+    FURNITURE_SIZES,
+    READING_CHAIR_ID,
+    READING_CHAIR_SPOTS,
+    Furniture,
+)
+from .const import (
+    ENTITY_LINK_DOMAINS,
+    VALID_ROTATIONS,
+)
+from .simulation import (
+    RESIDENT_ID,
+    ROOM_ID,
+    Activity,
+    Trace,
+    Tutorial,
+)
+
+
+class EditingMixin:
+    """Furniture, opening, space and fixture editing commands."""
+
+    @callback
+    def async_move_chair(self, spot: str | None) -> None:
+        """Support older clients that use a named reading-chair position."""
+        if spot is None:
+            if READING_CHAIR_ID in self.apartment.furniture:
+                self.async_remove_furniture(READING_CHAIR_ID)
+            return
+        x, y = READING_CHAIR_SPOTS[spot]
+        if (item := self.apartment.furniture.get(READING_CHAIR_ID)) is None:
+            self.apartment.add_furniture(ROOM_ID, "chair", x, y)
+        else:
+            item.x, item.y = x, y
+        self.room.chair_spot = spot
+        self.room.chair_position = None
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_add_furniture(self, room_id: str, kind: str, x: int, y: int) -> str:
+        """Save the new item in the selected room."""
+        item = self.apartment.add_furniture(room_id, kind, x, y)
+        if item.id == READING_CHAIR_ID:
+            self.room.chair_spot = None
+            self.room.chair_position = x, y
+        self._changed(dt_util.utcnow().timestamp())
+        return item.id
+
+    @callback
+    def async_move_furniture(
+        self,
+        item_id: str,
+        x: int,
+        y: int,
+        expected: tuple[int, int],
+        room_id: str | None = None,
+        expected_room_id: str | None = None,
+    ) -> None:
+        """Update the placed item and the resident's seat when it is moved."""
+        self.apartment.move_furniture(
+            item_id, x, y, expected, room_id, expected_room_id
+        )
+        now = dt_util.utcnow().timestamp()
+        if item_id == READING_CHAIR_ID:
+            self.room.chair_spot = None
+            item = self.apartment.get_furniture(item_id)
+            if item.room_id == ROOM_ID:
+                self.room.chair_position = x, y
+            else:
+                self.room.chair_position = None
+                if self.room.resident.activity == Activity.CHAIR:
+                    self.room.resident.begin(Activity.REST, now)
+        self._changed(now)
+
+    @callback
+    def async_move_lamp(self, room_id: str, x: int, y: int) -> None:
+        """Move the bedroom desk lamp to a custom position or room."""
+        if room_id not in self.apartment.spaces:
+            raise HomeAssistantError("invalid_space")
+        self.lamp_room_id = room_id
+        self.lamp_position = (x, y)
+        self.lamp_hidden = False
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_lamp(self) -> None:
+        """Hide and unbind the bedroom desk lamp."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        before = self._bedroom_lit()
+        self.room.light_id = None
+        self.lamp_hidden = True
+        self.lamp_room_id = None
+        self.lamp_position = None
+        self._confirm_until = 0
+        self._confirm_context = None
+        now = dt_util.utcnow().timestamp()
+        if self.room.tutorial != Tutorial.DONE:
+            self.room.tutorial = Tutorial.CONNECT
+        self._watch_light()
+        self._update_bedroom(before, now, lights_out=False)
+        self._changed(now)
+
+    @callback
+    def async_add_opening(self, room_id: str, side: str, offset: int, kind: str) -> str:
+        """Add a window or door opening to a room wall."""
+        opening = self.apartment.add_opening(room_id, side, offset, kind)
+        self._changed(dt_util.utcnow().timestamp())
+        return opening.id
+
+    @callback
+    def async_move_opening(
+        self, opening_id: str, room_id: str, side: str, offset: int
+    ) -> None:
+        """Move an existing window or door opening to another wall cell."""
+        self.apartment.move_opening(opening_id, room_id, side, offset)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_opening(self, opening_id: str) -> None:
+        """Remove a window or door opening from the layout."""
+        self.apartment.remove_opening(opening_id)
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_move_door(
+        self, x: float, y: float, axis: str, room_id: str, side: str, offset: int
+    ) -> dict[str, Any]:
+        """Move a structural shared-wall door opening."""
+        door = self.apartment.move_door(x, y, axis, room_id, side, offset)
+        self._changed(dt_util.utcnow().timestamp())
+        return asdict(door)
+
+    @callback
+    def async_remove_door(self, x: float, y: float, axis: str) -> None:
+        """Remove a structural shared-wall door opening."""
+        self.apartment.remove_door(x, y, axis)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_furniture(self, item_id: str) -> None:
+        """Remove the item and resolve activity or traces tied to the reading chair."""
+        self.apartment.get_furniture(item_id)
+        del self.apartment.furniture[item_id]
+        self.apartment.bindings.pop(f"furniture:{item_id}", None)
+        self.apartment.rotations.pop(item_id, None)
+        self.apartment.labels.pop(f"furniture:{item_id}", None)
+        self._watch_light()
+        now = dt_util.utcnow().timestamp()
+        if item_id == READING_CHAIR_ID:
+            self.room.chair_spot = None
+            self.room.chair_position = None
+            if self.room.resident.activity == Activity.CHAIR:
+                self.room.resident.begin(Activity.REST, now)
+            if self.room.trace and self.room.trace.location == "chair":
+                self.room.trace = Trace(
+                    "desk", self.room.trace.activity, "chairRemoved", now
+                )
+        self._changed(now)
+
+    def _furniture_history_state(self, item_id: str) -> dict[str, Any] | None:
+        item = self.apartment.furniture.get(item_id)
+        if item is None:
+            return None
+        return {
+            **asdict(item),
+            "rotation": self.apartment.rotations.get(item_id, 0),
+            "label": self.apartment.labels.get(f"furniture:{item_id}", ""),
+            "entity_id": self.apartment.bindings.get(f"furniture:{item_id}"),
+        }
+
+    @callback
+    def async_apply_furniture_history(
+        self, item_id: str, expected: dict | None, desired: dict | None
+    ) -> None:
+        """Atomically compare and restore a normal furniture item, without device calls."""
+        if item_id == READING_CHAIR_ID or (expected is None and desired is None):
+            raise HomeAssistantError("history_unsupported")
+        if (expected and expected["id"] != item_id) or (
+            desired and desired["id"] != item_id
+        ):
+            raise HomeAssistantError("history_unsupported")
+        if self._furniture_history_state(item_id) != expected:
+            raise HomeAssistantError("furniture_moved")
+        if desired:
+            if expected is None and (
+                item_id in self.apartment.spaces
+                or item_id in self.apartment.lights
+                or item_id in self.apartment.openings
+                or item_id in self.apartment.residents
+                or item_id in ("lamp", RESIDENT_ID)
+            ):
+                raise HomeAssistantError("history_unsupported")
+            if desired["room_id"] not in self.apartment.spaces:
+                raise HomeAssistantError("invalid_space")
+            if desired["kind"] not in FURNITURE_SIZES:
+                raise HomeAssistantError("invalid_furniture")
+            self.apartment._check_furniture_position(
+                desired["kind"], desired["x"], desired["y"]
+            )
+            if (
+                desired["rotation"] not in VALID_ROTATIONS
+                or desired["color"] not in FURNITURE_COLORS
+                or desired["material"] not in FURNITURE_MATERIALS
+            ):
+                raise HomeAssistantError("history_unsupported")
+            label = desired["label"]
+            if len(label) > 40 or label != label.strip():
+                raise HomeAssistantError("invalid_object_name")
+            entity_id = desired["entity_id"]
+            if entity_id:
+                domain = entity_id.partition(".")[0]
+                state = self.hass.states.get(entity_id)
+                unchanged = expected is not None and expected["entity_id"] == entity_id
+                if domain not in ENTITY_LINK_DOMAINS or (
+                    state is None and expected is not None and not unchanged
+                ):
+                    raise HomeAssistantError("invalid_entity")
+            self.apartment.furniture[item_id] = Furniture(
+                **{
+                    key: desired[key]
+                    for key in ("id", "room_id", "kind", "x", "y", "color", "material")
+                }
+            )
+        else:
+            del self.apartment.furniture[item_id]
+        key = f"furniture:{item_id}"
+        self.apartment.rotations.pop(item_id, None)
+        self.apartment.labels.pop(key, None)
+        self.apartment.bindings.pop(key, None)
+        if desired:
+            if desired["rotation"]:
+                self.apartment.rotations[item_id] = desired["rotation"]
+            if desired["label"]:
+                self.apartment.labels[key] = desired["label"]
+            if desired["entity_id"]:
+                self.apartment.bindings[key] = desired["entity_id"]
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_weather_source(self, entity_id: str | None) -> None:
+        """Save the preferred weather entity, or let the panel choose one."""
+        if entity_id is not None:
+            state = self.hass.states.get(entity_id)
+            if state is None or state.domain != "weather":
+                raise HomeAssistantError("invalid_weather")
+        if entity_id != self.weather_entity_id:
+            self.weather_entity_id = entity_id
+            self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
+        """Rotate a furniture item by 90 degrees or set an explicit angle."""
+        angle = self.apartment.rotate_furniture(item_id, rotation)
+        self._changed(dt_util.utcnow().timestamp())
+        return angle
+
+    @callback
+    def async_rename_object(self, target_type: str, target_id: str, name: str) -> None:
+        """Set or clear a custom display name on a placed object."""
+        self.apartment.rename_object(target_type, target_id, name)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_add_space(
+        self,
+        anchor_id: str,
+        kind: str,
+        side: str,
+        width: int | None = None,
+        height: int | None = None,
+    ) -> str:
+        """Insert a connected room."""
+        room_id = self.apartment.add_space(anchor_id, kind, side, width, height)
+        self._changed(dt_util.utcnow().timestamp())
+        return room_id
+
+    @callback
+    def async_resize_space(self, room_id: str, width: int, height: int) -> None:
+        """Resize an existing room and republish the updated apartment."""
+        self.apartment.resize_space(room_id, width, height)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_rename_space(self, room_id: str, name: str) -> None:
+        """Rename a room and notify subscribers."""
+        self.apartment.rename_space(room_id, name)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_room_area(self, room_id: str, area_id: str | None) -> None:
+        """Link a room explicitly to an existing Home Assistant area."""
+        space = self.apartment.spaces.get(room_id)
+        if space is None:
+            raise HomeAssistantError("invalid_space")
+        if area_id is not None:
+            try:
+                registry = ar.async_get(self.hass)
+            except (KeyError, RuntimeError) as err:
+                raise HomeAssistantError("area_unavailable") from err
+            if registry is None:
+                raise HomeAssistantError("area_unavailable")
+            if registry.async_get_area(area_id) is None:
+                raise HomeAssistantError("area_not_found")
+        space.area_id = area_id
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_room_finishes(self, room_id: str, wallpaper: str, floor: str) -> None:
+        """Apply room finishes and publish the updated home."""
+        if wallpaper in {"blush", "lavender", "gold"} and wallpaper not in self.unlocks:
+            raise HomeAssistantError("finish_locked")
+        self.apartment.set_room_finishes(room_id, wallpaper, floor)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_set_furniture_finish(
+        self, item_id: str, color: str, material: str
+    ) -> None:
+        """Apply a furniture finish and publish the updated home."""
+        self.apartment.set_furniture_finish(item_id, color, material)
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_move_space(
+        self,
+        room_id: str,
+        anchor_id: str,
+        side: str,
+        offset: int,
+        expected: tuple[int, int],
+        destination: tuple[int, int],
+    ) -> None:
+        """Move a room and publish the new geometry in a single snapshot."""
+        self.apartment.move_space(
+            room_id, anchor_id, side, offset, expected, destination
+        )
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_add_fixture(
+        self, room_id: str, x: int, y: int, entity_id: str | None = None
+    ) -> str:
+        """Place a ceiling light, optionally connected to a real light."""
+        if room_id not in self.apartment.spaces:
+            raise HomeAssistantError("invalid_space")
+        if entity_id:
+            if self._command_running:
+                raise HomeAssistantError("light_busy")
+            self._validate_fixture_binding(room_id, entity_id)
+        before = self._bedroom_lit()
+        light = self.apartment.add_light(room_id, x, y)
+        light.entity_id = entity_id
+        if entity_id:
+            self._watch_light()
+            self._update_bedroom(before, dt_util.utcnow().timestamp(), lights_out=False)
+        self._changed(dt_util.utcnow().timestamp())
+        return light.id
+
+    @callback
+    def async_remove_space(self, room_id: str) -> None:
+        """Remove a room and stop watching its former light bindings."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        self.apartment.remove_space(room_id)
+        if self.lamp_room_id == room_id:
+            self.lamp_room_id = None
+            self.lamp_position = None
+        self._watch_light()
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_remove_fixture(self, light_id: str) -> None:
+        """Remove a fixture without changing its Home Assistant entity."""
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        fixture = self.apartment.get_light(light_id)
+        before = self._bedroom_lit()
+        was_ready = self._bedroom_ready()
+        del self.apartment.lights[fixture.id]
+        self.apartment.labels.pop(f"fixture:{fixture.id}", None)
+        self._watch_light()
+        now = dt_util.utcnow().timestamp()
+        if was_ready and not self._bedroom_ready():
+            self.room.resident.begin(Activity.REST, now)
+            self.room.resident.due_at = None
+        else:
+            self._update_bedroom(before, now, lights_out=False)
+        self._changed(now)
+
+    @callback
+    def async_move_fixture(
+        self,
+        light_id: str,
+        x: int,
+        y: int,
+        expected: tuple[int, int] | None = None,
+        room_id: str | None = None,
+    ) -> None:
+        """Move a ceiling light within or across rooms unless it changed elsewhere."""
+        light = self.apartment.get_light(light_id)
+        if expected is not None and (light.x, light.y) != expected:
+            raise HomeAssistantError("fixture_moved")
+        now = dt_util.utcnow().timestamp()
+        if room_id is not None and room_id != light.room_id:
+            if room_id not in self.apartment.spaces:
+                raise HomeAssistantError("invalid_space")
+            if light.entity_id:
+                self._validate_fixture_binding(room_id, light.entity_id)
+            before = self._bedroom_lit()
+            light.room_id = room_id
+            light.x, light.y = x, y
+            self._update_bedroom(before, now, lights_out=False)
+        else:
+            light.x, light.y = x, y
+        self._changed(now)

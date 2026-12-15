@@ -2143,7 +2143,7 @@ async def test_play_raises_awake_resident_fun(
     hass, entry, hass_ws_client, monkeypatch, freezer
 ):
     """Playing adds fun and bond for an awake resident."""
-    from custom_components.homelife import room as room_module
+    from custom_components.homelife import room_snapshot as room_module
 
     client = await hass_ws_client()
     added = await _command(
@@ -2558,7 +2558,7 @@ async def test_failing_migration_falls_back_and_copies_the_file(
             "custom_components.homelife.room.ApartmentStore._async_migrate_func",
             side_effect=ValueError("bad legacy save"),
         ),
-        patch("custom_components.homelife.room.shutil.copyfile") as copy,
+        patch("custom_components.homelife.room_storage.shutil.copyfile") as copy,
     ):
         hass_storage["homelife.room"]["version"] = 2
         room = await _setup_seeded(hass, hass_ws_client)
@@ -2582,7 +2582,7 @@ async def test_failing_migration_tolerates_a_missing_file(
             side_effect=TypeError("bad legacy save"),
         ),
         patch(
-            "custom_components.homelife.room.shutil.copyfile",
+            "custom_components.homelife.room_storage.shutil.copyfile",
             side_effect=FileNotFoundError("gone"),
         ),
     ):
