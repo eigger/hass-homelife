@@ -1,6 +1,8 @@
 """Persistent rooms, shared-wall doors and room-local ceiling lights."""
 
+import logging
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from uuid import uuid4
@@ -9,6 +11,23 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
 from .simulation import ROOM_ID
+
+_LOGGER = logging.getLogger(__name__)
+_MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
+
+
+def _restore_items[T](
+    items: Iterable, build: Callable[[dict], T], what: str
+) -> list[T]:
+    """Build each saved item, skipping (and logging) the ones that are malformed."""
+    restored = []
+    for item in items:
+        try:
+            restored.append(build(item))
+        except _MALFORMED as err:
+            _LOGGER.warning("Skipping malformed saved %s %r: %r", what, item, err)
+    return restored
+
 
 ROOM_SIZES = {
     "bedroom": (3, 3),
@@ -221,16 +240,30 @@ class Apartment:
     def restore(cls, data: dict) -> Apartment:
         """Restore the geometry and fixture bindings."""
         spaces = {item["id"]: Space(**item) for item in data["spaces"]}
-        doors = [
-            Door(tuple(item["rooms"]), item["x"], item["y"], item["axis"])
-            for item in data["doors"]
-        ]
-        lights = {item["id"]: CeilingLight(**item) for item in data["lights"]}
+        doors = _restore_items(
+            data["doors"],
+            lambda item: Door(tuple(item["rooms"]), item["x"], item["y"], item["axis"]),
+            "door",
+        )
+        lights = {
+            light.id: light
+            for light in _restore_items(
+                data["lights"], lambda item: CeilingLight(**item), "light"
+            )
+        }
         furniture = {
-            item["id"]: Furniture(**item) for item in data.get("furniture", [])
+            piece.id: piece
+            for piece in _restore_items(
+                data.get("furniture", []), lambda item: Furniture(**item), "furniture"
+            )
         }
         openings = (
-            {item["id"]: Opening(**item) for item in data["openings"]}
+            {
+                opening.id: opening
+                for opening in _restore_items(
+                    data["openings"], lambda item: Opening(**item), "opening"
+                )
+            }
             if "openings" in data
             else cls._default_openings_for(spaces)
         )
@@ -242,30 +275,12 @@ class Apartment:
         }
         labels = {str(k): str(v) for k, v in data.get("labels", {}).items() if v}
         residents = {
-            item["id"]: ResidentMember(
-                id=item["id"],
-                name=item["name"],
-                kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
-                room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
-                color=item.get("color", "#6c92b8"),
-                energy=item.get("energy", 80.0),
-                hunger=item.get("hunger", 80.0),
-                fun=item.get("fun", 80.0),
-                needs_updated_at=item.get("needs_updated_at"),
-                planned_activity=item.get("planned_activity"),
-                habit_progress=dict(item.get("habit_progress", {})),
-                personality=item.get("personality", ""),
-                habits=dict(item.get("habits", {})),
-                affinity=dict(item.get("affinity", {})),
-                social_updated_at=item.get("social_updated_at"),
-                joined_at=item.get("joined_at"),
-                memory_marks=list(item.get("memory_marks", [])),
-                player_bond=item.get("player_bond", 0),
-                player_last_at=item.get("player_last_at"),
-                player_reaction=item.get("player_reaction"),
-                player_reaction_until=item.get("player_reaction_until"),
+            member.id: member
+            for member in _restore_items(
+                data.get("residents", []),
+                lambda item: cls._restore_resident(item, spaces),
+                "resident",
             )
-            for item in data.get("residents", [])
         }
         for member in residents.values():
             member.affinity = {
@@ -288,6 +303,32 @@ class Apartment:
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
         return apartment
+
+    @staticmethod
+    def _restore_resident(item: dict, spaces: dict) -> ResidentMember:
+        return ResidentMember(
+            id=item["id"],
+            name=item["name"],
+            kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
+            room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
+            color=item.get("color", "#6c92b8"),
+            energy=item.get("energy", 80.0),
+            hunger=item.get("hunger", 80.0),
+            fun=item.get("fun", 80.0),
+            needs_updated_at=item.get("needs_updated_at"),
+            planned_activity=item.get("planned_activity"),
+            habit_progress=dict(item.get("habit_progress", {})),
+            personality=item.get("personality", ""),
+            habits=dict(item.get("habits", {})),
+            affinity=dict(item.get("affinity", {})),
+            social_updated_at=item.get("social_updated_at"),
+            joined_at=item.get("joined_at"),
+            memory_marks=list(item.get("memory_marks", [])),
+            player_bond=item.get("player_bond", 0),
+            player_last_at=item.get("player_last_at"),
+            player_reaction=item.get("player_reaction"),
+            player_reaction_until=item.get("player_reaction_until"),
+        )
 
     def dump(self) -> dict:
         """Get a stable representation for storage and the panel."""
