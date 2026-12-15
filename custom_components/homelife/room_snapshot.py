@@ -497,7 +497,7 @@ class SnapshotMixin:
                 "sit": ("chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase"),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
-                feelings.DRINK_ACTIVITY: ("kitchen_counter",),
+                feelings.DRINK_ACTIVITY: ("kitchen_counter", "fridge", "dining_table"),
             }
             planned = activity
             if activity in exclusive:
