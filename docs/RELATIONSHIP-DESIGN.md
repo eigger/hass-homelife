@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69. P9(습도·조도 불편)·P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #PRNUM. P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -195,7 +195,7 @@
 
 **성격 특성 벡터 [제안]**: `sociability`, `activity`, `sensitivity`(불편 민감도), `independence`(요청보다 자가 해결 선호), `curiosity`. 기존 `calm/playful/social`은 프리셋 값으로 매핑하여 호환한다. 신규 주민은 프리셋 + 작은 시드 편차(해시 기반, 결정적).
 
-**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감).
+**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 습도 `ideal ± tolerance`(P9 구현), 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감).
 
 ### 5.2 결정 루프 (기존 `_evaluate_residents`에 끼워 넣기)
 
@@ -295,7 +295,7 @@
 | 차원 | 의미 | 갱신 (구현) | 행동으로 드러나는 방식 |
 | --- | --- | --- | --- |
 | `familiarity` | 함께한 시간 | 패널 관찰 1시간당 +1, 상호작용 1회당 +0.25. **하루 합계 상한 2**, 0–100 | 인사 빈도, 다가와서 말 걸기(10 이상이면 `familiar`, 미만이면 `new` 대사) |
-| `trust` | 부탁해도 괜찮다는 감각 | 수락한 요청이 검증되어 Resolved가 되면 +1(상한 100). **절대 감소하지 않는다** — Declined·Expired는 변화 없음(각각 `expected_accept`만 학습) | 요청 점수에 `1.0 + trust/500` 배율(`requests_rules.relationship_factor`, 최대 ×1.2) |
+| `trust` | 부탁해도 괜찮다는 감각 | 수락한 요청이 검증되어 Resolved가 되면 +1(상한 100). **절대 감소하지 않는다** — Declined·Expired는 변화 없음. 거절·만료는 `expected_accept`만 학습하고, 사유가 `i_like_it`인 기후 kind(heat·cool)의 거절은 추가로 집 단위 `household_prefs`를 학습한다(`room_requests._learn_from_end`) | 요청 점수에 `1.0 + trust/500` 배율(`requests_rules.relationship_factor`, 최대 ×1.2) |
 | `understanding` | 사용자 취향·생활 이해 | **집 단위**(`household.py`): 사유가 있는 거절(“이 온도가 좋아”)과 사용자의 실제 setpoint에서 cold/hot 편안 온도를 학습. 반감기 30일, 최소 3회 관찰 후 반영 | 학습된 범위 안이면 요청 대신 자가 대처 |
 | `shared` | 공유된 경험 목록 | 추억 생성 시 참조 id 추가(최대 100개) | 회상 대사, 추억 앨범 |
 | `independence` | 주민의 자립 성향(성격+경험) | `feelings.py` trait. 스스로 해결한 경험은 올리고, 검증된 수락 요청은 내림. 시작점에서 크게 벗어나지 않게 제한 | 요청 빈도 자연 감소 |
@@ -350,7 +350,7 @@ request_budget: {date, used: {resident_id: n}, last_by_kind: {kind: ts}}
 request_settings: {quiet_hours, daily_limit, presence_entity, climate_min, climate_max}   # D4·D5
 notices: list[{id, kind, resident_id, params, created_at, ...}]
 notice_state: {forecast_date, windows_open, adapted}
-household_prefs: {"cold"|"hot": {mean, count, at, last, last_at}}   # household.py, 집 단위
+household_prefs: {"cold"|"hot": {mean, count, at, last, last_at}}   # household.py, 집 단위(습도는 학습하지 않음)
 last_seen: {user_id: ts}
 user_rhythm: list[float]            # 24칸, 시간대별 관찰 초(일마다 ×0.9 감쇠)
 rhythm_date: "YYYY-MM-DD"
@@ -368,6 +368,13 @@ relationship, player_last_at, player_reaction, player_reaction_until, reaction,
 traits, preferences, growth {anchor, month, used, last_date},
 comfort, discomfort, mood {valence, arousal, at}, coping_value, expected_accept,
 refuge, desire_since
+
+# P9에서 추가된 필드 (모두 저장 형식 v1 안의 기본값 채움, 이전 저장은 그대로 로드)
+preferences.humidity: {ideal: 10..90, tolerance: 2..50}    # 없으면 kind에서 유도
+discomfort: 축이 cold|hot|dark 에 더해 humid|dry   # 항목 구조 동일, 없으면 비어 있음
+coping_value: 새 대처 키 window_air, ac_dry, move_drier, humid_rest,
+              water_drink, move_moister, dry_rest   # 없으면 0.5
+# (조도는 저장하지 않는다: 실제 lux는 매 틱 읽어 dark 압력만 조절)
 
 # relationship (room_relationship.clean_relationship)
 familiarity, trust, daily_date, daily_gain, talk_date, talk_until, talk_hour,
@@ -504,8 +511,19 @@ interaction_date, shared
 - **범위:** ① `requests_rules.RELATIONSHIP_FACTOR` 주석 정정과 trust→배율 공식을 `relationship_factor()`로 명명·테스트, ② `clean_relationship`이 `talk_until`·`talk_hour`를 검증해 보존(재시작해도 대화 창 유지), ③ `simulation.py` 제거(소등 반응 → `feelings.py`, 식별자·가구 분류 → `const.py`), ④ 본 문서를 P0–P7 구현에 맞게 동기화.
 - **완료 기준:** 동작 변화 없이 테스트 통과, 저장 형식 변경 없음(필드 보존만 추가)
 
-### P9. 습도·조도 불편 (계획)
+### P9. 습도·조도 불편 (#PRNUM)
 - **범위:** 인식층이 이미 제공하는 습도·조도(lux) 값을 불편도 축으로 추가하고 자가 대처(`coping`)와 연결한다. **새 요청 kind는 만들지 않는다.**
+- **구현한 것**
+  - **습도 축 `humid`·`dry`** (`feelings.py`): 선호 `preferences.humidity {ideal, tolerance}`의 대역 밖이면 퍼센트포인트당 `HUMIDITY_PRESSURE=2.5 × sensitivity_factor × 출처 가중치`만큼 압력이 생긴다. 이후 누적(지속 시간 보너스)·감쇠·히스테리시스(`ACTIVE_ON=25`/`ACTIVE_OFF=10`)는 온도 축과 같은 `advance_axis`를 쓴다. 출처 가중치는 `reading_weight`: estimated·virtual ×0.5, 6시간 넘게 오래된 값 ×0.5, invalid·없음은 0(중립, 크래시 없음). 습함과 건조는 서로를 즉시 끈다.
+  - **기본 선호(결정적, id 해시로 ideal ±3%p):** 사람 50±15(35–65%), 반려동물 50±20(30–70%), 로봇 50±45(5–95%, 사실상 둔감). 저장된 값이 없거나 깨졌으면 이 값으로 채운다.
+  - **우선순위:** 온도 불편이 활성이면 습도 대처는 시작하지 않는다(한 번에 하나). 필요·반응·온보딩 고정이 우선하는 규칙은 온도와 같다. 스냅샷의 `comfort`는 `cold|hot|humid|dry|cozy`.
+  - **자가 대처 (`COPING_WEIGHTS`·`coping_value` 학습 그대로):** 습함 → `window_air`(방에 창이 있을 때 창가, 활동 `window`), `ac_dry`(에어컨 가구 앞), `move_drier`(8%p 이상 더 보송한 신선한 실측 방으로 이동·피난처 유지, `HUMIDITY_MOVE_DELTA`), `humid_rest`(참기). 건조 → `water_drink`(주방 조리대, 활동 `cook`), `move_moister`, `dry_rest`. 이동 후 머무름(`sticky_refuge`)은 원래 방이 대역 안쪽 5%p(`HUMIDITY_REFUGE_MARGIN`)로 돌아올 때까지.
+  - **요청 없음:** `requests_rules.AXIS_FOR_KIND`는 heat/cool/light_up만 축에 연결하므로 습도는 요청 후보가 되지 않는다(테스트로 고정). 습도 대처는 `expected_accept`·에스컬레이션·“익숙해졌어” 알림에 관여하지 않는다.
+  - **조도:** 실제 lux 센서가 있는 방에서 소등 상태로 독서하려 할 때 `dark` 압력에 `darkness = 1 - 가중치 × min(1, lux/100)`을 곱한다(`LUX_ENOUGH=100`). 100lx 이상이면 불편 없음, 0lx면 이전과 같음, 센서 없음·invalid는 이전 동작(이진 소등 판정) 그대로, 오래된 값은 절반만 신뢰한다. 조명이 켜져 있으면 lux와 무관하게 불편 없음(대처 로직이 “소등”을 전제하므로).
+  - **`glare` 축은 만들지 않았다:** 방 단위 lux 하나로는 햇빛 방향·커튼 위치를 알 수 없고, 대응할 가상 대처가 마땅치 않으며(커튼은 실제 기기 제어와 이어짐), 설계 원칙(요청·실제 제어 없음)을 단순하게 유지하기 위해서다.
+  - **프런트엔드:** `resident-thought.js`가 `humid`·`dry` 생각을, `strings.js`(ko·en)가 새 감정·생각·활동 라벨·학습 문구를 제공한다.
+  - **저장:** `homelife.world` v1 유지. 위 §9.1의 새 필드는 모두 누락 시 기본값(P8 저장 로드 테스트).
+- **완료 기준:** 같은 습도·조도에서 선호가 다른 주민이 다르게 행동하고, 센서가 invalid·stale·없음이어도 불편·크래시가 없다. 이전 저장이 기본값으로 로드된다.
 
 ### P10. 오늘의 이야기 (계획, 시나리오 6)
 - **범위:** 학습된 `user_rhythm` 시간대에 주민이 그날 겪은 에피소드 하나를 들려준다.

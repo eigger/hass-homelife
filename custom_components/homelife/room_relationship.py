@@ -32,7 +32,9 @@ def clean_relationship(value):
         if isinstance(value.get("talk_date"), str)
         else "",
         "talk_until": number("talk_until", 0.0, 1e12),
-        "talk_hour": hour if isinstance(hour, int) and 0 <= hour <= 23 else 0,
+        "talk_hour": hour
+        if isinstance(hour, int) and not isinstance(hour, bool) and 0 <= hour <= 23
+        else 0,
         "interaction_date": value.get("interaction_date")
         if isinstance(value.get("interaction_date"), str)
         else "",

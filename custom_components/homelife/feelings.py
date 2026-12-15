@@ -56,8 +56,23 @@ PET_TEMPERATURE = (23.0, 3.0)
 ROBOT_TEMPERATURE = (22.0, 12.0)
 IDEAL_OFFSET = 0.5
 
-AXES = ("cold", "hot", "dark")
+# Relative humidity (%): the comfortable band is ideal +- tolerance. Robots barely care.
+PEOPLE_HUMIDITY = (50.0, 15.0)  # 35..65 %
+PET_HUMIDITY = (50.0, 20.0)  # 30..70 %
+ROBOT_HUMIDITY = (50.0, 45.0)  # 5..95 %: practically never uncomfortable
+HUMIDITY_IDEAL_OFFSET = 3.0
+HUMIDITY_PRESSURE = 2.5  # discomfort per percentage point beyond the band
+HUMIDITY_MOVE_DELTA = 8.0  # another room must be this many points better
+HUMIDITY_REFUGE_MARGIN = 5.0
+
+# Illuminance (lux): the light a reader needs. A real reading refines how dark an
+# unlit room is; without one the lit / unlit switch alone decides, as before.
+LUX_ENOUGH = 100.0
+
+AXES = ("cold", "hot", "dark", "humid", "dry")
 TEMPERATURE_AXES = ("cold", "hot")
+HUMIDITY_AXES = ("humid", "dry")
+CLIMATE_AXES = TEMPERATURE_AXES + HUMIDITY_AXES
 DEGREE_PRESSURE = 30.0  # discomfort per °C beyond the band for an average resident
 DARK_PRESSURE = 60.0  # discomfort at full light preference when reading in the dark
 ACTIVE_ON = 25.0
@@ -109,9 +124,22 @@ COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
     "hot_rest": (0.05, {}),
     "move_lit": (0.5, {"activity": 0.6, "curiosity": 0.2}),
     "dark_switch": (0.8, {"curiosity": -0.5}),
+    "humid_rest": (0.05, {}),
+    "window_air": (0.8, {"activity": 0.2, "curiosity": 0.2}),
+    "ac_dry": (0.9, {"independence": -0.4}),
+    "move_drier": (0.4, {"activity": 0.8, "curiosity": 0.3}),
+    "dry_rest": (0.05, {}),
+    "water_drink": (0.9, {"sociability": 0.2}),
+    "move_moister": (0.4, {"activity": 0.8, "curiosity": 0.3}),
 }
-MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit")
-PLAIN_COPING = ("cold_rest", "hot_rest", "dark_switch")  # just putting up with it
+MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit", "move_drier", "move_moister")
+PLAIN_COPING = (
+    "cold_rest",
+    "hot_rest",
+    "dark_switch",
+    "humid_rest",
+    "dry_rest",
+)  # just putting up with it
 COPING_AXIS = {
     "blanket": "cold",
     "warm_drink": "cold",
@@ -124,6 +152,13 @@ COPING_AXIS = {
     "hot_rest": "hot",
     "move_lit": "dark",
     "dark_switch": "dark",
+    "humid_rest": "humid",
+    "window_air": "humid",
+    "ac_dry": "humid",
+    "move_drier": "humid",
+    "dry_rest": "dry",
+    "water_drink": "dry",
+    "move_moister": "dry",
 }
 
 
@@ -189,6 +224,17 @@ def complete_preferences(
     else:
         ideal, tolerance = PEOPLE_TEMPERATURE
     ideal = round(ideal + (unit(f"{resident_id}:ideal") - 0.5) * 2 * IDEAL_OFFSET, 2)
+    if kind == "robot":
+        humidity_ideal, humidity_tolerance = ROBOT_HUMIDITY
+    elif kind in PET_KINDS:
+        humidity_ideal, humidity_tolerance = PET_HUMIDITY
+    else:
+        humidity_ideal, humidity_tolerance = PEOPLE_HUMIDITY
+    humidity_ideal = round(
+        humidity_ideal
+        + (unit(f"{resident_id}:humidity") - 0.5) * 2 * HUMIDITY_IDEAL_OFFSET,
+        1,
+    )
     light = 0.5 + 0.4 * traits["curiosity"]
     if kind == "robot" or kind in PET_KINDS:
         light = 0.3
@@ -196,11 +242,21 @@ def complete_preferences(
     source = saved if isinstance(saved, dict) else {}
     temperature = source.get("temperature")
     temperature = temperature if isinstance(temperature, dict) else {}
+    humidity = source.get("humidity")
+    humidity = humidity if isinstance(humidity, dict) else {}
     return {
         "temperature": {
             "ideal": round(clean_number(temperature.get("ideal"), ideal, 5, 40), 4),
             "tolerance": round(
                 clean_number(temperature.get("tolerance"), tolerance, 0.5, 20), 2
+            ),
+        },
+        "humidity": {
+            "ideal": round(
+                clean_number(humidity.get("ideal"), humidity_ideal, 10, 90), 1
+            ),
+            "tolerance": round(
+                clean_number(humidity.get("tolerance"), humidity_tolerance, 2, 50), 1
             ),
         },
         "light": round(clean_number(source.get("light"), light), 2),
@@ -361,16 +417,63 @@ def temperature_pressures(
     return pressures
 
 
+def humidity_band(preferences: Mapping[str, Any]) -> tuple[float, float]:
+    """The comfortable relative humidity range (low, high) of a resident."""
+    humidity = preferences["humidity"]
+    return (
+        humidity["ideal"] - humidity["tolerance"],
+        humidity["ideal"] + humidity["tolerance"],
+    )
+
+
+def humidity_pressures(
+    reading: ReadingLike | None,
+    preferences: Mapping[str, Any],
+    traits: Mapping[str, float],
+) -> dict[str, float]:
+    """Discomfort the room's humidity pushes toward, per axis (0 when fine)."""
+    pressures = {"humid": 0.0, "dry": 0.0}
+    weight = reading_weight(reading)
+    if not weight:
+        return pressures
+    low, high = humidity_band(preferences)
+    value = float(reading.value)
+    scale = HUMIDITY_PRESSURE * sensitivity_factor(traits) * weight
+    if value < low:
+        pressures["dry"] = (low - value) * scale
+    elif value > high:
+        pressures["humid"] = (value - high) * scale
+    return pressures
+
+
+def darkness(lux: ReadingLike | None) -> float:
+    """How dark an unlit room is (0..1): 1 without a trustworthy lux reading.
+
+    A bright (daylit) room is not dark though its lamps are off. A stale reading
+    is believed only half as much, pulling the answer back toward fully dark.
+    """
+    weight = reading_weight(lux)
+    if not weight or lux.value < 0:
+        return 1.0
+    return 1.0 - weight * clamp(float(lux.value) / LUX_ENOUGH)
+
+
 def dark_pressure(
     lit: bool,
     wants_light: bool,
     preferences: Mapping[str, Any],
     traits: Mapping[str, float],
+    lux: ReadingLike | None = None,
 ) -> float:
-    """Discomfort of wanting to read in an unlit room."""
+    """Discomfort of wanting to read in an unlit room, softened by real daylight."""
     if lit or not wants_light:
         return 0.0
-    return preferences["light"] * DARK_PRESSURE * sensitivity_factor(traits)
+    return (
+        preferences["light"]
+        * DARK_PRESSURE
+        * sensitivity_factor(traits)
+        * darkness(lux)
+    )
 
 
 def advance_axis(
@@ -437,6 +540,15 @@ def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
     """Feel the room's temperature; being hot ends feeling cold at once, and vice versa."""
     pressures = temperature_pressures(reading, member.preferences, member.traits)
     for axis, other in (("cold", "hot"), ("hot", "cold")):
+        if pressures[axis] > 0:
+            member.discomfort.pop(other, None)
+    return apply_pressures(member, pressures, now)
+
+
+def apply_humidity(member, reading: ReadingLike | None, now: float) -> bool:
+    """Feel the room's humidity; being dry ends feeling humid at once, and vice versa."""
+    pressures = humidity_pressures(reading, member.preferences, member.traits)
+    for axis, other in (("humid", "dry"), ("dry", "humid")):
         if pressures[axis] > 0:
             member.discomfort.pop(other, None)
     return apply_pressures(member, pressures, now)
@@ -546,14 +658,23 @@ def adaptation_summary(member) -> dict[str, list]:
     }
 
 
-def active_temperature_axis(member) -> str | None:
-    """The temperature axis the resident is currently coping with, if any."""
+def _active_axis(member, axes: tuple[str, ...]) -> str | None:
     active = [
         (member.discomfort[axis]["level"], axis)
-        for axis in TEMPERATURE_AXES
+        for axis in axes
         if member.discomfort.get(axis, {}).get("active")
     ]
     return max(active)[1] if active else None
+
+
+def active_temperature_axis(member) -> str | None:
+    """The temperature axis the resident is currently coping with, if any."""
+    return _active_axis(member, TEMPERATURE_AXES)
+
+
+def active_humidity_axis(member) -> str | None:
+    """The humidity axis the resident is currently coping with, if any."""
+    return _active_axis(member, HUMIDITY_AXES)
 
 
 def refuge_room(member) -> str | None:
@@ -575,6 +696,7 @@ def sticky_refuge(
     readings: Mapping[str, ReadingLike],
     lit_rooms: Iterable[str],
     now: float,
+    humidity_readings: Mapping[str, ReadingLike] | None = None,
 ) -> str | None:
     """The refuge room while it should still hold, else None.
 
@@ -589,15 +711,21 @@ def sticky_refuge(
     if axis == "dark":
         lit = set(lit_rooms)
         return room if room in lit and origin not in lit else None
-    low, high = _band(member.preferences)
+    if axis in HUMIDITY_AXES:
+        low, high = humidity_band(member.preferences)
+        margin = HUMIDITY_REFUGE_MARGIN
+        readings = humidity_readings or {}
+    else:
+        low, high = _band(member.preferences)
+        margin = REFUGE_MARGIN
     here, there = readings.get(room), readings.get(origin)
     if reading_weight(here) and not low <= here.value <= high:
         return None
     if reading_weight(there):
         comfortable = (
-            there.value >= low + REFUGE_MARGIN
-            if axis == "cold"
-            else there.value <= high - REFUGE_MARGIN
+            there.value >= low + margin
+            if axis in ("cold", "dry")
+            else there.value <= high - margin
         )
         return None if comfortable else room
     # Nothing is known about the room that was left: stay for a coping hold, then try it.
@@ -610,10 +738,14 @@ def better_room(
     readings: Mapping[str, ReadingLike],
     preferences: Mapping[str, Any],
 ) -> str | None:
-    """The room worth walking to: meaningfully warmer (cold) or cooler (hot).
+    """The room worth walking to: warmer (cold), cooler (hot), moister (dry) or drier (humid).
 
-    Only a fresh real reading can promise a better room.
+    ``readings`` hold the matching quantity. Only a fresh real reading can promise
+    a better room.
     """
+    humidity = axis in HUMIDITY_AXES
+    low, high = humidity_band(preferences) if humidity else _band(preferences)
+    delta = HUMIDITY_MOVE_DELTA if humidity else MOVE_DELTA
     current = readings.get(here)
     if reading_weight(current) < REDUCED_WEIGHT:
         return None
@@ -624,11 +756,10 @@ def better_room(
             continue
         gain = (
             reading.value - current.value
-            if axis == "cold"
+            if axis in ("cold", "dry")
             else current.value - reading.value
         )
-        low, high = _band(preferences)
-        if gain < MOVE_DELTA or not low <= reading.value <= high:
+        if gain < delta or not low <= reading.value <= high:
             continue
         if best is None or gain > best[0]:
             best = (gain, room_id)
