@@ -816,7 +816,9 @@ class RequestsMixin:
         accepted = response.get("action") in ACCEPTING
         if state == rules.RESOLVED:
             if req["resolution"] == "verified" and accepted:
-                member.relationship["trust"] = min(100.0, member.relationship["trust"] + 1.0)
+                member.relationship["trust"] = min(
+                    100.0, member.relationship["trust"] + 1.0
+                )
                 feelings.learn_expected_accept(member, kind, 1.0)
                 feelings.nudge_independence(member, -feelings.INDEPENDENCE_DOWN)
         elif state == rules.EXPIRED:

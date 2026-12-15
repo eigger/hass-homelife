@@ -526,7 +526,11 @@ def test_decline_picks_another_way_and_costs_nothing(house):
     after = member.discomfort["cold"]["coping"]
     assert after and after != before
     assert member.discomfort["cold"]["avoid"] == before
-    assert (member.relationship["familiarity"], member.expected_accept, member.coping_value) == snapshot
+    assert (
+        member.relationship["familiarity"],
+        member.expected_accept,
+        member.coping_value,
+    ) == snapshot
     assert house.runtime.journal[-1]["event"] == "request_declined"
     # The same need does not immediately ask again: the kind is on cooldown.
     house.run(1800)

@@ -187,7 +187,9 @@ async def test_resident_interactions_persist_cooldown_and_do_not_control_devices
     mori = next(r for r in snapshot["apartment"]["residents"] if r["id"] == "mori")
     assert mori["relationship"]["familiarity"] == 0.25
     pet = next(r for r in snapshot["apartment"]["residents"] if r["id"] == cat_id)
-    assert pet["relationship"]["familiarity"] == 0.25 and not pet["player"]["can_interact"]
+    assert (
+        pet["relationship"]["familiarity"] == 0.25 and not pet["player"]["can_interact"]
+    )
     assert pet["player"]["reaction"] == "pet_cat"
     await _advance(hass, freezer, 16)
     snapshot = await _room(await hass_ws_client())

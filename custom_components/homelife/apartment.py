@@ -201,6 +201,7 @@ class ResidentMember:
         self.coping_value = feelings.clean_coping_value(self.coping_value)
         self.expected_accept = feelings.clean_expected_accept(self.expected_accept)
         from .room_relationship import clean_relationship
+
         self.relationship = clean_relationship(self.relationship)
         self.refuge = feelings.clean_refuge(self.refuge)
         self.desire_since = feelings.clean_desire_since(self.desire_since)
