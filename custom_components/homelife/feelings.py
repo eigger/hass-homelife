@@ -208,6 +208,20 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
     return result
 
 
+DESIRE_KINDS = ("light_down", "sunlight", "music")
+
+
+def clean_desire_since(raw: Any) -> dict[str, float]:
+    """Keep only well-formed saved start times of wishes."""
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        kind: clean_number(raw[kind], 0.0, 0.0, 1e12)
+        for kind in DESIRE_KINDS
+        if kind in raw and isinstance(raw[kind], (int, float))
+    }
+
+
 def clean_expected_accept(raw: Any) -> dict[str, float]:
     """Return how likely each kind of request is expected to be granted."""
     source = raw if isinstance(raw, dict) else {}

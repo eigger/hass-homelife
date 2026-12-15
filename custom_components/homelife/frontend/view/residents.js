@@ -104,6 +104,7 @@ export class ViewResidentMethods {
     this.refreshHomeConditions();
     this.refreshHomeNotices();
     this.refreshRequests();
+    this.refreshAway();
   }
 
   refreshResidentsPanel() {

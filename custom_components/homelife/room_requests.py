@@ -4,19 +4,24 @@ A request is only a question. Nothing in this module calls a Home Assistant
 service: it watches the real world and settles each request by what it sees.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 from typing import Any
 from uuid import uuid4
 
-from homeassistant.core import callback
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import feelings, safety
+from . import feelings, requests_apply, safety
 from . import requests_rules as rules
-from .const import REQUEST_KINDS
+from .const import LIGHT_CONTROL_DOMAINS, REQUEST_KINDS
+from .room_onboarding import OnboardingStep
 from .room_perception import parse_number
+
+_LOGGER = logging.getLogger(__name__)
 
 MAX_TERMINAL_REQUESTS = 50
 SNAPSHOT_TERMINAL_REQUESTS = 5
@@ -166,7 +171,7 @@ class RequestsMixin:
 
     @callback
     def async_set_request_settings(self, changes: dict[str, Any]) -> None:
-        """Change the quiet hours, daily limit or presence entity (admin only)."""
+        """Change the quiet hours, daily limit, presence entity or climate bounds."""
         merged = {**self.request_settings, **changes}
         entity = merged.get("presence_entity")
         if entity is not None and (
@@ -180,6 +185,12 @@ class RequestsMixin:
         if "quiet_hours" in changes and cleaned["quiet_hours"] != list(
             changes["quiet_hours"]
         ):
+            raise HomeAssistantError("invalid_request_settings")
+        limits = tuple(
+            rules.clean_climate_limit(merged[key])
+            for key in ("climate_min", "climate_max")
+        )
+        if limits != (cleaned["climate_min"], cleaned["climate_max"]):
             raise HomeAssistantError("invalid_request_settings")
         self.request_settings = cleaned
         now = dt_util.utcnow().timestamp()
@@ -320,6 +331,8 @@ class RequestsMixin:
                     "expires_at": req["expires_at"],
                     "defer_until": req["defer_until"],
                     "verify_until": req["verify_until"],
+                    "can_apply": req["state"] in (rules.PENDING, rules.DEFERRED)
+                    and self._can_apply(req),
                     "response": {
                         "action": response["action"],
                         "reason": response["reason"],
@@ -338,7 +351,6 @@ class RequestsMixin:
     ) -> dict[tuple[str, str], Signal]:
         """Each resident's feelings that a request could answer, in their room now."""
         signals: dict[tuple[str, str], Signal] = {}
-        tracked: dict[tuple[str, str], float] = {}
         hour = self._local(now).hour
         sun = env.house.sun.value if env.house.sun.valid else None
         weather = env.house.weather.value if env.house.weather.valid else None
@@ -385,15 +397,19 @@ class RequestsMixin:
                 ),
             )
             for kind, level, reading_ok in desires:
-                key = (member.id, kind)
-                held = key in self._request_desire_since
+                held = kind in member.desire_since
                 on = level >= rules.LEVEL_ON or (held and level >= rules.LEVEL_OFF)
                 since = None
                 if on:
-                    since = self._request_desire_since.get(key, now)
-                    tracked[key] = since
-                signals[key] = Signal(room_id, level, since, on, True, reading_ok)
-        self._request_desire_since = tracked
+                    since = member.desire_since.setdefault(kind, now)
+                    if not held:
+                        self._desires_dirty = True
+                elif held:
+                    del member.desire_since[kind]
+                    self._desires_dirty = True
+                signals[member.id, kind] = Signal(
+                    room_id, level, since, on, True, reading_ok
+                )
         return signals
 
     def _request_device(self, room_id: str, kind: str):
@@ -475,7 +491,8 @@ class RequestsMixin:
             )
         }
         signals = self._request_signals(env, infos, now)
-        changed = False
+        changed = self._desires_dirty
+        self._desires_dirty = False
         for req in active:
             changed = self._advance_request(req, env, infos, signals, now) or changed
         if create and living:
@@ -766,6 +783,122 @@ class RequestsMixin:
         )
         member.refuge = None
         self._plan_residents(now)
+
+    # -- Doing it for the user: one safe action, only when they ask -----------------
+
+    @callback
+    def _apply_plan(self, req: dict[str, Any]) -> requests_apply.ApplyPlan:
+        """Re-check the request and its device against the live state, then plan.
+
+        Nothing the browser sent is trusted: the object must still be bound to the
+        entity the request recorded, still opted in for this kind, and available.
+        """
+        if req["state"] not in (rules.PENDING, rules.DEFERRED):
+            raise HomeAssistantError("request_not_pending")
+        key, entity_id = req.get("object_key"), req.get("entity_id")
+        target = self.apartment.requestable_target(key) if key else None
+        if not entity_id or target is None or target[2] != entity_id:
+            raise HomeAssistantError("apply_changed")
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in UNAVAILABLE:
+            raise HomeAssistantError("entity_unavailable")
+        if not safety.allowed(
+            key,
+            req["kind"],
+            self.apartment.requestable,
+            state.domain,
+            state.attributes.get("device_class"),
+            target[1],
+        ):
+            raise HomeAssistantError("apply_not_allowed")
+        if (
+            entity_id == self.onboarding.light_id
+            and self.onboarding.state != OnboardingStep.DONE
+        ):
+            raise HomeAssistantError(requests_apply.REFUSED)
+        try:
+            return requests_apply.plan_apply(
+                req["kind"],
+                entity_id,
+                state.state,
+                state.attributes,
+                self.request_settings,
+                fahrenheit=self.hass.config.units.temperature_unit
+                == UnitOfTemperature.FAHRENHEIT,
+            )
+        except requests_apply.ApplyRefused as err:
+            raise HomeAssistantError(str(err)) from err
+
+    @callback
+    def _can_apply(self, req: dict[str, Any]) -> bool:
+        try:
+            self._apply_plan(req)
+        except HomeAssistantError:
+            return False
+        return True
+
+    async def async_apply_request(
+        self, request_id: str, *, user_id: str | None, context: Context
+    ) -> dict[str, Any]:
+        """Accept a request and do the one safe action for it, as the user.
+
+        The request is only ever settled by what is observed afterwards. If the
+        call fails the request is left exactly as it was.
+        """
+        now = dt_util.utcnow().timestamp()
+        self._advance_world(now)
+        self._update_requests(now, create=False)
+        req = self._find_request(request_id)
+        if req is None:
+            raise HomeAssistantError("invalid_request")
+        plan = self._apply_plan(req)
+        entity_id = req["entity_id"]
+        lighting = plan.domain in LIGHT_CONTROL_DOMAINS
+        if entity_id in self._toggling_entities or (lighting and self._command_running):
+            raise HomeAssistantError("light_busy" if lighting else "entity_busy")
+        fields = (
+            "state",
+            "response",
+            "updated_at",
+            "expires_at",
+            "defer_until",
+            "verify_until",
+        )
+        before = {key: req[key] for key in fields}
+        until = now + rules.verify_window(req["kind"])
+        response = {"by": user_id, "action": "accept_apply", "reason": None, "at": now}
+        # Accepted first, so a change the call causes settles it as verified.
+        req.update(
+            state=rules.ACCEPTED,
+            response=response,
+            updated_at=now,
+            defer_until=None,
+            verify_until=until,
+            expires_at=until,
+        )
+        self._toggling_entities.add(entity_id)
+        if lighting:
+            self._command_running = True
+        try:
+            await self.hass.services.async_call(
+                plan.domain,
+                plan.service,
+                plan.data,
+                blocking=True,
+                context=context,
+            )
+        except Exception as err:
+            _LOGGER.warning("Could not do request %s for the user: %r", request_id, err)
+            if req["state"] == rules.ACCEPTED and req["response"] is response:
+                req.update(before)
+            self._changed(dt_util.utcnow().timestamp())
+            raise HomeAssistantError("apply_failed") from err
+        finally:
+            self._toggling_entities.discard(entity_id)
+            if lighting:
+                self._command_running = False
+        self._changed(dt_util.utcnow().timestamp())
+        return next(r for r in self._requests_snapshot() if r["id"] == request_id)
 
     # -- The user's answer -------------------------------------------------------
 

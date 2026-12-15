@@ -1,31 +1,7 @@
+import { noticeModel, noticeSignature } from "../request-card.js";
 import { options } from "./catalog.js";
 
-const RAIN_NOTICE_KEY = "homelife:rain-notice-date";
 const FORECAST_REFRESH_MS = 10 * 60 * 1000;
-const WINDOW_REPEAT_MS = 30_000;
-
-export function homeNoticeSpeaker(residents, selectedId, roomId) {
-  const awake = residents.filter(({ activity }) => !["sleep", "nap"].includes(activity));
-  const selected = awake.find(({ id }) => id === selectedId);
-  if (selected && (!roomId || selected.current_room_id === roomId || selected.personality === "social")) {
-    return selected;
-  }
-  if (!roomId) return awake.find(({ personality }) => personality === "playful");
-  return awake.find(({ current_room_id }) => current_room_id === roomId)
-    ?? awake.find(({ personality }) => personality === "social");
-}
-
-function windowReadings(rooms) {
-  const windows = new Map();
-  for (const [roomId, readings] of Object.entries(rooms ?? {})) {
-    for (const reading of readings) {
-      if (reading.device_class === "window" && !windows.has(reading.entity_id)) {
-        windows.set(reading.entity_id, { roomId, ...reading });
-      }
-    }
-  }
-  return [...windows.values()];
-}
 
 export class ViewHomeConditionMethods {
   syncResidentForecast(hass, source) {
@@ -50,7 +26,6 @@ export class ViewHomeConditionMethods {
       }
       this.forecastLoading = false;
       this.refreshHomeConditions();
-      this.refreshHomeNotices();
       this.forecastTimer = setTimeout(read, FORECAST_REFRESH_MS);
     };
     void read();
@@ -134,6 +109,8 @@ export class ViewHomeConditionMethods {
     }
   }
 
+  // Resident messages (rain tomorrow, an open window) are made and de-duplicated by the backend;
+  // every browser shows the same list and a dismissal is for everyone.
   refreshHomeNotices() {
     const { copy, room, world } = this;
     const list = this.find(".resident-home-notices");
@@ -141,84 +118,33 @@ export class ViewHomeConditionMethods {
       list.hidden = true;
       return;
     }
-    const windows = this.homeWindows ??= new Map();
-    const readings = windowReadings(room.room_sensors);
-    const active = new Set();
-    const now = Date.now();
-    const residents = world.residents ?? [];
-    for (const reading of readings) {
-      const key = reading.entity_id;
-      active.add(key);
-      const previous = windows.get(key);
-      if (reading.state === "closed" && previous) {
-        previous.open = false;
-        previous.dismissed = true;
-      } else if (reading.state === "open" && !previous?.open) {
-        if (!previous || now - previous.at >= WINDOW_REPEAT_MS) {
-          const speaker = homeNoticeSpeaker(residents, this.selectedResidentId, reading.roomId);
-          windows.set(key, { open: true, at: now, speaker });
-        } else {
-          previous.open = true;
-        }
-      }
-    }
-    for (const key of windows.keys()) {
-      if (!active.has(key)) windows.delete(key);
-    }
-
-    const forecast = this.residentForecast;
-    if (forecast?.rain && this.rainNotice?.date !== forecast.date) {
-      let dismissed = false;
-      try { dismissed = localStorage.getItem(RAIN_NOTICE_KEY) === forecast.date; } catch {}
-      this.rainNotice = {
-        date: forecast.date,
-        dismissed,
-        speaker: homeNoticeSpeaker(residents, this.selectedResidentId),
-      };
-      if (!dismissed) {
-        try { localStorage.setItem(RAIN_NOTICE_KEY, forecast.date); } catch {}
-      }
-    }
-    const notices = [];
-    if (forecast?.rain && this.rainNotice && !this.rainNotice.dismissed) {
-      const { speaker } = this.rainNotice;
-      const text = copy[`homeRain_${speaker?.personality}`] ?? copy.homeRainTomorrow;
-      notices.push({ key: "rain", text, speaker, entityId: forecast.entity_id });
-    }
-    for (const reading of readings) {
-      if (reading.state !== "open") continue;
-      const key = reading.entity_id;
-      const notice = windows.get(key);
-      if (!notice || notice.dismissed) continue;
-      const space = world.spaces.find(({ id }) => id === reading.roomId);
-      if (!space) continue;
-      const { speaker } = notice;
-      const template = ["rainy", "pouring", "lightning-rainy", "snowy-rainy"].includes(room.environment?.weather)
-        ? copy.homeWindowRain
-        : (copy[`homeWindow_${speaker?.personality}`] ?? copy.homeWindowOpen);
-      const text = template.replace("{room}", () => this.roomName(space));
-      notices.push({ key, text, speaker, entityId: reading.entity_id });
-      if (notices.length === 2) break;
-    }
+    const roomName = (id) => {
+      const space = world.spaces.find((item) => item.id === id);
+      return space ? this.roomName(space) : "";
+    };
+    const notices = (room.notices ?? [])
+      .map((notice) => noticeModel(notice, copy, { residents: world.residents ?? [], roomName }))
+      .filter(Boolean)
+      .slice(0, 3);
 
     list.hidden = !notices.length;
-    const signature = JSON.stringify([this.language, notices.map(({ key, text, speaker, entityId }) => [
-      key, text, speaker?.name, entityId,
-    ])]);
+    const signature = `${this.language}:${noticeSignature(notices)}`;
     if (list.dataset.signature === signature) return;
     list.dataset.signature = signature;
     list.replaceChildren();
-    for (const { key, text, speaker, entityId } of notices) {
+    for (const { id, text, speaker, entityId } of notices) {
       const notice = document.createElement("div");
       const message = document.createElement("button");
       message.type = "button";
-      message.dataset.dioramaAction = "inspect-home-sensor";
-      message.dataset.entityId = entityId;
+      if (entityId) {
+        message.dataset.dioramaAction = "inspect-home-sensor";
+        message.dataset.entityId = entityId;
+      }
       message.textContent = `${speaker ? this.residentName(speaker) : copy.residentName} · ${text}`;
       const close = document.createElement("button");
       close.type = "button";
       close.dataset.dioramaAction = "dismiss-home-notice";
-      close.dataset.noticeKey = key;
+      close.dataset.noticeId = id;
       close.setAttribute("aria-label", copy.homeDismissNotice);
       close.textContent = "×";
       notice.append(message, close);

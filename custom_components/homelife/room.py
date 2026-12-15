@@ -31,6 +31,7 @@ from .requests_rules import default_settings
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
+from .room_notices import NoticesMixin
 from .room_onboarding import Onboarding, OnboardingMixin
 from .room_perception import PerceptionMixin
 from .room_requests import RequestsMixin
@@ -76,6 +77,7 @@ class RoomRuntime(
     EnvironmentMixin,
     PerceptionMixin,
     RequestsMixin,
+    NoticesMixin,
 ):
     """Run one room independently of connected browsers."""
 
@@ -95,7 +97,13 @@ class RoomRuntime(
             "last_by_kind": {},
         }
         self.request_settings: dict[str, Any] = default_settings()
-        self._request_desire_since: dict[tuple[str, str], float] = {}
+        self._desires_dirty = False
+        self.notices: list[dict[str, Any]] = []
+        self.notice_state: dict[str, Any] = {"forecast_date": None, "windows_open": []}
+        self.last_seen: dict[str, float] = {}
+        self._window_closed_at: dict[str, float] = {}
+        self._forecast_checked_at = -1e12
+        self._forecast_checking = False
         self._requests_checked_at: float | None = None
         self._world_dirty = False
         self.weather_entity_id: str | None = None
@@ -202,6 +210,8 @@ class RoomRuntime(
         }
         self._advance_world(now)
         self._update_requests(now)
+        if _subscribers(self.hass):
+            self.request_forecast_check(now)
         self._schedule_and_publish(now)
         if any(
             previous_needs.get(member.id) is None
@@ -214,6 +224,7 @@ class RoomRuntime(
 
     @callback
     def _schedule_and_publish(self, now: float) -> None:
+        self._refresh_notices(now)
         if self._timer is not None:
             self._timer()
             self._timer = None

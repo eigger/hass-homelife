@@ -52,8 +52,14 @@ export function unseenNotices(requests, seen) {
   return (requests ?? []).filter((request) => NOTICE_STATES.includes(request.state) && !seen.has(request.id));
 }
 
+// Why "do it for me" did not work, in the user's words; unknown codes get the general message.
+export function applyErrorText(code, copy) {
+  if (!code) return "";
+  return copy[code] ?? copy.apply_failed ?? "";
+}
+
 export function requestCardModel(request, copy, options = {}) {
-  const { residentName = request.resident_name, roomName = "", formatTemperature, formatTime } = options;
+  const { residentName = request.resident_name, roomName = "", formatTemperature, formatTime, error = "" } = options;
   const answerable = request.state === "pending";
   let status = "";
   if (request.state === "accepted") status = copy.requestWaiting;
@@ -73,6 +79,9 @@ export function requestCardModel(request, copy, options = {}) {
     reaction: reactionText(request, copy),
     status,
     answerable,
+    // The server decides whether one safe action can serve this request.
+    canApply: answerable && request.can_apply === true,
+    error: applyErrorText(error, copy),
     defers: answerable ? DEFER_CHOICES : [],
     reasons: answerable ? DECLINE_REASONS : [],
   };
@@ -81,5 +90,39 @@ export function requestCardModel(request, copy, options = {}) {
 export function requestSignature(models) {
   return JSON.stringify(models.map((model) => [
     model.id, model.state, model.text, model.reaction, model.status, model.residentName, model.roomName,
+    model.canApply, model.error,
   ]));
+}
+
+const NOTICE_KINDS = ["rain_forecast", "window_open"];
+const RAIN_CONDITIONS_TEXT = { calm: "homeRain_calm", playful: "homeRain_playful", social: "homeRain_social" };
+
+// A backend notice as the resident's line: who says it, what, and which entity it is about.
+export function noticeModel(notice, copy, { residents = [], roomName = () => "" } = {}) {
+  if (!NOTICE_KINDS.includes(notice?.kind)) return null;
+  const speaker = residents.find(({ id }) => id === notice.resident_id) ?? null;
+  const personality = speaker?.personality;
+  const params = notice.params ?? {};
+  let text;
+  if (notice.kind === "rain_forecast") {
+    text = copy[RAIN_CONDITIONS_TEXT[personality]] ?? copy.homeRainTomorrow;
+  } else {
+    const template = params.rain ? copy.homeWindowRain : (copy[`homeWindow_${personality}`] ?? copy.homeWindowOpen);
+    text = fill(template, { room: roomName(params.room_id) });
+  }
+  return { id: notice.id, kind: notice.kind, speaker, text, entityId: params.entity_id ?? null };
+}
+
+export function noticeSignature(models) {
+  return JSON.stringify(models.map((model) => [model.id, model.text, model.speaker?.id ?? null, model.entityId]));
+}
+
+// One "while you were away" line, gentle by design: no guilt, only what happened.
+export function awayModel(item, copy, { residentName = item?.resident_name ?? "" } = {}) {
+  const template = copy[`away_${item?.outcome}`];
+  if (!template || !REQUEST_KINDS.includes(item?.kind)) return null;
+  return {
+    id: item.id,
+    text: fill(template, { name: residentName, what: copy[`request_kind_${item.kind}`] ?? "" }),
+  };
 }

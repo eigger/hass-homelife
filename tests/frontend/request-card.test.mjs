@@ -6,6 +6,10 @@ import {
   REQUEST_KINDS,
   REQUEST_VARIANTS,
   activeRequests,
+  applyErrorText,
+  awayModel,
+  noticeModel,
+  noticeSignature,
   reactionText,
   requestCardModel,
   requestSignature,
@@ -115,4 +119,79 @@ test("the signature changes with state and text but not with timestamps", () => 
   assert.equal(base, requestSignature([model({ expires_at: 5, created_at: 2 })]));
   assert.notEqual(base, requestSignature([model({ state: "accepted" })]));
   assert.notEqual(base, requestSignature([requestCardModel(request(), messages.ko, { residentName: "Ann", roomName: "Bedroom" })]));
+});
+
+test('"do it for me" is offered only for a pending request the server says it can apply', () => {
+  const copy = messages.en;
+  assert.equal(requestCardModel(request({ can_apply: true }), copy).canApply, true);
+  assert.equal(requestCardModel(request({ can_apply: false }), copy).canApply, false);
+  assert.equal(requestCardModel(request(), copy).canApply, false, "missing flag means no");
+  assert.equal(requestCardModel(request({ can_apply: "yes" }), copy).canApply, false);
+  for (const state of ["accepted", "deferred", "resolved", "declined"]) {
+    assert.equal(requestCardModel(request({ state, can_apply: true }), copy).canApply, false, state);
+  }
+  assert.notEqual(
+    requestSignature([requestCardModel(request({ can_apply: true }), copy)]),
+    requestSignature([requestCardModel(request({ can_apply: false }), copy)]),
+  );
+});
+
+test("a failed attempt shows an error on the card, in both languages, and never claims success", () => {
+  for (const lang of ["en", "ko"]) {
+    const copy = messages[lang];
+    for (const code of ["apply_unsupported", "apply_changed", "apply_not_allowed", "apply_failed", "entity_busy", "light_busy", "entity_unavailable", "request_not_pending"]) {
+      assert.ok(applyErrorText(code, copy), `${lang} ${code}`);
+    }
+    assert.equal(applyErrorText("", copy), "");
+    assert.equal(applyErrorText("surprise", copy), copy.apply_failed);
+    assert.ok(copy.requestApply && copy.awayTitle && copy.awayDismiss);
+  }
+  const copy = messages.en;
+  const model = requestCardModel(request({ can_apply: true }), copy, { error: "apply_unsupported" });
+  assert.equal(model.error, copy.apply_unsupported);
+  assert.equal(model.state, "pending");
+  assert.equal(model.status, "");
+  assert.equal(requestCardModel(request(), copy).error, "");
+});
+
+test("backend notices become the resident's line, with the speaker's personality and the room", () => {
+  const copy = messages.en;
+  const residents = [{ id: "a", personality: "playful" }, { id: "b", personality: "social" }];
+  const roomName = (id) => ({ kitchen: "Kitchen" })[id] ?? "";
+  const rain = noticeModel({ id: "n1", kind: "rain_forecast", resident_id: "a", params: { entity_id: "weather.home" } }, copy, { residents, roomName });
+  assert.equal(rain.text, copy.homeRain_playful);
+  assert.equal(rain.speaker.id, "a");
+  assert.equal(rain.entityId, "weather.home");
+  const window = noticeModel({ id: "n2", kind: "window_open", resident_id: "b", params: { room_id: "kitchen", entity_id: "binary_sensor.w", rain: false } }, copy, { residents, roomName });
+  assert.equal(window.text, "Did you see the open window in Kitchen?");
+  const wet = noticeModel({ id: "n3", kind: "window_open", resident_id: null, params: { room_id: "kitchen", rain: true } }, copy, { residents, roomName });
+  assert.match(wet.text, /raining.*Kitchen/);
+  assert.equal(wet.speaker, null);
+  assert.equal(wet.entityId, null);
+  assert.equal(noticeModel({ id: "x", kind: "unknown" }, copy), null);
+  assert.equal(noticeModel(null, copy), null);
+  // A removed resident or a missing personality falls back to the plain message.
+  assert.equal(noticeModel({ id: "n4", kind: "rain_forecast", resident_id: "gone", params: {} }, copy, { residents }).text, copy.homeRainTomorrow);
+  assert.notEqual(noticeSignature([rain]), noticeSignature([window]));
+  for (const lang of ["en", "ko"]) {
+    for (const key of ["homeRainTomorrow", "homeRain_calm", "homeRain_playful", "homeRain_social", "homeWindowOpen", "homeWindowRain", "homeWindow_calm", "homeWindow_playful", "homeWindow_social"]) {
+      assert.ok(messages[lang][key], `${lang} ${key}`);
+    }
+  }
+});
+
+test("the away summary is gentle: it says what happened and never blames", () => {
+  for (const lang of ["en", "ko"]) {
+    const copy = messages[lang];
+    for (const outcome of ["expired", "naturally", "cancelled"]) {
+      for (const kind of REQUEST_KINDS) {
+        const line = awayModel({ id: "r", kind, outcome, resident_name: "Mori" }, copy);
+        assert.ok(line.text.includes("Mori"), `${lang} ${outcome} ${kind}`);
+        assert.ok(!line.text.includes("{"));
+      }
+    }
+  }
+  assert.equal(awayModel({ id: "r", kind: "heat", outcome: "ignored" }, messages.en), null);
+  assert.equal(awayModel({ id: "r", kind: "lock", outcome: "expired" }, messages.en), null);
+  assert.equal(awayModel({ id: "r", kind: "heat", outcome: "expired" }, messages.en, { residentName: "Nabi" }).text.startsWith("Nabi"), true);
 });
