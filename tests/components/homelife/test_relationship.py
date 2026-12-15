@@ -1,0 +1,57 @@
+from datetime import UTC, datetime
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.homelife.room import async_add_subscriber
+from custom_components.homelife.room_relationship import add_familiarity
+
+
+async def test_observation_union_and_reload(hass, entry, freezer):
+    runtime = entry.runtime_data
+    first = async_add_subscriber(hass)
+    freezer.tick(600)
+    second = async_add_subscriber(hass)
+    freezer.tick(600)
+    first()
+    freezer.tick(600)
+    second()
+    assert sum(runtime.user_rhythm) == pytest.approx(1800)
+    assert runtime.apartment.residents["mori"].relationship[
+        "familiarity"
+    ] == pytest.approx(0.5)
+    saved = runtime._storage_data()
+    runtime._restore_world(saved, datetime.now(UTC).timestamp())
+    assert sum(runtime.user_rhythm) == pytest.approx(1800)
+
+
+async def test_capped_familiarity_and_learned_talk(hass, entry, freezer):
+    runtime = entry.runtime_data
+    member = runtime.apartment.residents["mori"]
+    now = datetime.now(UTC).timestamp()
+    for _ in range(100):
+        add_familiarity(member, now, 0.25)
+    assert member.relationship["familiarity"] == 2
+    assert runtime._relationship_talk(member, now) is None
+    local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+    runtime.user_rhythm[local.hour] = 1800
+    assert runtime._relationship_talk(member, now) == "new"
+    assert runtime._relationship_talk(member, now + 120) is None
+    assert runtime._relationship_talk(member, now + 3600) is None
+    freezer.tick(86400 * 10)
+    runtime._decay_rhythm(dt_util.as_local(datetime.now(UTC)).date().isoformat())
+    assert runtime.user_rhythm[local.hour] < 1800
+
+
+async def test_legacy_bond_discarded_and_other_data_kept(hass, entry):
+    runtime = entry.runtime_data
+    saved = runtime._storage_data()
+    resident = saved["apartment"]["residents"][0]
+    resident.pop("relationship", None)
+    resident["player_bond"] = 99
+    resident["fun"] = 41
+    runtime._restore_world(saved, datetime.now(UTC).timestamp())
+    restored = runtime.apartment.residents[resident["id"]]
+    assert restored.relationship["familiarity"] == 0
+    assert restored.fun == 41
+    assert "player_bond" not in runtime._storage_data()["apartment"]["residents"][0]

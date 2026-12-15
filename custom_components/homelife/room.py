@@ -34,6 +34,7 @@ from .room_lighting import LightingMixin
 from .room_notices import NoticesMixin
 from .room_onboarding import Onboarding, OnboardingMixin
 from .room_perception import PerceptionMixin
+from .room_relationship import RelationshipMixin
 from .room_requests import RequestsMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
@@ -54,6 +55,8 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
     The counter lives in hass.data so a subscription survives a runtime reload.
     """
     data = hass.data[DOMAIN]
+    if data.get("subscribers", 0) == 0 and (runtime := data.get("room")) is not None:
+        runtime._observed_at = dt_util.utcnow().timestamp()
     data["subscribers"] = data.get("subscribers", 0) + 1
     active = True
 
@@ -63,6 +66,10 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
         if active:
             active = False
             data["subscribers"] = max(0, data["subscribers"] - 1)
+            if data["subscribers"] == 0 and (runtime := data.get("room")) is not None:
+                runtime._observe_until(dt_util.utcnow().timestamp())
+                runtime._observed_at = None
+                runtime.store.async_delay_save(runtime._storage_data, 1)
 
     return remove
 
@@ -78,12 +85,16 @@ class RoomRuntime(
     PerceptionMixin,
     RequestsMixin,
     NoticesMixin,
+    RelationshipMixin,
 ):
     """Run one room independently of connected browsers."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Set up the room's storage and runtime handles."""
         self.hass = hass
+        self.user_rhythm = [0.0] * 24
+        self.rhythm_date = ""
+        self._observed_at = None
         self.store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True
         )
@@ -157,6 +168,8 @@ class RoomRuntime(
             )
         )
         now = dt_util.utcnow().timestamp()
+        if _subscribers(self.hass):
+            self._observed_at = now
         self._advance_world(now)
         # Settle what changed while HomeLife was down, without asking anything new.
         self._update_requests(now, create=False)
@@ -182,6 +195,9 @@ class RoomRuntime(
         if self._publish_timer is not None:
             self._publish_timer()
             self._publish_timer = None
+        if self._observed_at is not None:
+            self._observe_until(dt_util.utcnow().timestamp())
+            self._observed_at = None
         await self.async_save()
 
     @callback
@@ -210,6 +226,8 @@ class RoomRuntime(
     def _tick(self, when: datetime) -> None:
         self._timer = None
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
+        if self._observed_at is not None:
+            self._observe_until(now)
         previous_needs = {
             member.id: member.needs_updated_at
             for member in self.apartment.residents.values()

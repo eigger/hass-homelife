@@ -166,7 +166,7 @@ class ResidentMember:
     social_updated_at: float | None = None
     joined_at: float | None = None
     memory_marks: list[str] = field(default_factory=list)
-    player_bond: int = 0
+    relationship: dict = field(default_factory=dict)
     player_last_at: float | None = None
     player_reaction: str | None = None
     player_reaction_until: float | None = None
@@ -200,6 +200,9 @@ class ResidentMember:
         self.mood = feelings.clean_mood(self.mood)
         self.coping_value = feelings.clean_coping_value(self.coping_value)
         self.expected_accept = feelings.clean_expected_accept(self.expected_accept)
+        from .room_relationship import clean_relationship
+
+        self.relationship = clean_relationship(self.relationship)
         self.refuge = feelings.clean_refuge(self.refuge)
         self.desire_since = feelings.clean_desire_since(self.desire_since)
 
@@ -373,7 +376,7 @@ class Apartment:
             social_updated_at=item.get("social_updated_at"),
             joined_at=item.get("joined_at"),
             memory_marks=list(item.get("memory_marks", [])),
-            player_bond=item.get("player_bond", 0),
+            relationship=item.get("relationship"),
             player_last_at=item.get("player_last_at"),
             player_reaction=item.get("player_reaction"),
             player_reaction_until=item.get("player_reaction_until"),

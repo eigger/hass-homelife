@@ -620,6 +620,7 @@ class RequestsMixin:
                     member.traits["independence"],
                     expected,
                     f"{member.id}:{kind}:{int(signal.since or 0)}",
+                    relationship=1.0 + member.relationship["trust"] / 500.0,
                 )
                 axis = rules.AXIS_FOR_KIND.get(kind)
                 if axis and (
@@ -815,6 +816,9 @@ class RequestsMixin:
         accepted = response.get("action") in ACCEPTING
         if state == rules.RESOLVED:
             if req["resolution"] == "verified" and accepted:
+                member.relationship["trust"] = min(
+                    100.0, member.relationship["trust"] + 1.0
+                )
                 feelings.learn_expected_accept(member, kind, 1.0)
                 feelings.nudge_independence(member, -feelings.INDEPENDENCE_DOWN)
         elif state == rules.EXPIRED:

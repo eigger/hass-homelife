@@ -50,3 +50,13 @@ test("adaptation lines say what was learned, in the language of the card, withou
   }
   assert.equal(adaptationLines({ prefers: [{ axis: "cold", kind: "blanket" }], asks_less: [] }, messages.en)[0], "Learned: prefers a blanket when cold");
 });
+
+test("learned-hour conversation appears after urgent needs and reactions", () => {
+  assert.equal(residentThought({ daily_talk: "new", activity: "rest" }), "daily_talk_new");
+  assert.equal(residentThought({ daily_talk: "familiar", player: { reaction: "play" } }), "interaction_play");
+  assert.equal(residentThought({ daily_talk: "new", comfort: "cold" }), "cold");
+  for (const copy of [messages.en, messages.ko]) {
+    assert.ok(copy.thought_daily_talk_new && copy.emotion_daily_talk_new);
+    assert.ok(copy.thought_daily_talk_familiar && copy.emotion_daily_talk_familiar);
+  }
+});

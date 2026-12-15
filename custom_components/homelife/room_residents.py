@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import PET_KINDS
+from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social
 from .simulation import RESIDENT_ID, ROOM_ID
 
@@ -24,14 +25,12 @@ class ResidentsMixin:
 
     @staticmethod
     def _player_snapshot(
-        bond: int,
         last_at: float | None,
         reaction: str | None,
         until: float | None,
         now: float,
     ) -> dict[str, Any]:
         return {
-            "bond": bond,
             "can_interact": last_at is None or now >= last_at + INTERACTION_COOLDOWN,
             "reaction": reaction if until is not None and now < until else None,
         }
@@ -71,15 +70,24 @@ class ResidentsMixin:
             reaction = "pet_play" if member.kind in PET_KINDS else "play"
         else:
             reaction = "greet"
-        member.player_bond = min(100, member.player_bond + 1)
+        add_familiarity(member, now, 0.25)
+        date = local_date(now)
+        if member.relationship["interaction_date"] != date and reaction != "sleepy":
+            member.relationship["interaction_date"] = date
+            self._log_journal(
+                now,
+                resident_id=member.id,
+                resident_name=member.name,
+                room_id=member.room_id,
+                event="interaction",
+                detail=action,
+            )
         member.player_last_at = now
         member.player_reaction = reaction
         member.player_reaction_until = now + REACTION_SECONDS
         if action in ("play", "pet") and reaction != "sleepy":
             member.fun = min(100, member.fun + (8 if action == "play" else 5))
-        state = self._player_snapshot(
-            member.player_bond, now, reaction, member.player_reaction_until, now
-        )
+        state = self._player_snapshot(now, reaction, member.player_reaction_until, now)
         self.unlocks.add("blush")
         self._changed(now)
         return state

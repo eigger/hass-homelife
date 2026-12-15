@@ -141,14 +141,15 @@ def test_a_decline_lowers_the_expectation_softly(house_factory, reason, target):
     """Not now and a plain no teach different, bounded amounts."""
     house = house_factory()
     member = house.runtime.apartment.residents["a"]
-    bond = member.player_bond
+    bond = member.relationship["familiarity"]
     request = house.asked()
     _decide(house, request, "decline", reason=reason)
     assert member.expected_accept["heat"] == pytest.approx(
         0.6 + 0.25 * (target - 0.6), abs=1e-3
     )
     assert member.expected_accept["cool"] == 0.6
-    assert member.player_bond == bond
+    assert member.relationship["familiarity"] == bond
+    assert member.relationship["trust"] == 0
 
 
 def test_i_like_it_teaches_the_household_not_a_blanket_ban(house_factory):
@@ -191,6 +192,7 @@ def test_accepted_and_verified_raises_expectation_and_independence_falls(
     house.temps["home"] = 15.2
     house.run(60)
     assert request["resolution"] == "verified"
+    assert member.relationship["trust"] == 1
     assert member.expected_accept["heat"] == pytest.approx(0.7)
     assert member.traits["independence"] == pytest.approx(independence - 0.002)
 
@@ -267,7 +269,7 @@ def test_a_week_of_declines_means_fewer_requests_and_life_goes_on(
     assert member.expected_accept["heat"] >= feelings.EXPECTED_FLOOR
     assert len(activities) > 1 and 0 <= member.energy <= 100
     # Declines touch no relationship-like value; only coping alone grew self-reliance.
-    assert (member.player_bond, member.affinity) == (0, {})
+    assert (member.relationship["familiarity"], member.affinity) == (0, {})
     base = feelings.base_independence(member)
     assert 0.55 <= member.traits["independence"] <= max(0.55, base + 0.2)
 
