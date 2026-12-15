@@ -200,8 +200,10 @@ export class SceneRoomMethods {
     this.houseRoot.add(this.snowGroup, this.puddleGroup);
 
     const baseMetrics = this._buildDioramaBase(spaces, balcony, entrySpec, minX, maxX, minY, maxY, cx, cz);
+    const yardWidthChanged = baseMetrics.baseW !== this.bounds.width;
     this.bounds = { width: baseMetrics.baseW, depth: baseMetrics.baseD, baseZ: baseMetrics.baseZ };
     this._fitShadowFrustum();
+    this._positionClouds(yardWidthChanged);
     this._positionFireflies();
 
     // Room floor slabs & hit targets
@@ -694,12 +696,12 @@ export class SceneRoomMethods {
 
   _fitShadowFrustum() {
     if (!this.dirLight?.shadow) return;
-    const halfW = Math.max(4.5, this.bounds.width * 0.68 + 1.2);
-    const halfD = Math.max(4.2, this.bounds.depth * 0.68 + 1.4);
-    this.dirLight.shadow.camera.left = -halfW;
-    this.dirLight.shadow.camera.right = halfW;
-    this.dirLight.shadow.camera.top = halfD;
-    this.dirLight.shadow.camera.bottom = -halfD;
+    // The light rotates around the yard, so any corner can become the widest point.
+    const halfSpan = Math.max(4.5, Math.hypot(this.bounds.width, this.bounds.depth) / 2 + 1.25);
+    this.dirLight.shadow.camera.left = -halfSpan;
+    this.dirLight.shadow.camera.right = halfSpan;
+    this.dirLight.shadow.camera.top = halfSpan;
+    this.dirLight.shadow.camera.bottom = -halfSpan;
     this.dirLight.target?.position.set(0, 0, this.bounds.baseZ ?? 0);
     this.dirLight.target?.updateMatrixWorld();
     this.dirLight.shadow.camera.updateProjectionMatrix();

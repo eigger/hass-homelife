@@ -36,6 +36,21 @@ export function dioramaLightElevation(altitudeDeg, minElev = 58, maxElev = 80) {
   return minElev + (clamped / 90) * (maxElev - minElev);
 }
 
+function celestialBackdropPosition(altitudeDeg, azimuthDeg, heading, bounds) {
+  const altitude = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(altitudeDeg, 0, 90));
+  const direction = horizontalToSkyVector(0, azimuthDeg, 1, heading);
+  const halfWidth = bounds.width / 2;
+  const halfDepth = bounds.depth / 2;
+  // Intersect the yard perimeter along the actual azimuth, then leave a gap beyond it.
+  const edge = 1 / Math.max(Math.abs(direction.x) / halfWidth, Math.abs(direction.z) / halfDepth);
+  const distance = edge + 0.28 + 0.37 * Math.cos(altitude);
+  return {
+    x: direction.x * distance,
+    y: 1.64 + 0.44 * Math.sin(altitude),
+    z: bounds.baseZ + direction.z * distance,
+  };
+}
+
 function pinSkyBackdropDepth(mat) {
   mat.depthTest = true;
   mat.depthWrite = false;
@@ -351,37 +366,36 @@ export class SceneEnvironmentMethods {
 
     // 3D Sun
     this.sunGroup = new THREE.Group();
-    this.sunGroup.position.set(4.35, 2.05, -2.1);
-    this.sunGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.35, 20, 16), new THREE.MeshBasicMaterial({ color: "#fff5c4" })));
+    this.sunGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 16), new THREE.MeshBasicMaterial({ color: "#fff5c4" })));
     const sunSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: this.kit.texSunGlow, color: "#ffe799", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
     );
-    sunSprite.scale.set(2.3, 2.3, 1);
+    sunSprite.scale.set(1.85, 1.85, 1);
     this.sunGroup.add(sunSprite);
     this.skyFxGroup.add(this.sunGroup);
 
     // 3D Crescent Moon (dynamic lunar phase texture)
     this.moonGroup = new THREE.Group();
-    this.moonGroup.position.set(4.35, 2.05, -2.1);
     this.moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._getMoonPhaseTexture(0.5), transparent: true, depthWrite: false }));
-    this.moonSprite.scale.set(1.85, 1.85, 1);
+    this.moonSprite.scale.set(1.5, 1.5, 1);
     this.moonGroup.add(this.moonSprite);
     this.skyFxGroup.add(this.moonGroup);
 
     // Drifting 3D Fluffy Clouds
     this.cloudGroup = new THREE.Group();
+    this.cloudGroup.position.y = 0.48;
     const puffOffsets = [
       [0, 0, 0, 0.34], [-0.32, -0.06, 0.04, 0.25], [0.32, -0.05, -0.02, 0.27],
       [0.14, 0.14, 0.05, 0.24], [-0.14, 0.12, -0.04, 0.23],
     ];
     for (const spec of [
-      { x: -4.1, y: 1.98, z: -2.2, s: 0.92, speed: 0.14 },
-      { x: -1.1, y: 2.04, z: -2.5, s: 1.08, speed: 0.1 },
-      { x: 2.0, y: 2.08, z: -2.4, s: 0.86, speed: 0.12 },
-      { x: -2.7, y: 2.08, z: -2.6, s: 0.98, speed: 0.09 },
+      { x: -0.40, y: 1.05, z: -0.68, s: 0.78, speed: 0.14 },
+      { x: -0.19, y: 0.98, z: -0.86, s: 0.88, speed: 0.1 },
+      { x: 0.31, y: 1.15, z: -0.74, s: 0.72, speed: 0.12 },
+      { x: 0.08, y: 0.92, z: -0.97, s: 0.82, speed: 0.09 },
     ]) {
       const cg = new THREE.Group();
-      cg.position.set(spec.x, spec.y, spec.z);
+      cg.position.set(0, spec.y, spec.z);
       cg.scale.setScalar(spec.s);
       const cMat = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#d8e4f0", emissiveIntensity: 0.42, roughness: 0.9 });
       this.cloudMats.push(cMat);
@@ -392,9 +406,10 @@ export class SceneEnvironmentMethods {
         cg.add(puff);
       }
       this.cloudGroup.add(cg);
-      this.cloudMeshes.push({ mesh: cg, speed: spec.speed, baseY: spec.y });
+      this.cloudMeshes.push({ mesh: cg, speed: spec.speed, baseY: spec.y, offsetX: spec.x });
     }
     this.skyFxGroup.add(this.cloudGroup);
+    this._positionClouds();
 
     // Subtle, calm exterior rain streaks (kept light and sparse so it is never distracting)
     const rainCount = 88;
@@ -503,6 +518,25 @@ export class SceneEnvironmentMethods {
       f.by = 0.05 + (i % 4) * 0.12;
       f.mesh.position.set(f.bx, f.by, f.bz);
     });
+  }
+
+  _positionClouds(resetDrift = true) {
+    this.cloudGroup.position.z = this.bounds.baseZ - this.bounds.depth / 2;
+    if (resetDrift) {
+      for (const cloud of this.cloudMeshes) cloud.mesh.position.x = cloud.offsetX * this.bounds.width;
+    }
+  }
+
+  _updateSkyBackdropVisibility() {
+    const cameraX = Math.sin(this.theta);
+    const cameraZ = Math.cos(this.theta);
+    // Sky objects on the viewer's side of the yard would appear over the foreground.
+    for (const body of [this.sunGroup, this.moonGroup]) {
+      const { x, z } = body.position;
+      const dz = z - this.bounds.baseZ;
+      body.visible = body.userData.visibleInWeather && x * cameraX + dz * cameraZ <= Math.hypot(x, dz) * 0.25;
+    }
+    this.cloudGroup.visible = cameraZ >= -0.25 && Boolean(this.cloudGroup.userData.visibleInWeather);
   }
 
   setSeason(season) {
@@ -631,12 +665,11 @@ export class SceneEnvironmentMethods {
 
     // 2. Real Sun & Moon 3D position + directional shadow vector
     const skyScale = Math.min(1.4, skyR / 5.5);
-    const celestialR = Math.max(2.15, Math.min(3.1, skyR * 0.40));
-    const sunPos = this._skyBowlPosition(sun.altitudeDeg, sun.azimuthDeg, celestialR, heading, 1.56, 1.08 * skyScale, 0.50);
+    const sunPos = celestialBackdropPosition(sun.altitudeDeg, sun.azimuthDeg, heading, this.bounds);
     this.sunGroup.position.set(sunPos.x, sunPos.y, sunPos.z);
-    this.sunGroup.visible = !isNightSky && sun.altitudeDeg > -2 && ["day", "cloud", "neutral"].includes(this.weather?.sky);
+    this.sunGroup.userData.visibleInWeather = !isNightSky && sun.altitudeDeg > -2 && ["day", "cloud", "neutral"].includes(this.weather?.sky);
 
-    const moonPos = this._skyBowlPosition(moon.altitudeDeg, moon.azimuthDeg, celestialR, heading, 1.56, 1.08 * skyScale, 0.50);
+    const moonPos = celestialBackdropPosition(moon.altitudeDeg, moon.azimuthDeg, heading, this.bounds);
     this.moonGroup.position.set(moonPos.x, moonPos.y, moonPos.z);
     if (this.moonSprite) {
       const phaseTex = this._getMoonPhaseTexture(moon.phase);
@@ -645,18 +678,19 @@ export class SceneEnvironmentMethods {
         this.moonSprite.material.needsUpdate = true;
       }
     }
-    this.moonGroup.visible = moon.altitudeDeg > 0 && (isNightSky || sun.altitudeDeg < 2);
+    this.moonGroup.userData.visibleInWeather = moon.altitudeDeg > 0 && (isNightSky || sun.altitudeDeg < 2);
+    this._updateSkyBackdropVisibility();
 
-    const lightElev = sun.altitudeDeg > -4
-      ? dioramaLightElevation(sun.altitudeDeg, 58, 80)
-      : (moon.altitudeDeg > 4 ? dioramaLightElevation(moon.altitudeDeg, 58, 78) : 66);
-    const lightAzim = sun.altitudeDeg > -4
-      ? sun.azimuthDeg
-      : (moon.altitudeDeg > 4 ? moon.azimuthDeg : 210);
+    const lightSource = !isNightSky && sun.altitudeDeg > -2
+      ? sun
+      : moon.altitudeDeg > 0 ? moon : null;
+    const lightElev = lightSource ? dioramaLightElevation(lightSource.altitudeDeg) : 66;
+    const lightAzim = lightSource?.azimuthDeg ?? 210;
     const lightVec = horizontalToSkyVector(lightElev, lightAzim, 11.5, heading);
-    const movedLight = this.dirLight.position.distanceToSquared(this._scratchVec.set(lightVec.x, lightVec.y, lightVec.z)) > 0.01;
+    const lightPosition = this._scratchVec.set(lightVec.x, lightVec.y, lightVec.z).add(this.dirLight.target.position);
+    const movedLight = this.dirLight.position.distanceToSquared(lightPosition) > 0.000001;
     if (movedLight) {
-      this.dirLight.position.set(lightVec.x, lightVec.y, lightVec.z);
+      this.dirLight.position.copy(lightPosition);
       if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
     }
 
@@ -753,7 +787,7 @@ export class SceneEnvironmentMethods {
     if (this.snowGroup) this.snowGroup.visible = this.weather.sky === "snow";
     if (this.puddleGroup) this.puddleGroup.visible = this.weather.sky === "rain";
 
-    this.cloudGroup.visible = this.weather.sky === "day" || this.weather.sky === "cloud";
+    this.cloudGroup.userData.visibleInWeather = this.weather.sky === "day" || this.weather.sky === "cloud";
     this.cloudMats.forEach((m, idx) => {
       m.color.set(this.weather.sky === "cloud" ? "#e3ebf2" : "#ffffff");
       m.emissive.set(this.weather.sky === "cloud" ? "#b7c6d4" : "#f0e8d5");

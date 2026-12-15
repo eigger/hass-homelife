@@ -186,7 +186,9 @@ export class SceneCameraRenderMethods {
 
   render(now, dt, animateMotion) {
     const ease = 1 - Math.exp(-9 * Math.max(dt, 0.001));
+    const previousTheta = this.theta;
     this.theta += (this.targetTheta - this.theta) * ease;
+    if (this.theta !== previousTheta) this._updateSkyBackdropVisibility();
     this.phi += (this.targetPhi - this.phi) * ease;
     this.radius += (this.targetRadius - this.radius) * ease;
     this.lookTarget.lerp(this.targetLookTarget, ease);
@@ -289,10 +291,11 @@ export class SceneCameraRenderMethods {
       }
 
       if (this.cloudGroup.visible) {
+        const cloudEdge = this.bounds.width / 2 + 2;
         for (const c of this.cloudMeshes) {
           c.mesh.position.x += c.speed * dt;
           c.mesh.position.y = c.baseY + Math.sin(t * 0.7 + c.mesh.position.z) * 0.04;
-          if (c.mesh.position.x > 6.8) c.mesh.position.x = -6.8;
+          if (c.mesh.position.x > cloudEdge) c.mesh.position.x = -cloudEdge;
         }
       }
 
