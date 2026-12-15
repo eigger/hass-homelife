@@ -1,4 +1,4 @@
-import { localizedHabit, residentActivityKey } from "../resident-thought.js";
+import { adaptationLines, localizedHabit, residentActivityKey } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
@@ -100,6 +100,9 @@ export class ViewResidentMethods {
     const affinity = member && Object.entries(member.affinity ?? {}).filter(([id]) => residents.some((r) => r.id === id)).sort((a, b) => b[1] - a[1])[0];
     const friend = affinity && residents.find((r) => r.id === affinity[0]);
     this.setText(".live-resident-affinity", friend ? `${copy.sharedTime}: ${friend.name} · ${Math.floor(affinity[1] / 60)} ${copy.minutes}` : "");
+    const [learned = "", asks = ""] = member ? adaptationLines(member.adaptation, copy) : [];
+    this.setText(".live-resident-adaptation", learned);
+    this.setText(".live-resident-adaptation-asks", asks);
     this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
     this.refreshHomeConditions();
     this.refreshHomeNotices();

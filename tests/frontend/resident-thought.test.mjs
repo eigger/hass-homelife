@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { residentThought, residentActivityKey, localizedHabit } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { residentThought, residentActivityKey, localizedHabit, adaptationLines } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("residentThought and localizedHabit prioritize comfort, needs, reactions and activities", () => {
   assert.equal(residentThought({ comfort: "cold", needs: { energy: 5 } }), "cold");
@@ -32,4 +33,20 @@ test("residents show how they cope and feel from backend state", () => {
   assert.equal(residentThought({ comfort: "cozy", mood: { valence: 0.2 }, activity: "rest" }), "resting");
   assert.equal(residentActivityKey({ activity: "cook", coping: { kind: "warm_drink" } }), "coping_warm_drink");
   assert.equal(residentActivityKey({ activity: "cook", coping: null }), "act_cook");
+});
+
+test("adaptation lines say what was learned, in the language of the card, without numbers", () => {
+  for (const copy of [messages.en, messages.ko]) {
+    assert.deepEqual(adaptationLines(null, copy), []);
+    assert.deepEqual(adaptationLines({ prefers: [], asks_less: [] }, copy), []);
+    const both = adaptationLines({ prefers: [{ axis: "cold", kind: "blanket" }], asks_less: ["heat"] }, copy);
+    assert.equal(both.length, 2);
+    assert.ok(both[0].includes(copy.adapt_blanket));
+    assert.ok(both[1].includes(copy.request_kind_heat));
+    assert.ok(both.every((line) => !/\d/.test(line) && !line.includes("{")));
+    assert.equal(adaptationLines({ prefers: [], asks_less: ["heat", "cool"] }, copy).length, 1);
+    // A way of coping with no wording is simply not shown.
+    assert.deepEqual(adaptationLines({ prefers: [{ axis: "cold", kind: "unknown" }], asks_less: [] }, copy), []);
+  }
+  assert.equal(adaptationLines({ prefers: [{ axis: "cold", kind: "blanket" }], asks_less: [] }, messages.en)[0], "Learned: prefers a blanket when cold");
 });

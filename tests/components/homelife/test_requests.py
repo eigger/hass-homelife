@@ -71,6 +71,7 @@ def _situation(**changes):
         ({"level": 10.0}, "no_feeling"),
         ({"since": BASE - 1199}, "too_short"),
         ({"since": None}, "too_short"),
+        ({"household_prefers": True}, "household_prefers"),
         ({"coping_tried": False}, "no_coping"),
         ({"device": False}, "no_device"),
         ({"reading_real": False}, "bad_reading"),
@@ -461,7 +462,12 @@ def test_pending_expires_after_45_minutes(house):
     assert request["state"] == "pending"
     house.run(2 * 60)
     assert (request["state"], request["resolution"]) == ("expired", "timeout")
-    assert (member.player_bond, member.expected_accept) == before
+    # No relationship value moves; the expectation barely does (nobody answered).
+    assert member.player_bond == before[0]
+    assert 0.55 < member.expected_accept["heat"] < before[1]["heat"]
+    assert {k: v for k, v in member.expected_accept.items() if k != "heat"} == {
+        k: v for k, v in before[1].items() if k != "heat"
+    }
 
 
 def test_defer_returns_to_pending_when_still_needed(house):

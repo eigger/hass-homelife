@@ -207,7 +207,11 @@ async def test_notices_survive_a_reload_and_are_not_repeated(hass, entry, monkey
     saved["last_seen"] = {"u": "never", 3: 4}
     again._restore_world(saved, now)
     assert again.notices == [] and again.last_seen == {}
-    assert again.notice_state == {"forecast_date": None, "windows_open": []}
+    assert again.notice_state == {
+        "forecast_date": None,
+        "windows_open": [],
+        "adapted": {},
+    }
 
 
 async def test_every_browser_sees_the_same_notices(hass, entry, hass_ws_client):

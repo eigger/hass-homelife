@@ -27,6 +27,7 @@ export const dioramaLayout = `
               <span class="live-resident-kind"></span><span class="live-resident-room"></span>
               <span class="live-resident-activity"></span><span class="live-resident-temperature"></span>
               <span class="live-resident-personality"></span><span class="live-resident-habit"></span><span class="live-resident-affinity"></span>
+              <span class="live-resident-adaptation"></span><span class="live-resident-adaptation-asks"></span>
             </div>
             <div class="live-resident-needs" hidden>
               <label><span data-diorama-text="needEnergy"></span><meter min="0" max="100" class="need-energy"></meter><output class="need-energy-value"></output></label>

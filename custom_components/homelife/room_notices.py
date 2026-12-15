@@ -13,9 +13,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import requests_rules as rules
+from .feelings import unit
 from .room_environment import RAIN_CONDITIONS
 
-NOTICE_KINDS = ("rain_forecast", "window_open")
+NOTICE_KINDS = ("rain_forecast", "window_open", "adapted")
+ADAPTED_CHANCE = (
+    0.5  # of the days a resident could say it (decided per resident and day)
+)
+ADAPTED_SECONDS = 12 * 3600.0  # an adaptation remark is only worth reading for a while
 MAX_NOTICES = 10
 MAX_AWAY_ITEMS = 5
 MAX_SEEN_USERS = 20
@@ -60,7 +65,13 @@ def clean_notice_state(raw: Any) -> dict[str, Any]:
     source = raw if isinstance(raw, dict) else {}
     forecast = source.get("forecast_date")
     windows = source.get("windows_open")
+    adapted = source.get("adapted")
     return {
+        "adapted": {
+            key: value
+            for key, value in (adapted if isinstance(adapted, dict) else {}).items()
+            if isinstance(key, str) and isinstance(value, str)
+        },
         "forecast_date": forecast if isinstance(forecast, str) else None,
         "windows_open": sorted(
             {item for item in windows if isinstance(item, str)}
@@ -192,14 +203,41 @@ class NoticesMixin:
         return announced != before or ids_before != [n["id"] for n in self.notices]
 
     @callback
+    def _maybe_adapted_notice(self, member, axis: str, now: float) -> bool:
+        """Say, at most once a day, that this resident has grown used to coping.
+
+        Purely informational. Whether a given resident speaks on a given day is
+        decided from their id and the date, so every look gives the same answer.
+        """
+        entry = member.discomfort.get(axis)
+        coping = entry.get("coping") if entry else None
+        today = self._local(now).date().isoformat()
+        adapted = self.notice_state["adapted"]
+        if (
+            not coping
+            or adapted.get(member.id) == today
+            or unit(f"adapted:{member.id}:{today}") >= ADAPTED_CHANCE
+        ):
+            return False
+        adapted[member.id] = today
+        self._add_notice("adapted", member.id, {"coping": coping, "axis": axis}, now)
+        return True
+
+    @callback
     def _expire_notices(self, now: float) -> None:
         """A rain notice is about one day; it ends once that day is over."""
         today = self._local(now).date().isoformat()
         self.notices = [
             notice
             for notice in self.notices
-            if notice["kind"] != "rain_forecast"
-            or str(notice["params"].get("date", today)) >= today
+            if (
+                notice["kind"] != "rain_forecast"
+                or str(notice["params"].get("date", today)) >= today
+            )
+            and (
+                notice["kind"] != "adapted"
+                or now - notice["created_at"] < ADAPTED_SECONDS
+            )
         ]
 
     @callback

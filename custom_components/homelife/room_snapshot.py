@@ -288,6 +288,8 @@ class SnapshotMixin:
                 kind = member.discomfort[temp_axis].get("coping") or fallback
                 chosen = self._coping_target(kind, room_items)
                 if chosen is None:
+                    if update_plan:
+                        self._coping_abandoned(member, temp_axis)
                     kind, chosen = fallback, (fallback, None)
                 activity, target_item = chosen
                 coping = {"axis": temp_axis, "kind": kind}
@@ -422,6 +424,8 @@ class SnapshotMixin:
                     reserved.add(target_item.id)
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
+                if update_plan:
+                    self._coping_abandoned(member, coping["axis"])
                 coping = (
                     {"axis": coping["axis"], "kind": f"{coping['axis']}_rest"}
                     if coping["axis"] in feelings.TEMPERATURE_AXES
@@ -501,6 +505,7 @@ class SnapshotMixin:
                     "furniture_kind": furniture_kind,
                     "comfort": comfort,
                     "coping": coping,
+                    "adaptation": feelings.adaptation_summary(member),
                     "social_peer_id": social_peer.id if activity == "social" else None,
                     "player": self._player_snapshot(
                         member.player_bond,
@@ -578,11 +583,20 @@ class SnapshotMixin:
             entry["level"], member.traits, member.coping_value, options, key
         )
         entry.update(coping=kind, coping_at=now, refuge=options[kind])
+        entry.pop("learned", None)
         if options[kind]:
             feelings.hold_refuge(member, options[kind], room_id, axis, now)
         else:
             member.refuge = None
         self._world_dirty = True
+
+    def _coping_abandoned(self, member, axis: str) -> None:
+        """The chosen way of coping could not be done: remember that it did not work."""
+        entry = member.discomfort.get(axis)
+        if entry and feelings.learn_coping_once(
+            member, entry, feelings.COPING_OUTCOME_ABANDONED
+        ):
+            self._world_dirty = True
 
     @staticmethod
     def _coping_target(kind: str, room_items):
@@ -650,6 +664,7 @@ class SnapshotMixin:
                     entry["level"], member.traits, member.coping_value, options, key
                 )
                 entry.update(coping=kind, coping_at=now, refuge=options[kind])
+                entry.pop("learned", None)
                 if options[kind]:
                     feelings.hold_refuge(member, options[kind], room_id, "dark", now)
                 else:

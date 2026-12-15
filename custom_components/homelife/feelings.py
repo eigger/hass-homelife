@@ -76,6 +76,26 @@ DEFAULT_EXPECTED_ACCEPT = 0.6
 REFUGE_HOLD = 3 * 3600.0  # the longest a resident stays away from a room that was bad
 REFUGE_MARGIN = 0.5  # the origin must be this far inside the comfortable band
 
+# Learning (P4): everything below is slow, bounded and deterministic.
+COPING_ALPHA = 0.2
+COPING_SUCCESS_WINDOW = 1800.0  # a way of coping that cleared the feeling within 30 min
+COPING_OUTCOME_CLEARED = 1.0
+COPING_OUTCOME_LATE = 0.5
+COPING_OUTCOME_ESCALATED = 0.3  # the resident still had to ask
+COPING_OUTCOME_ABANDONED = 0.0  # it could not be done
+LEARNED_COPING = 0.7  # a way of coping this good is "learned" for the card
+EXPECTED_ALPHA = 0.25
+EXPECTED_SILENT_ALPHA = 0.05  # nobody answered: the user was probably not around
+EXPECTED_FLOOR = 0.1  # a resident never fully stops being able to ask
+EXPECTED_LOW = 0.35  # below this the resident asks noticeably less
+INDEPENDENCE_UP = 0.005
+INDEPENDENCE_DOWN = 0.002
+INDEPENDENCE_RISE_MAX = 0.2
+INDEPENDENCE_FALL_MAX = 0.1
+INDEPENDENCE_MIN_EPISODE = (
+    1200.0  # a passing flap of discomfort teaches no self-reliance
+)
+
 # kind -> (base, {trait: coefficient}); weight = base + sum(coefficient * trait).
 COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
     "blanket": (1.1, {"activity": -0.6, "independence": 0.2}),
@@ -91,6 +111,20 @@ COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
     "dark_switch": (0.8, {"curiosity": -0.5}),
 }
 MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit")
+PLAIN_COPING = ("cold_rest", "hot_rest", "dark_switch")  # just putting up with it
+COPING_AXIS = {
+    "blanket": "cold",
+    "warm_drink": "cold",
+    "move_warmer": "cold",
+    "bed_rest": "cold",
+    "cold_rest": "cold",
+    "cool_drink": "hot",
+    "move_cooler": "hot",
+    "air_conditioner": "hot",
+    "hot_rest": "hot",
+    "move_lit": "dark",
+    "dark_switch": "dark",
+}
 
 
 class ReadingLike(Protocol):
@@ -203,6 +237,9 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
         }
         if isinstance(avoid, str) and avoid in COPING_WEIGHTS:
             result[axis]["avoid"] = avoid
+        for flag in ("learned", "escalated"):
+            if entry.get(flag) is True:
+                result[axis][flag] = True
         if rerolls := int(clean_number(entry.get("rerolls"), 0, 0, 100)):
             result[axis]["rerolls"] = rerolls
     return result
@@ -268,7 +305,7 @@ def clean_mood(raw: Any) -> dict[str, Any]:
 
 
 def clean_coping_value(raw: Any) -> dict[str, float]:
-    """Return learned coping values, defaulting every known option (learning is P4)."""
+    """Return learned coping values, defaulting every known option."""
     source = raw if isinstance(raw, dict) else {}
     return {
         kind: round(clean_number(source.get(kind), DEFAULT_COPING_VALUE), 3)
@@ -370,8 +407,9 @@ def advance_axis(
         "refuge": entry.get("refuge") if entry and active else None,
     }
     if entry and active:
-        # Only after a no: the way of coping to skip, and how often it was redone.
-        for key in ("avoid", "rerolls"):
+        # After a no: the way of coping to skip, and how often it was redone; and
+        # whether this episode's way of coping was already learned from or escalated.
+        for key in ("avoid", "rerolls", "learned", "escalated"):
             if entry.get(key):
                 result[key] = entry[key]
     return result
@@ -383,6 +421,8 @@ def apply_pressures(member, pressures: Mapping[str, float], now: float) -> bool:
     for axis, target in pressures.items():
         old = member.discomfort.get(axis)
         new = advance_axis(old, target, now)
+        if old and old.get("active") and not (new and new["active"]):
+            close_episode(member, old, now)
         if new is None:
             member.discomfort.pop(axis, None)
         else:
@@ -400,6 +440,110 @@ def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
         if pressures[axis] > 0:
             member.discomfort.pop(other, None)
     return apply_pressures(member, pressures, now)
+
+
+# -- Learning from how episodes end -------------------------------------------------
+
+
+def ema(value: float, target: float, alpha: float) -> float:
+    """Move a value a fraction of the way toward a target."""
+    return value + alpha * (target - value)
+
+
+def learn_coping(member, kind: str, outcome: float) -> None:
+    """Move what this resident expects of a way of coping toward what just happened."""
+    if kind not in COPING_WEIGHTS:
+        return
+    old = member.coping_value.get(kind, DEFAULT_COPING_VALUE)
+    member.coping_value[kind] = round(clamp(ema(old, outcome, COPING_ALPHA)), 3)
+
+
+def learn_coping_once(member, entry: dict[str, Any], outcome: float) -> bool:
+    """Learn from the current way of coping, once per choice."""
+    kind = entry.get("coping")
+    if not kind or entry.get("learned"):
+        return False
+    entry["learned"] = True
+    learn_coping(member, kind, outcome)
+    return True
+
+
+def mark_escalated(member, axis: str) -> None:
+    """The resident had to ask: that way of coping was not enough."""
+    entry = member.discomfort.get(axis)
+    if not entry or not entry.get("active") or entry.get("escalated"):
+        return
+    learn_coping_once(member, entry, COPING_OUTCOME_ESCALATED)
+    entry["escalated"] = True
+
+
+def base_independence(member) -> float:
+    """What this resident's independence would be before any life experience."""
+    return complete_traits(None, member.id, member.personality, member.kind)[
+        "independence"
+    ]
+
+
+def nudge_independence(member, delta: float) -> None:
+    """Grow or shrink independence a little, never far from where the character began."""
+    base = base_independence(member)
+    current = member.traits["independence"]
+    # A character already outside the range is only never pushed further out.
+    value = clamp(
+        current + delta,
+        min(current, max(0.0, base - INDEPENDENCE_FALL_MAX)),
+        max(current, min(1.0, base + INDEPENDENCE_RISE_MAX)),
+    )
+    member.traits["independence"] = round(value, 3)
+
+
+def close_episode(member, entry: Mapping[str, Any], now: float) -> None:
+    """An active discomfort ended: learn from how it went when no request was needed."""
+    kind = entry.get("coping")
+    if not entry.get("active") or entry.get("escalated") or not kind:
+        return
+    if not entry.get("learned"):
+        quick = now - float(entry.get("coping_at", 0.0)) <= COPING_SUCCESS_WINDOW
+        learn_coping(
+            member,
+            kind,
+            COPING_OUTCOME_CLEARED if quick else COPING_OUTCOME_LATE,
+        )
+    if now - float(entry.get("since", now)) >= INDEPENDENCE_MIN_EPISODE:
+        nudge_independence(member, INDEPENDENCE_UP)
+
+
+def learn_expected_accept(
+    member, kind: str, target: float, alpha: float = EXPECTED_ALPHA
+) -> None:
+    """Move how likely a request is expected to be granted, never below the floor."""
+    if kind not in REQUEST_KINDS:
+        return
+    old = member.expected_accept.get(kind, DEFAULT_EXPECTED_ACCEPT)
+    member.expected_accept[kind] = round(
+        clamp(ema(old, target, alpha), EXPECTED_FLOOR, 1.0), 3
+    )
+
+
+def adaptation_summary(member) -> dict[str, list]:
+    """What this resident has learned in this home, without any numbers."""
+    best: dict[str, tuple[float, str]] = {}
+    for kind, value in member.coping_value.items():
+        if value < LEARNED_COPING or kind not in COPING_AXIS or kind in PLAIN_COPING:
+            continue
+        axis = COPING_AXIS[kind]
+        if axis not in best or (value, kind) > best[axis]:
+            best[axis] = (value, kind)
+    return {
+        "prefers": [
+            {"axis": axis, "kind": best[axis][1]} for axis in AXES if axis in best
+        ],
+        "asks_less": [
+            kind
+            for kind in REQUEST_KINDS
+            if member.expected_accept.get(kind, DEFAULT_EXPECTED_ACCEPT) < EXPECTED_LOW
+        ],
+    }
 
 
 def active_temperature_axis(member) -> str | None:

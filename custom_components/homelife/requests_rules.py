@@ -59,6 +59,7 @@ TONIGHT_HOUR = 20
 AWAY_GRACE = 300.0  # leaving the room for good, not walking through it
 
 TEMPERATURE_DELTA = 1.0
+TEMPERATURE_DELTA_ACTIVE = 0.5  # enough when the climate itself reports working on it
 MAX_CLIMATE_STEP = 1.5  # the largest setpoint change one "do it for me" may make
 DEFAULT_CLIMATE_MIN = 18.0
 DEFAULT_CLIMATE_MAX = 26.0
@@ -204,6 +205,7 @@ class Situation:
     pinned: bool = False
     catching_up: bool = False
     already_met: bool = False
+    household_prefers: bool = False
     house_used: int = 0
     house_limit: int = DEFAULT_DAILY_LIMIT
     resident_used: int = 0
@@ -226,6 +228,8 @@ def gate_failure(situation: Situation) -> str | None:
         return "no_feeling"
     if s.since is None or s.now - s.since < MIN_DURATION[s.kind]:
         return "too_short"
+    if s.household_prefers:
+        return "household_prefers"
     if not s.coping_tried:
         return "no_coping"
     if not s.device:
@@ -368,6 +372,13 @@ def purpose_met(kind: str, purpose: Mapping[str, Any], obs: Observation) -> bool
             and obs.temperature >= baseline + delta
         ):
             return True
+        if (
+            obs.hvac_action == "heating"
+            and obs.temperature is not None
+            and baseline is not None
+            and obs.temperature >= baseline + TEMPERATURE_DELTA_ACTIVE
+        ):
+            return True
         return bool(
             obs.hvac_action == "heating"
             and obs.setpoint is not None
@@ -382,6 +393,13 @@ def purpose_met(kind: str, purpose: Mapping[str, Any], obs: Observation) -> bool
             obs.temperature is not None
             and baseline is not None
             and obs.temperature <= baseline - delta
+        ):
+            return True
+        if (
+            obs.hvac_action == "cooling"
+            and obs.temperature is not None
+            and baseline is not None
+            and obs.temperature <= baseline - TEMPERATURE_DELTA_ACTIVE
         ):
             return True
         if obs.fan_on is True:
