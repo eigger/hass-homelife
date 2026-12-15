@@ -1,0 +1,26 @@
+
+export const sides = ["north", "east", "south", "west"];
+
+export const TOGGLEABLE_DOMAINS = new Set([
+  "light",
+  "switch",
+  "fan",
+  "humidifier",
+  "media_player",
+  "cover",
+  "lock",
+]);
+
+export const RESIDENT_COLORS = ["#6c92b8", "#d57a62", "#98bd5e", "#e5a365", "#8a72a8", "#5ea49c"];
+
+export function options(select, items, preferred) {
+  const desired = preferred ?? select.value;
+  const sig = JSON.stringify(items);
+  if (sig !== select.dataset.items) {
+    select.replaceChildren(...items.map(([value, label]) => new Option(label, value)));
+    select.dataset.items = sig;
+    if (items.some(([value]) => value === desired)) select.value = desired;
+  } else if (preferred !== undefined && select.value !== desired) {
+    select.value = desired;
+  }
+}

@@ -1,0 +1,369 @@
+import * as THREE from "../vendor/three.module.min.js";
+import { shadowRefreshDue } from "../render-policy.js";
+import { applyCharacterMotion } from "../character-motion.js";
+import { YARD_Y, disposeObjectTree } from "./shared.js";
+
+export class SceneCameraRenderMethods {
+  _updateDefaultFraming(snap = false) {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) return;
+    const aspect = w / h;
+    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const halfW = this.bounds.width * (aspect < 0.85 ? 0.46 : 0.52);
+    const halfH = Math.max(2.66, this.bounds.depth * 0.44);
+    const distW = halfW / (aspect * Math.tan(fovRad / 2));
+    const distH = halfH / Math.tan(fovRad / 2);
+    this.defaultRadius = Math.max(10.8, Math.max(distW, distH) * 1.15);
+    if (snap || !this.hasFramed) {
+      if (!this.focusedRoomId && !this.savedCamera) {
+        this.targetRadius = this.radius = this.defaultRadius;
+      }
+      this.hasFramed = true;
+    }
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this._updateDefaultFraming(Math.abs(this.targetRadius - this.defaultRadius) < 0.001);
+  }
+
+  orbit(dx, dy) {
+    this.targetTheta -= dx * 0.0085;
+    this.targetPhi = THREE.MathUtils.clamp(this.targetPhi - dy * 0.007, 0.12, 1.18);
+    if (this.targetPhi > 0.35) this.isTopView = false;
+  }
+
+  zoom(deltaY) {
+    this.targetRadius = THREE.MathUtils.clamp(
+      this.targetRadius + deltaY * 0.006,
+      Math.min(3.6, this.defaultRadius * 0.34),
+      this.defaultRadius * 1.65
+    );
+  }
+
+  focusRoom(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
+    if (!floor) return;
+    const s = floor.userData.space;
+    this.focusedRoomId = roomId;
+    this.isTopView = false;
+    this.targetLookTarget.set(floor.position.x, 0.28, floor.position.z);
+    this.targetRadius = Math.max(4.6, Math.max(s.width / Math.min(1, this.camera.aspect), s.height) * 1.92);
+    this.targetPhi = 0.76;
+  }
+
+  showWholeHome() {
+    this.focusedRoomId = null;
+    this.isTopView = false;
+    this.targetLookTarget.set(0, 0.24, -0.08);
+    this.targetTheta = 0;
+    this.targetPhi = 0.86;
+    this.targetRadius = this.defaultRadius;
+  }
+
+  setTopView(enabled) {
+    this.isTopView = Boolean(enabled);
+    if (this.isTopView) {
+      this.targetPhi = 0.14;
+      this.targetTheta = 0;
+    } else {
+      this.targetPhi = this.focusedRoomId ? 0.76 : 0.86;
+    }
+  }
+
+  enterPlacementCamera(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
+    if (!floor) return;
+    if (!this.savedCamera) {
+      this.savedCamera = {
+        lookTarget: this.targetLookTarget.clone(),
+        theta: this.targetTheta,
+        phi: this.targetPhi,
+        radius: this.targetRadius,
+        focusedRoomId: this.focusedRoomId,
+        isTopView: this.isTopView,
+      };
+    }
+    const s = floor.userData.space;
+    this.isTopView = true;
+    this.targetLookTarget.set(floor.position.x, 0.1, floor.position.z);
+    this.targetPhi = 0.16;
+    this.targetTheta = 0;
+    this.targetRadius = Math.max(5.2, Math.max(s.width, s.height) * 2.15);
+  }
+
+  exitPlacementCamera() {
+    if (!this.savedCamera) return;
+    const saved = this.savedCamera;
+    this.savedCamera = null;
+    this.targetLookTarget.copy(saved.lookTarget);
+    this.targetTheta = saved.theta;
+    this.targetPhi = saved.phi;
+    this.targetRadius = saved.radius;
+    this.focusedRoomId = saved.focusedRoomId;
+    this.isTopView = saved.isTopView;
+  }
+
+  resetCamera() {
+    if (this.focusedRoomId) this.focusRoom(this.focusedRoomId);
+    else this.showWholeHome();
+  }
+
+  isSettling() {
+    return (
+      Math.abs(this.targetTheta - this.theta)
+      + Math.abs(this.targetPhi - this.phi)
+      + Math.abs(this.targetRadius - this.radius)
+      + this.lookTarget.distanceTo(this.targetLookTarget)
+    ) > 0.002;
+  }
+
+  _projectWorldPoint(worldVec) {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!worldVec || !w || !h) return null;
+    const v = worldVec.clone().project(this.camera);
+    if (v.z < -1 || v.z > 1) return { x: 0, y: 0, visible: false };
+    const x = (v.x * 0.5 + 0.5) * w;
+    const y = (-v.y * 0.5 + 0.5) * h;
+    return { x, y, visible: x >= 12 && x <= w - 12 && y >= 24 && y <= h - 12 };
+  }
+
+  projectRoomLabel(roomId) {
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
+    if (!floor) return null;
+    return this._projectWorldPoint(new THREE.Vector3(floor.position.x, 0.92, floor.position.z));
+  }
+
+  projectBookLabel() {
+    return this._projectWorldPoint(this.bookWorldPos);
+  }
+
+  projectTargetLabel(target) {
+    if (!target) return null;
+    if (target.type === "furniture") {
+      return this._projectWorldPoint(this.furnitureGroups.get(target.id)?.worldPos);
+    }
+    if (target.type === "opening") {
+      return this._projectWorldPoint(this.openingGroups.get(target.id)?.worldPos);
+    }
+    if (target.type === "resident") {
+      const resident = this.residentGroups.get(target.id);
+      if (!resident) return null;
+      const position = new THREE.Vector3();
+      resident.group.getWorldPosition(position);
+      position.y += resident.worldPos.y - resident.baseY;
+      return this._projectWorldPoint(position);
+    }
+    if (target.type === "lamp" && this.lampGroup) {
+      return this._projectWorldPoint(
+        new THREE.Vector3(this.lampGroup.position.x, this.lampGroup.position.y + 0.65, this.lampGroup.position.z)
+      );
+    }
+    return null;
+  }
+
+  projectAllBindings(bindings) {
+    if (!bindings) return [];
+    const results = [];
+    for (const [key, binding] of Object.entries(bindings)) {
+      const [type, id] = key.split(":");
+      const pos = this.projectTargetLabel({ type, id });
+      if (pos?.visible) {
+        results.push({ key, binding, x: pos.x, y: pos.y });
+      }
+    }
+    return results;
+  }
+
+  render(now, dt, animateMotion) {
+    this.theta += (this.targetTheta - this.theta) * 0.14;
+    this.phi += (this.targetPhi - this.phi) * 0.14;
+    this.radius += (this.targetRadius - this.radius) * 0.14;
+    this.lookTarget.lerp(this.targetLookTarget, 0.14);
+
+    this.camera.position.set(
+      this.lookTarget.x + this.radius * Math.sin(this.phi) * Math.sin(this.theta),
+      this.lookTarget.y + this.radius * Math.cos(this.phi),
+      this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
+    );
+    this.camera.lookAt(this.lookTarget);
+    this.updateWallCutaways();
+
+    for (const [id, info] of this.residentGroups) {
+      if (id !== "mori" && info.walk) this.advanceResidentWalk(info, dt, animateMotion);
+    }
+    let residentWalking = false;
+    for (const [id, info] of this.residentGroups) {
+      if (id !== "mori" && info.walk) { residentWalking = true; break; }
+    }
+    const shadowMoving = residentWalking || Boolean(this._moriMoving);
+    if (shadowRefreshDue({
+      moving: shadowMoving,
+      wasMoving: Boolean(this._shadowWasMoving),
+      enabled: this.renderer.shadowMap.enabled,
+      now,
+      lastRefresh: this._lastShadowRefresh,
+      everyFrame: this.quality === "high",
+    })) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this._lastShadowRefresh = now;
+    }
+    this._shadowWasMoving = shadowMoving;
+    this._moriMoving = false;
+    if (!animateMotion) {
+      for (const [id, info] of this.residentGroups) {
+        if (id === "mori") continue;
+        info.group.position.y = info.baseY;
+        info.group.scale.setScalar(1);
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
+      }
+      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: false });
+      for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
+    }
+    if (animateMotion) {
+      const t = now / 1000;
+      if (this.moriGroup) {
+        if (this.moriVisit) {
+          const { steps, duration, elapsed, receivedAt, cx, cz } = this.moriVisit;
+          const totalSec = elapsed + (performance.now() - receivedAt) / 1000;
+          const progress = Math.max(0, Math.min(1, totalSec / duration));
+          const seg = progress < 0.5 ? 0 : 1;
+          const localT = progress < 0.5 ? progress * 2 : (progress - 0.5) * 2;
+          const [ax, az] = steps[seg];
+          const [bx, bz] = steps[seg + 1];
+          const wx = ax + (bx - ax) * localT - cx;
+          const wz = az + (bz - az) * localT - cz;
+          this.moriGroup.position.set(wx, this.moriBaseY + Math.abs(Math.sin(t * 10)) * 0.035, wz);
+          this._moriMoving = progress < 1;
+        } else if (this.moriSleeping) {
+          this.moriGroup.scale.setScalar(1 + Math.sin(t * 2.1) * 0.035);
+        } else {
+          this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * (this.moriReaction ? 0.025 : 0.012);
+        }
+      }
+      let idx = 0;
+      for (const [id, info] of this.residentGroups) {
+        if (id === "mori") continue;
+        if (info.walk) {
+          info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
+        } else if (info.sleeping) {
+          info.group.scale.setScalar(1 + Math.sin(t * 2.0 + idx) * 0.03);
+        } else {
+          const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_play"].includes(info.reaction);
+          info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
+        }
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx });
+        idx++;
+      }
+      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t });
+      for (const tail of this.animatedTails) {
+        const reacting = ["pet_cat", "pet_dog", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
+        tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
+      }
+      for (const fx of this.breezeFX) {
+        const p = (t * 0.9 + fx.phase) % 1;
+        fx.mat.opacity = 0.55 * (1 - p);
+        if (fx.vertical) {
+          fx.mesh.position.y = fx.baseY + p * 0.22;
+          fx.mesh.scale.setScalar(1 + p * 0.45);
+        } else {
+          fx.mesh.position.z = fx.baseZ + p * 0.28;
+        }
+      }
+      if (this.lampPulseMat) {
+        this.lampPulseMat.opacity = 0.42 + 0.42 * (0.5 + 0.5 * Math.sin(t * 3.4));
+      }
+
+      if (this.cloudGroup.visible) {
+        for (const c of this.cloudMeshes) {
+          c.mesh.position.x += c.speed * dt;
+          c.mesh.position.y = c.baseY + Math.sin(t * 0.7 + c.mesh.position.z) * 0.04;
+          if (c.mesh.position.x > 6.8) c.mesh.position.x = -6.8;
+        }
+      }
+
+      if (this.rainSystem.visible) {
+        const attr = this.rainSystem.geometry.attributes.position;
+        const arr = attr.array;
+        const fallSpeed = this.weather.heavy ? 5.2 : 4.0;
+        for (let i = 0; i < arr.length; i += 6) {
+          arr[i] -= dt * 0.35;
+          arr[i + 1] -= dt * fallSpeed;
+          arr[i + 3] = arr[i] - 0.03;
+          arr[i + 4] = arr[i + 1] - 0.18;
+          if (arr[i + 1] < YARD_Y) {
+            arr[i] = (Math.random() - 0.5) * 14;
+            arr[i + 1] = 5.6;
+          }
+        }
+        attr.needsUpdate = true;
+
+        for (const sp of this.splashInstances) {
+          const p = (t * 0.68 + sp.phase) % 1;
+          const ringScale = 0.35 + p * 1.55;
+          sp.ring.scale.set(ringScale, ringScale, 1);
+          sp.ringMat.opacity = (1 - p) * 0.38;
+          const arcY = 4 * p * (1 - p) * 0.065;
+          const spreadR = 0.015 + p * 0.06;
+          for (const d of sp.drops) {
+            d.mesh.position.set(Math.cos(d.angle) * spreadR, arcY, Math.sin(d.angle) * spreadR);
+            d.mat.opacity = (1 - p) * 0.45;
+          }
+        }
+      }
+
+      if (this.snowGroupFX.visible) {
+        const stepSnow = (points, speed, swayScale) => {
+          const attr = points.geometry.attributes.position;
+          const arr = attr.array;
+          for (let i = 0; i < arr.length; i += 3) {
+            arr[i] += Math.sin(t * 1.3 + i) * dt * swayScale;
+            arr[i + 1] -= dt * speed;
+            if (arr[i + 1] < YARD_Y) {
+              arr[i] = (Math.random() - 0.5) * 15;
+              arr[i + 1] = 5.8;
+            }
+          }
+          attr.needsUpdate = true;
+        };
+        stepSnow(this.snowNear, 1.65, 0.42);
+        stepSnow(this.snowFar, 1.15, 0.28);
+      }
+
+      if (this.fireflyGroup.visible) {
+        for (const f of this.fireflies) {
+          f.mesh.position.set(
+            f.bx + Math.sin(t * 0.9 + f.phase) * 0.22,
+            f.by + Math.sin(t * 1.6 + f.phase) * 0.09,
+            f.bz + Math.cos(t * 0.8 + f.phase) * 0.22
+          );
+          f.mat.opacity = 0.35 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3.1 + f.phase));
+        }
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    disposeObjectTree(this.houseRoot, this.sharedMaterials);
+    disposeObjectTree(this.residentRoot, this.sharedMaterials);
+    disposeObjectTree(this.draftGroup, this.sharedMaterials);
+    disposeObjectTree(this.previewGroup, this.sharedMaterials);
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
+    disposeObjectTree(this.skyFxGroup, this.sharedMaterials);
+    disposeObjectTree(this.weatherFxGroup, this.sharedMaterials);
+    if (this.skyTexture) this.skyTexture.dispose();
+    for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
+    this.finishMaterials = [];
+    this.kit.dispose();
+    this.renderer.dispose();
+  }
+}

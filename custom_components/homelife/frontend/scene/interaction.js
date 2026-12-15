@@ -1,0 +1,400 @@
+import * as THREE from "../vendor/three.module.min.js";
+import { shouldCutWall } from "../camera-walls.js";
+import { WALL_T, disposeObjectTree, wallCellOf, doorKeyOf } from "./shared.js";
+
+export class SceneInteractionMethods {
+  setSelection({ roomId, lightId = null, itemId = null, openingId = null, doorKey = null, lampSelected = false } = {}) {
+    this.selectedRoomId = roomId ?? this.selectedRoomId;
+    this.selectedLightId = lightId;
+    this.selectedItemId = itemId;
+    this.selectedOpeningId = openingId;
+    this.selectedDoorKey = doorKey;
+    this.selectedLamp = Boolean(lampSelected);
+    this.setSelectedRoom(this.selectedRoomId);
+    if (this.objectSelectionMesh) {
+      if (itemId && this.furnitureGroups.has(itemId)) {
+        const info = this.furnitureGroups.get(itemId);
+        this.objectSelectionMesh.position.set(info.group.position.x, 0.022, info.group.position.z);
+        this.objectSelectionMesh.scale.set(info.width + 0.14, info.depth + 0.14, 1);
+        this.objectSelectionMesh.visible = true;
+      } else if (lightId && this.fixtureGroups.has(lightId)) {
+        const fg = this.fixtureGroups.get(lightId);
+        this.objectSelectionMesh.position.set(fg.position.x, 0.024, fg.position.z);
+        this.objectSelectionMesh.scale.set(0.68, 0.68, 1);
+        this.objectSelectionMesh.visible = true;
+      } else if (this.selectedLamp && this.lampGroup) {
+        this.objectSelectionMesh.position.set(this.lampGroup.position.x, 0.024, this.lampGroup.position.z);
+        this.objectSelectionMesh.scale.set(0.56, 0.56, 1);
+        this.objectSelectionMesh.visible = true;
+      } else {
+        this.objectSelectionMesh.visible = false;
+      }
+    }
+    if (this.openingSelectionMesh) {
+      const target = (openingId && this.openingGroups.get(openingId))
+        || (doorKey && this.doorGroups.get(doorKey));
+      if (target) {
+        const h = Math.max(0.6, target.height);
+        this.openingSelectionMesh.position.set(target.group.position.x, h / 2, target.group.position.z);
+        this.openingSelectionMesh.rotation.y = target.axis === "vertical" ? -Math.PI / 2 : 0;
+        this.openingSelectionMesh.scale.set(target.length + 0.06, h + 0.06, WALL_T + 0.14);
+        this.openingSelectionMesh.visible = true;
+      } else {
+        this.openingSelectionMesh.visible = false;
+      }
+    }
+  }
+
+  setAutoCutaway(enabled) {
+    this.autoCutaway = Boolean(enabled);
+  }
+
+  updateWallCutaways() {
+    const floor = this.interactiveFloors.find((item) => item.userData.roomId === this.focusedRoomId);
+    const space = floor?.userData.space;
+    let changed = false;
+    for (const wall of this.cutawayWalls ?? []) {
+      const room = space ? {
+        x: floor.position.x, z: floor.position.z,
+        halfAlong: (wall.edge.axis === "horizontal" ? space.width : space.height) / 2,
+      } : null;
+      const cut = room && shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
+      const scale = cut ? 0.15 : 1;
+      if (wall.group.scale.y !== scale) {
+        wall.group.scale.y = scale;
+        if (wall.snow) wall.snow.visible = !cut;
+        changed = true;
+      }
+    }
+    if (changed) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  setEditMode(enabled) {
+    this.editMode = Boolean(enabled);
+    if (this.selectionMesh) {
+      this.selectionMesh.visible = this.editMode && Boolean(this.interactiveFloors.length);
+    }
+  }
+
+  setSelectedRoom(roomId) {
+    this.selectedRoomId = roomId;
+    const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
+    if (!floor || !this.selectionMesh) return;
+    const s = floor.userData.space;
+    this.selectionMesh.position.set(floor.position.x, 0.014, floor.position.z);
+    this.selectionMesh.scale.set(s.width - 0.14, s.height - 0.14, 1);
+    this.selectionMesh.visible = this.editMode && Boolean(this.interactiveFloors.length);
+  }
+
+  setDraft(draft) {
+    if (this.hiddenDraftTarget) {
+      this.hiddenDraftTarget.visible = true;
+      this.hiddenDraftTarget = null;
+    }
+    disposeObjectTree(this.draftGroup, this.sharedMaterials);
+    this.draftGroup.clear();
+    this.pickDraftTargets = [];
+    this.activeDraft = draft ? { ...draft } : null;
+
+    const space = draft ? this.spacesById.get(draft.roomId) : null;
+    if (!draft || !space) {
+      this.renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+
+    if (draft.targetType === "lamp") {
+      if (this.lampGroup) {
+        this.lampGroup.visible = false;
+        this.hiddenDraftTarget = this.lampGroup;
+      }
+    } else if (draft.objectId) {
+      const existing = draft.kind
+        ? this.furnitureGroups.get(draft.objectId)?.group
+        : this.fixtureGroups.get(draft.objectId);
+      if (existing) {
+        existing.visible = false;
+        this.hiddenDraftTarget = existing;
+      }
+    }
+
+    if (draft.kind && draft.size) {
+      const targetW = (draft.size[0] * space.width) / 100;
+      const targetD = (draft.size[1] * space.height) / 100;
+      const rotDeg = draft.rotation ?? 0;
+      const swapped = rotDeg % 180 === 90;
+      const effW = swapped ? targetD : targetW;
+      const effD = swapped ? targetW : targetD;
+      const ghostMesh = this._buildFurnitureItem(this.draftGroup, draft.kind, 0, 0, targetW, targetD, true, true);
+      ghostMesh.rotation.y = -(rotDeg * Math.PI) / 180;
+      const boxBorder = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.PlaneGeometry(effW + 0.08, effD + 0.08)),
+        new THREE.LineBasicMaterial({ color: "#b6eb7a", transparent: true, opacity: 0.95 })
+      );
+      boxBorder.rotation.x = -Math.PI / 2;
+      boxBorder.position.y = 0.025;
+      this.draftGroup.add(boxBorder);
+      const grabPad = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.max(0.55, effW + 0.16), 0.45, Math.max(0.55, effD + 0.16)),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      grabPad.position.y = 0.22;
+      this.draftGroup.add(grabPad);
+      this._tagPick(ghostMesh, { type: "draft" });
+      this._tagPick(grabPad, { type: "draft" });
+      this.pickDraftTargets.push(ghostMesh, grabPad);
+    } else {
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 14, 12),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.92 })
+      );
+      bulb.position.y = 1.18;
+      this.draftGroup.add(bulb);
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.014, 0.014, 1.16, 8),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.45 })
+      );
+      stem.position.y = 0.59;
+      this.draftGroup.add(stem);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.18, 0.28, 22),
+        new THREE.MeshBasicMaterial({ color: "#ffe796", transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.025;
+      this.draftGroup.add(ring);
+      const grabDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 1.25, 14),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      grabDisc.position.y = 0.62;
+      this.draftGroup.add(grabDisc);
+      this._tagPick(this.draftGroup, { type: "draft" });
+      this.pickDraftTargets.push(this.draftGroup);
+    }
+
+    this.updateDraftPosition(draft.x, draft.y);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  updateDraftPosition(x, y) {
+    if (!this.activeDraft) return;
+    const space = this.spacesById.get(this.activeDraft.roomId);
+    if (!space) return;
+    this.activeDraft.x = x;
+    this.activeDraft.y = y;
+    const fx = space.x + (space.width * x) / 100 - this.worldOrigin.cx;
+    const fz = space.y + (space.height * y) / 100 - this.worldOrigin.cz;
+    this.draftGroup.position.set(fx, 0, fz);
+  }
+
+  setRoomPreview(preview) {
+    disposeObjectTree(this.previewGroup, this.sharedMaterials);
+    this.previewGroup.clear();
+    this.activePreview = preview;
+    if (!preview || !this.spacesById.size) return;
+
+    const { cx, cz } = this.worldOrigin;
+    const color = preview.occupied ? "#ff7668" : "#a4eb82";
+    const px = preview.x - cx + preview.width / 2;
+    const pz = preview.y - cz + preview.height / 2;
+    const h = 1.05;
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(preview.width, preview.height),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(px, 0.02, pz);
+    this.previewGroup.add(floor);
+
+    const wallMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(preview.width, h, preview.height), wallMat);
+    box.position.set(px, h / 2, pz);
+    this.previewGroup.add(box);
+
+    const wire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 })
+    );
+    wire.position.set(px, h / 2, pz);
+    this.previewGroup.add(wire);
+
+    if (preview.door) {
+      const dx = preview.door.x - cx;
+      const dz = preview.door.y - cz;
+      const dw = preview.door.axis === "horizontal" ? 0.68 : 0.16;
+      const dd = preview.door.axis === "horizontal" ? 0.16 : 0.68;
+      const doorMarker = new THREE.Mesh(
+        new THREE.BoxGeometry(dw, 1.08, dd),
+        new THREE.MeshBasicMaterial({ color: "#ffe58f", transparent: true, opacity: 0.85 })
+      );
+      doorMarker.position.set(dx, 0.54, dz);
+      this.previewGroup.add(doorMarker);
+    }
+  }
+
+  _setRay(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    return true;
+  }
+
+  _isCellShared(cell) {
+    const spaces = [...this.spacesById.values()];
+    if (cell.axis === "horizontal") {
+      return spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
+        && spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
+    }
+    return spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
+      && spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
+  }
+
+  _isCellOccupied(cell, ignoreTarget = null) {
+    for (const d of this.allDoorsList) {
+      if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
+      if (d.axis !== cell.axis) continue;
+      const dFixed = cell.axis === "horizontal" ? d.y : d.x;
+      const dAlong = cell.axis === "horizontal" ? d.x : d.y;
+      if (Math.abs(dFixed - cell.fixed) < 0.05 && dAlong > cell.along - 0.01 && dAlong < cell.along + 1.01) {
+        return true;
+      }
+    }
+    for (const op of this.allOpeningsList) {
+      if (ignoreTarget?.openingId && op.id === ignoreTarget.openingId) continue;
+      const sp = this.spacesById.get(op.room_id);
+      if (!sp) continue;
+      const other = wallCellOf(sp, op.side, op.offset);
+      if (other.axis === cell.axis && other.fixed === cell.fixed && other.along === cell.along) return true;
+    }
+    return false;
+  }
+
+  setOpeningDraft(kind, ignoreTarget = null) {
+    if (this.hiddenOpeningTarget) {
+      this.hiddenOpeningTarget.visible = true;
+      this.hiddenOpeningTarget = null;
+    }
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
+    this.openingSlotsGroup.clear();
+    this.pickWallSlotTargets = [];
+    this.activeOpeningKind = kind || null;
+    this.activeOpeningIgnore = ignoreTarget || null;
+    if (!kind || !this.spacesById.size) return;
+
+    if (ignoreTarget?.openingId && this.openingGroups.has(ignoreTarget.openingId)) {
+      const target = this.openingGroups.get(ignoreTarget.openingId).group;
+      target.visible = false;
+      this.hiddenOpeningTarget = target;
+    } else if (ignoreTarget?.doorKey && this.doorGroups.has(ignoreTarget.doorKey)) {
+      const target = this.doorGroups.get(ignoreTarget.doorKey).group;
+      target.visible = false;
+      this.hiddenOpeningTarget = target;
+    }
+
+    const { cx, cz } = this.worldOrigin;
+    const seen = new Set();
+    const slotFillMat = new THREE.MeshBasicMaterial({
+      color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });
+
+    for (const sp of this.spacesById.values()) {
+      for (const side of ["north", "east", "south", "west"]) {
+        const limit = side === "east" || side === "west" ? sp.height : sp.width;
+        for (let offset = 0; offset < limit; offset++) {
+          const cell = wallCellOf(sp, side, offset);
+          const key = `${cell.axis},${cell.fixed},${cell.along}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const shared = this._isCellShared(cell);
+          if ((kind === "door") !== shared || this._isCellOccupied(cell, ignoreTarget)) continue;
+
+          const horizontal = cell.axis === "horizontal";
+          const wx = (horizontal ? cell.along + 0.5 : cell.fixed) - cx;
+          const wz = (horizontal ? cell.fixed : cell.along + 0.5) - cz;
+          const h = kind === "door" || kind === "patio_door" ? 1.24 : 1.05;
+          const sg = new THREE.Group();
+          sg.position.set(wx, h / 2 + 0.04, wz);
+          if (!horizontal) sg.rotation.y = -Math.PI / 2;
+
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14), slotFillMat.clone());
+          const wire = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14)),
+            slotWireMat.clone()
+          );
+          sg.add(box, wire);
+          this._tagPick(sg, { type: "wall_slot", roomId: sp.id, side, offset, kind });
+          this.openingSlotsGroup.add(sg);
+          this.pickWallSlotTargets.push(sg);
+        }
+      }
+    }
+  }
+
+  updateDraftRoom(roomId, size) {
+    if (!this.activeDraft) return;
+    this.activeDraft.roomId = roomId;
+    if (size) this.activeDraft.size = size;
+  }
+
+  pickAt(clientX, clientY) {
+    if (!this._setRay(clientX, clientY)) return null;
+    for (const list of [
+      this.pickWallSlotTargets,
+      this.pickDraftTargets,
+      this.pickFixtureTargets,
+      [...this.pickPropTargets, ...this.pickResidentTargets],
+      this.pickOpeningTargets,
+      this.pickFurnitureTargets,
+    ]) {
+      if (!list.length) continue;
+      const hits = this.raycaster.intersectObjects(list, true);
+      if (hits[0]?.object.userData.pick) return hits[0].object.userData.pick;
+    }
+    if (this.interactiveFloors.length) {
+      const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
+      if (hits[0]?.object.userData.roomId) {
+        return { type: "room", roomId: hits[0].object.userData.roomId };
+      }
+    }
+    return null;
+  }
+
+  floorPointAtAny(clientX, clientY) {
+    if (!this.interactiveFloors.length || !this._setRay(clientX, clientY)) return null;
+    const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
+    const hitFloor = hits[0]?.object;
+    const hitPoint = hits[0]?.point;
+    if (!hitFloor || !hitPoint) return null;
+    const space = hitFloor.userData.space;
+    const worldX = hitPoint.x + this.worldOrigin.cx;
+    const worldZ = hitPoint.z + this.worldOrigin.cz;
+    return {
+      roomId: space.id,
+      x: ((worldX - space.x) / space.width) * 100,
+      y: ((worldZ - space.y) / space.height) * 100,
+    };
+  }
+
+  floorPointAt(clientX, clientY, roomId) {
+    const space = this.spacesById.get(roomId);
+    if (!space || !this._setRay(clientX, clientY)) return null;
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.floorPlane, hit)) return null;
+    const worldX = hit.x + this.worldOrigin.cx;
+    const worldZ = hit.z + this.worldOrigin.cz;
+    return {
+      x: ((worldX - space.x) / space.width) * 100,
+      y: ((worldZ - space.y) / space.height) * 100,
+    };
+  }
+
+  roomAt(clientX, clientY) {
+    if (!this.interactiveFloors.length || !this._setRay(clientX, clientY)) return undefined;
+    const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);
+    return hits[0]?.object.userData.roomId;
+  }
+}

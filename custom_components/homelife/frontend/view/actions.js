@@ -1,0 +1,372 @@
+import { deletePhoto } from "../memory-album.js";
+import { linkedEntityForHit } from "../ha-area.js";
+
+export class ViewActionMethods {
+  syncStageButtons() {
+    const hasBindings = Boolean(this.world?.bindings && Object.keys(this.world.bindings).length);
+    const sensorBtn = this.find('[data-diorama-action="show-sensors"]');
+    if (sensorBtn) {
+      sensorBtn.hidden = this.editing || !hasBindings;
+      sensorBtn.setAttribute("aria-pressed", String(this.showSensors));
+    }
+    const journalBtn = this.find('[data-diorama-action="journal"]');
+    if (journalBtn) {
+      journalBtn.hidden = this.editing;
+      journalBtn.setAttribute("aria-pressed", String(this.journalOpen));
+    }
+  }
+
+  async toggleLamp() {
+    if (!this.room?.lamp.entity_id) await this.openLampDialog();
+    else {
+      await this.request("light", {
+        entity_id: this.room.lamp.entity_id,
+        on: this.room.lamp.state === "off",
+      });
+    }
+  }
+
+  selectRoom(roomId, lightId, itemId, openingId, doorSelection = null, lampSelected = false) {
+    this.bindingToken = (this.bindingToken ?? 0) + 1;
+    this.loadingBindings = false;
+    this.roomId = roomId;
+    this.lightId = lightId;
+    this.itemId = itemId;
+    this.openingId = openingId;
+    this.doorSelection = doorSelection;
+    this.lampSelected = Boolean(lampSelected);
+    this.nextRoomId = null;
+    this.nextLightId = null;
+    this.nextItemId = null;
+    if (this.draft && this.draft.roomId !== roomId) this.cancelPlacement(false);
+    this.cancelOpeningPlacement(false);
+    this.mode = "";
+    this.refresh();
+    this.onHeadingChange?.();
+  }
+
+  async clicked(event) {
+    const button = event.target.closest("[data-diorama-action]");
+    if (!button) return;
+    const action = button.dataset.dioramaAction;
+
+    if (action === "ambient-sound") {
+      const status = this.find(".ambient-status");
+      try {
+        if (this.ambient.enabled) await this.ambient.mute();
+        else await this.ambient.enable(!document.hidden && this.stageVisible && !this.root.hidden);
+        status.textContent = "";
+      } catch {
+        void this.ambient.dispose().catch(() => {});
+        status.textContent = this.copy.ambientUnavailable;
+      }
+      button.setAttribute("aria-pressed", String(this.ambient.enabled));
+      button.textContent = this.copy[this.ambient.enabled ? "ambientMute" : "ambientEnable"];
+      return;
+    }
+    if (action === "open-more-info") {
+      const info = this.selectedObjectInfo();
+      if (info) this.openMoreInfo(linkedEntityForHit({ type: info.targetType, id: info.id }, this.room, this.world));
+      return;
+    }
+    if (action === "refresh-areas") { void this.loadAreas(); return; }
+    if (action === "import-area-name") {
+      const area = this.areas?.find((item) => item.id === this.find(".room-area-form [name=area]").value);
+      if (area && !this.pending) await this.request("rename_space", { room_id: this.roomId, name: area.name });
+      return;
+    }
+    if (action === "interact-resident") {
+      if (!this.editing && this.live && !this.pending) {
+        await this.request("interact_resident", { resident_id: this.selectedResidentId, interaction: button.dataset.interaction });
+      }
+      return;
+    }
+    if (action === "select-live-resident") {
+      const id = button.dataset.residentId;
+      this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;
+      this.selectedResidentId = id;
+      this.refreshLiveResident();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
+    if (action === "close-resident") {
+      this.residentCardOpen = false;
+      this.refreshLiveResident();
+      this.portraitButtons.get(this.selectedResidentId)?.focus();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
+    if (action === "capture-photo") {
+      this.capturePhoto();
+      return;
+    }
+    if (action === "delete-photo") {
+      try {
+        deletePhoto(localStorage, Number(button.dataset.photoIndex));
+        this.find(".album-status").textContent = "";
+        this.refreshAlbum();
+      } catch {
+        this.find(".album-status").textContent = this.copy.albumError;
+      }
+      return;
+    }
+    if (action === "auto-cutaway") {
+      this.autoCutaway = !this.autoCutaway;
+      this.renderer?.setAutoCutaway(this.autoCutaway);
+      button.setAttribute("aria-pressed", String(this.autoCutaway));
+      this.wake();
+      return;
+    }
+    if (action === "toggle-thought") {
+      this.showThoughts = !this.showThoughts;
+      button.setAttribute("aria-pressed", String(this.showThoughts));
+      this.refresh();
+      return;
+    }
+    if (action === "viewing-mode") {
+      this.viewingMode = !this.viewingMode;
+      this.refresh();
+      return;
+    }
+    if (action === "toggle-editor") {
+      const sidebar = this.find(".diorama-sidebar");
+      const collapsed = sidebar.toggleAttribute("data-collapsed");
+      button.setAttribute("aria-expanded", String(!collapsed));
+      return;
+    }
+    if (action === "zoom-in" || action === "zoom-out") {
+      this.renderer?.zoom(action === "zoom-in" ? -100 : 100);
+      this.wake();
+      return;
+    }
+
+    if (action === "focus-resident") {
+      const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
+      const roomId = member ? member.current_room_id : (this.room?.resident?.visit?.room_id || this.room?.id);
+      if (roomId && this.world?.spaces.some((space) => space.id === roomId)) {
+        this.selectRoom(roomId);
+        this.focusRoomView(roomId);
+      }
+      return;
+    }
+
+    if (["top-view", "whole-home", "reset-view", "focus-room", "show-sensors", "journal", "close-journal"].includes(action)) {
+      if (action === "top-view") {
+        this.topView = !this.topView;
+        this.renderer?.setTopView(this.topView);
+      } else if (action === "whole-home") {
+        this.showWholeHomeView();
+        return;
+      } else if (action === "reset-view") {
+        this.topView = false;
+        this.renderer?.resetCamera();
+      } else if (action === "focus-room") {
+        if (this.focused) this.showWholeHomeView();
+        else this.focusRoomView(this.roomId);
+        return;
+      } else if (action === "show-sensors") {
+        this.showSensors = !this.showSensors;
+      } else if (action === "journal") {
+        this.journalOpen = !this.journalOpen;
+      } else if (action === "close-journal") {
+        this.journalOpen = false;
+      }
+      this.refresh();
+      this.wake();
+      return;
+    }
+
+    if (["edit-tab", "picker-tab"].includes(action)) {
+      if (action === "edit-tab") {
+        this.preserveScroll(() => {
+          this.editTab = button.dataset.editTab;
+          this.refresh();
+        });
+      } else {
+        this.preserveScroll(() => {
+          this.pickerCategory = button.dataset.category;
+          this.refreshFurniturePicker();
+        });
+      }
+      return;
+    }
+
+    if (action === "toggle-fixture") {
+      const light = this.world?.lights.find(({ id }) => id === button.dataset.lightId);
+      if (!light) return;
+      if (this.editing) {
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.selectRoom(this.roomId, light.id, undefined, undefined, null, false);
+        });
+        return;
+      }
+      if (!this.pending && light.state !== "unavailable") {
+        this.selectRoom(this.roomId, undefined, undefined);
+        await this.request("set_fixture", {
+          light_id: light.id,
+          entity_id: light.entity_id,
+          on: light.state === "off",
+        });
+      }
+      return;
+    }
+
+    if (this.pending) return;
+
+    if ([
+      "cancel", "create-room", "move-space", "add-fixture", "move-object",
+      "furniture-kind", "opening-kind",
+    ].includes(action)) {
+      this.bindingToken = (this.bindingToken ?? 0) + 1;
+      this.loadingBindings = false;
+    }
+
+    switch (action) {
+      case "create-room":
+        this.mode = "create-room";
+        this.addKind = null;
+        break;
+      case "move-space": {
+        const form = this.find(".plan-add-room");
+        this.mode = "move-space";
+        this.moveOrigin = this.world.spaces.find(({ id }) => id === this.roomId);
+        const door = this.world.doors.find(({ rooms }) => rooms.includes(this.roomId));
+        this.moveAnchor = door.rooms.find((id) => id !== this.roomId);
+        const anchor = this.world.spaces.find(({ id }) => id === this.moveAnchor);
+        if (door.axis === "vertical") {
+          form.elements.side.value = this.moveOrigin.x < anchor.x ? "west" : "east";
+          form.elements.offset.value = this.moveOrigin.y - anchor.y;
+        } else {
+          form.elements.side.value = this.moveOrigin.y < anchor.y ? "north" : "south";
+          form.elements.offset.value = this.moveOrigin.x - anchor.x;
+        }
+        break;
+      }
+      case "offset-down":
+      case "offset-up": {
+        const input = this.find(".plan-add-room [name=offset]");
+        input.stepUp(Number(button.dataset.offset));
+        break;
+      }
+      case "add-fixture":
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginPlacement("add");
+        });
+        return;
+      case "furniture-kind":
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginPlacement("add-furniture", button.dataset.kind);
+        });
+        return;
+      case "opening-kind":
+        this.preserveScroll(() => {
+          this.editTab = "objects";
+          this.beginOpeningPlacement(button.dataset.kind);
+        });
+        return;
+      case "undo-move":
+        void this.replayFurnitureMove(true);
+        return;
+      case "redo-move":
+        void this.replayFurnitureMove(false);
+        return;
+      case "duplicate-object": {
+        const item = this.furniture;
+        if (item) {
+          const rotation = this.world?.rotations?.[item.id] ?? 0;
+          this.beginPlacement("add-furniture", item.kind);
+          this.draft.rotation = rotation;
+          this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+          this.wake();
+        }
+        return;
+      }
+      case "move-object":
+        this.moveSelectedObject();
+        return;
+      case "rotate-object":
+        if (this.furniture) {
+          void this.rotateFurnitureWithHistory(this.furniture);
+        }
+        return;
+      case "rotate-draft":
+        this.rotateDraft();
+        return;
+      case "delete-object":
+        this.deleteSelectedObject();
+        return;
+      case "new-resident":
+        this.openResidentForm(null);
+        return;
+      case "edit-resident": {
+        const member = this.world?.residents?.find((r) => r.id === button.dataset.residentId);
+        if (member) this.openResidentForm(member);
+        return;
+      }
+      case "remove-resident": {
+        const id = button.dataset.residentId;
+        if (id && window.confirm(this.copy.confirmResident)) {
+          if (this.editingResidentId === id) this.editingResidentId = null;
+          void this.request("remove_resident", { resident_id: id });
+        }
+        return;
+      }
+      case "cancel-resident":
+        this.editingResidentId = null;
+        this.refresh();
+        return;
+      case "pick-color":
+        this.residentColor = button.dataset.color;
+        this.refresh();
+        return;
+      case "remove-opening-draft":
+        void this.removeSelectedOpening();
+        return;
+      case "remove-placement":
+        void this.removeObject(
+          this.draft?.targetType === "lamp"
+            ? "lamp"
+            : this.draft?.kind ? "furniture" : "fixture",
+        );
+        return;
+      case "remove-space":
+        if (window.confirm(this.copy.confirmRoom)) {
+          void this.request("remove_space", { room_id: this.roomId });
+        }
+        return;
+      case "connect-existing":
+        void this.showBindings("connect-existing");
+        return;
+      case "link-entity":
+        if (this.fixture) {
+          void this.showBindings("bind");
+        } else if (this.lampSelected) {
+          void this.showBindings("bind-lamp");
+        } else if (this.furniture || this.opening) {
+          void this.showBindings("bind-object");
+        }
+        return;
+      case "unlink-entity":
+        void this.unlinkSelectedEntity();
+        return;
+      case "toggle-linked":
+        void this.toggleLinkedEntity();
+        return;
+      case "cancel":
+        this.preserveScroll(() => {
+          this.cancelPlacement(false);
+          this.cancelOpeningPlacement(false);
+          this.mode = "";
+          this.addKind = null;
+          this.refresh();
+        });
+        return;
+    }
+    this.refresh();
+  }
+}

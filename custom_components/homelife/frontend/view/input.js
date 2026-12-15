@@ -1,0 +1,373 @@
+import { canStartFurnitureDrag } from "../editor-gestures.js";
+import { linkedEntityForHit, createLongPress } from "../ha-area.js";
+import { TOGGLEABLE_DOMAINS } from "./catalog.js";
+
+export class ViewInputMethods {
+  _initCanvasInput() {
+    const pointers = new Map();
+    let pinchDist = 0;
+    let hadPinch = false;
+    let draggingDraft = false;
+    let dragCandidate = null;
+    let movedDist = 0;
+    let hintFaded = false;
+    const press = createLongPress(({ hit, entityId }) => {
+      if (!this.editing && !this.viewingMode && !this.pending && this.live
+          && linkedEntityForHit(hit, this.room, this.world) === entityId) {
+        this.openMoreInfo(entityId);
+      }
+    });
+    this.cancelLongPress = () => press.cancel();
+    this.resetGesture = () => {
+      press.cancel(); pointers.clear(); pinchDist = 0; hadPinch = false;
+      draggingDraft = false; dragCandidate = null; movedDist = 0;
+      this.canvas.classList.remove("is-dragging");
+    };
+
+    const pointerDistance = () => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+    };
+
+    const fadeHint = () => {
+      if (!hintFaded) {
+        hintFaded = true;
+        this.hintEl?.classList.add("is-faded");
+      }
+    };
+
+    this.canvas.addEventListener("pointerdown", (event) => {
+      if (!this.renderer || event.button !== 0) return;
+      if (pointers.size === 0) {
+        movedDist = 0;
+        hadPinch = false;
+        draggingDraft = false;
+        dragCandidate = null;
+        press.start(null);
+        if (!this.pending) {
+          const hit = this.renderer.pickAt(event.clientX, event.clientY);
+          const entityId = !this.editing && !this.viewingMode && this.live ? linkedEntityForHit(hit, this.room, this.world) : null;
+          if (entityId) press.start({ hit, entityId });
+          if (this.draft && hit?.type === "draft") draggingDraft = true;
+          else if (canStartFurnitureDrag({ editing: this.editing, pending: this.pending, draft: this.draft, openingDraft: this.openingDraftKind, hit })) dragCandidate = hit;
+        }
+      } else {
+        press.cancel();
+        draggingDraft = false;
+        dragCandidate = null;
+      }
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2) {
+        pinchDist = pointerDistance();
+        hadPinch = true;
+      }
+      this.canvas.classList.add("is-dragging");
+      try {
+        this.canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore synthetic events without an active pointerId
+      }
+    });
+
+    this.canvas.addEventListener("pointermove", (event) => {
+      const prev = pointers.get(event.pointerId);
+      if (!prev || !this.renderer) return;
+      const dx = event.clientX - prev.x;
+      const dy = event.clientY - prev.y;
+      prev.x = event.clientX;
+      prev.y = event.clientY;
+      if (pointers.size === 1 && !hadPinch) {
+        movedDist += Math.hypot(dx, dy);
+        press.move(movedDist);
+        if (press.fired) return;
+        if (dragCandidate && movedDist >= 6) {
+          const item = this.world?.furniture?.find((entry) => entry.id === dragCandidate.id);
+          if (item) {
+            this.editTab = "objects";
+            this.selectRoom(dragCandidate.roomId, undefined, item.id);
+            this.beginPlacement("move-furniture", item.kind);
+            draggingDraft = true;
+          }
+          dragCandidate = null;
+        }
+        if (draggingDraft && this.draft) {
+          const ptAny = this.renderer.floorPointAtAny(event.clientX, event.clientY);
+          if (ptAny) {
+            if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
+            this.setDraft(ptAny.x, ptAny.y);
+            this.wake();
+            return;
+          }
+          const pt = this.renderer.floorPointAt(event.clientX, event.clientY, this.draft.roomId);
+          if (pt) {
+            this.setDraft(pt.x, pt.y);
+            this.wake();
+          }
+          return;
+        }
+        this.renderer.orbit(dx, dy);
+        this.syncCameraFlags();
+        this.wake();
+        if (movedDist > 12) fadeHint();
+      } else if (pointers.size >= 2) {
+        draggingDraft = false;
+        const nextDist = pointerDistance();
+        if (pinchDist > 0 && nextDist > 0) {
+          this.renderer.zoom((pinchDist - nextDist) * 4.5);
+          this.wake();
+          fadeHint();
+        }
+        pinchDist = nextDist;
+        hadPinch = true;
+      }
+    });
+
+    const endDrag = (event, cancelled = false) => {
+      const existed = pointers.delete(event.pointerId);
+      const held = pointers.size === 0 ? press.finish() : false;
+      if (cancelled) press.cancel();
+      if (pointers.size < 2) pinchDist = 0;
+      if (pointers.size === 0) {
+        this.canvas.classList.remove("is-dragging");
+        const wasDraftDrag = draggingDraft;
+        draggingDraft = false;
+        dragCandidate = null;
+        if (!cancelled && !held && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
+          this.handleCanvasTap(event.clientX, event.clientY);
+        }
+        hadPinch = false;
+      }
+    };
+    this.canvas.addEventListener("pointerup", (event) => endDrag(event, false));
+    this.canvas.addEventListener("pointercancel", (event) => endDrag(event, true));
+    this.canvas.addEventListener("lostpointercapture", (event) => { if (pointers.has(event.pointerId)) endDrag(event, true); });
+
+    this.canvas.addEventListener("contextmenu", (event) => { if (!this.editing) event.preventDefault(); });
+    this.canvas.addEventListener("dblclick", (event) => {
+      if (this.draft || this.mode === "move-space" || this.pending) return;
+      const id = this.renderer?.roomAt(event.clientX, event.clientY);
+      if (id) {
+        this.selectRoom(id);
+        this.focusRoomView(id);
+      }
+    });
+
+    this.canvas.addEventListener(
+      "wheel",
+      (event) => {
+        if (!this.renderer) return;
+        event.preventDefault();
+        this.renderer.zoom(event.deltaY);
+        this.wake();
+      },
+      { passive: false },
+    );
+
+    this.canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      this.contextLost = true;
+      this.resetGesture();
+      this.stop();
+      if (this.fallbackEl) { this.fallbackEl.textContent = this.copy?.contextLost ?? ""; this.fallbackEl.hidden = false; }
+    });
+
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      queueMicrotask(() => {
+        if (!this.contextLost) return;
+        this.contextLost = false;
+        this.signature = undefined;
+        this.condition = undefined;
+        this.season = undefined;
+        this.restoreCamera = true;
+        if (!this.root.isConnected || this.root.hidden) return;
+        const renderer = this.ensureRenderer();
+        if (renderer && this.room?.apartment) {
+          renderer.setRoom(this.room, {
+            roomId: this.roomId,
+            lightId: this.lightId,
+            itemId: this.itemId,
+            openingId: this.openingId,
+            doorKey: this.doorSelection?.key ?? null,
+            lampSelected: this.lampSelected,
+          });
+          renderer.setSeason(this.room.season);
+          this.season = this.room.season;
+          renderer.setEditMode(this.editing);
+          if (this.focused) renderer.focusRoom(this.roomId);
+          if (this.topView) renderer.setTopView(true);
+          this.restoreCamera = false;
+          renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
+          renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
+          renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+          renderer.setWeather(this.weather);
+          if (this.fallbackEl) this.fallbackEl.hidden = true;
+          this.wake();
+        }
+      });
+    });
+  }
+
+  handleCanvasTap(clientX, clientY) {
+    if (!this.renderer || this.pending || this.viewingMode) return;
+    if (this.openingDraftKind) {
+      const hit = this.renderer.pickAt(clientX, clientY);
+      if (hit?.type === "wall_slot") {
+        void this.placeOpeningAt(hit.roomId, hit.side, hit.offset, hit.kind);
+      }
+      return;
+    }
+    if (this.draft) {
+      const ptAny = this.renderer.floorPointAtAny(clientX, clientY);
+      if (ptAny) {
+        if (ptAny.roomId !== this.draft.roomId) this.setDraftRoom(ptAny.roomId, false);
+        this.setDraft(ptAny.x, ptAny.y);
+        this.wake();
+        return;
+      }
+      const pt = this.renderer.floorPointAt(clientX, clientY, this.draft.roomId);
+      if (pt) {
+        this.setDraft(pt.x, pt.y);
+        this.wake();
+      }
+      return;
+    }
+    const hit = this.renderer.pickAt(clientX, clientY);
+    if (!hit) {
+      if (!this.editing && this.liveEntityTarget) {
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
+      }
+      return;
+    }
+    if (hit.type === "book") {
+      if (this.roomId !== this.room?.id) this.selectRoom(this.room.id);
+      if (this.room?.book?.trace) {
+        this.reasonOpen = !this.reasonOpen;
+        this.refresh();
+      }
+      return;
+    }
+    if (!this.editing) {
+      if (hit.type === "lamp") {
+        const lampRoomId = this.room?.lamp?.room_id || this.room?.id;
+        if (lampRoomId && this.roomId !== lampRoomId) this.selectRoom(lampRoomId);
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
+        void this.toggleLamp();
+        return;
+      }
+      if (hit.type === "fixture") {
+        const light = this.world?.lights.find(({ id }) => id === hit.id);
+        this.selectRoom(hit.roomId);
+        this.liveEntityTarget = null;
+        this.updateEntityBadge();
+        if (light && light.state !== "unavailable") {
+          void this.request("set_fixture", {
+            light_id: light.id,
+            entity_id: light.entity_id,
+            on: light.state === "off",
+          });
+        }
+        return;
+      }
+      if (hit.type === "opening" || hit.type === "furniture") {
+        this.selectRoom(hit.roomId);
+        const key = `${hit.type}:${hit.id}`;
+        const binding = this.world?.bindings?.[key];
+        if (binding) {
+          this.liveEntityTarget = { type: hit.type, id: hit.id, key };
+          this.updateEntityBadge();
+          if (TOGGLEABLE_DOMAINS.has(binding.domain) && !["unavailable", "unknown"].includes(binding.state)) {
+            void this.request("toggle_object", { target_type: hit.type, target_id: hit.id });
+          }
+        } else {
+          this.liveEntityTarget = null;
+          this.updateEntityBadge();
+        }
+        return;
+      }
+      this.liveEntityTarget = null;
+      this.updateEntityBadge();
+      if (hit.type === "resident") {
+        if (hit.roomId) this.selectRoom(hit.roomId);
+        this.selectedResidentId = hit.isMori ? "mori" : hit.id;
+        this.residentCardOpen = true;
+        this.refreshLiveResident();
+        this.liveEntityTarget = { type: "resident", id: hit.id, isMori: hit.isMori };
+        this.updateEntityBadge();
+        return;
+      }
+      if (hit.type === "door") {
+        const targetRoom = hit.rooms.includes(this.roomId) ? this.roomId : hit.rooms[0];
+        this.selectRoom(targetRoom);
+        return;
+      }
+      if (hit.type === "room") {
+        this.selectRoom(hit.roomId);
+      }
+      return;
+    }
+    if (hit.type === "resident") {
+      if (hit.isMori) {
+        this.preserveScroll(() => {
+          this.editTab = "residents";
+          this.selectRoom(hit.roomId || this.room?.id);
+        });
+      } else {
+        const member = this.world?.residents?.find((r) => r.id === hit.id);
+        if (member) {
+          this.preserveScroll(() => {
+            this.editTab = "residents";
+            this.selectRoom(hit.roomId || member.current_room_id || this.room?.id);
+            this.openResidentForm(member);
+          });
+        }
+      }
+      return;
+    }
+    if (hit.type === "lamp") {
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId || this.room?.lamp?.room_id || this.room?.id, undefined, undefined, undefined, null, true);
+      });
+      return;
+    }
+    if (hit.type === "opening") {
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, undefined, undefined, hit.id, null, false);
+      });
+      return;
+    }
+    if (hit.type === "door") {
+      const targetRoom = hit.rooms.includes(this.roomId) ? this.roomId : hit.rooms[0];
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(targetRoom, undefined, undefined, undefined, hit, false);
+      });
+      return;
+    }
+    if (hit.type === "fixture") {
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, hit.id, undefined, undefined, null, false);
+      });
+      return;
+    }
+    if (hit.type === "furniture") {
+      this.preserveScroll(() => {
+        this.editTab = "objects";
+        this.selectRoom(hit.roomId, undefined, hit.id, undefined, null, false);
+      });
+      return;
+    }
+    if (hit.type === "room") {
+      if (this.mode === "move-space" && hit.roomId !== this.roomId) {
+        this.moveAnchor = hit.roomId;
+        this.refresh();
+      } else if (this.mode !== "move-space") {
+        this.selectRoom(hit.roomId);
+      }
+    }
+  }
+}
