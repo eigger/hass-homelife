@@ -955,6 +955,38 @@
 .live-resident-needs output { text-align: right; font-variant-numeric: tabular-nums; }
 .resident-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .live-residents .resident-card-actions button { min-height: 40px; margin: 0; font-size: 12px; }
+.resident-home-conditions { display: grid; gap: 8px; font-size: 12px; }
+.resident-home-conditions label { display: flex; align-items: center; gap: 8px; }
+.resident-home-conditions select { flex: 1; min-width: 0; }
+.home-conditions-readings { display: grid; gap: 7px; }
+.home-conditions-readings > div { display: grid; gap: 3px; }
+.home-conditions-readings button { text-align: left; overflow-wrap: anywhere; }
+.resident-home-conditions p { margin: 0; }
+.resident-home-notices {
+  display: grid;
+  gap: 4px;
+  width: min(320px, calc(100% - 32px));
+  margin-top: 6px;
+  pointer-events: auto;
+}
+.resident-home-notices > div {
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  background: #202920f2;
+  color: #f5f1e5;
+  box-shadow: 0 3px 8px #1118;
+}
+.resident-home-notices button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 8px;
+  margin: 0;
+  min-height: 36px;
+}
+.resident-home-notices button:first-child { flex: 1; min-width: 0; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.resident-home-notices button:last-child { flex: 0 0 40px; }
 .diorama-stage[data-resident-open] .diorama-weather { visibility: hidden; }
 .diorama-weather { top: 68px; max-width: min(50%, 230px); padding: 5px 9px; font-size: 12px; }
 .diorama-weather strong, .diorama-weather .weather-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1024,10 +1056,40 @@
 .live-residents .player-actions button { min-height: 44px; margin: 0; font-size: 12px; }
 .live-residents .player-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.room-area-form { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line, #505743); }
-.room-area-status { margin: 0; color: var(--muted, #c4c4ae); font-size: 12px; }
-.room-area-status:empty { display: none; }
-.room-area-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.room-area-overview {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 12px;
+}
+.room-area-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.room-area-heading h2 { margin: 0; font-size: 14px; }
+.room-area-feedback { margin: 0; color: var(--muted, #c4c4ae); font-size: 12px; }
+.room-area-feedback:empty { display: none; }
+.room-area-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.room-area-row { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line, #505743); }
+.room-area-row:last-child { padding-bottom: 0; }
+.room-area-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.room-area-name, .room-area-status { overflow-wrap: anywhere; }
+.room-area-status { color: var(--muted, #c4c4ae); text-align: end; }
+.room-area-row[data-linked] .room-area-status { color: var(--lime, #d3dfad); }
+.room-area-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.diorama-sidebar .room-area-overview button { font-size: 12px; }
+.room-area-import { justify-self: end; }
+.room-area-sensors { border-radius: 8px; background: var(--surface-alt, #333b2e); }
+.room-area-sensors summary { padding: 9px; cursor: pointer; }
+.room-area-readings { margin: 0; padding: 0 9px; font-size: 12px; }
+.room-area-readings > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line, #505743);
+  overflow-wrap: anywhere;
+}
+.room-area-readings dd { margin: 0; text-align: end; }
+.room-area-sensors-empty { margin: 0; padding: 0 9px 9px; font-size: 12px; color: var(--muted, #c4c4ae); }
 
 .collection { margin: 12px 0; }
 .collection-goals { padding-inline-start: 1.3em; }

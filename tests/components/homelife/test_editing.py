@@ -1154,6 +1154,92 @@ async def test_room_area_link_persists_and_stale_area_can_be_cleared(
     )
 
 
+async def test_startup_matches_unlinked_areas_and_preserves_existing_links(
+    hass, entry, hass_ws_client
+):
+    """Restore saved area IDs and connect rooms with an unambiguous name match."""
+    from homeassistant.helpers import area_registry as ar
+
+    areas = ar.async_get(hass)
+    manual = areas.async_create("Primary suite")
+    client = await hass_ws_client()
+    assert (await _command(client, "set_room_area", room_id="home", area_id=manual.id))[
+        "success"
+    ]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    areas.async_create("Bedroom")
+    areas.async_create("Hallway")
+    areas.async_create("복도")
+    kitchen = areas.async_create("주방")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snapshot = await _room(await hass_ws_client())
+    rooms = {room["id"]: room for room in snapshot["apartment"]["spaces"]}
+    assert rooms["home"]["area_id"] == manual.id
+    assert rooms["home"]["area_name"] == "Primary suite"
+    assert "area_id" not in rooms["hall"]
+    assert rooms["kitchen"]["area_id"] == kitchen.id
+    await entry.runtime_data.async_save()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    areas.async_update(kitchen.id, name="Cooking area")
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    snapshot = await _room(await hass_ws_client())
+    saved = next(
+        room for room in snapshot["apartment"]["spaces"] if room["id"] == "kitchen"
+    )
+    assert saved["area_id"] == kitchen.id
+    assert saved["area_name"] == "Cooking area"
+
+
+async def test_area_match_follows_room_names_and_registry_changes(
+    hass, entry, hass_ws_client
+):
+    """Match when a room or area is renamed, then keep those links stable."""
+    from homeassistant.helpers import area_registry as ar
+
+    areas = ar.async_get(hass)
+    lounge = areas.async_create("Library")
+    office = areas.async_create("Office")
+    client = await hass_ws_client()
+    assert (await _command(client, "rename_space", room_id="hall", name="  library  "))[
+        "success"
+    ]
+    assert (await _command(client, "rename_space", room_id="kitchen", name="Studio"))[
+        "success"
+    ]
+    areas.async_update(office.id, name="Studio")
+    await hass.async_block_till_done()
+    snapshot = await _room(client)
+    rooms = {room["id"]: room for room in snapshot["apartment"]["spaces"]}
+    assert rooms["hall"]["area_id"] == lounge.id
+    assert rooms["kitchen"]["area_id"] == office.id
+
+
+async def test_manual_area_save_rejects_a_stale_unlinked_row(
+    hass, entry, hass_ws_client
+):
+    """A stale editor row cannot overwrite a newly matched Home Assistant area."""
+    from homeassistant.helpers import area_registry as ar
+
+    areas = ar.async_get(hass)
+    replacement = areas.async_create("Food preparation")
+    matched = areas.async_create("Kitchen")
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    response = await _command(
+        client,
+        "set_room_area",
+        room_id="kitchen",
+        area_id=replacement.id,
+        expected_area_id=None,
+    )
+    assert response["error"]["message"] == "area_link_changed"
+    snapshot = await _room(client)
+    kitchen = next(
+        room for room in snapshot["apartment"]["spaces"] if room["id"] == "kitchen"
+    )
+    assert kitchen["area_id"] == matched.id
+
+
 async def test_area_registry_unavailable_keeps_entity_picker_usable(
     hass, entry, hass_ws_client, monkeypatch
 ):

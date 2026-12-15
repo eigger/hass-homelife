@@ -113,13 +113,22 @@ def websocket_areas(hass, connection, msg) -> None:
         vol.Required("area_id"): vol.Any(
             None, vol.All(str, vol.Length(min=1, max=255))
         ),
+        vol.Optional("expected_area_id"): vol.Any(
+            None, vol.All(str, vol.Length(min=1, max=255))
+        ),
     }
 )
 @websocket_api.require_admin
 @callback
 def websocket_set_room_area(hass, connection, msg) -> None:
     """Set or clear the Home Assistant area linked to a room."""
-    _runtime(hass).async_set_room_area(msg["room_id"], msg["area_id"])
+    runtime = _runtime(hass)
+    room_id = msg["room_id"]
+    if "expected_area_id" in msg:
+        space = runtime.apartment.spaces.get(room_id)
+        if space is not None and space.area_id != msg["expected_area_id"]:
+            raise HomeAssistantError("area_link_changed")
+    runtime.async_set_room_area(room_id, msg["area_id"])
     connection.send_result(msg["id"])
 
 
@@ -168,6 +177,15 @@ def websocket_set_weather_source(hass, connection, msg) -> None:
     """Choose the weather entity shown in the diorama."""
     _runtime(hass).async_set_weather_source(msg["entity_id"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/tomorrow_forecast"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_tomorrow_forecast(hass, connection, msg) -> None:
+    """Return tomorrow's rain forecast from the selected weather source."""
+    result = await _runtime(hass).async_tomorrow_forecast()
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -844,6 +862,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_areas,
         websocket_set_room_area,
         websocket_set_weather_source,
+        websocket_tomorrow_forecast,
         websocket_bind,
         websocket_light,
         websocket_chair,

@@ -71,14 +71,37 @@ export class ViewActionMethods {
     }
     if (action === "refresh-areas") { void this.loadAreas(); return; }
     if (action === "import-area-name") {
-      const area = this.areas?.find((item) => item.id === this.find(".room-area-form [name=area]").value);
-      if (area && !this.pending) await this.request("rename_space", { room_id: this.roomId, name: area.name });
+      const roomId = button.closest(".room-area-row")?.dataset.roomId;
+      const room = this.world?.spaces.find(({ id }) => id === roomId);
+      if (!room?.area_id || room.area_name === null || this.pending) return;
+      const name = room.area_name ?? this.areas?.find(({ id }) => id === room.area_id)?.name;
+      if (name) await this.request("rename_space", { room_id: roomId, name });
       return;
     }
     if (action === "interact-resident") {
       if (!this.editing && this.live && !this.pending) {
         await this.request("interact_resident", { resident_id: this.selectedResidentId, interaction: button.dataset.interaction });
       }
+      return;
+    }
+    if (action === "ask-home-conditions") {
+      this.homeQuestionResident = this.homeQuestionResident === this.selectedResidentId
+        ? null : this.selectedResidentId;
+      this.homeConditionsRoom = undefined;
+      this.refreshHomeConditions();
+      this.overlayCache = null;
+      this.wake();
+      return;
+    }
+    if (action === "inspect-home-sensor") {
+      if (this.live) this.openMoreInfo(button.dataset.entityId);
+      return;
+    }
+    if (action === "dismiss-home-notice") {
+      const key = button.dataset.noticeKey;
+      const notice = key === "rain" ? this.rainNotice : this.homeWindows?.get(key);
+      if (notice) notice.dismissed = true;
+      this.refreshHomeNotices();
       return;
     }
     if (action === "select-live-resident") {
