@@ -18,6 +18,8 @@ test("residentThought and localizedHabit prioritize comfort, needs, reactions an
   assert.equal(localizedHabit({ liveResidentUnknown: "알 수 없음" }, "unexpected"), "알 수 없음");
   assert.equal(residentThought({ activity: "nap" }), "sleepy");
   assert.equal(residentThought({ activity: "snack" }), "snack");
+  assert.equal(residentThought({ activity: "drink" }), "drink");
+  assert.equal(residentThought({ activity: "drink", coping: { kind: "water_drink" } }), "coping_water_drink");
   assert.equal(residentThought({ player: { reaction: "pet_cat" } }), "interaction_pet_cat");
   assert.equal(residentThought({ id: "mori", kind: "mori", activity: "rest", player: { reaction: "reading" } }), "reading");
   assert.equal(residentThought({ activity: "rest", player: { reaction: null } }), "resting");
@@ -136,4 +138,11 @@ test("a story that needs a {what} it does not have is not told with a hole in it
   // The tropical-night story is time-neutral in both languages (it can be told that evening).
   assert.equal(messages.ko.thought_story_memory_tropical_night.includes("어젯밤"), false);
   assert.equal(messages.en.thought_story_memory_tropical_night.toLowerCase().includes("last night"), false);
+});
+
+test("the drink activity has a label, a thought and an emotion in both languages", async () => {
+  const { messages } = await import("../../custom_components/homelife/frontend/strings.js");
+  for (const lang of ["en", "ko"]) {
+    for (const key of ["act_drink", "thought_drink", "emotion_drink"]) assert.ok(messages[lang][key]?.trim(), `${lang}.${key}`);
+  }
 });

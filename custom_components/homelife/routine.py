@@ -3,10 +3,13 @@
 import math
 from collections.abc import Callable
 
-from .feelings import settle_offline
+from .feelings import DRINK_ACTIVITY, settle_offline
 
 STEP = 900
 MAX_OFFLINE = 7 * 86400
+# Activities that are not a routine and so never build a habit. Hunger needs no
+# entry: only "cook" and "snack" restore it, a drink decays like any other activity.
+NON_HABIT_ACTIVITIES = frozenset({DRINK_ACTIVITY})
 
 
 def habit_slot(day_ordinal: int, resident_id: str) -> int:
@@ -86,13 +89,14 @@ def advance_needs(
         member.fun = max(
             0, min(100, member.fun + (20 if activity in fun_activities else -3) * hours)
         )
-        total = member.habit_progress.get(activity, 0.0) + elapsed
-        complete = int(total // STEP)
-        member.habit_progress[activity] = total - complete * STEP
-        if complete:
-            member.habits[activity] = min(
-                10000, member.habits.get(activity, 0) + complete
-            )
+        if activity not in NON_HABIT_ACTIVITIES:
+            total = member.habit_progress.get(activity, 0.0) + elapsed
+            complete = int(total // STEP)
+            member.habit_progress[activity] = total - complete * STEP
+            if complete:
+                member.habits[activity] = min(
+                    10000, member.habits.get(activity, 0) + complete
+                )
         member.needs_updated_at = now
         return
     boundary = int(now // STEP) * STEP

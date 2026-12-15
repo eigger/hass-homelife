@@ -174,7 +174,7 @@ def test_same_dry_room_different_ways_of_coping(hass, monkeypatch):
     [snap] = runtime._resident_members_snapshot(NOON, {"home"})
     assert snap["comfort"] == "dry"
     assert snap["coping"] == {"axis": "dry", "kind": "water_drink"}
-    assert (snap["activity"], snap["furniture_kind"]) == ("cook", "kitchen_counter")
+    assert (snap["activity"], snap["furniture_kind"]) == ("drink", "kitchen_counter")
     # Without anything to drink from the resident just puts up with it.
     runtime = _setup(
         hass, monkeypatch, {"home": 15.0}, residents=[_person("a", HOMEBODY)]

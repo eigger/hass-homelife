@@ -9,7 +9,7 @@ export function applyCharacterMotion(rig, { walking = false, sleeping = false, s
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = walking ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
-      : ["read", "cook", "play"].includes(activity) ? -0.65 + (motion ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
+      : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }
   for (const [index, leaf] of (rig.leaves ?? []).entries()) {
     leaf.mesh.rotation.z = motion && !sleeping

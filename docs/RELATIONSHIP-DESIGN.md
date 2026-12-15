@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** 로드맵 P0–P11 완료. P0–P7(PR #58–#68), P8(리뷰 후속 정리·문서 동기화) #69, P9(습도·조도 불편) #70, P10(오늘의 이야기) #71, P11(온도 밖의 선호 성장) #72, P8–P11 최종 리뷰 정리 PR #73. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** 로드맵 P0–P12 완료. P0–P7(PR #58–#68), P8(리뷰 후속 정리·문서 동기화) #69, P9(습도·조도 불편) #70, P10(오늘의 이야기) #71, P11(온도 밖의 선호 성장) #72, P8–P11 최종 리뷰 정리 PR #73, P12(대처 음료는 요리가 아니다) #74. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -491,7 +491,7 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 - **완료 기준:** 온보딩 중 모리는 책상 독서로 고정되고 욕구가 줄지 않음(D11), 온보딩 완료 후 모리가 일반 주민으로 생활함, 구 저장 파일이 있어도 오류 없이 새 세계 시작(P1부터 백업 없음), 다른 주민도 소등 시 흔적을 남김, 프런트·백엔드 테스트 통과
 
 ### P1. 선호 기반 불편도와 자가 대처
-- **범위:** `traits`, `preferences`, `comfort`, `discomfort` 추가. 고정 19/27°C를 주민별 선호로 대체, 담요·따뜻한 음료·방 이동 활동. 생각 풍선이 백엔드 상태 사용.
+- **범위:** `traits`, `preferences`, `comfort`, `discomfort` 추가. 고정 19/27°C를 주민별 선호로 대체, 담요·따뜻한 음료·방 이동 활동(음료는 P12부터 전용 활동 `drink`). 생각 풍선이 백엔드 상태 사용.
 - **변경:** `apartment.py`, `routine.py`/`feelings.py`, `room_snapshot.py`, `resident-thought.js`, `strings.js`
 - **의존:** P0.5 · **위험:** 활동 분포가 바뀌어 기존 테스트 기대값 수정 필요
 - **완료 기준:** 같은 환경에서 서로 다른 선호의 주민이 다른 활동을 선택하는 테스트 통과
@@ -538,7 +538,7 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
   - **습도 축 `humid`·`dry`** (`feelings.py`): 선호 `preferences.humidity {ideal, tolerance}`의 대역 밖이면 퍼센트포인트당 `HUMIDITY_PRESSURE=2.5 × sensitivity_factor × 출처 가중치`만큼 압력이 생긴다. 이후 누적(지속 시간 보너스)·감쇠·히스테리시스(`ACTIVE_ON=25`/`ACTIVE_OFF=10`)는 온도 축과 같은 `advance_axis`를 쓴다. 출처 가중치는 `reading_weight`: estimated·virtual ×0.5, 6시간 넘게 오래된 값 ×0.5, invalid·없음은 0(중립, 크래시 없음). 습함과 건조는 서로를 즉시 끈다.
   - **기본 선호(결정적, id 해시로 ideal ±3%p):** 사람 50±15(35–65%), 반려동물 50±20(30–70%), 로봇 50±45(5–95%, 사실상 둔감). 저장된 값이 없거나 깨졌으면 이 값으로 채운다.
   - **우선순위:** 온도 불편이 활성이면 습도 대처는 시작하지 않는다(한 번에 하나). 필요·반응·온보딩 고정이 우선하는 규칙은 온도와 같다. 스냅샷의 `comfort`는 `cold|hot|humid|dry|cozy`.
-  - **자가 대처 (`COPING_WEIGHTS`·`coping_value` 학습 그대로):** 습함 → `window_air`(방에 창이 있을 때 창가, 활동 `window`), `ac_dry`(에어컨 가구 앞), `move_drier`(8%p 이상 더 보송한 신선한 실측 방으로 이동·피난처 유지, `HUMIDITY_MOVE_DELTA`), `humid_rest`(참기). 건조 → `water_drink`(주방 조리대, 활동 `cook`), `move_moister`, `dry_rest`. 이동 후 머무름(`sticky_refuge`)은 원래 방이 대역 안쪽 5%p(`HUMIDITY_REFUGE_MARGIN`)로 돌아올 때까지.
+  - **자가 대처 (`COPING_WEIGHTS`·`coping_value` 학습 그대로):** 습함 → `window_air`(방에 창이 있을 때 창가, 활동 `window`), `ac_dry`(에어컨 가구 앞), `move_drier`(8%p 이상 더 보송한 신선한 실측 방으로 이동·피난처 유지, `HUMIDITY_MOVE_DELTA`), `humid_rest`(참기). 건조 → `water_drink`(주방 조리대, 활동 `cook` → P12부터 `drink`), `move_moister`, `dry_rest`. 이동 후 머무름(`sticky_refuge`)은 원래 방이 대역 안쪽 5%p(`HUMIDITY_REFUGE_MARGIN`)로 돌아올 때까지.
   - **요청 없음:** `requests_rules.AXIS_FOR_KIND`는 heat/cool/light_up만 축에 연결하므로 습도는 요청 후보가 되지 않는다(테스트로 고정). 습도 대처는 `expected_accept`·에스컬레이션·“익숙해졌어” 알림에 관여하지 않는다.
   - **조도:** 실제 lux 센서가 있는 방에서 소등 상태로 독서하려 할 때 `dark` 압력에 `darkness = 1 - 가중치 × min(1, lux/100)`을 곱한다(`LUX_ENOUGH=100`). 100lx 이상이면 불편 없음, 0lx면 이전과 같음, 센서 없음·invalid는 이전 동작(이진 소등 판정) 그대로, 오래된 값은 절반만 신뢰한다. 조명이 켜져 있으면 lux와 무관하게 불편 없음(대처 로직이 “소등”을 전제하므로).
   - **`glare` 축은 만들지 않았다:** 방 단위 lux 하나로는 햇빛 방향·커튼 위치를 알 수 없고, 대응할 가상 대처가 마땅치 않으며(커튼은 실제 기기 제어와 이어짐), 설계 원칙(요청·실제 제어 없음)을 단순하게 유지하기 위해서다.
@@ -589,6 +589,17 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 - **완료 기준:** 서로 다른 밝기·음악·햇빛 경험을 한 같은 초기 주민이 한도 안에서 측정 가능하게 다른 선호를 갖고, 기존 온도 성장 동작과 저장 형식은 그대로다.
 
 **선택(후순위):** 로컬 LLM 문장 다듬기(옵트인, 결정에는 미사용). HA 알림 채널(D7)과 사용자별 관계(D6)는 이번 범위에서 제외하되 재검토 가능.
+
+### P12. 대처 음료는 요리가 아니다 (#74)
+- **문제:** `warm_drink`·`cool_drink`(P1)·`water_drink`(P9)가 활동 `cook`으로 주방 조리대에서 실행되어 배고픔을 +30/h(식사와 같음) 회복시키고 요리 습관 횟수를 올렸다(P7의 16–17시 습관 루틴·`habit:cook` 이정표 왜곡).
+- **선택: 전용 활동 `drink`** (`feelings.DRINK_ACTIVITY`). 계획의 “대처 플래그”를 쓰지 않은 이유: 활동 이름은 이미 모든 소비자(욕구 갱신, 습관, 성장의 밝기 활동, 예약, 프런트엔드 라벨·포즈)의 유일한 공통 키라서, 새 필드를 곳곳에 전달하는 대신 한 곳(`_coping_target`)에서 이름만 바꾸면 모든 소비자가 올바르게 거른다. 대처 가구(주방 조리대)·이동·표시는 그대로.
+- **효과 규칙:** 배고픔은 식사(`cook`·`snack`)만 회복하므로 `drink`는 다른 비식사 활동처럼 -5/h로 감소하고(회복 0), 재미도 -3/h. 습관: `routine.NON_HABIT_ACTIVITIES`(= `drink`)는 `habits`·`habit_progress`를 올리지 않는다. `habit:<activity>` 이정표는 `sleep|cook|play`만 보므로 영향 없음. 성장 `LIGHT_ACTIVITIES`에는 `cook`처럼 포함한다(깨어서 불 켜진 주방에서 마시는 것이므로 P11의 밝기 선호 표본이 바뀌지 않는다). `urgent_food`는 `cook|snack` 계획만 보므로 음료는 “식사 중”으로 오인되지 않는다.
+- **예약:** `drink`는 이전 `cook`과 같은 배타 예약 사슬(`kitchen_counter`→`fridge`→`dining_table`)을 쓴다(둘째 주민은 냉장고 앞에서 마신다). 셋 다 차 있으면 `rest`/`cold_rest`로 포기한다. 이전에는 이때 `snack`이 되어 배고픔이 회복되던 부작용이 있었는데, 그것만 사라진다.
+- **프런트엔드:** `strings.js`(ko·en)에 `act_drink`·`emotion_drink`·`thought_drink`, `resident-thought.js`가 `drink` 활동을 `drink` 생각으로, `character-motion.js`가 `drink`에 요리와 같은 팔 자세를 준다(알 수 없는 활동은 기본 자세로 폴백). 저널 필터·스냅샷은 활동 이름 목록으로 거르지 않아 변경 불필요(가구 예약은 활동 이름을 쓰므로 위처럼 `drink` 항목을 추가했다).
+- **반려동물:** `cool_drink`·`water_drink`는 펫도 조리대에서 한다(`warm_drink`만 사람용). 물그릇 가구가 없으므로 조리대를 그대로 쓰고 같은 `drink` 활동·포즈를 쓴다(범위 유지).
+- **다른 대처 점검(고치지 않음):** `blanket`·`move_*` → `sit`/`rest`, `window_air` → `window`, `ac_dry` → `rest`, `air_conditioner`·`*_rest` → `hot_rest|cold_rest|rest`는 식사·습관과 무관하다. `bed_rest` → `sleep`은 에너지를 회복하고 `sleep` 습관을 올리지만 이불 속에서 쉬는 것이라 명백한 오류가 아니라고 판단해 그대로 둔다.
+- **저장:** `homelife.world` v1 유지, 형식 변경 없음. `planned_activity`는 원래 로드 시 초기화되므로 옛 `cook` 계획은 문제없고, 이미 부풀려진 요리 습관 횟수는 마이그레이션하지 않는다. 결정성 유지, 서비스 호출 없음.
+- **완료 기준:** 하루 종일 건조(25%)·추움·더움에서 요리 습관과 배고픔이 평소 식사로만 움직이고, 주민은 평소처럼 요리·식사한다.
 
 ---
 
@@ -653,7 +664,7 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 
 ### 14.2 남은 메모 (P8–P11 최종 리뷰, 수용한 항목)
 
-- `water_drink`·`warm_drink`·`cool_drink`는 활동으로 `cook`을 쓰므로 배고픔과 요리 습관에도 반영된다. 나중에 한 곳에서 고친다.
+- ~~`water_drink`·`warm_drink`·`cool_drink`는 활동으로 `cook`을 쓰므로 배고픔과 요리 습관에도 반영된다.~~ **해결(P12).**
 - 온도·습도 성장 표본은 자정 직후 첫 틱(밤의 기후)을 하루의 값으로 쓴다. 나중에 “깨어 있을 때만”으로 바꿀 수 있다.
 - `growth`와 `perceive`의 커튼·음악 정의가 조금 다르다(성장은 방의 커튼 상태·재생 여부, 인식은 집 단위 신호).
 

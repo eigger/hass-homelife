@@ -139,6 +139,10 @@ COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
     "water_drink": (0.9, {"sociability": 0.2}),
     "move_moister": (0.4, {"activity": 0.8, "curiosity": 0.3}),
 }
+# Coping drinks (warm/cool/water) are their own activity, not "cook": a glass of
+# water is not a meal, so it neither restores hunger nor builds the cooking habit
+# (routine.NON_HABIT_ACTIVITIES, growth light activities and memories ignore it).
+DRINK_ACTIVITY = "drink"
 MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit", "move_drier", "move_moister")
 PLAIN_COPING = (
     "cold_rest",

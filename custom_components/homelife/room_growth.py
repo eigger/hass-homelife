@@ -12,7 +12,7 @@ from .room_perception import SUN_ENTITY_ID, normalize_sun, opening_is_open
 # Up and about in a room that is lived in; resting, sleeping and watching TV (which
 # wants it dim) do not say how bright a room should be.
 LIGHT_ACTIVITIES = frozenset(
-    {"read", "cook", "play", "sit", "social", "snack", "music"}
+    {"read", "cook", "drink", "play", "sit", "social", "snack", "music"}
 )
 ASLEEP = frozenset({"sleep", "nap"})
 

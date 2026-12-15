@@ -124,3 +124,11 @@ test("all 15 custom resident kinds build rigs and animate cleanly", () => {
   assert.equal(robot.group.userData.rig.arms.length, 2);
   assert.equal(robot.group.userData.rig.eyes.length, 2);
 });
+
+test("the drink activity raises the arms like cooking, without animation when motion is off", () => {
+  const rig = makeRig();
+  applyCharacterMotion(rig, { activity: "drink", motion: false });
+  assert.equal(rig.arms[0].rotation.x, -0.65);
+  applyCharacterMotion(rig, { activity: "unknown_activity", motion: false });
+  assert.equal(rig.arms[0].rotation.x, 0);
+});
