@@ -46,6 +46,10 @@ export class ViewJournalMethods {
         if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
         if (entry.event.startsWith("request_")) text = text.replace("{request}", this.copy[`request_kind_${entry.detail}`] ?? entry.detail);
         textEl.textContent = entry.event.startsWith("season_") || entry.event === "world_reset" ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
+        if (entry.kind) {
+          li.classList.add("memory-card");
+          if (entry.count > 1) textEl.textContent += ` · ${this.copy.memoryTimes.replace("{count}", String(entry.count))}`;
+        }
         li.append(timeEl, textEl);
         return li;
       }));
@@ -79,7 +83,7 @@ export class ViewJournalMethods {
     }
     const container = this.find(".album-photos");
     const captureBtn = this.find('[data-diorama-action="capture-photo"]');
-    const photoSig = `${this.albumVersion ?? 0}:${this.copy.albumPhoto}:${this.copy.deletePhoto}:${Boolean(this.renderer)}:${this.contextLost}`;
+    const photoSig = `${this.albumVersion ?? 0}:${this.language}:${JSON.stringify(this.room?.memories ?? [])}:${this.copy.albumPhoto}:${this.copy.deletePhoto}:${Boolean(this.renderer)}:${this.contextLost}`;
     if (container.dataset.sig === photoSig && container.childElementCount >= 0) {
       return;
     }
@@ -94,7 +98,9 @@ export class ViewJournalMethods {
           img.src = photo.data;
           img.alt = this.copy.albumPhoto;
           const caption = document.createElement("figcaption");
-          caption.textContent = new Date(photo.at).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US");
+          const memory = (this.room?.memories ?? []).find((item) => item.id === photo.memory_id);
+          const label = memory ? this.copy[`journal_${memory.event}`] : null;
+          caption.textContent = new Date(photo.at).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US") + (label ? ` · ${label}` : "");
           const remove = document.createElement("button");
           remove.type = "button";
           remove.dataset.dioramaAction = "delete-photo";
@@ -121,7 +127,9 @@ export class ViewJournalMethods {
       canvas.width = Math.max(1, Math.round(this.canvas.width * scale));
       canvas.height = Math.max(1, Math.round(this.canvas.height * scale));
       canvas.getContext("2d").drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
-      savePhoto(localStorage, canvas.toDataURL("image/jpeg", 0.72), Date.now());
+      const now = Date.now();
+      const memory = [...(this.room?.memories ?? [])].reverse().find((item) => item.id && now - item.at * 1000 >= 0 && now - item.at * 1000 <= 86400000);
+      savePhoto(localStorage, canvas.toDataURL("image/jpeg", 0.72), now, memory?.id);
       this.albumVersion = (this.albumVersion ?? 0) + 1;
       this.find(".album-status").textContent = this.copy.albumSaved;
       this.refreshAlbum();

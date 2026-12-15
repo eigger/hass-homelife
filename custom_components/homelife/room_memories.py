@@ -1,0 +1,156 @@
+"""Observe and recall shared experiences as the world advances."""
+
+from datetime import UTC, datetime
+
+from homeassistant.util import dt as dt_util
+
+from . import memory_rules
+from .room_perception import SOURCE_REAL, normalize_weather
+
+RAIN_SECONDS = 30 * 60
+TROPICAL_SECONDS = 2 * 3600
+MAX_GAP = 5 * 60
+
+
+class MemoryMixin:
+    def _remember(
+        self, member, kind, now, room_id, *, activity=None, request_id=None, detail=None
+    ):
+        _, season_key = self._season(now)
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        weather = normalize_weather(self._weather_state(), now)
+        reading = self._room_temperature_readings(now).get(room_id)
+        temp = (
+            reading.value
+            if reading and reading.valid and not reading.is_stale()
+            else None
+        )
+        episode = memory_rules.candidate(
+            kind,
+            member.id,
+            now,
+            room_id,
+            season=season_key,
+            weather=weather.value if weather.valid and not weather.is_stale() else None,
+            temperature=temp,
+            activity=activity,
+            mood=member.mood.get("valence"),
+            request_id=request_id,
+            detail=detail,
+            time_of_day="night" if local.hour >= 22 or local.hour < 6 else "day",
+            date=local.date().isoformat(),
+        )
+        episode["resident_name"] = member.name
+        # A removed first memory must not be recreated after restoring an older world.
+        marker = f"episode:{episode['dedupe_key']}"
+        if marker in member.memory_marks and not any(
+            m.get("dedupe_key") == episode["dedupe_key"] for m in self.memories
+        ):
+            return
+        retained = memory_rules.retain(self.memories, episode, now)
+        if retained is not None:
+            if marker not in member.memory_marks:
+                member.memory_marks.append(marker)
+            refs = member.relationship["shared"]
+            if retained["id"] not in refs:
+                refs.append(retained["id"])
+            self._prune_shared()
+            self._world_dirty = True
+
+    def _observe_memories(self, now, plans):
+        weather = normalize_weather(self._weather_state(), now)
+        condition = weather.value if weather.valid and not weather.is_stale() else None
+        readings = self._room_temperature_readings(now)
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        current = set()
+        for plan in plans:
+            member = self.apartment.residents.get(plan["id"])
+            if member is None:
+                continue
+            room_id = plan["current_room_id"]
+            activity = plan["activity"]
+            reading = readings.get(room_id)
+            valid_temp = (
+                reading
+                and reading.valid
+                and reading.source == SOURCE_REAL
+                and not reading.is_stale()
+            )
+            tests = {
+                "first_snow": condition in ("snowy", "snowy-rainy"),
+                "rain_window": condition in ("rainy", "pouring")
+                and activity == "window",
+                "tropical_night": (local.hour >= 22 or local.hour < 6)
+                and valid_temp
+                and reading.value >= 27,
+                "first_music": activity == "music"
+                and self._room_music_playing(room_id),
+            }
+            for kind, active in tests.items():
+                key = f"{member.id}:{kind}"
+                if not active:
+                    continue
+                current.add(key)
+                state = self._memory_observations.get(key)
+                if (
+                    state is None
+                    or now - state["last"] > MAX_GAP
+                    or now < state["last"]
+                ):
+                    state = self._memory_observations[key] = {
+                        "since": now,
+                        "last": now,
+                        "recorded": False,
+                    }
+                state["last"] = now
+                threshold = (
+                    RAIN_SECONDS
+                    if kind == "rain_window"
+                    else TROPICAL_SECONDS
+                    if kind == "tropical_night"
+                    else 0
+                )
+                if not state["recorded"] and now - state["since"] >= threshold:
+                    self._remember(member, kind, now, room_id, activity=activity)
+                    state["recorded"] = True
+        self._memory_observations = {
+            k: v for k, v in self._memory_observations.items() if k in current
+        }
+
+    def _room_music_playing(self, room_id):
+        for item in self.apartment.furniture.values():
+            if item.room_id != room_id or item.kind == "tv":
+                continue
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state and state.domain == "media_player" and state.state == "playing":
+                return True
+        return False
+
+    def _retain_milestone(self, entry, marker, now):
+        episode = dict(
+            entry,
+            dedupe_key=f"milestone:{entry['resident_id']}:{marker}",
+            salience=2.0,
+            pinned=False,
+            count=1,
+        )
+        memory_rules.retain(self.memories, episode, now)
+        self._prune_shared()
+
+    def _prune_shared(self):
+        retained_ids = {m.get("id") for m in self.memories}
+        for resident in self.apartment.residents.values():
+            resident.relationship["shared"] = [
+                ref for ref in resident.relationship["shared"] if ref in retained_ids
+            ]
+
+    def _recall_memory(self, member):
+        return next(
+            (
+                m.get("kind")
+                for m in reversed(self.memories)
+                if m.get("resident_id") == member.id and m.get("kind")
+            ),
+            None,
+        )

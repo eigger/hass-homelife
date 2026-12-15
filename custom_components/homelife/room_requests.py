@@ -793,6 +793,19 @@ class RequestsMixin:
             elif state == rules.DECLINED:
                 self._reroll_coping(member, req["kind"], now)
             self._learn_from_end(member, req, state, now)
+            if (
+                state == rules.RESOLVED
+                and resolution == "verified"
+                and (req["response"] or {}).get("action") in ACCEPTING
+            ):
+                self._remember(
+                    member,
+                    "first_request",
+                    now,
+                    req["room_id"],
+                    request_id=req["id"],
+                    detail=req["kind"],
+                )
             if event:
                 self._log_journal(
                     now,

@@ -31,6 +31,7 @@ from .requests_rules import default_settings
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
+from .room_memories import MemoryMixin
 from .room_notices import NoticesMixin
 from .room_onboarding import Onboarding, OnboardingMixin
 from .room_perception import PerceptionMixin
@@ -86,6 +87,7 @@ class RoomRuntime(
     RequestsMixin,
     NoticesMixin,
     RelationshipMixin,
+    MemoryMixin,
 ):
     """Run one room independently of connected browsers."""
 
@@ -129,6 +131,7 @@ class RoomRuntime(
         self.lamp_hidden: bool = False
         self.journal: list[dict[str, Any]] = []
         self.memories: list[dict[str, Any]] = []
+        self._memory_observations: dict[str, dict[str, Any]] = {}
         self.season_marker: str | None = None
         self.unlocks: set[str] = set()
         self._light_states: dict[str, str] = {}

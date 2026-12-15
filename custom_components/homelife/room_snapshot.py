@@ -135,9 +135,9 @@ class SnapshotMixin:
                 return "fresh_air", None, opening
         return None
 
-    def _plan_residents(self, now: float) -> None:
+    def _plan_residents(self, now: float) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
-        self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
+        return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
 
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
@@ -494,6 +494,11 @@ class SnapshotMixin:
                         x, y = candidate
                         break
             used.add((x, y))
+            daily_talk = (
+                self._relationship_talk(member, now)
+                if self._observed_at is not None
+                else None
+            )
             result.append(
                 {
                     **asdict(member),
@@ -513,8 +518,9 @@ class SnapshotMixin:
                         member.player_reaction_until,
                         now,
                     ),
-                    "daily_talk": self._relationship_talk(member, now)
-                    if self._observed_at is not None
+                    "daily_talk": daily_talk,
+                    "memory_recall": self._recall_memory(member)
+                    if daily_talk
                     else None,
                     "needs": {
                         "energy": round(member.energy),
