@@ -22,4 +22,4 @@ async def test_user_setup(hass):
         DOMAIN, context={"source": SOURCE_USER}
     )
     assert duplicate["type"] is FlowResultType.ABORT
-    assert duplicate["reason"] == "already_configured"
+    assert duplicate["reason"] == "single_instance_allowed"

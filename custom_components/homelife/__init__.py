@@ -48,8 +48,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> bool:
     """Restore the room and expose the HomeLife sidebar panel."""
     data = hass.data[DOMAIN]
-    if data["room"] is not None:
-        return False
     runtime = RoomRuntime(hass)
     await runtime.async_load()
     await panel_custom.async_register_panel(
