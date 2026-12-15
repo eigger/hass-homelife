@@ -2,7 +2,16 @@ export function structureSignature(room) {
   const world = room?.apartment;
   if (!world) return "";
   return JSON.stringify([
-    world.spaces,
+    (world.spaces ?? []).map((s) => [
+      s.id,
+      s.kind,
+      s.x,
+      s.y,
+      s.width,
+      s.height,
+      s.wallpaper ?? "default",
+      s.floor ?? "default",
+    ]),
     world.doors,
     world.openings,
     world.furniture,
@@ -28,6 +37,7 @@ export function liveStateSignature(room) {
   const world = room?.apartment;
   if (!world) return "";
   return JSON.stringify([
+    (world.spaces ?? []).map((s) => [s.id, Boolean(s.lit)]),
     (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null]),
     world.bindings ?? null,
     room.lamp?.state ?? null,

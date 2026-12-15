@@ -14,7 +14,7 @@ function sampleRoom() {
     resident: { activity: "read", position: [47, 67], sleepy: false, visit: null, player: { reaction: null } },
     book: { trace: { location: "desk", at: "2026-01-01T00:00:00Z" } },
     apartment: {
-      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3, wallpaper: "cream", floor: "oak" }],
+      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3, wallpaper: "cream", floor: "oak", lit: false, name: "Bedroom", area_id: "area_1" }],
       doors: [],
       openings: [{ id: "op1", room_id: "home", kind: "window", side: "north", offset: 1 }],
       furniture: [{ id: "f1", kind: "sofa", room_id: "home", x: 50, y: 60 }],
@@ -33,6 +33,9 @@ test("structureSignature ignores live light/binding/resident state changes while
   const baseLive = liveStateSignature(base);
 
   const liveChanged = sampleRoom();
+  liveChanged.apartment.spaces[0].lit = true;
+  liveChanged.apartment.spaces[0].name = "Renamed";
+  liveChanged.apartment.spaces[0].area_id = "area_2";
   liveChanged.apartment.lights[0].state = "off";
   liveChanged.apartment.bindings["furniture:f1"].state = "23.1";
   liveChanged.apartment.labels["furniture:f1"] = "Renamed Label";
@@ -77,6 +80,14 @@ test("ResourcePool deduplicates cached geometries and materials and makeEdgesGeo
   const m2 = pool.getStandardMat("#d57a62", 0.85, 0);
   assert.equal(m1, m2);
   assert.ok(pool.sharedMaterials.has(m1));
+
+  // Dynamically created pooled materials must survive disposeObjectTree.
+  let pooledDisposed = false;
+  m1.addEventListener("dispose", () => { pooledDisposed = true; });
+  const pooledGroup = new THREE.Group();
+  pooledGroup.add(new THREE.Mesh(rb1, m1));
+  disposeObjectTree(pooledGroup, pool.sharedMaterials, pool.sharedGeometries);
+  assert.equal(pooledDisposed, false);
 
   const src = new THREE.BoxGeometry(1, 1, 1);
   let srcDisposed = false;

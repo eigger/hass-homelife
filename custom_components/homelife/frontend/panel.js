@@ -93,10 +93,38 @@ class HomeLifePanel extends HTMLElement {
     });
   }
 
+  _hassVisualKey(hass) {
+    if (!hass) return "";
+    const states = hass.states ?? {};
+    const sun = states["sun.sun"];
+    const cfg = hass.config;
+    const parts = [
+      cfg?.latitude ?? "",
+      cfg?.longitude ?? "",
+      cfg?.unit_system?.temperature ?? "",
+      sun?.state ?? "",
+      sun?.attributes?.elevation ?? "",
+      sun?.attributes?.azimuth ?? "",
+    ];
+    for (const key in states) {
+      if (!key.startsWith("weather.")) continue;
+      const st = states[key];
+      parts.push(
+        key,
+        st?.state ?? "",
+        st?.attributes?.temperature ?? "",
+        st?.attributes?.temperature_unit ?? "",
+        st?.attributes?.friendly_name ?? "",
+      );
+    }
+    return parts.join("|");
+  }
+
   set hass(hass) {
     const connectionChanged = this._hass?.connection !== hass?.connection;
     this._hass = hass;
     if (!hass) {
+      this._lastHassKey = "";
       this.endSubscription();
       this.unwatchConnection();
       this.render();
@@ -110,10 +138,20 @@ class HomeLifePanel extends HTMLElement {
       ? "ko"
       : "en";
     const languageChanged = this.language !== language;
+    const visualKey = this._hassVisualKey(hass);
+    const visualChanged = visualKey !== this._lastHassKey;
+    this._lastHassKey = visualKey;
     this.find("ha-menu-button").hass = hass;
-    if (languageChanged) this.translate(language);
-    if (connectionChanged && this.isConnected) this.watchConnection();
-    this.render();
+    if (languageChanged) this.translate(language, false);
+    if (connectionChanged && this.isConnected) {
+      this.watchConnection();
+      this._renderedOnce = true;
+      return;
+    }
+    if (!this._renderedOnce || languageChanged || visualChanged) {
+      this._renderedOnce = true;
+      this.render();
+    }
   }
 
   set narrow(value) {
@@ -176,15 +214,16 @@ class HomeLifePanel extends HTMLElement {
     clearTimeout(this.retry);
   }
 
-  translate(language) {
+  translate(language, shouldRender = true) {
     this.language = language;
+    this.diorama.language = language;
     this.setAttribute("lang", language);
     this.copy = messages[language];
     this.shadowRoot.querySelectorAll("[data-text]").forEach((node) => {
       node.textContent = this.copy[node.dataset.text];
     });
     this.find(".view-switch").setAttribute("aria-label", this.copy.view);
-    this.render();
+    if (shouldRender) this.render();
   }
 
   async subscribe() {
@@ -197,7 +236,7 @@ class HomeLifePanel extends HTMLElement {
       const unsubscribe = await this.connection.subscribeMessage(
         (room) => {
           if (this.subscription !== subscription) return;
-          if (room?.book.trace?.at !== this.room?.book.trace?.at) {
+          if (room?.book?.trace?.at !== this.room?.book?.trace?.at) {
             this.diorama.reasonOpen = false;
           }
           this.room = room;
@@ -315,6 +354,7 @@ class HomeLifePanel extends HTMLElement {
   render() {
     const { room, copy } = this;
     if (!copy) return;
+    this.diorama.setLoadError(Boolean(this.loadError));
     this.diorama.update(room, this._hass, copy, this.live, this.pending);
     this.find("h1").textContent = this.diorama.headingTitle() || copy.homeLayout;
     const wholeHomeBtn = this.find("[data-action=whole-home]");

@@ -107,3 +107,101 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
     }
   } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 });
+
+test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dialog, and auto-expands mobile inspector", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.stack || error.message));
+    page.on("response", (response) => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.firstFrameRendered);
+
+    // Seed real furniture (triggers GLTF loads), non-first-side window, light, and resident room_id.
+    await page.evaluate(() => {
+      const s = window.fixture.state;
+      s.apartment.furniture = [
+        { id: "f_sofa", room_id: "home", kind: "sofa", x: 35, y: 65 },
+        { id: "f_bed", room_id: "home", kind: "bed", x: 80, y: 40 },
+      ];
+      s.apartment.furniture_sizes = { sofa: [42, 24], bed: [28, 42] };
+      s.apartment.openings = [
+        { id: "op_win", room_id: "kitchen", side: "east", offset: 1, kind: "window" },
+      ];
+      s.apartment.lights = [
+        { id: "l_kit", room_id: "kitchen", x: 50, y: 50, state: "off", entity_id: null },
+      ];
+      s.apartment.residents[0].room_id = "kitchen";
+      window.fixture.publish();
+    });
+
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      const p = d?.renderer?.getAssetProgress?.();
+      return p && p.total >= 2 && p.pending === 0 && d.loadingEl?.hidden && d.assetProgressEl?.hidden;
+    });
+
+    const checks = await page.evaluate(async () => {
+      const panel = document.querySelector("homelife-panel");
+      const d = panel.diorama;
+      const sr = panel.shadowRoot;
+      d.setEditing(true);
+
+      // 1. Resident edit preserves kind ("cat") and room_id ("kitchen") on first open.
+      sr.querySelector('[data-diorama-action="edit-tab"][data-edit-tab="residents"]').click();
+      sr.querySelector('[data-diorama-action="edit-resident"][data-resident-id="cat1"]').click();
+      const resForm = sr.querySelector(".plan-resident-form");
+      const residentSelects = { kind: resForm.elements.resKind.value, room: resForm.elements.resRoom.value };
+      sr.querySelector('[data-diorama-action="cancel-resident"]').click();
+
+      // 2. Opening move preserves room ("kitchen"), side ("east"), offset ("1") on first open.
+      sr.querySelector('[data-diorama-action="edit-tab"][data-edit-tab="objects"]').click();
+      d.selectRoom("kitchen", undefined, undefined, "op_win");
+      sr.querySelector('[data-diorama-action="move-object"]').click();
+      const opForm = sr.querySelector(".opening-placement");
+      const openingSelects = {
+        room: opForm.elements.room.value,
+        side: opForm.elements.side.value,
+        offset: opForm.elements.offset.value,
+      };
+      sr.querySelector(".diorama-workspace").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const cancelledByEsc = d.openingDraftKind === null;
+
+      // 3. Delete confirmation opens non-blocking <dialog class="confirm-dialog"> and cancels cleanly.
+      d.selectRoom("home", undefined, "f_sofa");
+      sr.querySelector('[data-diorama-action="delete-object"]').click();
+      const dialog = sr.querySelector(".confirm-dialog");
+      const dialogOpened = dialog.open === true;
+      sr.querySelector('[data-diorama-action="confirm-cancel"]').click();
+      const dialogClosed = dialog.open === false;
+
+      // 4. Mobile tap on 3D furniture in Edit mode auto-expands collapsed sidebar.
+      const sidebar = sr.querySelector(".diorama-sidebar");
+      sidebar.setAttribute("data-collapsed", "");
+      const oldPick = d.renderer.pickAt;
+      d.renderer.pickAt = () => ({ type: "furniture", id: "f_sofa", roomId: "home" });
+      d.handleCanvasTap(100, 100);
+      d.renderer.pickAt = oldPick;
+      const expandedOnMobile = !sidebar.hasAttribute("data-collapsed");
+
+      return { residentSelects, openingSelects, cancelledByEsc, dialogOpened, dialogClosed, expandedOnMobile };
+    });
+
+    assert.deepEqual(checks, {
+      residentSelects: { kind: "cat", room: "kitchen" },
+      openingSelects: { room: "kitchen", side: "east", offset: "1" },
+      cancelledByEsc: true,
+      dialogOpened: true,
+      dialogClosed: true,
+      expandedOnMobile: true,
+    });
+    assert.deepEqual(errors, []);
+    await page.close();
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

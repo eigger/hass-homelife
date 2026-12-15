@@ -189,7 +189,8 @@ class ResidentsMixin:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
 
     def _advance_world(self, now: float, *, schedule_save: bool = True) -> None:
-        """Advance social ties, needs and memories to now (explicit sim step)."""
+        """Advance social ties, needs, activity plans, seasons and memories to now."""
+        self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
             return
         advance_social(self.apartment.residents, list(self.apartment.spaces), now)
@@ -201,6 +202,7 @@ class ResidentsMixin:
                     dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
                 ),
             )
+        self._plan_residents(now)
         self._collect_memories(now, schedule_save=schedule_save)
 
     def _collect_memories(self, now: float, *, schedule_save: bool = True) -> None:
@@ -264,7 +266,7 @@ class ResidentsMixin:
         year = local.year + (1 if local.month == 12 else 0)
         return season, f"{year}:{season}"
 
-    def _record_season(self, now: float) -> str:
+    def _record_season(self, now: float, *, schedule_save: bool = True) -> str:
         season, marker = self._season(now)
         if marker != self.season_marker:
             self.season_marker = marker
@@ -275,7 +277,8 @@ class ResidentsMixin:
                 room_id=ROOM_ID,
                 event=f"season_{season}",
             )
-            self.store.async_delay_save(self._storage_data, 1)
+            if schedule_save:
+                self.store.async_delay_save(self._storage_data, 1)
         return season
 
     def _resident_visit(self, now: float) -> tuple[dict[str, Any] | None, float | None]:

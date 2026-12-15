@@ -12,6 +12,43 @@ import {
   twilightFactor,
 } from "./astronomy.js";
 
+export function skyBowlPosition(
+  altitudeDeg,
+  azimuthDeg,
+  radius,
+  heading = "south",
+  yBase = 1.56,
+  ySpan = 1.08,
+  minHorizFrac = 0.50,
+) {
+  const altRad = (Math.max(0, altitudeDeg) * Math.PI) / 180;
+  const horizR = radius * (minHorizFrac + (1 - minHorizFrac) * Math.cos(altRad));
+  const unit = horizontalToSkyVector(0, azimuthDeg, horizR, heading);
+  return {
+    x: unit.x,
+    y: yBase + Math.sin(altRad) * ySpan,
+    z: unit.z,
+  };
+}
+
+export function dioramaLightElevation(altitudeDeg, minElev = 58, maxElev = 80) {
+  const clamped = Math.max(0, Math.min(90, Number.isFinite(altitudeDeg) ? altitudeDeg : 0));
+  return minElev + (clamped / 90) * (maxElev - minElev);
+}
+
+function pinSkyBackdropDepth(mat) {
+  mat.depthTest = true;
+  mat.depthWrite = false;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      "#include <project_vertex>\nif (gl_Position.w > 0.0) { gl_Position.z = gl_Position.w * 0.9998; }",
+    );
+  };
+  mat.customProgramCacheKey = () => "homelife-sky-backdrop-depth";
+  return mat;
+}
+
 const WEATHER_THEMES = {
   day: {
     skyTop: "#6ca6d4",
@@ -326,7 +363,7 @@ export class SceneEnvironmentMethods {
     // 3D Crescent Moon (dynamic lunar phase texture)
     this.moonGroup = new THREE.Group();
     this.moonGroup.position.set(4.35, 2.05, -2.1);
-    this.moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.kit.texMoon, transparent: true, depthWrite: false }));
+    this.moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._getMoonPhaseTexture(0.5), transparent: true, depthWrite: false }));
     this.moonSprite.scale.set(1.85, 1.85, 1);
     this.moonGroup.add(this.moonSprite);
     this.skyFxGroup.add(this.moonGroup);
@@ -339,9 +376,9 @@ export class SceneEnvironmentMethods {
     ];
     for (const spec of [
       { x: -4.1, y: 1.98, z: -2.2, s: 0.92, speed: 0.14 },
-      { x: -1.1, y: 2.22, z: -2.7, s: 1.08, speed: 0.1 },
+      { x: -1.1, y: 2.04, z: -2.5, s: 1.08, speed: 0.1 },
       { x: 2.0, y: 2.08, z: -2.4, s: 0.86, speed: 0.12 },
-      { x: -2.7, y: 2.28, z: -3.1, s: 0.98, speed: 0.09 },
+      { x: -2.7, y: 2.08, z: -2.6, s: 0.98, speed: 0.09 },
     ]) {
       const cg = new THREE.Group();
       cg.position.set(spec.x, spec.y, spec.z);
@@ -420,29 +457,31 @@ export class SceneEnvironmentMethods {
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
     starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
-    this.starMat = new THREE.PointsMaterial({
+    this.starMat = pinSkyBackdropDepth(new THREE.PointsMaterial({
       vertexColors: true,
       map: this.kit.texParticle,
       size: 0.26,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
-    });
+    }));
     this.starSystem = new THREE.Points(starGeo, this.starMat);
     this.starSystem.frustumCulled = false;
+    this.starSystem.renderOrder = -10;
     this.weatherFxGroup.add(this.starSystem);
 
     const linePos = new Float32Array(CONSTELLATION_LINES.length * 6);
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
-    this.constellationMat = new THREE.LineBasicMaterial({
+    this.constellationMat = pinSkyBackdropDepth(new THREE.LineBasicMaterial({
       color: "#a8cdf8",
       transparent: true,
       opacity: 0.34,
       depthWrite: false,
-    });
+    }));
     this.constellationLines = new THREE.LineSegments(lineGeo, this.constellationMat);
     this.constellationLines.frustumCulled = false;
+    this.constellationLines.renderOrder = -11;
     this.weatherFxGroup.add(this.constellationLines);
 
     // Night garden fireflies
@@ -501,15 +540,8 @@ export class SceneEnvironmentMethods {
     if (this.starSystem) this._updateCelestialSky();
   }
 
-  _skyBowlPosition(altitudeDeg, azimuthDeg, radius, heading, yBase = 0.4, ySpan = 1.9) {
-    const altRad = (Math.max(0, altitudeDeg) * Math.PI) / 180;
-    const horizR = radius * (0.88 + 0.12 * Math.cos(altRad));
-    const unit = horizontalToSkyVector(0, azimuthDeg, horizR, heading);
-    return {
-      x: unit.x,
-      y: yBase + Math.sin(altRad) * ySpan,
-      z: unit.z,
-    };
+  _skyBowlPosition(altitudeDeg, azimuthDeg, radius, heading, yBase = 1.56, ySpan = 1.08, minHorizFrac = 0.50) {
+    return skyBowlPosition(altitudeDeg, azimuthDeg, radius, heading, yBase, ySpan, minHorizFrac);
   }
 
   _getMoonPhaseTexture(phase) {
@@ -599,11 +631,12 @@ export class SceneEnvironmentMethods {
 
     // 2. Real Sun & Moon 3D position + directional shadow vector
     const skyScale = Math.min(1.4, skyR / 5.5);
-    const sunPos = this._skyBowlPosition(sun.altitudeDeg, sun.azimuthDeg, skyR * 0.96, heading, -0.35, 1.55 * skyScale);
+    const celestialR = Math.max(2.15, Math.min(3.1, skyR * 0.40));
+    const sunPos = this._skyBowlPosition(sun.altitudeDeg, sun.azimuthDeg, celestialR, heading, 1.56, 1.08 * skyScale, 0.50);
     this.sunGroup.position.set(sunPos.x, sunPos.y, sunPos.z);
     this.sunGroup.visible = !isNightSky && sun.altitudeDeg > -2 && ["day", "cloud", "neutral"].includes(this.weather?.sky);
 
-    const moonPos = this._skyBowlPosition(moon.altitudeDeg, moon.azimuthDeg, skyR * 0.96, heading, -0.35, 1.55 * skyScale);
+    const moonPos = this._skyBowlPosition(moon.altitudeDeg, moon.azimuthDeg, celestialR, heading, 1.56, 1.08 * skyScale, 0.50);
     this.moonGroup.position.set(moonPos.x, moonPos.y, moonPos.z);
     if (this.moonSprite) {
       const phaseTex = this._getMoonPhaseTexture(moon.phase);
@@ -615,8 +648,8 @@ export class SceneEnvironmentMethods {
     this.moonGroup.visible = moon.altitudeDeg > 0 && (isNightSky || sun.altitudeDeg < 2);
 
     const lightElev = sun.altitudeDeg > -4
-      ? Math.max(18, sun.altitudeDeg)
-      : (moon.altitudeDeg > 4 ? Math.max(20, moon.altitudeDeg) : 42);
+      ? dioramaLightElevation(sun.altitudeDeg, 58, 80)
+      : (moon.altitudeDeg > 4 ? dioramaLightElevation(moon.altitudeDeg, 58, 78) : 66);
     const lightAzim = sun.altitudeDeg > -4
       ? sun.azimuthDeg
       : (moon.altitudeDeg > 4 ? moon.azimuthDeg : 210);
@@ -652,7 +685,7 @@ export class SceneEnvironmentMethods {
       this.constellationMat.opacity = 0.34 * fade;
 
       const lst = localSiderealTimeRad(date, lon);
-      const starR = skyR * 1.05;
+      const starR = skyR * 0.95;
       const posAttr = this.starSystem.geometry.attributes.position;
       const posArr = posAttr.array;
       const visibleCoords = new Float32Array(STARS.length * 3);
@@ -662,7 +695,7 @@ export class SceneEnvironmentMethods {
         const [, raH, decD] = STARS[i];
         const hz = equatorialToHorizontal((raH * Math.PI) / 12, (decD * Math.PI) / 180, lat, lst);
         if (hz.altitudeDeg >= 2) {
-          const p = this._skyBowlPosition(hz.altitudeDeg, hz.azimuthDeg, starR, heading, -0.45, 1.65 * skyScale);
+          const p = this._skyBowlPosition(hz.altitudeDeg, hz.azimuthDeg, starR, heading, 0.85, 2.4 * skyScale, 0.22);
           posArr[i * 3] = p.x;
           posArr[i * 3 + 1] = p.y;
           posArr[i * 3 + 2] = p.z;

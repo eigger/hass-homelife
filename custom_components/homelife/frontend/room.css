@@ -9,15 +9,16 @@
   );
   min-height: 0;
   overflow: hidden;
-  color-scheme: dark;
-  color: #f2ebda;
-  background: #242922;
+  color: var(--primary-text-color, #f2ebda);
+  background: var(--primary-background-color, #242922);
   font:
-    500 15px/1.5 system-ui,
+    500 15px/1.5 var(--paper-font-body1_-_font-family, system-ui),
     sans-serif;
-  --muted: #c4c4ae;
-  --lime: #d3dfad;
-  --line: #505743;
+  --muted: var(--secondary-text-color, #c4c4ae);
+  --lime: var(--accent-color, #d3dfad);
+  --line: var(--divider-color, #505743);
+  --surface: var(--card-background-color, #2c3329);
+  --surface-alt: var(--secondary-background-color, #1e241d);
 }
 * {
   box-sizing: border-box;
@@ -48,12 +49,13 @@ input:focus-visible {
   align-items: center;
   height: var(--header-height, 56px);
   padding-inline: var(--ha-space-3, 12px);
-  border-bottom: 1px solid #3a4033;
-  background: #1d221c;
+  border-bottom: 1px solid var(--line);
+  background: var(--app-header-background-color, #1d221c);
+  color: var(--app-header-text-color, var(--primary-text-color, #e9e6d6));
 }
 .bar ha-menu-button {
   flex: none;
-  color: #e9e6d6;
+  color: inherit;
 }
 .bar-title {
   display: flex;
@@ -77,8 +79,8 @@ input:focus-visible {
   padding: 2px 7px;
   border: 1px solid var(--line);
   border-radius: 9999px;
-  color: #e0e9c5;
-  background: #343b2f;
+  color: var(--primary-text-color, #e0e9c5);
+  background: var(--surface-alt);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
@@ -130,7 +132,7 @@ h2 {
   padding: 6px 13px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #2c3329;
+  background: var(--surface);
   white-space: nowrap;
 }
 .view-switch {
@@ -139,7 +141,7 @@ h2 {
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #1e241d;
+  background: var(--surface-alt);
 }
 .view-switch button {
   flex: 1;
@@ -152,7 +154,7 @@ h2 {
 }
 .view-switch button[aria-pressed="true"] {
   background: var(--lime);
-  color: #27311f;
+  color: var(--text-accent-color, #27311f);
   font-weight: 600;
 }
 .view-switch button:disabled,
@@ -167,28 +169,6 @@ button:not(:disabled):hover {
   display: grid;
   gap: 10px;
 }
-.lamp-controls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
-  gap: 8px;
-}
-.lamp-controls:has(.lamp-toggle[hidden]) .connection,
-.lamp-controls:has(.connection[hidden]) .lamp-toggle {
-  grid-column: 1 / -1;
-}
-.device {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  min-width: 0;
-}
-.device strong,
-.device span {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.device i,
 .fixture-switches button::before {
   flex: none;
   width: 7px;
@@ -197,12 +177,9 @@ button:not(:disabled):hover {
   border-radius: 50%;
   background: #a0a48f;
 }
-.device[data-light="on"] i,
 .fixture-switches [data-state="on"]::before {
   background: #f3d583;
 }
-.lamp-state,
-.resident-status,
 .no-fixtures {
   margin: 0;
   color: var(--muted);
@@ -227,16 +204,16 @@ button:not(:disabled):hover {
 .error,
 .panel-status {
   margin: 0 0 12px;
-  color: #ffbfad;
+  color: var(--error-color, #ffbfad);
   font-size: 14px;
 }
 .panel-status {
   color: var(--muted);
 }
 dialog {
-  color: #f4e9d4;
-  background: #2c3329;
-  border: 1px solid #676d56;
+  color: var(--primary-text-color, #f4e9d4);
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 15px;
   padding: 22px;
   width: min(calc(100% - 28px), 420px);
@@ -254,7 +231,7 @@ dialog select {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #333b2e;
+  background: var(--surface-alt);
   color: inherit;
 }
 dialog select {
@@ -263,13 +240,13 @@ dialog select {
   margin-top: 7px;
   min-height: 42px;
   padding-inline: 8px;
-  border: 1px solid #676d56;
-  background: #21281e;
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
 }
 dialog button[type="submit"]:not(:disabled) {
   background: var(--lime);
   border-color: var(--lime);
-  color: #27311f;
+  color: var(--text-accent-color, #27311f);
   font-weight: 600;
 }
 .dialog-status {
@@ -303,10 +280,10 @@ dialog button[type="submit"]:not(:disabled) {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #30382b;
+  background: var(--surface);
 }
 .onboarding h2 { font-size: 16px; }
-.onboarding p { margin: 0; color: #e2e8d8; }
+.onboarding p { margin: 0; color: var(--muted); }
 .onboarding div { display: flex; flex-wrap: wrap; gap: 8px; }
-.onboarding button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: #3d4934; }
+.onboarding button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-alt); }
 .onboarding:has(~ .diorama-workspace[data-viewing]) { display: none; }

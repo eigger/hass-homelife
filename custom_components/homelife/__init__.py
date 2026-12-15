@@ -26,13 +26,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
     url = f"/{DOMAIN}_frontend/{version}"
+    frontend_dir = str(Path(__file__).parent / "frontend")
     await hass.http.async_register_static_paths(
         [
+            StaticPathConfig(url, frontend_dir, cache_headers=True),
             StaticPathConfig(
-                url,
-                str(Path(__file__).parent / "frontend"),
-                cache_headers=True,
-            )
+                f"/{DOMAIN}_frontend/latest", frontend_dir, cache_headers=False
+            ),
         ]
     )
     hass.data[DOMAIN] = {

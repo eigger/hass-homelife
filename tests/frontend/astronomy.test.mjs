@@ -10,6 +10,7 @@ import {
   horizontalToSkyVector,
   twilightFactor,
 } from "../../custom_components/homelife/frontend/scene/astronomy.js";
+import { skyBowlPosition, dioramaLightElevation } from "../../custom_components/homelife/frontend/scene/environment.js";
 
 test("constellation catalog has valid unique star IDs and valid line endpoints", () => {
   const ids = new Set();
@@ -88,4 +89,63 @@ test("computeMoonState, resolveSunPosition, and twilightFactor return bounded va
   assert.equal(twilightFactor(20).mode, "day");
   assert.equal(twilightFactor(2).mode, "twilight");
   assert.equal(twilightFactor(-12).mode, "night");
+});
+
+test("skyBowlPosition keeps positive-altitude sun above house walls and within default camera frustum", () => {
+  const low = skyBowlPosition(8, 180, 2.2, "south", 1.56, 1.08, 0.50);
+  const winterNoon = skyBowlPosition(29, 180, 2.2, "south", 1.56, 1.08, 0.50);
+  const moonMid = skyBowlPosition(45.6, 171.5, 2.2, "south", 1.56, 1.08, 0.50);
+  const summerNoon = skyBowlPosition(72, 180, 2.2, "south", 1.56, 1.08, 0.50);
+  assert.ok(low.y > 1.54, `Expected low sun above walls, got ${low.y}`);
+  assert.ok(winterNoon.y > 2.0 && summerNoon.y > winterNoon.y);
+  assert.ok(Math.hypot(summerNoon.x, summerNoon.z) < Math.hypot(winterNoon.x, winterNoon.z));
+  assert.ok(Math.hypot(winterNoon.x, winterNoon.z) < Math.hypot(low.x, low.z));
+
+  const tanHalfFov = Math.tan((34 * Math.PI) / 360);
+  const phi = 0.86;
+  const radius = 10.8;
+  const target = { x: 0, y: 0.24, z: -0.08 };
+  const cam = {
+    x: 0,
+    y: target.y + radius * Math.cos(phi),
+    z: target.z + radius * Math.sin(phi),
+  };
+  const fLen = Math.hypot(target.y - cam.y, target.z - cam.z);
+  const fy = (target.y - cam.y) / fLen;
+  const fz = (target.z - cam.z) / fLen;
+  const uy = -fz;
+  const uz = fy;
+  const projectNdcY = (p) => {
+    const dy = p.y - cam.y;
+    const dz = p.z - cam.z;
+    const depth = dy * fy + dz * fz;
+    const up = dy * uy + dz * uz;
+    return up / (depth * tanHalfFov);
+  };
+
+  for (const [label, pt] of [
+    ["low", low],
+    ["winterNoon", winterNoon],
+    ["moonMid", moonMid],
+    ["summerNoon", summerNoon],
+  ]) {
+    const ndcY = projectNdcY(pt);
+    assert.ok(ndcY >= 0.60 && ndcY <= 0.88, `Expected ${label} ndcY in [0.60, 0.88], got ${ndcY}`);
+  }
+});
+
+test("dioramaLightElevation lifts directional light overhead to keep wall shadows compact", () => {
+  const lowElev = dioramaLightElevation(5);
+  const winterNoonElev = dioramaLightElevation(29);
+  const summerNoonElev = dioramaLightElevation(72);
+
+  assert.ok(lowElev >= 58 && lowElev <= 80);
+  assert.ok(winterNoonElev > lowElev && winterNoonElev <= 80);
+  assert.ok(summerNoonElev > winterNoonElev && summerNoonElev <= 80);
+
+  const wallH = 1.54;
+  const shadowLen = (deg) => wallH / Math.tan((deg * Math.PI) / 180);
+  assert.ok(shadowLen(lowElev) < 1.0, `Expected low-sun shadow < 1.0m, got ${shadowLen(lowElev)}`);
+  assert.ok(shadowLen(winterNoonElev) < 0.75, `Expected winter-noon shadow < 0.75m, got ${shadowLen(winterNoonElev)}`);
+  assert.ok(shadowLen(summerNoonElev) < 0.45, `Expected summer-noon shadow < 0.45m, got ${shadowLen(summerNoonElev)}`);
 });

@@ -161,13 +161,19 @@ class LightingMixin:
             service = "unlock" if state.state in ("locked", "locking") else "lock"
         else:
             raise HomeAssistantError("invalid_entity")
-        await self.hass.services.async_call(
-            domain,
-            service,
-            {"entity_id": entity_id},
-            blocking=True,
-            context=context,
-        )
+        if entity_id in self._toggling_entities:
+            raise HomeAssistantError("light_busy")
+        self._toggling_entities.add(entity_id)
+        try:
+            await self.hass.services.async_call(
+                domain,
+                service,
+                {"entity_id": entity_id},
+                blocking=True,
+                context=context,
+            )
+        finally:
+            self._toggling_entities.discard(entity_id)
 
     @callback
     def async_bind_fixture(self, light_id: str, entity_id: str | None) -> None:
@@ -254,8 +260,19 @@ class LightingMixin:
             return self._light_states.get(fixture.entity_id, "unavailable")
         return STATE_ON if fixture.on else STATE_OFF
 
+    def _lit_rooms(self) -> set[str]:
+        lit_rooms = set()
+        if self.light == STATE_ON:
+            lit_rooms.add(self.lamp_room_id or ROOM_ID)
+        for fixture in self.apartment.lights.values():
+            if self._fixture_state(fixture) == STATE_ON:
+                lit_rooms.add(fixture.room_id)
+        return lit_rooms
+
     def _bedroom_lit(self) -> bool:
-        return self.light == STATE_ON or any(
+        return (
+            self.light == STATE_ON and (self.lamp_room_id or ROOM_ID) == ROOM_ID
+        ) or any(
             fixture.room_id == ROOM_ID and self._fixture_state(fixture) == STATE_ON
             for fixture in self.apartment.lights.values()
         )
@@ -283,8 +300,25 @@ class LightingMixin:
             for entity_id in light_entities
         }
         self._bound_entities = set(self.apartment.bindings.values())
+        weather_entity = getattr(self, "weather_entity_id", None)
+        if weather_entity is None:
+            candidates = sorted(
+                self.hass.states.async_all("weather"),
+                key=lambda st: st.entity_id,
+            )
+            weather_entity = next(
+                (
+                    st.entity_id
+                    for st in candidates
+                    if st.state not in ("unknown", "unavailable", "")
+                ),
+                candidates[0].entity_id if candidates else None,
+            )
+        self._watched_weather = weather_entity
         self.light = self._light_states.get(self.room.light_id, "unavailable")
         watched = light_entities | self._bound_entities
+        if weather_entity:
+            watched = watched | {weather_entity}
         if watched:
             self._light_listener = async_track_state_change_event(
                 self.hass, watched, self._light_changed
@@ -316,8 +350,11 @@ class LightingMixin:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
         if entity_id not in self._light_states:
-            if entity_id in self._bound_entities and _bound_state_changed(
-                event.data["old_state"], event.data["new_state"]
+            if entity_id == self._watched_weather or (
+                entity_id in self._bound_entities
+                and _bound_state_changed(
+                    event.data["old_state"], event.data["new_state"]
+                )
             ):
                 self._throttle_publish()
             return

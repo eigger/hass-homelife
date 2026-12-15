@@ -12,6 +12,7 @@ import { ViewResidentMethods } from "./view/residents.js";
 import { ViewJournalMethods } from "./view/journal.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { installMixin } from "./class-mixin.js";
+import { computeLoadingState } from "./loading-progress.js";
 export { dioramaLayout } from "./view/layout.js";
 
 const hasWeather = (state) => state && !["unknown", "unavailable", ""].includes(state.state);
@@ -101,6 +102,12 @@ export class DioramaView {
     this.journalDrawerEl = this.find(".diorama-journal-drawer");
     this.liveStatusEl = this.find(".diorama-live-status");
     this.fallbackEl = this.find(".diorama-fallback");
+    this.loadingEl = this.find(".diorama-loading");
+    this.assetProgressEl = this.find(".diorama-asset-progress");
+    this.firstFrameRendered = false;
+    this.loadError = false;
+    this.language = "en";
+    this.tempUnit = "°C";
 
     this.source.addEventListener("change", () =>
       this.request("set_weather_source", { entity_id: this.source.value || null }),
@@ -210,11 +217,35 @@ export class DioramaView {
     this.find(".plan-resident-form").addEventListener("submit", (event) => void this.saveResident(event));
     root.addEventListener("click", (event) => void this.clicked(event));
     root.addEventListener("keydown", (event) => {
+      const tab = event.target.closest?.('[role="tab"]');
+      if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        const tablist = tab.closest('[role="tablist"]');
+        const tabs = [...(tablist?.querySelectorAll('[role="tab"]:not([hidden])') ?? [])];
+        const idx = tabs.indexOf(tab);
+        if (idx >= 0 && tabs.length > 1) {
+          const next = event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? tabs.length - 1
+              : (idx + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+          tabs[next].focus();
+          tabs[next].click();
+          event.preventDefault();
+          return;
+        }
+      }
       if (event.key !== "Escape") return;
       const camera = this.find(".camera-settings");
       if (camera.open && camera.contains(event.target)) {
         camera.open = false;
         camera.querySelector("summary").focus();
+        event.preventDefault();
+      } else if (this.journalOpen) {
+        this.journalOpen = false;
+        this.refresh();
+        this.find('[data-diorama-action="journal"]')?.focus();
+        this.overlayCache = null;
+        this.wake();
         event.preventDefault();
       } else if (this.residentCardOpen && this.find(".live-residents").contains(event.target)) {
         this.residentCardOpen = false;
@@ -222,6 +253,17 @@ export class DioramaView {
         this.portraitButtons.get(this.selectedResidentId)?.focus();
         this.overlayCache = null;
         this.wake();
+        event.preventDefault();
+      } else if (this.draft) {
+        this.cancelPlacement(true);
+        event.preventDefault();
+      } else if (this.openingDraftKind) {
+        this.cancelOpeningPlacement(true);
+        event.preventDefault();
+      } else if (this.mode) {
+        this.mode = "";
+        this.addKind = null;
+        this.refresh();
         event.preventDefault();
       }
     });
@@ -261,6 +303,7 @@ export class DioramaView {
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
       this.renderer.onAssetUpgrade = () => this.wake();
+      this.renderer.onAssetProgress = () => this.updateLoadingProgress();
       this.renderer.setSkyHeading(this.skyHeading);
       this.renderer.setQuality(this.quality);
       this.renderer.setAutoCutaway(this.autoCutaway);
@@ -279,7 +322,54 @@ export class DioramaView {
       if (this.liveStatusEl) this.liveStatusEl.hidden = true;
     }
     this.root.toggleAttribute("data-fallback", this.rendererFailed);
+    this.updateLoadingProgress();
     return this.renderer;
+  }
+
+  setLoadError(hasError) {
+    this.loadError = Boolean(hasError);
+    this.updateLoadingProgress();
+  }
+
+  updateLoadingProgress() {
+    const state = computeLoadingState({
+      hasRoom: Boolean(this.room?.apartment),
+      firstFrameRendered: this.firstFrameRendered,
+      rendererFailed: this.rendererFailed,
+      contextLost: this.contextLost,
+      hasError: this.loadError,
+      assetProgress: this.renderer?.getAssetProgress?.(),
+    });
+    if (this.loadingEl) {
+      this.loadingEl.hidden = !state.showOverlay;
+      if (state.showOverlay) {
+        const title = this.loadingEl.querySelector(".loading-title");
+        const bar = this.loadingEl.querySelector(".loading-bar");
+        const label = this.loadingEl.querySelector(".loading-label");
+        const copy = this.copy;
+        if (title && copy?.loadingHome) title.textContent = copy.loadingHome;
+        if (bar) bar.value = state.percent;
+        if (label) {
+          label.textContent = state.stage === "connecting"
+            ? (copy?.loadingConnecting ?? "Connecting…")
+            : (copy?.loadingScene ?? "Preparing 3D diorama…");
+        }
+      }
+    }
+    if (this.assetProgressEl) {
+      this.assetProgressEl.hidden = !state.showAssetPill;
+      if (state.showAssetPill) {
+        const label = this.assetProgressEl.querySelector(".asset-progress-label");
+        const bar = this.assetProgressEl.querySelector(".asset-progress-bar");
+        if (label) {
+          const template = this.copy?.loadingAssets ?? "Loading furniture models ({loaded}/{total})…";
+          label.textContent = template
+            .replace("{loaded}", String(state.loaded))
+            .replace("{total}", String(state.total));
+        }
+        if (bar) bar.value = state.percent;
+      }
+    }
   }
 
   connect() {
@@ -311,6 +401,11 @@ export class DioramaView {
     this.condition = undefined;
     this.rendererFailed = false;
     this.contextLost = false;
+    this.firstFrameRendered = false;
+    this.lastCelestialKey = "";
+    this.lastCelestialAt = 0;
+    this._lastCelestialInput = null;
+    this.overlayCache = null;
     this.season = undefined;
   }
 
@@ -444,16 +539,48 @@ export class DioramaView {
     }
   }
 
+  formatRoomTemp(tempC) {
+    if (!Number.isFinite(tempC)) return "";
+    if (this.tempUnit === "°F") {
+      return `${(tempC * 9 / 5 + 32).toFixed(1)}°F`;
+    }
+    return `${tempC}°C`;
+  }
+
+  confirmAction(message) {
+    const dialog = this.find(".confirm-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return Promise.resolve(typeof window?.confirm === "function" ? window.confirm(message) : true);
+    }
+    this.find(".confirm-dialog-message").textContent = message;
+    if (dialog.open) dialog.close("cancel");
+    return new Promise((resolve) => {
+      const onClose = () => {
+        dialog.removeEventListener("close", onClose);
+        resolve(dialog.returnValue === "confirm");
+      };
+      dialog.addEventListener("close", onClose);
+      dialog.showModal();
+    });
+  }
+
   update(room, hass, copy, live, pending) {
     this.copy = copy;
     this.live = live;
     this.pending = pending || !live;
+    if (hass) {
+      this.language = (hass.locale?.language ?? hass.language ?? "en").startsWith("ko") ? "ko" : "en";
+      this.tempUnit = hass.config?.unit_system?.temperature === "°F" ? "°F" : "°C";
+    }
 
+    const hadRenderer = Boolean(this.renderer);
     const renderer = this.ensureRenderer();
+    const rendererCreated = !hadRenderer && Boolean(renderer);
+    const roomChanged = room !== this.room || (Boolean(room?.apartment) && Boolean(renderer) && !this.signature);
     if (renderer && this.season !== room?.season) { this.season = room?.season; renderer.setSeason(this.season); }
     const world = room?.apartment;
 
-    if (room !== this.room || (world && renderer && !this.signature)) {
+    if (roomChanged) {
       this.room = room;
       this.world = world;
       if (world && !world.spaces.some(({ id }) => id === this.roomId)) {
@@ -493,43 +620,54 @@ export class DioramaView {
     const temperature = condition ? state.attributes?.temperature : undefined;
     const unit = state?.attributes?.temperature_unit ?? hass?.config?.unit_system?.temperature ?? "";
     const weather = weatherScene(condition);
-    if (condition !== this.condition) {
+    const conditionChanged = condition !== this.condition;
+    if (conditionChanged) {
       this.weather = weather;
       this.condition = condition;
       renderer?.setWeather(weather);
     }
+    let celestialChanged = false;
     if (renderer) {
       const lat = hass?.config?.latitude;
       const lon = hass?.config?.longitude;
       const sunState = hass?.states?.["sun.sun"];
+      this._lastCelestialInput = { lat, lon, sunState };
       const celestialKey = `${lat ?? ""},${lon ?? ""},${sunState?.attributes?.elevation ?? ""},${sunState?.attributes?.azimuth ?? ""},${this.skyHeading}`;
       const nowMs = Date.now();
       if (celestialKey !== this.lastCelestialKey || nowMs - this.lastCelestialAt > 60000) {
         this.lastCelestialKey = celestialKey;
         this.lastCelestialAt = nowMs;
         renderer.setCelestial({ lat, lon, sunState, heading: this.skyHeading });
+        celestialChanged = true;
       }
     }
-    this.root.dataset.sky = weather.sky;
-    this.root.dataset.condition = condition ?? "unavailable";
+    if (this.root.dataset.sky !== weather.sky) this.root.dataset.sky = weather.sky;
+    const nextCondAttr = condition ?? "unavailable";
+    if (this.root.dataset.condition !== nextCondAttr) this.root.dataset.condition = nextCondAttr;
 
     const status = condition
       ? copy.weatherConditions[condition] ?? condition
       : entities.length || preference ? copy.weatherUnavailable : copy.weatherMissing;
     const summary = [status, Number.isFinite(temperature) ? `${temperature}${unit}` : ""].filter(Boolean).join(" · ");
     this.setText(".weather-current", condition ? summary : copy.weatherCompact);
-    this.find(".diorama-weather").setAttribute("aria-label", summary);
+    const weatherEl = this.find(".diorama-weather");
+    if (weatherEl.getAttribute("aria-label") !== summary) weatherEl.setAttribute("aria-label", summary);
     this.setText(".weather-place", state?.attributes?.friendly_name ?? id ?? "");
 
     const choices = entities.map((key) => [key, hass.states[key].attributes?.friendly_name || key]);
     if (preference && !entities.includes(preference)) choices.push([preference, preference]);
-    options(this.source, [["", copy.weatherAutomatic], ...choices], preference);
-    this.source.disabled = !room || !live || pending || (!entities.length && !preference);
+    const weatherSig = JSON.stringify([copy.weatherAutomatic, preference ?? "", choices, !room || !live || pending || (!entities.length && !preference)]);
+    if (this.source.dataset.sig !== weatherSig) {
+      this.source.dataset.sig = weatherSig;
+      options(this.source, [["", copy.weatherAutomatic], ...choices], preference);
+      this.source.disabled = !room || !live || pending || (!entities.length && !preference);
+    }
 
     this.refresh();
+    this.updateLoadingProgress();
 
-    if (renderer) {
-      renderer.resize();
+    if (renderer && (rendererCreated || roomChanged || conditionChanged || celestialChanged)) {
+      if (rendererCreated) renderer.resize();
       this.wake();
     }
   }
@@ -680,6 +818,10 @@ export class DioramaView {
     }
     try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
     catch (error) { if (gl.isContextLost()) return; throw error; }
+    if (!this.firstFrameRendered) {
+      this.firstFrameRendered = true;
+      this.updateLoadingProgress();
+    }
     this.updateFloatingOverlays(time);
     if (!this.reducedMotion.matches || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);

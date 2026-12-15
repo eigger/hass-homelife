@@ -8,7 +8,7 @@ function makeCanvas(width, height, draw) {
   return canvas;
 }
 
-function makeOakTextures(tones) {
+function makeOakTextures(tones, sharedMaps = null) {
   const colorCanvas = makeCanvas(512, 512, (g) => {
     g.fillStyle = tones[0];
     g.fillRect(0, 0, 512, 512);
@@ -37,6 +37,15 @@ function makeOakTextures(tones) {
       g.fillRect(0, r * rowH + rowH - 2, 512, 2);
     }
   });
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2.4, 2.4);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  if (sharedMaps) {
+    return { map, bumpMap: sharedMaps.bumpMap, roughnessMap: sharedMaps.roughnessMap };
+  }
 
   const bumpCanvas = makeCanvas(512, 512, (g) => {
     g.fillStyle = "#d8d8d8";
@@ -88,11 +97,6 @@ function makeOakTextures(tones) {
       g.fillRect(0, r * rowH + rowH - 2, 512, 2);
     }
   });
-
-  const map = new THREE.CanvasTexture(colorCanvas);
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(2.4, 2.4);
-  map.colorSpace = THREE.SRGBColorSpace;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
@@ -274,31 +278,6 @@ function makeSunGlowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-function makeCrescentMoonTexture() {
-  const canvas = makeCanvas(128, 128, (g) => {
-    const glow = g.createRadialGradient(64, 64, 12, 64, 64, 60);
-    glow.addColorStop(0, "rgba(218, 232, 255, 0.48)");
-    glow.addColorStop(1, "rgba(218, 232, 255, 0)");
-    g.fillStyle = glow;
-    g.fillRect(0, 0, 128, 128);
-
-    const cut = makeCanvas(128, 128, (mg) => {
-      mg.fillStyle = "#f5f8ff";
-      mg.beginPath();
-      mg.arc(64, 64, 24, 0, Math.PI * 2);
-      mg.fill();
-      mg.globalCompositeOperation = "destination-out";
-      mg.beginPath();
-      mg.arc(74, 57, 20, 0, Math.PI * 2);
-      mg.fill();
-    });
-    g.drawImage(cut, 0, 0);
-  });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function makeSoftParticleTexture() {
   const canvas = makeCanvas(64, 64, (g) => {
     const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
@@ -460,7 +439,7 @@ export function makeRoundedPlateGeo(w, d, depth, r, bevel = 0.025) {
 
 export function createMaterialKit(maxAnisotropy = 4) {
   const oak = makeOakTextures(["#d4a672", "#c8965f", "#dcaf7d", "#c28f59", "#cfa06c"]);
-  const hallOak = makeOakTextures(["#c89763", "#bc8955", "#d1a06c", "#b5814e", "#c4925e"]);
+  const hallOak = makeOakTextures(["#c89763", "#bc8955", "#d1a06c", "#b5814e", "#c4925e"], oak);
   const texOak = oak.map;
   const texHallOak = hallOak.map;
   const texGrass = makeGrassTexture();
@@ -477,7 +456,6 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const texRugBump = makeRugBumpTexture();
   const texBlob = makeBlobShadowTexture();
   const texSunGlow = makeSunGlowTexture();
-  const texMoon = makeCrescentMoonTexture();
   const texParticle = makeSoftParticleTexture();
   const texSnowflake = makeSnowflakeTexture();
   const texRoomGlow = makeRoomGlowTexture();
@@ -486,7 +464,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   const surfaceTextures = [
     texOak, oak.bumpMap, oak.roughnessMap,
-    texHallOak, hallOak.bumpMap, hallOak.roughnessMap,
+    texHallOak,
     texGrass,
     texBathTile, bathTile.bumpMap, bathTile.roughnessMap,
     texKitchenTile, kitchenTile.bumpMap, kitchenTile.roughnessMap,
@@ -496,7 +474,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const textures = [
     ...surfaceTextures,
     texPlaster, plaster.bumpMap,
-    texBlob, texSunGlow, texMoon, texParticle, texSnowflake, texRoomGlow,
+    texBlob, texSunGlow, texParticle, texSnowflake, texRoomGlow,
     texSunbeam, texCornerAO,
   ];
 
@@ -580,7 +558,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   return {
     texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
-    texCreamRug, texRunnerRug, texRugBump, texBlob, texSunGlow, texMoon, texParticle, texSnowflake,
+    texCreamRug, texRunnerRug, texRugBump, texBlob, texSunGlow, texParticle, texSnowflake,
     texRoomGlow, texSunbeam, texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,

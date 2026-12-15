@@ -1,18 +1,9 @@
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
+import { wallCellOf, doorKeyOf } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
-
-function doorKeyOf(door) {
-  return `${door.axis},${Number(door.x).toFixed(2)},${Number(door.y).toFixed(2)}`;
-}
 
 function validSlotsForKind(world, kind, ignoreTarget = null) {
   if (!world?.spaces?.length || !kind) return [];
-  const wallCell = (sp, side, offset) => {
-    if (side === "north") return { axis: "horizontal", fixed: sp.y, along: sp.x + offset };
-    if (side === "south") return { axis: "horizontal", fixed: sp.y + sp.height, along: sp.x + offset };
-    if (side === "west") return { axis: "vertical", fixed: sp.x, along: sp.y + offset };
-    return { axis: "vertical", fixed: sp.x + sp.width, along: sp.y + offset };
-  };
   const isShared = (cell) => {
     if (cell.axis === "horizontal") {
       return world.spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
@@ -33,7 +24,7 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
       if (ignoreTarget?.openingId && op.id === ignoreTarget.openingId) continue;
       const sp = world.spaces.find((s) => s.id === op.room_id);
       if (!sp) continue;
-      const other = wallCell(sp, op.side, op.offset);
+      const other = wallCellOf(sp, op.side, op.offset);
       if (other.axis === cell.axis && other.fixed === cell.fixed && other.along === cell.along) return true;
     }
     return false;
@@ -44,7 +35,7 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
     for (const side of sides) {
       const limit = side === "east" || side === "west" ? sp.height : sp.width;
       for (let offset = 0; offset < limit; offset++) {
-        const cell = wallCell(sp, side, offset);
+        const cell = wallCellOf(sp, side, offset);
         const key = `${cell.axis},${cell.fixed},${cell.along}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -256,12 +247,13 @@ export class ViewPlacementMethods {
       this.doorSelection = null;
     }
     this.renderer?.setOpeningDraft(kind, movingTarget);
-    if (movingTarget?.roomId) {
-      const form = this.find(".opening-placement");
-      form.elements.room.value = movingTarget.roomId;
-      if (movingTarget.side) form.elements.side.value = movingTarget.side;
-      if (movingTarget.offset != null) form.elements.offset.value = String(movingTarget.offset);
-    }
+    this._pendingOpeningTarget = movingTarget?.roomId
+      ? {
+          roomId: movingTarget.roomId,
+          side: movingTarget.side ?? null,
+          offset: movingTarget.offset != null ? String(movingTarget.offset) : null,
+        }
+      : null;
     this.refresh();
     this.wake();
   }
@@ -270,6 +262,7 @@ export class ViewPlacementMethods {
     if (!this.openingDraftKind) return;
     this.openingDraftKind = null;
     this.movingOpening = null;
+    this._pendingOpeningTarget = null;
     this.renderer?.setOpeningDraft(null);
     if (refreshAfter) this.refresh();
   }
@@ -289,9 +282,12 @@ export class ViewPlacementMethods {
     }
     status.textContent = "";
     const roomIds = [...new Set(slots.map((s) => s.room_id))];
-    const preferredRoom = roomIds.includes(form.elements.room.value)
-      ? form.elements.room.value
-      : roomIds.includes(this.roomId) ? this.roomId : roomIds[0];
+    const pendingRoom = this._pendingOpeningTarget?.roomId;
+    const preferredRoom = pendingRoom && roomIds.includes(pendingRoom)
+      ? pendingRoom
+      : roomIds.includes(form.elements.room.value)
+        ? form.elements.room.value
+        : roomIds.includes(this.roomId) ? this.roomId : roomIds[0];
     options(
       form.elements.room,
       roomIds.map((id) => [id, this.roomName(this.world.spaces.find((s) => s.id === id))]),
@@ -299,6 +295,7 @@ export class ViewPlacementMethods {
     );
     form.elements.room.disabled = this.pending;
     this.syncOpeningSelects(slots);
+    this._pendingOpeningTarget = null;
     submit.disabled = this.pending;
   }
 
@@ -307,14 +304,20 @@ export class ViewPlacementMethods {
     const slots = cachedSlots ?? validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
     const roomSlots = slots.filter((s) => s.room_id === form.elements.room.value);
     const sideList = [...new Set(roomSlots.map((s) => s.side))];
-    const preferredSide = sideList.includes(form.elements.side.value) ? form.elements.side.value : sideList[0];
+    const pendingSide = this._pendingOpeningTarget?.side;
+    const preferredSide = pendingSide && sideList.includes(pendingSide)
+      ? pendingSide
+      : sideList.includes(form.elements.side.value) ? form.elements.side.value : sideList[0];
     options(form.elements.side, sideList.map((s) => [s, this.copy[s]]), preferredSide);
     form.elements.side.disabled = this.pending || !sideList.length;
 
     const offsetSlots = roomSlots.filter((s) => s.side === form.elements.side.value);
-    const preferredOffset = offsetSlots.some((s) => String(s.offset) === form.elements.offset.value)
-      ? form.elements.offset.value
-      : String(offsetSlots[0]?.offset ?? "");
+    const pendingOffset = this._pendingOpeningTarget?.offset;
+    const preferredOffset = pendingOffset && offsetSlots.some((s) => String(s.offset) === pendingOffset)
+      ? pendingOffset
+      : offsetSlots.some((s) => String(s.offset) === form.elements.offset.value)
+        ? form.elements.offset.value
+        : String(offsetSlots[0]?.offset ?? "");
     options(
       form.elements.offset,
       offsetSlots.map((s) => [String(s.offset), String(s.offset + 1)]),
@@ -375,7 +378,7 @@ export class ViewPlacementMethods {
   async removeSelectedOpening() {
     const op = this.opening;
     const doorSel = this.doorSelection;
-    if ((!op && !doorSel) || !window.confirm(this.copy.confirmOpening)) return;
+    if ((!op && !doorSel) || !(await this.confirmAction(this.copy.confirmOpening))) return;
     const ok = op
       ? await this.request("remove_opening", { opening_id: op.id })
       : await this.request("remove_door", { x: doorSel.x, y: doorSel.y, axis: doorSel.axis });
@@ -396,7 +399,7 @@ export class ViewPlacementMethods {
     const target = kind === "furniture"
       ? this.furniture
       : kind === "lamp" ? (this.lampSelected || this.draft?.targetType === "lamp") : this.fixture;
-    if (!target || !window.confirm(this.copy[confirmKey])) return;
+    if (!target || !(await this.confirmAction(this.copy[confirmKey]))) return;
     const before = kind === "furniture" ? furnitureHistoryState(target, this.world) : null;
     const result = await (
       kind === "furniture" && before

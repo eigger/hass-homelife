@@ -13,7 +13,8 @@ const paths = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 export function hudIcon(name) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? paths.person}</svg>`;
+  const icon = Object.hasOwn(paths, name) ? paths[name] : paths.person;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
 }
 export function portraitIcon(kind) {
   return hudIcon(["cat", "dog", "robot", "mori"].includes(kind) ? kind : "person");

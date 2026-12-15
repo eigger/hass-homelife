@@ -21,7 +21,7 @@ export class ViewActionMethods {
     else {
       await this.request("light", {
         entity_id: this.room.lamp.entity_id,
-        on: this.room.lamp.state === "off",
+        on: this.room.lamp.state !== "on",
       });
     }
   }
@@ -208,7 +208,7 @@ export class ViewActionMethods {
         await this.request("set_fixture", {
           light_id: light.id,
           entity_id: light.entity_id,
-          on: light.state === "off",
+          on: light.state !== "on",
         });
       }
       return;
@@ -231,11 +231,15 @@ export class ViewActionMethods {
         break;
       case "move-space": {
         const form = this.find(".plan-add-room");
-        this.mode = "move-space";
         this.moveOrigin = this.world.spaces.find(({ id }) => id === this.roomId);
         const door = this.world.doors.find(({ rooms }) => rooms.includes(this.roomId));
-        this.moveAnchor = door.rooms.find((id) => id !== this.roomId);
+        this.moveAnchor = door?.rooms.find((id) => id !== this.roomId);
         const anchor = this.world.spaces.find(({ id }) => id === this.moveAnchor);
+        if (!this.moveOrigin || !door || !anchor) {
+          this.mode = "";
+          break;
+        }
+        this.mode = "move-space";
         if (door.axis === "vertical") {
           form.elements.side.value = this.moveOrigin.x < anchor.x ? "west" : "east";
           form.elements.offset.value = this.moveOrigin.y - anchor.y;
@@ -310,7 +314,7 @@ export class ViewActionMethods {
       }
       case "remove-resident": {
         const id = button.dataset.residentId;
-        if (id && window.confirm(this.copy.confirmResident)) {
+        if (id && (await this.confirmAction(this.copy.confirmResident))) {
           if (this.editingResidentId === id) this.editingResidentId = null;
           void this.request("remove_resident", { resident_id: id });
         }
@@ -335,9 +339,12 @@ export class ViewActionMethods {
         );
         return;
       case "remove-space":
-        if (window.confirm(this.copy.confirmRoom)) {
+        if (await this.confirmAction(this.copy.confirmRoom)) {
           void this.request("remove_space", { room_id: this.roomId });
         }
+        return;
+      case "confirm-cancel":
+        this.find(".confirm-dialog")?.close("cancel");
         return;
       case "connect-existing":
         void this.showBindings("connect-existing");

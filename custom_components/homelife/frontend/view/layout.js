@@ -5,6 +5,17 @@ export const dioramaLayout = `
     <div class="diorama-main">
       <div class="diorama-stage">
         <canvas aria-hidden="true"></canvas>
+        <div class="diorama-loading" role="status" aria-live="polite" hidden>
+          <div class="loading-card">
+            <strong class="loading-title"></strong>
+            <progress class="loading-bar" max="100" value="20"></progress>
+            <span class="loading-label"></span>
+          </div>
+        </div>
+        <div class="diorama-asset-progress" role="status" aria-live="polite" hidden>
+          <span class="asset-progress-label"></span>
+          <progress class="asset-progress-bar" max="100" value="60"></progress>
+        </div>
         <section class="live-residents" aria-label="Residents" data-diorama-label="liveResidentPicker" hidden>
           <div class="resident-portraits" role="group" data-diorama-label="liveResidentPicker"></div>
           <div id="resident-card" class="live-resident-card" hidden>
@@ -98,13 +109,13 @@ export const dioramaLayout = `
           <button type="button" data-diorama-action="focus-room"></button>
         </div>
       </div>
-      <div class="edit-tabs" role="tablist">
-        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="objects" data-diorama-text="editTabObjects" aria-selected="true"></button>
-        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="rooms" data-diorama-text="editTabRooms" aria-selected="false"></button>
-        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="residents" data-diorama-text="editTabResidents" aria-selected="false"></button>
-        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
+      <div class="edit-tabs" role="tablist" data-diorama-label="editTabLabel">
+        <button id="edit-tab-objects" type="button" role="tab" aria-controls="edit-panel-objects" data-diorama-action="edit-tab" data-edit-tab="objects" data-diorama-text="editTabObjects" aria-selected="true"></button>
+        <button id="edit-tab-rooms" type="button" role="tab" aria-controls="edit-panel-rooms" data-diorama-action="edit-tab" data-edit-tab="rooms" data-diorama-text="editTabRooms" aria-selected="false"></button>
+        <button id="edit-tab-residents" type="button" role="tab" aria-controls="edit-panel-residents" data-diorama-action="edit-tab" data-edit-tab="residents" data-diorama-text="editTabResidents" aria-selected="false"></button>
+        <button id="edit-tab-settings" type="button" role="tab" aria-controls="edit-panel-settings" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
       </div>
-      <div class="edit-panel" data-edit-panel="objects">
+      <div id="edit-panel-objects" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-objects" data-edit-panel="objects">
         <div class="object-history">
           <button type="button" data-diorama-action="undo-move" data-diorama-text="undoMove"></button>
           <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
@@ -194,7 +205,7 @@ export const dioramaLayout = `
         <div class="furniture-picker" hidden>
           <div class="furniture-picker-head">
             <strong data-diorama-text="chooseFurniture"></strong>
-            <div class="furniture-tabs" role="tablist">
+            <div class="furniture-tabs" role="tablist" data-diorama-label="furnitureCategoryLabel">
               <button type="button" role="tab" data-diorama-action="picker-tab" data-category="lighting" data-diorama-text="catLighting"></button>
               <button type="button" role="tab" data-diorama-action="picker-tab" data-category="furniture" data-diorama-text="catFurniture"></button>
               <button type="button" role="tab" data-diorama-action="picker-tab" data-category="appliances" data-diorama-text="catAppliances"></button>
@@ -202,7 +213,7 @@ export const dioramaLayout = `
               <button type="button" role="tab" data-diorama-action="picker-tab" data-category="openings" data-diorama-text="catOpenings"></button>
             </div>
           </div>
-          <div class="furniture-options"></div>
+          <div class="furniture-options" role="tabpanel"></div>
         </div>
         <section class="room-lighting">
           <h2 data-text="ceilingLights"></h2>
@@ -211,7 +222,7 @@ export const dioramaLayout = `
           <button class="connect-existing" type="button" data-diorama-action="connect-existing" data-diorama-text="connectExisting"></button>
         </section>
       </div>
-      <div class="edit-panel" data-edit-panel="rooms" hidden>
+      <div id="edit-panel-rooms" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-rooms" data-edit-panel="rooms" hidden>
         <div class="plan-navigation">
           <button type="button" data-diorama-action="create-room" data-diorama-text="addRoom"></button>
           <button type="button" data-diorama-action="move-space" data-diorama-text="moveRoom"></button>
@@ -264,7 +275,7 @@ export const dioramaLayout = `
         <p class="remove-room-reason" role="status"></p>
         <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
       </div>
-      <div class="edit-panel" data-edit-panel="residents" hidden>
+      <div id="edit-panel-residents" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-residents" data-edit-panel="residents" hidden>
         <div class="resident-item mori-card">
           <div class="resident-item-info">
             <span class="resident-swatch" style="background:#98bd5e"></span>
@@ -281,15 +292,17 @@ export const dioramaLayout = `
           <label><span data-diorama-text="residentNameLabel"></span><input name="resName" maxlength="30" required></label>
           <label><span data-diorama-text="residentKindLabel"></span><select name="resKind"></select></label>
           <label><span data-diorama-text="residentRoomLabel"></span><select name="resRoom"></select></label>
-          <label><span data-diorama-text="residentColorLabel"></span></label>
-          <div class="color-swatches"></div>
+          <fieldset class="color-fieldset">
+            <legend data-diorama-text="residentColorLabel"></legend>
+            <div class="color-swatches"></div>
+          </fieldset>
           <div class="placement-actions">
             <button type="submit" data-diorama-text="saveResident"></button>
             <button type="button" data-diorama-action="cancel-resident" data-diorama-text="cancel"></button>
           </div>
         </form>
       </div>
-      <div class="edit-panel" data-edit-panel="settings" hidden>
+      <div id="edit-panel-settings" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-settings" data-edit-panel="settings" hidden>
         <div class="diorama-source">
           <label for="diorama-source" data-text="weatherSource"></label>
           <select id="diorama-source"></select>
@@ -297,5 +310,14 @@ export const dioramaLayout = `
       </div>
       </div>
     </aside>
+    <dialog class="confirm-dialog" aria-labelledby="confirm-dialog-message">
+      <form method="dialog">
+        <p id="confirm-dialog-message" class="confirm-dialog-message"></p>
+        <div class="dialog-actions">
+          <button type="button" value="cancel" data-diorama-action="confirm-cancel" data-diorama-text="cancel"></button>
+          <button type="submit" class="danger confirm-dialog-ok" value="confirm" data-diorama-text="deleteObject"></button>
+        </div>
+      </form>
+    </dialog>
   </section>
 `;

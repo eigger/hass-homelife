@@ -12,7 +12,8 @@ def test_routine_needs_and_offline_progress():
     offline = ResidentMember(
         "b", "B", "cat", "home", needs_updated_at=0, personality="calm"
     )
-    hour = lambda timestamp: int(timestamp // 3600) % 24
+    def hour(timestamp):
+        return int(timestamp // 3600) % 24
     for now in range(STEP, 86401, STEP):
         advance_needs(online, now, hour)
     advance_needs(offline, 86400, hour)
@@ -45,7 +46,8 @@ def test_needs_do_not_depend_on_snapshot_frequency():
     """Partial steps must never change persisted needs or the next decision."""
     sparse = ResidentMember("a", "A", "cat", "home", needs_updated_at=123)
     frequent = ResidentMember("b", "B", "cat", "home", needs_updated_at=123)
-    hour = lambda timestamp: int(timestamp // 3600) % 24
+    def hour(timestamp):
+        return int(timestamp // 3600) % 24
     for now in range(124, 10000, 17):
         advance_needs(frequent, now, hour)
     advance_needs(sparse, 9999, hour)
@@ -226,7 +228,8 @@ def test_personalities_habits_and_social_progress_are_persistent():
         needs_updated_at=0,
     )
     apartment.residents = {"a": a, "b": b}
-    hour = lambda _: 12
+    def hour(_):
+        return 12
     advance_needs(a, 3600, hour)
     advance_social(apartment.residents, ["home"], 3600)
     assert a.affinity["b"] == b.affinity["a"] == 3600
@@ -358,7 +361,8 @@ def test_actual_activity_progress_and_offline_fallback():
     """Actual elapsed activities update needs and habits without duplicate gains."""
     import pytest
 
-    hour = lambda _: 12
+    def hour(_):
+        return 12
     frequent = ResidentMember(
         "a", "A", "cat", "home", needs_updated_at=0, planned_activity="sleep"
     )

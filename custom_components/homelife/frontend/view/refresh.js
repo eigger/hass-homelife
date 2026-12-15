@@ -7,7 +7,6 @@ const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
 export class ViewRefreshMethods {
   refresh() {
     if (!this.copy) return;
-    this.overlayCache = null;
     const { copy, world, room } = this;
     if (this.draft && this.mode !== this.draft.mode) {
       this.draft = null;
@@ -150,7 +149,7 @@ export class ViewRefreshMethods {
     // Summary line
     const litCount = world.spaces.filter((space) => space.lit).length;
     const linkedRooms = new Set(world.lights.filter((l) => l.entity_id).map((l) => l.room_id));
-    if (room.lamp.entity_id) linkedRooms.add(room.id);
+    if (room.lamp.entity_id) linkedRooms.add(room.lamp.room_id || room.id);
     const disconnected = new Set(
       world.lights.filter((l) => l.entity_id && l.state === "unavailable").map((l) => l.entity_id),
     );
@@ -338,16 +337,24 @@ export class ViewRefreshMethods {
     }
 
     this.refreshLiveResident();
-    this.find('[data-diorama-action="undo-move"]').disabled = this.pending || Boolean(this.draft) || !this.undoMoves.length;
-    this.find('[data-diorama-action="redo-move"]').disabled = this.pending || Boolean(this.draft) || !this.redoMoves.length;
-    this.refreshResidentsPanel();
     this.refreshJournalDrawer();
     this.syncStageButtons();
-    this.refreshRoomPlacement(selected);
-    this.renderer?.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+    if (this.editing || this.rendererFailed) {
+      this.find('[data-diorama-action="undo-move"]').disabled = this.pending || Boolean(this.draft) || !this.undoMoves.length;
+      this.find('[data-diorama-action="redo-move"]').disabled = this.pending || Boolean(this.draft) || !this.redoMoves.length;
+      this.refreshResidentsPanel();
+      this.refreshRoomPlacement(selected);
+    } else {
+      this.preview = null;
+    }
+    const activePreview = this.preview && !this.preview.occupied ? this.preview : null;
+    const previewSig = activePreview ? JSON.stringify(activePreview) : "";
+    if (previewSig !== this._lastPreviewSig) {
+      this._lastPreviewSig = previewSig;
+      this.renderer?.setRoomPreview(activePreview);
+    }
     this.updateBookReason();
     this.updateEntityBadge();
-    this.wake();
   }
 
   async loadAreas() {

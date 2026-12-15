@@ -72,7 +72,7 @@ export class ViewResidentMethods {
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.find(".live-resident-activity").title = copy.residentActivityLabel;
-    this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${temperature}°C` : "");
+    this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${this.formatRoomTemp(temperature)}` : "");
     const needs = this.find(".live-resident-needs");
     needs.hidden = !["energy", "hunger", "fun"].every((key) => Number.isFinite(member?.needs?.[key]));
     for (const key of ["energy", "hunger", "fun"]) {
@@ -169,8 +169,12 @@ export class ViewResidentMethods {
     if (form) {
       form.hidden = !formOpen;
       if (formOpen) {
-        options(form.elements.resKind, RESIDENT_KINDS.map((k) => [k, copy[`char_${k}`] ?? k]));
-        options(form.elements.resRoom, world.spaces.map((s) => [s.id, this.roomName(s)]));
+        const kindSel = this.residentDraftKind || form.elements.resKind.value;
+        const roomSel = this.residentDraftRoomId || form.elements.resRoom.value;
+        options(form.elements.resKind, RESIDENT_KINDS.map((k) => [k, copy[`char_${k}`] ?? k]), kindSel);
+        options(form.elements.resRoom, world.spaces.map((s) => [s.id, this.roomName(s)]), roomSel);
+        this.residentDraftKind = null;
+        this.residentDraftRoomId = null;
         const swatchBox = form.querySelector(".color-swatches");
         const swSig = this.residentColor;
         if (swatchBox.dataset.sig !== swSig || !swatchBox.childElementCount) {
@@ -184,7 +188,7 @@ export class ViewResidentMethods {
               btn.dataset.color = col;
               btn.style.background = col;
               btn.setAttribute("aria-pressed", String(col === this.residentColor));
-              btn.setAttribute("aria-label", col);
+              btn.setAttribute("aria-label", copy[`color_${col.slice(1)}`] ?? col);
               return btn;
             }),
           );
@@ -202,12 +206,14 @@ export class ViewResidentMethods {
     if (member) {
       this.editingResidentId = member.id;
       form.elements.resName.value = member.name;
-      form.elements.resKind.value = member.kind;
-      form.elements.resRoom.value = member.room_id;
+      this.residentDraftKind = member.kind;
+      this.residentDraftRoomId = member.room_id;
       this.residentColor = member.color || RESIDENT_COLORS[0];
     } else {
       this.editingResidentId = "new";
       form.elements.resName.value = "";
+      this.residentDraftKind = null;
+      this.residentDraftRoomId = this.roomId;
       this.residentColor = RESIDENT_COLORS[(this.world?.residents?.length ?? 0) % RESIDENT_COLORS.length];
     }
     this.refresh();
