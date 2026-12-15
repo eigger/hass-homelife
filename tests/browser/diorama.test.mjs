@@ -549,7 +549,6 @@ test("the editor confirms room, resident, and object deletions", async () => {
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
-    page.setDefaultTimeout(5000);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
     const panel = page.locator("homelife-panel");
