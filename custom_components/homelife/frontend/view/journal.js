@@ -1,0 +1,119 @@
+import { ALBUM_LIMIT, readAlbum, savePhoto } from "../memory-album.js";
+import { journalParticipants, matchesParticipant } from "../journal-filter.js";
+import { options } from "./catalog.js";
+
+export class ViewJournalMethods {
+  refreshJournalDrawer() {
+    if (!this.journalDrawerEl || !this.copy) return;
+    const visible = !this.editing && this.journalOpen && !this.viewingMode;
+    this.journalDrawerEl.hidden = !visible;
+    if (!visible) return;
+    const filter = this.find(".journal-filter-select");
+    options(filter, [["all", this.copy.journalAll], ["residents", this.copy.journalResidents], ["memories", this.copy.journalMemories]], this.journalFilter);
+    const participants = journalParticipants(this.room?.journal ?? [], this.room?.memories ?? [], this.copy.residentName);
+    if (this.journalResident && !participants.some(([id]) => id === this.journalResident)) this.journalResident = "";
+    options(this.find(".journal-resident-select"), [["", this.copy.journalAllResidents], ...participants], this.journalResident);
+    const source = this.journalFilter === "memories" ? (this.room?.memories ?? []) : (this.room?.journal ?? []);
+    const entries = [...source].reverse().filter((entry) => {
+      const date = new Date(entry.at * 1000);
+      const localDate = Number.isFinite(date.getTime())
+        ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}` : "";
+      return (!this.journalDate || localDate === this.journalDate)
+        && (this.journalFilter !== "residents" || entry.event.startsWith("resident_"))
+        && matchesParticipant(entry, this.journalResident);
+    });
+    const emptyEl = this.find(".journal-empty");
+    const listEl = this.find(".journal-list");
+    emptyEl.hidden = entries.length > 0;
+    emptyEl.textContent = this.journalDate || this.journalResident || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
+    const sig = JSON.stringify([this.copy.journalTitle, entries]);
+    if (listEl.dataset.sig !== sig) {
+      listEl.dataset.sig = sig;
+      listEl.replaceChildren(...entries.map((entry) => {
+        const li = document.createElement("li");
+        const timeEl = document.createElement("time");
+        timeEl.className = "journal-time";
+        const dt = new Date(entry.at * 1000);
+        if (Number.isFinite(dt.getTime())) {
+          timeEl.dateTime = dt.toISOString();
+          timeEl.textContent = dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+        }
+        const textEl = document.createElement("span");
+        const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
+        let text = this.copy[`journal_${entry.event}`] ?? entry.event;
+        if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
+        if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
+        textEl.textContent = entry.event.startsWith("season_") ? text : `${who}${this.copy.residentName === "모리" ? "" : " "}${text}`;
+        li.append(timeEl, textEl);
+        return li;
+      }));
+    }
+    this.refreshAlbum();
+  }
+
+  refreshAlbum() {
+    const goals = this.find(".collection-goals");
+    const unlocked = this.room?.unlocks ?? [];
+    const members = this.world?.residents ?? [];
+    const repetitions = Math.max(0, ...members.flatMap((m) => ["sleep", "cook", "play"].map((key) => m.habits?.[key] ?? 0)));
+    const shared = Math.max(0, ...members.flatMap((m) => Object.values(m.affinity ?? {})));
+    const progress = { blush: [0, 1], lavender: [repetitions, 4], gold: [Math.floor(shared / 60), 60] };
+    const goalSignature = JSON.stringify([this.copy.collectionTitle, unlocked, progress]);
+    if (goals.dataset.signature !== goalSignature) {
+      goals.dataset.signature = goalSignature;
+      goals.replaceChildren();
+      for (const finish of ["blush", "lavender", "gold"]) {
+        const item = document.createElement("li");
+        const earned = unlocked.includes(finish);
+        item.textContent = `${earned ? "✓" : "○"} ${this.copy[`goal_${finish}`]} — ${this.copy[`finish_${finish}`]} (${earned ? this.copy.collectionEarned : this.copy.collectionLocked})`;
+        const [value, max] = progress[finish];
+        const meter = document.createElement("progress");
+        meter.max = max;
+        meter.value = earned ? max : Math.min(max, value);
+        meter.setAttribute("aria-label", this.copy[`goal_${finish}`]);
+        item.append(document.createElement("br"), meter, ` ${meter.value}/${max}${finish === "gold" ? " " + this.copy.minutes : ""}`);
+        goals.append(item);
+      }
+    }
+    const container = this.find(".album-photos");
+    try {
+      const photos = readAlbum(localStorage);
+      container.replaceChildren(...photos.map((photo, index) => {
+        const figure = document.createElement("figure");
+        const img = document.createElement("img");
+        img.src = photo.data;
+        img.alt = this.copy.albumPhoto;
+        const caption = document.createElement("figcaption");
+        caption.textContent = new Date(photo.at).toLocaleString();
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.dataset.dioramaAction = "delete-photo";
+        remove.dataset.photoIndex = String(index);
+        remove.textContent = this.copy.deletePhoto;
+        figure.append(img, caption, remove);
+        return figure;
+      }));
+      this.find('[data-diorama-action="capture-photo"]').disabled = !this.renderer || this.contextLost || photos.length >= ALBUM_LIMIT;
+    } catch {
+      container.replaceChildren();
+      this.find(".album-status").textContent = this.copy.albumError;
+    }
+  }
+
+  capturePhoto() {
+    try {
+      if (!this.renderer || this.contextLost) throw new Error("renderer unavailable");
+      this.renderer.render(performance.now(), 0, !this.reducedMotion.matches);
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 480 / Math.max(this.canvas.width, this.canvas.height));
+      canvas.width = Math.max(1, Math.round(this.canvas.width * scale));
+      canvas.height = Math.max(1, Math.round(this.canvas.height * scale));
+      canvas.getContext("2d").drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
+      savePhoto(localStorage, canvas.toDataURL("image/jpeg", 0.72), Date.now());
+      this.find(".album-status").textContent = this.copy.albumSaved;
+      this.refreshAlbum();
+    } catch {
+      this.find(".album-status").textContent = this.copy.albumError;
+    }
+  }
+}

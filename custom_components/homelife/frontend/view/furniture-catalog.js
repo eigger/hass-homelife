@@ -1,0 +1,53 @@
+export const OBJECT_CATEGORIES = {
+  lighting: ["ceiling_light", "floor_lamp"],
+  furniture: [
+    "chair", "bed", "sofa", "desk", "table", "dining_table",
+    "bookcase", "dresser", "console", "side_table",
+  ],
+  appliances: [
+    "tv", "fridge", "kitchen_counter", "air_conditioner",
+    "air_purifier", "washer", "bathtub",
+  ],
+  props: ["plant", "rug", "runner_rug"],
+  openings: ["window", "patio_door", "entry_door", "door"],
+};
+
+const OBJECT_SVG = {
+  ceiling_light: '<path d="M12 3v5M6.5 13a5.5 5.5 0 0 1 11 0h-11zM9 16.5l-1 2.5M12 16.5v3M15 16.5l1 2.5"/>',
+  chair: '<rect x="5" y="4" width="14" height="8" rx="2"/><rect x="4" y="10" width="16" height="8" rx="2"/><path d="M6 18v2M18 18v2"/>',
+  bed: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="5" y="6" width="6" height="4" rx="1"/><rect x="13" y="6" width="6" height="4" rx="1"/><path d="M3 12h18"/>',
+  table: '<rect x="4" y="6" width="16" height="4" rx="1"/><path d="M6 10v9M18 10v9"/>',
+  desk: '<rect x="3" y="8" width="18" height="3" rx="1"/><path d="M5 11v9M19 11v9"/><rect x="12" y="4" width="6" height="4" rx="0.5"/>',
+  dining_table: '<ellipse cx="12" cy="11" rx="7" ry="4"/><path d="M12 15v5M8 20h8M3 9v5M21 9v5"/>',
+  console: '<rect x="4" y="8" width="16" height="9" rx="1"/><path d="M4 12h16M7 17v3M17 17v3"/>',
+  sofa: '<rect x="3" y="7" width="18" height="5" rx="2"/><rect x="2" y="10" width="20" height="7" rx="2"/><path d="M5 17v2M19 17v2"/>',
+  bookcase: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 9h16M4 15h16M9 4v5M14 10v5"/>',
+  plant: '<path d="M8 14h8l-1 6H9z"/><path d="M12 14V7M12 10c-3 0-5-2-5-4 3 0 5 1 5 4M12 11c3 0 5-2 5-4-3 0-5 1-5 4"/>',
+  floor_lamp: '<path d="M8 4h8l1.5 5h-11zM12 9v11M9 20h6"/>',
+  dresser: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 10h16M4 15h16M11 7h2M11 12.5h2M11 17.5h2"/>',
+  rug: '<rect x="3" y="6" width="18" height="12" rx="2"/><rect x="6" y="9" width="12" height="6" rx="1"/>',
+  runner_rug: '<rect x="6" y="3" width="12" height="18" rx="1.5"/><rect x="8.5" y="6" width="7" height="12" rx="1"/>',
+  side_table: '<circle cx="12" cy="8" r="5"/><path d="M12 13v7M8 20h8"/>',
+  fridge: '<rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M6 10h12M15 6v2M15 13v4"/>',
+  kitchen_counter: '<rect x="3" y="11" width="18" height="9" rx="1"/><path d="M3 11h18M8 5h4v3H8zM16 11V8h2"/>',
+  tv: '<rect x="3" y="5" width="18" height="10" rx="1.5"/><path d="M9 18h6M12 15v3"/>',
+  air_conditioner: '<rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M9 7h6M9 10h6M14 16h1"/>',
+  air_purifier: '<rect x="7" y="5" width="10" height="15" rx="4"/><path d="M7 14h10M10 8h4"/>',
+  washer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h10"/>',
+  bathtub: '<rect x="3" y="9" width="18" height="8" rx="2"/><path d="M5 17l-1 3M19 17l1 3M6 9V6h2"/>',
+  window: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14M4 12h16"/>',
+  patio_door: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M12 3v18M9 12h1M14 12h1"/>',
+  entry_door: '<rect x="6" y="3" width="12" height="18" rx="1"/><circle cx="15" cy="12" r="1"/>',
+  door: '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M12 12h3"/>',
+  lamp: '<path d="M8 5h8l2 6H6zM12 11v8M9 19h6"/>',
+};
+
+export function furnitureIcon(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("furniture-icon");
+  svg.innerHTML = OBJECT_SVG[kind] ?? OBJECT_SVG.chair;
+  return svg;
+}

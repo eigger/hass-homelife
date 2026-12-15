@@ -1,0 +1,300 @@
+import { hudIcon } from "../hud-icons.js";
+
+export const dioramaLayout = `
+  <section class="diorama-workspace">
+    <div class="diorama-main">
+      <div class="diorama-stage">
+        <canvas aria-hidden="true"></canvas>
+        <section class="live-residents" aria-label="Residents" data-diorama-label="liveResidentPicker" hidden>
+          <div class="resident-portraits" role="group" data-diorama-label="liveResidentPicker"></div>
+          <div id="resident-card" class="live-resident-card" hidden>
+            <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
+            <div class="live-resident-detail" aria-live="polite">
+              <span class="live-resident-kind"></span><span class="live-resident-room"></span>
+              <span class="live-resident-activity"></span><span class="live-resident-temperature"></span>
+              <span class="live-resident-personality"></span><span class="live-resident-habit"></span><span class="live-resident-affinity"></span>
+            </div>
+            <div class="live-resident-needs" hidden>
+              <label><span data-diorama-text="needEnergy"></span><meter min="0" max="100" class="need-energy"></meter><output class="need-energy-value"></output></label>
+              <label><span data-diorama-text="needHunger"></span><meter min="0" max="100" class="need-hunger"></meter><output class="need-hunger-value"></output></label>
+              <label><span data-diorama-text="needFun"></span><meter min="0" max="100" class="need-fun"></meter><output class="need-fun-value"></output></label>
+            </div>
+            <div class="resident-player">
+              <strong class="player-bond"></strong>
+              <p class="player-dialog" role="status"></p>
+              <div class="player-actions">
+                <button type="button" data-diorama-action="interact-resident" data-interaction="greet" data-diorama-text="interactionGreet"></button>
+                <button type="button" data-diorama-action="interact-resident" data-interaction="play" data-diorama-text="interactionPlay"></button>
+                <button type="button" data-diorama-action="interact-resident" data-interaction="pet" data-diorama-text="interactionPet" hidden></button>
+              </div>
+            </div>
+            <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
+          </div>
+        </section>
+        <button type="button" class="viewing-toggle" data-diorama-action="viewing-mode" aria-pressed="false"></button>
+        <div class="diorama-weather" role="status" data-diorama-title="lightingWeatherHint">
+          <span class="weather-indicator" aria-hidden="true"></span>
+          <div>
+            <strong class="weather-current"></strong>
+            <span class="weather-place"></span>
+          </div>
+        </div>
+        <span class="diorama-hint" data-text="dioramaOrbitHint"></span>
+        <span class="diorama-room-badge" hidden></span>
+        <div class="diorama-book-reason" role="status" hidden></div>
+        <div class="diorama-entity-badge" role="status" hidden></div>
+        <div class="diorama-thought" hidden></div>
+        <div class="diorama-sensor-layer" hidden></div>
+        <div class="diorama-journal-drawer" hidden>
+          <div class="journal-head">
+            <strong data-diorama-text="journalTitle"></strong>
+            <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
+          </div>
+          <label class="journal-filter"><span data-diorama-text="journalFilter"></span><select class="journal-filter-select"></select></label>
+          <label class="journal-filter"><span data-diorama-text="journalResident"></span><select class="journal-resident-select"></select></label>
+          <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
+          <ul class="journal-list"></ul>
+          <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
+          <section class="collection"><strong data-diorama-text="collectionTitle"></strong><ul class="collection-goals"></ul></section>
+          <div class="album-head"><strong data-diorama-text="albumTitle"></strong><button type="button" data-diorama-action="capture-photo" data-diorama-text="capturePhoto"></button></div>
+          <p class="album-note" data-diorama-text="albumLocalNote"></p>
+          <p class="album-status" role="status"></p>
+          <div class="album-photos"></div>
+        </div>
+        <div class="diorama-live-status" aria-live="polite" hidden></div>
+        <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
+          <button type="button" data-diorama-action="zoom-in" data-diorama-label="zoomIn" data-diorama-title="zoomIn">${hudIcon("zoomIn")}</button>
+          <button type="button" data-diorama-action="zoom-out" data-diorama-label="zoomOut" data-diorama-title="zoomOut">${hudIcon("zoomOut")}</button>
+          <button type="button" data-diorama-action="show-sensors" data-diorama-label="showSensors" data-diorama-title="showSensors" aria-pressed="false">${hudIcon("sensors")}</button>
+          <button type="button" data-diorama-action="journal" data-diorama-label="journalButton" data-diorama-title="journalButton" aria-pressed="false">${hudIcon("journal")}</button>
+          <details class="camera-settings">
+            <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("camera")}</summary>
+            <div class="camera-menu">
+              <button type="button" data-diorama-action="ambient-sound" data-diorama-text="ambientEnable" aria-pressed="false"></button>
+              <span class="ambient-status" role="status"></span>
+              <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
+              <button type="button" data-diorama-action="top-view" data-diorama-text="topView" aria-pressed="false"></button>
+              <button type="button" data-diorama-action="whole-home" data-diorama-text="wholeHome" hidden></button>
+              <button type="button" data-diorama-action="reset-view" data-diorama-text="frontView"></button>
+              <label class="quality-control"><span data-diorama-text="graphicsQuality"></span><select class="quality-select"><option value="low" data-diorama-text="qualityLow"></option><option value="balanced" data-diorama-text="qualityBalanced"></option><option value="high" data-diorama-text="qualityHigh"></option></select></label>
+              <label class="frame-rate-control"><span data-diorama-text="frameRate"></span><select class="frame-rate-select"><option value="15">15 fps</option><option value="30" selected>30 fps</option><option value="60">60 fps</option></select></label>
+            </div>
+          </details>
+        </div>
+        <p class="diorama-fallback" data-text="dioramaUnavailable" hidden></p>
+      </div>
+      <div class="diorama-summary-bar" hidden>
+        <p class="plan-summary" aria-live="polite"></p>
+      </div>
+    </div>
+    <aside class="diorama-sidebar" data-collapsed>
+      <button type="button" class="mobile-editor-toggle" data-diorama-action="toggle-editor" aria-expanded="false" aria-controls="mobile-editor-content" data-diorama-text="editorPanel"></button>
+      <div id="mobile-editor-content" class="editor-content">
+      <div class="sidebar-room-bar">
+        <label for="diorama-room" data-text="dioramaRoom"></label>
+        <div class="room-select-row">
+          <select id="diorama-room"></select>
+          <button type="button" data-diorama-action="focus-room"></button>
+        </div>
+      </div>
+      <div class="edit-tabs" role="tablist">
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="objects" data-diorama-text="editTabObjects" aria-selected="true"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="rooms" data-diorama-text="editTabRooms" aria-selected="false"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="residents" data-diorama-text="editTabResidents" aria-selected="false"></button>
+        <button type="button" role="tab" data-diorama-action="edit-tab" data-edit-tab="settings" data-diorama-text="editTabSettings" aria-selected="false"></button>
+      </div>
+      <div class="edit-panel" data-edit-panel="objects">
+        <div class="object-history">
+          <button type="button" data-diorama-action="undo-move" data-diorama-text="undoMove"></button>
+          <button type="button" data-diorama-action="redo-move" data-diorama-text="redoMove"></button>
+        </div>
+        <form class="plan-placement" hidden>
+          <p class="placement-hint"></p>
+          <label class="placement-room" hidden><span data-diorama-text="targetRoom"></span><select name="targetRoom"></select></label>
+          <label class="placement-snap"><input type="checkbox" name="snap" checked><span data-diorama-text="snapEdges"></span></label>
+          <details class="placement-coordinates">
+            <summary data-diorama-text="positionCoordinates"></summary>
+            <div>
+              <label><span data-diorama-text="horizontal"></span><input type="number" name="x" min="10" max="90" required></label>
+              <label><span data-diorama-text="vertical"></span><input type="number" name="y" min="10" max="90" required></label>
+            </div>
+          </details>
+          <div class="placement-actions">
+            <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
+            <button type="button" data-diorama-action="rotate-draft" data-diorama-text="rotateObject" hidden></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+            <button class="danger" type="button" data-diorama-action="remove-placement" data-diorama-text="deleteObject" hidden></button>
+          </div>
+        </form>
+        <form class="opening-placement" hidden>
+          <p class="placement-hint" data-diorama-text="placeOpeningHint"></p>
+          <p class="opening-status" role="status"></p>
+          <div class="opening-selects">
+            <label><span data-diorama-text="targetRoom"></span><select name="room"></select></label>
+            <label><span data-diorama-text="wallSide"></span><select name="side"></select></label>
+            <label><span data-diorama-text="wallSlot"></span><select name="offset"></select></label>
+          </div>
+          <div class="placement-actions">
+            <button class="confirm-placement" type="submit" data-diorama-text="placeObject"></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+            <button class="danger" type="button" data-diorama-action="remove-opening-draft" data-diorama-text="deleteObject" hidden></button>
+          </div>
+        </form>
+        <div class="object-inspector" hidden>
+          <div class="inspector-head">
+            <span class="object-icon" aria-hidden="true"></span>
+            <div class="inspector-title">
+              <strong class="object-name"></strong>
+              <span class="object-meta"></span>
+            </div>
+          </div>
+          <div class="object-actions">
+            <button type="button" data-diorama-action="move-object" data-diorama-text="moveObject"></button>
+            <button type="button" data-diorama-action="duplicate-object" data-diorama-text="duplicateObject"></button>
+            <button type="button" data-diorama-action="rotate-object" data-diorama-text="rotateObject" hidden></button>
+            <button class="danger" type="button" data-diorama-action="delete-object" data-diorama-text="deleteObject"></button>
+          </div>
+          <form class="object-rename-form" hidden>
+            <label><span data-diorama-text="objectCustomName"></span><input name="objectName" maxlength="40"></label>
+            <button type="submit" data-diorama-text="saveObjectName"></button>
+          </form>
+          <form class="furniture-finish-form" hidden>
+            <strong data-diorama-text="furnitureFinish"></strong>
+            <label><span data-diorama-text="finishColor"></span><select name="color"></select></label>
+            <label><span data-diorama-text="finishMaterial"></span><select name="material"></select></label>
+            <button type="submit" data-diorama-text="applyFinish"></button>
+          </form>
+          <div class="inspector-ha-card">
+            <div class="inspector-ha-head">
+              <span data-diorama-text="haSectionTitle"></span>
+              <span class="ha-domain-badge" hidden></span>
+            </div>
+            <p class="inspector-ha-slot"></p>
+            <div class="inspector-ha-actions">
+              <button type="button" data-diorama-action="open-more-info" data-diorama-text="openMoreInfo" hidden></button>
+              <button type="button" data-diorama-action="link-entity"></button>
+              <button type="button" data-diorama-action="unlink-entity" data-diorama-text="haUnlink" hidden></button>
+              <button type="button" data-diorama-action="toggle-linked" hidden></button>
+            </div>
+          </div>
+        </div>
+        <p class="inspector-empty" data-diorama-text="inspectorEmpty" hidden></p>
+        <form class="plan-binding" hidden>
+          <label class="binding-domain-row"><span data-diorama-text="haDomain"></span><select name="domain"></select></label>
+          <label><span data-diorama-text="searchEntities"></span><input name="search" type="search" autocomplete="off"></label>
+          <label><span data-diorama-text="choose"></span><select name="entity"></select></label>
+          <p class="binding-details"></p>
+          <p class="binding-status" role="status"></p>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="apply"></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+        <div class="furniture-picker" hidden>
+          <div class="furniture-picker-head">
+            <strong data-diorama-text="chooseFurniture"></strong>
+            <div class="furniture-tabs" role="tablist">
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="lighting" data-diorama-text="catLighting"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="furniture" data-diorama-text="catFurniture"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="appliances" data-diorama-text="catAppliances"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="props" data-diorama-text="catProps"></button>
+              <button type="button" role="tab" data-diorama-action="picker-tab" data-category="openings" data-diorama-text="catOpenings"></button>
+            </div>
+          </div>
+          <div class="furniture-options"></div>
+        </div>
+        <section class="room-lighting">
+          <h2 data-text="ceilingLights"></h2>
+          <div class="fixture-switches"></div>
+          <p class="no-fixtures" data-text="noFixtures"></p>
+          <button class="connect-existing" type="button" data-diorama-action="connect-existing" data-diorama-text="connectExisting"></button>
+        </section>
+      </div>
+      <div class="edit-panel" data-edit-panel="rooms" hidden>
+        <div class="plan-navigation">
+          <button type="button" data-diorama-action="create-room" data-diorama-text="addRoom"></button>
+          <button type="button" data-diorama-action="move-space" data-diorama-text="moveRoom"></button>
+        </div>
+        <form class="plan-add-room" hidden>
+          <label class="room-kind"><span data-diorama-text="roomType"></span><select name="kind"></select></label>
+          <div class="room-size-inputs">
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="6" value="3" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="6" value="3" required></label>
+          </div>
+          <label class="room-anchor" hidden><span data-diorama-text="anchorRoom"></span><select name="anchor"></select></label>
+          <label><span data-diorama-text="sharedWall"></span><select name="side"></select></label>
+          <div class="room-offset" hidden>
+            <label for="room-offset" data-diorama-text="wallOffset"></label>
+            <div class="offset-buttons">
+              <button type="button" data-diorama-action="offset-down" data-offset="-1" data-diorama-label="offsetDown">−</button>
+              <input id="room-offset" type="number" name="offset" value="0" required>
+              <button type="button" data-diorama-action="offset-up" data-offset="1" data-diorama-label="offsetUp">+</button>
+            </div>
+          </div>
+          <p class="room-preview-status" role="status"></p>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="saveRoom"></button>
+            <button type="button" data-diorama-action="cancel" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+        <form class="plan-resize-room">
+          <strong data-diorama-text="roomSizeSection"></strong>
+          <div class="room-size-inputs">
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="6" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="6" required></label>
+          </div>
+          <button type="submit" data-diorama-text="resizeRoom"></button>
+        </form>
+        <form class="plan-rename-room">
+          <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
+          <button type="submit" data-diorama-text="renameRoom"></button>
+        </form>
+        <form class="room-area-form">
+          <label><span data-diorama-text="roomArea"></span><select name="area"></select></label>
+          <p class="room-area-status" role="status"></p>
+          <div class="room-area-actions"><button type="submit" data-diorama-text="saveArea"></button><button type="button" data-diorama-action="import-area-name" data-diorama-text="importAreaName"></button><button type="button" data-diorama-action="refresh-areas" data-diorama-text="refreshAreas"></button></div>
+        </form>
+        <form class="room-finish-form">
+          <strong data-diorama-text="roomFinishes"></strong>
+          <label><span data-diorama-text="wallpaper"></span><select name="wallpaper"></select></label>
+          <label><span data-diorama-text="floorFinish"></span><select name="floor"></select></label>
+          <button type="submit" data-diorama-text="applyFinish"></button>
+        </form>
+        <p class="remove-room-reason" role="status"></p>
+        <button class="danger remove-room" type="button" data-diorama-action="remove-space" data-diorama-text="removeRoom"></button>
+      </div>
+      <div class="edit-panel" data-edit-panel="residents" hidden>
+        <div class="resident-item mori-card">
+          <div class="resident-item-info">
+            <span class="resident-swatch" style="background:#98bd5e"></span>
+            <div class="resident-item-text">
+              <strong data-diorama-text="residentName"></strong>
+              <span class="mori-summary"></span>
+            </div>
+          </div>
+          <span class="ha-domain-badge" data-diorama-text="originalResident"></span>
+        </div>
+        <div class="resident-list"></div>
+        <button type="button" data-diorama-action="new-resident" data-diorama-text="addResident"></button>
+        <form class="plan-resident-form" hidden>
+          <label><span data-diorama-text="residentNameLabel"></span><input name="resName" maxlength="30" required></label>
+          <label><span data-diorama-text="residentKindLabel"></span><select name="resKind"></select></label>
+          <label><span data-diorama-text="residentRoomLabel"></span><select name="resRoom"></select></label>
+          <label><span data-diorama-text="residentColorLabel"></span></label>
+          <div class="color-swatches"></div>
+          <div class="placement-actions">
+            <button type="submit" data-diorama-text="saveResident"></button>
+            <button type="button" data-diorama-action="cancel-resident" data-diorama-text="cancel"></button>
+          </div>
+        </form>
+      </div>
+      <div class="edit-panel" data-edit-panel="settings" hidden>
+        <div class="diorama-source">
+          <label for="diorama-source" data-text="weatherSource"></label>
+          <select id="diorama-source"></select>
+        </div>
+      </div>
+      </div>
+    </aside>
+  </section>
+`;

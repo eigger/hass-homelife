@@ -1,0 +1,456 @@
+import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
+import { sides, options } from "./catalog.js";
+
+function doorKeyOf(door) {
+  return `${door.axis},${Number(door.x).toFixed(2)},${Number(door.y).toFixed(2)}`;
+}
+
+function validSlotsForKind(world, kind, ignoreTarget = null) {
+  if (!world?.spaces?.length || !kind) return [];
+  const wallCell = (sp, side, offset) => {
+    if (side === "north") return { axis: "horizontal", fixed: sp.y, along: sp.x + offset };
+    if (side === "south") return { axis: "horizontal", fixed: sp.y + sp.height, along: sp.x + offset };
+    if (side === "west") return { axis: "vertical", fixed: sp.x, along: sp.y + offset };
+    return { axis: "vertical", fixed: sp.x + sp.width, along: sp.y + offset };
+  };
+  const isShared = (cell) => {
+    if (cell.axis === "horizontal") {
+      return world.spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
+        && world.spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
+    }
+    return world.spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
+      && world.spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
+  };
+  const isOccupied = (cell) => {
+    for (const d of world.doors ?? []) {
+      if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
+      if (d.axis !== cell.axis) continue;
+      const df = cell.axis === "horizontal" ? d.y : d.x;
+      const da = cell.axis === "horizontal" ? d.x : d.y;
+      if (Math.abs(df - cell.fixed) < 0.05 && da > cell.along - 0.01 && da < cell.along + 1.01) return true;
+    }
+    for (const op of world.openings ?? []) {
+      if (ignoreTarget?.openingId && op.id === ignoreTarget.openingId) continue;
+      const sp = world.spaces.find((s) => s.id === op.room_id);
+      if (!sp) continue;
+      const other = wallCell(sp, op.side, op.offset);
+      if (other.axis === cell.axis && other.fixed === cell.fixed && other.along === cell.along) return true;
+    }
+    return false;
+  };
+  const seen = new Set();
+  const slots = [];
+  for (const sp of world.spaces) {
+    for (const side of sides) {
+      const limit = side === "east" || side === "west" ? sp.height : sp.width;
+      for (let offset = 0; offset < limit; offset++) {
+        const cell = wallCell(sp, side, offset);
+        const key = `${cell.axis},${cell.fixed},${cell.along}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const shared = isShared(cell);
+        if ((kind === "door") !== shared || isOccupied(cell)) continue;
+        slots.push({ room_id: sp.id, side, offset });
+      }
+    }
+  }
+  return slots;
+}
+
+export class ViewPlacementMethods {
+  draftTargetIsCurrent() {
+    const draft = this.draft;
+    if (!draft || this.mode !== draft.mode || !this.world?.spaces.some((room) => room.id === draft.roomId)) return false;
+    if (draft.targetType === "lamp") return Boolean(!this.room?.lamp?.hidden);
+    if (!draft.objectId) return this.roomId === draft.roomId;
+    const item = draft.kind ? this.world?.furniture?.find((f) => f.id === draft.objectId) : this.fixture;
+    return Boolean(
+      item && item.room_id === draft.originalRoomId && item.id === draft.objectId
+      && item.x === draft.originalX && item.y === draft.originalY,
+    );
+  }
+
+  setDraftRoom(roomId, snapCenter = true) {
+    if (!this.draft || !this.world?.spaces.some((s) => s.id === roomId)) return;
+    this.draft.roomId = roomId;
+    this.roomId = roomId;
+    if (snapCenter) {
+      this.setDraft(50, 50);
+      this.renderer?.enterPlacementCamera(roomId);
+    } else {
+      this.setDraft(this.draft.x, this.draft.y);
+    }
+    this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+    this.refresh();
+  }
+
+  setDraft(x, y, snap = true) {
+    if (this.pending || !this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const { elements } = this.find(".plan-placement");
+    const enabled = snap && elements.snap.checked;
+    this.draft.x = snapToEdges(x, Number(elements.x.min), Number(elements.x.max), enabled);
+    this.draft.y = snapToEdges(y, Number(elements.y.min), Number(elements.y.max), enabled);
+    elements.x.value = this.draft.x;
+    elements.y.value = this.draft.y;
+    this.renderer?.updateDraftPosition(this.draft.x, this.draft.y);
+  }
+
+  beginPlacement(mode, kind) {
+    this.cancelOpeningPlacement(false);
+    this.mode = mode;
+    const isLamp = mode === "move-lamp";
+    const object = mode === "move" ? this.fixture : mode === "move-furniture" ? this.furniture : null;
+    const [width, height] = kind ? this.world.furniture_sizes[kind] : [20, 20];
+    if (isLamp) {
+      this.lightId = undefined;
+      this.itemId = undefined;
+    } else if (kind) {
+      this.lightId = undefined;
+      this.lampSelected = false;
+    } else {
+      this.itemId = undefined;
+      this.lampSelected = false;
+    }
+    this.openingId = undefined;
+    this.doorSelection = null;
+    const lampRoomId = this.room?.lamp?.room_id || this.room?.id || this.roomId;
+    const x = isLamp ? (this.room?.lamp?.position?.[0] ?? 24) : (object?.x ?? 50);
+    const y = isLamp ? (this.room?.lamp?.position?.[1] ?? 20) : (object?.y ?? 50);
+    const roomId = isLamp ? lampRoomId : (object?.room_id ?? this.roomId);
+    const rotation = mode === "move-furniture" && object ? (this.world?.rotations?.[object.id] ?? 0) : 0;
+    this.roomId = roomId;
+    this.draft = {
+      mode,
+      targetType: isLamp ? "lamp" : (kind ? "furniture" : "fixture"),
+      roomId,
+      originalRoomId: roomId,
+      x,
+      y,
+      kind,
+      rotation,
+      objectId: isLamp ? "lamp" : object?.id,
+      originalX: object?.x,
+      originalY: object?.y,
+      historyBefore: mode === "move-furniture" ? furnitureHistoryState(object, this.world) : null,
+    };
+    const { elements } = this.find(".plan-placement");
+    for (const [input, size, value] of [[elements.x, width, x], [elements.y, height, y]]) {
+      input.min = Math.ceil(size / 2);
+      input.max = 100 - Number(input.min);
+      input.value = value;
+    }
+    this.renderer?.enterPlacementCamera(this.roomId);
+    this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+    this.syncCameraFlags();
+    this.refresh();
+    this.wake();
+  }
+
+  rotateDraft() {
+    if (!this.draft?.kind || this.pending) return;
+    this.draft.rotation = ((this.draft.rotation ?? 0) + 90) % 360;
+    this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+    this.wake();
+  }
+
+  cancelPlacement(refreshAfter = true) {
+    if (!this.draft) return;
+    this.draft = null;
+    this.renderer?.setDraft(null);
+    this.renderer?.exitPlacementCamera();
+    this.syncCameraFlags();
+    if (refreshAfter) this.refresh();
+  }
+
+  recordFurnitureHistory(before, after) {
+    this.undoMoves.push({ id: (before ?? after).id, before, after });
+    this.redoMoves = [];
+  }
+
+  async confirmPlacement() {
+    if (this.pending || !this.draftTargetIsCurrent()) return;
+    const { targetType, kind, objectId, roomId, originalRoomId, x, y, originalX, originalY, rotation, historyBefore } = this.draft;
+    let result;
+    if (targetType === "lamp") {
+      result = await this.request("move_lamp", { room_id: roomId, x, y });
+    } else if (kind && objectId && historyBefore) {
+      const after = { ...historyBefore, room_id: roomId, x, y, rotation: rotation ?? 0 };
+      result = await this.request("apply_furniture_history", { item_id: objectId, expected: historyBefore, desired: after });
+      if (result && JSON.stringify(historyBefore) !== JSON.stringify(after)) this.recordFurnitureHistory(historyBefore, after);
+    } else {
+      const type = kind ? "furniture" : "fixture";
+      const target = objectId
+        ? { [kind ? "item_id" : "light_id"]: objectId, expected_x: originalX, expected_y: originalY,
+            ...(kind ? { expected_room_id: originalRoomId } : {}), ...(roomId !== originalRoomId ? { room_id: roomId } : {}) }
+        : { room_id: roomId, ...(kind ? { kind } : {}) };
+      result = await this.request(`${objectId ? "move" : "add"}_${type}`, { ...target, x, y });
+      if (result && !objectId) {
+        if (kind) this.nextItemId = result.item_id;
+        else this.nextLightId = result.light_id;
+      }
+      const startingRotation = objectId ? (this.world?.rotations?.[objectId] ?? 0) : 0;
+      let finalRotation = startingRotation;
+      if (result && kind && (rotation ?? 0) !== finalRotation) {
+        const rotated = await this.request("rotate_furniture", { item_id: objectId || result.item_id, rotation: rotation ?? 0 });
+        if (rotated) finalRotation = rotation ?? 0;
+      }
+      if (result && kind && !objectId && result.item_id !== "chair") {
+        this.recordFurnitureHistory(null, { id: result.item_id, room_id: roomId, kind, x, y, color: "default", material: "default", rotation: finalRotation, label: "", entity_id: null });
+      } else if (result && kind && objectId === "chair" && startingRotation === finalRotation && (x !== originalX || y !== originalY || roomId !== originalRoomId)) {
+        this.undoMoves.push({ id: objectId, legacy: true, before: { x: originalX, y: originalY, roomId: originalRoomId }, after: { x, y, roomId } });
+        this.redoMoves = [];
+      } else if (result && kind && (objectId === "chair" || (!objectId && result.item_id === "chair"))) {
+        this.undoMoves = []; this.redoMoves = [];
+      }
+    }
+    if (!result) return;
+    if (targetType === "lamp") this.lampSelected = true;
+    this.preserveScroll(() => {
+      this.draft = null;
+      this.mode = "";
+      this.renderer?.setDraft(null);
+      this.renderer?.exitPlacementCamera();
+      this.syncCameraFlags();
+      this.refresh();
+    });
+  }
+
+  async replayFurnitureMove(undo) {
+    const source = undo ? this.undoMoves : this.redoMoves;
+    const destination = undo ? this.redoMoves : this.undoMoves;
+    const entry = source[source.length - 1];
+    if (!entry || this.pending || this.draft) return;
+    const from = undo ? entry.after : entry.before;
+    const to = undo ? entry.before : entry.after;
+    const result = entry.legacy
+      ? await this.request("move_furniture", { item_id: entry.id, expected_x: from.x, expected_y: from.y, expected_room_id: from.roomId, room_id: to.roomId, x: to.x, y: to.y })
+      : await this.request("apply_furniture_history", { item_id: entry.id, expected: from, desired: to });
+    if (result) { source.pop(); destination.push(entry); }
+    else { this.undoMoves = []; this.redoMoves = []; }
+    this.refresh();
+  }
+
+  async rotateFurnitureWithHistory(item) {
+    const before = furnitureHistoryState(item, this.world);
+    if (!before) {
+      if (await this.request("rotate_furniture", { item_id: item.id })) { this.undoMoves = []; this.redoMoves = []; this.refresh(); }
+      return;
+    }
+    const after = { ...before, rotation: (before.rotation + 90) % 360 };
+    if (await this.request("apply_furniture_history", { item_id: item.id, expected: before, desired: after })) {
+      this.recordFurnitureHistory(before, after);
+      this.refresh();
+    }
+  }
+
+  beginOpeningPlacement(kind, movingTarget = null) {
+    this.cancelPlacement(false);
+    this.mode = movingTarget ? "move-opening" : "add-opening";
+    this.openingDraftKind = kind;
+    this.movingOpening = movingTarget;
+    this.lightId = undefined;
+    this.itemId = undefined;
+    this.lampSelected = false;
+    if (!movingTarget) {
+      this.openingId = undefined;
+      this.doorSelection = null;
+    }
+    this.renderer?.setOpeningDraft(kind, movingTarget);
+    if (movingTarget?.roomId) {
+      const form = this.find(".opening-placement");
+      form.elements.room.value = movingTarget.roomId;
+      if (movingTarget.side) form.elements.side.value = movingTarget.side;
+      if (movingTarget.offset != null) form.elements.offset.value = String(movingTarget.offset);
+    }
+    this.refresh();
+    this.wake();
+  }
+
+  cancelOpeningPlacement(refreshAfter = true) {
+    if (!this.openingDraftKind) return;
+    this.openingDraftKind = null;
+    this.movingOpening = null;
+    this.renderer?.setOpeningDraft(null);
+    if (refreshAfter) this.refresh();
+  }
+
+  refreshOpeningPlacement() {
+    const form = this.find(".opening-placement");
+    form.querySelector(".placement-hint").textContent =
+      this.copy[this.movingOpening ? "moveOpeningHint" : "placeOpeningHint"];
+    const slots = validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
+    const status = this.find(".opening-status");
+    const submit = form.querySelector("[type=submit]");
+    if (!slots.length) {
+      status.textContent = this.copy.opening_unavailable;
+      for (const el of form.querySelectorAll("select")) el.disabled = true;
+      submit.disabled = true;
+      return;
+    }
+    status.textContent = "";
+    const roomIds = [...new Set(slots.map((s) => s.room_id))];
+    const preferredRoom = roomIds.includes(form.elements.room.value)
+      ? form.elements.room.value
+      : roomIds.includes(this.roomId) ? this.roomId : roomIds[0];
+    options(
+      form.elements.room,
+      roomIds.map((id) => [id, this.roomName(this.world.spaces.find((s) => s.id === id))]),
+      preferredRoom,
+    );
+    form.elements.room.disabled = this.pending;
+    this.syncOpeningSelects(slots);
+    submit.disabled = this.pending;
+  }
+
+  syncOpeningSelects(cachedSlots) {
+    const form = this.find(".opening-placement");
+    const slots = cachedSlots ?? validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
+    const roomSlots = slots.filter((s) => s.room_id === form.elements.room.value);
+    const sideList = [...new Set(roomSlots.map((s) => s.side))];
+    const preferredSide = sideList.includes(form.elements.side.value) ? form.elements.side.value : sideList[0];
+    options(form.elements.side, sideList.map((s) => [s, this.copy[s]]), preferredSide);
+    form.elements.side.disabled = this.pending || !sideList.length;
+
+    const offsetSlots = roomSlots.filter((s) => s.side === form.elements.side.value);
+    const preferredOffset = offsetSlots.some((s) => String(s.offset) === form.elements.offset.value)
+      ? form.elements.offset.value
+      : String(offsetSlots[0]?.offset ?? "");
+    options(
+      form.elements.offset,
+      offsetSlots.map((s) => [String(s.offset), String(s.offset + 1)]),
+      preferredOffset,
+    );
+    form.elements.offset.disabled = this.pending || !offsetSlots.length;
+  }
+
+  async confirmOpeningPlacement() {
+    const form = this.find(".opening-placement");
+    const roomId = form.elements.room.value;
+    const side = form.elements.side.value;
+    const offset = Number(form.elements.offset.value);
+    if (!roomId || !side || !Number.isInteger(offset)) return;
+    await this.placeOpeningAt(roomId, side, offset, this.openingDraftKind);
+  }
+
+  async placeOpeningAt(roomId, side, offset, kind) {
+    if (this.pending) return;
+    const moving = this.movingOpening;
+    let result;
+    if (moving?.openingId) {
+      result = await this.request("move_opening", {
+        opening_id: moving.openingId,
+        room_id: roomId,
+        side,
+        offset,
+      });
+      if (!result) return;
+      this.openingId = moving.openingId;
+      this.doorSelection = null;
+    } else if (moving?.doorKey) {
+      result = await this.request("move_door", {
+        x: moving.x,
+        y: moving.y,
+        axis: moving.axis,
+        room_id: roomId,
+        side,
+        offset,
+      });
+      if (!result) return;
+      this.openingId = undefined;
+      this.doorSelection = { ...result, key: doorKeyOf(result) };
+    } else {
+      result = await this.request("add_opening", { room_id: roomId, side, offset, kind });
+      if (!result) return;
+      this.openingId = result.opening_id;
+      this.doorSelection = null;
+    }
+    this.openingDraftKind = null;
+    this.movingOpening = null;
+    this.mode = "";
+    this.renderer?.setOpeningDraft(null);
+    this.roomId = roomId;
+    this.refresh();
+  }
+
+  async removeSelectedOpening() {
+    const op = this.opening;
+    const doorSel = this.doorSelection;
+    if ((!op && !doorSel) || !window.confirm(this.copy.confirmOpening)) return;
+    const ok = op
+      ? await this.request("remove_opening", { opening_id: op.id })
+      : await this.request("remove_door", { x: doorSel.x, y: doorSel.y, axis: doorSel.axis });
+    if (!ok) return;
+    this.openingDraftKind = null;
+    this.movingOpening = null;
+    this.mode = "";
+    this.renderer?.setOpeningDraft(null);
+    this.openingId = undefined;
+    this.doorSelection = null;
+    this.refresh();
+  }
+
+  async removeObject(kind) {
+    const confirmKey = kind === "furniture"
+      ? "confirmFurniture"
+      : kind === "lamp" ? "confirmLamp" : "confirmFixture";
+    const target = kind === "furniture"
+      ? this.furniture
+      : kind === "lamp" ? (this.lampSelected || this.draft?.targetType === "lamp") : this.fixture;
+    if (!target || !window.confirm(this.copy[confirmKey])) return;
+    const before = kind === "furniture" ? furnitureHistoryState(target, this.world) : null;
+    const result = await (
+      kind === "furniture" && before
+        ? this.request("apply_furniture_history", { item_id: target.id, expected: before, desired: null })
+        : kind === "furniture"
+        ? this.request("remove_furniture", { item_id: target.id })
+        : kind === "lamp"
+          ? this.request("remove_lamp")
+          : this.request("remove_fixture", { light_id: target.id })
+    );
+    if (!result) return;
+    if (before) this.recordFurnitureHistory(before, null);
+    else if (kind === "furniture") { this.undoMoves = []; this.redoMoves = []; }
+    if (kind === "lamp") this.lampSelected = false;
+    this.preserveScroll(() => {
+      this.draft = null;
+      this.mode = "";
+      this.renderer?.setDraft(null);
+      this.renderer?.exitPlacementCamera();
+      this.syncCameraFlags();
+      this.refresh();
+    });
+  }
+
+  moveSelectedObject() {
+    if (this.fixture) {
+      this.preserveScroll(() => this.beginPlacement("move"));
+    } else if (this.furniture) {
+      this.preserveScroll(() => this.beginPlacement("move-furniture", this.furniture.kind));
+    } else if (this.lampSelected) {
+      this.preserveScroll(() => this.beginPlacement("move-lamp"));
+    } else if (this.opening) {
+      this.preserveScroll(() => this.beginOpeningPlacement(this.opening.kind, {
+        openingId: this.opening.id,
+        roomId: this.opening.room_id,
+        side: this.opening.side,
+        offset: this.opening.offset,
+      }));
+    } else if (this.doorSelection) {
+      this.preserveScroll(() => this.beginOpeningPlacement("door", {
+        doorKey: this.doorSelection.key,
+        x: this.doorSelection.x,
+        y: this.doorSelection.y,
+        axis: this.doorSelection.axis,
+        rooms: this.doorSelection.rooms,
+        roomId: this.roomId,
+      }));
+    }
+  }
+
+  deleteSelectedObject() {
+    if (this.fixture) void this.removeObject("fixture");
+    else if (this.furniture) void this.removeObject("furniture");
+    else if (this.lampSelected) void this.removeObject("lamp");
+    else if (this.opening || this.doorSelection) void this.removeSelectedOpening();
+  }
+}
