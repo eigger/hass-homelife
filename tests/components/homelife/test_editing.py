@@ -3,7 +3,7 @@
 from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 
-from .helpers import LIGHT, _command, _room, _set_state
+from .helpers import LIGHT, _command, _layout, _room, _set_state
 
 
 async def test_remove_fixture_and_end_room(hass, entry, hass_ws_client):
@@ -92,7 +92,7 @@ async def test_connected_plan_and_movable_ceiling_light(hass, entry, hass_ws_cli
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
     restored = await _room(await hass_ws_client())
-    assert restored["apartment"] == apartment
+    assert _layout(restored["apartment"]) == _layout(apartment)
 
 
 async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_client):
@@ -133,7 +133,9 @@ async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_c
         target_y=3,
     )
     assert blocked["error"]["message"] == "room_connects_spaces"
-    assert (await _room(await hass_ws_client()))["apartment"] == before
+    assert _layout((await _room(await hass_ws_client()))["apartment"]) == _layout(
+        before
+    )
 
     shifted_anchor = await _command(
         client, "move_space", **request, side="south", offset=-1, target_x=3, target_y=3
@@ -161,35 +163,44 @@ async def test_move_end_room_keeps_light_and_centers_door(hass, entry, hass_ws_c
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert (await _room(await hass_ws_client()))["apartment"] == after
+    assert _layout((await _room(await hass_ws_client()))["apartment"]) == _layout(after)
 
 
 async def test_chair_placement_and_removal_persist_before_light_setup(
     hass, entry, hass_ws_client
 ):
-    """Furniture placement can be used independently of the light tutorial."""
+    """The starter chair is ordinary furniture and needs no light setup."""
     client = await hass_ws_client()
-    assert (await _command(client, "chair", spot="window"))["success"]
-    assert (await _command(client, "chair", spot=None))["success"]
-    chair = (await _room(await hass_ws_client()))["chair"]
-    assert chair["spot"] is None
-    assert chair["position"] is None
+
+    def chairs(room):
+        return [i for i in room["apartment"]["furniture"] if i["kind"] == "chair"]
+
+    assert [i["id"] for i in chairs(await _room(await hass_ws_client()))] == [
+        "starter_chair"
+    ]
+    assert (await _command(client, "remove_furniture", item_id="starter_chair"))[
+        "success"
+    ]
+    assert chairs(await _room(await hass_ws_client())) == []
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    assert (await _room(await hass_ws_client()))["chair"] == chair
     client = await hass_ws_client()
-    assert (await _command(client, "chair", spot="corner"))["success"]
-    assert (await _room(await hass_ws_client()))["chair"]["position"] == chair["spots"][
-        "corner"
-    ]
+    assert chairs(await _room(await hass_ws_client())) == []
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="chair", x=64, y=76
+    )
+    assert added["success"]
+    assert [
+        (i["id"], i["x"], i["y"]) for i in chairs(await _room(await hass_ws_client()))
+    ] == [(added["result"]["item_id"], 64, 76)]
 
 
 async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_client):
     """All objects use room coordinates and old moves cannot overwrite a new one."""
     client = await hass_ws_client()
     initial = (await _room(await hass_ws_client()))["apartment"]["furniture"]
-    chair = next(item for item in initial if item["id"] == "chair")
+    chair = next(item for item in initial if item["id"] == "starter_chair")
     move = {
         "item_id": chair["id"],
         "expected_x": chair["x"],
@@ -237,9 +248,8 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
         )
     )["success"]
     saved = await _room(await hass_ws_client())
-    assert saved["chair"]["spot"] is None
-    assert saved["chair"]["position"] == [76, 65]
     by_id = {item["id"]: item for item in saved["apartment"]["furniture"]}
+    assert (by_id["starter_chair"]["x"], by_id["starter_chair"]["y"]) == (76, 65)
     assert by_id[bed["result"]["item_id"]] | {"kind": "bed"} == {
         "id": bed["result"]["item_id"],
         "room_id": "home",
@@ -258,7 +268,6 @@ async def test_free_furniture_placement_survives_reload(hass, entry, hass_ws_cli
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
     restored = await _room(await hass_ws_client())
-    assert restored["chair"] == saved["chair"]
     assert restored["apartment"]["furniture"] == saved["apartment"]["furniture"]
 
     client = await hass_ws_client()
@@ -437,7 +446,7 @@ async def test_weather_source_is_validated_saved_and_reset(hass, entry, hass_ws_
     assert (await _command(client, "set_weather_source", entity_id=source))["success"]
     after = (await watcher.receive_json())["event"]
     assert after["weather_entity_id"] == source
-    assert after["apartment"] == before["apartment"]
+    assert _layout(after["apartment"]) == _layout(before["apartment"])
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -628,7 +637,7 @@ async def test_move_fixture_across_rooms_and_lamp_edit(hass, entry, hass_ws_clie
         )
     )["success"]
     await _set_state(hass, STATE_ON)
-    assert entry.runtime_data._bedroom_lit()
+    assert "home" in entry.runtime_data._lit_rooms()
 
     # Move desk lamp to hall, verify persistence, then remove it
     assert (await _command(client, "bind", entity_id=LIGHT))["success"]
@@ -1112,9 +1121,12 @@ async def test_furniture_history_restores_identity_and_rejects_stale_changes(
         desired=missing,
     )
     assert denied_binding["error"]["message"] == "invalid_entity"
-    chair = before | {"id": "chair", "kind": "chair"}
     unsupported = await _command(
-        client, "apply_furniture_history", item_id="chair", expected=chair, desired=None
+        client,
+        "apply_furniture_history",
+        item_id="starter_chair",
+        expected=None,
+        desired=None,
     )
     assert unsupported["error"]["message"] == "history_unsupported"
 

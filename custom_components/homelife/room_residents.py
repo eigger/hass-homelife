@@ -11,15 +11,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import PET_KINDS
 from .routine import advance_needs, advance_social
-from .simulation import (
-    RESIDENT_ID,
-    ROOM_ID,
-    Activity,
-)
+from .simulation import RESIDENT_ID, ROOM_ID
 
-VISIT_DEPART_AFTER = 7
-VISIT_WALK_SECONDS = 3
-VISIT_STAY_SECONDS = 12
 MAX_JOURNAL_ENTRIES = 100
 MAX_MEMORIES = 100
 INTERACTION_COOLDOWN = 60
@@ -45,33 +38,23 @@ class ResidentsMixin:
 
     @callback
     def async_interact_resident(self, resident_id: str, action: str) -> dict[str, Any]:
-        """Interact locally; never alter Mori's reading clock or call a device."""
+        """Interact locally; never control a device or the resident's routine."""
         now = dt_util.utcnow().timestamp()
         if action not in ("greet", "play", "pet"):
             raise HomeAssistantError("invalid_interaction")
-        member = (
-            None
-            if resident_id == RESIDENT_ID
-            else self.apartment.residents.get(resident_id)
-        )
-        if resident_id != RESIDENT_ID and member is None:
+        member = self.apartment.residents.get(resident_id)
+        if member is None:
             raise HomeAssistantError("invalid_resident")
-        if action == "pet" and (member is None or member.kind not in PET_KINDS):
+        if action == "pet" and member.kind not in PET_KINDS:
             raise HomeAssistantError("invalid_interaction")
-        last_at = (
-            self.mori_player["last_at"] if member is None else member.player_last_at
-        )
+        last_at = member.player_last_at
         if last_at is not None and now < last_at + INTERACTION_COOLDOWN:
             raise HomeAssistantError("interaction_cooldown")
         snapshot = self.snapshot(now)
-        activity = (
-            snapshot["resident"]["activity"]
-            if member is None
-            else next(
-                item["activity"]
-                for item in snapshot["apartment"]["residents"]
-                if item["id"] == resident_id
-            )
+        activity = next(
+            item["activity"]
+            for item in snapshot["apartment"]["residents"]
+            if item["id"] == resident_id
         )
         if activity in ("sleep", "nap"):
             reaction = "sleepy"
@@ -85,29 +68,18 @@ class ResidentsMixin:
             else:
                 reaction = "pet_dog"
         elif action == "play":
-            reaction = "pet_play" if member and member.kind in PET_KINDS else "play"
+            reaction = "pet_play" if member.kind in PET_KINDS else "play"
         else:
             reaction = "greet"
-        if member is None:
-            self.mori_player.update(
-                bond=min(100, self.mori_player["bond"] + 1),
-                last_at=now,
-                reaction=reaction,
-                until=now + REACTION_SECONDS,
-            )
-            state = self._player_snapshot(
-                self.mori_player["bond"], now, reaction, now + REACTION_SECONDS, now
-            )
-        else:
-            member.player_bond = min(100, member.player_bond + 1)
-            member.player_last_at = now
-            member.player_reaction = reaction
-            member.player_reaction_until = now + REACTION_SECONDS
-            if action in ("play", "pet") and reaction != "sleepy":
-                member.fun = min(100, member.fun + (8 if action == "play" else 5))
-            state = self._player_snapshot(
-                member.player_bond, now, reaction, member.player_reaction_until, now
-            )
+        member.player_bond = min(100, member.player_bond + 1)
+        member.player_last_at = now
+        member.player_reaction = reaction
+        member.player_reaction_until = now + REACTION_SECONDS
+        if action in ("play", "pet") and reaction != "sleepy":
+            member.fun = min(100, member.fun + (8 if action == "play" else 5))
+        state = self._player_snapshot(
+            member.player_bond, now, reaction, member.player_reaction_until, now
+        )
         self.unlocks.add("blush")
         self._changed(now)
         return state
@@ -197,8 +169,18 @@ class ResidentsMixin:
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
             return
-        advance_social(self.apartment.residents, list(self.apartment.spaces), now)
+        living = {
+            member_id: member
+            for member_id, member in self.apartment.residents.items()
+            if not self._onboarding_pinned(member)
+        }
+        advance_social(living, list(self.apartment.spaces), now)
         for member in self.apartment.residents.values():
+            if self._onboarding_pinned(member):
+                # Pinned during onboarding: the clock stands still.
+                member.needs_updated_at = now
+                member.social_updated_at = None
+                continue
             advance_needs(
                 member,
                 now,
@@ -206,8 +188,11 @@ class ResidentsMixin:
                     dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
                 ),
             )
+        self._world_dirty = False
         self._plan_residents(now)
         self._collect_memories(now, schedule_save=schedule_save)
+        if self._world_dirty and schedule_save:
+            self.store.async_delay_save(self._storage_data, 1)
 
     def _collect_memories(self, now: float, *, schedule_save: bool = True) -> None:
         """Record each habit and friendship milestone once per resident or pair."""
@@ -284,37 +269,3 @@ class ResidentsMixin:
             if schedule_save:
                 self.store.async_delay_save(self._storage_data, 1)
         return season
-
-    def _resident_visit(self, now: float) -> tuple[dict[str, Any] | None, float | None]:
-        """Fit a short visit through an actual doorway into the existing rest period."""
-        resident = self.room.resident
-        if not self._bedroom_ready() or resident.activity != Activity.REST:
-            return None, None
-        door = next(
-            (door for door in self.apartment.doors if ROOM_ID in door.rooms), None
-        )
-        if door is None:
-            return None, None
-        depart = resident.updated_at + VISIT_DEPART_AFTER
-        arrive = depart + VISIT_WALK_SECONDS
-        return_at = arrive + VISIT_STAY_SECONDS
-        home_at = return_at + VISIT_WALK_SECONDS
-        if resident.due_at is None or resident.due_at < home_at or now >= home_at:
-            return None, None
-        if now < depart:
-            return None, depart
-        if now < arrive:
-            phase, start, end = "out", depart, arrive
-        elif now < return_at:
-            phase, start, end = "visit", arrive, return_at
-        else:
-            phase, start, end = "back", return_at, home_at
-        room_id = next(room_id for room_id in door.rooms if room_id != ROOM_ID)
-        return {
-            "room_id": room_id,
-            "door": (door.x, door.y),
-            "phase": phase,
-            "started_at": start,
-            "duration": end - start,
-            "elapsed": now - start,
-        }, end

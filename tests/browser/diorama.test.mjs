@@ -409,19 +409,17 @@ test("real Chromium loads GLTF assets, preserves edit selects, uses confirm dial
   }
 });
 
-test("real Chromium loads Stage 1-3 character GLBs with SkinnedMesh instances and shared texture", async () => {
+test("real Chromium renders all custom Stage 1-3 resident models without external character assets", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
     const errors = [];
-    const assetRequests = [];
+    const charAssetRequests = [];
     page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
-    page.on("response", (res) => {
-      if (res.url().includes("/assets/characters/")) {
-        assetRequests.push({ url: res.url().split("/assets/characters/")[1], status: res.status() });
-      }
+    page.on("request", (req) => {
+      if (req.url().includes("/assets/characters/")) charAssetRequests.push(req.url());
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.firstFrameRendered);
@@ -456,44 +454,35 @@ test("real Chromium loads Stage 1-3 character GLBs with SkinnedMesh instances an
 
     await page.waitForFunction(() => {
       const d = document.querySelector("homelife-panel")?.diorama;
-      const p = d?.renderer?.getAssetProgress?.();
-      if (!p || p.pending > 0 || p.loaded < 10) return false;
-      const groups = d.renderer.residentGroups;
-      return ["p_casual", "p_cozy", "p_glasses", "r_cat", "r_dog", "r_shiba", "r_fox", "r_robot"]
-        .every((id) => Boolean(groups.get(id)?.group?.userData?.rig?.mixer));
+      const groups = d?.renderer?.residentGroups;
+      return groups && ["p_casual", "p_cozy", "p_glasses", "r_cat", "r_dog", "r_shiba", "r_fox", "r_robot"]
+        .every((id) => Boolean(groups.get(id)?.group?.userData?.rig));
     }, null, { timeout: 15000 });
 
     const info = await page.evaluate(() => {
       const d = document.querySelector("homelife-panel").diorama;
       const summary = {};
       for (const [id, entry] of d.renderer.residentGroups) {
-        let skinned = 0;
         let meshes = 0;
-        entry.group.traverse((o) => {
-          if (o.isSkinnedMesh) skinned++;
-          if (o.isMesh) meshes++;
-        });
+        entry.group.traverse((o) => { if (o.isMesh) meshes++; });
         summary[id] = {
-          hasMixer: Boolean(entry.group.userData.rig?.mixer),
-          actions: Object.keys(entry.group.userData.rig?.actions ?? {}),
-          skinned,
+          eyes: entry.group.userData.rig?.eyes?.length ?? 0,
+          legs: entry.group.userData.rig?.legs?.length ?? 0,
+          book: Boolean(entry.group.userData.rig?.book),
           meshes,
-          pending: Boolean(entry.group.userData.pendingCharacterAsset),
         };
       }
       return summary;
     });
 
-    assert.equal(info.p_casual.pending, false);
-    assert.ok(info.p_casual.skinned >= 1);
-    assert.ok(info.p_cozy.actions.includes("read"));
-    assert.ok(info.p_glasses.actions.includes("sit"));
-    assert.ok(info.r_cat.actions.includes("walk"));
-    assert.ok(info.r_shiba.actions.includes("idle"));
-    assert.ok(info.r_fox.actions.includes("play"));
-    assert.ok(info.r_robot.actions.includes("greet"));
-    assert.ok(assetRequests.some((r) => r.url === "Textures/colormap.png" && r.status === 200));
-    assert.ok(assetRequests.every((r) => r.status === 200));
+    assert.equal(info.p_casual.eyes, 2);
+    assert.equal(info.p_casual.legs, 2);
+    assert.ok(info.p_casual.meshes > 10);
+    assert.equal(info.p_cozy.book, true);
+    assert.equal(info.r_shiba.legs, 4);
+    assert.equal(info.r_fox.legs, 4);
+    assert.equal(info.r_robot.legs, 2);
+    assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();
   } finally {

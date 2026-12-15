@@ -17,18 +17,12 @@ from homeassistant.util import dt as dt_util
 from .apartment import (
     FURNITURE_SIZES,
     OPENING_KINDS,
-    READING_CHAIR_ID,
     ROOM_SIZES,
 )
 from .const import PET_KINDS
 from .room_perception import normalize_weather
 from .routine import choose_activity, resident_room
-from .simulation import (
-    CHAIR_SPOTS,
-    RESIDENT_ID,
-    ROOM_ID,
-    SLEEPY,
-)
+from .simulation import READING_KINDS, ROOM_ID
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase"},
@@ -43,9 +37,11 @@ class SnapshotMixin:
     @callback
     def snapshot(self, now: float) -> dict[str, Any]:
         """Read the authoritative room for both camera views."""
-        room = self.room
-        resident = room.resident
-        state = self.hass.states.get(room.light_id) if room.light_id else None
+        state = (
+            self.hass.states.get(self.onboarding.light_id)
+            if self.onboarding.light_id
+            else None
+        )
         season = self._record_season(now)
         return {
             "id": ROOM_ID,
@@ -54,40 +50,18 @@ class SnapshotMixin:
             "apartment": self._apartment_snapshot(now),
             "lamp": {
                 "id": "lamp",
-                "entity_id": room.light_id,
-                "name": state.name if state else room.light_id,
+                "entity_id": self.onboarding.light_id,
+                "name": state.name if state else self.onboarding.light_id,
                 "state": self.light,
                 "room_id": self.lamp_room_id or ROOM_ID,
                 "position": list(self.lamp_position) if self.lamp_position else None,
                 "hidden": self.lamp_hidden,
             },
-            "tutorial": room.tutorial,
-            "bedroom_ready": self._bedroom_ready(),
-            "chair": {
-                "id": READING_CHAIR_ID,
-                "spot": room.chair_spot,
-                "position": room.seat_position(),
-                "spots": CHAIR_SPOTS,
+            "onboarding": {
+                "state": self.onboarding.state,
+                "light_id": self.onboarding.light_id,
             },
-            "resident": {
-                "id": RESIDENT_ID,
-                "activity": resident.activity,
-                "sleepy": resident.fatigue_at(now) >= SLEEPY,
-                "position": room.position(),
-                "visit": self._resident_visit(now)[0],
-                "player": self._player_snapshot(
-                    self.mori_player["bond"],
-                    self.mori_player["last_at"],
-                    self.mori_player["reaction"],
-                    self.mori_player["until"],
-                    now,
-                ),
-            },
-            "book": {
-                "id": "book",
-                "position": room.book_position(),
-                "trace": asdict(room.trace) if room.trace else None,
-            },
+            "traces": [dict(trace) for trace in self.traces],
             "environment": self._environment_snapshot(),
             "environment_view": self.perceive(now).as_dict(),
             "room_sensors": self._sensor_readings(self._room_sensor_sources),
@@ -187,9 +161,20 @@ class SnapshotMixin:
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
+        # Pinned residents choose first so nobody takes their desk.
         for member in sorted(
-            self.apartment.residents.values(), key=lambda item: item.id
+            self.apartment.residents.values(),
+            key=lambda item: (not self._onboarding_pinned(item), item.id),
         ):
+            pinned = self._onboarding_pinned(member)
+            reaction = (
+                member.reaction
+                if member.reaction and now < member.reaction.get("until", 0)
+                else None
+            )
+            if update_plan and member.reaction and reaction is None:
+                member.reaction = None
+                self._world_dirty = True
             routine = choose_activity(
                 member.energy,
                 member.hunger,
@@ -200,7 +185,12 @@ class SnapshotMixin:
             )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            current_room_id = resident_room(member, space_ids, now)
+            if pinned and ROOM_ID in self.apartment.spaces:
+                current_room_id = ROOM_ID
+            elif reaction and reaction.get("room_id") in self.apartment.spaces:
+                current_room_id = reaction["room_id"]
+            else:
+                current_room_id = resident_room(member, space_ids, now)
             social_peer = next(
                 (
                     other
@@ -208,6 +198,7 @@ class SnapshotMixin:
                     if other.id != member.id
                     and member.affinity.get(other.id, 0)
                     >= (1800 if member.personality == "social" else 3600)
+                    and not self._onboarding_pinned(other)
                     and resident_room(other, space_ids, now) == current_room_id
                     and other.affinity.get(member.id, 0)
                     >= (1800 if other.personality == "social" else 3600)
@@ -259,7 +250,18 @@ class SnapshotMixin:
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
             )
-            if urgent_sleep:
+            if pinned:
+                target_item = next(
+                    (i for i in room_items if i.kind in READING_KINDS), None
+                )
+                activity = "read" if target_item else "rest"
+            elif reaction:
+                activity = reaction["activity"]
+                target_item = next(
+                    (i for i in room_items if i.id == reaction.get("furniture_id")),
+                    None,
+                )
+            elif urgent_sleep:
                 activity = "sleep"
             elif urgent_food:
                 activity = "cook"
@@ -392,6 +394,13 @@ class SnapshotMixin:
                     )
                 else:
                     reserved.add(target_item.id)
+
+            if update_plan and activity == "read" and room_lit:
+                before = len(self.traces)
+                self.traces = [
+                    trace for trace in self.traces if trace["resident_id"] != member.id
+                ]
+                self._world_dirty = self._world_dirty or len(self.traces) != before
 
             # Account for this chosen plan until the next state change or schedule tick.
             if update_plan or member.planned_activity is None:

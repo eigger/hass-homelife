@@ -468,7 +468,7 @@ export class SceneFurnitureMethods {
     const hasCustomPos = Array.isArray(room.lamp?.position) && room.lamp.position.length === 2;
     const lampSpace = (hasCustomPos && byId.get(room.lamp.room_id)) || home;
 
-    if (!room.lamp?.hidden && (hasCustomPos || desk || room.lamp.entity_id || room.tutorial !== "done")) {
+    if (!room.lamp?.hidden && (hasCustomPos || desk || room.lamp.entity_id || room.onboarding?.state !== "done")) {
       const onDesk = !hasCustomPos && Boolean(desk);
       const lx = hasCustomPos
         ? lampSpace.x - cx + (lampSpace.width * room.lamp.position[0]) / 100
@@ -481,7 +481,7 @@ export class SceneFurnitureMethods {
       if (!onDesk) this._addShadowBlob(lampGroup, 0.28, 0.28, 0, 0, 0.5);
       this._addBox(lampGroup, 0.08, onDesk ? 0.1 : 0.48, 0.08, 0, onDesk ? 0.05 : 0.24, 0, this.kit.matWoodMid);
       const lamp = this._addPracticalLamp(lampGroup, 0, onDesk ? 0.13 : 0.52, 0, "#ffbe6f", 2.0, 4.4, 0.105, lampOn, 2);
-      if (!room.lamp.entity_id || room.tutorial !== "done") {
+      if (!room.lamp.entity_id || room.onboarding?.state !== "done") {
         this.lampPulseMat = new THREE.MeshBasicMaterial({
           color: "#ffd875", transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false,
         });
@@ -502,20 +502,23 @@ export class SceneFurnitureMethods {
       this.pickPropTargets.push(this._tagPick(lampGroup, { type: "lamp", roomId: lampSpace.id }));
     }
 
-    if (room.book?.trace || desk) {
-      const onChair = room.book?.trace?.location === "chair" && room.chair?.position;
-      const [bxPct, bzPct] = onChair
-        ? room.chair.position
-        : desk ? [desk.x, desk.y] : [28, 25];
-      const bx = ox + (home.width * bxPct) / 100 + (onChair ? 0.18 : 0.02);
-      const bz = oz + (home.height * bzPct) / 100 + (onChair ? 0.06 : 0.06);
-      const by = onChair ? 0.26 : desk ? 0.505 : 0.02;
+    // One book per trace, where its resident left it; a plain book stays on the desk otherwise.
+    const furniture = world.furniture ?? [];
+    const books = (room.traces ?? []).map((trace) => ({ trace, piece: furniture.find((item) => item.id === trace.furniture_id) ?? desk }));
+    if (desk && !books.some(({ piece }) => piece?.id === desk.id)) books.push({ trace: null, piece: desk });
+    for (const { trace, piece } of books) {
+      const space = piece && byId.get(piece.room_id);
+      if (!space) continue;
+      const seat = piece.kind === "chair" || piece.kind === "sofa";
+      const bx = space.x - cx + (space.width * piece.x) / 100 + (seat ? 0.18 : 0.02);
+      const bz = space.y - cz + (space.height * piece.y) / 100 + 0.06;
+      const by = seat ? 0.26 : piece.kind === "desk" ? 0.505 : 0.02;
       const bookGroup = new THREE.Group();
       bookGroup.position.set(bx, by, bz);
       this._addRoundedBox(bookGroup, 0.19, 0.026, 0.14, 0, 0.013, 0, this._stdMat("#b66439", 0.78), 0.008);
       this._addRoundedBox(bookGroup, 0.165, 0.028, 0.115, 0, 0.018, 0, this._stdMat("#faf4e5", 0.9), 0.006);
       this._addBox(bookGroup, 0.012, 0.032, 0.125, 0, 0.02, 0, this._stdMat("#d65848", 0.65));
-      if (room.book?.trace) {
+      if (trace) {
         const bookGlow = new THREE.Mesh(
           new THREE.RingGeometry(0.11, 0.15, 20),
           new THREE.MeshBasicMaterial({ color: "#ffd875", transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
@@ -526,8 +529,8 @@ export class SceneFurnitureMethods {
       }
       this._addBox(bookGroup, 0.32, 0.26, 0.28, 0, 0.08, 0, this._hitMat(), false, false);
       this.houseRoot.add(bookGroup);
-      this.pickPropTargets.push(this._tagPick(bookGroup, { type: "book" }));
-      this.bookWorldPos = new THREE.Vector3(bx, by + 0.16, bz);
+      this.pickPropTargets.push(this._tagPick(bookGroup, { type: "book", residentId: trace?.resident_id ?? null, roomId: space.id }));
+      if (trace) this.bookWorldPos.set(trace.resident_id, new THREE.Vector3(bx, by + 0.16, bz));
     }
   }
 }

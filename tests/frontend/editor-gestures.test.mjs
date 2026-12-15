@@ -10,11 +10,11 @@ test("edge snap is bounded and optional", () => {
   assert.equal(snapToEdges(-10, 12, 88, false), 12);
 });
 
-test("history state retains finishes, names and binding and excludes special chair", () => {
+test("history state retains finishes, names and binding and returns null without an item", () => {
   const item = { id: "a", room_id: "home", kind: "sofa", x: 40, y: 50, color: "sage", material: "satin" };
   const world = { rotations: { a: 90 }, labels: { "furniture:a": "Sofa" }, bindings: { "furniture:a": { entity_id: "switch.sofa" } } };
   assert.deepEqual(furnitureHistoryState(item, world), { ...item, rotation: 90, label: "Sofa", entity_id: "switch.sofa" });
-  assert.equal(furnitureHistoryState({ ...item, id: "chair" }, world), null);
+  assert.equal(furnitureHistoryState(null, world), null);
 });
 
 test("history replay reverses both directions and clears on stale rejection", async () => {
@@ -42,16 +42,4 @@ test("direct dragging only starts on furniture in edit mode", () => {
   assert.equal(canStartFurnitureDrag({ ...state, pending: true }), false);
   assert.equal(canStartFurnitureDrag({ ...state, hit: { type: "fixture" } }), false);
   assert.equal(canStartFurnitureDrag({ ...state, draft: {} }), false);
-});
-
-test("reading chair move history uses guarded legacy move", async () => {
-  const { DioramaView } = await import("../../custom_components/homelife/frontend/diorama.js");
-  const view = Object.create(DioramaView.prototype);
-  view.pending = false; view.draft = null; view.redoMoves = []; view.refresh = () => {};
-  view.undoMoves = [{ id: "chair", legacy: true, before: { x: 30, y: 40, roomId: "home" }, after: { x: 50, y: 60, roomId: "home" } }];
-  let request;
-  view.request = async (type, payload) => { request = { type, payload }; return true; };
-  await view.replayFurnitureMove(true);
-  assert.equal(request.type, "move_furniture");
-  assert.deepEqual(request.payload, { item_id: "chair", expected_x: 50, expected_y: 60, expected_room_id: "home", room_id: "home", x: 30, y: 40 });
 });

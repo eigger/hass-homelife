@@ -1,8 +1,7 @@
-"""Saving, restoring and preserving the apartment and room."""
+"""Saving, restoring and starting over with the world."""
 
 import logging
 import shutil
-from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,29 +13,23 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .apartment import (
-    READING_CHAIR_ID,
-    READING_CHAIR_SPOTS,
-    Apartment,
-)
+from .apartment import Apartment
 from .const import (
     DOMAIN,
 )
+from .onboarding import Onboarding, OnboardingStep
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
-from .simulation import (
-    ROOM_ID,
-    Activity,
-    Resident,
-    Room,
-    Trace,
-    Tutorial,
-)
+from .simulation import RESIDENT_ID, ROOM_ID
 
-STORAGE_VERSION = 3
+# The world is a new format; the old room file is only ever backed up.
+STORAGE_VERSION = 1
+STORAGE_KEY = f"{DOMAIN}.world"
+LEGACY_STORAGE_KEY = f"{DOMAIN}.room"
+LEGACY_STORAGE_VERSION = 3
 
 _LOGGER = logging.getLogger(__name__)
-# Anything a hand-edited, truncated or older save can plausibly raise.
+# Anything a hand-edited or truncated save can plausibly raise.
 _UNREADABLE = (KeyError, TypeError, ValueError, AttributeError)
 
 
@@ -49,85 +42,91 @@ def _dict_list(value: Any) -> list[dict[str, Any]]:
     )
 
 
-class ApartmentStore(Store[dict[str, Any]]):
-    """Keep legacy rooms and put the old reading chair in the furniture list."""
-
-    async def _async_migrate_func(self, old_major_version, old_minor_version, old_data):
-        if old_major_version in (1, 2):
-            apartment = (
-                Apartment.starter()
-                if old_major_version == 1
-                else Apartment.restore(old_data["apartment"])
-            )
-            apartment.furniture.pop(READING_CHAIR_ID, None)
-            if (spot := old_data.get("chair_spot")) is not None:
-                apartment.add_furniture(ROOM_ID, "chair", *READING_CHAIR_SPOTS[spot])
-            return {**old_data, "apartment": apartment.dump()}
-        return await super()._async_migrate_func(
-            old_major_version, old_minor_version, old_data
-        )
-
-
 class StorageMixin:
-    """Saving, restoring and preserving the apartment and room."""
+    """Saving, restoring and starting over with the world."""
 
     async def async_load(self) -> None:
         """Restore the saved world with its simulation clock paused during downtime.
 
-        The world (apartment and residents) and the Mori room state restore
-        independently, so a damaged room part never costs the apartment. Anything
-        reset is copied untouched to a sibling store before it can be overwritten.
+        A world that cannot be read is replaced by a fresh one, and the file it came
+        from is copied untouched aside before anything can overwrite it. The previous
+        format (`homelife.room`) is never read, only backed up once.
         """
         now = dt_util.utcnow().timestamp()
         try:
             saved = await self.store.async_load()
-        except (*_UNREADABLE, HomeAssistantError) as err:
-            # The file could not be read or migrated, so no raw dict exists.
-            _LOGGER.warning("Saved room could not be loaded (%r)", err)
-            self.apartment = Apartment.starter()
-            self.room = Room()
-            self.room.resident.updated_at = now
-            await self._async_preserve_file(now)
+        except (*_UNREADABLE, HomeAssistantError, NotImplementedError) as err:
+            _LOGGER.warning("Saved world could not be loaded (%r)", err)
+            await self._async_start_fresh(now, "corrupt", STORAGE_KEY)
             return
         if not saved:
-            self.room.resident.updated_at = now
+            if await self._async_legacy_save_exists():
+                await self._async_start_fresh(now, "legacy", LEGACY_STORAGE_KEY)
             return
-        reset: list[str] = []
-        if not isinstance(saved, dict):
-            saved = {"unreadable": saved}
         try:
-            self.apartment = Apartment.restore(saved["apartment"])
-        except _UNREADABLE as err:
-            _LOGGER.warning("Saved apartment is unreadable (%r)", err)
-            self.apartment = Apartment.starter()
-            reset.append("apartment and Mori room")
-        else:
+            if not isinstance(saved, dict):
+                raise TypeError("world")
             self._restore_world(saved, now)
-        if not reset:
-            try:
-                self.room = self._restore_room(saved, now)
-            except _UNREADABLE as err:
-                _LOGGER.warning("Saved Mori room is unreadable (%r)", err)
-                reset.append("Mori room")
-        if reset:
-            self.room = Room()
-            self.room.resident.updated_at = now
-            await self._async_preserve_unreadable(saved, reset, now)
-        chair = self.apartment.furniture.get(READING_CHAIR_ID)
-        if chair and self.room.chair_spot is None:
-            self.room.chair_position = chair.x, chair.y
+        except _UNREADABLE as err:
+            _LOGGER.warning("Saved world is unreadable (%r)", err)
+            await self._async_start_fresh(now, "corrupt", STORAGE_KEY)
+
+    async def _async_legacy_save_exists(self) -> bool:
+        """Report whether the previous storage format left a file behind."""
+        try:
+            legacy = await Store(
+                self.hass, LEGACY_STORAGE_VERSION, LEGACY_STORAGE_KEY
+            ).async_load()
+        except (*_UNREADABLE, HomeAssistantError, NotImplementedError):
+            # An older version or an unreadable file still counts as present.
+            return True
+        return legacy is not None
+
+    async def _async_start_fresh(self, now: float, reason: str, source: str) -> None:
+        """Begin with the starter home and Mori, keeping the old data as a backup."""
+        self.apartment = Apartment.starter()
+        self.onboarding = Onboarding()
+        self.traces = []
+        self.weather_entity_id = None
+        self.lamp_room_id = None
+        self.lamp_position = None
+        self.lamp_hidden = False
+        self.journal = []
+        self.memories = []
+        self.season_marker = None
+        self.unlocks = set()
+        await self._async_preserve_file(now, source)
+        self._log_journal(
+            now,
+            resident_id=RESIDENT_ID,
+            resident_name="Mori",
+            room_id=ROOM_ID,
+            event="world_reset",
+            detail=reason,
+        )
+        # Save at once so the backup happens only on this start.
+        await self.store.async_save(self._storage_data())
 
     def _restore_world(self, saved: dict[str, Any], now: float) -> None:
-        """Restore the residents and optional settings, tolerating wrong types."""
+        """Restore everything, tolerating wrong types only in the optional parts."""
+        apartment = Apartment.restore(saved["apartment"])
+        raw_onboarding = saved["onboarding"]
+        light_id = raw_onboarding["light_id"]
+        if light_id is not None and not isinstance(light_id, str):
+            raise TypeError("light_id")
+        onboarding = Onboarding(OnboardingStep(raw_onboarding["state"]), light_id)
+        self.apartment = apartment
+        self.onboarding = onboarding
         for member in self.apartment.residents.values():
-            advance_needs(
-                member,
-                now,
-                lambda timestamp: (
-                    dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
-                ),
-                offline=True,
-            )
+            if not self._onboarding_pinned(member):
+                advance_needs(
+                    member,
+                    now,
+                    lambda timestamp: (
+                        dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+                    ),
+                    offline=True,
+                )
             member.planned_activity = None
             member.needs_updated_at = now
         weather = saved.get("weather_entity_id")
@@ -152,11 +151,6 @@ class StorageMixin:
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
         marker = saved.get("season_marker")
         self.season_marker = marker if isinstance(marker, str) else None
-        player = saved.get("mori_player")
-        if isinstance(player, dict):
-            self.mori_player.update(
-                {key: value for key, value in player.items() if key in self.mori_player}
-            )
         unlocks = saved.get("unlocks")
         self.unlocks = (
             {item for item in unlocks if isinstance(item, str)}
@@ -164,91 +158,56 @@ class StorageMixin:
             if isinstance(unlocks, list)
             else set()
         )
-        # Existing memories and bonds count when upgrading an older save.
-        bond = self.mori_player["bond"]
-        if (isinstance(bond, (int, float)) and bond) or any(
-            member.player_bond for member in self.apartment.residents.values()
-        ):
-            self.unlocks.add("blush")
-        for memory in self.memories:
-            if memory.get("event") == "habit_memory":
-                self.unlocks.add("lavender")
-            elif memory.get("event") == "friend_memory":
-                self.unlocks.add("gold")
+        # One book per resident, and only for residents who still live here.
+        seen: set[str] = set()
+        self.traces = []
+        for trace in _dict_list(saved.get("traces")):
+            resident_id = trace.get("resident_id")
+            if (
+                resident_id in self.apartment.residents
+                and resident_id not in seen
+                and trace.get("location") in ("desk", "chair")
+                and isinstance(trace.get("reason"), str)
+                and isinstance(trace.get("at"), (int, float))
+            ):
+                seen.add(resident_id)
+                self.traces.append(
+                    {
+                        "resident_id": resident_id,
+                        "prop": "book",
+                        "location": trace["location"],
+                        "furniture_id": trace.get("furniture_id")
+                        if trace.get("furniture_id") in self.apartment.furniture
+                        else None,
+                        "reason": trace["reason"],
+                        "at": trace["at"],
+                    }
+                )
 
-    @staticmethod
-    def _restore_room(saved: dict[str, Any], now: float) -> Room:
-        """Rebuild the Mori room state, raising when any part is malformed."""
-        resident = Resident(**saved["resident"])
-        resident.activity = Activity(resident.activity)
-        downtime = max(0, now - saved["saved_at"])
-        resident.updated_at += downtime
-        if resident.due_at is not None:
-            resident.due_at += downtime
-        light_id = saved["light_id"]
-        chair_spot = saved["chair_spot"]
-        if light_id is not None and not isinstance(light_id, str):
-            raise TypeError("light_id")
-        if chair_spot is not None and not isinstance(chair_spot, str):
-            raise TypeError("chair_spot")
-        return Room(
-            light_id=light_id,
-            tutorial=Tutorial(saved["tutorial"]),
-            chair_spot=chair_spot,
-            resident=resident,
-            trace=Trace(**saved["trace"]) if saved["trace"] else None,
-        )
-
-    async def _async_preserve_file(self, now: float) -> None:
-        """Copy the unloadable storage file aside before a save overwrites it."""
-        name = f"{DOMAIN}.room.corrupt_{int(now)}"
-        source = self.hass.config.path(".storage", f"{DOMAIN}.room")
+    async def _async_preserve_file(self, now: float, source_key: str) -> None:
+        """Copy a storage file aside before a save can overwrite or orphan it."""
+        name = f"{source_key}.backup_{int(now)}"
+        source = self.hass.config.path(".storage", source_key)
         target = self.hass.config.path(".storage", name)
         try:
             await self.hass.async_add_executor_job(shutil.copyfile, source, target)
         except OSError as err:
             _LOGGER.warning(
-                "Reset the apartment and Mori room to defaults, and could not "
-                "back up the old file: %r",
-                err,
+                "Started a new world, and could not back up the old file: %r", err
             )
             return
         _LOGGER.warning(
-            "Reset the apartment and Mori room to defaults; "
-            "the unreadable data is kept in .storage/%s",
-            name,
-        )
-
-    async def _async_preserve_unreadable(
-        self, saved: dict[str, Any], reset: list[str], now: float
-    ) -> None:
-        """Keep the raw save in a sibling store so the user can recover it."""
-        name = f"{DOMAIN}.room.corrupt_{int(now)}"
-        try:
-            await Store(self.hass, 1, name).async_save(saved)
-        except (OSError, TypeError, ValueError) as err:
-            _LOGGER.warning(
-                "Reset the %s to defaults, and could not back up the old data: %r",
-                reset[0],
-                err,
-            )
-            return
-        _LOGGER.warning(
-            "Reset the %s to defaults; the unreadable data is kept in .storage/%s",
-            reset[0],
-            name,
+            "Started a new world; the previous data is kept in .storage/%s", name
         )
 
     async def async_save(self, _event: Event | None = None) -> None:
-        """Flush the current room, including its simulation clock."""
+        """Flush the current world, including its simulation clock."""
         self._advance_world(dt_util.utcnow().timestamp(), schedule_save=False)
         await self.store.async_save(self._storage_data())
 
     @callback
     def _storage_data(self) -> dict[str, Any]:
         """Serialize the current state without advancing the simulation."""
-        room = asdict(self.room)
-        room.pop("chair_position")
         return {
             "saved_at": dt_util.utcnow().timestamp(),
             "apartment": self.apartment.dump(),
@@ -260,6 +219,9 @@ class StorageMixin:
             "memories": list(self.memories),
             "season_marker": self.season_marker,
             "unlocks": sorted(self.unlocks),
-            "mori_player": dict(self.mori_player),
-            **room,
+            "onboarding": {
+                "state": self.onboarding.state,
+                "light_id": self.onboarding.light_id,
+            },
+            "traces": [dict(trace) for trace in self.traces],
         }

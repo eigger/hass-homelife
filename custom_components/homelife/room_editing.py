@@ -16,21 +16,14 @@ from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
     FURNITURE_SIZES,
-    READING_CHAIR_ID,
-    READING_CHAIR_SPOTS,
     Furniture,
 )
 from .const import (
     ENTITY_LINK_DOMAINS,
     VALID_ROTATIONS,
 )
-from .simulation import (
-    RESIDENT_ID,
-    ROOM_ID,
-    Activity,
-    Trace,
-    Tutorial,
-)
+from .onboarding import OnboardingStep
+from .simulation import READING_KINDS, RESIDENT_ID
 
 DEFAULT_ROOM_NAMES = {
     "bedroom": ("Bedroom", "침실"),
@@ -49,28 +42,9 @@ class EditingMixin:
     """Furniture, opening, space and fixture editing commands."""
 
     @callback
-    def async_move_chair(self, spot: str | None) -> None:
-        """Support older clients that use a named reading-chair position."""
-        if spot is None:
-            if READING_CHAIR_ID in self.apartment.furniture:
-                self.async_remove_furniture(READING_CHAIR_ID)
-            return
-        x, y = READING_CHAIR_SPOTS[spot]
-        if (item := self.apartment.furniture.get(READING_CHAIR_ID)) is None:
-            self.apartment.add_furniture(ROOM_ID, "chair", x, y)
-        else:
-            item.x, item.y = x, y
-        self.room.chair_spot = spot
-        self.room.chair_position = None
-        self._changed(dt_util.utcnow().timestamp())
-
-    @callback
     def async_add_furniture(self, room_id: str, kind: str, x: int, y: int) -> str:
         """Save the new item in the selected room."""
         item = self.apartment.add_furniture(room_id, kind, x, y)
-        if item.id == READING_CHAIR_ID:
-            self.room.chair_spot = None
-            self.room.chair_position = x, y
         self._changed(dt_util.utcnow().timestamp())
         return item.id
 
@@ -84,7 +58,7 @@ class EditingMixin:
         room_id: str | None = None,
         expected_room_id: str | None = None,
     ) -> None:
-        """Update the placed item and the resident's seat when it is moved."""
+        """Update the placed item; a book left beside it moves with it."""
         previous_room = self.apartment.get_furniture(item_id).room_id
         self.apartment.move_furniture(
             item_id, x, y, expected, room_id, expected_room_id
@@ -96,14 +70,6 @@ class EditingMixin:
             and f"furniture:{item_id}" in self.apartment.bindings
         ):
             self._watch_light()
-        if item_id == READING_CHAIR_ID:
-            self.room.chair_spot = None
-            if item.room_id == ROOM_ID:
-                self.room.chair_position = x, y
-            else:
-                self.room.chair_position = None
-                if self.room.resident.activity == Activity.CHAIR:
-                    self.room.resident.begin(Activity.REST, now)
         self._changed(now)
 
     @callback
@@ -121,18 +87,16 @@ class EditingMixin:
         """Hide and unbind the bedroom desk lamp."""
         if self._command_running:
             raise HomeAssistantError("light_busy")
-        before = self._bedroom_lit()
-        self.room.light_id = None
+        self.onboarding.light_id = None
         self.lamp_hidden = True
         self.lamp_room_id = None
         self.lamp_position = None
         self._confirm_until = 0
         self._confirm_context = None
         now = dt_util.utcnow().timestamp()
-        if self.room.tutorial != Tutorial.DONE:
-            self.room.tutorial = Tutorial.CONNECT
+        if self.onboarding.state != OnboardingStep.DONE:
+            self.onboarding.state = OnboardingStep.CONNECT
         self._watch_light()
-        self._update_bedroom(before, now, lights_out=False)
         self._changed(now)
 
     @callback
@@ -181,7 +145,7 @@ class EditingMixin:
 
     @callback
     def async_remove_furniture(self, item_id: str) -> None:
-        """Remove the item and resolve activity or traces tied to the reading chair."""
+        """Remove the item; a book left beside it goes back to the reader's desk."""
         self.apartment.get_furniture(item_id)
         del self.apartment.furniture[item_id]
         self.apartment.bindings.pop(f"furniture:{item_id}", None)
@@ -189,15 +153,25 @@ class EditingMixin:
         self.apartment.labels.pop(f"furniture:{item_id}", None)
         self._watch_light()
         now = dt_util.utcnow().timestamp()
-        if item_id == READING_CHAIR_ID:
-            self.room.chair_spot = None
-            self.room.chair_position = None
-            if self.room.resident.activity == Activity.CHAIR:
-                self.room.resident.begin(Activity.REST, now)
-            if self.room.trace and self.room.trace.location == "chair":
-                self.room.trace = Trace(
-                    "desk", self.room.trace.activity, "chairRemoved", now
-                )
+        for trace in self.traces:
+            if trace["furniture_id"] != item_id:
+                continue
+            member = self.apartment.residents.get(trace["resident_id"])
+            desk = next(
+                (
+                    piece
+                    for piece in sorted(
+                        self.apartment.furniture.values(), key=lambda i: i.id
+                    )
+                    if member
+                    and piece.kind in READING_KINDS
+                    and piece.room_id == member.room_id
+                ),
+                None,
+            )
+            trace["furniture_id"] = desk.id if desk else None
+            if trace["location"] == "chair":
+                trace.update(location="desk", reason="chairRemoved", at=now)
         self._changed(now)
 
     def _furniture_history_state(self, item_id: str) -> dict[str, Any] | None:
@@ -216,7 +190,7 @@ class EditingMixin:
         self, item_id: str, expected: dict | None, desired: dict | None
     ) -> None:
         """Atomically compare and restore a normal furniture item, without device calls."""
-        if item_id == READING_CHAIR_ID or (expected is None and desired is None):
+        if expected is None and desired is None:
             raise HomeAssistantError("history_unsupported")
         if (expected and expected["id"] != item_id) or (
             desired and desired["id"] != item_id
@@ -435,12 +409,10 @@ class EditingMixin:
             if self._command_running:
                 raise HomeAssistantError("light_busy")
             self._validate_fixture_binding(room_id, entity_id)
-        before = self._bedroom_lit()
         light = self.apartment.add_light(room_id, x, y)
         light.entity_id = entity_id
         if entity_id:
             self._watch_light()
-            self._update_bedroom(before, dt_util.utcnow().timestamp(), lights_out=False)
         self._changed(dt_util.utcnow().timestamp())
         return light.id
 
@@ -463,18 +435,10 @@ class EditingMixin:
         if self._command_running:
             raise HomeAssistantError("light_busy")
         fixture = self.apartment.get_light(light_id)
-        before = self._bedroom_lit()
-        was_ready = self._bedroom_ready()
         del self.apartment.lights[fixture.id]
         self.apartment.labels.pop(f"fixture:{fixture.id}", None)
         self._watch_light()
-        now = dt_util.utcnow().timestamp()
-        if was_ready and not self._bedroom_ready():
-            self.room.resident.begin(Activity.REST, now)
-            self.room.resident.due_at = None
-        else:
-            self._update_bedroom(before, now, lights_out=False)
-        self._changed(now)
+        self._changed(dt_util.utcnow().timestamp())
 
     @callback
     def async_move_fixture(
@@ -495,10 +459,8 @@ class EditingMixin:
                 raise HomeAssistantError("invalid_space")
             if light.entity_id:
                 self._validate_fixture_binding(room_id, light.entity_id)
-            before = self._bedroom_lit()
             light.room_id = room_id
             light.x, light.y = x, y
-            self._update_bedroom(before, now, lights_out=False)
         else:
             light.x, light.y = x, y
         self._changed(now)

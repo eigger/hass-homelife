@@ -61,7 +61,7 @@ export class DioramaView {
     this.focused = false;
     this.topView = false;
     this.autoCutaway = true;
-    this.reasonOpen = false;
+    this.reasonResidentId = null;
     this.showSensors = false;
     this.journalOpen = false;
     this.frameRate = 30;
@@ -85,7 +85,7 @@ export class DioramaView {
     this.residentColor = RESIDENT_COLORS[0];
     this.undoMoves = [];
     this.redoMoves = [];
-    this.selectedResidentId = "mori";
+    this.selectedResidentId = null;
     this.residentCardOpen = false;
     this.portraitButtons = new Map();
     this.draft = null;
@@ -455,6 +455,10 @@ export class DioramaView {
     return this.world?.furniture?.find((item) => item.id === this.itemId);
   }
 
+  residentName(member) {
+    return member?.id === "mori" && member.name === "Mori" ? (this.copy?.residentName ?? member.name) : (member?.name ?? "");
+  }
+
   openingName(kind) {
     return this.copy[`opening_${kind}`] ?? kind;
   }
@@ -718,9 +722,9 @@ export class DioramaView {
   }
 
   updateBookReason() {
-    const trace = this.room?.book?.trace;
+    const trace = this.room?.traces?.find((item) => item.resident_id === this.reasonResidentId);
     if (!this.bookReasonEl) return;
-    if (!trace || !this.reasonOpen || !this.copy) {
+    if (!trace || !this.copy) {
       this.bookReasonEl.hidden = true;
       return;
     }
@@ -762,8 +766,8 @@ export class DioramaView {
         this._setOverlayTransform(this.roomBadgeEl, pos.x, pos.y);
       }
     }
-    if (this.bookReasonEl && this.renderer && this.reasonOpen && this.room?.book?.trace) {
-      const pos = this.renderer.projectBookLabel();
+    if (this.bookReasonEl && this.renderer && this.reasonResidentId && this.room?.traces?.some((item) => item.resident_id === this.reasonResidentId)) {
+      const pos = this.renderer.projectBookLabel(this.reasonResidentId);
       if (!pos?.visible) {
         this.bookReasonEl.hidden = true;
       } else {
@@ -786,11 +790,7 @@ export class DioramaView {
     const thought = this.thoughtEl;
     if (thought && this.renderer && this.copy) {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
-      const selectedExists = this.selectedResidentId === "mori" || Boolean(member);
-      const mori = this.room?.resident;
-      const moriRoom = mori?.visit?.room_id || this.room?.id;
-      const moriState = mori ? { ...mori, temperature: this.room?.environment?.room_temperatures?.[moriRoom] } : null;
-      const key = selectedExists ? residentThought(member, moriState) : null;
+      const key = member ? residentThought(member) : null;
       const pos = key && !this.editing && !this.viewingMode && this.showThoughts
         ? this.renderer.projectTargetLabel({ type: "resident", id: this.selectedResidentId }) : null;
       if (!pos?.visible) {

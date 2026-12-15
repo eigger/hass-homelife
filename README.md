@@ -45,7 +45,7 @@ When upgrading an existing installation, keep the same integration entry. HomeLi
 
 ## Residents and memories
 
-- Mori follows a reading routine. Add up to eight more residents from the **Residents** tab, including people, cats, dogs, and robots. They walk through doors around furniture, respond to their needs and nearby devices, and develop habits and friendships. Their routines run in Home Assistant even while the panel is closed.
+- Mori follows a reading routine. Add up to seven more residents from the **Residents** tab, including people, cats, dogs, and robots. They walk through doors around furniture, respond to their needs and nearby devices, and develop habits and friendships. Their routines run in Home Assistant even while the panel is closed.
 - Select a resident or portrait to check their activity and needs, focus on their room, show their thoughts, or interact with them. Greet or play with residents and pet cats and dogs to build a bond.
 - Rooms automatically link to Home Assistant areas with matching names. Under **Edit → Rooms**, expand an area's sensor count to see sensor names and live readings. Choose and save an area for each unlinked room in the same list. In **Live**, select a resident portrait and choose **Ask about the house** to see readings from the area and sensors bound to diorama objects. Residents call out rain in tomorrow’s forecast and open windows in the live view.
 - Open the **HomeLife Journal** to filter events and see habits, friendship milestones, and challenges that unlock wallpapers. The album can also hold up to eight diorama photos in the current browser.
@@ -76,7 +76,7 @@ The administrator-only card is read-only. It shows the live diorama and resident
 - [Game design and architecture](docs/GAME-DESIGN.md) · [Repository standards and verification](STANDARDS.md)
 - With Node.js 22, run `npm ci` and `npm test` for frontend unit tests. Run `npx playwright install chromium` and `npm run test:browser` for browser tests.
 - Run `pytest tests/components/homelife/ -v` for backend tests and `ruff check custom_components tests` for Python linting.
-- 3D rendering uses [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt), furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt), and resident models include [Kenney Mini Characters 2.0 (CC0)](custom_components/homelife/frontend/assets/LICENSE-KENNEY.txt) and [Quaternius Cube World Kit & Ultimate Animated Animal Pack (CC0)](custom_components/homelife/frontend/assets/LICENSE-QUATERNIUS.txt).
+- 3D rendering uses [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt) and furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt).
 
 <!-- hass-standards:support:start -->
 ## Support

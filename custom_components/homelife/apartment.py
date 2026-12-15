@@ -10,7 +10,7 @@ from uuid import uuid4
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
-from .simulation import ROOM_ID
+from .simulation import RESIDENT_ID, ROOM_ID
 
 _LOGGER = logging.getLogger(__name__)
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
@@ -40,8 +40,6 @@ MIN_ROOM_SIZE = 1
 MAX_ROOM_SIZE = 6
 SIDES = ("north", "east", "south", "west")
 DEFAULT_THEME = "korean-apartment"
-READING_CHAIR_ID = "chair"
-READING_CHAIR_SPOTS = {"rug": (42, 51), "window": (52, 34), "corner": (64, 76)}
 FURNITURE_SIZES = {
     "chair": (22, 22),
     "bed": (28, 42),
@@ -168,6 +166,8 @@ class ResidentMember:
     player_last_at: float | None = None
     player_reaction: str | None = None
     player_reaction_until: float | None = None
+    # A short lights-out override: {"activity", "furniture_id", "room_id", "until"}.
+    reaction: dict | None = None
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality."""
@@ -182,7 +182,7 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 @dataclass
 class Apartment:
-    """The connected floor plan, independent of the bedroom's simulation."""
+    """The connected floor plan and everyone who lives in it."""
 
     spaces: dict[str, Space]
     doors: list[Door]
@@ -216,7 +216,7 @@ class Apartment:
             "kitchen": Space("kitchen", "kitchen", 4, 0, 2, 3),
         }
         starter_furniture = [
-            Furniture(READING_CHAIR_ID, ROOM_ID, "chair", *READING_CHAIR_SPOTS["rug"]),
+            Furniture("starter_chair", ROOM_ID, "chair", 42, 51),
             Furniture("starter_rug", ROOM_ID, "rug", 48, 58),
             Furniture("starter_bed", ROOM_ID, "bed", 81, 42),
             Furniture("starter_desk", ROOM_ID, "desk", 24, 20),
@@ -226,8 +226,12 @@ class Apartment:
             Furniture("starter_fridge", "kitchen", "fridge", 82, 14),
             Furniture("starter_dining", "kitchen", "dining_table", 56, 64),
         ]
+        mori = ResidentMember(
+            RESIDENT_ID, "Mori", "mori", ROOM_ID, "#98bd5e", personality="calm"
+        )
         return cls(
             spaces=spaces,
+            residents={mori.id: mori},
             doors=[
                 Door((ROOM_ID, "hall"), 3, 2.62, "vertical"),
                 Door(("hall", "kitchen"), 4, 1.62, "vertical"),
@@ -328,6 +332,9 @@ class Apartment:
             player_last_at=item.get("player_last_at"),
             player_reaction=item.get("player_reaction"),
             player_reaction_until=item.get("player_reaction_until"),
+            reaction=item["reaction"]
+            if isinstance(item.get("reaction"), dict)
+            else None,
         )
 
     def dump(self) -> dict:
@@ -955,17 +962,11 @@ class Apartment:
         return moved
 
     def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:
-        """Put an item in a room and designate its first bedroom chair for reading."""
+        """Put an item in a room."""
         if room_id not in self.spaces:
             raise HomeAssistantError("invalid_space")
         self._check_furniture_position(kind, x, y)
-        item_id = (
-            READING_CHAIR_ID
-            if kind == "chair"
-            and room_id == ROOM_ID
-            and READING_CHAIR_ID not in self.furniture
-            else uuid4().hex
-        )
+        item_id = uuid4().hex
         item = self.furniture[item_id] = Furniture(item_id, room_id, kind, x, y)
         return item
 

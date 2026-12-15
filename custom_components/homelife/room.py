@@ -5,9 +5,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from homeassistant.const import (
-    STATE_OFF,
-)
 from homeassistant.core import (
     HomeAssistant,
     callback,
@@ -20,6 +17,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_point_in_utc_time,
 )
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .apartment import (
@@ -29,21 +27,15 @@ from .const import (
     DOMAIN,
     SIGNAL_ROOM,
 )
+from .onboarding import Onboarding, OnboardingMixin
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
 from .room_perception import PerceptionMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
-from .room_storage import STORAGE_VERSION, ApartmentStore, StorageMixin
+from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP
-from .simulation import (
-    FATIGUE_PER_SECOND,
-    SLEEPY,
-    Activity,
-    Room,
-    Tutorial,
-)
 
 PUBLISH_DEBOUNCE = 1.0
 
@@ -75,6 +67,7 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
 class RoomRuntime(
     StorageMixin,
     LightingMixin,
+    OnboardingMixin,
     EditingMixin,
     ResidentsMixin,
     SnapshotMixin,
@@ -86,11 +79,13 @@ class RoomRuntime(
     def __init__(self, hass: HomeAssistant) -> None:
         """Set up the room's storage and runtime handles."""
         self.hass = hass
-        self.store = ApartmentStore(
-            hass, STORAGE_VERSION, f"{DOMAIN}.room", atomic_writes=True
+        self.store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, STORAGE_KEY, atomic_writes=True
         )
-        self.room = Room()
+        self.onboarding = Onboarding()
         self.apartment = Apartment.starter()
+        self.traces: list[dict[str, Any]] = []
+        self._world_dirty = False
         self.weather_entity_id: str | None = None
         self.lamp_room_id: str | None = None
         self.lamp_position: tuple[int, int] | None = None
@@ -99,12 +94,6 @@ class RoomRuntime(
         self.memories: list[dict[str, Any]] = []
         self.season_marker: str | None = None
         self.unlocks: set[str] = set()
-        self.mori_player: dict[str, Any] = {
-            "bond": 0,
-            "last_at": None,
-            "reaction": None,
-            "until": None,
-        }
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self._toggling_entities: set[str] = set()
@@ -143,10 +132,7 @@ class RoomRuntime(
         )
         now = dt_util.utcnow().timestamp()
         self._advance_world(now)
-        if self._bedroom_ready() and self._bedroom_lit():
-            self.room.light_on(now)
-        elif self.room.tutorial == Tutorial.EXTERNAL_OFF and self.light == STATE_OFF:
-            self.room.tutorial = Tutorial.GAME_ON
+        if self._onboarding_resume():
             self._changed(now)
             return
         if areas_matched:
@@ -196,54 +182,32 @@ class RoomRuntime(
     def _tick(self, when: datetime) -> None:
         self._timer = None
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
-        previous = self.room.resident.updated_at
         previous_needs = {
             member.id: member.needs_updated_at
             for member in self.apartment.residents.values()
         }
         self._advance_world(now)
-        self.room.advance(now, lamp_on=self._bedroom_lit())
-        if self.room.resident.updated_at != previous:
-            self._changed(now)
-        else:
-            self._schedule_and_publish(now)
-            if any(
-                previous_needs[member.id] is None
-                or int(member.needs_updated_at // STEP)
-                > int(previous_needs[member.id] // STEP)
-                for member in self.apartment.residents.values()
-                if member.needs_updated_at is not None
-            ):
-                self.store.async_delay_save(self._storage_data, 1)
+        self._schedule_and_publish(now)
+        if any(
+            previous_needs.get(member.id) is None
+            or int(member.needs_updated_at // STEP)
+            > int(previous_needs[member.id] // STEP)
+            for member in self.apartment.residents.values()
+            if member.needs_updated_at is not None
+        ):
+            self.store.async_delay_save(self._storage_data, 1)
 
     @callback
     def _schedule_and_publish(self, now: float) -> None:
         if self._timer is not None:
             self._timer()
             self._timer = None
-        resident = self.room.resident
-        wake_at = resident.due_at
-        if wake_at is not None:
-            _, visit_wake_at = self._resident_visit(now)
-            if visit_wake_at is not None:
-                wake_at = min(wake_at, visit_wake_at)
-            if resident.activity == Activity.DESK and resident.fatigue_at(now) < SLEEPY:
-                sleepy_at = (
-                    now + (SLEEPY - resident.fatigue_at(now)) / FATIGUE_PER_SECOND
-                )
-                wake_at = min(wake_at, sleepy_at + 0.001)
+        wake_at: float | None = None
         if self.apartment.residents:
             routine_wake = (int(now // STEP) + 1) * STEP
             movement_wake = (int(now // 55) + 1) * 55
-            next_resident_wake = min(routine_wake, movement_wake)
-            wake_at = (
-                min(wake_at, next_resident_wake)
-                if wake_at is not None
-                else next_resident_wake
-            )
+            wake_at = min(routine_wake, movement_wake)
         interaction_times = [
-            (self.mori_player["last_at"], self.mori_player["until"])
-        ] + [
             (member.player_last_at, member.player_reaction_until)
             for member in self.apartment.residents.values()
         ]
@@ -256,6 +220,13 @@ class RoomRuntime(
                     wake_at = (
                         min(wake_at, deadline) if wake_at is not None else deadline
                     )
+        for member in self.apartment.residents.values():
+            if member.reaction and member.reaction.get("until", 0) > now:
+                wake_at = (
+                    min(wake_at, member.reaction["until"])
+                    if wake_at is not None
+                    else member.reaction["until"]
+                )
         # Refresh the local date even in homes without additional residents.
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         tomorrow = local.date() + timedelta(days=1)

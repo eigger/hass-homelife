@@ -14,7 +14,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.simulation import DURATION, Activity, Tutorial
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
 
@@ -144,23 +143,28 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("set_weather_source", {"entity_id": None}),
         ("bind", {"entity_id": LIGHT}),
         ("light", {"entity_id": LIGHT, "on": True}),
-        ("chair", {"spot": "window"}),
         ("add_furniture", {"room_id": "home", "kind": "bed", "x": 50, "y": 50}),
         (
             "move_furniture",
-            {"item_id": "chair", "x": 50, "y": 50, "expected_x": 42, "expected_y": 51},
+            {
+                "item_id": "starter_chair",
+                "x": 50,
+                "y": 50,
+                "expected_x": 42,
+                "expected_y": 51,
+            },
         ),
-        ("remove_furniture", {"item_id": "chair"}),
+        ("remove_furniture", {"item_id": "starter_chair"}),
         (
             "apply_furniture_history",
-            {"item_id": "chair", "expected": None, "desired": None},
+            {"item_id": "starter_chair", "expected": None, "desired": None},
         ),
         ("add_space", {"anchor": "hall", "kind": "living", "side": "north"}),
         ("rename_space", {"room_id": "home", "name": "Study"}),
         ("set_room_finishes", {"room_id": "home", "wallpaper": "sage", "floor": "oak"}),
         (
             "set_furniture_finish",
-            {"item_id": "chair", "color": "sage", "material": "matte"},
+            {"item_id": "starter_chair", "color": "sage", "material": "matte"},
         ),
         (
             "move_space",
@@ -208,13 +212,21 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ("entities", {}),
         (
             "bind_object",
-            {"target_type": "furniture", "target_id": "chair", "entity_id": LIGHT},
+            {
+                "target_type": "furniture",
+                "target_id": "starter_chair",
+                "entity_id": LIGHT,
+            },
         ),
-        ("toggle_object", {"target_type": "furniture", "target_id": "chair"}),
-        ("rotate_furniture", {"item_id": "chair"}),
+        ("toggle_object", {"target_type": "furniture", "target_id": "starter_chair"}),
+        ("rotate_furniture", {"item_id": "starter_chair"}),
         (
             "rename_object",
-            {"target_type": "furniture", "target_id": "chair", "name": "Cozy Chair"},
+            {
+                "target_type": "furniture",
+                "target_id": "starter_chair",
+                "name": "Cozy Chair",
+            },
         ),
         (
             "add_resident",
@@ -240,102 +252,7 @@ async def test_regular_user_cannot_access_room(
     result = await _command(client, action, **data)
     assert not result["success"]
     assert result["error"]["code"] == "unauthorized"
-    assert entry.runtime_data.room.light_id is None
-
-
-@pytest.mark.parametrize(
-    ("read_seconds", "activity", "location", "reason"),
-    [
-        (8, Activity.CHAIR, "chair", "rested"),
-        (365, Activity.SLEEP, "desk", "tired"),
-    ],
-)
-async def test_book_after_offline_lights_out(
-    hass, entry, hass_ws_client, freezer, read_seconds, activity, location, reason
-):
-    """Pair a light, move the chair, close the panel, and discover the book."""
-    calls = []
-
-    @callback
-    def turn_on(call):
-        calls.append(call.data["entity_id"])
-        hass.states.async_set(LIGHT, STATE_ON, context=call.context)
-
-    hass.services.async_register("light", "turn_on", turn_on)
-    client = await hass_ws_client()
-    result = await _command(client, "lights")
-    assert result["result"] == [
-        {"entity_id": LIGHT, "name": "Study", "state": "off", "area": None}
-    ]
-    assert (await _command(client, "bind", entity_id=LIGHT))["success"]
-
-    # Flicking the real light before the game sends an ON request does not qualify.
-    await _set_state(hass, STATE_ON)
-    await _set_state(hass, STATE_OFF)
-    assert entry.runtime_data.room.tutorial == "game_on"
-    assert not (await _command(client, "light", entity_id="light.other", on=True))[
-        "success"
-    ]
-    assert (await _command(client, "light", entity_id=LIGHT, on=True))["success"]
-    assert calls == [LIGHT]
-    assert entry.runtime_data.room.tutorial == "external_off"
-    await _set_state(hass, STATE_OFF)
-    assert entry.runtime_data.room.tutorial == "done"
-    assert (await _command(client, "chair", spot="window"))["success"]
-    assert not (await _command(client, "chair", spot="desk"))["success"]
-
-    await _set_state(hass, STATE_ON)
-    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
-    assert (await _room(client))["resident"]["activity"] == Activity.DESK
-    await client.close()
-    await _advance(hass, freezer, read_seconds)
-    await _set_state(hass, STATE_OFF)
-
-    # Reconnecting is an observation. It cannot generate another OFF event.
-    client = await hass_ws_client()
-    room = await _room(client)
-    assert room["resident"]["activity"] == activity
-    assert room["book"]["trace"]["location"] == location
-    assert room["book"]["trace"]["reason"] == reason
-    if activity == Activity.CHAIR:
-        assert room["resident"]["position"] == room["chair"]["spots"]["window"]
-        assert room["book"]["position"] == [67, 29]
-    assert room["lamp"]["state"] == STATE_OFF
-    assert calls == [LIGHT]
-    await client.close()
-
-    # A reload reads the real off state and restores the original trace.
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await _advance(hass, freezer, 900)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    client = await hass_ws_client()
-    restored = await _room(client)
-    # Reading ages depend on the clock, so compare everything else.
-    for snapshot in (restored, room):
-        snapshot.pop("environment_view")
-    assert restored == room
-    await client.close()
-
-    # Let the next reading begin before observing another physical lights-out.
-    await _set_state(hass, STATE_ON)
-    await _advance(hass, freezer, DURATION[activity] + DURATION[Activity.REST] + 2)
-    assert entry.runtime_data.room.trace is None
-    await _set_state(hass, STATE_OFF)
-    assert entry.runtime_data.room.trace.at > room["book"]["trace"]["at"]
-
-
-async def test_unknown_to_off_does_not_create_trace(hass, entry, freezer):
-    """The previous light state must be known ON to count as lights-out."""
-    runtime = entry.runtime_data
-    runtime.async_bind(LIGHT)
-    runtime.room.tutorial = Tutorial.DONE
-    await _set_state(hass, STATE_ON)
-    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
-    assert runtime.room.resident.activity == Activity.DESK
-    await _set_state(hass, "unavailable")
-    await _set_state(hass, STATE_OFF)
-    assert runtime.room.trace is None
-    assert runtime.room.resident.activity == Activity.DESK
+    assert entry.runtime_data.onboarding.light_id is None
 
 
 async def test_room_updates_in_an_open_panel(hass, entry, hass_ws_client):
@@ -357,38 +274,6 @@ async def test_subscribe_during_reload(hass, entry, hass_ws_client):
     assert await _room(client) is None
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert (await client.receive_json())["event"]["id"] == "home"
-
-
-async def test_tutorial_restarts_confirmation_if_light_is_already_off(hass, entry):
-    """Mirroring an off lamp at startup keeps the unfinished tutorial usable."""
-    entry.runtime_data.async_bind(LIGHT)
-    entry.runtime_data.room.tutorial = Tutorial.EXTERNAL_OFF
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    assert entry.runtime_data.room.tutorial == Tutorial.GAME_ON
-    assert entry.runtime_data.room.trace is None
-
-
-async def test_tutorial_waits_for_delayed_state_without_sending_again(
-    hass, entry, hass_ws_client
-):
-    """Cloud light acknowledgements do not substitute for real state feedback."""
-    calls = []
-
-    @callback
-    def turn_on(call):
-        calls.append(call)
-
-    hass.services.async_register("light", "turn_on", turn_on)
-    entry.runtime_data.async_bind(LIGHT)
-    client = await hass_ws_client()
-    assert (await _command(client, "light", entity_id=LIGHT, on=True))["success"]
-    assert entry.runtime_data.room.tutorial == Tutorial.GAME_ON
-    repeated = await _command(client, "light", entity_id=LIGHT, on=True)
-    assert repeated["error"]["message"] == "light_busy"
-    assert len(calls) == 1
-    await _set_state(hass, STATE_ON)
-    assert entry.runtime_data.room.tutorial == Tutorial.EXTERNAL_OFF
 
 
 async def test_linked_lamp_and_fixture_follow_repeated_changes(
@@ -439,7 +324,7 @@ async def test_linked_lamp_and_fixture_follow_repeated_changes(
         == STATE_OFF
     )
     assert calls == [STATE_ON, STATE_OFF, STATE_ON]
-    assert snapshot["tutorial"] == "done"
+    assert snapshot["onboarding"]["state"] == "done"
 
 
 async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
@@ -487,21 +372,6 @@ async def test_shared_real_ceiling_light(hass, entry, hass_ws_client):
     assert calls == [LIGHT]
 
 
-async def test_mori_reads_by_a_ceiling_light_without_pairing_a_lamp(
-    hass, entry, hass_ws_client, freezer
-):
-    """A room-wide fixture alone can light up the bedroom and trigger a trace."""
-    client = await hass_ws_client()
-    created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
-    request = {"light_id": created["result"]["light_id"], "entity_id": None}
-    assert (await _command(client, "set_fixture", on=True, **request))["success"]
-    await _advance(hass, freezer, DURATION[Activity.REST] + 1)
-    assert entry.runtime_data.room.resident.activity == Activity.DESK
-    assert (await _command(client, "set_fixture", on=False, **request))["success"]
-    assert entry.runtime_data.room.trace is not None
-    assert entry.runtime_data.room.trace.location == "chair"
-
-
 async def test_direct_real_fixture_creation_and_validation(hass, entry, hass_ws_client):
     """Creation is atomic, requires no lamp and never calls the light service."""
     calls = []
@@ -541,7 +411,7 @@ async def test_direct_real_fixture_creation_and_validation(hass, entry, hass_ws_
         "success"
     ]
     assert calls == []
-    assert entry.runtime_data.room.light_id is None
+    assert entry.runtime_data.onboarding.light_id is None
     assert (
         await _command(
             client, "set_fixture", light_id=fixture_id, entity_id=LIGHT, on=True
@@ -662,7 +532,7 @@ async def test_switch_binding_controls_lamp_and_ceiling_fixture(
     assert (await _command(client, "light", entity_id=switch, on=True))["success"]
     await hass.async_block_till_done()
     room = await _room(await hass_ws_client())
-    assert room["tutorial"] == "external_off"
+    assert room["onboarding"]["state"] == "external_off"
     assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_ON
     assert room["apartment"]["lights"][0]["brightness"] is None
     assert room["apartment"]["lights"][0]["rgb_color"] is None
@@ -670,7 +540,7 @@ async def test_switch_binding_controls_lamp_and_ceiling_fixture(
     hass.states.async_set(switch, STATE_OFF, attributes)
     await hass.async_block_till_done()
     room = await _room(await hass_ws_client())
-    assert room["tutorial"] == "done"
+    assert room["onboarding"]["state"] == "done"
     assert room["lamp"]["state"] == room["apartment"]["lights"][0]["state"] == STATE_OFF
     assert calls == [("turn_on", switch)]
     for on in (True, False):

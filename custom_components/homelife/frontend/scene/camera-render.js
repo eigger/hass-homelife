@@ -144,8 +144,8 @@ export class SceneCameraRenderMethods {
     return this._projectWorldPoint(this._scratchWorldVec.set(floor.position.x, 0.92, floor.position.z));
   }
 
-  projectBookLabel() {
-    return this._projectWorldPoint(this.bookWorldPos);
+  projectBookLabel(residentId) {
+    return this._projectWorldPoint(this.bookWorldPos.get(residentId) ?? null);
   }
 
   projectTargetLabel(target) {
@@ -206,13 +206,13 @@ export class SceneCameraRenderMethods {
     }
 
     for (const [id, info] of this.residentGroups) {
-      if (id !== "mori" && info.walk) this.advanceResidentWalk(info, dt, animateMotion);
+      if (info.walk) this.advanceResidentWalk(info, dt, animateMotion);
     }
     let residentWalking = false;
-    for (const [id, info] of this.residentGroups) {
-      if (id !== "mori" && info.walk) { residentWalking = true; break; }
+    for (const info of this.residentGroups.values()) {
+      if (info.walk) { residentWalking = true; break; }
     }
-    const shadowMoving = residentWalking || Boolean(this._moriMoving);
+    const shadowMoving = residentWalking;
     if (shadowRefreshDue({
       moving: shadowMoving,
       wasMoving: Boolean(this._shadowWasMoving),
@@ -225,41 +225,18 @@ export class SceneCameraRenderMethods {
       this._lastShadowRefresh = now;
     }
     this._shadowWasMoving = shadowMoving;
-    this._moriMoving = false;
     if (!animateMotion) {
-      for (const [id, info] of this.residentGroups) {
-        if (id === "mori") continue;
+      for (const info of this.residentGroups.values()) {
         info.group.position.y = info.baseY;
         info.group.scale.setScalar(1);
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
       }
-      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: false });
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
     }
     if (animateMotion) {
       const t = now / 1000;
-      if (this.moriGroup) {
-        if (this.moriVisit) {
-          const { steps, duration, elapsed, receivedAt, cx, cz } = this.moriVisit;
-          const totalSec = elapsed + (performance.now() - receivedAt) / 1000;
-          const progress = Math.max(0, Math.min(1, totalSec / duration));
-          const seg = progress < 0.5 ? 0 : 1;
-          const localT = progress < 0.5 ? progress * 2 : (progress - 0.5) * 2;
-          const [ax, az] = steps[seg];
-          const [bx, bz] = steps[seg + 1];
-          const wx = ax + (bx - ax) * localT - cx;
-          const wz = az + (bz - az) * localT - cz;
-          this.moriGroup.position.set(wx, this.moriBaseY + Math.abs(Math.sin(t * 10)) * 0.035, wz);
-          this._moriMoving = progress < 1;
-        } else if (this.moriSleeping) {
-          this.moriGroup.scale.setScalar(1 + Math.sin(t * 2.1) * 0.035);
-        } else {
-          this.moriGroup.position.y = this.moriBaseY + Math.sin(t * 2.5) * (this.moriReaction ? 0.025 : 0.012);
-        }
-      }
       let idx = 0;
-      for (const [id, info] of this.residentGroups) {
-        if (id === "mori") continue;
+      for (const info of this.residentGroups.values()) {
         if (info.walk) {
           info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
         } else if (info.sleeping) {
@@ -268,10 +245,9 @@ export class SceneCameraRenderMethods {
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx, dt });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: true, time: t, phase: idx });
         idx++;
       }
-      if (this.moriGroup) applyCharacterMotion(this.moriGroup.userData.rig, { sleeping: this.moriSleeping, motion: true, time: t, dt });
       for (const tail of this.animatedTails) {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
         tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
@@ -371,7 +347,6 @@ export class SceneCameraRenderMethods {
     }
     this.dirLight?.dispose?.();
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
-    for (const info of this.residentGroups?.values() ?? []) this._disposeCharacterRig?.(info.group);
     disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.previewGroup, this.sharedMaterials, this.sharedGeometries);

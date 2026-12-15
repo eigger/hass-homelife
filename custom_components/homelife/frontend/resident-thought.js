@@ -1,17 +1,9 @@
 // Derive a small, non-persistent impression from the current simulation snapshot.
-export function residentThought(member, mori) {
-  const reaction = member ? member.player?.reaction : mori?.player?.reaction;
+export function residentThought(member) {
+  const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
   if (["greet", "play", "pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(reaction)) return `interaction_${reaction}`;
-  if (!member) {
-    if (!mori) return null;
-    if (Number.isFinite(mori.temperature) && mori.temperature < 19) return "cold";
-    if (Number.isFinite(mori.temperature) && mori.temperature > 27) return "hot";
-    if (mori.sleepy || mori.activity === "sleep") return "sleepy";
-    if (mori.activity === "desk" || mori.activity === "chair") return "reading";
-    if (mori.visit) return "visiting";
-    return "resting";
-  }
+  if (!member) return null;
   if (member.comfort === "cold") return "cold";
   if (member.comfort === "hot") return "hot";
   const needs = member.needs;

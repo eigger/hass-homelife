@@ -236,8 +236,10 @@ class HomeLifePanel extends HTMLElement {
       const unsubscribe = await this.connection.subscribeMessage(
         (room) => {
           if (this.subscription !== subscription) return;
-          if (room?.book?.trace?.at !== this.room?.book?.trace?.at) {
-            this.diorama.reasonOpen = false;
+          const reason = this.diorama.reasonResidentId;
+          const traceAt = (source) => source?.traces?.find((item) => item.resident_id === reason)?.at;
+          if (reason && traceAt(room) !== traceAt(this.room)) {
+            this.diorama.reasonResidentId = null;
           }
           this.room = room;
           this.live = Boolean(room);

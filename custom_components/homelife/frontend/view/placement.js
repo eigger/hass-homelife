@@ -185,13 +185,8 @@ export class ViewPlacementMethods {
         const rotated = await this.request("rotate_furniture", { item_id: objectId || result.item_id, rotation: rotation ?? 0 });
         if (rotated) finalRotation = rotation ?? 0;
       }
-      if (result && kind && !objectId && result.item_id !== "chair") {
+      if (result && kind && !objectId) {
         this.recordFurnitureHistory(null, { id: result.item_id, room_id: roomId, kind, x, y, color: "default", material: "default", rotation: finalRotation, label: "", entity_id: null });
-      } else if (result && kind && objectId === "chair" && startingRotation === finalRotation && (x !== originalX || y !== originalY || roomId !== originalRoomId)) {
-        this.undoMoves.push({ id: objectId, legacy: true, before: { x: originalX, y: originalY, roomId: originalRoomId }, after: { x, y, roomId } });
-        this.redoMoves = [];
-      } else if (result && kind && (objectId === "chair" || (!objectId && result.item_id === "chair"))) {
-        this.undoMoves = []; this.redoMoves = [];
       }
     }
     if (!result) return;
@@ -213,9 +208,7 @@ export class ViewPlacementMethods {
     if (!entry || this.pending || this.draft) return;
     const from = undo ? entry.after : entry.before;
     const to = undo ? entry.before : entry.after;
-    const result = entry.legacy
-      ? await this.request("move_furniture", { item_id: entry.id, expected_x: from.x, expected_y: from.y, expected_room_id: from.roomId, room_id: to.roomId, x: to.x, y: to.y })
-      : await this.request("apply_furniture_history", { item_id: entry.id, expected: from, desired: to });
+    const result = await this.request("apply_furniture_history", { item_id: entry.id, expected: from, desired: to });
     if (result) { source.pop(); destination.push(entry); }
     else { this.undoMoves = []; this.redoMoves = []; }
     this.refresh();

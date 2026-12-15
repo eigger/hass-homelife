@@ -16,7 +16,7 @@ async def test_user_setup(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {}
     await hass.async_block_till_done()
-    assert result["result"].runtime_data.room.light_id is None
+    assert result["result"].runtime_data.onboarding.light_id is None
 
     duplicate = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_USER}

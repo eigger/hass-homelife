@@ -26,10 +26,8 @@ export function structureSignature(room) {
           Boolean(room.lamp.entity_id),
         ]
       : null,
-    room.tutorial === "done",
-    room.chair?.position ?? null,
-    Boolean(room.book?.trace),
-    room.book?.trace?.location ?? null,
+    room.onboarding?.state === "done",
+    (room.traces ?? []).map((trace) => [trace.resident_id, trace.location, trace.furniture_id ?? null]),
   ]);
 }
 
@@ -41,17 +39,6 @@ export function liveStateSignature(room) {
     (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null]),
     world.bindings ?? null,
     room.lamp?.state ?? null,
-    room.resident
-      ? [
-          room.resident.position ?? null,
-          room.resident.activity ?? null,
-          room.resident.sleepy ?? null,
-          room.resident.visit?.phase ?? null,
-          room.resident.visit?.room_id ?? null,
-          room.resident.visit?.elapsed ?? null,
-          room.resident.player?.reaction ?? null,
-        ]
-      : null,
-    room.book?.trace?.at ?? null,
+    (room.traces ?? []).map((trace) => [trace.resident_id, trace.at]),
   ]);
 }
