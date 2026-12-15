@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 이 PR. P9(습도·조도 불편)·P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69. P9(습도·조도 불편)·P10(“오늘의 이야기”)·P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -338,42 +338,57 @@
 
 ### 9.1 저장 형식 (P7에서 동결, `homelife.world` v1)
 
-```text
-# ResidentMember 확장 (apartment.py)
-traits: dict[str, float]            # sociability, activity, sensitivity, independence, curiosity
-preferences: dict[str, Any]         # {"temperature": {"ideal": 22.0, "tolerance": 2.0}, "light": {...}, "sunlight": 0.6, "music": 0.4}
-comfort: float = 80.0               # 신규 욕구
-mood: dict[str, float]              # {"valence": 0.0, "arousal": 0.3, "at": ts}
-discomfort: dict[str, dict]         # {"cold": {"level": 40, "since": ts}}
-coping_value: dict[str, float]      # {"blanket": 0.6, "request:heat": 0.5, ...}
-relationship: dict[str, Any]        # {"familiarity", "trust", "understanding": {...}, "independence"}
+> 아래는 `room_storage.py` `_storage_data`와 `apartment.dump()`, 각 `clean_*` 함수에서 확인한 실제 구조다(구현 전 제안이 아니다).
 
-# RoomRuntime 루트 필드
-requests: list[dict]                # 활성 + 최근 종단 N건(예: 50)
-request_budget: dict                # {"date": "2026-12-15", "used": {resident_id: n}, "last_by_kind": {...}}
-user_rhythm: list[float]            # 24칸, 관찰 시간 EMA
-settings: {"requests": {            # 패널에서 편집 (D4)
-  "quiet_hours": ["23:00", "08:00"], "daily_limit": 3,
-  "presence_entity": None,          # 선택한 person.* (D5)
-}}
-# 오브제별 허용: apartment.requestable = {"furniture:<id>": ["turn_on", "turn_off"], "light:<id>": [...]}
+```text
+# homelife.world 루트 (room_storage._storage_data)
+saved_at, apartment, weather_entity_id, lamp_room_id, lamp_position, lamp_hidden,
+journal, memories, season_marker, unlocks,
+onboarding: {state, light_id}, traces: list,
+requests: list[dict]                # 활성 + 최근 종단 요청
+request_budget: {date, used: {resident_id: n}, last_by_kind: {kind: ts}}
+request_settings: {quiet_hours, daily_limit, presence_entity, climate_min, climate_max}   # D4·D5
+notices: list[{id, kind, resident_id, params, created_at, ...}]
+notice_state: {forecast_date, windows_open, adapted}
+household_prefs: {"cold"|"hot": {mean, count, at, last, last_at}}   # household.py, 집 단위
+last_seen: {user_id: ts}
+user_rhythm: list[float]            # 24칸, 시간대별 관찰 초(일마다 ×0.9 감쇠)
+rhythm_date: "YYYY-MM-DD"
+
+# apartment (apartment.dump)
+theme, spaces, doors, lights, furniture, openings, bindings, rotations, labels,
+residents: list[ResidentMember],
+requestable: {"furniture:<id>" | "opening:<id>" | "light:<id>": [REQUEST_KINDS 중 일부]}
+  # REQUEST_KINDS = light_up, light_down, heat, cool, sunlight, music
+
+# ResidentMember (asdict) 주요 필드
+id, name, kind, room_id, color, energy, hunger, fun, needs_updated_at, planned_activity,
+habit_progress, personality, habits, affinity, social_updated_at, joined_at, memory_marks,
+relationship, player_last_at, player_reaction, player_reaction_until, reaction,
+traits, preferences, growth {anchor, month, used, last_date},
+comfort, discomfort, mood {valence, arousal, at}, coping_value, expected_accept,
+refuge, desire_since
+
+# relationship (room_relationship.clean_relationship)
+familiarity, trust, daily_date, daily_gain, talk_date, talk_until, talk_hour,
+interaction_date, shared
 ```
 
 ```text
-# 요청 레코드
+# 요청 레코드 (room_requests 정리 함수가 복원)
 {
   "id": "rq_...", "resident_id": "mori", "kind": "heat",
-  "room_id": "study", "entity_id": "climate.study",
-  "purpose": {"axis": "temperature", "direction": "up", "baseline": 18.2, "target_delta": 1.0},
+  "room_id": "study", "entity_id": "climate.study", "object_key": "furniture:...",
+  "purpose": {...},
   "state": "pending", "created_at": ts, "updated_at": ts,
-  "expires_at": ts, "defer_until": None, "verify_until": None,
-  "response": {"by": user_id, "action": "accept", "reason": None, "at": ts},
+  "expires_at": ts, "defer_until": ts|0, "verify_until": ts|0, "away_since": ts|0,
+  "response": {"by": user_id, "action": "accept", "reason": None, "at": ts} | None,
   "resolution": None | "verified" | "naturally" | "timeout" | "purpose_gone",
-  "message": {"key": "request_heat", "variant": "warm_direct", "params": {...}},
+  "message": {"key": "request_heat", "variant": "direct", "params": {...}},
 }
 ```
 
-모리는 `apartment.residents["mori"]`의 일반 주민이다. 루트의 `room`(모리 `Resident`·`Trace`·`chair_spot`)과 `mori_player`는 없어지고, 루트에는 `onboarding: {state, light_id, confirm...}`과 `traces: list`가 남는다. 관계는 주민당 1개(`ResidentMember.relationship`, D6).
+모리는 `apartment.residents["mori"]`의 일반 주민이다. 루트의 `room`(모리 `Resident`·`Trace`·`chair_spot`)과 `mori_player`는 없고, 루트에는 `onboarding: {state, light_id}`과 `traces: list`가 있다. 관계는 주민당 1개(`ResidentMember.relationship`, D6).
 
 ### 9.2 저장 형식 전환 (D3: 리셋, 마이그레이션 없음 — 역사적, P7에서 동결)
 
@@ -395,7 +410,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 | 실제 변경은 사용자 명령 또는 사용자 사전 설정만 | `websocket.py` `respond_request`(`@require_admin`, 사용자 `Context`) |
 | 요청 가능 기기 = 사용자 허용 목록(기본 비어 있음, 옵트인) | `safety.py` `allowed(entity_id, action)` |
 | 민감 도메인 영구 제외 | `lock`, `alarm_control_panel`, `siren`, `valve`, `camera` 도메인 전체, 그리고 `device_class`가 `garage`·`gate`·`door`인 `cover` (`safety.py` `EXCLUDED_DOMAINS`·`EXCLUDED_COVER_CLASSES`) |
-| 요청 가능 도메인 | `light`, `switch`(조명 용도의 `floor_lamp` 가구 또는 조명 연결에 한함), `climate`, `cover`(창문만), `media_player`, `fan`. kind별 허용 도메인(`KIND_DOMAINS`): `light_up`·`light_down`→light/switch, `heat`→climate, `cool`→climate/fan, `sunlight`→cover, `music`→media_player |
+| 요청 가능 도메인 | `light`, `switch`(조명 용도의 `floor_lamp` 가구 또는 조명 연결에 한함), `climate`, `cover`(창문 개구부 또는 가구에 연결된 cover. `device_class`가 garage·gate·door인 cover는 제외), `media_player`, `fan`. kind별 허용 도메인(`KIND_DOMAINS`): `light_up`·`light_down`→light/switch, `heat`→climate, `cool`→climate/fan, `sunlight`→cover, `music`→media_player |
 | 냉난방 범위 | 사용자 설정 min/max setpoint, 1회 변경폭 ≤ 1.5°C, `hvac_mode` 전환은 요청 대상 아님(기본) |
 | 조명·미디어 | 조명 on/off/밝기 단계, 미디어는 재생/일시정지만(볼륨·소스 변경 제외) |
 | 서버측 재검증 | 실행 직전 `entity_id`가 요청 레코드와 일치하는지, 허용 목록·범위 재확인(프런트 값 불신) |
@@ -485,7 +500,7 @@ settings: {"requests": {            # 패널에서 편집 (D4)
 - **범위:** 선호 드리프트(경험 기반 EMA, 월 단위 상한), 습관이 루틴 가중치에 반영, 장기 시뮬레이션 하니스(가상 30–90일)로 집별 분화 확인.
 - **완료 기준:** 서로 다른 환경 트레이스를 입력한 동일 초기 주민이 측정 가능한 선호·행동 차이를 보임
 
-### P8. 리뷰 후속 정리 (이 PR)
+### P8. 리뷰 후속 정리 (#69)
 - **범위:** ① `requests_rules.RELATIONSHIP_FACTOR` 주석 정정과 trust→배율 공식을 `relationship_factor()`로 명명·테스트, ② `clean_relationship`이 `talk_until`·`talk_hour`를 검증해 보존(재시작해도 대화 창 유지), ③ `simulation.py` 제거(소등 반응 → `feelings.py`, 식별자·가구 분류 → `const.py`), ④ 본 문서를 P0–P7 구현에 맞게 동기화.
 - **완료 기준:** 동작 변화 없이 테스트 통과, 저장 형식 변경 없음(필드 보존만 추가)
 
