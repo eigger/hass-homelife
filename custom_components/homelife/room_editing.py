@@ -1,7 +1,9 @@
 """Furniture, opening, space and fixture editing commands."""
 
+from collections import Counter, defaultdict
 from dataclasses import asdict
 from typing import Any
+from unicodedata import normalize
 
 from homeassistant.core import (
     callback,
@@ -29,6 +31,18 @@ from .simulation import (
     Trace,
     Tutorial,
 )
+
+DEFAULT_ROOM_NAMES = {
+    "bedroom": ("Bedroom", "침실"),
+    "bathroom": ("Bathroom", "화장실"),
+    "kitchen": ("Kitchen", "주방"),
+    "living": ("Living room", "거실"),
+    "hallway": ("Hallway", "복도"),
+}
+
+
+def _room_name_key(name: str) -> str:
+    return normalize("NFC", name.strip()).casefold()
 
 
 class EditingMixin:
@@ -71,13 +85,19 @@ class EditingMixin:
         expected_room_id: str | None = None,
     ) -> None:
         """Update the placed item and the resident's seat when it is moved."""
+        previous_room = self.apartment.get_furniture(item_id).room_id
         self.apartment.move_furniture(
             item_id, x, y, expected, room_id, expected_room_id
         )
         now = dt_util.utcnow().timestamp()
+        item = self.apartment.get_furniture(item_id)
+        if (
+            previous_room != item.room_id
+            and f"furniture:{item_id}" in self.apartment.bindings
+        ):
+            self._watch_light()
         if item_id == READING_CHAIR_ID:
             self.room.chair_spot = None
-            item = self.apartment.get_furniture(item_id)
             if item.room_id == ROOM_ID:
                 self.room.chair_position = x, y
             else:
@@ -127,7 +147,14 @@ class EditingMixin:
         self, opening_id: str, room_id: str, side: str, offset: int
     ) -> None:
         """Move an existing window or door opening to another wall cell."""
+        opening = self.apartment.openings.get(opening_id)
+        previous_room = opening.room_id if opening else None
         self.apartment.move_opening(opening_id, room_id, side, offset)
+        if (
+            previous_room != room_id
+            and f"opening:{opening_id}" in self.apartment.bindings
+        ):
+            self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -262,6 +289,7 @@ class EditingMixin:
                 raise HomeAssistantError("invalid_weather")
         if entity_id != self.weather_entity_id:
             self.weather_entity_id = entity_id
+            self._forecast_cache = None
             self._watch_light()
             self._changed(dt_util.utcnow().timestamp())
 
@@ -289,6 +317,8 @@ class EditingMixin:
     ) -> str:
         """Insert a connected room."""
         room_id = self.apartment.add_space(anchor_id, kind, side, width, height)
+        if self._match_unlinked_room_areas():
+            self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
         return room_id
 
@@ -302,7 +332,49 @@ class EditingMixin:
     def async_rename_space(self, room_id: str, name: str) -> None:
         """Rename a room and notify subscribers."""
         self.apartment.rename_space(room_id, name)
+        if self._match_unlinked_room_areas():
+            self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
+
+    def _room_area_registry(self) -> ar.AreaRegistry | None:
+        try:
+            return ar.async_get(self.hass)
+        except KeyError, RuntimeError:
+            return None
+
+    @callback
+    def _match_unlinked_room_areas(self) -> bool:
+        """Persist unambiguous name matches without touching existing area IDs."""
+        registry = self._room_area_registry()
+        if registry is None:
+            return False
+        areas_by_name = defaultdict(set)
+        for area in registry.async_list_areas():
+            areas_by_name[_room_name_key(area.name)].add(area.id)
+        counts = Counter()
+        changed = False
+        for space in self.apartment.spaces.values():
+            counts[space.kind] += 1
+            if space.area_id is not None:
+                continue
+            index = counts[space.kind]
+            suffix = f" {index}" if index > 1 else ""
+            names = (
+                (space.name,)
+                if space.name
+                else (
+                    f"{name}{suffix}" for name in DEFAULT_ROOM_NAMES.get(space.kind, ())
+                )
+            )
+            matches = {
+                area_id
+                for name in names
+                for area_id in areas_by_name.get(_room_name_key(name), ())
+            }
+            if len(matches) == 1:
+                space.area_id = matches.pop()
+                changed = True
+        return changed
 
     @callback
     def async_set_room_area(self, room_id: str, area_id: str | None) -> None:
@@ -311,15 +383,13 @@ class EditingMixin:
         if space is None:
             raise HomeAssistantError("invalid_space")
         if area_id is not None:
-            try:
-                registry = ar.async_get(self.hass)
-            except (KeyError, RuntimeError) as err:
-                raise HomeAssistantError("area_unavailable") from err
+            registry = self._room_area_registry()
             if registry is None:
                 raise HomeAssistantError("area_unavailable")
             if registry.async_get_area(area_id) is None:
                 raise HomeAssistantError("area_not_found")
         space.area_id = area_id
+        self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -383,6 +453,7 @@ class EditingMixin:
         if self.lamp_room_id == room_id:
             self.lamp_room_id = None
             self.lamp_position = None
+        self._match_unlinked_room_areas()
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
 

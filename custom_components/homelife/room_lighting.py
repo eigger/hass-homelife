@@ -300,6 +300,14 @@ class LightingMixin:
             for entity_id in light_entities
         }
         self._bound_entities = set(self.apartment.bindings.values())
+        self._room_sensor_sources, self._area_sensor_sources = (
+            self._find_sensor_sources()
+        )
+        self._room_sensor_ids = {
+            entity_id
+            for sources in self._area_sensor_sources.values()
+            for entity_id in sources
+        }
         weather_entity = getattr(self, "weather_entity_id", None)
         if weather_entity is None:
             candidates = sorted(
@@ -316,7 +324,7 @@ class LightingMixin:
             )
         self._watched_weather = weather_entity
         self.light = self._light_states.get(self.room.light_id, "unavailable")
-        watched = light_entities | self._bound_entities
+        watched = light_entities | self._bound_entities | self._room_sensor_ids
         if weather_entity:
             watched = watched | {weather_entity}
         if watched:
@@ -351,7 +359,10 @@ class LightingMixin:
         now = event.time_fired.timestamp()
         if entity_id not in self._light_states:
             if entity_id == self._watched_weather or (
-                entity_id in self._bound_entities
+                (
+                    entity_id in self._bound_entities
+                    or entity_id in self._room_sensor_ids
+                )
                 and _bound_state_changed(
                     event.data["old_state"], event.data["new_state"]
                 )

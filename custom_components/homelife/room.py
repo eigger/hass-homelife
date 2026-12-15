@@ -1,5 +1,6 @@
 """Home Assistant lifecycle, storage and device input for the room."""
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -11,6 +12,9 @@ from homeassistant.core import (
     HomeAssistant,
     callback,
 )
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -26,6 +30,7 @@ from .const import (
     SIGNAL_ROOM,
 )
 from .room_editing import EditingMixin
+from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
@@ -67,7 +72,12 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
 
 
 class RoomRuntime(
-    StorageMixin, LightingMixin, EditingMixin, ResidentsMixin, SnapshotMixin
+    StorageMixin,
+    LightingMixin,
+    EditingMixin,
+    ResidentsMixin,
+    SnapshotMixin,
+    EnvironmentMixin,
 ):
     """Run one room independently of connected browsers."""
 
@@ -97,6 +107,12 @@ class RoomRuntime(
         self._bound_entities: set[str] = set()
         self._toggling_entities: set[str] = set()
         self._watched_weather: str | None = None
+        self._room_sensor_sources: SensorSources = {}
+        self._area_sensor_sources: SensorSources = {}
+        self._room_sensor_ids: set[str] = set()
+        self._registry_listeners: list[Callable[[], None]] = []
+        self._forecast_lock = asyncio.Lock()
+        self._forecast_cache = None
         self._publish_timer: Callable[[], None] | None = None
         self._last_bound_publish = 0.0
         self.light = "unavailable"
@@ -109,7 +125,20 @@ class RoomRuntime(
     @callback
     def async_start(self) -> None:
         """Mirror the current light and start listening without synthesizing an event."""
+        areas_matched = self._match_unlinked_room_areas()
         self._watch_light()
+        self._registry_listeners = [
+            self.hass.bus.async_listen(event_type, self._room_sensor_registry_changed)
+            for event_type in (
+                er.EVENT_ENTITY_REGISTRY_UPDATED,
+                dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            )
+        ]
+        self._registry_listeners.append(
+            self.hass.bus.async_listen(
+                ar.EVENT_AREA_REGISTRY_UPDATED, self._room_area_registry_changed
+            )
+        )
         now = dt_util.utcnow().timestamp()
         self._advance_world(now)
         if self._bedroom_ready() and self._bedroom_lit():
@@ -118,10 +147,16 @@ class RoomRuntime(
             self.room.tutorial = Tutorial.GAME_ON
             self._changed(now)
             return
-        self._schedule_and_publish(now)
+        if areas_matched:
+            self._changed(now)
+        else:
+            self._schedule_and_publish(now)
 
     async def async_stop(self) -> None:
         """Stop receiving events and flush the room to disk."""
+        for unsub in self._registry_listeners:
+            unsub()
+        self._registry_listeners.clear()
         if self._light_listener is not None:
             self._light_listener()
             self._light_listener = None
@@ -132,6 +167,28 @@ class RoomRuntime(
             self._publish_timer()
             self._publish_timer = None
         await self.async_save()
+
+    @callback
+    def _room_area_registry_changed(self, _event) -> None:
+        """Connect newly matched rooms and publish area names for linked rooms."""
+        if self._match_unlinked_room_areas():
+            self._watch_light()
+            self._changed(dt_util.utcnow().timestamp())
+        else:
+            self._room_sensor_registry_changed(_event)
+            self._throttle_publish()
+
+    @callback
+    def _room_sensor_registry_changed(self, _event) -> None:
+        """Refresh watched sensors when HA changes room membership."""
+        if not any(space.area_id for space in self.apartment.spaces.values()):
+            return
+        if self._find_sensor_sources() != (
+            self._room_sensor_sources,
+            self._area_sensor_sources,
+        ):
+            self._watch_light()
+            self._throttle_publish()
 
     @callback
     def _tick(self, when: datetime) -> None:

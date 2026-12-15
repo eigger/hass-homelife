@@ -29,6 +29,12 @@ from .simulation import (
     SLEEPY,
 )
 
+LEISURE_PREFERENCES = {
+    "calm": {"desk", "bookcase"},
+    "playful": {"rug", "runner_rug"},
+    "social": {"dining_table", "sofa"},
+}
+
 
 class SnapshotMixin:
     """Building the state snapshot sent to the frontend."""
@@ -82,6 +88,11 @@ class SnapshotMixin:
                 "trace": asdict(room.trace) if room.trace else None,
             },
             "environment": self._environment_snapshot(),
+            "room_sensors": self._sensor_readings(self._room_sensor_sources),
+            "area_sensors": self._sensor_readings(self._area_sensor_sources),
+            "local_date": dt_util.as_local(datetime.fromtimestamp(now, UTC))
+            .date()
+            .isoformat(),
             "journal": list(self.journal),
             "memories": list(self.memories),
             "unlocks": sorted(self.unlocks),
@@ -126,18 +137,13 @@ class SnapshotMixin:
         return temps
 
     def _weather_condition(self) -> str | None:
-        if self.weather_entity_id:
-            state = self.hass.states.get(self.weather_entity_id)
-            if state and state.state not in ("unknown", "unavailable", ""):
-                return state.state
-            return None
-        for state in sorted(
-            self.hass.states.async_all("weather"),
-            key=lambda item: item.entity_id,
-        ):
-            if state.state not in ("unknown", "unavailable", ""):
-                return state.state
-        return None
+        source = self._weather_source()
+        state = self.hass.states.get(source) if source else None
+        return (
+            state.state
+            if state and state.state not in ("unknown", "unavailable", "")
+            else None
+        )
 
     def _environment_snapshot(self) -> dict[str, Any]:
         return {
@@ -370,6 +376,14 @@ class SnapshotMixin:
                                 "runner_rug",
                             )
                         ]
+                        preferred_leisure = LEISURE_PREFERENCES.get(
+                            member.personality, ()
+                        )
+                        candidates = [
+                            item
+                            for item in candidates
+                            if item.kind in preferred_leisure
+                        ] or candidates
                         if candidates:
                             target_item = candidates[(slot // 2) % len(candidates)]
                             if target_item.kind in ("sofa", "chair", "dining_table"):
@@ -380,7 +394,10 @@ class SnapshotMixin:
                                 activity = "cook"
                             else:
                                 activity = (
-                                    "play" if member.kind in ("cat", "dog") else "rest"
+                                    "play"
+                                    if member.personality == "playful"
+                                    or member.kind in ("cat", "dog")
+                                    else "rest"
                                 )
 
             # Furniture used for solitary activities is reserved in stable resident-ID order.
@@ -496,6 +513,11 @@ class SnapshotMixin:
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)
+        area_registry = (
+            self._room_area_registry()
+            if any(space.get("area_id") for space in data["spaces"])
+            else None
+        )
         lit_rooms = self._lit_rooms()
         for item in data["lights"]:
             fixture = self.apartment.lights[item["id"]]
@@ -524,6 +546,9 @@ class SnapshotMixin:
             )
         for space in data["spaces"]:
             space["lit"] = space["id"] in lit_rooms
+            if area_registry is not None and (area_id := space.get("area_id")):
+                area = area_registry.async_get_area(area_id)
+                space["area_name"] = area.name if area else None
         enriched_bindings: dict[str, dict[str, Any]] = {}
         for key, entity_id in self.apartment.bindings.items():
             entity = self.hass.states.get(entity_id)

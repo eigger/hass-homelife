@@ -18,6 +18,7 @@ export const dioramaLayout = `
         </div>
         <section class="live-residents" aria-label="Residents" data-diorama-label="liveResidentPicker" hidden>
           <div class="resident-portraits" role="group" data-diorama-label="liveResidentPicker"></div>
+          <div class="resident-home-notices" aria-live="polite" aria-relevant="additions text" hidden></div>
           <div id="resident-card" class="live-resident-card" hidden>
             <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
             <div class="live-resident-detail" aria-live="polite">
@@ -37,6 +38,13 @@ export const dioramaLayout = `
                 <button type="button" data-diorama-action="interact-resident" data-interaction="greet" data-diorama-text="interactionGreet"></button>
                 <button type="button" data-diorama-action="interact-resident" data-interaction="play" data-diorama-text="interactionPlay"></button>
                 <button type="button" data-diorama-action="interact-resident" data-interaction="pet" data-diorama-text="interactionPet" hidden></button>
+                <button type="button" data-diorama-action="ask-home-conditions" data-diorama-text="homeAskConditions" aria-expanded="false" aria-controls="resident-home-conditions"></button>
+              </div>
+              <div id="resident-home-conditions" class="resident-home-conditions" hidden>
+                <label><span data-diorama-text="homeSensorRoom"></span><select class="home-conditions-room"></select></label>
+                <p class="home-conditions-summary" role="status"></p>
+                <div class="home-conditions-readings"></div>
+                <p class="home-conditions-forecast" role="status"></p>
               </div>
             </div>
             <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
@@ -221,6 +229,32 @@ export const dioramaLayout = `
         </section>
       </div>
       <div id="edit-panel-rooms" class="edit-panel" role="tabpanel" aria-labelledby="edit-tab-rooms" data-edit-panel="rooms" hidden>
+        <section class="room-area-overview" aria-labelledby="room-area-heading">
+          <div class="room-area-heading">
+            <h2 id="room-area-heading" data-diorama-text="roomArea"></h2>
+            <button type="button" data-diorama-action="refresh-areas" data-diorama-text="refreshAreas"></button>
+          </div>
+          <p class="room-area-feedback" role="status"></p>
+          <ul class="room-area-list"></ul>
+          <template class="room-area-row-template">
+            <li class="room-area-row">
+              <div class="room-area-details">
+                <strong class="room-area-name"></strong>
+                <span class="room-area-status" aria-live="polite"></span>
+              </div>
+              <form class="room-area-form">
+                <select name="area" required></select>
+                <button type="submit"></button>
+              </form>
+              <button class="room-area-import" type="button" data-diorama-action="import-area-name" hidden></button>
+              <details class="room-area-sensors" hidden>
+                <summary></summary>
+                <p class="room-area-sensors-empty" hidden></p>
+                <dl class="room-area-readings"></dl>
+              </details>
+            </li>
+          </template>
+        </section>
         <div class="plan-navigation">
           <button type="button" data-diorama-action="create-room" data-diorama-text="addRoom"></button>
           <button type="button" data-diorama-action="move-space" data-diorama-text="moveRoom"></button>
@@ -258,11 +292,6 @@ export const dioramaLayout = `
         <form class="plan-rename-room">
           <label><span data-diorama-text="roomName"></span><input name="roomName" maxlength="60" required></label>
           <button type="submit" data-diorama-text="renameRoom"></button>
-        </form>
-        <form class="room-area-form">
-          <label><span data-diorama-text="roomArea"></span><select name="area"></select></label>
-          <p class="room-area-status" role="status"></p>
-          <div class="room-area-actions"><button type="submit" data-diorama-text="saveArea"></button><button type="button" data-diorama-action="import-area-name" data-diorama-text="importAreaName"></button><button type="button" data-diorama-action="refresh-areas" data-diorama-text="refreshAreas"></button></div>
         </form>
         <form class="room-finish-form">
           <strong data-diorama-text="roomFinishes"></strong>
