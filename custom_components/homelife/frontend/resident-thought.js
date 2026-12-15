@@ -1,11 +1,23 @@
+function activeDiscomfort(member, axis) {
+  return member.discomfort?.[axis]?.active === true;
+}
+
+// The label for what a resident is doing: the way they cope, else the activity.
+export function residentActivityKey(member) {
+  return member?.coping?.kind ? `coping_${member.coping.kind}` : `act_${member?.activity}`;
+}
+
 // Derive a small, non-persistent impression from the current simulation snapshot.
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
   if (["greet", "play", "pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(reaction)) return `interaction_${reaction}`;
   if (!member) return null;
-  if (member.comfort === "cold") return "cold";
-  if (member.comfort === "hot") return "hot";
+  // The backend decides how a resident feels and copes; nothing is derived from temperature here.
+  if (member.coping?.kind) return `coping_${member.coping.kind}`;
+  if (member.comfort === "cold" || activeDiscomfort(member, "cold")) return "cold";
+  if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
+  if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
   if (needs && Number.isFinite(needs.hunger) && needs.hunger < 40) return "hungry";

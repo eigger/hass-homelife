@@ -1,7 +1,19 @@
 """Tests for added resident daily routines."""
 
 from custom_components.homelife.apartment import Apartment, ResidentMember
+from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.routine import STEP, advance_needs, choose_activity
+
+
+def _set_temps(monkeypatch, runtime, source):
+    """Make the residents perceive room temperatures from a callable (real, fresh)."""
+    monkeypatch.setattr(
+        runtime,
+        "_room_temperature_readings",
+        lambda now: {
+            room: Reading(value, "real", 0.0, True) for room, value in source().items()
+        },
+    )
 
 
 def test_routine_needs_and_offline_progress():
@@ -77,7 +89,7 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
     }
     runtime.apartment.furniture = {"bed": Furniture("bed", "home", "bed", 50, 50)}
     runtime.apartment.openings = {"win": Opening("win", "home", "north", 1, "window")}
-    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
+    _set_temps(monkeypatch, runtime, lambda: {"home": 17})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     snapshots = runtime._resident_members_snapshot(43200, {"home"})
     assert [r["activity"] for r in snapshots] == ["sleep", "nap"]
@@ -89,14 +101,15 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
     runtime.apartment.furniture["ac"] = Furniture(
         "ac", "home", "air_conditioner", 40, 40
     )
-    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 30})
+    _set_temps(monkeypatch, runtime, lambda: {"home": 30})
     assert (
         runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "hot_rest"
     )
-    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    _set_temps(monkeypatch, runtime, dict)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "rainy")
+    # Discomfort fades over time once the room is comfortable again.
     assert (
-        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "window"
+        runtime._resident_members_snapshot(43800, {"home"})[0]["activity"] == "window"
     )
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     assert runtime._resident_members_snapshot(43200, set())[0]["activity"] == "sleep"
@@ -178,7 +191,7 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
     window = Opening("window", "home", "east", 1, "window")
     runtime.apartment.furniture = {item.id: item}
     runtime.apartment.openings = {window.id: window}
-    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    _set_temps(monkeypatch, runtime, dict)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     calls = []
     monkeypatch.setattr(
@@ -316,7 +329,7 @@ def test_residents_socialize_after_shared_time(hass, monkeypatch):
             needs_updated_at=43200,
         ),
     }
-    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    _set_temps(monkeypatch, runtime, dict)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     residents = runtime._resident_members_snapshot(43200, {"home"})
     assert [r["activity"] for r in residents] == ["social", "social"]
@@ -455,7 +468,7 @@ def test_furniture_reservation_and_actual_plan(hass, monkeypatch):
         )
         for key in ("b", "a")
     }
-    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 17})
+    _set_temps(monkeypatch, runtime, lambda: {"home": 17})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     first = runtime._resident_members_snapshot(43200, {"home"})
     assert [(r["id"], r["activity"], r["furniture_id"]) for r in first] == [
@@ -488,7 +501,7 @@ def test_environment_changes_apply_previous_plan_until_change(hass, monkeypatch)
     )
     runtime.apartment.residents = {"a": resident}
     temp = {"home": 17}
-    monkeypatch.setattr(runtime, "_room_temperatures", lambda: temp)
+    _set_temps(monkeypatch, runtime, lambda: temp)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "sleep"
     temp["home"] = 30
@@ -526,7 +539,7 @@ def test_urgent_needs_recover_without_furniture_despite_tv(hass, monkeypatch):
         )
         for key in ("a", "b")
     }
-    monkeypatch.setattr(runtime, "_room_temperatures", dict)
+    _set_temps(monkeypatch, runtime, dict)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     start = runtime._resident_members_snapshot(43200, {"home"})
     assert all(r["activity"] == "nap" and r["furniture_id"] is None for r in start)
@@ -547,7 +560,7 @@ def test_urgent_fun_can_interrupt_passive_comfort(hass, monkeypatch):
     runtime.apartment.residents = {
         "a": ResidentMember("a", "A", "cat", "home", needs_updated_at=43200, fun=10)
     }
-    monkeypatch.setattr(runtime, "_room_temperatures", lambda: {"home": 30})
+    _set_temps(monkeypatch, runtime, lambda: {"home": 30})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "play"
     runtime._resident_members_snapshot(44100, {"home"})

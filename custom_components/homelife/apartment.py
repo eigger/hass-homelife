@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
+from . import feelings
 from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
 from .simulation import RESIDENT_ID, ROOM_ID
 
@@ -168,13 +169,36 @@ class ResidentMember:
     player_reaction_until: float | None = None
     # A short lights-out override: {"activity", "furniture_id", "room_id", "until"}.
     reaction: dict | None = None
+    # What this resident is like and what they like; derived (see feelings.py) when absent.
+    traits: dict = field(default_factory=dict)
+    preferences: dict = field(default_factory=dict)
+    # Comfort is a need like energy; discomfort is per axis: {"cold": {"level", "since", ...}}.
+    comfort: float = 80.0
+    discomfort: dict = field(default_factory=dict)
+    mood: dict = field(default_factory=dict)
+    # Learned expectation of each coping option (it starts neutral; learning comes later).
+    coping_value: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Give old and new residents a stable personality."""
+        """Give old and new residents a stable personality and feelings."""
         if self.personality not in ("calm", "playful", "social"):
             self.personality = ("calm", "playful", "social")[
                 sha256(self.id.encode()).digest()[0] % 3
             ]
+        self.derive_profile()
+        self.comfort = feelings.clean_number(self.comfort, 80.0, 0.0, 100.0)
+        self.discomfort = feelings.clean_discomfort(self.discomfort)
+        self.mood = feelings.clean_mood(self.mood)
+        self.coping_value = feelings.clean_coping_value(self.coping_value)
+
+    def derive_profile(self, *, reset: bool = False) -> None:
+        """Fill traits and preferences from personality, kind and id (all, if reset)."""
+        self.traits = feelings.complete_traits(
+            {} if reset else self.traits, self.id, self.personality, self.kind
+        )
+        self.preferences = feelings.complete_preferences(
+            {} if reset else self.preferences, self.id, self.kind, self.traits
+        )
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -335,6 +359,12 @@ class Apartment:
             reaction=item["reaction"]
             if isinstance(item.get("reaction"), dict)
             else None,
+            traits=item.get("traits"),
+            preferences=item.get("preferences"),
+            comfort=item.get("comfort", 80.0),
+            discomfort=item.get("discomfort"),
+            mood=item.get("mood"),
+            coping_value=item.get("coping_value"),
         )
 
     def dump(self) -> dict:
@@ -836,7 +866,9 @@ class Apartment:
         if kind is not None:
             if kind not in RESIDENT_KINDS:
                 raise HomeAssistantError("invalid_resident")
-            member.kind = kind
+            if kind != member.kind:
+                member.kind = kind
+                member.derive_profile(reset=True)
         if room_id is not None:
             if room_id not in self.spaces:
                 raise HomeAssistantError("invalid_space")

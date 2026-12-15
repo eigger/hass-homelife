@@ -1,7 +1,6 @@
 """Saving, restoring and starting over with the world."""
 
 import logging
-import shutil
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,7 +9,6 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .apartment import Apartment
@@ -22,11 +20,8 @@ from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
 from .simulation import RESIDENT_ID, ROOM_ID
 
-# The world is a new format; the old room file is only ever backed up.
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.world"
-LEGACY_STORAGE_KEY = f"{DOMAIN}.room"
-LEGACY_STORAGE_VERSION = 3
 
 _LOGGER = logging.getLogger(__name__)
 # Anything a hand-edited or truncated save can plausibly raise.
@@ -48,20 +43,17 @@ class StorageMixin:
     async def async_load(self) -> None:
         """Restore the saved world with its simulation clock paused during downtime.
 
-        A world that cannot be read is replaced by a fresh one, and the file it came
-        from is copied untouched aside before anything can overwrite it. The previous
-        format (`homelife.room`) is never read, only backed up once.
+        Development stage, single user: no backup is taken and nothing older than
+        `homelife.world` is read. Missing or unreadable data starts a fresh world.
         """
         now = dt_util.utcnow().timestamp()
         try:
             saved = await self.store.async_load()
         except (*_UNREADABLE, HomeAssistantError, NotImplementedError) as err:
             _LOGGER.warning("Saved world could not be loaded (%r)", err)
-            await self._async_start_fresh(now, "corrupt", STORAGE_KEY)
+            await self._async_start_fresh(now)
             return
         if not saved:
-            if await self._async_legacy_save_exists():
-                await self._async_start_fresh(now, "legacy", LEGACY_STORAGE_KEY)
             return
         try:
             if not isinstance(saved, dict):
@@ -69,21 +61,10 @@ class StorageMixin:
             self._restore_world(saved, now)
         except _UNREADABLE as err:
             _LOGGER.warning("Saved world is unreadable (%r)", err)
-            await self._async_start_fresh(now, "corrupt", STORAGE_KEY)
+            await self._async_start_fresh(now)
 
-    async def _async_legacy_save_exists(self) -> bool:
-        """Report whether the previous storage format left a file behind."""
-        try:
-            legacy = await Store(
-                self.hass, LEGACY_STORAGE_VERSION, LEGACY_STORAGE_KEY
-            ).async_load()
-        except (*_UNREADABLE, HomeAssistantError, NotImplementedError):
-            # An older version or an unreadable file still counts as present.
-            return True
-        return legacy is not None
-
-    async def _async_start_fresh(self, now: float, reason: str, source: str) -> None:
-        """Begin with the starter home and Mori, keeping the old data as a backup."""
+    async def _async_start_fresh(self, now: float) -> None:
+        """Begin with the starter home and Mori, replacing whatever was unreadable."""
         self.apartment = Apartment.starter()
         self.onboarding = Onboarding()
         self.traces = []
@@ -95,16 +76,14 @@ class StorageMixin:
         self.memories = []
         self.season_marker = None
         self.unlocks = set()
-        await self._async_preserve_file(now, source)
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
             resident_name="Mori",
             room_id=ROOM_ID,
             event="world_reset",
-            detail=reason,
+            detail="corrupt",
         )
-        # Save at once so the backup happens only on this start.
         await self.store.async_save(self._storage_data())
 
     def _restore_world(self, saved: dict[str, Any], now: float) -> None:
@@ -183,22 +162,6 @@ class StorageMixin:
                         "at": trace["at"],
                     }
                 )
-
-    async def _async_preserve_file(self, now: float, source_key: str) -> None:
-        """Copy a storage file aside before a save can overwrite or orphan it."""
-        name = f"{source_key}.backup_{int(now)}"
-        source = self.hass.config.path(".storage", source_key)
-        target = self.hass.config.path(".storage", name)
-        try:
-            await self.hass.async_add_executor_job(shutil.copyfile, source, target)
-        except OSError as err:
-            _LOGGER.warning(
-                "Started a new world, and could not back up the old file: %r", err
-            )
-            return
-        _LOGGER.warning(
-            "Started a new world; the previous data is kept in .storage/%s", name
-        )
 
     async def async_save(self, _event: Event | None = None) -> None:
         """Flush the current world, including its simulation clock."""

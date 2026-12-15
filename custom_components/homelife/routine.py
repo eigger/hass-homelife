@@ -3,6 +3,8 @@
 import math
 from collections.abc import Callable
 
+from .feelings import settle_offline
+
 STEP = 900
 MAX_OFFLINE = 7 * 86400
 
@@ -82,6 +84,9 @@ def advance_needs(
     if member.needs_updated_at is None:
         member.needs_updated_at = math.ceil(now / STEP) * STEP
         return
+    if offline:
+        # Nothing is perceived while away: feelings fade and comfort drifts to neutral.
+        settle_offline(member, min(MAX_OFFLINE, now - member.needs_updated_at))
     start = max(
         math.ceil(member.needs_updated_at / STEP) * STEP, boundary - MAX_OFFLINE
     )
