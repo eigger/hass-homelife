@@ -492,8 +492,7 @@ class RequestsMixin:
             lit = False
         if state is not None and state.domain == "climate":
             fahrenheit = (
-                self.hass.config.units.temperature_unit
-                == UnitOfTemperature.FAHRENHEIT
+                self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
             )
             setpoint = self._climate_setpoints(state, fahrenheit).get(
                 "cold" if kind == "heat" else "hot"
