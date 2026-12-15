@@ -167,6 +167,8 @@ def test_every_consumer_agrees(hass, monkeypatch):
     """Perception, growth, request signals and memories read one definition."""
     runtime = _house(hass)
     member = runtime.apartment.residents["a"]
+    # 14:00 UTC is fine here: exposure growth and memories do not use the daytime
+    # sampling window (only the sampled axes do).
     now = datetime(2026, 1, 1, 14, tzinfo=UTC).timestamp()
     hass.states.async_set("sun.sun", "above_horizon", {"elevation": 50})
     hass.states.async_set("cover.curtain", "unavailable")
@@ -214,3 +216,137 @@ def test_a_room_without_a_curtain_or_speaker_asks_for_neither(hass, monkeypatch)
     signals = runtime._request_signals(env, infos, now)
     assert not signals["a", "sunlight"].reading_ok
     assert not signals["a", "music"].reading_ok
+
+
+def test_sampling_window_is_local_hour_based(hass):
+    import zoneinfo
+
+    member = _person("a", HOMEBODY)
+    runtime = _runtime(hass, residents=[member])
+    real = Reading(30.0, "real", 0, True)
+    previous = dt_util.get_default_time_zone()
+    dt_util.set_default_time_zone(zoneinfo.ZoneInfo("Asia/Seoul"))
+    try:
+        base = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+        # 02:00 UTC is 11:00 in Seoul: before the window. 11:00 UTC is 20:00: after.
+        assert not runtime._grow_samples(member, "read", real, real, base + 2 * 3600)
+        assert not runtime._grow_samples(member, "read", real, real, base + 11 * 3600)
+        # 03:00 UTC is 12:00 in Seoul: inside, though it is night in UTC.
+        assert runtime._grow_samples(member, "read", real, real, base + 3 * 3600)
+    finally:
+        dt_util.set_default_time_zone(previous)
+
+
+def _requests_house(hass, monkeypatch, freezer, bindings, furniture, requestable):
+    from .test_requests import House
+
+    house = House(hass, monkeypatch, freezer)
+    runtime = house.runtime
+    house.temps["home"] = 21.0
+    runtime.apartment.furniture.update(furniture)
+    runtime.apartment.bindings = bindings
+    runtime.apartment.openings = {"win": Opening("win", "home", "north", 1, "window")}
+    runtime.apartment.requestable = requestable
+    member = runtime.apartment.residents["a"]
+    member.preferences["sunlight"] = 0.9
+    member.preferences["music"] = 0.9
+    hass.states.async_set("sun.sun", "above_horizon", {"elevation": 45})
+    hass.states.async_set("weather.home", "sunny")
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    monkeypatch.setattr(
+        runtime, "_weather_state", lambda: hass.states.get("weather.home")
+    )
+    return house
+
+
+def _run_bored(house, minutes=40):
+    member = house.runtime.apartment.residents["a"]
+    for _ in range(minutes):
+        member.fun = 10
+        member.energy = 80
+        house.run(60)
+    return {(r["kind"], r["entity_id"]) for r in house.runtime.requests}
+
+
+def test_sunlight_request_needs_a_curtain_that_can_say(hass, monkeypatch, freezer):
+    house = _requests_house(
+        hass,
+        monkeypatch,
+        freezer,
+        {"opening:win": "cover.blind"},
+        {},
+        {"opening:win": ["sunlight"]},
+    )
+    hass.states.async_set("cover.blind", "closed", {"device_class": "curtain"})
+    assert ("sunlight", "cover.blind") in _run_bored(house)
+
+
+def test_music_request_needs_a_speaker_that_can_say(hass, monkeypatch, freezer):
+    house = _requests_house(
+        hass,
+        monkeypatch,
+        freezer,
+        {"furniture:radio": "media_player.radio"},
+        {"radio": Furniture("radio", "home", "speaker", 40, 40)},
+        {"furniture:radio": ["music"]},
+    )
+    hass.states.async_set("media_player.radio", "idle")
+    assert ("music", "media_player.radio") in _run_bored(house)
+
+
+def test_tv_is_never_music_for_requests(hass, monkeypatch, freezer):
+    from custom_components.homelife import safety
+
+    assert safety.eligible_kinds("furniture:tv", "media_player", None, "tv") == ()
+    assert safety.eligible_kinds("furniture:r", "media_player", None, "speaker") == (
+        "music",
+    )
+    # A legacy TV opt-in plus an un-opted speaker: no music request, and the opt-in
+    # is pruned.
+    house = _requests_house(
+        hass,
+        monkeypatch,
+        freezer,
+        {"furniture:tv": "media_player.tv", "furniture:radio": "media_player.radio"},
+        {
+            "tv": Furniture("tv", "home", "tv", 30, 30),
+            "radio": Furniture("radio", "home", "speaker", 40, 40),
+        },
+        {"furniture:tv": ["music"]},
+    )
+    runtime = house.runtime
+    hass.states.async_set("media_player.tv", "idle")
+    hass.states.async_set("media_player.radio", "idle")
+    assert "furniture:tv" not in runtime._request_eligible()
+    assert runtime._request_eligible()["furniture:radio"] == ["music"]
+    made = _run_bored(house)
+    assert not any(kind == "music" for kind, _ in made)
+    runtime._prune_requestable()
+    assert "furniture:tv" not in runtime.apartment.requestable
+    # Opting the TV in is rejected.
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+
+    with pytest.raises(HomeAssistantError):
+        runtime.async_set_requestable("furniture:tv", ["music"])
+    runtime.async_set_requestable("furniture:radio", ["music"])
+
+
+def test_active_tv_music_request_is_cancelled(hass, monkeypatch, freezer):
+    house = _requests_house(
+        hass,
+        monkeypatch,
+        freezer,
+        {"furniture:tv": "media_player.tv"},
+        {"tv": Furniture("tv", "home", "tv", 30, 30)},
+        {},
+    )
+    runtime = house.runtime
+    hass.states.async_set("media_player.tv", "idle")
+    req = {
+        "object_key": "furniture:tv",
+        "entity_id": "media_player.tv",
+        "kind": "music",
+    }
+    runtime.apartment.requestable = {"furniture:tv": ["music"]}
+    assert not runtime._request_device_ok(req)

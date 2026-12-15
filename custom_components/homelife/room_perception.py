@@ -19,7 +19,7 @@ from homeassistant.core import State, callback
 
 from .const import ROOM_ID
 from .requests_rules import presence_from_state
-from .safety import EXCLUDED_COVER_CLASSES
+from .safety import EXCLUDED_COVER_CLASSES, NON_MUSIC_FURNITURE
 
 SOURCE_REAL = "real"
 SOURCE_ESTIMATED = "estimated"
@@ -354,7 +354,7 @@ class PerceptionMixin:
             state
             for kind, obj, entity_id in self._bound_by_room().get(room_id, [])
             if kind == "furniture"
-            and obj != "tv"
+            and obj not in NON_MUSIC_FURNITURE
             and entity_id.startswith("media_player.")
             and (state := self.hass.states.get(entity_id)) is not None
         ]
