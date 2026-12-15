@@ -14,6 +14,7 @@ from homeassistant.core import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import feelings
 from .apartment import (
     FURNITURE_SIZES,
     OPENING_KINDS,
@@ -150,7 +151,7 @@ class SnapshotMixin:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
             return []
-        temps = self._room_temperatures()
+        temp_readings = self._room_temperature_readings(now)
         weather = self._weather_condition()
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
@@ -191,6 +192,11 @@ class SnapshotMixin:
                 current_room_id = reaction["room_id"]
             else:
                 current_room_id = resident_room(member, space_ids, now)
+            if not pinned and reaction is None:
+                # A room chosen to cope with discomfort holds until the discomfort fades.
+                refuge = feelings.refuge_room(member)
+                if refuge in self.apartment.spaces:
+                    current_room_id = refuge
             social_peer = next(
                 (
                     other
@@ -215,28 +221,27 @@ class SnapshotMixin:
                 None,
             )
 
-            temp = temps.get(current_room_id)
-            comfort = (
-                "cold"
-                if temp is not None and temp < 19.0
-                else "hot"
-                if temp is not None and temp > 27.0
-                else "cozy"
+            room_items, room_windows, room_lit = self._room_context(
+                current_room_id, lit_rooms
             )
-            room_items = sorted(
-                (
-                    item
-                    for item in self.apartment.furniture.values()
-                    if item.room_id == current_room_id
-                ),
-                key=lambda item: item.id,
-            )
-            room_windows = [
-                op
-                for op in self.apartment.openings.values()
-                if op.room_id == current_room_id and op.kind in ("window", "patio_door")
-            ]
-            room_lit = current_room_id in lit_rooms
+            temp_axis = None
+            if not pinned:
+                if update_plan and feelings.apply_temperature(
+                    member, temp_readings.get(current_room_id), now
+                ):
+                    self._world_dirty = True
+                temp_axis = feelings.active_temperature_axis(member)
+                if temp_axis and reaction is None and update_plan:
+                    self._choose_temperature_coping(
+                        member,
+                        temp_axis,
+                        current_room_id,
+                        room_items,
+                        temp_readings,
+                        now,
+                    )
+            comfort = temp_axis or "cozy"
+            coping: dict[str, str] | None = None
 
             target_item = None
             target_window = None
@@ -267,20 +272,14 @@ class SnapshotMixin:
                 activity = "cook"
             elif urgent_fun:
                 activity = "play"
-            elif comfort == "cold" and (
-                beds := [i for i in room_items if i.kind == "bed"]
-            ):
-                target_item = beds[0]
-                activity = "sleep"
-            elif comfort == "hot" and (
-                acs := [i for i in room_items if i.kind == "air_conditioner"]
-            ):
-                target_item = acs[0]
-                activity = "hot_rest"
-            elif comfort == "cold":
-                activity = "cold_rest"
-            elif comfort == "hot":
-                activity = "hot_rest"
+            elif temp_axis:
+                fallback = "cold_rest" if temp_axis == "cold" else "hot_rest"
+                kind = member.discomfort[temp_axis].get("coping") or fallback
+                chosen = self._coping_target(kind, room_items)
+                if chosen is None:
+                    kind, chosen = fallback, (fallback, None)
+                activity, target_item = chosen
+                coping = {"axis": temp_axis, "kind": kind}
             elif (
                 weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
             ):
@@ -370,6 +369,21 @@ class SnapshotMixin:
                                     else "rest"
                                 )
 
+            if not pinned and reaction is None and coping is None:
+                current_room_id, room_items, room_lit, activity, target_item, coping = (
+                    self._cope_with_darkness(
+                        member,
+                        now,
+                        update_plan=update_plan,
+                        lit_rooms=lit_rooms,
+                        room_id=current_room_id,
+                        room_items=room_items,
+                        room_lit=room_lit,
+                        activity=activity,
+                        target_item=target_item,
+                    )
+                )
+
             # Furniture used for solitary activities is reserved in stable resident-ID order.
             exclusive = {
                 "sleep": ("bed",),
@@ -377,6 +391,7 @@ class SnapshotMixin:
                 "read": ("desk", "bookcase"),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
             }
+            planned = activity
             if activity in exclusive:
                 if target_item is None or target_item.id in reserved:
                     target_item = next(
@@ -394,6 +409,13 @@ class SnapshotMixin:
                     )
                 else:
                     reserved.add(target_item.id)
+            if coping is not None and activity != planned:
+                # The place for the chosen way of coping was taken.
+                coping = (
+                    {"axis": coping["axis"], "kind": f"{coping['axis']}_rest"}
+                    if coping["axis"] in feelings.TEMPERATURE_AXES
+                    else None
+                )
 
             if update_plan and activity == "read" and room_lit:
                 before = len(self.traces)
@@ -467,6 +489,7 @@ class SnapshotMixin:
                     "furniture_id": furniture_id,
                     "furniture_kind": furniture_kind,
                     "comfort": comfort,
+                    "coping": coping,
                     "social_peer_id": social_peer.id if activity == "social" else None,
                     "player": self._player_snapshot(
                         member.player_bond,
@@ -479,10 +502,178 @@ class SnapshotMixin:
                         "energy": round(member.energy),
                         "hunger": round(member.hunger),
                         "fun": round(member.fun),
+                        "comfort": round(member.comfort),
                     },
                 }
             )
+            if update_plan and not pinned:
+                feelings.update_wellbeing(
+                    member, now, (member.energy + member.hunger + member.fun) / 3
+                )
         return result
+
+    def _room_context(self, room_id: str, lit_rooms: set[str]):
+        """Furniture, windows and light of one room."""
+        items = sorted(
+            (i for i in self.apartment.furniture.values() if i.room_id == room_id),
+            key=lambda item: item.id,
+        )
+        windows = [
+            op
+            for op in self.apartment.openings.values()
+            if op.room_id == room_id and op.kind in ("window", "patio_door")
+        ]
+        return items, windows, room_id in lit_rooms
+
+    def _choose_temperature_coping(
+        self, member, axis, room_id, room_items, readings, now
+    ) -> None:
+        """Pick, once per episode, how this resident copes with being cold or hot."""
+        entry = member.discomfort[axis]
+        held = now - entry.get("coping_at", 0.0) < feelings.COPING_HOLD
+        if entry.get("coping") and (held or entry.get("refuge")):
+            return
+        kinds = {item.kind for item in room_items}
+        options: dict[str, str | None] = {}
+        if axis == "cold":
+            options["cold_rest"] = None
+            if kinds & {"sofa", "chair"}:
+                options["blanket"] = None
+            if "kitchen_counter" in kinds and member.kind not in PET_KINDS:
+                options["warm_drink"] = None
+            if "bed" in kinds:
+                options["bed_rest"] = None
+            if other := feelings.better_room(
+                "cold", room_id, readings, member.preferences
+            ):
+                options["move_warmer"] = other
+        else:
+            options["hot_rest"] = None
+            if "kitchen_counter" in kinds:
+                options["cool_drink"] = None
+            if "air_conditioner" in kinds:
+                options["air_conditioner"] = None
+            if other := feelings.better_room(
+                "hot", room_id, readings, member.preferences
+            ):
+                options["move_cooler"] = other
+        key = f"{member.id}:{axis}:{int(entry['since'])}:{int(now // feelings.COPING_HOLD)}"
+        kind = feelings.choose_coping(
+            entry["level"], member.traits, member.coping_value, options, key
+        )
+        entry.update(coping=kind, coping_at=now, refuge=options[kind])
+        self._world_dirty = True
+
+    @staticmethod
+    def _coping_target(kind: str, room_items):
+        """Return (activity, furniture) for a coping option, or None if it cannot be done here."""
+
+        def first(*kinds):
+            return next(
+                (item for kind in kinds for item in room_items if item.kind == kind),
+                None,
+            )
+
+        if kind in ("blanket", "move_warmer", "move_cooler"):
+            seat = first("sofa", "chair")
+            if seat or kind != "blanket":
+                return ("sit", seat) if seat else ("rest", None)
+            return None
+        if kind in ("warm_drink", "cool_drink"):
+            counter = first("kitchen_counter")
+            return ("cook", counter) if counter else None
+        if kind == "bed_rest":
+            bed = first("bed")
+            return ("sleep", bed) if bed else None
+        if kind == "air_conditioner":
+            unit = first("air_conditioner")
+            return ("hot_rest", unit) if unit else None
+        if kind in ("cold_rest", "hot_rest"):
+            return kind, None
+        return None
+
+    def _cope_with_darkness(
+        self,
+        member,
+        now,
+        *,
+        update_plan,
+        lit_rooms,
+        room_id,
+        room_items,
+        room_lit,
+        activity,
+        target_item,
+    ):
+        """Track the discomfort of wanting to read in the dark and act on it."""
+        wants_light = activity == "read"
+        if update_plan:
+            pressure = feelings.dark_pressure(
+                room_lit, wants_light, member.preferences, member.traits
+            )
+            if feelings.apply_pressures(member, {"dark": pressure}, now):
+                self._world_dirty = True
+        entry = member.discomfort.get("dark")
+        coping = None
+        if entry and entry["active"] and wants_light and not room_lit:
+            if update_plan and not entry.get("coping"):
+                options = {"dark_switch": None}
+                if refuge := self._lit_reading_room(room_id, lit_rooms):
+                    options["move_lit"] = refuge
+                key = f"{member.id}:dark:{int(entry['since'])}"
+                kind = feelings.choose_coping(
+                    entry["level"], member.traits, member.coping_value, options, key
+                )
+                entry.update(coping=kind, coping_at=now, refuge=options[kind])
+                self._world_dirty = True
+            if entry.get("coping") == "move_lit" and entry.get("refuge") in lit_rooms:
+                room_id = entry["refuge"]
+                room_items, _windows, room_lit = self._room_context(room_id, lit_rooms)
+                target_item = next(
+                    (
+                        item
+                        for kind in ("desk", "bookcase", "chair", "sofa")
+                        for item in room_items
+                        if item.kind == kind
+                    ),
+                    None,
+                )
+                activity = "read" if target_item else "rest"
+                coping = {"axis": "dark", "kind": "move_lit"}
+            else:
+                activity, target_item = "rest", None
+                coping = {"axis": "dark", "kind": "dark_switch"}
+        elif (
+            entry
+            and entry["active"]
+            and entry.get("coping") == "move_lit"
+            and wants_light
+            and room_lit
+        ):
+            coping = {"axis": "dark", "kind": "move_lit"}
+        return room_id, room_items, room_lit, activity, target_item, coping
+
+    def _lit_reading_room(self, here: str, lit_rooms: set[str]) -> str | None:
+        """A lit room with somewhere to read, preferring desks and bookcases."""
+        best: tuple[int, str] | None = None
+        for room_id in sorted(lit_rooms):
+            if room_id == here or room_id not in self.apartment.spaces:
+                continue
+            kinds = {
+                item.kind
+                for item in self.apartment.furniture.values()
+                if item.room_id == room_id
+            }
+            rank = (
+                0
+                if kinds & {"desk", "bookcase"}
+                else 1
+                if kinds & {"chair", "sofa"}
+                else None
+            )
+            if rank is not None and (best is None or rank < best[0]):
+                best = (rank, room_id)
+        return best[1] if best else None
 
     @callback
     def _apartment_snapshot(self, now: float) -> dict:

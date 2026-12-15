@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { residentThought, localizedHabit } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { residentThought, residentActivityKey, localizedHabit } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("residentThought and localizedHabit prioritize comfort, needs, reactions and activities", () => {
   assert.equal(residentThought({ comfort: "cold", needs: { energy: 5 } }), "cold");
@@ -20,4 +20,16 @@ test("residentThought and localizedHabit prioritize comfort, needs, reactions an
   assert.equal(residentThought({ player: { reaction: "pet_cat" } }), "interaction_pet_cat");
   assert.equal(residentThought({ id: "mori", kind: "mori", activity: "rest", player: { reaction: "reading" } }), "reading");
   assert.equal(residentThought({ activity: "rest", player: { reaction: null } }), "resting");
+});
+
+test("residents show how they cope and feel from backend state", () => {
+  assert.equal(residentThought({ comfort: "cold", coping: { axis: "cold", kind: "blanket" }, activity: "sit" }), "coping_blanket");
+  assert.equal(residentThought({ comfort: "cozy", coping: { axis: "dark", kind: "move_lit" }, activity: "read" }), "coping_move_lit");
+  assert.equal(residentThought({ comfort: "hot", activity: "rest" }), "hot");
+  assert.equal(residentThought({ comfort: "cozy", discomfort: { cold: { level: 40, active: true } }, activity: "rest" }), "cold");
+  assert.equal(residentThought({ comfort: "cozy", discomfort: { cold: { level: 5, active: false } }, activity: "rest" }), "resting");
+  assert.equal(residentThought({ comfort: "cozy", mood: { valence: -0.8 }, activity: "rest" }), "unsettled");
+  assert.equal(residentThought({ comfort: "cozy", mood: { valence: 0.2 }, activity: "rest" }), "resting");
+  assert.equal(residentActivityKey({ activity: "cook", coping: { kind: "warm_drink" } }), "coping_warm_drink");
+  assert.equal(residentActivityKey({ activity: "cook", coping: null }), "act_cook");
 });

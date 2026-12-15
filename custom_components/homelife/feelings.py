@@ -1,0 +1,458 @@
+"""Traits, preferences, discomfort and coping for residents.
+
+Everything here is pure and deterministic: no Home Assistant objects, no clock,
+no randomness. Callers pass in the readings they perceived and the time.
+Readings are duck-typed (``value``, ``source``, ``valid``, ``is_stale()``) so the
+module never imports the perception layer.
+"""
+
+from collections.abc import Iterable, Mapping
+from hashlib import sha256
+from typing import Any, Protocol
+
+from .const import PET_KINDS
+
+TRAIT_KEYS = ("sociability", "activity", "sensitivity", "independence", "curiosity")
+PRESET_TRAITS: dict[str, dict[str, float]] = {
+    "calm": {
+        "sociability": 0.4,
+        "activity": 0.3,
+        "sensitivity": 0.6,
+        "independence": 0.6,
+        "curiosity": 0.6,
+    },
+    "playful": {
+        "sociability": 0.6,
+        "activity": 0.8,
+        "sensitivity": 0.4,
+        "independence": 0.5,
+        "curiosity": 0.7,
+    },
+    "social": {
+        "sociability": 0.8,
+        "activity": 0.5,
+        "sensitivity": 0.5,
+        "independence": 0.3,
+        "curiosity": 0.5,
+    },
+}
+# Applied after the per-id offset, so a kind keeps its character for every resident.
+KIND_TRAITS: dict[str, dict[str, float]] = {
+    "mori": {"curiosity": 0.9},
+    "robot": {"sensitivity": 0.1},
+    "cat": {"independence": 0.75},
+    "dog": {"sociability": 0.8},
+    "dog_shiba": {"sociability": 0.7, "independence": 0.6},
+    "dog_husky": {"sociability": 0.8, "activity": 0.8},
+    "fox": {"curiosity": 0.8, "independence": 0.7},
+}
+TRAIT_OFFSET = 0.1
+
+# Temperature: the comfortable band is ideal - tolerance .. ideal + tolerance * HOT_SIDE
+# (warmth is tolerated better than chill; ideal 22, tolerance 3 gives 19..27 °C).
+HOT_SIDE = 5 / 3
+PEOPLE_TEMPERATURE = (22.0, 3.0)
+PET_TEMPERATURE = (23.0, 3.0)
+ROBOT_TEMPERATURE = (22.0, 12.0)
+IDEAL_OFFSET = 0.5
+
+AXES = ("cold", "hot", "dark")
+TEMPERATURE_AXES = ("cold", "hot")
+DEGREE_PRESSURE = 30.0  # discomfort per °C beyond the band for an average resident
+DARK_PRESSURE = 60.0  # discomfort at full light preference when reading in the dark
+ACTIVE_ON = 25.0
+ACTIVE_OFF = 10.0
+DECAY_PER_SECOND = 0.2  # a resolved discomfort of 100 is gone in about eight minutes
+DURATION_FULL = 3600.0
+DURATION_BONUS = 0.5
+MOVE_DELTA = 2.0  # another room must be this much better to be worth the walk
+COPING_HOLD = 1200.0
+REDUCED_WEIGHT = 0.5  # estimated or virtual source for a real-world axis
+STALE_WEIGHT = 0.5
+NEUTRAL_COMFORT = 80.0
+DEFAULT_COPING_VALUE = 0.5
+JITTER = 0.2
+
+# kind -> (base, {trait: coefficient}); weight = base + sum(coefficient * trait).
+COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
+    "blanket": (1.1, {"activity": -0.6, "independence": 0.2}),
+    "warm_drink": (0.5, {"sociability": 0.6, "curiosity": 0.2}),
+    "move_warmer": (0.4, {"activity": 0.8, "curiosity": 0.3}),
+    "bed_rest": (0.9, {"activity": -0.4}),
+    "cold_rest": (0.05, {}),
+    "cool_drink": (0.5, {"sociability": 0.6, "curiosity": 0.2}),
+    "move_cooler": (0.4, {"activity": 0.8, "curiosity": 0.3}),
+    "air_conditioner": (0.9, {"independence": -0.4}),
+    "hot_rest": (0.05, {}),
+    "move_lit": (0.5, {"activity": 0.6, "curiosity": 0.2}),
+    "dark_switch": (0.8, {"curiosity": -0.5}),
+}
+MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit")
+
+
+class ReadingLike(Protocol):
+    """What the perception layer's Reading offers."""
+
+    value: Any
+    source: str
+    valid: bool
+
+    def is_stale(self, max_age: float = ...) -> bool:
+        """Whether the observation is old."""
+        ...
+
+
+def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
+    """Limit a number to a range."""
+    return max(low, min(high, value))
+
+
+def clean_number(
+    raw: Any, default: float, low: float = 0.0, high: float = 1.0
+) -> float:
+    """Return a finite number in range, or the default for anything else."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return default
+    if raw != raw or raw in (float("inf"), float("-inf")):
+        return default
+    return clamp(float(raw), low, high)
+
+
+def unit(key: str) -> float:
+    """A stable pseudo-random number in [0, 1) derived from a string."""
+    return int.from_bytes(sha256(key.encode()).digest()[:4], "big") / 2**32
+
+
+def complete_traits(
+    saved: Any, resident_id: str, personality: str, kind: str
+) -> dict[str, float]:
+    """Keep valid saved traits and derive the missing ones from preset and id."""
+    preset = PRESET_TRAITS.get(personality, PRESET_TRAITS["calm"])
+    derived = {
+        key: clamp(
+            preset[key] + (unit(f"{resident_id}:trait:{key}") - 0.5) * 2 * TRAIT_OFFSET
+        )
+        for key in TRAIT_KEYS
+    }
+    derived.update(KIND_TRAITS.get(kind, {}))
+    source = saved if isinstance(saved, dict) else {}
+    return {
+        key: round(clean_number(source.get(key), derived[key]), 3) for key in TRAIT_KEYS
+    }
+
+
+def complete_preferences(
+    saved: Any, resident_id: str, kind: str, traits: Mapping[str, float]
+) -> dict[str, Any]:
+    """Keep valid saved preferences and derive the missing ones from kind and traits."""
+    if kind == "robot":
+        ideal, tolerance = ROBOT_TEMPERATURE
+    elif kind in PET_KINDS:
+        ideal, tolerance = PET_TEMPERATURE
+    else:
+        ideal, tolerance = PEOPLE_TEMPERATURE
+    ideal += (unit(f"{resident_id}:ideal") - 0.5) * 2 * IDEAL_OFFSET
+    light = 0.5 + 0.4 * traits["curiosity"]
+    if kind == "robot" or kind in PET_KINDS:
+        light = 0.3
+    sunlight = clamp(0.3 + 0.5 * traits["activity"] + (0.2 if kind in PET_KINDS else 0))
+    source = saved if isinstance(saved, dict) else {}
+    temperature = source.get("temperature")
+    temperature = temperature if isinstance(temperature, dict) else {}
+    return {
+        "temperature": {
+            "ideal": round(clean_number(temperature.get("ideal"), ideal, 5, 40), 2),
+            "tolerance": round(
+                clean_number(temperature.get("tolerance"), tolerance, 0.5, 20), 2
+            ),
+        },
+        "light": round(clean_number(source.get("light"), light), 2),
+        "sunlight": round(clean_number(source.get("sunlight"), sunlight), 2),
+        "music": round(
+            clean_number(source.get("music"), 0.2 + 0.6 * traits["sociability"]), 2
+        ),
+    }
+
+
+def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
+    """Keep only well-formed saved discomfort entries."""
+    result: dict[str, dict[str, Any]] = {}
+    if not isinstance(raw, dict):
+        return result
+    for axis in AXES:
+        entry = raw.get(axis)
+        if not isinstance(entry, dict):
+            continue
+        level = clean_number(entry.get("level"), 0.0, 0.0, 100.0)
+        if level <= 0:
+            continue
+        coping = entry.get("coping")
+        refuge = entry.get("refuge")
+        result[axis] = {
+            "level": level,
+            "since": clean_number(entry.get("since"), 0.0, 0.0, 1e12),
+            "at": clean_number(entry.get("at"), 0.0, 0.0, 1e12),
+            "active": bool(entry.get("active")),
+            "coping": coping if coping in COPING_WEIGHTS else None,
+            "coping_at": clean_number(entry.get("coping_at"), 0.0, 0.0, 1e12),
+            "refuge": refuge if isinstance(refuge, str) else None,
+        }
+    return result
+
+
+def clean_mood(raw: Any) -> dict[str, Any]:
+    """Return a well-formed mood."""
+    source = raw if isinstance(raw, dict) else {}
+    at = source.get("at")
+    return {
+        "valence": round(clean_number(source.get("valence"), 0.0, -1.0, 1.0), 3),
+        "arousal": round(clean_number(source.get("arousal"), 0.3), 3),
+        "at": float(at)
+        if isinstance(at, (int, float)) and not isinstance(at, bool)
+        else None,
+    }
+
+
+def clean_coping_value(raw: Any) -> dict[str, float]:
+    """Return learned coping values, defaulting every known option (learning is P4)."""
+    source = raw if isinstance(raw, dict) else {}
+    return {
+        kind: round(clean_number(source.get(kind), DEFAULT_COPING_VALUE), 3)
+        for kind in COPING_WEIGHTS
+    }
+
+
+def reading_weight(reading: ReadingLike | None, *, real_world: bool = True) -> float:
+    """How much to trust a reading: invalid counts for nothing, doubtful for less."""
+    if reading is None or not reading.valid or reading.value is None:
+        return 0.0
+    weight = 1.0
+    if real_world and reading.source != "real":
+        weight *= REDUCED_WEIGHT
+    if reading.is_stale():
+        weight *= STALE_WEIGHT
+    return weight
+
+
+def _band(preferences: Mapping[str, Any]) -> tuple[float, float]:
+    temperature = preferences["temperature"]
+    ideal, tolerance = temperature["ideal"], temperature["tolerance"]
+    return ideal - tolerance, ideal + tolerance * HOT_SIDE
+
+
+def sensitivity_factor(traits: Mapping[str, float]) -> float:
+    """An average resident (sensitivity 0.5) has factor 1."""
+    return 0.5 + traits["sensitivity"]
+
+
+def temperature_pressures(
+    reading: ReadingLike | None,
+    preferences: Mapping[str, Any],
+    traits: Mapping[str, float],
+) -> dict[str, float]:
+    """Discomfort the room's temperature pushes toward, per axis (0 when fine)."""
+    pressures = {"cold": 0.0, "hot": 0.0}
+    weight = reading_weight(reading)
+    if not weight:
+        return pressures
+    low, high = _band(preferences)
+    value = float(reading.value)
+    scale = DEGREE_PRESSURE * sensitivity_factor(traits) * weight
+    if value < low:
+        pressures["cold"] = (low - value) * scale
+    elif value > high:
+        pressures["hot"] = (value - high) * scale
+    return pressures
+
+
+def dark_pressure(
+    lit: bool,
+    wants_light: bool,
+    preferences: Mapping[str, Any],
+    traits: Mapping[str, float],
+) -> float:
+    """Discomfort of wanting to read in an unlit room."""
+    if lit or not wants_light:
+        return 0.0
+    return preferences["light"] * DARK_PRESSURE * sensitivity_factor(traits)
+
+
+def advance_axis(
+    entry: Mapping[str, Any] | None, target: float, now: float
+) -> dict[str, Any] | None:
+    """Grow toward the pressure (more the longer it lasts), decay once resolved.
+
+    Returns the new entry, or None when nothing is left. ``active`` has hysteresis:
+    it turns on at ACTIVE_ON and only off below ACTIVE_OFF.
+    """
+    previous = float(entry["level"]) if entry else 0.0
+    last = float(entry["at"]) if entry else now
+    elapsed = max(0.0, now - last)
+    since = float(entry["since"]) if entry and previous > 0 else None
+    goal = 0.0
+    if target > 0:
+        since = now if since is None else since
+        bonus = DURATION_BONUS * clamp((now - since) / DURATION_FULL)
+        goal = min(100.0, target * (1 + bonus))
+    level = (
+        goal if goal >= previous else max(goal, previous - DECAY_PER_SECOND * elapsed)
+    )
+    if level < 1:
+        return None
+    was_active = bool(entry and entry.get("active"))
+    active = level >= ACTIVE_ON or (was_active and level >= ACTIVE_OFF)
+    result = {
+        "level": round(level, 1),
+        "since": since if since is not None else now,
+        "at": now,
+        "active": active,
+        "coping": entry.get("coping") if entry and active else None,
+        "coping_at": entry.get("coping_at", 0.0) if entry and active else 0.0,
+        "refuge": entry.get("refuge") if entry and active else None,
+    }
+    return result
+
+
+def apply_pressures(member, pressures: Mapping[str, float], now: float) -> bool:
+    """Advance the given axes of ``member.discomfort``; return whether any flipped."""
+    flipped = False
+    for axis, target in pressures.items():
+        old = member.discomfort.get(axis)
+        new = advance_axis(old, target, now)
+        if new is None:
+            member.discomfort.pop(axis, None)
+        else:
+            member.discomfort[axis] = new
+        flipped = flipped or bool(old and old.get("active")) != bool(
+            new and new["active"]
+        )
+    return flipped
+
+
+def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
+    """Feel the room's temperature; being hot ends feeling cold at once, and vice versa."""
+    pressures = temperature_pressures(reading, member.preferences, member.traits)
+    for axis, other in (("cold", "hot"), ("hot", "cold")):
+        if pressures[axis] > 0:
+            member.discomfort.pop(other, None)
+    return apply_pressures(member, pressures, now)
+
+
+def active_temperature_axis(member) -> str | None:
+    """The temperature axis the resident is currently coping with, if any."""
+    active = [
+        (member.discomfort[axis]["level"], axis)
+        for axis in TEMPERATURE_AXES
+        if member.discomfort.get(axis, {}).get("active")
+    ]
+    return max(active)[1] if active else None
+
+
+def refuge_room(member) -> str | None:
+    """A room the resident moved to cope and stays in until the discomfort fades."""
+    for axis in AXES:
+        entry = member.discomfort.get(axis)
+        if entry and entry.get("active") and entry.get("refuge"):
+            return entry["refuge"]
+    return None
+
+
+def better_room(
+    axis: str,
+    here: str,
+    readings: Mapping[str, ReadingLike],
+    preferences: Mapping[str, Any],
+) -> str | None:
+    """The room worth walking to: meaningfully warmer (cold) or cooler (hot).
+
+    Only a fresh real reading can promise a better room.
+    """
+    current = readings.get(here)
+    if reading_weight(current) < REDUCED_WEIGHT:
+        return None
+    best: tuple[float, str] | None = None
+    for room_id in sorted(readings):
+        reading = readings[room_id]
+        if room_id == here or reading_weight(reading) < 1.0:
+            continue
+        gain = (
+            reading.value - current.value
+            if axis == "cold"
+            else current.value - reading.value
+        )
+        low, high = _band(preferences)
+        if gain < MOVE_DELTA or not low <= reading.value <= high:
+            continue
+        if best is None or gain > best[0]:
+            best = (gain, room_id)
+    return best[1] if best else None
+
+
+def coping_weight(kind: str, traits: Mapping[str, float]) -> float:
+    """How well an option suits this character."""
+    base, coefficients = COPING_WEIGHTS[kind]
+    return base + sum(coef * traits[trait] for trait, coef in coefficients.items())
+
+
+def choose_coping(
+    level: float,
+    traits: Mapping[str, float],
+    coping_value: Mapping[str, float],
+    options: Iterable[str],
+    key: str,
+) -> str:
+    """Pick the best-scoring option; the same inputs always give the same answer."""
+    scored = [
+        (
+            coping_weight(kind, traits) * (0.5 + level / 200)
+            + 0.3 * coping_value.get(kind, DEFAULT_COPING_VALUE)
+            + JITTER * unit(f"{key}:{kind}"),
+            kind,
+        )
+        for kind in options
+    ]
+    return max(scored)[1]
+
+
+def update_wellbeing(member, now: float, needs: float) -> None:
+    """Move comfort and mood toward what the current discomfort and needs imply."""
+    worst = max((e["level"] for e in member.discomfort.values()), default=0.0)
+    mood = member.mood
+    last = mood.get("at")
+    elapsed = max(0.0, now - last) if last is not None else None
+    comfort_goal = 100.0 - 0.8 * worst
+    valence_goal = clamp(
+        ((comfort_goal - 50) / 50) * 0.6 + ((needs - 50) / 50) * 0.4, -1.0, 1.0
+    )
+    arousal_goal = clamp(0.2 + 0.3 * member.traits["activity"] + 0.4 * worst / 100)
+    rate = 1.0 if elapsed is None else clamp(elapsed / 300)
+    member.comfort = round(
+        clamp(member.comfort + (comfort_goal - member.comfort) * rate, 0, 100), 1
+    )
+    mood["valence"] = round(
+        clamp(mood["valence"] + (valence_goal - mood["valence"]) * rate, -1, 1), 3
+    )
+    mood["arousal"] = round(
+        clamp(mood["arousal"] + (arousal_goal - mood["arousal"]) * rate), 3
+    )
+    mood["at"] = now
+
+
+def settle_offline(member, elapsed: float) -> None:
+    """Without an environment to feel, discomfort fades and comfort drifts to neutral."""
+    elapsed = max(0.0, elapsed)
+    for axis in list(member.discomfort):
+        entry = member.discomfort[axis]
+        level = entry["level"] - DECAY_PER_SECOND * elapsed
+        if level < 1:
+            del member.discomfort[axis]
+        else:
+            active = bool(entry["active"]) and level >= ACTIVE_OFF
+            entry.update(level=round(level, 1), active=active)
+            if not active:
+                entry.update(coping=None, refuge=None)
+    rate = clamp(elapsed / 3600)
+    member.comfort = round(
+        member.comfort + (NEUTRAL_COMFORT - member.comfort) * rate, 1
+    )
+    member.mood["valence"] = round(member.mood["valence"] * (1 - rate), 3)

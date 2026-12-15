@@ -1,4 +1,4 @@
-import { localizedHabit } from "../resident-thought.js";
+import { localizedHabit, residentActivityKey } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
@@ -72,7 +72,7 @@ export class ViewResidentMethods {
     const member = residents.find((r) => r.id === this.selectedResidentId);
     const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
-    const activity = member ? (copy[`act_${member.activity}`] ?? member.activity) : "";
+    const activity = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;
     this.setText(".player-bond", `${copy.playerBond}: ${player?.bond ?? 0}/100`);
@@ -136,7 +136,7 @@ export class ViewResidentMethods {
           subEl.textContent = [
             copy[`char_${member.kind}`] ?? member.kind,
             sp ? this.roomName(sp) : null,
-            copy[`act_${member.activity}`] ?? member.activity,
+            copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity,
           ].filter(Boolean).join(" · ");
           text.append(nameEl, subEl);
           info.append(swatch, text);

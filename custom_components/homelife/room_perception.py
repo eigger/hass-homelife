@@ -293,7 +293,7 @@ class PerceptionMixin:
 
     @callback
     def _room_temperature_readings(self, now: float) -> dict[str, Reading]:
-        """Keep the long-standing rule: the last valid bound sensor wins."""
+        """The last valid bound sensor wins; else a valid sensor of the room's area."""
         default_unit = self.hass.config.units.temperature_unit
         found: dict[str, Reading] = {}
         for room_id, bound in self._bound_by_room().items():
@@ -307,6 +307,25 @@ class PerceptionMixin:
                     and reading.source == SOURCE_REAL
                 ):
                     found[room_id] = reading
+        sources = getattr(self, "_room_sensor_sources", {})
+        for room_id in self.apartment.spaces:
+            if room_id in found and found[room_id].valid:
+                continue
+            # Sensors that HA places in the room's area; temperature class first.
+            states = [
+                self.hass.states.get(entity_id)
+                for entity_id in sources.get(room_id, {})
+            ]
+            states.sort(
+                key=lambda s: (
+                    not (s and s.attributes.get("device_class") == "temperature")
+                )
+            )
+            for state in states:
+                reading = normalize_temperature(state, now, default_unit)
+                if reading.valid:
+                    found[room_id] = reading
+                    break
         return found
 
     @callback

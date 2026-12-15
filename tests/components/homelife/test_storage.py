@@ -1,7 +1,6 @@
 """Exercise the world store: fresh installs, round trips and starting over."""
 
 from datetime import timedelta
-from unittest.mock import patch
 
 import pytest
 from homeassistant.const import STATE_OFF
@@ -69,12 +68,10 @@ async def test_fresh_install_starts_with_the_starter_home_and_mori(
     hass, hass_storage, hass_ws_client
 ):
     """No saved data means the starter home, Mori, and no reset notice."""
-    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
-        _, room = await _setup(hass, hass_ws_client)
+    _, room = await _setup(hass, hass_ws_client)
     assert [item["id"] for item in room["apartment"]["residents"]] == ["mori"]
     assert room["onboarding"] == {"state": "connect", "light_id": None}
     assert [i["event"] for i in room["journal"]] == ["season_winter"]
-    assert not copy.called
 
 
 async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_client):
@@ -89,6 +86,23 @@ async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_cl
     )
     assert added["success"]
     await _command(client, "add_resident", name="Ann", kind="cat", room_id="home")
+    ann = runtime.apartment.residents[
+        next(i for i in runtime.apartment.residents if i != "mori")
+    ]
+    ann.coping_value["blanket"] = 0.9
+    ann.preferences["temperature"] = {"ideal": 24.5, "tolerance": 2.5}
+    ann.discomfort = {
+        "cold": {
+            "level": 60.0,
+            "since": dt_util.utcnow().timestamp(),
+            "at": dt_util.utcnow().timestamp(),
+            "active": True,
+            "coping": "blanket",
+            "coping_at": dt_util.utcnow().timestamp(),
+            "refuge": None,
+        }
+    }
+    feelings = (ann.traits, ann.preferences, ann.coping_value)
     runtime.traces.append(
         {
             "resident_id": "mori",
@@ -111,48 +125,42 @@ async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_cl
     assert restored["apartment"]["furniture"] == saved["apartment"]["furniture"]
     assert [r["name"] for r in restored["apartment"]["residents"]] == ["Mori", "Ann"]
     assert "world_reset" not in [item["event"] for item in restored["journal"]]
+    back = entry.runtime_data.apartment.residents[ann.id]
+    assert (back.traits, back.preferences, back.coping_value) == feelings
+    assert back.discomfort["cold"]["coping"] == "blanket"
+    assert back.discomfort["cold"]["active"]
     assert "room" not in hass_storage["homelife.world"]["data"]
     assert "mori_player" not in hass_storage["homelife.world"]["data"]
 
 
 @pytest.mark.parametrize("version", [1, 2, 3])
-async def test_old_room_file_is_backed_up_once_and_a_new_world_starts(
-    hass, hass_storage, hass_ws_client, version, caplog
+async def test_old_room_file_is_ignored_and_a_new_world_starts(
+    hass, hass_storage, hass_ws_client, version
 ):
-    """The previous format is never read: copied aside, then a fresh world."""
+    """The previous format is neither read nor backed up: just a fresh world."""
     _seed_legacy(hass_storage, version)
-    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
-        entry, room = await _setup(hass, hass_ws_client)
-        assert "sofa1" not in _ids(room)
-        assert [item["id"] for item in room["apartment"]["residents"]] == ["mori"]
-        assert room["lamp"]["entity_id"] is None
-        assert room["onboarding"]["state"] == "connect"
-        assert room["traces"] == []
-        [reset] = [i for i in room["journal"] if i["event"] == "world_reset"]
-        assert (reset["resident_id"], reset["detail"]) == ("mori", "legacy")
-        source, target = copy.call_args.args
-        assert source.endswith("homelife.room")
-        assert "homelife.room.backup_" in target
-        assert target.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] in caplog.text
-        assert hass_storage["homelife.world"]["data"]["journal"][0] == reset
-
-        # The next start finds the new world and leaves the old file alone.
-        assert await hass.config_entries.async_unload(entry.entry_id)
-        assert await hass.config_entries.async_setup(entry.entry_id)
-        assert copy.call_count == 1
+    _, room = await _setup(hass, hass_ws_client)
+    assert "sofa1" not in _ids(room)
+    assert [item["id"] for item in room["apartment"]["residents"]] == ["mori"]
+    assert room["lamp"]["entity_id"] is None
+    assert room["onboarding"]["state"] == "connect"
+    assert room["traces"] == []
+    assert [i["event"] for i in room["journal"]] == ["season_winter"]
+    assert not [key for key in hass_storage if "backup" in key]
     assert "homelife.room" in hass_storage
 
 
-async def test_backup_failure_only_warns(hass, hass_storage, hass_ws_client, caplog):
-    """A failed raw-file copy cannot block the new world."""
-    _seed_legacy(hass_storage)
-    with patch(
-        "custom_components.homelife.room_storage.shutil.copyfile",
-        side_effect=FileNotFoundError("gone"),
-    ):
-        _, room = await _setup(hass, hass_ws_client)
-    assert room["apartment"]["spaces"]
-    assert "could not back up the old file" in caplog.text
+async def test_unreadable_save_starts_fresh_without_a_backup(
+    hass, hass_storage, hass_ws_client
+):
+    """A broken world is replaced outright; no copy of it is made."""
+    _seed_world(hass_storage, apartment={"spaces": 3})
+    _, room = await _setup(hass, hass_ws_client)
+    assert "sofa1" not in _ids(room)
+    assert not [key for key in hass_storage if "backup" in key]
+    assert hass_storage["homelife.world"]["data"]["journal"][0]["event"] == (
+        "world_reset"
+    )
 
 
 @pytest.mark.parametrize("garbage", [None, "oops", 7, {"spaces": 3}, {}])
@@ -161,12 +169,10 @@ async def test_garbage_apartment_starts_a_new_world(
 ):
     """An unreadable apartment is replaced, not partially restored."""
     _seed_world(hass_storage, apartment=garbage)
-    with patch("custom_components.homelife.room_storage.shutil.copyfile") as copy:
-        _, room = await _setup(hass, hass_ws_client)
+    _, room = await _setup(hass, hass_ws_client)
     assert "sofa1" not in _ids(room)
     assert room["journal"][0]["event"] == "world_reset"
     assert room["journal"][0]["detail"] == "corrupt"
-    assert copy.call_args.args[0].endswith("homelife.world")
 
 
 @pytest.mark.parametrize(
