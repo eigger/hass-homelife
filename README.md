@@ -70,7 +70,7 @@ The administrator-only card is read-only. It shows the live diorama and resident
 
 ## Development
 
-- [Game design and architecture](GAME-DESIGN.md) · [Repository standards and verification](STANDARDS.md)
+- [Game design and architecture](docs/GAME-DESIGN.md) · [Repository standards and verification](STANDARDS.md)
 - With Node.js 22, run `npm ci` and `npm test` for frontend unit tests. Run `npx playwright install chromium` and `npm run test:browser` for browser tests.
 - Furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt).
 
