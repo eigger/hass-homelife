@@ -903,15 +903,23 @@ export class DioramaView {
     const thought = this.thoughtEl;
     if (thought && this.renderer && this.copy) {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
-      const key = residentThought(member);
+      const speaking = !this.residentCardOpen && this.world?.residents?.find((resident) => {
+        const peer = resident.social_peer_id;
+        if (!peer || this.renderer.residentGroups?.get(resident.id)?.walk ||
+          this.renderer.residentGroups?.get(peer)?.walk) return false;
+        // Match the alternating nods. Reduced motion uses a stable speaker.
+        const first = this.reducedMotion.matches || Math.sin(time * 0.0017) > 0;
+        return first === (resident.id < peer);
+      });
+      const key = speaking ? "social" : residentThought(member);
       const pos = key && key !== "resting" && !this.editing && !this.viewingMode && this.showThoughts
-        ? this.renderer.projectTargetLabel({ type: "resident", id: this.selectedResidentId }) : null;
+        ? this.renderer.projectTargetLabel({ type: "resident", id: speaking?.id ?? this.selectedResidentId }) : null;
       if (!pos?.visible) {
         thought.hidden = true;
       } else {
         const attention = /^(story_|recall_|interaction_|coping_)/.test(key)
           || ["cold", "hot", "humid", "dry", "hungry", "unsettled"].includes(key);
-        const marker = attention ? "!" : "?";
+        const marker = speaking ? "···" : attention ? "!" : "?";
         if (thought.textContent !== marker) thought.textContent = marker;
         this._setOverlayTransform(thought, pos.x, pos.y - 8);
         const cache = this.overlayCache;

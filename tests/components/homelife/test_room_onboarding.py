@@ -213,6 +213,8 @@ async def _lit_reader(hass, entry, hass_ws_client, freezer, energy):
     member_id = runtime.async_add_resident("Ann", "person_casual", "home")
     member = runtime.apartment.residents[member_id]
     member.personality = "calm"
+    # Isolate the reading corner so the random resident ID cannot schedule play.
+    runtime.async_remove_furniture("starter_rug")
     member.energy = energy
     created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
     request = {"light_id": created["result"]["light_id"], "entity_id": None}

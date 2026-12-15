@@ -332,7 +332,7 @@ def test_residents_socialize_after_shared_time(hass, monkeypatch):
     _set_temps(monkeypatch, runtime, dict)
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     residents = runtime._resident_members_snapshot(43200, {"home"})
-    assert [r["activity"] for r in residents] == ["social", "social"]
+    assert [r["activity"] for r in residents] == ["groom", "groom"]
     assert [r["social_peer_id"] for r in residents] == ["b", "a"]
     assert (residents[0]["x"], residents[0]["y"]) != (
         residents[1]["x"],
@@ -565,3 +565,110 @@ def test_urgent_fun_can_interrupt_passive_comfort(hass, monkeypatch):
     assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "play"
     runtime._resident_members_snapshot(44100, {"home"})
     assert runtime.apartment.residents["a"].fun > 10
+
+
+def test_friends_share_breaks_and_use_free_furniture(hass):
+    """A busy favourite does not leave the second reader standing around."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.furniture = {
+        kind: Furniture(kind, "home", kind, 50, 50) for kind in ("desk", "rug")
+    }
+    runtime.apartment.residents = {
+        key: ResidentMember(
+            key, key, "person_casual", "home", personality="calm", affinity={peer: 4000}
+        )
+        for key, peer in (("a", "b"), ("b", "a"))
+    }
+    for slot in (786, 787, 788):
+        members = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
+        assert [(item["activity"], item["furniture_id"]) for item in members] == [
+            ("read", "desk"),
+            ("play", "rug"),
+        ]
+        expected = [None, None] if slot == 787 else ["b", "a"]
+        assert [item["social_peer_id"] for item in members] == expected
+
+
+def test_urgent_play_uses_table(hass):
+    """A resident needing fun goes to a play surface."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.furniture = {"t": Furniture("t", "home", "table", 30, 40)}
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "person_casual", "home", fun=10)
+    }
+    [member] = runtime._resident_members_snapshot(43200, {"home"})
+    assert (member["activity"], member["furniture_id"]) == ("play", "t")
+    assert (member["x"], member["y"]) == (30, 64)
+
+
+def test_empty_room_and_single_object_breaks(hass):
+    """A lone plant does not need constant watering, and pets do not do chores."""
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.furniture = {"pot": Furniture("pot", "home", "plant", 50, 50)}
+    runtime.apartment.openings = {}
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "person_casual", "home"),
+        "b": ResidentMember("b", "B", "cat", "home"),
+    }
+    assert runtime._visit_rooms() == ["home"]
+    activities = set()
+    pet_activities = set()
+    noon = dt_util.now().replace(hour=12, minute=0, second=0)
+    start = int(noon.timestamp() // 55)
+    for member in runtime.apartment.residents.values():
+        member.energy = 70
+    for slot in range(start, start + 24):
+        person, pet = runtime._evaluate_residents(
+            slot * 55, {"home"}, update_plan=False
+        )
+        activities.add(person["activity"])
+        pet_activities.add(pet["activity"])
+        if person["activity"] == "water_plant":
+            assert person["furniture_id"] == "pot"
+    assert activities == {"water_plant", "sweep", "nap"}
+    assert pet_activities == {"play", "groom", "nap"}
+
+    # A well-rested pet stays available for play even in an empty room.
+    for energy in (80, 100):
+        runtime.apartment.residents["b"].energy = energy
+        for slot in range(start, start + 24):
+            _, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
+            assert pet["activity"] in {"play", "groom"}
+
+
+def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):
+    """Use a spare sofa for TV while a friend sleeps in the same room."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.furniture = {
+        kind: Furniture(kind, "home", kind, 50, 50) for kind in ("bed", "sofa", "tv")
+    }
+    runtime.apartment.bindings = {"furniture:tv": "media_player.tv"}
+    hass.states.async_set("media_player.tv", "playing")
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "person_casual", "home", affinity={"b": 4000}),
+        "b": ResidentMember("b", "B", "cat", "home", energy=10, affinity={"a": 4000}),
+    }
+    viewer, sleeper = runtime._evaluate_residents(43200, {"home"}, update_plan=False)
+    assert (viewer["activity"], viewer["furniture_id"], viewer["tv_id"]) == (
+        "tv",
+        "sofa",
+        "tv",
+    )
+    assert sleeper["activity"] == "sleep"
+    assert viewer["social_peer_id"] is sleeper["social_peer_id"] is None
