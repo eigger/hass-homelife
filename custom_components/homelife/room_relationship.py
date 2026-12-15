@@ -11,10 +11,12 @@ DAILY_LIMIT = 2.0
 def clean_relationship(value):
     value = value if isinstance(value, dict) else {}
 
-    def number(key, default=0.0):
+    hour = value.get("talk_hour")
+
+    def number(key, default=0.0, high=100.0):
         v = value.get(key, default)
         return (
-            max(0.0, min(100.0, float(v)))
+            max(0.0, min(high, float(v)))
             if isinstance(v, (int, float)) and math.isfinite(v)
             else default
         )
@@ -29,6 +31,8 @@ def clean_relationship(value):
         "talk_date": value.get("talk_date")
         if isinstance(value.get("talk_date"), str)
         else "",
+        "talk_until": number("talk_until", 0.0, 1e12),
+        "talk_hour": hour if isinstance(hour, int) and 0 <= hour <= 23 else 0,
         "interaction_date": value.get("interaction_date")
         if isinstance(value.get("interaction_date"), str)
         else "",

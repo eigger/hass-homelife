@@ -1,8 +1,8 @@
-"""The pure lights-out rule shared by every resident."""
+"""The pure lights-out rule (feelings.py)."""
 
 import pytest
 
-from custom_components.homelife.simulation import lights_out_reaction
+from custom_components.homelife.feelings import lights_out_reaction
 
 
 @pytest.mark.parametrize(

@@ -20,10 +20,11 @@ from .apartment import (
 )
 from .const import (
     ENTITY_LINK_DOMAINS,
+    READING_KINDS,
+    RESIDENT_ID,
     VALID_ROTATIONS,
 )
 from .room_onboarding import OnboardingStep
-from .simulation import READING_KINDS, RESIDENT_ID
 
 DEFAULT_ROOM_NAMES = {
     "bedroom": ("Bedroom", "침실"),

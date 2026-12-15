@@ -10,8 +10,13 @@ from uuid import uuid4
 from homeassistant.exceptions import HomeAssistantError
 
 from . import feelings, safety
-from .const import MAX_RESIDENTS, RESIDENT_KINDS, VALID_ROTATIONS
-from .simulation import RESIDENT_ID, ROOM_ID
+from .const import (
+    MAX_RESIDENTS,
+    RESIDENT_ID,
+    RESIDENT_KINDS,
+    ROOM_ID,
+    VALID_ROTATIONS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError)

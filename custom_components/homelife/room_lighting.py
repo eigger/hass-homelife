@@ -26,15 +26,12 @@ from .apartment import (
 from .const import (
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
-)
-from .room_onboarding import OnboardingStep
-from .simulation import (
-    LIGHTS_OUT_SECONDS,
     READING_KINDS,
     ROOM_ID,
     SEAT_KINDS,
-    lights_out_reaction,
 )
+from .feelings import LIGHTS_OUT_SECONDS, lights_out_reaction
+from .room_onboarding import OnboardingStep
 
 
 def _light_value(state: State | None) -> str:

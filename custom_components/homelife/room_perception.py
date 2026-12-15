@@ -17,8 +17,8 @@ from homeassistant.const import (
 )
 from homeassistant.core import State, callback
 
+from .const import ROOM_ID
 from .requests_rules import presence_from_state
-from .simulation import ROOM_ID
 
 SOURCE_REAL = "real"
 SOURCE_ESTIMATED = "estimated"

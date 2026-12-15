@@ -705,3 +705,18 @@ def settle_offline(member, elapsed: float) -> None:
         member.comfort + (NEUTRAL_COMFORT - member.comfort) * rate, 1
     )
     member.mood["valence"] = round(member.mood["valence"] * (1 - rate), 3)
+
+
+# A reader whose energy is below this goes to bed when the room goes dark.
+SLEEPY_ENERGY = 40
+# How long a lights-out reaction overrides the normal routine.
+LIGHTS_OUT_SECONDS = {"sleep": 100, "read": 45, "rest": 45}
+
+
+def lights_out_reaction(energy: float, has_seat: bool) -> tuple[str, str, str]:
+    """Choose (activity, book location, reason) for a reader whose room went dark."""
+    if energy < SLEEPY_ENERGY:
+        return "sleep", "desk", "tired"
+    if has_seat:
+        return "read", "chair", "rested"
+    return "rest", "desk", "noChair"
