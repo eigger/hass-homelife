@@ -248,6 +248,7 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ),
         ("remove_resident", {"resident_id": "missing"}),
         ("remove_space", {"room_id": "kitchen"}),
+        ("reset_world", {"preset": "minimal"}),
         ("remove_fixture", {"light_id": "test"}),
         ("move_fixture", {"light_id": "test", "x": 60, "y": 60}),
         ("bind_fixture", {"light_id": "test", "entity_id": LIGHT}),

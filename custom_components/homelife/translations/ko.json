@@ -3,11 +3,22 @@
     "step": {
       "user": {
         "title": "HomeLife 설정",
-        "description": "집을 만들고 사이드바에서 HomeLife를 열어 집을 둘러보거나 조명을 연결하세요."
+        "description": "가구가 배치된 집에서 조명 튜토리얼을 시작하거나, 빈 거실 하나와 모리로 시작해 집을 직접 꾸밀 수 있어요.",
+        "data": {
+          "world_preset": "초기 구성"
+        }
       }
     },
     "abort": {
       "single_instance_allowed": "HomeLife를 이미 설정했어요."
+    }
+  },
+  "selector": {
+    "world_preset": {
+      "options": {
+        "tutorial": "튜토리얼",
+        "minimal": "최소 구성"
+      }
     }
   }
 }

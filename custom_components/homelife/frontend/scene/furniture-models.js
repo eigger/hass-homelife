@@ -72,6 +72,8 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, w - 0.02, 0.13, d - 0.04, 0, legH + 0.065, 0.01, upholsteryMat, 0.03);
   // Split plush seat cushions
   const cushionW = (innerW - 0.025) / 2;
+  const seatY = legH + 0.155;
+  const seatZ = 0.04;
   for (const side of [-1, 1]) {
     ctx._addRoundedBox(
       g,
@@ -79,8 +81,8 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
       0.095,
       seatD,
       side * (cushionW / 2 + 0.006),
-      legH + 0.155,
-      0.04,
+      seatY,
+      seatZ,
       cushionMat,
       0.028
     );
@@ -159,7 +161,7 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, armW + 0.03, 0.04, 0.24, w / 2 - armW / 2, legH + 0.335, 0.04, throwMat, 0.016);
   ctx._addRoundedBox(g, 0.036, 0.19, 0.23, w / 2 + 0.008, legH + 0.245, 0.04, throwMat, 0.014);
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: cushionW / 2 + 0.006, y: seatY + 0.095 / 2, z: seatZ, yaw: 0 } };
 }
 
 function buildChair(ctx, g, targetW, targetD, ghost) {
@@ -177,9 +179,11 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
   const coralMat = ctx._stdMat("#d67e66", 0.86);
   const seatCushionMat = ctx._stdMat("#e09079", 0.88);
   const lumbarMat = ctx._stdMat("#f1e8da", 0.9);
+  const seatY = legH + 0.145;
+  const seatZ = 0.03;
 
   ctx._addRoundedBox(g, w - 0.02, 0.12, d - 0.03, 0, legH + 0.06, 0.01, coralMat, 0.03);
-  ctx._addRoundedBox(g, innerW, 0.085, d - backD * 0.7, 0, legH + 0.145, 0.03, seatCushionMat, 0.026);
+  ctx._addRoundedBox(g, innerW, 0.085, d - backD * 0.7, 0, seatY, seatZ, seatCushionMat, 0.026);
   const back = ctx._addRoundedBox(
     g,
     w - 0.02,
@@ -234,7 +238,7 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
   );
   lumbar.rotation.x = -0.22;
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: seatY + 0.085 / 2, z: seatZ, yaw: 0 } };
 }
 
 function buildBed(ctx, g, targetW, targetD, ghost) {
@@ -255,7 +259,8 @@ function buildBed(ctx, g, targetW, targetD, ghost) {
 
   const duvetD = d * 0.68;
   const duvetZ = d * 0.14;
-  ctx._addRoundedBox(g, w * 0.98, 0.115, duvetD, 0, legH + 0.165, duvetZ, duvetMat, 0.032);
+  const duvetY = legH + 0.165;
+  ctx._addRoundedBox(g, w * 0.98, 0.115, duvetD, 0, duvetY, duvetZ, duvetMat, 0.032);
   for (const side of [-1, 1]) {
     ctx._addRoundedBox(
       g,
@@ -320,7 +325,7 @@ function buildBed(ctx, g, targetW, targetD, ghost) {
     pillow.rotation.z = idx * -0.04;
   }
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: duvetY + 0.115 / 2, z: 0, yaw: 0 } };
 }
 
 function buildDesk(ctx, g, targetW, targetD, ghost) {
@@ -374,7 +379,7 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
   addMesh(g, new THREE.CylinderGeometry(0.026, 0.022, 0.055, 12), ctx._stdMat("#d68b72", 0.7), -w * 0.28, height + 0.028, -0.09);
   addMesh(g, new THREE.CylinderGeometry(0.021, 0.021, 0.008, 10), ctx._stdMat("#382b24", 0.4), -w * 0.28, height + 0.053, -0.09, { cast: false });
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI } };
 }
 
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
@@ -472,7 +477,7 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost) {
   // Ceramic centerpiece bowl
   addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ctx._stdMat("#f3ede2", 0.65), 0, height + 0.022, 0);
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: chairOffset, y: chairSeatH + 0.02, z: 0, yaw: -Math.PI / 2 } };
 }
 
 function buildSideTable(ctx, g, targetW, targetD, lit, ghost) {
@@ -615,7 +620,7 @@ function buildBookcase(ctx, g, targetW, targetD, ghost) {
   }
   addMesh(g, new THREE.SphereGeometry(0.048, 12, 10), ctx._stdMat("#7ea49b", 0.55), innerW * 0.26, shelfYs[3] + 0.058, 0.01);
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI } };
 }
 
 function buildDresser(ctx, g, targetW, targetD, ghost) {

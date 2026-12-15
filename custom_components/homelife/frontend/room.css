@@ -243,10 +243,15 @@ dialog select {
   border: 1px solid var(--line);
   background: var(--surface-alt);
 }
-dialog button[type="submit"]:not(:disabled) {
+.light-dialog button[type="submit"]:not(:disabled) {
   background: var(--lime);
   border-color: var(--lime);
   color: var(--text-accent-color, #27311f);
+  font-weight: 600;
+}
+.confirm-dialog .danger:not(:disabled) {
+  border-color: var(--error-color, #ffbfad);
+  color: var(--error-color, #ffbfad);
   font-weight: 600;
 }
 .dialog-status {

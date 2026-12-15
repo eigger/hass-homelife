@@ -258,10 +258,17 @@ class Apartment:
         return {op.id: op for op in candidates if op.room_id in spaces}
 
     @classmethod
-    def starter(cls) -> Apartment:
+    def starter(cls, *, minimal: bool = False) -> Apartment:
         """Create the original bedroom, center hall and kitchen with starter objects."""
+        home = Space(ROOM_ID, "bedroom", 0, 0, 3, 3)
+        mori = ResidentMember(
+            RESIDENT_ID, "Mori", "mori", ROOM_ID, "#98bd5e", personality="calm"
+        )
+        residents = {mori.id: mori}
+        if minimal:
+            return cls(spaces={ROOM_ID: home}, doors=[], residents=residents)
         spaces = {
-            ROOM_ID: Space(ROOM_ID, "bedroom", 0, 0, 3, 3),
+            ROOM_ID: home,
             "hall": Space("hall", "hallway", 3, 0, 1, 3),
             "kitchen": Space("kitchen", "kitchen", 4, 0, 2, 3),
         }
@@ -276,12 +283,9 @@ class Apartment:
             Furniture("starter_fridge", "kitchen", "fridge", 82, 14),
             Furniture("starter_dining", "kitchen", "dining_table", 56, 64),
         ]
-        mori = ResidentMember(
-            RESIDENT_ID, "Mori", "mori", ROOM_ID, "#98bd5e", personality="calm"
-        )
         return cls(
             spaces=spaces,
-            residents={mori.id: mori},
+            residents=residents,
             doors=[
                 Door((ROOM_ID, "hall"), 3, 2.62, "vertical"),
                 Door(("hall", "kitchen"), 4, 1.62, "vertical"),

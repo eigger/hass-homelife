@@ -22,6 +22,7 @@ from .const import (
     ENTITY_LINK_DOMAINS,
     READING_KINDS,
     RESIDENT_ID,
+    ROOM_ID,
     VALID_ROTATIONS,
 )
 from .room_onboarding import OnboardingStep
@@ -332,17 +333,16 @@ class EditingMixin:
         counts = Counter()
         changed = False
         for space in self.apartment.spaces.values():
-            counts[space.kind] += 1
+            kind = "living" if space.id == ROOM_ID else space.kind
+            counts[kind] += 1
             if space.area_id is not None:
                 continue
-            index = counts[space.kind]
+            index = counts[kind]
             suffix = f" {index}" if index > 1 else ""
             names = (
                 (space.name,)
                 if space.name
-                else (
-                    f"{name}{suffix}" for name in DEFAULT_ROOM_NAMES.get(space.kind, ())
-                )
+                else (f"{name}{suffix}" for name in DEFAULT_ROOM_NAMES.get(kind, ()))
             )
             matches = {
                 area_id

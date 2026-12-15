@@ -1179,7 +1179,7 @@ async def test_startup_matches_unlinked_areas_and_preserves_existing_links(
         "success"
     ]
     assert await hass.config_entries.async_unload(entry.entry_id)
-    areas.async_create("Bedroom")
+    areas.async_create("거실")
     areas.async_create("Hallway")
     areas.async_create("복도")
     kitchen = areas.async_create("주방")

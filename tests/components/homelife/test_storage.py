@@ -74,6 +74,51 @@ async def test_fresh_install_starts_with_the_starter_home_and_mori(
     assert [i["event"] for i in room["journal"]] == ["season_winter"]
 
 
+async def test_reset_world_replaces_and_persists_both_presets(
+    hass, hass_storage, hass_ws_client
+):
+    """Reset publishes the new world and persists it independently of install choices."""
+    _seed_world(hass_storage, onboarding={"state": "done", "light_id": LIGHT})
+    entry, room = await _setup(hass, hass_ws_client)
+    client = await hass_ws_client()
+    subscriber = await hass_ws_client()
+    await _room(subscriber)
+    assert "sofa1" in _ids(room)
+    assert not (await _command(client, "reset_world", preset="invalid"))["success"]
+
+    assert (await _command(client, "reset_world", preset="minimal"))["success"]
+    minimal = (await subscriber.receive_json())["event"]
+    assert minimal["world_id"] != room["world_id"]
+    assert [space["id"] for space in minimal["apartment"]["spaces"]] == ["home"]
+    assert [resident["id"] for resident in minimal["apartment"]["residents"]] == [
+        "mori"
+    ]
+    for key in ("doors", "furniture", "lights", "openings"):
+        assert minimal["apartment"][key] == []
+    assert minimal["onboarding"] == {"state": "done", "light_id": None}
+    assert minimal["lamp"]["hidden"]
+    assert hass_storage["homelife.world"]["data"]["world_id"] == minimal["world_id"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    restored = await _room(await hass_ws_client())
+    assert restored["world_id"] == minimal["world_id"]
+    assert restored["onboarding"] == minimal["onboarding"]
+    assert restored["apartment"]["spaces"] == minimal["apartment"]["spaces"]
+
+    assert (await _command(client, "reset_world", preset="tutorial"))["success"]
+    tutorial = await _room(await hass_ws_client())
+    assert tutorial["world_id"] != restored["world_id"]
+    assert [space["id"] for space in tutorial["apartment"]["spaces"]] == [
+        "home",
+        "hall",
+        "kitchen",
+    ]
+    assert _ids(tutorial) and "sofa1" not in _ids(tutorial)
+    assert tutorial["onboarding"] == {"state": "connect", "light_id": None}
+    assert not tutorial["lamp"]["hidden"]
+    assert hass_storage["homelife.world"]["data"]["world_id"] == tutorial["world_id"]
+
+
 async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_client):
     """Everything the world keeps comes back after a reload."""
     await _set_state(hass, STATE_OFF)

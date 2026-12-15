@@ -1,12 +1,18 @@
 """Configuration flow for the single HomeLife room."""
 
+import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
-from .const import DOMAIN, TITLE
+from .const import CONF_WORLD_PRESET, DOMAIN, TITLE, WorldPreset
 
 
 class HomeLifeConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Install one room and leave the lamp selection to its tutorial."""
+    """Choose the initial world layout."""
 
     VERSION = 1
 
@@ -15,5 +21,20 @@ class HomeLifeConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Create the single configuration entry."""
         if user_input is not None:
-            return self.async_create_entry(title=TITLE, data={})
-        return self.async_show_form(step_id="user")
+            return self.async_create_entry(title=TITLE, data=user_input)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_WORLD_PRESET, default=WorldPreset.TUTORIAL
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(WorldPreset),
+                            mode=SelectSelectorMode.LIST,
+                            translation_key=CONF_WORLD_PRESET,
+                        )
+                    )
+                }
+            ),
+        )

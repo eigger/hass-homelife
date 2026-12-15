@@ -1,8 +1,20 @@
 """Constants for HomeLife."""
 
+from enum import StrEnum
+
 DOMAIN = "homelife"
 TITLE = "HomeLife"
 SIGNAL_ROOM = f"{DOMAIN}_room"
+CONF_WORLD_PRESET = "world_preset"
+
+
+class WorldPreset(StrEnum):
+    """Layouts available for a new HomeLife world."""
+
+    TUTORIAL = "tutorial"
+    MINIMAL = "minimal"
+
+
 LIGHT_CONTROL_DOMAINS = ("light", "switch")
 ENTITY_LINK_DOMAINS = (
     "light",

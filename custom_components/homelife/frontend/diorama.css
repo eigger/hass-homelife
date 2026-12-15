@@ -1047,6 +1047,7 @@
 .request-settings-form { display: grid; gap: 8px; margin-top: 12px; }
 .request-settings-form fieldset { display: flex; gap: 8px; flex-wrap: wrap; border: 1px solid #8e9a8d66; border-radius: 10px; }
 .request-settings-form label { display: grid; gap: 2px; font-size: 13px; }
+.world-reset { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .diorama-stage[data-resident-open] .diorama-weather { visibility: hidden; }
 .diorama-weather { top: 68px; max-width: min(50%, 230px); padding: 5px 9px; font-size: 12px; }
 .diorama-weather strong, .diorama-weather .weather-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

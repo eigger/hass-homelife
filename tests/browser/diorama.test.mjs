@@ -544,6 +544,124 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
   }
 });
 
+test("the editor confirms room, resident, and object deletions", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(5000);
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    const confirm = panel.locator(".confirm-dialog");
+    const confirmDelete = confirm.getByRole("button", { name: "Delete", exact: true });
+
+    await panel.locator('[data-action="edit-mode"]').click();
+    await page.evaluate(() => {
+      window.fixture.state.apartment.furniture = [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }];
+      window.fixture.publish();
+      document.querySelector("homelife-panel").diorama.selectRoom("home", undefined, "sofa");
+    });
+    const deleteObject = panel.locator('[data-diorama-action="delete-object"]');
+    await deleteObject.click();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(await windowCalls(page, "homelife/apply_furniture_history"), []);
+    await deleteObject.click();
+    await confirmDelete.click();
+    await confirm.waitFor({ state: "hidden" });
+    await deleteObject.waitFor({ state: "hidden" });
+
+    await panel.locator("#edit-tab-residents").click();
+    const deleteResident = panel.locator('[data-diorama-action="remove-resident"][data-resident-id="cat1"]');
+    await deleteResident.click();
+    await confirmDelete.click();
+    await deleteResident.waitFor({ state: "detached" });
+
+    await panel.locator("#edit-tab-rooms").click();
+    await panel.locator("#diorama-room").selectOption("kitchen");
+    await panel.locator('[data-diorama-action="remove-space"]').click();
+    await confirmDelete.click();
+    await panel.locator('#diorama-room option[value="kitchen"]').waitFor({ state: "detached" });
+
+    const [object] = await windowCalls(page, "homelife/apply_furniture_history");
+    assert.equal(object.item_id, "sofa");
+    assert.equal(object.desired, null);
+    assert.deepEqual(await windowCalls(page, "homelife/remove_resident"), [
+      { type: "homelife/remove_resident", resident_id: "cat1" },
+    ]);
+    assert.deepEqual(await windowCalls(page, "homelife/remove_space"), [
+      { type: "homelife/remove_space", room_id: "kitchen" },
+    ]);
+    assert.deepEqual(await windowCalls(page, "homelife/bind"), []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+function windowCalls(page, command) {
+  return page.evaluate((type) => window.fixture.calls.filter((call) => call.type === type), command);
+}
+
+test("resetting the home selects a preset and restores the living room name", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    const mainRoom = panel.locator('#diorama-room option[value="home"]');
+    assert.equal(await mainRoom.textContent(), "거실");
+    const card = page.locator("homelife-card");
+    await card.scrollIntoViewIfNeeded();
+    assert.equal(await card.locator('#room option[value="home"]').textContent(), "거실");
+    await page.evaluate(() => {
+      window.fixture.state.apartment.spaces[0].name = "우리 집";
+      window.fixture.publish();
+      document.querySelector("homelife-panel").diorama.focusRoomView("home");
+    });
+    assert.equal(await panel.locator("h1").textContent(), "우리 집");
+
+    const edit = panel.locator('[data-action="edit-mode"]');
+    const settings = panel.locator("#edit-tab-settings");
+    const reset = panel.locator('[data-diorama-action="reset-world"]');
+    const confirm = panel.locator(".confirm-dialog");
+    const preset = panel.locator(".world-reset-preset");
+    await edit.click();
+    await settings.click();
+    await preset.selectOption("minimal");
+    await reset.click();
+    assert.match(await confirm.textContent(), /최소 구성/);
+    await page.keyboard.press("Escape");
+    await confirm.waitFor({ state: "hidden" });
+    assert.deepEqual(await windowCalls(page, "homelife/reset_world"), []);
+    await reset.click();
+    await confirm.getByRole("button", { name: "집 초기화", exact: true }).click();
+    await panel.locator('[data-action="live-mode"][aria-pressed="true"]').waitFor();
+    assert.equal(await mainRoom.textContent(), "거실");
+    assert.equal(await panel.locator(".onboarding").isHidden(), true);
+    assert.equal(await panel.locator('#diorama-room option[value="kitchen"]').count(), 0);
+
+    await edit.click();
+    await settings.click();
+    await preset.selectOption("tutorial");
+    await reset.click();
+    assert.match(await confirm.textContent(), /튜토리얼/);
+    await confirm.getByRole("button", { name: "집 초기화", exact: true }).click();
+    await panel.locator(".onboarding").waitFor({ state: "visible" });
+    assert.equal(await panel.locator('#diorama-room option[value="kitchen"]').count(), 1);
+    assert.deepEqual(await windowCalls(page, "homelife/reset_world"), [
+      { type: "homelife/reset_world", preset: "minimal" },
+      { type: "homelife/reset_world", preset: "tutorial" },
+    ]);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("real Chromium renders all custom Stage 1-3 resident models without external character assets", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -571,9 +689,12 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
         { id: "f_chair", kind: "chair", room_id: "home", x: 74, y: 28 },
         { id: "f_table", kind: "table", room_id: "home", x: 48, y: 45 },
         { id: "f_lamp", kind: "floor_lamp", room_id: "home", x: 14, y: 18 },
+        { id: "f_desk", kind: "desk", room_id: "home", x: 65, y: 70 },
         { id: "f_bed", kind: "bed", room_id: "kitchen", x: 70, y: 35 },
+        { id: "f_dining", kind: "dining_table", room_id: "kitchen", x: 45, y: 70 },
       ];
-      s.apartment.furniture_sizes = { sofa: [42, 24], chair: [22, 22], table: [31, 26], floor_lamp: [14, 14], bed: [28, 42] };
+      s.apartment.furniture_sizes = { sofa: [42, 24], chair: [22, 22], table: [31, 26], floor_lamp: [14, 14], desk: [32, 19], bed: [28, 42], dining_table: [34, 25] };
+      s.apartment.rotations = { f_bed: 90, f_desk: 90, f_sofa: 180 };
       s.apartment.residents = [
         { id: "p_casual", kind: "person_casual", name: "Min", current_room_id: "home", activity: "rest", x: 35, y: 68, color: "#6c92b8", player: { bond: 0, can_interact: true } },
         { id: "p_cozy", kind: "person_cozy", name: "Sora", current_room_id: "home", activity: "read", x: 74, y: 34, furniture_id: "f_chair", color: "#d57a62", player: { bond: 0, can_interact: true } },
@@ -582,9 +703,10 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
         { id: "r_dog", kind: "dog", name: "Bori", current_room_id: "home", activity: "rest", x: 18, y: 72, color: "#c98b55", player: { bond: 0, can_interact: true } },
         { id: "r_shiba", kind: "dog_shiba", name: "Mochi", current_room_id: "kitchen", activity: "rest", x: 25, y: 72, color: "#d89252", player: { bond: 0, can_interact: true } },
         { id: "r_fox", kind: "fox", name: "Kitsune", current_room_id: "kitchen", activity: "play", x: 58, y: 74, color: "#d97343", player: { bond: 0, can_interact: true } },
-        { id: "r_robot", kind: "robot", name: "Beeps", current_room_id: "kitchen", activity: "rest", x: 38, y: 38, color: "#6bb7d8", player: { bond: 0, can_interact: true } },
+        { id: "r_robot", kind: "robot", name: "Beeps", current_room_id: "kitchen", activity: "sit", x: 45, y: 70, furniture_id: "f_dining", color: "#6bb7d8", player: { bond: 0, can_interact: true } },
       ];
-      window.fixture.publish(s);
+      Object.assign(window.fixture.state, s);
+      window.fixture.publish();
     });
 
     await page.waitForFunction(() => {
@@ -617,6 +739,50 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.equal(info.r_shiba.legs, 4);
     assert.equal(info.r_fox.legs, 4);
     assert.equal(info.r_robot.legs, 2);
+
+    await page.evaluate(() => {
+      const residents = window.fixture.state.apartment.residents;
+      Object.assign(residents.find(({ id }) => id === "p_casual"), {
+        current_room_id: "kitchen", activity: "sleep", furniture_id: "f_bed", furniture_kind: "bed", x: 40, y: 62,
+      });
+      Object.assign(residents.find(({ id }) => id === "p_cozy"), {
+        furniture_id: "f_desk", furniture_kind: "desk", x: 45, y: 48,
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const groups = document.querySelector("homelife-panel").diorama.renderer.residentGroups;
+      return groups.get("p_casual").sleeping && ![...groups.values()].some((entry) => entry.walk);
+    });
+    const positions = await page.evaluate(async () => {
+      const { Vector3, Box3 } = await import("/vendor/three.module.min.js");
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const position = (resident, furniture) => {
+        const { group } = renderer.residentGroups.get(resident);
+        const model = renderer.furnitureGroups.get(furniture).group;
+        return group.position.clone().sub(model.position).toArray();
+      };
+      const bed = renderer.residentGroups.get("p_casual").group;
+      const visibleBounds = new Box3();
+      bed.updateWorldMatrix(true, true);
+      bed.traverse((node) => {
+        if (node.isMesh && node.material.visible) visibleBounds.union(new Box3().setFromObject(node, true));
+      });
+      return {
+        sleepingHeight: visibleBounds.min.y,
+        sleepingCenter: visibleBounds.getCenter(new Vector3()).sub(renderer.furnitureGroups.get("f_bed").group.position).toArray(),
+        headDirection: new Vector3(0, 1, 0).applyQuaternion(bed.quaternion).toArray(),
+        sofa: position("p_glasses", "f_sofa"),
+        dining: position("r_robot", "f_dining"),
+        desk: position("p_cozy", "f_desk"),
+      };
+    });
+    assert.ok(positions.sleepingHeight > 0.28 && positions.sleepingHeight < 0.33, JSON.stringify(positions));
+    assert.ok(Math.abs(positions.sleepingCenter[0]) < 0.03 && Math.abs(positions.sleepingCenter[2]) < 0.05, JSON.stringify(positions));
+    assert.ok(positions.headDirection[0] > 0.99);
+    assert.ok(positions.sofa[0] < -0.25 && positions.sofa[1] > 0.16);
+    assert.ok(positions.dining[0] > 0.4 && positions.dining[1] > 0.16);
+    assert.ok(positions.desk[0] < -0.4 && positions.desk[1] < 0.03);
     assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();

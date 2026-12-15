@@ -3,6 +3,7 @@
 import logging
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.core import (
     Event,
@@ -16,6 +17,7 @@ from .const import (
     DOMAIN,
     RESIDENT_ID,
     ROOM_ID,
+    WorldPreset,
 )
 from .household import clean_household
 from .requests_rules import clean_settings, default_settings
@@ -60,6 +62,7 @@ class StorageMixin:
             await self._async_start_fresh(now)
             return
         if not saved:
+            await self.store.async_save(self._storage_data())
             return
         try:
             if not isinstance(saved, dict):
@@ -71,28 +74,7 @@ class StorageMixin:
 
     async def _async_start_fresh(self, now: float) -> None:
         """Begin with the starter home and Mori, replacing whatever was unreadable."""
-        self.apartment = Apartment.starter()
-        self.onboarding = Onboarding()
-        self.traces = []
-        self.weather_entity_id = None
-        self.lamp_room_id = None
-        self.lamp_position = None
-        self.lamp_hidden = False
-        self.journal = []
-        self.memories = []
-        self._memory_observations = {}
-        self.season_marker = None
-        self.unlocks = set()
-        self.requests = []
-        self.request_budget = clean_budget(None)
-        self.request_settings = default_settings()
-        self._requests_checked_at = None
-        self.notices = []
-        self.notice_state = clean_notice_state(None)
-        self.last_seen = {}
-        self.household_prefs = {}
-        self.user_rhythm = [0.0] * 24
-        self.rhythm_date = ""
+        self._initialize_world(self.initial_preset)
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
@@ -103,6 +85,63 @@ class StorageMixin:
         )
         await self.store.async_save(self._storage_data())
 
+    @callback
+    def _initialize_world(self, preset: WorldPreset) -> None:
+        """Initialize the layout and the state owned by this world."""
+        minimal = preset == WorldPreset.MINIMAL
+        self.world_id: str | None = uuid4().hex
+        self.apartment = Apartment.starter(minimal=minimal)
+        self.onboarding = Onboarding(
+            OnboardingStep.DONE if minimal else OnboardingStep.CONNECT
+        )
+        self.traces = []
+        self.weather_entity_id: str | None = None
+        self.lamp_room_id: str | None = None
+        self.lamp_position: tuple[int, int] | None = None
+        self.lamp_hidden = minimal
+        self.journal = []
+        self.memories = []
+        self._memory_observations = {}
+        self._story_tried: set[tuple[str, str]] = set()
+        self.season_marker: str | None = None
+        self.unlocks = set()
+        self.requests = []
+        self.request_budget = clean_budget(None)
+        self.request_settings = default_settings()
+        self._requests_checked_at: float | None = None
+        self._world_dirty = False
+        self._desires_dirty = False
+        self.notices = []
+        self.notice_state = clean_notice_state(None)
+        self._window_closed_at = {}
+        self._forecast_checked_at = -1e12
+        self._forecast_cache = None
+        self.last_seen = {}
+        self.household_prefs = {}
+        self.user_rhythm = [0.0] * 24
+        self.rhythm_date = ""
+        self._apply_contexts = []
+        self._confirm_until = 0.0
+        self._confirm_context: str | None = None
+
+    async def async_reset_world(self, preset: WorldPreset) -> None:
+        """Replace the live world and save the new layout immediately."""
+        if self._resetting_world or self._command_running or self._toggling_entities:
+            raise HomeAssistantError("world_reset_busy")
+        self._resetting_world = True
+        try:
+            now = dt_util.utcnow().timestamp()
+            if self._observed_at is not None:
+                self._observed_at = now
+            self._initialize_world(preset)
+            self._match_unlinked_room_areas()
+            self._watch_light()
+            self._advance_world(now)
+            self._schedule_and_publish(now)
+            await self.store.async_save(self._storage_data())
+        finally:
+            self._resetting_world = False
+
     def _restore_world(self, saved: dict[str, Any], now: float) -> None:
         """Restore everything, tolerating wrong types only in the optional parts."""
         apartment = Apartment.restore(saved["apartment"])
@@ -111,6 +150,8 @@ class StorageMixin:
         if light_id is not None and not isinstance(light_id, str):
             raise TypeError("light_id")
         onboarding = Onboarding(OnboardingStep(raw_onboarding["state"]), light_id)
+        world_id = saved.get("world_id")
+        self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
         for member in self.apartment.residents.values():
@@ -216,6 +257,7 @@ class StorageMixin:
         """Serialize the current state without advancing the simulation."""
         return {
             "saved_at": dt_util.utcnow().timestamp(),
+            "world_id": self.world_id,
             "apartment": self.apartment.dump(),
             "weather_entity_id": self.weather_entity_id,
             "lamp_room_id": self.lamp_room_id,

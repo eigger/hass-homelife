@@ -14,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN, SIGNAL_ROOM, TITLE
+from .const import CONF_WORLD_PRESET, DOMAIN, SIGNAL_ROOM, TITLE, WorldPreset
 from .room import RoomRuntime
 from .websocket import async_register_commands
 
@@ -79,7 +79,9 @@ async def _async_register_card_resource(hass: HomeAssistant, version: str) -> No
 async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> bool:
     """Restore the room and register the HomeLife frontend."""
     data = hass.data[DOMAIN]
-    runtime = RoomRuntime(hass)
+    runtime = RoomRuntime(
+        hass, WorldPreset(entry.data.get(CONF_WORLD_PRESET, WorldPreset.TUTORIAL))
+    )
     await runtime.async_load()
     await _async_register_card_resource(hass, data["version"])
     await panel_custom.async_register_panel(

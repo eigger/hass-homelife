@@ -3,11 +3,22 @@
     "step": {
       "user": {
         "title": "Set up HomeLife",
-        "description": "Create your home and open HomeLife from the sidebar to explore or connect a light."
+        "description": "Start with a furnished home and a lighting tutorial, or build your own from one empty living room with Mori.",
+        "data": {
+          "world_preset": "Starting layout"
+        }
       }
     },
     "abort": {
       "single_instance_allowed": "HomeLife is already set up."
+    }
+  },
+  "selector": {
+    "world_preset": {
+      "options": {
+        "tutorial": "Tutorial",
+        "minimal": "Minimal setup"
+      }
     }
   }
 }
