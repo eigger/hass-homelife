@@ -18,6 +18,17 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 - Home Assistant가 실행 중이면 브라우저를 닫아도 시뮬레이션이 이어진다. Home Assistant 자체가 중지된 동안 조명 확인 중인 모리의 욕구는 멈추고, 다른 주민의 욕구는 최대 7일을 기기 상태 없이 계산해 복구한다. 시작 시에는 조명의 현재 상태를 읽으며, 소등 반응은 실행 중 침실이 밝은 상태에서 어두운 상태로 바뀌는 이벤트에 적용된다.
 - 집 배치, 기기 연결, 주민, 일지, 추억, 해금한 벽지는 Home Assistant 저장소에 남는다. 디오라마 사진은 촬영한 브라우저의 로컬 저장소에 남는다.
 
+## 주민의 부탁
+
+주민은 불편이 계속되고 스스로 해결하지 못할 때 환경 변화를 부탁한다. 부탁은 알림이 아니라 패널(읽기 전용으로 대시보드 카드)에만 나타나고, 주민은 어떤 기기도 직접 조작하지 않는다.
+
+- **대상:** 사용자가 오브제마다 켠 `apartment.requestable`만 해당한다. `light`, 조명 용도의 `switch`, `climate`, `cover`(창문), `media_player`, `fan`만 켤 수 있고, `lock`, `alarm_control_panel`, `siren`, `valve`, `camera`와 차고·대문·문 덮개는 영구 제외한다. 안전 규칙은 [`safety.py`](../custom_components/homelife/safety.py)에 있다.
+- **종류:** `heat`, `cool`, `light_up`, `light_down`, `sunlight`, `music`. 판단은 [`requests_rules.py`](../custom_components/homelife/requests_rules.py)(순수 함수), 상태 기계는 [`room_requests.py`](../custom_components/homelife/room_requests.py)가 맡는다.
+- **조건:** 불편도 25 이상이 최소 지속 시간(온도 20분, 어두움 3분, 나머지 15분)을 넘고, 스스로 대처하는 방법이 이미 소진되었으며(욕구형은 해당 없음), 잠들지 않았고, 센서 값이 실측이며 최신이고, 연결된 기기가 사용할 수 있고 목적이 아직 이루어지지 않았을 때만 생긴다. 조용한 시간(기본 23:00–08:00), 하루 한도(기본 3회, 주민당 1회), 같은 종류 3시간 쿨다운, 같은 종류·같은 주민의 동시 요청 금지, 선택한 재실 엔티티가 비었을 때도 막는다.
+- **점수:** 불편도/100 × (1 − 독립성) × 수락 기대(기본 0.6) × 관계 계수. 0.1 이상이면 후보이고, 결정적 해시로 선택한다. 말투는 사교성과 독립성으로 `direct`/`hesitant`를 고른다.
+- **생명 주기:** `pending`(45분) → `accepted`(검증 20분, 기후는 40분) / `deferred`(30분·1시간·오늘 밤) / `declined`. 목적 술어(온도 +1°C, 조명 켜짐, 커튼 열림, 재생 중 등)가 참이 되면 `resolved`, 시간이 지나면 `expired`, 주민이 없어지거나 불편이 사라지면 `cancelled`. 거절하면 불이익 없이 다른 대처를 다시 고른다.
+- **응답:** 웹소켓 `respond_request`(관리자 전용)로 응답하고 응답자 ID를 저장한다. 설정은 `request_settings`, `set_request_settings`, `set_requestable`로 바꾼다.
+
 ## 주민과 센서 데이터
 
 주민 카드의 **집 상태 물어보기**는 방에 연결된 Home Assistant 구역과 오브제의 측정값을 보여준다. 라이브 화면에서는 주민이 내일 비 예보와 열린 창문을 먼저 알려준다.

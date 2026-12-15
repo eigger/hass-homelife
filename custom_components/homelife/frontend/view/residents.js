@@ -103,6 +103,7 @@ export class ViewResidentMethods {
     this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
     this.refreshHomeConditions();
     this.refreshHomeNotices();
+    this.refreshRequests();
   }
 
   refreshResidentsPanel() {

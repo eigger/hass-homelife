@@ -17,6 +17,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import State, callback
 
+from .requests_rules import presence_from_state
 from .simulation import ROOM_ID
 
 SOURCE_REAL = "real"
@@ -212,6 +213,16 @@ def normalize_music(states: list[State | None], now: float) -> Reading:
     )
 
 
+def normalize_presence(state: State | None, now: float) -> Reading:
+    """Read whether someone is home from the entity the user chose (True means home)."""
+    if state is None:
+        return MISSING
+    home = presence_from_state(state.domain, state.state)
+    if home is None:
+        return _invalid(state, now)
+    return _real(home, state, now)
+
+
 def first_valid(readings: list[Reading]) -> Reading:
     """Prefer the first valid reading, else the first invalid real one."""
     for reading in readings:
@@ -405,10 +416,17 @@ class PerceptionMixin:
                 weather=normalize_weather(self._weather_state(), now),
                 sun=normalize_sun(states.get(SUN_ENTITY_ID), now),
                 season=Reading(season, SOURCE_VIRTUAL, None, True),
-                # No presence entity can be chosen yet (D5); never read person.*.
-                occupancy=MISSING,
+                # Only an entity the user chose is read; person.* is never read otherwise.
+                occupancy=self._occupancy(now),
             ),
         )
+
+    @callback
+    def _occupancy(self, now: float) -> Reading:
+        entity_id = getattr(self, "request_settings", {}).get("presence_entity")
+        if not entity_id:
+            return MISSING
+        return normalize_presence(self.hass.states.get(entity_id), now)
 
     @callback
     def _weather_state(self) -> State | None:

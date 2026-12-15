@@ -404,3 +404,84 @@ def test_changing_kind_rederives_the_character():
     apartment.update_resident(cat.id, kind="robot")
     assert cat.preferences["temperature"]["tolerance"] > 10
     assert cat.traits["sensitivity"] <= 0.15
+
+
+def test_a_refugee_stays_until_the_room_they_left_is_comfortable(hass, monkeypatch):
+    """The room schedule cannot send a warmed-up resident back into the cold room."""
+    runtime = _runtime(
+        hass, rooms=("home", "kitchen"), residents=[_person("a", RUNNER)]
+    )
+    member = runtime.apartment.residents["a"]
+    temps = {"home": 15.0, "kitchen": 22.0}
+    _readings(monkeypatch, runtime, temps)
+    lit = {"home", "kitchen"}
+    rooms = []
+    for step in range(0, 3600, 55):
+        [snap] = runtime._resident_members_snapshot(NOON + step, lit)
+        rooms.append(snap["current_room_id"])
+    # The cold itself is long gone in the warm room; the resident still stays put.
+    assert "cold" not in member.discomfort
+    assert set(rooms) == {"kitchen"}
+    assert member.refuge["origin"] == "home" and member.refuge["room_id"] == "kitchen"
+    # The origin warms up: the hold ends and the normal schedule resumes.
+    temps["home"] = 21.0
+    later = [
+        runtime._resident_members_snapshot(NOON + 3600 + step, lit)[0][
+            "current_room_id"
+        ]
+        for step in range(0, 600, 55)
+    ]
+    assert "home" in later
+    assert member.refuge is None
+
+
+def test_the_hold_also_ends_when_the_refuge_turns_bad_or_after_hours(hass, monkeypatch):
+    """A refuge that becomes uncomfortable, or a very long stay, releases the resident."""
+    runtime = _runtime(
+        hass, rooms=("home", "kitchen"), residents=[_person("a", RUNNER)]
+    )
+    member = runtime.apartment.residents["a"]
+    temps = {"home": 15.0, "kitchen": 22.0}
+    _readings(monkeypatch, runtime, temps)
+    lit = {"home", "kitchen"}
+    runtime._resident_members_snapshot(NOON, lit)
+    assert member.refuge
+    temps["kitchen"] = 10.0
+    runtime._resident_members_snapshot(NOON + 55, lit)
+    assert member.refuge is None
+
+    member.discomfort.clear()
+    temps.update(kitchen=22.0, home=15.0)
+    runtime._resident_members_snapshot(NOON + 100, lit)
+    assert member.refuge
+    runtime._resident_members_snapshot(NOON + 100 + 3 * 3600 + 60, lit)
+    assert member.refuge is None or member.refuge["at"] > NOON + 3 * 3600
+
+
+def test_a_dark_room_refuge_holds_until_the_origin_is_lit(hass, monkeypatch):
+    """Reading elsewhere in the light is kept up until the original room is lit."""
+    runtime = _runtime(
+        hass,
+        rooms=("home", "study"),
+        furniture=[
+            Furniture("desk", "home", "desk", 40, 40),
+            Furniture("study_desk", "study", "desk", 50, 50),
+        ],
+        residents=[_person("a", {**RUNNER, "curiosity": 0.5})],
+    )
+    member = runtime.apartment.residents["a"]
+    _readings(monkeypatch, runtime, {})
+    study = _lit(monkeypatch, runtime, {"study"})
+    rooms = [
+        runtime._resident_members_snapshot(NOON + step, study)[0]["current_room_id"]
+        for step in range(0, 1800, 55)
+    ]
+    assert set(rooms) == {"study"}
+    both = _lit(monkeypatch, runtime, {"home", "study"})
+    later = [
+        runtime._resident_members_snapshot(NOON + 1800 + step, both)[0][
+            "current_room_id"
+        ]
+        for step in range(0, 300, 55)
+    ]
+    assert "home" in later and member.refuge is None

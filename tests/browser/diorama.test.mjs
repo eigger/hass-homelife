@@ -56,6 +56,82 @@ test("panel keeps startup progress visible until the first home frame", async ()
   }
 });
 
+test("a resident's request is answered in the panel and shown read-only on the card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?requests`);
+    const requests = page.locator("homelife-panel").locator(".resident-requests");
+    await requests.getByText(/warm the room up a little.*17\.5°C/).waitFor();
+    assert.match(await requests.textContent(), /Nabi/);
+    const cardText = await page.evaluate(() => document.querySelector("homelife-card").shadowRoot.querySelector(".requests").textContent);
+    assert.match(cardText, /warm the room up a little/);
+    assert.match(cardText, /Open HomeLife to answer/);
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-card").shadowRoot.querySelectorAll(".requests button").length), 0);
+    await requests.getByRole("button", { name: "I will do it" }).click();
+    await requests.getByText("Waiting for it to change…").waitFor();
+    const call = await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/respond_request"));
+    assert.deepEqual(call, { type: "homelife/respond_request", request_id: "rq_1", action: "accept" });
+    assert.equal(await requests.getByRole("button", { name: "I will do it" }).count(), 0);
+    await page.evaluate(() => {
+      window.fixture.state.requests[0].state = "resolved";
+      window.fixture.state.requests[0].resolution = "verified";
+      window.fixture.publish();
+    });
+    await requests.getByText(/That is much better, thank you!/).waitFor();
+    await requests.getByRole("button", { name: "Dismiss request message" }).click();
+    assert.equal(await requests.isHidden(), true);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("the editor offers the opt-in switch for eligible objects and the house request settings", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 800 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?requests`);
+    const panel = page.locator("homelife-panel");
+    await panel.locator(".resident-requests").getByText(/warm the room up/).waitFor();
+    await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(true); d.selectRoom("home", undefined, "ac"); });
+    const toggle = panel.locator(".object-requestable input");
+    await toggle.waitFor({ state: "visible" });
+    assert.equal(await toggle.isChecked(), false);
+    await toggle.check();
+    await page.waitForFunction(() => window.fixture.calls.some((item) => item.type === "homelife/set_requestable"));
+    assert.deepEqual(
+      await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_requestable")),
+      { type: "homelife/set_requestable", key: "furniture:ac", kinds: ["heat", "cool"] },
+    );
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.world.requestable["furniture:ac"]);
+    assert.equal(await toggle.isChecked(), true);
+    // Objects that cannot be asked about get no switch.
+    await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.world.request_eligible = {}; d.refresh(); });
+    assert.equal(await toggle.isVisible(), false);
+
+    await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.editTab = "settings"; d.refresh(); });
+    const form = panel.locator(".request-settings-form");
+    await form.waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.requestCandidates?.length === 1);
+    assert.equal(await form.locator("[name=quietFrom]").inputValue(), "23:00");
+    assert.equal(await form.locator("[name=dailyLimit]").inputValue(), "3");
+    await form.locator("[name=dailyLimit]").fill("2");
+    await form.locator("[name=presenceEntity]").selectOption("person.me");
+    await form.getByRole("button", { name: "Save request settings" }).click();
+    await form.getByText("Request settings saved.").waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me" },
+    );
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("residents report room conditions and the editor links areas from the room list", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

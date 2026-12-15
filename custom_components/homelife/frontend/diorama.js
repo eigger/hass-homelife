@@ -11,6 +11,7 @@ import { ViewObjectMethods } from "./view/object-info.js";
 import { ViewResidentMethods } from "./view/residents.js";
 import { ViewHomeConditionMethods } from "./view/home-conditions.js";
 import { ViewJournalMethods } from "./view/journal.js";
+import { ViewRequestMethods } from "./view/requests.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { installMixin } from "./class-mixin.js";
 import { computeLoadingState } from "./loading-progress.js";
@@ -232,6 +233,8 @@ export class DioramaView {
     this.find(".plan-binding [name=entity]").addEventListener("change", () => this.updateBindingStatus());
     this.find(".object-rename-form").addEventListener("submit", (event) => void this.renameSelectedObject(event));
     this.find(".plan-resident-form").addEventListener("submit", (event) => void this.saveResident(event));
+    this.find(".object-requestable input").addEventListener("change", (event) => void this.toggleRequestable(event.target));
+    this.find(".request-settings-form").addEventListener("submit", (event) => void this.saveRequestSettings(event));
     root.addEventListener("click", (event) => void this.clicked(event));
     root.addEventListener("keydown", (event) => {
       const tab = event.target.closest?.('[role="tab"]');
@@ -874,4 +877,5 @@ installMixin(DioramaView.prototype, ViewObjectMethods);
 installMixin(DioramaView.prototype, ViewResidentMethods);
 installMixin(DioramaView.prototype, ViewHomeConditionMethods);
 installMixin(DioramaView.prototype, ViewJournalMethods);
+installMixin(DioramaView.prototype, ViewRequestMethods);
 installMixin(DioramaView.prototype, ViewActionMethods);

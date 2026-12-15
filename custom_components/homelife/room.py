@@ -27,11 +27,13 @@ from .const import (
     DOMAIN,
     SIGNAL_ROOM,
 )
+from .requests_rules import default_settings
 from .room_editing import EditingMixin
 from .room_environment import EnvironmentMixin, SensorSources
 from .room_lighting import LightingMixin
 from .room_onboarding import Onboarding, OnboardingMixin
 from .room_perception import PerceptionMixin
+from .room_requests import RequestsMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
@@ -73,6 +75,7 @@ class RoomRuntime(
     SnapshotMixin,
     EnvironmentMixin,
     PerceptionMixin,
+    RequestsMixin,
 ):
     """Run one room independently of connected browsers."""
 
@@ -85,6 +88,15 @@ class RoomRuntime(
         self.onboarding = Onboarding()
         self.apartment = Apartment.starter()
         self.traces: list[dict[str, Any]] = []
+        self.requests: list[dict[str, Any]] = []
+        self.request_budget: dict[str, Any] = {
+            "date": "",
+            "used": {},
+            "last_by_kind": {},
+        }
+        self.request_settings: dict[str, Any] = default_settings()
+        self._request_desire_since: dict[tuple[str, str], float] = {}
+        self._requests_checked_at: float | None = None
         self._world_dirty = False
         self.weather_entity_id: str | None = None
         self.lamp_room_id: str | None = None
@@ -132,6 +144,8 @@ class RoomRuntime(
         )
         now = dt_util.utcnow().timestamp()
         self._advance_world(now)
+        # Settle what changed while HomeLife was down, without asking anything new.
+        self._update_requests(now, create=False)
         if self._onboarding_resume():
             self._changed(now)
             return
@@ -187,6 +201,7 @@ class RoomRuntime(
             for member in self.apartment.residents.values()
         }
         self._advance_world(now)
+        self._update_requests(now)
         self._schedule_and_publish(now)
         if any(
             previous_needs.get(member.id) is None
@@ -227,6 +242,8 @@ class RoomRuntime(
                     if wake_at is not None
                     else member.reaction["until"]
                 )
+        for deadline in self._request_wake_times(now):
+            wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         # Refresh the local date even in homes without additional residents.
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         tomorrow = local.date() + timedelta(days=1)

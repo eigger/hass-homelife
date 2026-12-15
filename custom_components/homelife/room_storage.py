@@ -15,7 +15,9 @@ from .apartment import Apartment
 from .const import (
     DOMAIN,
 )
+from .requests_rules import clean_settings, default_settings
 from .room_onboarding import Onboarding, OnboardingStep
+from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
 from .simulation import RESIDENT_ID, ROOM_ID
@@ -76,6 +78,11 @@ class StorageMixin:
         self.memories = []
         self.season_marker = None
         self.unlocks = set()
+        self.requests = []
+        self.request_budget = clean_budget(None)
+        self.request_settings = default_settings()
+        self._request_desire_since = {}
+        self._requests_checked_at = None
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
@@ -137,6 +144,13 @@ class StorageMixin:
             if isinstance(unlocks, list)
             else set()
         )
+        self.request_settings = clean_settings(saved.get("request_settings"))
+        self.request_budget = clean_budget(saved.get("request_budget"))
+        self._request_desire_since = {}
+        self._requests_checked_at = None
+        restored = [clean_request(item) for item in _dict_list(saved.get("requests"))]
+        self.requests = [item for item in restored if item is not None]
+        self._trim_requests()
         # One book per resident, and only for residents who still live here.
         seen: set[str] = set()
         self.traces = []
@@ -187,4 +201,11 @@ class StorageMixin:
                 "light_id": self.onboarding.light_id,
             },
             "traces": [dict(trace) for trace in self.traces],
+            "requests": [dict(request) for request in self.requests],
+            "request_budget": {
+                "date": self.request_budget["date"],
+                "used": dict(self.request_budget["used"]),
+                "last_by_kind": dict(self.request_budget["last_by_kind"]),
+            },
+            "request_settings": dict(self.request_settings),
         }

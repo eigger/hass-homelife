@@ -223,6 +223,7 @@ class LightingMixin:
 
     @callback
     def _watch_light(self) -> None:
+        self._prune_requestable()
         if self._light_listener is not None:
             self._light_listener()
             self._light_listener = None
@@ -350,6 +351,7 @@ class LightingMixin:
                     event.data["old_state"], event.data["new_state"]
                 )
             ):
+                self._requests_state_changed(event.time_fired.timestamp())
                 self._throttle_publish()
             return
         old = _light_value(event.data["old_state"])
@@ -364,4 +366,5 @@ class LightingMixin:
             self.light = new
             self._update_onboarding(event, previous, old, new, now)
         self._react_to_lights_out(before, readers, now)
+        self._requests_state_changed(now)
         self._changed(now)
