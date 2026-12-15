@@ -310,6 +310,9 @@ async def test_book_after_offline_lights_out(
     assert await hass.config_entries.async_setup(entry.entry_id)
     client = await hass_ws_client()
     restored = await _room(client)
+    # Reading ages depend on the clock, so compare everything else.
+    for snapshot in (restored, room):
+        snapshot.pop("environment_view")
     assert restored == room
     await client.close()
 

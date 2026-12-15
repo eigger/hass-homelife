@@ -1,0 +1,532 @@
+# HomeLife 관계 시스템 설계 — 현황 분석과 로드맵
+
+> **Same environment. Different lives. Shared decisions.**
+>
+> 기준: 최초 분석 `86f7394`, **재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후)**. 이 문서는 설계 제안이며 코드 변경은 포함하지 않는다.
+>
+> **재검토 메모 (2610a2a):** #57로 주민 종류가 15종(`RESIDENT_KINDS`)으로 늘고 `PET_KINDS`(cat·dog·dog_shiba·dog_husky·fox)가 생겼으며, `scene/characters.js`가 GLB 캐릭터 모델 기반으로 재작성됐다(`mori`는 여전히 절차적 모델·전용 그룹). #56은 대시보드 카드 리소스를 자동 등록한다 — D7의 “패널·대시보드 카드에서만 노출”과 일치. 설계 변경 사항: ① 종별 기본 선호(§5.1)는 `kind` 문자열이 아니라 `PET_KINDS`/사람/로봇 범주로 유도, ② P0.5의 장면 작업은 새 `characters.js` 구조를 기준으로 한다, ③ 펫 반응(`pet_cat/pet_dog/pet_fox`)은 관계 모델(P5)의 상호작용 입력으로 그대로 사용. 그 외 결정 D1–D11과 로드맵은 유효.
+> 표기: **[확인]** 코드에서 직접 확인한 사실 · **[추론]** 코드에 근거한 추론 · **[미확인]** 이번 조사에서 확인하지 못한 항목
+
+## 0. 확정된 결정 사항 (2026-12-15)
+
+| # | 주제 | 결정 | 설계 영향 |
+| --- | --- | --- | --- |
+| D1 | 모리 모델 | **추가 주민 모델(`ResidentMember`)로 통합** | `simulation.py`의 `Resident`/`Room.advance` 생활 로직 제거, 모리는 `id="mori"`인 일반 주민 |
+| D2 | 조명 튜토리얼 | **첫 실행 온보딩으로 유지** | `Tutorial` 상태 머신은 온보딩 모듈로 분리. 책 흔적(`Trace`)은 “소등 반응” 일반 규칙의 한 결과로 재정의 |
+| D3 | 데이터 호환 | **저장 데이터 전체 리셋 허용, 마이그레이션 없음** | 새 저장 키/버전으로 시작, 구 파일은 읽지 않고 백업만. 마이그레이션 코드·테스트 불필요 |
+| D4 | 요청 설정 위치 | **HomeLife 패널 안** | 편집 모드에서 오브제별 “주민이 요청할 수 있음” 토글 + 집 설정(조용한 시간·일일 한도·재실 엔티티) |
+| D5 | 재실 판단 | **선택 사용** | 기본: 조용한 시간 + 패널 시청 여부. 사용자가 `person.*`를 고르면 `not_home`일 때 요청 생성 안 함 |
+| D6 | 다중 사용자 | **하나의 ‘집 사람’** | 관계는 주민당 1개. `response.by`에 `user_id`는 기록만 해 두어 향후 분리 가능하게 |
+| D7 | 알림 채널 | **패널 안에서만** | HA 알림·notify 연동 없음. 요청은 패널/대시보드 카드에서만 노출 |
+| D8 | 잠금장치 탭 토글 | **현재대로 유지** | 라이브 화면 직접 조작은 변경 없음. 단, **주민 요청 대상에서는 `lock` 영구 제외**(별개 경로) |
+| D9 | 벽지 해금 보상 | (기본값) 현재 도전 과제 유지, 출석·반복형으로 확장하지 않음 | 추억과의 연결은 P6에서 재검토 |
+| D10 | 리셋 허용 기간 | **P7 완료까지** 형식이 바뀌면 리셋 허용 | 각 단계는 저장 형식 버전을 올리고 구 파일은 백업 후 새로 시작. P7 완료 시점에 형식을 동결하고 이후엔 기본값 채우기 마이그레이션 |
+| D11 | 온보딩 중 모리 | **온보딩 중 모리 생활 고정** | 온보딩이 `DONE`이 될 때까지 모리는 침실 책상 독서 상태로 고정, 욕구 감소 정지. 소등 반응(흔적)은 온보딩의 마지막 단계에서만 발생 |
+
+---
+
+## 1. 기존 HomeLife 구현 현황
+
+### 1.1 전체 구조 [확인]
+
+| 영역 | 파일 | 요약 |
+| --- | --- | --- |
+| 런타임 | `room.py` `RoomRuntime` | 6개 Mixin(Storage·Lighting·Editing·Residents·Snapshot·Environment)을 합친 단일 런타임. `async_track_point_in_utc_time` 타이머로 다음 결정 시점에 깨어남. 브라우저 구독자가 없어도 진행. |
+| 모리 | `simulation.py` | `Room`/`Resident`. 피로도(fatigue) 1개 변수, `DESK/CHAIR/REST/SLEEP` 4개 활동, 조명 튜토리얼(`Tutorial`) 상태 머신, 소등 시 `Trace`(책 흔적) 생성. |
+| 추가 주민 | `routine.py`, `room_snapshot.py::_evaluate_residents` | `energy/hunger/fun` 3개 욕구, 성격 `calm/playful/social`, 습관 카운터, 주민 간 `affinity`(함께 보낸 초). 15분(`STEP`) 단위 결정, 최대 7일 오프라인 보정. |
+| 환경 인식 | `room_environment.py`, `room_snapshot.py` | 구역/오브제 연결 센서 인덱싱, 방 온도(`_room_temperatures`), 날씨 상태, 조명 점등 방(`_lit_rooms`), 연결 기기 상태(TV·미디어·팬·냉난방·청소기·창문) 반응, 내일 비 예보(`weather.get_forecasts`, 10분 캐시). |
+| 기기 제어 | `room_lighting.py`, `websocket.py` | 모든 실제 제어는 WebSocket 명령(`light`, `toggle_object`, `set_fixture` 계열)에서만 발생, `@require_admin` + 사용자 `Context`로 서비스 호출. 주민 로직에는 서비스 호출 경로가 없음. |
+| 상호작용 | `room_residents.py::async_interact_resident` | `greet/play/pet`, 60초 쿨다운, `player_bond` +1(최대 100), 15초 반응 표시, `play/pet` 시 `fun` 증가. |
+| 기록 | `room_residents.py` | `journal`(최대 100), `memories`(최대 100). 기억은 `habit:<activity>`(습관 4회 이상), `friend:<id>`(공유 1시간 이상) 마일스톤과 계절 변화 일지. 보상으로 벽지 `unlocks`(blush/lavender/gold). |
+| 저장 | `room_storage.py` | HA `Store` v3, 마이그레이션·백업·부분 복원. 사진 앨범은 브라우저 `localStorage`(`memory-album.js`, 최대 8장). |
+| 표현 | `frontend/` | Three.js 디오라마, `resident-thought.js`(스냅샷에서 즉석 도출하는 비영속 생각 풍선), `view/home-conditions.js`(집 상태 묻기, 비 예보·열린 창문 안내). |
+| 테스트 | `tests/components/homelife/*` (약 90개), `tests/frontend/*.mjs` | 루틴·저장·편집·주민·환경 단위 테스트, 프런트 모듈 테스트, 브라우저 테스트. |
+
+### 1.2 세계관 관점의 핵심 관찰
+
+1. **자율 생활의 골격은 이미 있다.** [확인] 백엔드 타이머 기반 시뮬레이션, 오프라인 보정, 욕구·성격·습관·가구 선택이 존재한다. “화면을 열면 이미 살아 있는 세계”라는 전제는 기술적으로 충족된다.
+2. **환경 공유는 “반응”까지는 있지만 “경험”은 아니다.** [확인] 추위(`<19°C`)·더위(`>27°C`)·비·소등·TV·음악·창문에 반응해 활동이 바뀐다. 그러나 임계값은 전 주민 공통 상수이고, 불편이 **얼마나 오래** 지속됐는지, 무엇을 **원했는지**는 상태로 남지 않는다.
+3. **의사소통은 프런트엔드의 일회성 안내다.** [확인] 비 예보·열린 창문 안내는 브라우저별 `localStorage`로 중복을 막고, 생각 풍선은 매 스냅샷에서 다시 계산된다. 백엔드에 “요청” 개념도, 응답 이력도 없다.
+4. **사용자 관계는 단일 수치다.** [확인] `player_bond`/`mori_player.bond`는 탭할 때마다 +1 되는 0–100 정수이고 행동 변화로 이어지지 않는다. 설계 원칙 §6·§11과 정면으로 충돌한다.
+5. **기억은 마일스톤 로그다.** [확인] 습관 4회(15분 단위이므로 약 1시간이면 달성)·우정 1시간이 기준이라 거의 모든 주민이 초반에 같은 기억을 얻는다. 실제 환경 사건(첫눈, 열대야 등)과 연결된 기억은 없다.
+6. **권한 경계는 건강하다.** [확인] 주민 결정 코드 경로(`simulation.py`, `routine.py`, `_evaluate_residents`)는 HA 서비스를 호출하지 않는다. 다만 라이브 화면에서 **잠금장치(`lock`)를 탭 한 번으로 토글**할 수 있다(`TOGGLEABLE_ENTITY_DOMAINS`) — 생명체 권한 문제는 아니지만 §9 안전 원칙상 검토가 필요하다.
+7. **LLM 의존 없음.** [확인] 모든 결정·대사는 결정적 규칙 + 번역 문자열. 원칙 §10과 일치.
+
+---
+
+## 2. 핵심 세계관 및 설계 철학 정리
+
+| 원칙 | HomeLife에서의 해석 | 설계 규칙 |
+| --- | --- | --- |
+| 환경 공유 | 같은 비, 같은 온도, 같은 밤을 겪는다 | 모든 환경 입력은 출처(`real` / `estimated` / `virtual`)와 신선도를 가진다 |
+| 자율성 | 사용자를 기다리지 않는다 | 요청은 행동 후보 중 하나일 뿐, 자가 해결이 항상 먼저 평가된다 |
+| 제한된 제어 | 가상 세계는 자유, 현실은 부탁 | 주민 코드 경로에서 HA 서비스 호출 금지(테스트로 강제) |
+| 의사소통 | 요구보다 교감 | 메시지 중 행동 요청은 소수, 나머지는 공유·감사·회상 |
+| 적응 | 거절돼도 산다 | 거절·무응답은 “그 방법의 기대값”만 낮추고 관계 점수를 깎지 않는다 |
+| 기억과 성장 | 집마다 다른 존재가 된다 | 단기(기분) / 중기(선호 학습) / 장기(성격 드리프트, 추억)를 분리 |
+| 안전 | 재미를 위해 생활을 희생하지 않는다 | 요청 가능 기기는 사용자 허용 목록(옵트인), 서버에서 재검증 |
+
+**한 줄 정의:** 주민은 *같은 환경 데이터를 감각으로 받아* *자기 선호로 불편을 느끼고*, *스스로 먼저 적응한 뒤*, *필요할 때만 사용자에게 부탁하며*, *그 결과를 기억해 다음 삶을 바꾼다*.
+
+---
+
+## 3. 현재 구현과 목표 시스템의 차이 (Gap Analysis)
+
+분류: ✅ 이미 구현 · 🟡 부분 구현 · 🔧 기존 기능 확장 · 🆕 신규 · ⚠️ 기존 구조와 충돌 · ❓ 추가 검토
+
+| 항목 | 분류 | 근거 | 조치 |
+| --- | --- | --- | --- |
+| 브라우저 종료 후 생활 지속 | ✅ | `RoomRuntime._tick`, `_schedule_and_publish` | 유지 |
+| HA 재시작 후 복원 | ✅ | `room_storage.py` v3, 오프라인 7일 보정 | 신규 상태도 같은 경로로 |
+| 시간·계절·일출몰 | 🟡 | `_season`, 프런트 `sun.sun` 사용. 백엔드 행동엔 `sun` 미사용 | 백엔드 인식층에 일조 상태 추가 |
+| 날씨 | 🟡 | `_weather_condition` (비·눈 → 창가) | 인식층으로 이동, 계절 첫 사건 감지에 활용 |
+| 실내 온도 | 🟡 | `_room_temperatures`, 고정 19/27°C | 주민별 선호 범위로 대체 🔧 |
+| 습도·조도·커튼·재실 | 🆕 | 습도는 표시용 문자열만, `person.*`/조도/커튼(비-창문 cover) 미사용 | 인식층 신규 |
+| 실제/추정/가상 데이터 구분 | 🟡 | 가상 조명(`entity_id=None, on`) vs 실제 조명 구분만 | 모든 신호에 `source` 태그 🔧 |
+| 욕구 | 🟡 | 모리=fatigue, 주민=energy/hunger/fun | “쾌적(comfort)” 욕구를 누적형으로 추가 🔧 |
+| 감정·기분 | 🆕 | 없음(생각 풍선은 즉석 도출) | 단기 mood(valence/arousal) 신규 |
+| 성격 | 🟡 | 3종, id 해시로 고정 배정 | 성격 = 특성 벡터로 확장, 기존 3종은 프리셋 🔧 |
+| 환경 선호 | 🆕 | 없음 | 주민별 선호 범위 + 학습 |
+| 자가 적응 행동 | 🟡 | `cold_rest`, `hot_rest`, 침대·에어컨 쪽으로 이동 | “담요·따뜻한 음료·자리 이동” 가상 대처로 명명·확장 🔧 |
+| 환경 변경 요청 | 🆕 | 없음 | 백엔드 `RequestsMixin` 신규 |
+| 요청 응답 UI | 🆕 | 없음(안내는 닫기만 가능) | 라이브 화면 요청 카드 |
+| 실제 변화 확인 후 확정 | 🟡 | 튜토리얼이 조명 상태 피드백·context로 확인(`_update_tutorial`) | 이 패턴을 요청 해결 검증으로 일반화 🔧 |
+| 반복·과다 알림 제한 | 🟡 | 프런트 `localStorage` 기반 날짜별 1회 | 백엔드 예산·쿨다운으로 이전 ⚠️(브라우저별 상태 → 서버 상태) |
+| 관계 모델 | ⚠️ | `player_bond` 단일 수치, 탭 반복으로 상승 | 다차원 모델로 대체(D3에 따라 기존 값은 버림) |
+| 상호작용 기억 | 🆕 | 일지에 상호작용 기록 없음 | 의미 있는 상호작용만 에피소드화 |
+| 추억(환경 사건) | 🆕 | 계절 일지만 | 에피소드 기억 + 선별·중복 제거 |
+| 장기 성장 | 🟡 | 습관 카운터, 주민 간 affinity | 선호 드리프트, 습관 → 루틴 반영 🔧 |
+| 보상·도전 과제 | ❓ | 벽지 해금 | 유지하되 출석·반복형으로 확장하지 않음 |
+| 사진 | 🟡 | 브라우저 로컬 8장 | 추억과 연결은 메타데이터만(서버엔 사진 미저장) ❓ |
+| 실제 기기 제어 보안 | 🟡 | `require_admin`, 사용자 context. 잠금장치 탭 토글 허용 | 요청 경로는 별도 허용 목록, 잠금장치 토글 확인 단계 검토 ⚠️ |
+| 모리 vs 추가 주민 이원화 | ⚠️ | 서로 다른 모델·스케줄러 | D1: 모리를 `ResidentMember`로 통합, 튜토리얼은 온보딩 모듈로 분리 |
+| 오프라인 보정 시 환경 | 🟡 | `advance_needs` 오프라인은 환경 없이 계산 | 의도된 단순화. 요청은 오프라인 중 생성하지 않음 |
+| LLM | ✅(미사용) | — | 선택적 문장 다듬기만, 기본 off |
+
+---
+
+## 4. 권장 시스템 아키텍처
+
+### 4.1 대안 비교
+
+| 대안 | 설명 | 장점 | 단점 |
+| --- | --- | --- | --- |
+| A. 프런트 확장 | 요청·관계를 `home-conditions.js`처럼 브라우저에서 계산 | 빠름 | 브라우저 꺼지면 없음, 브라우저마다 다른 상태, 서버 권한 검증 불가 → **철학 위배** |
+| B. 별도 엔진 모듈 | `agent/` 패키지로 인식·결정·기억을 새로 작성 | 깔끔한 분리 | 기존 `_evaluate_residents`와 중복, 대규모 리라이트 |
+| **C. 기존 Mixin 패턴 확장 (권장)** | `RoomRuntime`에 `PerceptionMixin`, `RequestsMixin`, `RelationshipMixin`을 추가하고 순수 규칙은 `simulation.py`/`routine.py` 옆의 순수 모듈로 | 기존 타이머·저장·스냅샷·구독 재사용, 순수 함수 단위 테스트 용이 | `RoomRuntime`이 더 커짐 → 순수 모듈로 로직을 빼서 Mixin은 얇게 유지 |
+
+### 4.2 권장 구조
+
+```
+                 Home Assistant 상태 (sensor, climate, weather, sun, person, light, cover, media)
+                                   │  async_track_state_change_event (기존 _watch_light 확장)
+                                   ▼
+ ┌─────────────── PerceptionMixin (room_perception.py) ────────────────┐
+ │ EnvironmentView: 방별 {temp, humidity, lux, lit, curtain, music,    │
+ │   window_open} + 집 {weather, sun, season, occupancy}               │
+ │ 각 값 = Reading(value, source=real|estimated|virtual, age, valid)   │
+ └──────────────────────────────┬──────────────────────────────────────┘
+                                ▼
+ ┌──── 순수 규칙 (feelings.py / requests_rules.py / memory_rules.py) ──┐
+ │ comfort(preference, reading) → discomfort, need                    │
+ │ mood 갱신, 자가 대처 선택, 요청 적합도 점수, 추억 후보 판정           │
+ └───────┬───────────────────┬──────────────────────┬─────────────────┘
+         ▼                   ▼                      ▼
+ _evaluate_residents   RequestsMixin           RelationshipMixin / Memory
+ (기존, 활동 선택에     (room_requests.py)       (room_relationship.py)
+  comfort/mood 반영)    상태 머신·예산·검증       관계 차원·에피소드 기억·선호 학습
+         │                   │                      │
+         └─────────┬─────────┴──────────┬───────────┘
+                   ▼                    ▼
+          snapshot()  →  SIGNAL_ROOM  →  프런트(요청 카드, 말풍선, 추억)
+                   │
+                   └─ WebSocket: respond_request(accept|defer|decline|accept_and_apply)
+                          └─ SafetyPolicy.validate() → 기존 사용자 context 서비스 호출 경로
+```
+
+**원칙:** 순수 모듈은 `hass`를 모르고(테스트 용이), HA 서비스 호출은 오직 `websocket.py`에서 사용자 명령을 받은 경우에만 `SafetyPolicy`를 거쳐 실행한다.
+
+### 4.3 책임 영역 매핑
+
+| 책임 영역 | 기존 | 제안 |
+| --- | --- | --- |
+| Environment Perception | `room_environment.py`, `_room_temperatures`, `_weather_condition`, `_lit_rooms` | `room_perception.py`로 정규화·출처 태그 통합(기존 함수는 위임) |
+| Internal State | `ResidentMember` 욕구, 모리 `Resident` | `comfort` 욕구, `mood`, `preferences` 필드 추가 |
+| Decision System | `_evaluate_residents`, `choose_activity`, `Room.advance` | 고정 임계값을 선호 기반 불편도로 교체, 요청은 별도 후보 |
+| Request Management | 없음 | `room_requests.py` + `requests_rules.py` |
+| Communication | `strings.js`, `resident-thought.js`, `home-conditions.js` | 백엔드가 `message{kind, key, params}` 생성, 프런트는 문장만 렌더 |
+| Relationship | `player_bond` | `room_relationship.py` 다차원 모델 |
+| Experience Memory | `journal`, `memories`, `memory_marks` | 에피소드 스키마 확장, 선별·망각 |
+| Adaptation | 습관 카운터 | 선호 학습(EMA), 요청 방식 학습 |
+| Safety Policy | `require_admin`, 도메인 화이트리스트 | `safety.py` 요청 허용 목록·범위·조용한 시간 |
+| Presentation | 디오라마, 생각 풍선, 안내 | 요청 카드, 추억 카드 (패널·대시보드 카드 안에서만, D7) |
+
+---
+
+## 5. 생명체의 자율 행동 결정 설계
+
+### 5.1 내부 상태 (3개 시간 축)
+
+| 축 | 변수 | 변화 속도 | 저장 |
+| --- | --- | --- | --- |
+| 단기 | `mood.valence`(-1..1), `mood.arousal`(0..1), 현재 `discomfort{kind: 0..100, since}` | 분 | 저장(복원 시 감쇠) |
+| 중기 | 욕구 `energy/hunger/fun` + **신규 `comfort`**, 습관, 대처 방법별 기대값 | 시간~일 | 저장 |
+| 장기 | 성격 특성, 환경 선호(온도·밝기·소리·햇빛), 추억, 관계 | 주~월 | 저장 |
+
+**성격 특성 벡터 [제안]**: `sociability`, `activity`, `sensitivity`(불편 민감도), `independence`(요청보다 자가 해결 선호), `curiosity`. 기존 `calm/playful/social`은 프리셋 값으로 매핑하여 호환한다. 신규 주민은 프리셋 + 작은 시드 편차(해시 기반, 결정적).
+
+**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감).
+
+### 5.2 결정 루프 (기존 `_evaluate_residents`에 끼워 넣기)
+
+```
+1. 인식: EnvironmentView에서 현재 방 Reading 읽기 (invalid → 해당 축 '중립' 처리)
+2. 불편도: d_kind = sensitivity × distance(reading, preference)  (출처가 estimated면 가중치↓, virtual이면 가상 세계 내 불편으로만 사용)
+   discomfort.kind 는 시간 누적(지속 시간 반영), 해소 시 빠르게 감쇠
+3. 행동 후보 점수:
+   - 기존 욕구 활동 (sleep/cook/play/rest/read/...)
+   - 자가 대처: 담요/따뜻한 음료/옷 갈아입기/더 쾌적한 방으로 이동/창가로 가기
+   - 요청 (RequestsMixin 의 적합도 점수가 임계 이상일 때만 후보로 등장)
+   score = 욕구 긴급도 + 성격 가중 + 습관 보너스 + 대처 기대값(학습) + 결정적 지터(id·시간 슬롯 해시)
+4. 선택: 최고 점수 (동점은 기존처럼 id 순서/슬롯으로 결정적)
+5. 결과 반영: mood 갱신, 습관·기대값 갱신, 추억 후보 판정
+```
+
+**동일 환경·다른 행동 보장:** 같은 18°C에서도 `ideal 22, sensitivity 0.8, independence 0.2` 주민은 요청 후보가 뜨고, `ideal 20, independence 0.9` 주민은 담요로 해결한다. 결정적 지터는 기존 `seed = sum(ord(ch))` 방식을 재사용해 테스트 재현성을 지킨다.
+
+**모리 (D1·D2 반영):** 모리는 `id="mori"`인 `ResidentMember`가 되어 같은 욕구·성격·선호·요청·관계·기억 규칙을 따른다. 기존 성격은 독서 애호(`traits.curiosity` 높음, 책상·책장 선호, 독서 중 밝기 선호 높음) 프리셋으로 표현한다.
+
+- **소등 반응 일반화:** 기존 `Room.lights_out`의 세 갈래(피곤 → 수면 / 의자 있음 → 독서 의자로 / 의자 없음 → 책 두고 휴식)는 “독서 중 방이 어두워짐” 이벤트에 대한 일반 반응 규칙으로 옮기고, 모든 주민에게 적용한다. 피로도는 `energy`로 대체(`SLEEPY=60` ↔ `energy < 40` 근사).
+- **흔적(Trace):** 책 흔적은 “소등 반응이 남긴 소품”으로 일반화한다(`{resident_id, prop: "book", location, reason, at}`). 모리 외 주민도 흔적을 남길 수 있다.
+- **온보딩:** `Tutorial`(CONNECT → GAME_ON → EXTERNAL_OFF → DONE)은 `onboarding.py`로 분리해 첫 실행 시 모리가 진행하는 안내 이벤트로 유지한다. D11에 따라 온보딩이 `DONE`이 될 때까지 모리는 침실 책상 독서 상태로 고정되고 욕구는 줄지 않는다(다른 주민은 정상 생활). 마지막 단계(실제 스위치로 소등)에서 소등 반응 규칙이 한 번 실행되어 책 흔적을 남기고, 그 순간부터 모리는 일반 주민 결정 루프에 합류한다. 완료 후에는 일반 요청 시스템이 이어받는다(예: 독서 중 어두움 → “불을 조금 켜줄 수 있어?”).
+- **방문(`_resident_visit`):** 모리 전용 방문 연출은 일반 주민의 방 이동(`resident_room`)으로 대체한다.
+
+---
+
+## 6. 환경 변경 요청 시스템 상세 설계
+
+### 6.1 요청이 생기는 이유 (규칙)
+
+요청 적합도 `R`은 다음이 **모두** 만족될 때만 계산한다(게이트):
+
+- 불편이 실재: 해당 축 `discomfort ≥ 임계` 이고 `지속 ≥ 최소 시간`(예: 온도 20분, 조명 3분)
+- 자가 대처를 이미 시도했거나 불가(예: 담요 사용 후에도 지속)
+- **요청 가능한 실제 기기**가 해당 방에 연결되어 있고 사용자 허용 목록에 있음
+- 입력 Reading이 `real`이고 유효(추정·가상 데이터로는 현실 요청 금지)
+- 사용자 응답 가능성(D5): 조용한 시간 아님. 사용자가 재실 엔티티(`person.*`)를 골랐다면 `home`일 때만, 고르지 않았다면 시간 제한만 적용. 요청은 패널에서만 보이므로(D7) 패널을 열지 않으면 Pending 상태로 조용히 만료된다
+- 예산: 주민별·집 전체 일일 한도, 같은 종류 쿨다운, 동시 Pending 1건/주민·1종류/집
+
+게이트 통과 후 `R = discomfort_weight × (1 − independence) × 기대수락률(kind) × 관계계수`. 임계를 넘으면 요청이 **행동 후보**로 등장한다(항상 선택되지는 않음).
+
+### 6.2 상태 머신
+
+```
+                ┌──────────── purpose_gone (환경이 자연히 해결 / 불편 소멸 / 주민 수면) ─────────┐
+                │                                                                            ▼
+  [Pending] ──accept──▶ [Accepted] ──verified(실제 상태 변화)──▶ [Resolved]              [Cancelled]
+     │  │                    │  └──timeout(verify_window)──▶ [Expired]
+     │  ├──defer(until)──▶ [Deferred] ──until 도래 & 여전히 필요──▶ [Pending]
+     │  │                      └──purpose_gone──▶ [Cancelled]
+     │  ├──decline──▶ [Declined]  (종단)
+     │  ├──verified(응답 없이 환경 변화)──▶ [Resolved] (resolution = "naturally")
+     │  └──ttl 초과──▶ [Expired]  (종단)
+     └──purpose_gone──▶ [Cancelled]
+```
+
+| 상태 | 의미 | 주민 측 반응 |
+| --- | --- | --- |
+| Pending | 응답 대기 | 자가 대처 지속(요청이 생활을 멈추지 않음) |
+| Accepted | 사용자가 수락 — **아직 결과 아님** | 기대 표현(“고마워, 기다릴게”) |
+| Deferred | 나중에 | 다른 활동으로 전환, `until`에 재평가 |
+| Declined | 거절 | 대체 대처 선택, 해당 kind 기대수락률만 소폭 하향 |
+| Resolved | 실제 환경 변화 확인 또는 목적 충족 | 기분 상승, 수락 경로였다면 감사·추억 후보 |
+| Expired | TTL/검증 시간 초과 | 조용히 적응, 감정 압박 없음 |
+| Cancelled | 필요 소멸 | 표시 제거 |
+
+**검증 규칙(목적 술어):** 요청은 `purpose`를 가진다. 예: `{axis: "temperature", room: "bedroom", direction: "up", target_delta: 1.0}` → 방 온도가 요청 시점 대비 +1°C 이상 **또는** 연결 `climate`가 `hvac_action=heating`이고 setpoint ≥ 선호 하한. 조명: 해당 방 `_lit_rooms` 포함. 커튼: cover `open`. 음악: media_player `playing`. 수락 여부와 무관하게 같은 술어로 판정한다 — 기존 튜토리얼의 “명령 후 실제 상태 피드백 확인” 패턴(`_update_tutorial`)을 일반화한 것.
+
+**타임아웃 기본값 [제안]:** Pending TTL 45분, Accepted 검증 창 20분(온도는 40분), Deferred 최대 3시간.
+
+### 6.3 사용자 응답 방식
+
+- **수락**: “내가 할게” — 서버는 아무 것도 제어하지 않고 검증만 기다린다.
+- **수락하고 실행**(옵션): 기존 `toggle_object`/`set_fixture`와 같은 사용자 context 경로로, `SafetyPolicy`가 허용한 **단일 동작**만 실행(예: 조명 on, setpoint +1°C, 커튼 open). 성공 여부는 여전히 상태 변화로 판정.
+- **나중에**: 30분/1시간/오늘 밤 선택.
+- **거절**: 사유 선택(선택 사항: “지금은 안 돼”, “이 온도가 좋아”) — 후자는 **사용자 선호 학습** 입력.
+
+### 6.4 표현 예 (성격·관계에 따른 변주)
+
+| 상황 | 독립적·낯가림 | 사교적·친숙 |
+| --- | --- | --- |
+| 18°C, 독서 중 | (요청 없음) 담요를 덮는다 | “방을 조금 따뜻하게 해줄래? 손이 시려서 책장이 안 넘어가.” |
+| 거절 후 | “괜찮아, 차 한 잔 하지 뭐.” | “알았어! 대신 이불 속에서 읽을게.” |
+| 자연 해결 | (말 없이 의자로 이동) | “어, 따뜻해졌다. 해가 들어왔나 봐.” |
+
+문장은 `strings.js`의 `request_<kind>_<variant>` 키로 관리하고, 백엔드는 `{kind, variant, params}`만 보낸다(다국어·LLM 비의존).
+
+---
+
+## 7. 사용자와 생명체의 관계 및 기억 모델
+
+### 7.1 관계 차원 (주민 × 사용자 1쌍)
+
+| 차원 | 의미 | 갱신 | 행동으로 드러나는 방식 |
+| --- | --- | --- | --- |
+| `familiarity` | 함께한 시간 | 패널 관찰 시간(구독 중 시간), 의미 있는 상호작용. **탭 횟수가 아닌 일 단위 상한** | 인사 빈도, 다가와서 말 걸기, 말투 변주 |
+| `trust` | 부탁해도 괜찮다는 감각 | Resolved(수락 경로) ↑, Declined는 **변화 없음**, Expired 미미 ↓ 후 하한 | 요청 문장 직접도, 사소한 요청 허용 |
+| `understanding` | 사용자 취향·생활 이해 | 거절 사유 “이 온도가 좋아”, 사용자가 실제 설정하는 setpoint 분포, 활동 시간대 히스토그램(24칸) | 사용자 선호 범위 안이면 요청 대신 자가 대처, 사용자가 쉬는 시간대에 이야기 |
+| `shared` | 공유된 경험 목록 | 추억 생성 시 참조 id 추가 | 회상 대사, 추억 앨범 |
+| `independence` | 주민의 자립 성향(성격+경험) | 요청 없이 해결한 성공 경험 ↑ | 요청 빈도 자연 감소 |
+
+- 기존 `player_bond`·`mori_player`는 제거한다(D3: 값 이관 없음). UI의 단일 “친밀도 바”도 제거하고 관계는 행동과 대사로 드러낸다.
+- 관리자 사용자가 여럿이어도 관계는 주민당 하나의 ‘집 사람’과의 관계다(D6). 응답 레코드에는 `user_id`만 기록해 두어 나중에 분리할 수 있게 한다.
+- **거절은 관계를 해치지 않는다**: 거절은 `expected_accept[kind]`(요청 방식 학습)만 바꾼다. 관계 차원은 거절로 감소하지 않는다.
+
+### 7.2 기억 계층
+
+| 계층 | 기존 | 제안 |
+| --- | --- | --- |
+| 활동 로그 | `journal`(100) | 유지. 단순 사건·상태 변화 기록 |
+| 에피소드 기억 | `memories`(100, 마일스톤) | 스키마 확장: `{id, resident_ids, kind, at, room_id, env{weather, temp, season, time_of_day}, activity, mood, request_id?, salience, dedupe_key, pinned}` |
+| 의미 기억(학습) | `habits`, `affinity` | `preferences`, `expected_accept`, `user_rhythm`(24칸), `coping_value` |
+
+**선별 규칙(살리언스):** `salience = 희소성(첫 X, 계절 최초, 기록적 값) + 감정 강도(|Δmood|) + 사용자 관여(요청 해결, 상호작용) + 관계 단계 전환`. 임계 이상만 기억.
+
+**추억 후보 예:** 계절 첫눈(weather `snowy` 최초/시즌), 열대야(밤 최저 실내 ≥ 27°C 지속), 비 오는 날 창가 30분 이상, 첫 수락-해결 요청, 처음 함께 들은 음악(media `playing` + 주민 `music` 활동 첫 발생), 같은 가구를 N일 사용.
+
+**중복 제거·요약·망각:** `dedupe_key`(예: `first_snow:2026-winter`)로 1회만. 같은 종류 반복은 카운트만 증가시켜 “올겨울 창가에서 비를 다섯 번 봤다”로 요약. 주민당 상한(예: 60) 초과 시 `salience × 시간감쇠`가 가장 낮은 비고정 항목부터 삭제. “첫 ~” 기억은 자동 `pinned`.
+
+**사진 연동:** 사진 본문은 계속 브라우저 로컬. 사진에 촬영 시점 `memory_id`만 붙여 앨범에서 추억 카드와 이어 보기(서버로 이미지 전송 없음).
+
+---
+
+## 8. 대표 사용자 경험 시나리오
+
+1. **추운 저녁의 독서.** 19:40 서재 18.2°C(실제 센서). 모리는 책상에서 읽다 담요를 덮는다(자가 대처). 25분 뒤에도 불편 지속, 사용자 재실, 서재에 허용된 `climate` 존재 → “방을 조금 따뜻하게 해줄래?” 요청 카드. 사용자는 수락하고 직접 온도조절기를 올린다. 30분 뒤 19.5°C 확인 → Resolved, 모리는 담요를 개고 “따뜻해졌다, 고마워.” 처음 있는 일이라 추억 “네가 데워 준 서재”가 남는다.
+2. **같은 날, 다른 주민.** 같은 거실 18°C에서 고양이 ‘보리’(독립성 높음)는 요청 없이 햇빛 드는 창가로 이동한다. 사용자는 두 주민의 다른 선택을 본다.
+3. **거절과 적응.** 사용자가 “이 온도가 좋아”로 거절. 모리는 차를 끓이고 계속 읽는다. 일주일 동안 같은 거절이 반복되자 `understanding`이 사용자 선호 20°C를 학습, 이후 20°C에서는 요청하지 않고 처음부터 담요를 챙긴다. 대사: “요즘은 담요가 익숙해.”
+4. **자연 해결.** 요청 대기 중 아침 해가 들어 온도가 올라감 → Resolved(naturally). 감사 대신 “해가 들어왔어.” 관계 변화 없음, 추억 후보 아님.
+5. **첫눈.** 사용자가 출근 중일 때 첫눈. 주민들은 창가에 모이고 에피소드가 저장된다. 저녁에 패널을 열면 “오늘 첫눈 봤어?” 회상 말풍선과 추억 카드.
+6. **오래 함께한 뒤.** 석 달 후, 사용자가 주로 22시에 패널을 연다는 것을 학습(`user_rhythm`). 그 시간에 맞춰 오늘 있었던 일 한 가지를 이야기한다. 요청 빈도는 첫 달의 절반 이하.
+
+---
+
+## 9. 데이터 모델 및 상태 머신
+
+### 9.1 저장 형식 (새 형식, D3에 따라 구 데이터와 비호환)
+
+```text
+# ResidentMember 확장 (apartment.py)
+traits: dict[str, float]            # sociability, activity, sensitivity, independence, curiosity
+preferences: dict[str, Any]         # {"temperature": {"ideal": 22.0, "tolerance": 2.0}, "light": {...}, "sunlight": 0.6, "music": 0.4}
+comfort: float = 80.0               # 신규 욕구
+mood: dict[str, float]              # {"valence": 0.0, "arousal": 0.3, "at": ts}
+discomfort: dict[str, dict]         # {"cold": {"level": 40, "since": ts}}
+coping_value: dict[str, float]      # {"blanket": 0.6, "request:heat": 0.5, ...}
+relationship: dict[str, Any]        # {"familiarity", "trust", "understanding": {...}, "independence"}
+
+# RoomRuntime 루트 필드
+requests: list[dict]                # 활성 + 최근 종단 N건(예: 50)
+request_budget: dict                # {"date": "2026-12-15", "used": {resident_id: n}, "last_by_kind": {...}}
+user_rhythm: list[float]            # 24칸, 관찰 시간 EMA
+settings: {"requests": {            # 패널에서 편집 (D4)
+  "quiet_hours": ["23:00", "08:00"], "daily_limit": 3,
+  "presence_entity": None,          # 선택한 person.* (D5)
+}}
+# 오브제별 허용: apartment.requestable = {"furniture:<id>": ["turn_on", "turn_off"], "light:<id>": [...]}
+```
+
+```text
+# 요청 레코드
+{
+  "id": "rq_...", "resident_id": "mori", "kind": "heat",
+  "room_id": "study", "entity_id": "climate.study",
+  "purpose": {"axis": "temperature", "direction": "up", "baseline": 18.2, "target_delta": 1.0},
+  "state": "pending", "created_at": ts, "updated_at": ts,
+  "expires_at": ts, "defer_until": None, "verify_until": None,
+  "response": {"by": user_id, "action": "accept", "reason": None, "at": ts},
+  "resolution": None | "verified" | "naturally" | "timeout" | "purpose_gone",
+  "message": {"key": "request_heat", "variant": "warm_direct", "params": {...}},
+}
+```
+
+모리는 `apartment.residents["mori"]`의 일반 주민이다. 루트의 `room`(모리 `Resident`·`Trace`·`chair_spot`)과 `mori_player`는 없어지고, 루트에는 `onboarding: {state, light_id, confirm...}`과 `traces: list`가 남는다. 관계는 주민당 1개(`ResidentMember.relationship`, D6).
+
+### 9.2 저장 형식 전환 (D3: 리셋, 마이그레이션 없음)
+
+- 새 저장 키(예: `homelife.world`)와 버전 1로 시작한다. 구 `homelife.room` v3 파일은 **읽지 않는다**.
+- 첫 로드 시 구 파일이 있으면 기존 `_async_preserve_file` 경로로 한 번 백업만 하고(되돌리기용), 기본 집 + 모리로 새 세계를 만든다. 일지에 “새 세계 시작” 항목 1건.
+- `room_storage.py`의 v1→v3 마이그레이션 코드, 부분 복원 분기, 관련 테스트는 제거 대상(정리 범위 축소).
+- D10: P7 완료 전까지는 단계마다 형식이 바뀌면 버전을 올리고 같은 방식(백업 후 새 세계)으로 리셋한다. 리셋이 일어나면 일지와 패널에 “새 세계 시작” 안내를 보여준다. P7 완료 시 형식을 동결하고, 이후에는 새 필드에 기본값을 채우는 마이그레이션만 쓴다.
+- 재시작 복원: `requests` 중 `pending/accepted/deferred`는 재시작 동안 지난 시간 기준으로 즉시 재평가(만료·검증·취소). 공백은 `Expired`로 정리(사용자 압박 없음).
+
+---
+
+## 10. 실제 기기 제어 권한 및 안전 정책
+
+| 규칙 | 구현 위치 |
+| --- | --- |
+| 주민 결정 코드에서 HA 서비스 호출 금지 | 순수 모듈은 `hass` 비참조 + 테스트로 `hass.services.async_call` 미호출 검증 |
+| 실제 변경은 사용자 명령 또는 사용자 사전 설정만 | `websocket.py` `respond_request`(`@require_admin`, 사용자 `Context`) |
+| 요청 가능 기기 = 사용자 허용 목록(기본 비어 있음, 옵트인) | `safety.py` `allowed(entity_id, action)` |
+| 민감 도메인 영구 제외 | `lock`, `alarm_control_panel`, `garage_door` cover, `siren`, `valve`, 차고·현관 관련 `cover` |
+| 냉난방 범위 | 사용자 설정 min/max setpoint, 1회 변경폭 ≤ 1.5°C, `hvac_mode` 전환은 요청 대상 아님(기본) |
+| 조명·미디어 | 조명 on/off/밝기 단계, 미디어는 재생/일시정지만(볼륨·소스 변경 제외) |
+| 서버측 재검증 | 실행 직전 `entity_id`가 요청 레코드와 일치하는지, 허용 목록·범위 재확인(프런트 값 불신) |
+| 알림 제한 | 일일 집 전체 N건(기본 3), 주민별 1건, 같은 kind 쿨다운 3시간, 동시 Pending 1건/kind |
+| 조용한 시간·부재 | 기본 23:00–08:00 생성 금지, 사용자가 재실 엔티티를 골랐을 때만 `not_home`이면 생성 금지(D5) |
+| 알림 채널 | 패널·대시보드 카드 안에서만 노출. HA 알림·notify 서비스 호출 없음(D7) |
+| 실패 처리 | 서비스 호출 예외는 요청 상태를 바꾸지 않고 사용자에게 오류 표시, 검증은 계속 상태 변화로만 |
+| 데이터 최소화 | 원시 센서 이력을 저장하지 않음. 저장하는 것은 요약값(선호, 24칸 리듬, 기억의 환경 요약) |
+| 외부 전송 없음 | LLM·클라우드 기본 미사용. 향후 LLM 표현 기능은 옵트인 + 전송 필드 명시 |
+
+**기존 기능과의 관계(D8):** 라이브 화면에서 사용자가 직접 `lock`을 탭해 토글하는 동작은 그대로 유지한다. 이는 사용자 본인의 직접 조작이고, 주민 요청 경로와는 분리된다. 요청 허용 목록 UI에서는 `lock`을 선택지로 보여주지 않으며, 서버도 요청 경로에서 `lock`을 거부한다.
+
+---
+
+## 11. 기존 코드 변경 범위
+
+| 파일 | 변경 |
+| --- | --- |
+| `simulation.py` | 모리 생활 로직(`Resident`, `Room.advance`, 고정 좌표) 제거. 소등 반응 규칙은 `feelings.py`로, `Tutorial`은 `onboarding.py`로 이동 (D1·D2) |
+| `apartment.py` | `ResidentMember` 필드 추가, 기본 집에 모리를 주민으로 생성, `requestable` 오브제 허용 목록 |
+| `room.py` | Mixin 등록, `_tick`/`_schedule_and_publish`에 요청 만료·검증 시점 웨이크업 추가 |
+| `room_environment.py` | 신호 수집 확장(습도·조도·sun·person·커튼) 또는 `room_perception.py`로 위임 |
+| `room_snapshot.py` | `_evaluate_residents`의 고정 19/27°C → 선호 기반 불편도, 자가 대처 활동, 스냅샷에 `requests`·`messages`·`relationship` 추가 |
+| `room_lighting.py` | `_light_changed`에서 요청 검증 훅 호출(상태 변화 → 술어 재평가) |
+| `room_residents.py` | 상호작용 → 관계 모델, `_collect_memories` → 살리언스 기반 |
+| `room_storage.py` | 새 저장 키·버전 1로 재작성, 구 파일은 백업만, 기존 마이그레이션 코드 제거 (D3). 요청 복원 재평가 |
+| `room_lighting.py` (튜토리얼 부분) | `_update_tutorial`, `async_set_light`의 확인 로직을 `onboarding.py`로 이동 |
+| `websocket.py` | `respond_request`, `request_settings` 조회/저장, `set_requestable`(오브제별 허용) |
+| 프런트 편집 모드 | 오브제 정보 패널에 “주민이 요청할 수 있음” 토글, 집 설정에 조용한 시간·일일 한도·재실 엔티티 (D4) |
+| 신규 | `onboarding.py`, `room_perception.py`, `feelings.py`, `requests_rules.py`, `room_requests.py`, `room_relationship.py`, `memory_rules.py`, `safety.py` |
+| 프런트 | `view/requests.js`(요청 카드), `resident-thought.js`(백엔드 mood/discomfort 사용), `view/home-conditions.js`(비·창문 안내를 백엔드 메시지로 이전), `view/journal.js`·`memory-album.js`(추억 카드), `strings.js` |
+| 테스트 | 각 순수 모듈 단위 테스트, 런타임 통합 테스트, 프런트 요청 카드 테스트 |
+
+---
+
+## 12. 단계별 구현 로드맵
+
+각 단계는 단독으로 머지·검증 가능하도록 나눈다.
+
+### P0. 인식층과 권한 경계 고정 (기반)
+- **범위:** `room_perception.py` — 방/집 `Reading(value, source, age, valid)` 정규화. 기존 `_room_temperatures`, `_weather_condition`, `_lit_rooms`를 위임. sun·습도·조도·person 읽기(행동 영향 없음). 주민 코드의 서비스 미호출 테스트.
+- **변경:** `room_environment.py`, `room_snapshot.py`, 신규 모듈, 테스트
+- **의존:** 없음 · **위험:** 기존 온도 우선순위 로직 회귀
+- **완료 기준:** 기존 테스트 전부 통과, 센서 없음/unavailable/비수치 입력에서 `valid=False`로 생활 유지, 스냅샷에 출처 태그 노출
+
+### P0.5. 모리 통합과 저장 형식 재정의 (D1·D2·D3)
+- **범위:** 모리를 `ResidentMember("mori")`로 생성, `simulation.py` 생활 로직 제거, 소등 반응(수면/독서 의자/책 두고 휴식)을 모든 주민 공통 규칙으로 일반화, 책 흔적을 `traces`로 일반화, `Tutorial`을 `onboarding.py`로 분리, 새 저장 키·버전으로 재작성(구 파일은 백업만), 프런트의 모리 전용 경로(`snapshot.resident`, `mori.*`)를 주민 목록으로 통합.
+- **변경:** `simulation.py`, `apartment.py`, `room.py`, `room_lighting.py`, `room_residents.py`, `room_snapshot.py`, `room_storage.py`, 신규 `onboarding.py`, 프런트 `diorama.js`·`view/residents.js`·`resident-thought.js`·`scene/characters.js` 등, 관련 테스트
+- **의존:** P0 · **위험:** 범위가 가장 넓은 단계. 온보딩 흐름(조명 연결 → 켜기 → 실제 스위치로 끄기 → 책 흔적 확인)과 README 빠른 시작 시나리오가 그대로 동작해야 함
+- **완료 기준:** 온보딩 중 모리는 책상 독서로 고정되고 욕구가 줄지 않음(D11), 온보딩 완료 후 모리가 일반 주민으로 생활함, 구 저장 파일이 있어도 오류 없이 새 세계 시작 + 백업 생성, 다른 주민도 소등 시 흔적을 남김, 프런트·백엔드 테스트 통과
+
+### P1. 선호 기반 불편도와 자가 대처
+- **범위:** `traits`, `preferences`, `comfort`, `discomfort` 추가. 고정 19/27°C를 주민별 선호로 대체, 담요·따뜻한 음료·방 이동 활동. 생각 풍선이 백엔드 상태 사용.
+- **변경:** `apartment.py`, `routine.py`/`feelings.py`, `room_snapshot.py`, `resident-thought.js`, `strings.js`
+- **의존:** P0.5 · **위험:** 활동 분포가 바뀌어 기존 테스트 기대값 수정 필요
+- **완료 기준:** 같은 환경에서 서로 다른 선호의 주민이 다른 활동을 선택하는 테스트 통과
+
+### P2. 욕구 기반 환경 변경 요청 (핵심)
+- **범위:** `requests_rules.py`(게이트·적합도), `room_requests.py`(상태 머신·TTL·검증 술어), `safety.py`(허용 목록·제외 도메인), 스냅샷 `requests`, 요청 카드 UI(수락/나중에/거절, 실행 없음). 초기 kind: `light_up`, `light_down`, `heat`, `cool`, `sunlight`(커튼), `music`.
+- **의존:** P1 · **위험:** 과다 요청 → 기본 한도 보수적으로(일 3건)
+- **완료 기준:** 수락만으로 Resolved 되지 않음, 응답 없이 환경 변화 시 Resolved(naturally), 목적 소멸 시 Cancelled, 재시작 후 재평가
+
+### P3. “수락하고 실행”과 실패 처리
+- **범위:** 허용 동작 1건 실행(사용자 context), 서버 재검증, 실패 시 오류 메시지. 비 예보·열린 창문 안내를 백엔드 메시지로 이전(브라우저별 dedup 제거).
+- **변경:** `websocket.py`, `safety.py`, `room_lighting.py`, `view/requests.js`, `view/home-conditions.js`
+- **의존:** P2 · **위험:** 기기별 서비스 차이(climate setpoint 단위·지원 기능) → 지원 기능 플래그 검사
+- **완료 기준:** 허용 목록 밖/다른 엔티티/범위 초과 명령 거부 테스트, 서비스 예외 시 상태 불변
+
+### P4. 요청 제한과 적응 학습
+- **범위:** 예산·쿨다운·조용한 시간·재실, `coping_value`/`expected_accept` 학습, 거절 사유 반영, `independence` 성장.
+- **의존:** P2 · **완료 기준:** 연속 거절 시 같은 상황의 요청 빈도 감소(관계 차원은 불변) 시뮬레이션 테스트
+
+### P5. 상호작용 기억과 다차원 관계
+- **범위:** `relationship` 모델(‘집 사람’ 1명 기준, D6), `player_bond` 제거, 일 단위 상한, `user_rhythm`(구독 시간 기반), 관계 단계에 따른 말투·인사 타이밍.
+- **변경:** `room_relationship.py`, `room_residents.py`, `websocket.py`(subscribe 시간 집계), `view/residents.js`
+- **완료 기준:** 탭 반복으로 관계가 급상승하지 않음, 학습된 시간대에만 일상 대화 발생
+
+### P6. 공유된 추억
+- **범위:** `memory_rules.py` 살리언스·dedupe·요약·망각, 환경 사건 감지(첫눈·열대야·비 오는 창가·첫 음악·첫 해결 요청), 회상 대사, 추억 카드/사진 연결.
+- **완료 기준:** 같은 사건 중복 저장 없음, 상한 유지, 고정(first) 기억 보존
+
+### P7. 장기 성장
+- **범위:** 선호 드리프트(경험 기반 EMA, 월 단위 상한), 습관이 루틴 가중치에 반영, 장기 시뮬레이션 하니스(가상 30–90일)로 집별 분화 확인.
+- **완료 기준:** 서로 다른 환경 트레이스를 입력한 동일 초기 주민이 측정 가능한 선호·행동 차이를 보임
+
+**선택(후순위):** 로컬 LLM 문장 다듬기(옵트인, 결정에는 미사용). HA 알림 채널(D7)과 사용자별 관계(D6)는 이번 범위에서 제외하되 재검토 가능.
+
+---
+
+## 13. 테스트 계획 및 성공 기준
+
+| 시나리오 | 방법 | 성공 기준 |
+| --- | --- | --- |
+| 같은 환경, 다른 성격 → 다른 행동 | `feelings`/`_evaluate_residents` 단위, 고정 Reading | 활동 또는 요청 여부가 다름 |
+| 필요한 경우에만 요청 | 게이트 테이블 테스트(지속 시간, 자가 대처, 기기 유무, 출처) | 한 조건이라도 미충족 시 요청 없음 |
+| 수락 ≠ 해결 | 수락 후 상태 불변 | `accepted` 유지 → 검증 창 후 `expired` |
+| 거절·무시 후 생활 지속 | 거절 후 `_tick` 진행 | 대체 대처 선택, 욕구 정상 진행, 관계 차원 불변 |
+| 대기 중 환경 변화 | 상태 이벤트 주입 | `resolved(naturally)` 또는 `cancelled` |
+| 센서 없음/무효 | `unavailable`, 비수치, 오래된 값 | 예외 없음, 기본 생활 유지, 요청 미생성 |
+| 반복·알림 제한 | 시간 진행 시뮬레이션 | 일일 한도·쿨다운·조용한 시간 준수 |
+| 권한 우회 불가 | WS에 다른 entity/범위 초과/금지 도메인 | 모두 거부, 서비스 미호출 |
+| 주민 코드의 서비스 미호출 | `hass.services.async_call` 모킹 | 사용자 명령 외 호출 0회 |
+| 기기 제어 실패 | 서비스 예외 주입 | 요청 상태 불변, 오류 반환 |
+| HA 재시작 복원 | 저장 → 새 런타임 로드(기존 `test_storage` 패턴) | 요청·관계·기억 일관 복원, 지난 요청 재평가 |
+| 구 저장 파일 처리(D3) | 구 v3 파일이 있는 상태로 시작 | 오류 없이 새 세계 시작, 구 파일 백업 1회 |
+| 모리 통합·온보딩(D1·D2) | 새 설치에서 조명 연결 → 켜기 → 외부 끄기 | 온보딩 완료, 소등 반응·흔적 발생, 다른 주민도 같은 규칙 |
+| 패널 내 요청 설정(D4) | WS로 허용/해제, 금지 도메인 허용 시도 | 허용 목록만 요청 대상, `lock` 등은 거부 |
+| 장기 분화 | 90일 가상 트레이스 2종 | 선호·행동 통계 차이 유의 |
+| 브라우저 없이 지속 | 구독자 0에서 `_tick` | 요청 생성·만료·기억 진행 |
+| 회귀 | 기존 pytest + `tests/frontend` + 브라우저 테스트 | 전부 통과 |
+
+---
+
+## 14. 예상 위험 요소 및 미해결 설계 사항
+
+**위험**
+- **알림 피로:** 요청이 많으면 즉시 “관리 게임”이 된다 → 보수적 기본값, 요청 없는 생활이 기본.
+- **센서 노이즈:** 온도 진동으로 요청 생성·취소 반복 → 히스테리시스, 최소 지속 시간, 해소 감쇠.
+- **기기 다양성:** climate 단위·기능·지원 서비스 차이 → 지원 기능 검사, 미지원이면 “수락하고 실행” 숨김.
+- **`RoomRuntime` 비대화:** 로직은 순수 모듈로, Mixin은 배선만.
+- **활동 분포 변화로 인한 기존 테스트 대량 수정:** P1에서 기존 행동을 기본 선호값으로 재현하도록 설계(초기 선호 = 기존 19/27 근처).
+- **결정성:** 랜덤 대신 해시 기반 지터를 유지해야 테스트·재시작 일관성 확보.
+
+- **모리 통합 범위(P0.5):** 백엔드·프런트 모두 모리 전용 경로가 많아 회귀 위험이 크다 → P0.5를 단독 PR로, 온보딩 시나리오를 브라우저 테스트로 고정.
+- **패널에서만 보이는 요청(D7):** 사용자가 패널을 자주 열지 않으면 요청 대부분이 조용히 만료된다. 이는 의도된 동작(압박 없음)이지만, 요청이 “아무도 모르게 사라지는” 경험이 되지 않도록 다음에 패널을 열 때 “그동안 있었던 일”로 요약해 보여준다.
+
+- **반복 리셋(D10):** P7까지 단계마다 사용자 데이터가 초기화될 수 있다 → 릴리스 노트와 첫 진입 안내에 명시, 여러 단계를 한 릴리스로 묶어 리셋 횟수를 줄인다.
+
+**결정 완료:** D1–D11 (§0). 현재 남은 미결 사항 없음.
+
+### 14.1 P0.5 착수 자료: 모리 전용 경로 조사 결과 [확인]
+
+`mori*`, `snapshot.resident`, `trace`, `tutorial` 참조를 grep으로 집계한 결과(vendor 제외).
+
+| 영역 | 파일 (참조 수) | 내용 |
+| --- | --- | --- |
+| 3D 장면 | `scene/room.js`(~50), `scene/camera-render.js`(~23), `scene/characters.js`(~15), `diorama-scene.js`(3) | `moriGroup`·`moriBaseY`·`moriPoseKey`·`moriSleeping`·`moriVisit`·`moriRoomId` 등 모리 전용 캐릭터 그룹·포즈·방문 애니메이션 |
+| 소품·흔적 | `scene/furniture.js`(5), `scene/state-signature.js`(12) | 책 흔적(`trace`)·튜토리얼 상태에 따른 책 위치, 재렌더 판단 서명 |
+| 화면 상태 | `diorama.js`(16), `view/refresh.js`(9), `view/input.js`(2), `panel.js`(2) | `snapshot.resident`·`trace`·`tutorial` 읽기, 책 클릭 처리 |
+| 주민 UI | `view/residents.js`(17), `resident-thought.js`(12), `view/layout.js`(2), `view/object-info.js`(2), `view/actions.js`(1), `view/home-conditions.js`(3), `hud-icons.js`(2) | 모리 초상화·요약(`moriSummary`), 모리 전용 생각 풍선 분기 |
+| 일지·문자열 | `view/journal.js`(6), `journal-filter.js`(6), `strings.js`(4) | 모리 이름·`mories` 필터 |
+| 대시보드 카드 | `lovelace-card.js`(4) | `snapshot.resident` 사용 |
+| 테스트 | `test_init.py`(30), `test_simulation.py`(20), `test_residents.py`(18), `test_storage.py`(16), `test_routine.py`(11), 프런트·브라우저 테스트 일부 | 모리 시뮬레이션·튜토리얼·저장 복원 검증 — 대부분 재작성 또는 삭제 대상 |
+
+**P0.5 작업 방향:** 장면 쪽은 모리 전용 그룹을 일반 주민 캐릭터 렌더링(`kind: "mori"`, 이미 `RESIDENT_KINDS`에 존재)으로 흡수하고, 화면 상태는 `snapshot.resident` 대신 `apartment.residents`에서 `id="mori"`를 찾도록 바꾼다. 책 흔적은 `snapshot.traces` 목록으로 일반화한다. 백엔드·프런트 스냅샷 형식이 함께 바뀌므로 한 PR에서 같이 변경해야 한다.
+
+---
+
+## 15. 최종 권장 방향
+
+**기존 Mixin 런타임 위에 “인식 → 선호 기반 불편 → 자가 대처 → (필요 시) 요청 → 실제 상태로 검증 → 기억” 루프를 얇게 덧대는 것.** 새 엔진을 만들지 않는다. 가장 먼저 P0 → P0.5(모리 통합·저장 형식 재정의) → P1 → P2로 *요청 하나가 진짜로 의미 있게 생기고, 사라지고, 기억되는* 최소 루프를 완성하고, 관계·추억은 그 루프의 결과물로 쌓는다.
+
+설계가 답해야 할 질문에 대한 답:
+
+- **왜 요청하는가?** 자기 선호와 다른 환경이 일정 시간 이상 지속되고, 스스로 해결해 봤지만 부족하며, 그 환경을 바꿀 수 있는 실제 기기와 응답 가능한 사용자가 있을 때. 요청은 욕구를 해결하는 여러 방법 중 하나다.
+- **응답이 없으면?** 담요·음료·자리 이동 등 가상 세계의 방법으로 적응하고, 그 방법의 기대값이 올라가 다음엔 덜 부탁한다. 죽거나 벌받지 않는다.
+- **같은 환경에서 어떻게 다른 삶을?** 주민별 특성 벡터와 환경 선호, 대처 방법 학습값, 결정적 지터가 같은 입력에서 다른 선택을 만든다.
+- **경험이 미래 행동에 어떻게?** 해결된 요청은 `trust`와 추억을, 거절 사유는 `understanding`(사용자 선호)을, 자가 해결은 `independence`를 키우고, 이 값들이 다음 요청 여부·말투·타이밍·장소 선택을 바꾼다.
+- **왜 다시 보고 싶은가?** 내가 겪은 비·첫눈·더운 밤을 그도 겪었고, 그 경험이 추억과 회상으로 돌아오며, 몇 주 뒤엔 나를 이해한 듯 행동이 바뀌어 있기 때문이다.
+- **왜 Home Assistant여야 하는가?** 환경이 가짜가 아니기 때문이다. 실제 온도·날씨·조명이 감각이 되고, 요청은 실제 기기 상태로 검증되며, 사용자의 현실 결정(난방을 켤지 말지)이 곧 그 존재의 삶에 대한 결정이 된다 — *Shared decisions*.

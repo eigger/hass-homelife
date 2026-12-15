@@ -1,0 +1,397 @@
+"""Normalize Home Assistant states into what the residents can perceive.
+
+Perception is read-only: nothing here calls a service or changes a device.
+The pure helpers take states as input so they can be tested without ``hass``.
+"""
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import State, callback
+
+from .simulation import ROOM_ID
+
+SOURCE_REAL = "real"
+SOURCE_ESTIMATED = "estimated"
+SOURCE_VIRTUAL = "virtual"
+
+NO_VALUE = (STATE_UNKNOWN, STATE_UNAVAILABLE, "")
+OPEN_STATES = ("open", "opening")
+WINDOW_KINDS = ("window", "patio_door")
+OPENING_DEVICE_CLASSES = ("window", "door", "opening")
+SUN_ENTITY_ID = "sun.sun"
+STALE_AFTER = 6 * 3600.0
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """One normalized observation.
+
+    ``source`` is real (a Home Assistant entity), virtual (an in-game fixture) or
+    estimated (no entity; a later model may fill it). ``age`` is the seconds since
+    the entity last updated. ``valid`` only says the value could be understood: a
+    reading that is old stays valid, so callers decide with ``is_stale``.
+    """
+
+    value: Any = None
+    source: str = SOURCE_ESTIMATED
+    age: float | None = None
+    valid: bool = False
+
+    def is_stale(self, max_age: float = STALE_AFTER) -> bool:
+        """Return whether a real reading is older than the allowed age."""
+        return self.age is not None and self.age > max_age
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the JSON form sent in the snapshot."""
+        return {
+            "value": self.value,
+            "source": self.source,
+            "age": None if self.age is None else round(self.age, 1),
+            "valid": self.valid,
+        }
+
+
+MISSING = Reading()
+
+
+def _age(state: State, now: float) -> float:
+    return max(0.0, now - state.last_updated.timestamp())
+
+
+def _real(value: Any, state: State, now: float) -> Reading:
+    return Reading(value, SOURCE_REAL, _age(state, now), True)
+
+
+def _invalid(state: State, now: float) -> Reading:
+    return Reading(None, SOURCE_REAL, _age(state, now), False)
+
+
+def parse_number(raw: Any) -> float | None:
+    """Return a finite number, or None for missing, unknown or non-numeric input."""
+    if raw is None or isinstance(raw, bool) or raw in NO_VALUE:
+        return None
+    try:
+        value = float(raw)
+    except TypeError, ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+def normalize_temperature(
+    state: State | None, now: float, default_unit: str | None = None
+) -> Reading:
+    """Read a temperature sensor or climate entity in °C (rounded to 0.1)."""
+    if state is None:
+        return MISSING
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    raw: Any = None
+    if state.domain == "climate":
+        raw = state.attributes.get("current_temperature")
+        unit = unit or default_unit
+    elif state.domain == "sensor" and (
+        state.attributes.get("device_class") == "temperature" or unit in ("°C", "°F")
+    ):
+        raw = state.state
+    else:
+        return MISSING
+    value = parse_number(raw)
+    if value is None:
+        return _invalid(state, now)
+    if unit == "°F":
+        value = (value - 32.0) * 5.0 / 9.0
+    return _real(round(value, 1), state, now)
+
+
+def normalize_humidity(state: State | None, now: float) -> Reading:
+    """Read relative humidity in percent from a sensor or climate entity."""
+    if state is None:
+        return MISSING
+    if state.domain == "climate":
+        raw: Any = state.attributes.get("current_humidity")
+    elif state.domain == "sensor" and state.attributes.get("device_class") == (
+        "humidity"
+    ):
+        raw = state.state
+    else:
+        return MISSING
+    value = parse_number(raw)
+    if value is None:
+        return _invalid(state, now)
+    return _real(round(value, 1), state, now)
+
+
+def normalize_illuminance(state: State | None, now: float) -> Reading:
+    """Read illuminance in lux from a sensor."""
+    if state is None or state.domain != "sensor":
+        return MISSING
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if state.attributes.get("device_class") != "illuminance" and unit != "lx":
+        return MISSING
+    value = parse_number(state.state)
+    if value is None or value < 0:
+        return _invalid(state, now)
+    return _real(round(value, 1), state, now)
+
+
+def normalize_weather(state: State | None, now: float) -> Reading:
+    """Read the weather condition string."""
+    if state is None:
+        return MISSING
+    if state.state in NO_VALUE:
+        return _invalid(state, now)
+    return _real(state.state, state, now)
+
+
+def normalize_sun(state: State | None, now: float) -> Reading:
+    """Read the sun's elevation and whether it is above the horizon."""
+    if state is None:
+        return MISSING
+    elevation = parse_number(state.attributes.get("elevation"))
+    if state.state == "above_horizon":
+        above: bool | None = True
+    elif state.state == "below_horizon":
+        above = False
+    else:
+        above = None
+    if elevation is None and above is None:
+        return _invalid(state, now)
+    return _real({"elevation": elevation, "above_horizon": above}, state, now)
+
+
+def opening_is_open(state: State) -> bool | None:
+    """Return whether a window-like entity is open, or None if it cannot say."""
+    if state.state in NO_VALUE:
+        return None
+    if state.domain == "cover":
+        return state.state in OPEN_STATES
+    if (
+        state.domain == "binary_sensor"
+        and state.attributes.get("device_class") in OPENING_DEVICE_CLASSES
+    ):
+        return state.state == STATE_ON
+    return None
+
+
+def normalize_open(states: list[State | None], now: float) -> Reading:
+    """Combine window or curtain entities: open when any of them is open."""
+    seen = [(state, opening_is_open(state)) for state in states if state]
+    if not seen:
+        return MISSING
+    known = [(state, is_open) for state, is_open in seen if is_open is not None]
+    if not known:
+        return _invalid(seen[0][0], now)
+    newest = min(known, key=lambda item: _age(item[0], now))[0]
+    return Reading(
+        any(is_open for _, is_open in known), SOURCE_REAL, _age(newest, now), True
+    )
+
+
+def normalize_music(states: list[State | None], now: float) -> Reading:
+    """Combine bound media players: true when any of them is playing."""
+    players = [s for s in states if s and s.domain == "media_player"]
+    if not players:
+        return MISSING
+    known = [s for s in players if s.state not in NO_VALUE]
+    if not known:
+        return _invalid(players[0], now)
+    newest = min(known, key=lambda s: _age(s, now))
+    return Reading(
+        any(s.state == "playing" for s in known),
+        SOURCE_REAL,
+        _age(newest, now),
+        True,
+    )
+
+
+def first_valid(readings: list[Reading]) -> Reading:
+    """Prefer the first valid reading, else the first invalid real one."""
+    for reading in readings:
+        if reading.valid:
+            return reading
+    return next((r for r in readings if r.source == SOURCE_REAL), MISSING)
+
+
+@dataclass(frozen=True, slots=True)
+class RoomView:
+    """What can be perceived in one room."""
+
+    temperature: Reading = MISSING
+    humidity: Reading = MISSING
+    illuminance: Reading = MISSING
+    lit: Reading = MISSING
+    window_open: Reading = MISSING
+    curtain: Reading = MISSING
+    music: Reading = MISSING
+
+    def as_dict(self) -> dict[str, dict[str, Any]]:
+        """Return each reading in its JSON form."""
+        return {
+            name: getattr(self, name).as_dict() for name in self.__dataclass_fields__
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class HouseView:
+    """What can be perceived about the whole home."""
+
+    weather: Reading = MISSING
+    sun: Reading = MISSING
+    season: Reading = MISSING
+    occupancy: Reading = MISSING
+
+    def as_dict(self) -> dict[str, dict[str, Any]]:
+        """Return each reading in its JSON form."""
+        return {
+            name: getattr(self, name).as_dict() for name in self.__dataclass_fields__
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EnvironmentView:
+    """A normalized, read-only view of the home at one moment."""
+
+    at: float
+    rooms: dict[str, RoomView] = field(default_factory=dict)
+    house: HouseView = field(default_factory=HouseView)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the JSON form sent in the snapshot."""
+        return {
+            "at": self.at,
+            "rooms": {room_id: view.as_dict() for room_id, view in self.rooms.items()},
+            "house": self.house.as_dict(),
+        }
+
+
+class PerceptionMixin:
+    """Read Home Assistant into an EnvironmentView without changing devices."""
+
+    @callback
+    def _bound_by_room(self) -> dict[str, list[tuple[str, str, str]]]:
+        """Group bound entities as (kind, object kind, entity id) by room."""
+        grouped: dict[str, list[tuple[str, str, str]]] = {}
+        for key, entity_id in self.apartment.bindings.items():
+            kind, _, obj_id = key.partition(":")
+            if kind == "furniture":
+                obj = self.apartment.furniture.get(obj_id)
+            elif kind == "opening":
+                obj = self.apartment.openings.get(obj_id)
+            else:
+                continue
+            if obj is not None and obj.room_id:
+                grouped.setdefault(obj.room_id, []).append((kind, obj.kind, entity_id))
+        return grouped
+
+    @callback
+    def _room_temperature_readings(self, now: float) -> dict[str, Reading]:
+        """Keep the long-standing rule: the last valid bound sensor wins."""
+        default_unit = self.hass.config.units.temperature_unit
+        found: dict[str, Reading] = {}
+        for room_id, bound in self._bound_by_room().items():
+            for _kind, _obj, entity_id in bound:
+                reading = normalize_temperature(
+                    self.hass.states.get(entity_id), now, default_unit
+                )
+                if (
+                    reading.valid
+                    or room_id not in found
+                    and reading.source == SOURCE_REAL
+                ):
+                    found[room_id] = reading
+        return found
+
+    @callback
+    def _lit_reading(self, room_id: str, now: float) -> Reading:
+        """Report a room's light: real when a bound light speaks, else virtual."""
+        sources: list[tuple[str | None, str]] = []
+        if self.room.light_id and (self.lamp_room_id or ROOM_ID) == room_id:
+            sources.append((self.room.light_id, self.light))
+        for fixture in self.apartment.lights.values():
+            if fixture.room_id == room_id:
+                sources.append((fixture.entity_id, self._fixture_state(fixture)))
+        usable = [(e, s) for e, s in sources if s in (STATE_ON, STATE_OFF)]
+        if not usable:
+            return Reading(False, SOURCE_REAL if sources else SOURCE_VIRTUAL)
+        lit = any(s == STATE_ON for _, s in usable)
+        real = [
+            state
+            for entity_id, _ in usable
+            if entity_id and (state := self.hass.states.get(entity_id))
+        ]
+        if real:
+            newest = min(real, key=lambda s: _age(s, now))
+            return Reading(lit, SOURCE_REAL, _age(newest, now), True)
+        return Reading(lit, SOURCE_VIRTUAL, None, True)
+
+    @callback
+    def perceive(self, now: float) -> EnvironmentView:
+        """Normalize every room and the house into one read-only view."""
+        states = self.hass.states
+        bound = self._bound_by_room()
+        temperatures = self._room_temperature_readings(now)
+        rooms: dict[str, RoomView] = {}
+        for room_id in self.apartment.spaces:
+            items = bound.get(room_id, [])
+            entity_ids = [entity_id for _, _, entity_id in items]
+            entity_ids += [
+                entity_id
+                for entity_id in getattr(self, "_room_sensor_sources", {}).get(
+                    room_id, {}
+                )
+                if entity_id not in entity_ids
+            ]
+            candidates = [states.get(entity_id) for entity_id in entity_ids]
+            windows = [
+                states.get(entity_id)
+                for kind, obj, entity_id in items
+                if kind == "opening" and obj in WINDOW_KINDS
+            ]
+            curtains = [
+                states.get(entity_id)
+                for kind, _obj, entity_id in items
+                if kind == "furniture" and entity_id.startswith("cover.")
+            ]
+            players = [
+                states.get(entity_id)
+                for kind, _obj, entity_id in items
+                if kind == "furniture" and entity_id.startswith("media_player.")
+            ]
+            rooms[room_id] = RoomView(
+                temperature=temperatures.get(room_id, MISSING),
+                humidity=first_valid(
+                    [normalize_humidity(state, now) for state in candidates]
+                ),
+                illuminance=first_valid(
+                    [normalize_illuminance(state, now) for state in candidates]
+                ),
+                lit=self._lit_reading(room_id, now),
+                window_open=normalize_open(windows, now),
+                curtain=normalize_open(curtains, now),
+                music=normalize_music(players, now),
+            )
+        season, _marker = self._season(now)
+        return EnvironmentView(
+            at=now,
+            rooms=rooms,
+            house=HouseView(
+                weather=normalize_weather(self._weather_state(), now),
+                sun=normalize_sun(states.get(SUN_ENTITY_ID), now),
+                season=Reading(season, SOURCE_VIRTUAL, None, True),
+                # No presence entity can be chosen yet (D5); never read person.*.
+                occupancy=MISSING,
+            ),
+        )
+
+    @callback
+    def _weather_state(self) -> State | None:
+        source = self._weather_source()
+        return self.hass.states.get(source) if source else None
