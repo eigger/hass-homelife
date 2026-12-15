@@ -20,7 +20,8 @@ export function applyCharacterMotion(rig, { walking = false, sleeping = false, s
   const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);
   const gaze = motion && !sleeping && !walking ? Math.sin(time * 0.65 + phase) * 0.004 : 0;
   for (const eye of rig.eyes ?? []) {
-    eye.mesh.scale.y = sleeping && !walking || blink ? 0.12 : 1;
+    const baseScaleY = eye.baseScaleY ?? 1;
+    eye.mesh.scale.y = (sleeping && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
 }

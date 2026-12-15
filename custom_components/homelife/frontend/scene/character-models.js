@@ -77,7 +77,7 @@ function addEye(parent, rigEyes, x, y, z, opts = {}) {
       receive: false,
     });
   }
-  rigEyes.push({ mesh: eye, x });
+  rigEyes.push({ mesh: eye, x, baseScaleY: eye.scale.y });
   return eye;
 }
 

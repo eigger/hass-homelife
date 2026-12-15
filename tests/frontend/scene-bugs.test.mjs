@@ -1,0 +1,373 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+
+globalThis.HTMLElement ??= class {};
+globalThis.window ??= {};
+globalThis.customElements ??= { get() {}, define() {} };
+globalThis.document ??= { hidden: false };
+
+const { Diorama3DRenderer } = await import("../../custom_components/homelife/frontend/diorama-scene.js");
+const { HomeLifeCard } = await import("../../custom_components/homelife/frontend/lovelace-card.js");
+const { applyCharacterMotion } = await import("../../custom_components/homelife/frontend/character-motion.js");
+const { edgesFor } = await import("../../custom_components/homelife/frontend/scene/room.js");
+const { buildFurnitureModel } = await import("../../custom_components/homelife/frontend/scene/furniture-models.js");
+const { createResourcePool } = await import("../../custom_components/homelife/frontend/scene/resource-pool.js");
+const { disposeObjectTree, rgbToHex } = await import("../../custom_components/homelife/frontend/scene/shared.js");
+
+function makeRoomRenderer() {
+  const ctx = Object.create(Diorama3DRenderer.prototype);
+  const pool = createResourcePool();
+  const mat = new THREE.MeshStandardMaterial();
+  const tex = new THREE.Texture();
+  ctx.pool = pool;
+  ctx.quality = "balanced";
+  ctx.sharedGeometries = pool.sharedGeometries;
+  ctx.sharedMaterials = new Set([pool.matInvisibleHit, mat]);
+  ctx.kit = {
+    matBalconyFloor: mat,
+    matBathFloor: mat,
+    matCurb: mat,
+    matGlass: mat,
+    matHallFloor: mat,
+    matKitchenFloor: mat,
+    matLivingFloor: mat,
+    matMetalDark: mat,
+    matOakFloor: mat,
+    matPlaster: mat,
+    matSlab: mat,
+    matSnow: mat,
+    matStainless: mat,
+    matWallCap: mat,
+    matWoodLight: mat,
+    matWoodMid: mat,
+    texBlob: tex,
+    texCornerAO: null,
+    texRoomGlow: null,
+    texSunbeam: null,
+  };
+  ctx.houseRoot = new THREE.Group();
+  ctx.residentRoot = new THREE.Group();
+  ctx.residentVisuals = new Map();
+  ctx.pickWallSlotTargets = [];
+  ctx.pickDraftTargets = [];
+  ctx.pickResidentTargets = [];
+  ctx.interactiveFloors = [];
+  ctx.pickFixtureTargets = [];
+  ctx.pickPropTargets = [];
+  ctx.pickOpeningTargets = [];
+  ctx.pickFurnitureTargets = [];
+  ctx.fixtureGroups = new Map();
+  ctx.fixtureStates = new Map();
+  ctx.furnitureGroups = new Map();
+  ctx.furnitureLiveTargets = new Map();
+  ctx.openingGroups = new Map();
+  ctx.openingAnimTargets = new Map();
+  ctx.doorGroups = new Map();
+  ctx.bindingIndicators = new Map();
+  ctx.residentGroups = new Map();
+  ctx.cutawayWalls = [];
+  ctx.spacesById = new Map();
+  ctx.practicalRequests = [];
+  ctx.exteriorSconces = [];
+  ctx.flowerMeshes = [];
+  ctx.gardenBushes = [];
+  ctx.splashInstances = [];
+  ctx.sunbeams = [];
+  ctx.breezeFX = [];
+  ctx.animatedTails = [];
+  ctx.bookWorldPos = new Map();
+  ctx.finishMaterials = [];
+  ctx.worldOrigin = { cx: 0, cz: 0 };
+  ctx.bounds = { width: 9.2, depth: 5.8, baseZ: -0.1 };
+  ctx.renderer = { shadowMap: { enabled: false, needsUpdate: false } };
+  ctx.canvas = { clientWidth: 800, clientHeight: 600 };
+  ctx.camera = new THREE.PerspectiveCamera(45, 800 / 600, 0.1, 80);
+  ctx.raycaster = new THREE.Raycaster();
+  ctx.pointer = new THREE.Vector2();
+  ctx._buildDioramaBase = () => ({ baseW: 9.2, baseD: 5.8, baseZ: -0.1 });
+  ctx._fitShadowFrustum = () => {};
+  ctx._positionClouds = () => {};
+  ctx._positionFireflies = () => {};
+  ctx.setResidents = () => {};
+  ctx.setWeather = () => {};
+  ctx._assignPracticalLightPool = () => {};
+  ctx._updateDefaultFraming = () => {};
+  ctx.setSelection = () => {};
+  return ctx;
+}
+
+test("rgbToHex rejects NaN, undefined, and non-numeric channels and converts valid arrays", () => {
+  assert.equal(rgbToHex([NaN, 120, 200]), "#ffbe6f");
+  assert.equal(rgbToHex([10, undefined, 20], "#112233"), "#112233");
+  assert.equal(rgbToHex(["10", 20, 30]), "#ffbe6f");
+  assert.equal(rgbToHex([Infinity, 0, 0]), "#ffbe6f");
+  assert.equal(rgbToHex([0, 128.4, 300]), "#0080ff");
+});
+
+test("disposeObjectTree skips Three.js Sprite singleton geometry while disposing sprite material and unique mesh resources", () => {
+  const spriteMat = new THREE.SpriteMaterial({ color: "#ffffff" });
+  const sprite = new THREE.Sprite(spriteMat);
+  let spriteGeoDisposed = 0;
+  let spriteMatDisposed = 0;
+  sprite.geometry.addEventListener("dispose", () => { spriteGeoDisposed++; });
+  spriteMat.addEventListener("dispose", () => { spriteMatDisposed++; });
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const boxMat = new THREE.MeshBasicMaterial({ color: "#00ff00" });
+  let boxGeoDisposed = 0;
+  let boxMatDisposed = 0;
+  boxGeo.addEventListener("dispose", () => { boxGeoDisposed++; });
+  boxMat.addEventListener("dispose", () => { boxMatDisposed++; });
+
+  const root = new THREE.Group();
+  root.add(sprite, new THREE.Mesh(boxGeo, boxMat));
+  disposeObjectTree(root, new Set());
+
+  assert.equal(spriteGeoDisposed, 0);
+  assert.equal(spriteMatDisposed, 1);
+  assert.equal(boxGeoDisposed, 1);
+  assert.equal(boxMatDisposed, 1);
+});
+
+test("edgesFor occlusion check does not mark walls occluded by a non-overlapping distant room", () => {
+  const roomA = { id: "a", x: 0, y: 0, width: 3, height: 3 };
+  const roomB = { id: "b", x: 4, y: -2, width: 3, height: 3 };
+  const edges = edgesFor([roomA, roomB]);
+  const northA = edges.filter((e) => e.room.id === "a" && e.axis === "horizontal" && e.rear);
+  const eastA = edges.filter((e) => e.room.id === "a" && e.axis === "vertical" && !e.rear);
+  assert.equal(northA.length, 3);
+  assert.ok(northA.every((e) => e.occluded === false));
+  // roomB overlaps Y range [-2, 1) which overlaps cell y=0..1 of roomA's east wall, but not y=1..2 or y=2..3
+  assert.equal(eastA.find((e) => e.along === 0).occluded, true);
+  assert.equal(eastA.find((e) => e.along === 1).occluded, true); // within 0.5 margin of roomB bottom (y=1)
+  assert.equal(eastA.find((e) => e.along === 2).occluded, false);
+});
+
+test("applyCharacterMotion preserves oval baseScaleY when awake and scales relative to baseScaleY when blinking or sleeping", () => {
+  const ctx = makeRoomRenderer();
+  const built = ctx._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, false, false, false, ctx.residentRoot);
+  const rig = built.group.userData.rig;
+  assert.ok(rig.eyes.length > 0);
+  const base0 = rig.eyes[0].baseScaleY;
+  assert.ok(base0 > 1.05);
+
+  applyCharacterMotion(rig, { motion: false, sleeping: false });
+  assert.equal(rig.eyes[0].mesh.scale.y, base0);
+
+  applyCharacterMotion(rig, { motion: true, time: 0 });
+  assert.ok(Math.abs(rig.eyes[0].mesh.scale.y - 0.12 * base0) < 1e-6);
+
+  applyCharacterMotion(rig, { motion: false, sleeping: true });
+  assert.ok(Math.abs(rig.eyes[0].mesh.scale.y - 0.12 * base0) < 1e-6);
+});
+
+test("pickAt skips invisible meshes and hidden ancestor subtrees to pick the visible target underneath", () => {
+  const ctx = makeRoomRenderer();
+  ctx.canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+  ctx.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 50);
+  ctx.camera.position.set(0, 5, 0);
+  ctx.camera.lookAt(0, 0, 0);
+  ctx.camera.updateMatrixWorld();
+
+  // Hidden ceiling fixture floor guide at y = 0.016 (checked before residents)
+  const fixtureGroup = new THREE.Group();
+  const hiddenGuide = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+  hiddenGuide.rotation.x = -Math.PI / 2;
+  hiddenGuide.position.y = 0.016;
+  hiddenGuide.visible = false;
+  fixtureGroup.add(hiddenGuide);
+  ctx._tagPick(fixtureGroup, { type: "fixture", id: "light_1" });
+  ctx.pickFixtureTargets = [fixtureGroup];
+
+  // Hidden parent group above furniture
+  const hiddenParent = new THREE.Group();
+  hiddenParent.visible = false;
+  const hiddenChild = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+  hiddenChild.rotation.x = -Math.PI / 2;
+  hiddenChild.position.y = 0.5;
+  hiddenParent.add(hiddenChild);
+  ctx._tagPick(hiddenParent, { type: "opening", id: "op_hidden" });
+  ctx.pickOpeningTargets = [hiddenParent];
+
+  // Visible furniture underneath
+  const chair = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 1), new THREE.MeshBasicMaterial());
+  chair.position.set(0, 0, 0);
+  ctx._tagPick(chair, { type: "furniture", id: "chair_1" });
+  ctx.pickFurnitureTargets = [chair];
+
+  fixtureGroup.updateMatrixWorld(true);
+  hiddenParent.updateMatrixWorld(true);
+  chair.updateMatrixWorld(true);
+
+  const picked = ctx.pickAt(100, 100);
+  assert.deepEqual(picked, { type: "furniture", id: "chair_1" });
+
+  // Newly added binding orb tagged via _tagPick is pickable
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial());
+  orb.position.set(0, 1.0, 0);
+  chair.add(orb);
+  ctx._tagPick(orb, chair.userData.pick);
+  orb.updateMatrixWorld(true);
+  assert.deepEqual(ctx.pickAt(100, 100), { type: "furniture", id: "chair_1" });
+});
+
+test("raindrop wrap resets vertex 0 before assigning vertex 1 so no full-height streaks occur", () => {
+  const ctx = makeRoomRenderer();
+  ctx.theta = 0;
+  ctx.targetTheta = 0;
+  ctx.phi = 0.86;
+  ctx.targetPhi = 0.86;
+  ctx.radius = 12;
+  ctx.targetRadius = 12;
+  ctx.lookTarget = new THREE.Vector3();
+  ctx.targetLookTarget = new THREE.Vector3();
+  ctx._lastCutawayKey = "";
+  ctx._cutawayAnimating = false;
+  ctx.updateWallCutaways = () => {};
+  ctx.animatedTails = [];
+  ctx.breezeFX = [];
+  ctx.cloudGroup = { visible: false };
+  ctx.snowGroupFX = { visible: false };
+  ctx.fireflyGroup = { visible: false };
+  ctx.scene = new THREE.Scene();
+  ctx.renderer = { shadowMap: { enabled: false, needsUpdate: false }, render: () => {} };
+  ctx.weather = { heavy: false };
+  ctx.splashInstances = [];
+
+  const rainPos = new Float32Array([0, -0.1, 0, -0.03, -0.28, 0]);
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+  ctx.rainSystem = { visible: true, geometry: rainGeo };
+
+  ctx.render(1000, 0.1, true);
+  const arr = rainGeo.attributes.position.array;
+  assert.ok(Math.abs(arr[1] - 5.6) < 1e-5);
+  assert.ok(Math.abs(arr[4] - (arr[1] - 0.18)) < 1e-5);
+  assert.ok(Math.abs(arr[3] - (arr[0] - 0.03)) < 1e-5);
+});
+
+test("resetCamera resets targetTheta to 0 when focused and falls back to whole home when focused room is gone", () => {
+  const ctx = makeRoomRenderer();
+  ctx.defaultRadius = 12;
+  ctx.targetLookTarget = new THREE.Vector3();
+  ctx.interactiveFloors = [{ position: new THREE.Vector3(1, 0, 2), userData: { roomId: "home", space: { width: 3, height: 3 } } }];
+  ctx.focusedRoomId = "home";
+  ctx.targetTheta = 1.4;
+
+  ctx.resetCamera();
+  assert.equal(ctx.focusedRoomId, "home");
+  assert.equal(ctx.targetTheta, 0);
+
+  ctx.focusedRoomId = "deleted_room";
+  ctx.targetTheta = 1.1;
+  ctx.resetCamera();
+  assert.equal(ctx.focusedRoomId, null);
+  assert.equal(ctx.targetTheta, 0);
+  assert.equal(ctx.targetRadius, 12);
+});
+
+test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, handles null lamp, builds south patio_door tall, and clears stale focusedRoomId", () => {
+  const ctx = makeRoomRenderer();
+  ctx._lastCutawayKey = "stale-key";
+  ctx._cutawayAnimating = true;
+  ctx.focusedRoomId = "removed_room";
+
+  const room = {
+    id: "home",
+    lamp: null,
+    onboarding: { state: "done" },
+    apartment: {
+      spaces: [
+        { id: "home", kind: "bedroom", x: 0, y: 0, width: 2, height: 2 },
+        { id: "hall", kind: "hallway", x: 2, y: 0, width: 2, height: 2 },
+      ],
+      doors: [
+        { axis: "vertical", x: 2, y: 1, rooms: ["home", "hall"] },
+      ],
+      openings: [
+        { id: "op_patio", room_id: "home", kind: "patio_door", side: "south", offset: 0 },
+      ],
+      furniture: [],
+      furniture_sizes: {},
+      lights: [],
+      bindings: {},
+    },
+  };
+
+  ctx.setRoom(room);
+
+  assert.equal(ctx._lastCutawayKey, "");
+  assert.equal(ctx._cutawayAnimating, false);
+  assert.equal(ctx.focusedRoomId, null);
+  assert.equal(ctx.doorGroups.size, 1);
+  const doorEntry = [...ctx.doorGroups.values()][0];
+  assert.equal(doorEntry.length, 0.68);
+  // pickOpeningTargets should have 1 doorway frame + 1 patio_door, not 2 half-door frames
+  assert.equal(ctx.pickOpeningTargets.length, 2);
+
+  // South patio_door header/cap should be built at >= 0.54 height, not sliced at CURB_H=0.14
+  const patioGroup = ctx.openingGroups.get("op_patio").group;
+  const patioBox = new THREE.Box3().setFromObject(patioGroup);
+  assert.ok(patioBox.max.y >= 0.54);
+
+  // Empty apartment early return clears selectionMesh, snowGroup, puddleGroup
+  ctx.setRoom({ apartment: { spaces: [] } });
+  assert.equal(ctx.selectionMesh, null);
+  assert.equal(ctx.snowGroup, null);
+  assert.equal(ctx.puddleGroup, null);
+});
+
+test("floor_lamp uses #ffbe6f as defaultColor and ghost plant omits shadow blob", () => {
+  const ctx = makeRoomRenderer();
+  const group = new THREE.Group();
+  const built = buildFurnitureModel(ctx, group, "floor_lamp", 0.4, 0.4, {
+    lit: true,
+    ghost: false,
+    lightColor: "#2244ff",
+  });
+  assert.equal(built.liveTarget.defaultColor, "#ffbe6f");
+
+  const normalPlant = ctx._buildFurnitureItem(ctx.houseRoot, "plant", 0, 0, 0.4, 0.4, true, false);
+  const ghostPlant = ctx._buildFurnitureItem(ctx.houseRoot, "plant", 1, 0, 0.4, 0.4, true, true);
+  let normalMeshes = 0;
+  let ghostMeshes = 0;
+  normalPlant.traverse((o) => { if (o.isMesh) normalMeshes++; });
+  ghostPlant.traverse((o) => { if (o.isMesh) ghostMeshes++; });
+  assert.equal(ghostMeshes, normalMeshes - 1);
+});
+
+test("HomeLifeCard drawRoom calls setSeason only when room.season changes", () => {
+  const card = Object.create(HomeLifeCard.prototype);
+  let seasonCalls = 0;
+  card.active = () => true;
+  card.contextLost = false;
+  card.renderer = {
+    setRoom: () => {},
+    updateLiveState: () => {},
+    setResidents: () => {},
+    setSeason: () => { seasonCalls++; },
+    resize: () => {},
+  };
+  card.applyFocus = () => {};
+  card.drawWeather = () => {};
+  card.renderInfo = () => {};
+  card.wake = () => {};
+
+  const makeRoom = (season) => ({
+    id: "home",
+    season,
+    apartment: { spaces: [{ id: "home", x: 0, y: 0, width: 3, height: 3 }] },
+  });
+
+  card.room = makeRoom("spring");
+  card.drawRoom();
+  assert.equal(seasonCalls, 1);
+
+  card.drawRoom();
+  assert.equal(seasonCalls, 1);
+
+  card.room = makeRoom("autumn");
+  card.drawRoom();
+  assert.equal(seasonCalls, 2);
+});

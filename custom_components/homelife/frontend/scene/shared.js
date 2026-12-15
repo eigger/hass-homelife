@@ -8,7 +8,9 @@ export const YARD_Y = -0.13;
 
 export function rgbToHex(rgb, fallback = "#ffbe6f") {
   if (!Array.isArray(rgb) || rgb.length < 3) return fallback;
-  return `#${rgb.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
+  const channels = rgb.slice(0, 3);
+  if (!channels.every((v) => typeof v === "number" && Number.isFinite(v))) return fallback;
+  return `#${channels.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
 }
 
 export function makeEdgesGeometry(sourceGeo) {
@@ -19,7 +21,7 @@ export function makeEdgesGeometry(sourceGeo) {
 
 export function disposeObjectTree(root, sharedMaterials, sharedGeometries = null) {
   root.traverse((obj) => {
-    if (obj.geometry && !sharedGeometries?.has(obj.geometry)) obj.geometry.dispose();
+    if (!obj.isSprite && obj.geometry && !sharedGeometries?.has(obj.geometry)) obj.geometry.dispose();
     if (obj.material) {
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of list) {
