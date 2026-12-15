@@ -4,6 +4,7 @@ from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import growth
 from custom_components.homelife.apartment import Apartment, ResidentMember
@@ -16,7 +17,8 @@ from .test_coping import HOMEBODY, _lit, _person, _readings, _runtime
 
 def test_90_day_household_traces_diverge_in_preference_and_behavior(hass, monkeypatch):
     """Identical residents experience distinct real homes; compare under the same probe."""
-    start = datetime(2026, 1, 1, 12, tzinfo=UTC).timestamp()
+    # 14:00 local: the daytime window in which a sampled axis learns (P13).
+    start = datetime(2026, 1, 1, 14, tzinfo=dt_util.get_default_time_zone()).timestamp()
     homes = []
     for temperature in (15.0, 30.0):
         member = _person("a", HOMEBODY)

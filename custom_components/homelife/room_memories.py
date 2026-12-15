@@ -117,16 +117,6 @@ class MemoryMixin:
             k: v for k, v in self._memory_observations.items() if k in current
         }
 
-    def _room_music_playing(self, room_id):
-        for item in self.apartment.furniture.values():
-            if item.room_id != room_id or item.kind == "tv":
-                continue
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if state and state.domain == "media_player" and state.state == "playing":
-                return True
-        return False
-
     def _retain_milestone(self, entry, marker, now):
         episode = dict(
             entry,

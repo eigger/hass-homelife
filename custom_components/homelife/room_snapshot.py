@@ -14,7 +14,7 @@ from homeassistant.core import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import feelings, growth
+from . import feelings
 from .apartment import (
     FURNITURE_SIZES,
     OPENING_KINDS,
@@ -285,18 +285,6 @@ class SnapshotMixin:
             humidity_axis = None
             humidity_felt = None
             if not pinned:
-                if update_plan and growth.learn_temperature(
-                    member,
-                    temp_readings.get(current_room_id),
-                    dt_util.as_local(datetime.fromtimestamp(now, UTC)).date(),
-                ):
-                    self._world_dirty = True
-                if update_plan and growth.learn_humidity(
-                    member,
-                    humidity_readings.get(current_room_id),
-                    dt_util.as_local(datetime.fromtimestamp(now, UTC)).date(),
-                ):
-                    self._world_dirty = True
                 if update_plan and feelings.apply_temperature(
                     member, temp_readings.get(current_room_id), now
                 ):
@@ -531,13 +519,22 @@ class SnapshotMixin:
             if (
                 update_plan
                 and not pinned
-                and self._grow_exposure(
-                    member,
-                    exposure,
-                    current_room_id,
-                    activity,
-                    lux_readings.get(current_room_id),
-                    now,
+                and (
+                    self._grow_samples(
+                        member,
+                        activity,
+                        temp_readings.get(current_room_id),
+                        humidity_readings.get(current_room_id),
+                        now,
+                    )
+                    | self._grow_exposure(
+                        member,
+                        exposure,
+                        current_room_id,
+                        activity,
+                        lux_readings.get(current_room_id),
+                        now,
+                    )
                 )
             ):
                 self._world_dirty = True

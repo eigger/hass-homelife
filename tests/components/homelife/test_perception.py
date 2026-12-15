@@ -174,7 +174,8 @@ async def test_perceive_rooms_house_and_virtual_light(hass):
     room = view.rooms["home"]
     assert room.temperature.value == 21.4 and room.temperature.source == "real"
     assert room.lit.source == "virtual" and room.lit.value is True
-    assert room.music.value is True
+    # A TV playing is a programme, not music (P13: one shared definition).
+    assert not room.music.valid
     assert room.curtain.value is False and room.curtain.valid
     assert room.window_open.value is True
     assert not room.humidity.valid and not room.illuminance.valid

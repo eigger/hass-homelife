@@ -8,7 +8,9 @@ and deterministic, and never reaches further than the anchor's limit.
 Two kinds of axes learn from two kinds of experience:
 
 * Sampled axes (temperature, humidity) take the first fresh, valid, real reading of
-  the local day in the room the resident is in.
+  the local day's daytime window (SAMPLE_FROM..SAMPLE_UNTIL) taken while the resident
+  is awake, in the room they are in. A day spent asleep through the window teaches
+  nothing, and the night's bedroom climate is never learned as "the" climate.
 * Exposure axes (light, sunlight, music) add up how much of the resident's awake time
   was spent in that experience; the day is settled once, when the next local day
   begins. Time is only counted for the gap between two ticks of at most MAX_STEP: a
@@ -29,6 +31,10 @@ MAX_STEP = (
     900.0  # seconds one tick may account for (the routine STEP); longer gaps count 0
 )
 MIN_SEEN = 1800.0  # a day with less than 30 minutes of opportunity teaches nothing
+# The local hours (SAMPLE_FROM <= hour < SAMPLE_UNTIL) in which a sampled axis may
+# take its one reading of the day: the lived-in daytime, not the night's bedroom.
+SAMPLE_FROM = 12
+SAMPLE_UNTIL = 20
 
 # Temperature (P7), in degrees C. Its range is 5-40 (35), so the monthly budget is
 # 0.6 / 35 = 1.7% and the anchor limit 2 / 35 = 5.7% of the range. The other axes
@@ -181,6 +187,11 @@ def _nudge(member, axis, observed, day):
     applied = math.copysign(applied, following - current)
     _set_value(member.preferences, axis, round(current + applied, 4))
     state["used"] = round(min(spec.monthly, state["used"] + abs(applied)), 6)
+
+
+def may_sample(awake, local_hour):
+    """Whether this tick may offer a sample: awake, inside the daytime window."""
+    return bool(awake) and SAMPLE_FROM <= local_hour < SAMPLE_UNTIL
 
 
 def learn_sample(member, axis, reading, local_date):
