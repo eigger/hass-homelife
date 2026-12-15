@@ -94,7 +94,7 @@ export function requestSignature(models) {
   ]));
 }
 
-const NOTICE_KINDS = ["rain_forecast", "window_open"];
+const NOTICE_KINDS = ["rain_forecast", "window_open", "adapted"];
 const RAIN_CONDITIONS_TEXT = { calm: "homeRain_calm", playful: "homeRain_playful", social: "homeRain_social" };
 
 // A backend notice as the resident's line: who says it, what, and which entity it is about.
@@ -106,6 +106,8 @@ export function noticeModel(notice, copy, { residents = [], roomName = () => "" 
   let text;
   if (notice.kind === "rain_forecast") {
     text = copy[RAIN_CONDITIONS_TEXT[personality]] ?? copy.homeRainTomorrow;
+  } else if (notice.kind === "adapted") {
+    text = copy[`adapted_${params.coping}`] ?? copy.adaptedGeneric;
   } else {
     const template = params.rain ? copy.homeWindowRain : (copy[`homeWindow_${personality}`] ?? copy.homeWindowOpen);
     text = fill(template, { room: roomName(params.room_id) });

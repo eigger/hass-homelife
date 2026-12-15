@@ -40,3 +40,14 @@ export function residentThought(member) {
 export function localizedHabit(copy, activity) {
   return copy[`habit_${activity}`] ?? copy[`act_${activity}`] ?? copy.liveResidentUnknown;
 }
+
+// What a resident has learned in this home, as at most two short lines for the card.
+// The backend decides what counts as learned; no numbers are shown.
+export function adaptationLines(adaptation, copy) {
+  const lines = [];
+  const prefers = (adaptation?.prefers ?? []).find(({ kind }) => copy[`adapt_${kind}`]);
+  if (prefers) lines.push(copy.adaptLearned.replace("{what}", copy[`adapt_${prefers.kind}`]));
+  const asks = (adaptation?.asks_less ?? []).map((kind) => copy[`request_kind_${kind}`]).filter(Boolean);
+  if (asks.length) lines.push(copy.adaptAsksLess.replace("{what}", asks.join(", ")));
+  return lines.slice(0, 2);
+}

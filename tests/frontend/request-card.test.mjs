@@ -168,6 +168,10 @@ test("backend notices become the resident's line, with the speaker's personality
   assert.match(wet.text, /raining.*Kitchen/);
   assert.equal(wet.speaker, null);
   assert.equal(wet.entityId, null);
+  const adapted = noticeModel({ id: "n5", kind: "adapted", resident_id: "a", params: { coping: "blanket", axis: "cold" } }, copy, { residents, roomName });
+  assert.equal(adapted.text, copy.adapted_blanket);
+  assert.equal(adapted.entityId, null);
+  assert.equal(noticeModel({ id: "n6", kind: "adapted", params: { coping: "mystery" } }, copy).text, copy.adaptedGeneric);
   assert.equal(noticeModel({ id: "x", kind: "unknown" }, copy), null);
   assert.equal(noticeModel(null, copy), null);
   // A removed resident or a missing personality falls back to the plain message.

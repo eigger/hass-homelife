@@ -15,7 +15,7 @@ from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import feelings, requests_apply, safety
+from . import feelings, household, requests_apply, safety
 from . import requests_rules as rules
 from .const import LIGHT_CONTROL_DOMAINS, REQUEST_KINDS
 from .room_onboarding import OnboardingStep
@@ -27,6 +27,14 @@ MAX_TERMINAL_REQUESTS = 50
 SNAPSHOT_TERMINAL_REQUESTS = 5
 RESOLVED_VALENCE = 0.25
 RESPONSE_ACTIONS = ("accept", "defer", "decline")
+ACCEPTING = ("accept", "accept_apply")
+DECLINE_TARGETS = {
+    "not_now": 0.35,
+    None: 0.25,
+}  # what a decline teaches (temporary / plain)
+EXPIRED_ACCEPTED_TARGET = 0.5  # the user tried but it did not show
+EXPIRED_SILENT_TARGET = 0.4  # nobody answered: probably not around
+MAX_APPLY_CONTEXTS = 20
 DECLINE_REASONS = ("not_now", "i_like_it")
 UNAVAILABLE = ("unavailable", "unknown")
 
@@ -41,6 +49,7 @@ class Signal:
     feeling: bool
     coping_tried: bool = True
     reading_ok: bool = True
+    reading: float | None = None  # the room temperature, for heat and cool
 
 
 def _reading_ok(reading) -> bool:
@@ -364,6 +373,7 @@ class RequestsMixin:
             for kind, axis in rules.AXIS_FOR_KIND.items():
                 entry = member.discomfort.get(axis)
                 active = bool(entry and entry["active"])
+                reading = None
                 if kind == "light_up":
                     reading_ok = _reading_ok(view.lit) and view.lit.value is False
                 else:
@@ -371,6 +381,7 @@ class RequestsMixin:
                         view.temperature, member.preferences, member.traits
                     )[axis]
                     reading_ok = _reading_ok(view.temperature) and pressure > 0
+                    reading = view.temperature.value if reading_ok else None
                 signals[member.id, kind] = Signal(
                     room_id,
                     entry["level"] if active else 0.0,
@@ -378,6 +389,7 @@ class RequestsMixin:
                     active,
                     bool(entry and entry.get("coping")),
                     reading_ok,
+                    reading,
                 )
             desires = (
                 (
@@ -545,6 +557,7 @@ class RequestsMixin:
         active = self._active_requests()
         house_used = sum(budget["used"].values())
         candidates = []
+        adapted = False
         for member in sorted(self.apartment.residents.values(), key=lambda m: m.id):
             info = infos.get(member.id)
             if info is None:
@@ -587,6 +600,13 @@ class RequestsMixin:
                     pinned=self._onboarding_pinned(member),
                     catching_up=catching_up,
                     already_met=met,
+                    household_prefers=kind in rules.CLIMATE_KINDS
+                    and household.accepts(
+                        self.household_prefs,
+                        rules.AXIS_FOR_KIND[kind],
+                        signal.reading,
+                        now,
+                    ),
                     house_used=house_used,
                     house_limit=settings["daily_limit"],
                     resident_used=budget["used"].get(member.id, 0),
@@ -594,18 +614,30 @@ class RequestsMixin:
                     active_kind=any(r["kind"] == kind for r in active),
                     active_resident=any(r["resident_id"] == member.id for r in active),
                 )
+                expected = member.expected_accept.get(kind, rules.DEFAULT_ACCEPT)
                 decision = rules.consider(
                     situation,
                     member.traits["independence"],
-                    member.expected_accept.get(kind, rules.DEFAULT_ACCEPT),
+                    expected,
                     f"{member.id}:{kind}:{int(signal.since or 0)}",
                 )
+                axis = rules.AXIS_FOR_KIND.get(kind)
+                if axis and (
+                    decision.blocked == "household_prefers"
+                    or (
+                        decision.blocked is None
+                        and not decision.request
+                        and expected < feelings.EXPECTED_LOW
+                    )
+                ):
+                    # Coping on their own, because this home has taught them to.
+                    adapted = self._maybe_adapted_notice(member, axis, now) or adapted
                 if decision.request and found is not None:
                     candidates.append(
                         (-decision.score, member.id, kind, signal, found, purpose)
                     )
         if not candidates:
-            return False
+            return adapted
         _score, resident_id, kind, signal, found, purpose = min(
             candidates, key=lambda item: item[:3]
         )
@@ -641,6 +673,9 @@ class RequestsMixin:
         )
         budget["used"][resident_id] = budget["used"].get(resident_id, 0) + 1
         budget["last_by_kind"][kind] = now
+        if axis := rules.AXIS_FOR_KIND.get(kind):
+            # The way of coping that was tried did not do it.
+            feelings.mark_escalated(member, axis)
         return True
 
     def _new_purpose(self, kind, member, room_id, entity_id, state, env) -> dict:
@@ -756,6 +791,7 @@ class RequestsMixin:
                         member.refuge = None
             elif state == rules.DECLINED:
                 self._reroll_coping(member, req["kind"], now)
+            self._learn_from_end(member, req, state, now)
             if event:
                 self._log_journal(
                     now,
@@ -767,6 +803,55 @@ class RequestsMixin:
                 )
         self._world_dirty = True
         return True
+
+    def _learn_from_end(self, member, req, state: str, now: float) -> None:
+        """Adjust what the resident expects, and how self-reliant they are, after an end.
+
+        Only the resident's own expectation and character move; nothing here is a
+        penalty and no relationship value is touched.
+        """
+        kind = req["kind"]
+        response = req["response"] or {}
+        accepted = response.get("action") in ACCEPTING
+        if state == rules.RESOLVED:
+            if req["resolution"] == "verified" and accepted:
+                feelings.learn_expected_accept(member, kind, 1.0)
+                feelings.nudge_independence(member, -feelings.INDEPENDENCE_DOWN)
+        elif state == rules.EXPIRED:
+            if accepted:
+                feelings.learn_expected_accept(member, kind, EXPIRED_ACCEPTED_TARGET)
+            elif not response:
+                feelings.learn_expected_accept(
+                    member,
+                    kind,
+                    EXPIRED_SILENT_TARGET,
+                    feelings.EXPECTED_SILENT_ALPHA,
+                )
+        elif state == rules.DECLINED:
+            reason = response.get("reason")
+            if reason == "i_like_it":
+                if kind in rules.CLIMATE_KINDS:
+                    self._learn_household_liking(req, now)
+                else:
+                    feelings.learn_expected_accept(member, kind, 0.0)
+            else:
+                feelings.learn_expected_accept(
+                    member, kind, DECLINE_TARGETS.get(reason, DECLINE_TARGETS[None])
+                )
+
+    def _learn_household_liking(self, req, now: float) -> None:
+        """The user likes the room as it is: remember the temperature they declined at."""
+        reading = self._room_temperature_readings(now).get(req["room_id"])
+        value = (
+            reading.value
+            if reading is not None and _reading_ok(reading)
+            else req["purpose"].get("baseline")
+        )
+        value = _number(value)
+        if value is not None:
+            household.observe(
+                self.household_prefs, rules.AXIS_FOR_KIND[req["kind"]], value, now
+            )
 
     def _reroll_coping(self, member, kind: str, now: float) -> None:
         """After a no, drop the current way of coping and choose another at once."""
@@ -783,6 +868,70 @@ class RequestsMixin:
         )
         member.refuge = None
         self._plan_residents(now)
+
+    # -- Learning what the household likes (watching only) ------------------------
+
+    @staticmethod
+    def _climate_setpoints(state, fahrenheit: bool) -> dict[str, float]:
+        """The temperatures a climate state is set to heat to and cool to, in Celsius."""
+        attributes = state.attributes
+
+        def celsius(raw) -> float | None:
+            value = parse_number(raw)
+            return (
+                None if value is None else (value - 32) * 5 / 9 if fahrenheit else value
+            )
+
+        single = celsius(attributes.get("temperature"))
+        low = celsius(attributes.get("target_temp_low"))
+        high = celsius(attributes.get("target_temp_high"))
+        result: dict[str, float] = {}
+        if state.state == "heat" and single is not None:
+            result["cold"] = single
+        elif state.state == "cool" and single is not None:
+            result["hot"] = single
+        elif state.state in ("heat_cool", "auto"):
+            if low is not None:
+                result["cold"] = low
+            if high is not None:
+                result["hot"] = high
+        return result
+
+    @callback
+    def _observe_household_setpoint(self, event) -> bool:
+        """Learn from a setpoint the user set themselves; this only ever reads.
+
+        Only state events whose context names a user count. Changes made by an
+        automation, a device, or by HomeLife doing a request for the user do not.
+        """
+        old, new = event.data["old_state"], event.data["new_state"]
+        context = event.context
+        if (
+            old is None
+            or new is None
+            or new.domain != "climate"
+            or not context.user_id
+            or context.id in self._apply_contexts
+        ):
+            return False
+        fahrenheit = (
+            self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT
+        )
+        before = self._climate_setpoints(old, fahrenheit)
+        learned = False
+        for axis, value in sorted(self._climate_setpoints(new, fahrenheit).items()):
+            if before.get(axis) != value:
+                household.observe(
+                    self.household_prefs,
+                    axis,
+                    value,
+                    event.time_fired.timestamp(),
+                    setpoint=True,
+                )
+                learned = True
+        if learned:
+            self.store.async_delay_save(self._storage_data, 1)
+        return learned
 
     # -- Doing it for the user: one safe action, only when they ask -----------------
 
@@ -879,6 +1028,11 @@ class RequestsMixin:
         self._toggling_entities.add(entity_id)
         if lighting:
             self._command_running = True
+        # What HomeLife does for the user is not the user's own choice of setpoint.
+        if context is not None:
+            self._apply_contexts = [*self._apply_contexts, context.id][
+                -MAX_APPLY_CONTEXTS:
+            ]
         try:
             await self.hass.services.async_call(
                 plan.domain,

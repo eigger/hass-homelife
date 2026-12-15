@@ -15,6 +15,7 @@ from .apartment import Apartment
 from .const import (
     DOMAIN,
 )
+from .household import clean_household
 from .requests_rules import clean_settings, default_settings
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
@@ -86,6 +87,7 @@ class StorageMixin:
         self.notices = []
         self.notice_state = clean_notice_state(None)
         self.last_seen = {}
+        self.household_prefs = {}
         self._log_journal(
             now,
             resident_id=RESIDENT_ID,
@@ -153,6 +155,7 @@ class StorageMixin:
         self.notices = clean_notices(saved.get("notices"))
         self.notice_state = clean_notice_state(saved.get("notice_state"))
         self.last_seen = clean_last_seen(saved.get("last_seen"))
+        self.household_prefs = clean_household(saved.get("household_prefs"))
         restored = [clean_request(item) for item in _dict_list(saved.get("requests"))]
         self.requests = [item for item in restored if item is not None]
         self._trim_requests()
@@ -219,6 +222,10 @@ class StorageMixin:
             "notice_state": {
                 "forecast_date": self.notice_state["forecast_date"],
                 "windows_open": list(self.notice_state["windows_open"]),
+                "adapted": dict(self.notice_state["adapted"]),
+            },
+            "household_prefs": {
+                axis: dict(stat) for axis, stat in self.household_prefs.items()
             },
             "last_seen": dict(self.last_seen),
         }

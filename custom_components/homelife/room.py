@@ -99,7 +99,13 @@ class RoomRuntime(
         self.request_settings: dict[str, Any] = default_settings()
         self._desires_dirty = False
         self.notices: list[dict[str, Any]] = []
-        self.notice_state: dict[str, Any] = {"forecast_date": None, "windows_open": []}
+        self.notice_state: dict[str, Any] = {
+            "forecast_date": None,
+            "windows_open": [],
+            "adapted": {},
+        }
+        self.household_prefs: dict[str, dict[str, Any]] = {}
+        self._apply_contexts: list[str] = []
         self.last_seen: dict[str, float] = {}
         self._window_closed_at: dict[str, float] = {}
         self._forecast_checked_at = -1e12
