@@ -49,11 +49,14 @@ class ResidentsMixin:
         if last_at is not None and now < last_at + INTERACTION_COOLDOWN:
             raise HomeAssistantError("interaction_cooldown")
         snapshot = self.snapshot(now)
-        activity = next(
-            item["activity"]
+        view = next(
+            item
             for item in snapshot["apartment"]["residents"]
             if item["id"] == resident_id
         )
+        activity = view["activity"]
+        # Where they are now, which is not always the room they were assigned to.
+        room_id = view["current_room_id"]
         if activity in ("sleep", "nap"):
             reaction = "sleepy"
         elif activity in ("desk", "chair", "read") and action == "greet":
@@ -77,7 +80,7 @@ class ResidentsMixin:
                 now,
                 resident_id=member.id,
                 resident_name=member.name,
-                room_id=member.room_id,
+                room_id=room_id,
                 event="interaction",
                 detail=action,
             )
@@ -85,7 +88,7 @@ class ResidentsMixin:
                 member,
                 "first_interaction",
                 now,
-                member.room_id,
+                room_id,
                 activity=activity,
                 detail=action,
             )
@@ -142,6 +145,12 @@ class ResidentsMixin:
         now = dt_util.utcnow().timestamp()
         self._collect_memories(now, schedule_save=False)
         member = self.apartment.remove_resident(resident_id)
+        self._prune_traces(now)
+        self._memory_observations = {
+            key: state
+            for key, state in self._memory_observations.items()
+            if not key.startswith(f"{resident_id}:")
+        }
         self._log_journal(
             now,
             resident_id=member.id,
@@ -150,6 +159,7 @@ class ResidentsMixin:
             event="resident_left",
             detail=member.kind,
         )
+        self._update_requests(now, create=False)
         self._changed(now)
 
     @callback

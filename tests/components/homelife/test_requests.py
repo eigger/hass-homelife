@@ -1245,3 +1245,10 @@ async def test_authority_boundary_across_the_request_lifecycle(
                 runtime.async_respond_request(request["id"], "decline", user_id="u")
         call.assert_not_called()
     assert runtime.requests
+
+
+async def test_removing_the_resident_settles_their_requests_at_once(house):
+    """A request of someone who moved out is cancelled now, not at the next tick."""
+    request = house.asked()
+    house.runtime.async_remove_resident("a")
+    assert (request["state"], request["resolution"]) == ("cancelled", "purpose_gone")

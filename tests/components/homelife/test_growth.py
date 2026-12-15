@@ -365,8 +365,8 @@ def test_homes_with_different_light_music_and_sun_make_different_residents(
             hass,
             furniture=[
                 Furniture("desk", "home", "desk", 40, 40),
-                Furniture("speaker", "home", "speaker", 60, 40),
-                Furniture("curtain", "home", "curtain", 20, 20),
+                Furniture("speaker", "home", "plant", 60, 40),
+                Furniture("curtain", "home", "side_table", 20, 20),
             ],
             residents=[member],
         )

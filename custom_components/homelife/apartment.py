@@ -91,6 +91,8 @@ class Space:
     wallpaper: str = "default"
     floor: str = "default"
     area_id: str | None = None
+    # Set when the user unlinked the HA area, so it is not matched again by name.
+    area_unlinked: bool = False
 
     def overlaps(self, other: Space) -> bool:
         """Treat shared edges as adjacent, not overlapping."""
@@ -225,7 +227,7 @@ class ResidentMember:
         )
 
 
-_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_HEX_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 @dataclass
@@ -297,7 +299,9 @@ class Apartment:
     @classmethod
     def restore(cls, data: dict) -> Apartment:
         """Restore the geometry and fixture bindings."""
-        spaces = {item["id"]: Space(**item) for item in data["spaces"]}
+        spaces = {item["id"]: cls._restore_space(item) for item in data["spaces"]}
+        if ROOM_ID not in spaces:
+            raise KeyError(ROOM_ID)
         doors = _restore_items(
             data["doors"],
             lambda item: Door(
@@ -318,7 +322,9 @@ class Apartment:
         furniture = {
             piece.id: piece
             for piece in _restore_items(
-                data.get("furniture", []), lambda item: Furniture(**item), "furniture"
+                data.get("furniture", []),
+                lambda item: cls._restore_furniture(item),
+                "furniture",
             )
         }
         openings = (
@@ -370,6 +376,33 @@ class Apartment:
         return apartment
 
     @staticmethod
+    def _restore_space(item: dict) -> Space:
+        """Build a saved room, keeping the unlink flag only when it is a real bool."""
+        space = Space(**item)
+        space.area_unlinked = space.area_unlinked is True
+        return space
+
+    @staticmethod
+    def _restore_furniture(item: dict) -> Furniture:
+        """Build a saved furniture item of a known kind."""
+        piece = Furniture(**item)
+        if piece.kind not in FURNITURE_SIZES:
+            raise ValueError(piece.kind)
+        return piece
+
+    @staticmethod
+    def _restore_reaction(raw) -> dict | None:
+        """Keep a saved lights-out reaction only if it can still be acted on."""
+        if (
+            isinstance(raw, dict)
+            and isinstance(raw.get("activity"), str)
+            and isinstance(raw.get("until"), (int, float))
+            and not isinstance(raw.get("until"), bool)
+        ):
+            return raw
+        return None
+
+    @staticmethod
     def _restore_resident(item: dict, spaces: dict) -> ResidentMember:
         return ResidentMember(
             id=item["id"],
@@ -377,9 +410,9 @@ class Apartment:
             kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
             room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
             color=item.get("color", "#6c92b8"),
-            energy=item.get("energy", 80.0),
-            hunger=item.get("hunger", 80.0),
-            fun=item.get("fun", 80.0),
+            energy=feelings.clean_number(item.get("energy"), 80.0, 0.0, 100.0),
+            hunger=feelings.clean_number(item.get("hunger"), 80.0, 0.0, 100.0),
+            fun=feelings.clean_number(item.get("fun"), 80.0, 0.0, 100.0),
             needs_updated_at=item.get("needs_updated_at"),
             planned_activity=item.get("planned_activity"),
             habit_progress=dict(item.get("habit_progress", {})),
@@ -393,9 +426,7 @@ class Apartment:
             player_last_at=item.get("player_last_at"),
             player_reaction=item.get("player_reaction"),
             player_reaction_until=item.get("player_reaction_until"),
-            reaction=item["reaction"]
-            if isinstance(item.get("reaction"), dict)
-            else None,
+            reaction=Apartment._restore_reaction(item.get("reaction")),
             traits=item.get("traits"),
             preferences=item.get("preferences"),
             growth=item.get("growth"),
@@ -418,6 +449,7 @@ class Apartment:
                     for key, value in asdict(space).items()
                     if (key not in ("wallpaper", "floor") or value != "default")
                     and (key != "area_id" or value is not None)
+                    and (key != "area_unlinked" or value)
                 }
                 for space in self.spaces.values()
             ],
@@ -533,7 +565,9 @@ class Apartment:
                         and start + 0.01 < door.y < end - 0.01
                         else (start + end) / 2
                     )
-                    next_doors[idx] = Door(door.rooms, wall_x, door_y, "vertical")
+                    next_doors[idx] = Door(
+                        door.rooms, wall_x, door_y, "vertical", door.color
+                    )
                 elif (
                     cand.y + cand.height == other.y or other.y + other.height == cand.y
                 ) and (
@@ -550,7 +584,9 @@ class Apartment:
                         and start + 0.01 < door.x < end - 0.01
                         else (start + end) / 2
                     )
-                    next_doors[idx] = Door(door.rooms, door_x, wall_y, "horizontal")
+                    next_doors[idx] = Door(
+                        door.rooms, door_x, wall_y, "horizontal", door.color
+                    )
                 else:
                     ok = False
                     break
@@ -584,6 +620,7 @@ class Apartment:
         if (placed.x, placed.y) != destination:
             raise HomeAssistantError("room_moved")
         self.spaces[room_id] = placed
+        door.color = connections[0].color
         self.doors[self.doors.index(connections[0])] = door
         self._prune_invalid_openings()
 
@@ -701,8 +738,26 @@ class Apartment:
         for member in self.residents.values():
             if member.room_id == room_id:
                 member.room_id = ROOM_ID
+            self._forget_refuge(member, room_id)
         self._prune_invalid_openings()
         self._prune_invalid_bindings()
+
+    @staticmethod
+    def _forget_refuge(member: ResidentMember, room_id: str) -> None:
+        """Drop a held refuge and a chosen coping that point at a removed room."""
+        for entry in member.discomfort.values():
+            if isinstance(entry, dict) and entry.get("refuge") == room_id:
+                entry.update(refuge=None, coping=None, coping_at=0.0)
+        if member.refuge and room_id in (
+            member.refuge["room_id"],
+            member.refuge["origin"],
+        ):
+            # End the hold as the planner does, or refuge_room keeps sending the
+            # resident to the refuge for as long as the discomfort lasts.
+            held = member.discomfort.get(member.refuge["axis"])
+            if isinstance(held, dict):
+                held["refuge"] = None
+            member.refuge = None
 
     @staticmethod
     def _wall_cell(space: Space, side: str, offset: int) -> tuple[str, int, int]:
@@ -887,9 +942,11 @@ class Apartment:
         else:
             raise HomeAssistantError("invalid_entity")
         key = f"{target_type}:{target_id}"
+        if self.bindings.get(key) != entity_id:
+            # Consent was given for one device; another one needs a new yes.
+            self.requestable.pop(key, None)
         if entity_id is None:
             self.bindings.pop(key, None)
-            self.requestable.pop(key, None)
         else:
             self.bindings[key] = entity_id
 
@@ -937,7 +994,7 @@ class Apartment:
 
     @staticmethod
     def _clean_resident_color(color: str | None) -> str:
-        if color and _HEX_COLOR_RE.match(color):
+        if color and _HEX_COLOR_RE.fullmatch(color):
             return color
         return "#6c92b8"
 
@@ -1050,9 +1107,30 @@ class Apartment:
         opening.offset = offset
         return opening
 
+    def _doors_connected(self, doors: Iterable[Door]) -> bool:
+        """Whether every room can be reached from the home through these doors."""
+        neighbours: dict[str, set[str]] = {room_id: set() for room_id in self.spaces}
+        for door in doors:
+            first, second = door.rooms
+            if first in neighbours and second in neighbours:
+                neighbours[first].add(second)
+                neighbours[second].add(first)
+        reached = {ROOM_ID}
+        pending = [ROOM_ID]
+        while pending:
+            for other in neighbours.get(pending.pop(), ()):
+                if other not in reached:
+                    reached.add(other)
+                    pending.append(other)
+        return reached >= set(self.spaces)
+
     def remove_door(self, x: float, y: float, axis: str) -> None:
-        """Remove a structural shared-wall door opening."""
-        del self.doors[self._door_index(x, y, axis)]
+        """Remove a structural shared-wall door unless it would cut a room off."""
+        index = self._door_index(x, y, axis)
+        remaining = [door for i, door in enumerate(self.doors) if i != index]
+        if not self._doors_connected(remaining):
+            raise HomeAssistantError("door_disconnects")
+        self.doors = remaining
 
     def move_door(
         self, x: float, y: float, axis: str, room_id: str, side: str, offset: int
@@ -1086,7 +1164,11 @@ class Apartment:
         door_x = cell_along + 0.5 if cell_axis == "horizontal" else float(cell_fixed)
         door_y = float(cell_fixed) if cell_axis == "horizontal" else cell_along + 0.5
         moved = Door(shared_rooms, door_x, door_y, cell_axis, target_door.color)
-        self.doors[match_idx] = moved
+        candidate = list(self.doors)
+        candidate[match_idx] = moved
+        if not self._doors_connected(candidate):
+            raise HomeAssistantError("door_disconnects")
+        self.doors = candidate
         return moved
 
     def add_furniture(self, room_id: str, kind: str, x: int, y: int) -> Furniture:

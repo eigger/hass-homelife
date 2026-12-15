@@ -102,6 +102,8 @@ class RoomRuntime(
         )
         self._initialize_world(preset)
         self._forecast_checking = False
+        self._forecast_task: asyncio.Task[None] | None = None
+        self._stopped = False
         self._resetting_world = False
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
@@ -152,6 +154,10 @@ class RoomRuntime(
 
     async def async_stop(self) -> None:
         """Stop receiving events and flush the room to disk."""
+        self._stopped = True
+        if self._forecast_task is not None:
+            self._forecast_task.cancel()
+            self._forecast_task = None
         for unsub in self._registry_listeners:
             unsub()
         self._registry_listeners.clear()
@@ -194,6 +200,8 @@ class RoomRuntime(
     @callback
     def _tick(self, when: datetime) -> None:
         self._timer = None
+        if self._stopped:
+            return
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
         if self._observed_at is not None:
             self._observe_until(now)
@@ -217,6 +225,8 @@ class RoomRuntime(
 
     @callback
     def _schedule_and_publish(self, now: float) -> None:
+        if self._stopped:
+            return
         self._refresh_notices(now)
         if self._timer is not None:
             self._timer()
@@ -263,7 +273,11 @@ class RoomRuntime(
     @callback
     def _throttle_publish(self) -> None:
         """Publish bound-entity changes at once, then at most once per window."""
-        if self._publish_timer is not None or not _subscribers(self.hass):
+        if (
+            self._stopped
+            or self._publish_timer is not None
+            or not _subscribers(self.hass)
+        ):
             return
         now = dt_util.utcnow().timestamp()
         wait = self._last_bound_publish + PUBLISH_DEBOUNCE - now
@@ -275,6 +289,8 @@ class RoomRuntime(
         @callback
         def publish(_now: datetime) -> None:
             self._publish_timer = None
+            if self._stopped:
+                return
             current = dt_util.utcnow().timestamp()
             self._last_bound_publish = current
             self._schedule_and_publish(current)
@@ -283,5 +299,7 @@ class RoomRuntime(
 
     @callback
     def _changed(self, now: float) -> None:
+        if self._stopped:
+            return
         self.store.async_delay_save(self._storage_data, 1)
         self._schedule_and_publish(now)

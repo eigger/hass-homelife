@@ -237,9 +237,10 @@ class SnapshotMixin:
                         now,
                         humidity_readings,
                     )
-                    if refuge is None and update_plan:
-                        # The hold ended: the room that was left is not an order any
-                        # more, or the resident would be sent back there every tick.
+                    if refuge not in self.apartment.spaces and update_plan:
+                        # The hold ended (or its room is gone): the room that was left
+                        # is not an order any more, or the resident would be sent back
+                        # there every tick.
                         held = member.discomfort.get(member.refuge["axis"])
                         if held:
                             held["refuge"] = None
@@ -938,6 +939,7 @@ class SnapshotMixin:
             )
         for space in data["spaces"]:
             space["lit"] = space["id"] in lit_rooms
+            space.pop("area_unlinked", None)
             if area_registry is not None and (area_id := space.get("area_id")):
                 area = area_registry.async_get_area(area_id)
                 space["area_name"] = area.name if area else None

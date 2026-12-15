@@ -1,5 +1,6 @@
 """Backend resident notices, the away summary and persisted desire timers."""
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -405,3 +406,41 @@ def test_desire_timers_survive_a_restart(hass, monkeypatch, freezer):
     resident.fun = 100
     second.runtime._update_requests(second.now + 60)
     assert "music" not in resident.desire_since
+
+
+async def test_stopped_runtime_ignores_a_late_forecast_check(
+    hass, entry, monkeypatch, freezer
+):
+    """A forecast check in flight at unload neither saves, publishes nor re-arms."""
+    runtime = entry.runtime_data
+    release = asyncio.Event()
+
+    async def slow_forecast():
+        await release.wait()
+        return {"date": "2999-01-03", "entity_id": "weather.home", "rain": True}
+
+    monkeypatch.setattr(runtime, "async_tomorrow_forecast", slow_forecast)
+    Windows(runtime, monkeypatch, [_person("a", "home", "playful")])
+    runtime._forecast_checked_at = 0
+    runtime.request_forecast_check()
+    await asyncio.sleep(0)
+    assert runtime._forecast_task is not None
+
+    await runtime.async_stop()
+    assert runtime._timer is None
+    saves = AsyncMock()
+    monkeypatch.setattr(runtime.store, "async_delay_save", saves)
+    published = []
+    monkeypatch.setattr(
+        "custom_components.homelife.room.async_dispatcher_send",
+        lambda *args: published.append(args),
+    )
+    release.set()
+    await hass.async_block_till_done()
+    # Direct calls are ignored too.
+    await runtime.async_refresh_forecast_notice()
+    runtime._changed(BASE)
+    saves.assert_not_called()
+    assert published == []
+    assert runtime._timer is None
+    assert not any(n["kind"] == "rain_forecast" for n in runtime.notices)

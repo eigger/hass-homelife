@@ -253,7 +253,8 @@ class NoticesMixin:
         forecast = await self.async_tomorrow_forecast()
         date = forecast.get("date")
         if (
-            world_id != self.world_id
+            self._stopped
+            or world_id != self.world_id
             or forecast.get("rain") is not True
             or not isinstance(date, str)
             or self.notice_state["forecast_date"] == date
@@ -274,7 +275,8 @@ class NoticesMixin:
         """Look at the forecast soon, at most every few minutes, in the background."""
         now = dt_util.utcnow().timestamp() if now is None else now
         if (
-            self._forecast_checking
+            self._stopped
+            or self._forecast_checking
             or now - self._forecast_checked_at < FORECAST_CHECK_SECONDS
         ):
             return
@@ -288,8 +290,11 @@ class NoticesMixin:
                 pass
             finally:
                 self._forecast_checking = False
+                self._forecast_task = None
 
-        self.hass.async_create_background_task(check(), "homelife forecast notice")
+        self._forecast_task = self.hass.async_create_background_task(
+            check(), "homelife forecast notice"
+        )
 
     @callback
     def async_dismiss_notice(self, notice_id: str) -> None:
