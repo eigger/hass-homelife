@@ -1,5 +1,7 @@
 """Admin-only API for observing and changing the room."""
 
+import math
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.const import (
@@ -46,6 +48,13 @@ def _strict_int(value):
     if type(value) is not int:
         raise vol.Invalid("expected int")
     return value
+
+
+def _strict_float(value):
+    """Accept a real, finite number as a float; JSON true or false is not one."""
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise vol.Invalid("expected float")
+    return float(value)
 
 
 def _runtime(hass: HomeAssistant) -> RoomRuntime:
@@ -378,8 +387,8 @@ def websocket_remove_opening(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/move_door",
-        vol.Required("x"): vol.Coerce(float),
-        vol.Required("y"): vol.Coerce(float),
+        vol.Required("x"): _strict_float,
+        vol.Required("y"): _strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
         vol.Required("room_id"): str,
         vol.Required("side"): vol.In(SIDES),
@@ -404,8 +413,8 @@ def websocket_move_door(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/remove_door",
-        vol.Required("x"): vol.Coerce(float),
-        vol.Required("y"): vol.Coerce(float),
+        vol.Required("x"): _strict_float,
+        vol.Required("y"): _strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
     }
 )
@@ -744,8 +753,8 @@ def websocket_set_opening_finish(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_door_finish",
-        vol.Required("x"): vol.Coerce(float),
-        vol.Required("y"): vol.Coerce(float),
+        vol.Required("x"): _strict_float,
+        vol.Required("y"): _strict_float,
         vol.Required("axis"): vol.In(("horizontal", "vertical")),
         vol.Required("color"): vol.In(OPENING_COLORS),
     }
@@ -904,8 +913,8 @@ def websocket_request_settings(hass, connection, msg) -> None:
         vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
         vol.Optional("daily_limit"): vol.All(_strict_int, vol.Range(min=0, max=10)),
         vol.Optional("presence_entity"): _BINDING,
-        vol.Optional("climate_min"): vol.All(vol.Coerce(float), vol.Range(5, 35)),
-        vol.Optional("climate_max"): vol.All(vol.Coerce(float), vol.Range(5, 35)),
+        vol.Optional("climate_min"): vol.All(_strict_float, vol.Range(5, 35)),
+        vol.Optional("climate_max"): vol.All(_strict_float, vol.Range(5, 35)),
     }
 )
 @websocket_api.require_admin

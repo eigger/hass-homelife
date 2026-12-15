@@ -1544,6 +1544,19 @@ async def test_bool_is_not_an_integer_for_websocket_commands(
     assert valid["success"]
 
 
+async def test_bool_or_text_is_not_a_float_for_websocket_commands(
+    hass, entry, hass_ws_client
+):
+    """Door positions and climate limits take real numbers, not true or "20"."""
+    client = await hass_ws_client()
+    door = await _command(client, "remove_door", x=True, y=2.62, axis="vertical")
+    assert door["error"]["code"] == "invalid_format"
+    for bad in (True, "20"):
+        limits = await _command(client, "set_request_settings", climate_min=bad)
+        assert limits["error"]["code"] == "invalid_format"
+    assert (await _command(client, "set_request_settings", climate_min=19))["success"]
+
+
 async def test_identifiers_with_a_trailing_newline_are_rejected(
     hass, entry, hass_ws_client
 ):
