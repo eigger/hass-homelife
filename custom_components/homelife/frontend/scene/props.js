@@ -10,8 +10,34 @@ export class ScenePropMethods {
     return root;
   }
 
+  _stdMat(color, roughness = 0.85, metalness = 0) {
+    return this.pool
+      ? this.pool.getStandardMat(color, roughness, metalness)
+      : new THREE.MeshStandardMaterial({ color, roughness, metalness });
+  }
+
+  _hitMat() {
+    return this.pool ? this.pool.matInvisibleHit : new THREE.MeshBasicMaterial({ visible: false });
+  }
+
   _addBox(parent, w, h, d, x, y, z, mat, cast = true, receive = true) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const mesh = this.pool
+      ? new THREE.Mesh(this.pool.unitBox, mat)
+      : new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    if (this.pool) mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  _addRoundedBox(parent, w, h, d, x, y, z, mat, radius = 0.025, cast = true, receive = true) {
+    const geo = this.pool && this.quality !== "low"
+      ? this.pool.getRoundedBox(w, h, d, radius, 2)
+      : (this.pool ? this.pool.unitBox : new THREE.BoxGeometry(w, h, d));
+    const mesh = new THREE.Mesh(geo, mat);
+    if (this.pool && this.quality === "low") mesh.scale.set(w, h, d);
     mesh.position.set(x, y, z);
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
@@ -20,14 +46,17 @@ export class ScenePropMethods {
   }
 
   _addShadowBlob(parent, w, d, x, z, opacity = 0.65, y = 0.004) {
-    const mat = new THREE.MeshBasicMaterial({ map: this.kit.texBlob, transparent: true, opacity, depthWrite: false });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    const mat = this.pool
+      ? this.pool.getShadowBlobMat(this.kit.texBlob, opacity)
+      : new THREE.MeshBasicMaterial({ map: this.kit.texBlob, transparent: true, opacity, depthWrite: false });
+    const mesh = new THREE.Mesh(this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(w, d), mat);
+    if (this.pool) mesh.scale.set(w, d, 1);
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, y, z);
     parent.add(mesh);
   }
 
-  _addPracticalLamp(parent, x, y, z, color, intensity, distance, radius = 0.095, lit = true) {
+  _addPracticalLamp(parent, x, y, z, color, intensity, distance, radius = 0.095, lit = true, priority = 2) {
     const shadeMat = new THREE.MeshStandardMaterial({
       color: lit ? "#fff4df" : "#d8d1c5",
       emissive: color,
@@ -38,11 +67,22 @@ export class ScenePropMethods {
     shade.position.set(x, y, z);
     parent.add(shade);
 
-    const light = new THREE.PointLight(color, lit ? intensity : 0, distance, 1.55);
-    light.position.set(x, y - 0.02, z);
-    parent.add(light);
-    this.practicalLights.push({ light, baseIntensity: lit ? intensity : 0 });
+    const anchor = new THREE.Object3D();
+    anchor.position.set(x, y - 0.02, z);
+    parent.add(anchor);
+    const request = {
+      kind: "lamp",
+      anchor,
+      color,
+      baseIntensity: intensity,
+      distance,
+      decay: 1.55,
+      priority,
+      active: Boolean(lit),
+    };
+    this.practicalRequests?.push(request);
     this.emissiveBulbs.push({ mat: shadeMat, baseEmissive: lit ? 1.45 : 0 });
+    return { shadeMat, request };
   }
 
   _addExteriorSconce(parent, x, y, z, color = "#ffbf70", intensity = 1.65, distance = 3.5, radius = 0.042) {
@@ -59,10 +99,21 @@ export class ScenePropMethods {
     shade.position.set(x, y, z);
     parent.add(shade);
 
-    const light = new THREE.PointLight(color, 0, distance, 1.55);
-    light.position.set(x, y - 0.02, z);
-    parent.add(light);
-    this.exteriorSconces.push({ light, shadeMat, baseIntensity: intensity });
+    const anchor = new THREE.Object3D();
+    anchor.position.set(x, y - 0.02, z);
+    parent.add(anchor);
+    const request = {
+      kind: "sconce",
+      anchor,
+      color,
+      baseIntensity: intensity,
+      distance,
+      decay: 1.55,
+      priority: 1,
+      active: false,
+    };
+    this.practicalRequests?.push(request);
+    this.exteriorSconces.push({ request, shadeMat, baseIntensity: intensity });
   }
 
   _roomIsLit(world, room, space) {
@@ -81,7 +132,7 @@ export class ScenePropMethods {
 
     const pot = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.085, 0.19, 14),
-      new THREE.MeshStandardMaterial({ color: "#e8e3d9", roughness: 0.7 })
+      this._stdMat("#e8e3d9", 0.78)
     );
     pot.position.y = 0.095;
     pot.castShadow = true;
@@ -89,7 +140,7 @@ export class ScenePropMethods {
 
     const soil = new THREE.Mesh(
       new THREE.CylinderGeometry(0.095, 0.095, 0.02, 12),
-      new THREE.MeshStandardMaterial({ color: "#4e3929", roughness: 0.9 })
+      this._stdMat("#4e3929", 0.92)
     );
     soil.position.y = 0.185;
     g.add(soil);
@@ -100,10 +151,11 @@ export class ScenePropMethods {
       const height = 0.27 + (i % 3) * 0.09;
       const r = 0.055 + (i % 2) * 0.045;
       const leaf = new THREE.Mesh(
-        new THREE.SphereGeometry(0.08, 10, 8),
-        new THREE.MeshStandardMaterial({ color: leafColors[i % leafColors.length], roughness: 0.72 })
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.08, 10, 8),
+        this._stdMat(leafColors[i % leafColors.length], 0.8)
       );
-      leaf.scale.set(1.2, 0.55, 0.8);
+      if (this.pool) leaf.scale.set(0.08 * 1.2, 0.08 * 0.55, 0.08 * 0.8);
+      else leaf.scale.set(1.2, 0.55, 0.8);
       leaf.position.set(Math.cos(angle) * r, height, Math.sin(angle) * r);
       leaf.rotation.set(0.3, -angle, 0.25);
       leaf.castShadow = true;
@@ -118,8 +170,8 @@ export class ScenePropMethods {
     g.position.set(x, y, z);
     g.rotation.y = rotY;
     this._addBox(g, w, h, 0.024, 0, 0, 0, this.kit.matWoodMid, true, false);
-    this._addBox(g, w - 0.05, h - 0.05, 0.028, 0, 0, 0.002, new THREE.MeshStandardMaterial({ color: "#f6f0e4", roughness: 0.85 }), false, false);
-    this._addBox(g, (w - 0.08) * 0.52, (h - 0.08) * 0.52, 0.03, -w * 0.08, h * 0.05, 0.004, new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.8 }), false, false);
+    this._addBox(g, w - 0.05, h - 0.05, 0.028, 0, 0, 0.002, this._stdMat("#f6f0e4", 0.88), false, false);
+    this._addBox(g, (w - 0.08) * 0.52, (h - 0.08) * 0.52, 0.03, -w * 0.08, h * 0.05, 0.004, this._stdMat(accentColor, 0.82), false, false);
     parent.add(g);
   }
 
@@ -131,12 +183,14 @@ export class ScenePropMethods {
     if (sillH > 0.01) this._addBox(group, len, sillH, WALL_T, 0, sillH / 2, 0, wallMaterial);
     const topH = Math.max(0.04, height - (sillH + winH));
     this._addBox(group, len, topH, WALL_T, 0, height - topH / 2, 0, wallMaterial);
-    this._addBox(group, len + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap);
+    this._addRoundedBox(group, len + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
 
     const frameT = 0.04;
-    const frameMat = isOpen
-      ? new THREE.MeshStandardMaterial({ color: "#4e8ca3", roughness: 0.45 })
-      : this.kit.matMetalDark;
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: isOpen ? "#4e8ca3" : "#2d333b",
+      roughness: isOpen ? 0.45 : 0.45,
+      metalness: isOpen ? 0.1 : 0.45,
+    });
     const panes = len > 0.85 ? 2 : 1;
     for (let i = 0; i <= panes; i++) {
       this._addBox(group, frameT, winH, WALL_T * 0.68, -len / 2 + (len * i) / panes, sillH + winH / 2, 0, frameMat);
@@ -144,21 +198,30 @@ export class ScenePropMethods {
     this._addBox(group, len, frameT, WALL_T * 0.68, 0, sillH + frameT / 2, 0, frameMat);
     this._addBox(group, len, frameT, WALL_T * 0.68, 0, sillH + winH - frameT / 2, 0, frameMat);
 
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(len - frameT, winH - frameT), this.kit.matGlass);
-    if (isOpen) {
-      glass.scale.x = 0.5;
-      glass.position.set(len * 0.24, sillH + winH / 2, 0.015);
-    } else {
-      glass.position.set(0, sillH + winH / 2, 0);
-    }
+    const glassW = len - frameT;
+    const glassH = winH - frameT;
+    const glass = new THREE.Mesh(
+      this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
+      this.kit.matGlass
+    );
+    glass.scale.set(isOpen ? glassW * 0.5 : glassW, glassH, 1);
+    glass.position.set(isOpen ? len * 0.24 : 0, sillH + winH / 2, isOpen ? 0.015 : 0);
     group.add(glass);
 
-    const hit = new THREE.Mesh(
-      new THREE.BoxGeometry(len, Math.max(winH + sillH, 1.0), 0.3),
-      new THREE.MeshBasicMaterial({ visible: false })
+    const hit = this._addBox(
+      group,
+      len,
+      Math.max(winH + sillH, 1.0),
+      0.3,
+      0,
+      Math.max(sillH + winH / 2, 0.55),
+      0,
+      this._hitMat(),
+      false,
+      false
     );
-    hit.position.set(0, Math.max(sillH + winH / 2, 0.55), 0);
-    group.add(hit);
+    hit.visible = false;
+    group.userData.animTarget = { kind: "window", glass, glassW, glassH, len, sillH, winH, frameMat };
     parent.add(group);
     return group;
   }
@@ -170,7 +233,7 @@ export class ScenePropMethods {
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
     this._addBox(g, length, height, WALL_T, 0, height / 2, 0, wallMaterial);
     if (height >= MID_H) {
-      this._addBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap);
+      this._addRoundedBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
     }
     parent.add(g);
     return g;
@@ -182,24 +245,21 @@ export class ScenePropMethods {
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
     if (totalH > doorH) {
       this._addBox(g, doorW, totalH - doorH, WALL_T, 0, doorH + (totalH - doorH) / 2, 0, wallMaterial);
-      this._addBox(g, doorW + 0.01, CAP_H, WALL_T + 0.01, 0, totalH + CAP_H / 2, 0, this.kit.matWallCap);
+      this._addRoundedBox(g, doorW + 0.01, CAP_H, WALL_T + 0.01, 0, totalH + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
     }
     this._addBox(g, 0.042, doorH, WALL_T + 0.02, -doorW / 2 + 0.021, doorH / 2, 0, this.kit.matWoodMid);
     this._addBox(g, 0.042, doorH, WALL_T + 0.02, doorW / 2 - 0.021, doorH / 2, 0, this.kit.matWoodMid);
     this._addBox(g, doorW, 0.042, WALL_T + 0.02, 0, doorH - 0.021, 0, this.kit.matWoodMid);
-    if (isOpen) {
-      const leaf = new THREE.Group();
-      leaf.position.set(-doorW / 2 + 0.04, 0, 0);
-      leaf.rotation.y = 0.85;
-      this._addBox(leaf, doorW - 0.08, doorH - 0.04, 0.036, (doorW - 0.08) / 2, (doorH - 0.04) / 2, 0, this.kit.matWoodLight);
-      g.add(leaf);
-    }
-    const hit = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.max(doorW, 0.56), doorH, 0.34),
-      new THREE.MeshBasicMaterial({ visible: false })
-    );
-    hit.position.set(0, doorH / 2, 0);
-    g.add(hit);
+
+    const leaf = new THREE.Group();
+    leaf.position.set(-doorW / 2 + 0.04, 0, 0);
+    leaf.rotation.y = 0.85;
+    this._addBox(leaf, doorW - 0.08, doorH - 0.04, 0.036, (doorW - 0.08) / 2, (doorH - 0.04) / 2, 0, this.kit.matWoodLight);
+    leaf.visible = Boolean(isOpen);
+    g.add(leaf);
+    g.userData.animTarget = { kind: "door", leaf };
+
+    this._addBox(g, Math.max(doorW, 0.56), doorH, 0.34, 0, doorH / 2, 0, this._hitMat(), false, false);
     parent.add(g);
     return g;
   }
@@ -212,7 +272,7 @@ export class ScenePropMethods {
 
     const trunk = new THREE.Mesh(
       new THREE.CylinderGeometry(0.07, 0.105, 0.65, 12),
-      new THREE.MeshStandardMaterial({ color: "#7d5438", roughness: 0.82 })
+      this._stdMat("#7d5438", 0.86)
     );
     trunk.position.y = 0.325;
     trunk.castShadow = true;
@@ -224,10 +284,11 @@ export class ScenePropMethods {
       [0.0, 0.89, 0.0, 0.32, "#79b859"],
     ]) {
       const leaf = new THREE.Mesh(
-        new THREE.SphereGeometry(r, 14, 12),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.78 })
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 14, 12),
+        this._stdMat(col, 0.84)
       );
-      leaf.scale.set(1.06, 0.88, 1.06);
+      if (this.pool) leaf.scale.set(r * 1.06, r * 0.88, r * 1.06);
+      else leaf.scale.set(1.06, 0.88, 1.06);
       leaf.position.set(px, py, pz);
       leaf.castShadow = true;
       g.add(leaf);
@@ -256,10 +317,11 @@ export class ScenePropMethods {
       [0.0, 0.16, 0.01, 0.15, "#76b457"],
     ]) {
       const bush = new THREE.Mesh(
-        new THREE.SphereGeometry(r, 12, 10),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.82 })
+        this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(r, 12, 10),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.86 })
       );
-      bush.scale.set(1.08, 0.84, 1.08);
+      if (this.pool) bush.scale.set(r * 1.08, r * 0.84, r * 1.08);
+      else bush.scale.set(1.08, 0.84, 1.08);
       bush.position.set(px, py, pz);
       bush.castShadow = true;
       g.add(bush);
@@ -278,9 +340,10 @@ export class ScenePropMethods {
       const fCols = ["#fff4d6", "#f4978e", "#ffd966"];
       [[-0.075, 0.2, 0.075], [0.085, 0.19, 0.065], [0, 0.27, 0.045]].forEach(([fx, fy, fz], idx) => {
         const fl = new THREE.Mesh(
-          new THREE.SphereGeometry(0.028, 8, 6),
-          new THREE.MeshStandardMaterial({ color: fCols[idx], roughness: 0.6 })
+          this.pool ? this.pool.unitSphere : new THREE.SphereGeometry(0.028, 8, 6),
+          this._stdMat(fCols[idx], 0.72)
         );
+        if (this.pool) fl.scale.setScalar(0.028);
         fl.position.set(fx, fy, fz);
         g.add(fl);
         this.flowerMeshes.push(fl);

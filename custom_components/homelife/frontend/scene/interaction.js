@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
-import { WALL_T, disposeObjectTree, wallCellOf, doorKeyOf } from "./shared.js";
+import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf } from "./shared.js";
 
 export class SceneInteractionMethods {
   setSelection({ roomId, lightId = null, itemId = null, openingId = null, doorKey = null, lampSelected = false } = {}) {
@@ -49,23 +49,29 @@ export class SceneInteractionMethods {
     this.autoCutaway = Boolean(enabled);
   }
 
-  updateWallCutaways() {
+  updateWallCutaways(dt = 0, animateMotion = false) {
     const floor = this.interactiveFloors.find((item) => item.userData.roomId === this.focusedRoomId);
     const space = floor?.userData.space;
     let changed = false;
+    let animating = false;
+    const ease = animateMotion && dt > 0 ? 1 - Math.exp(-12 * dt) : 1;
     for (const wall of this.cutawayWalls ?? []) {
       const room = space ? {
         x: floor.position.x, z: floor.position.z,
         halfAlong: (wall.edge.axis === "horizontal" ? space.width : space.height) / 2,
       } : null;
       const cut = room && shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
-      const scale = cut ? 0.15 : 1;
-      if (wall.group.scale.y !== scale) {
-        wall.group.scale.y = scale;
-        if (wall.snow) wall.snow.visible = !cut;
-        changed = true;
+      const targetScale = cut ? 0.15 : 1;
+      const curScale = wall.group.scale.y;
+      if (Math.abs(targetScale - curScale) > 0.004) {
+        const nextScale = ease >= 1 ? targetScale : curScale + (targetScale - curScale) * ease;
+        wall.group.scale.y = Math.abs(targetScale - nextScale) <= 0.004 ? targetScale : nextScale;
+        if (wall.group.scale.y !== targetScale) animating = true;
+        else changed = true;
+        if (wall.snow) wall.snow.visible = wall.group.scale.y > 0.5;
       }
     }
+    this._cutawayAnimating = animating;
     if (changed) this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -91,7 +97,7 @@ export class SceneInteractionMethods {
       this.hiddenDraftTarget.visible = true;
       this.hiddenDraftTarget = null;
     }
-    disposeObjectTree(this.draftGroup, this.sharedMaterials);
+    disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);
     this.draftGroup.clear();
     this.pickDraftTargets = [];
     this.activeDraft = draft ? { ...draft } : null;
@@ -127,18 +133,24 @@ export class SceneInteractionMethods {
       const ghostMesh = this._buildFurnitureItem(this.draftGroup, draft.kind, 0, 0, targetW, targetD, true, true);
       ghostMesh.rotation.y = -(rotDeg * Math.PI) / 180;
       const boxBorder = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.PlaneGeometry(effW + 0.08, effD + 0.08)),
+        makeEdgesGeometry(new THREE.PlaneGeometry(effW + 0.08, effD + 0.08)),
         new THREE.LineBasicMaterial({ color: "#b6eb7a", transparent: true, opacity: 0.95 })
       );
       boxBorder.rotation.x = -Math.PI / 2;
       boxBorder.position.y = 0.025;
       this.draftGroup.add(boxBorder);
-      const grabPad = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.max(0.55, effW + 0.16), 0.45, Math.max(0.55, effD + 0.16)),
-        new THREE.MeshBasicMaterial({ visible: false })
+      const grabPad = this._addBox(
+        this.draftGroup,
+        Math.max(0.55, effW + 0.16),
+        0.45,
+        Math.max(0.55, effD + 0.16),
+        0,
+        0.22,
+        0,
+        this._hitMat(),
+        false,
+        false
       );
-      grabPad.position.y = 0.22;
-      this.draftGroup.add(grabPad);
       this._tagPick(ghostMesh, { type: "draft" });
       this._tagPick(grabPad, { type: "draft" });
       this.pickDraftTargets.push(ghostMesh, grabPad);
@@ -164,7 +176,7 @@ export class SceneInteractionMethods {
       this.draftGroup.add(ring);
       const grabDisc = new THREE.Mesh(
         new THREE.CylinderGeometry(0.42, 0.42, 1.25, 14),
-        new THREE.MeshBasicMaterial({ visible: false })
+        this._hitMat()
       );
       grabDisc.position.y = 0.62;
       this.draftGroup.add(grabDisc);
@@ -188,7 +200,7 @@ export class SceneInteractionMethods {
   }
 
   setRoomPreview(preview) {
-    disposeObjectTree(this.previewGroup, this.sharedMaterials);
+    disposeObjectTree(this.previewGroup, this.sharedMaterials, this.sharedGeometries);
     this.previewGroup.clear();
     this.activePreview = preview;
     if (!preview || !this.spacesById.size) return;
@@ -213,7 +225,7 @@ export class SceneInteractionMethods {
     this.previewGroup.add(box);
 
     const wire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
+      makeEdgesGeometry(new THREE.BoxGeometry(preview.width, h, preview.height)),
       new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.92 })
     );
     wire.position.set(px, h / 2, pz);
@@ -277,7 +289,7 @@ export class SceneInteractionMethods {
       this.hiddenOpeningTarget.visible = true;
       this.hiddenOpeningTarget = null;
     }
-    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials, this.sharedGeometries);
     this.openingSlotsGroup.clear();
     this.pickWallSlotTargets = [];
     this.activeOpeningKind = kind || null;
@@ -296,10 +308,9 @@ export class SceneInteractionMethods {
 
     const { cx, cz } = this.worldOrigin;
     const seen = new Set();
-    const slotFillMat = new THREE.MeshBasicMaterial({
-      color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });
+    let slotFillMat = null;
+    let slotWireMat = null;
+    const slotGeos = new Map();
 
     for (const sp of this.spacesById.values()) {
       for (const side of ["north", "east", "south", "west"]) {
@@ -312,6 +323,13 @@ export class SceneInteractionMethods {
           const shared = this._isCellShared(cell);
           if ((kind === "door") !== shared || this._isCellOccupied(cell, ignoreTarget)) continue;
 
+          if (!slotFillMat) {
+            slotFillMat = new THREE.MeshBasicMaterial({
+              color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
+            });
+            slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });
+          }
+
           const horizontal = cell.axis === "horizontal";
           const wx = (horizontal ? cell.along + 0.5 : cell.fixed) - cx;
           const wz = (horizontal ? cell.fixed : cell.along + 0.5) - cz;
@@ -320,11 +338,15 @@ export class SceneInteractionMethods {
           sg.position.set(wx, h / 2 + 0.04, wz);
           if (!horizontal) sg.rotation.y = -Math.PI / 2;
 
-          const box = new THREE.Mesh(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14), slotFillMat.clone());
-          const wire = new THREE.LineSegments(
-            new THREE.EdgesGeometry(new THREE.BoxGeometry(0.92, h, WALL_T + 0.14)),
-            slotWireMat.clone()
-          );
+          let pair = slotGeos.get(h);
+          if (!pair) {
+            const boxGeo = new THREE.BoxGeometry(0.92, h, WALL_T + 0.14);
+            const wireGeo = new THREE.EdgesGeometry(boxGeo);
+            pair = { boxGeo, wireGeo };
+            slotGeos.set(h, pair);
+          }
+          const box = new THREE.Mesh(pair.boxGeo, slotFillMat);
+          const wire = new THREE.LineSegments(pair.wireGeo, slotWireMat);
           sg.add(box, wire);
           this._tagPick(sg, { type: "wall_slot", roomId: sp.id, side, offset, kind });
           this.openingSlotsGroup.add(sg);

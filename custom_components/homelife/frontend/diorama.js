@@ -1,5 +1,6 @@
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
+import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { residentThought } from "./resident-thought.js";
 import { frameDue, bubbleFits } from "./render-policy.js";
 import { RESIDENT_COLORS, options } from "./view/catalog.js";
@@ -67,6 +68,10 @@ export class DioramaView {
     } catch { /* The default still works when browser storage is unavailable. */ }
     this.quality = "balanced";
     try { const saved = localStorage.getItem("homelife.quality"); if (["low", "balanced", "high"].includes(saved)) this.quality = saved; } catch { /* Use the default. */ }
+    this.skyHeading = "south";
+    try { const saved = localStorage.getItem("homelife.skyHeading"); if (["south", "north", "east", "west"].includes(saved)) this.skyHeading = saved; } catch { /* Use the default. */ }
+    this.lastCelestialAt = 0;
+    this.lastCelestialKey = "";
     this.stageVisible = true;
     this.ambient = new AmbientSound();
     this.overlayCache = null;
@@ -115,6 +120,14 @@ export class DioramaView {
       this.frameRate = [15, 30, 60].includes(Number(frameRateSelect.value)) ? Number(frameRateSelect.value) : 30;
       try { localStorage.setItem("homelife.frameRate", String(this.frameRate)); } catch { /* Keep the session preference. */ }
       this.lastRenderTime = undefined;
+      this.wake();
+    });
+    const orientationSelect = this.find(".orientation-select");
+    orientationSelect.value = this.skyHeading;
+    orientationSelect.addEventListener("change", () => {
+      this.skyHeading = ["south", "north", "east", "west"].includes(orientationSelect.value) ? orientationSelect.value : "south";
+      try { localStorage.setItem("homelife.skyHeading", this.skyHeading); } catch { /* Keep session preference. */ }
+      this.renderer?.setSkyHeading(this.skyHeading);
       this.wake();
     });
     this.find(".journal-filter-select").addEventListener("change", (event) => {
@@ -247,6 +260,8 @@ export class DioramaView {
     if (this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
+      this.renderer.onAssetUpgrade = () => this.wake();
+      this.renderer.setSkyHeading(this.skyHeading);
       this.renderer.setQuality(this.quality);
       this.renderer.setAutoCutaway(this.autoCutaway);
       this.renderer.resize();
@@ -292,6 +307,7 @@ export class DioramaView {
     this.room = undefined;
     this.world = undefined;
     this.signature = undefined;
+    this.liveSignature = undefined;
     this.condition = undefined;
     this.rendererFailed = false;
     this.contextLost = false;
@@ -443,17 +459,11 @@ export class DioramaView {
       if (world && !world.spaces.some(({ id }) => id === this.roomId)) {
         this.roomId = world.spaces[0]?.id ?? "home";
       }
-      const signature = world
-        ? JSON.stringify([
-            world.spaces, world.doors, world.openings, world.furniture, world.furniture_sizes,
-            world.lights, world.bindings, world.rotations, world.labels,
-            room.lamp, room.chair, room.resident.position, room.resident.activity,
-            room.resident.sleepy, room.resident.visit?.phase, room.resident.visit?.room_id,
-            room.book.trace?.location, room.book.trace?.at, room.tutorial,
-          ])
-        : "";
+      const signature = structureSignature(room);
+      const liveSig = liveStateSignature(room);
       if (signature !== this.signature) {
         this.signature = signature;
+        this.liveSignature = liveSig;
         if (world && renderer) {
           renderer.setRoom(room, {
             roomId: this.roomId,
@@ -469,6 +479,9 @@ export class DioramaView {
             this.restoreCamera = false;
           }
         }
+      } else if (liveSig !== this.liveSignature) {
+        this.liveSignature = liveSig;
+        if (world && renderer) renderer.updateLiveState(room);
       } else if (world && renderer) {
         renderer.setResidents(room);
       }
@@ -484,6 +497,18 @@ export class DioramaView {
       this.weather = weather;
       this.condition = condition;
       renderer?.setWeather(weather);
+    }
+    if (renderer) {
+      const lat = hass?.config?.latitude;
+      const lon = hass?.config?.longitude;
+      const sunState = hass?.states?.["sun.sun"];
+      const celestialKey = `${lat ?? ""},${lon ?? ""},${sunState?.attributes?.elevation ?? ""},${sunState?.attributes?.azimuth ?? ""},${this.skyHeading}`;
+      const nowMs = Date.now();
+      if (celestialKey !== this.lastCelestialKey || nowMs - this.lastCelestialAt > 60000) {
+        this.lastCelestialKey = celestialKey;
+        this.lastCelestialAt = nowMs;
+        renderer.setCelestial({ lat, lon, sunState, heading: this.skyHeading });
+      }
     }
     this.root.dataset.sky = weather.sky;
     this.root.dataset.condition = condition ?? "unavailable";
@@ -533,6 +558,16 @@ export class DioramaView {
     if (element && element.textContent !== value) element.textContent = value;
   }
 
+  _setOverlayTransform(el, x, y) {
+    const rx = (Math.round(x * 2) / 2).toFixed(1);
+    const ry = (Math.round(y * 2) / 2).toFixed(1);
+    const key = `${rx},${ry}`;
+    if (el.dataset.lastPos !== key) {
+      el.dataset.lastPos = key;
+      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+    }
+  }
+
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
@@ -550,7 +585,7 @@ export class DioramaView {
         this.roomBadgeEl.hidden = true;
       } else {
         this.roomBadgeEl.hidden = false;
-        this.roomBadgeEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        this._setOverlayTransform(this.roomBadgeEl, pos.x, pos.y);
       }
     }
     if (this.bookReasonEl && this.renderer && this.reasonOpen && this.room?.book?.trace) {
@@ -559,7 +594,7 @@ export class DioramaView {
         this.bookReasonEl.hidden = true;
       } else {
         this.bookReasonEl.hidden = false;
-        this.bookReasonEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        this._setOverlayTransform(this.bookReasonEl, pos.x, pos.y);
       }
     }
     if (this.entityBadgeEl && this.renderer) {
@@ -571,7 +606,7 @@ export class DioramaView {
         this.entityBadgeEl.hidden = true;
       } else {
         this.entityBadgeEl.hidden = false;
-        this.entityBadgeEl.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        this._setOverlayTransform(this.entityBadgeEl, pos.x, pos.y);
       }
     }
     const thought = this.thoughtEl;
@@ -590,7 +625,7 @@ export class DioramaView {
         const text = `${this.copy[`emotion_${key}`]} · ${this.copy[`thought_${key}`]}`;
         if (thought.textContent !== text) thought.textContent = text;
         thought.hidden = false;
-        thought.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${(pos.y - 8).toFixed(1)}px, 0) translate(-50%, -100%)`;
+        this._setOverlayTransform(thought, pos.x, pos.y - 8);
         const cache = this.overlayCache;
         const width = Math.min(190, cache.width * 0.48);
         if (!bubbleFits(pos.x, pos.y - 8, width, 44, cache.width, cache.height, cache.obstacles)) thought.hidden = true;
@@ -615,7 +650,7 @@ export class DioramaView {
           const text = `${label}: ${this.formatEntityState(item.binding)}`;
           if (pill.textContent !== text) pill.textContent = text;
           pill.hidden = false;
-          pill.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          this._setOverlayTransform(pill, item.x, item.y);
         }
         for (const [key, pill] of this.sensorPills) {
           if (!seenKeys.has(key)) {
@@ -639,6 +674,10 @@ export class DioramaView {
     this.lastRenderTime = time;
     const gl = this.renderer.renderer.getContext();
     if (gl.isContextLost()) return;
+    if (Date.now() - this.lastCelestialAt > 60000) {
+      this.lastCelestialAt = Date.now();
+      this.renderer.setCelestial({});
+    }
     try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
     catch (error) { if (gl.isContextLost()) return; throw error; }
     this.updateFloatingOverlays(time);

@@ -128,7 +128,7 @@ export class SceneCameraRenderMethods {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     if (!worldVec || !w || !h) return null;
-    const v = worldVec.clone().project(this.camera);
+    const v = this._scratchVec.copy(worldVec).project(this.camera);
     if (v.z < -1 || v.z > 1) return { x: 0, y: 0, visible: false };
     const x = (v.x * 0.5 + 0.5) * w;
     const y = (-v.y * 0.5 + 0.5) * h;
@@ -138,7 +138,7 @@ export class SceneCameraRenderMethods {
   projectRoomLabel(roomId) {
     const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId) ?? this.interactiveFloors[0];
     if (!floor) return null;
-    return this._projectWorldPoint(new THREE.Vector3(floor.position.x, 0.92, floor.position.z));
+    return this._projectWorldPoint(this._scratchWorldVec.set(floor.position.x, 0.92, floor.position.z));
   }
 
   projectBookLabel() {
@@ -156,14 +156,13 @@ export class SceneCameraRenderMethods {
     if (target.type === "resident") {
       const resident = this.residentGroups.get(target.id);
       if (!resident) return null;
-      const position = new THREE.Vector3();
-      resident.group.getWorldPosition(position);
-      position.y += resident.worldPos.y - resident.baseY;
-      return this._projectWorldPoint(position);
+      resident.group.getWorldPosition(this._scratchWorldVec);
+      this._scratchWorldVec.y += resident.worldPos.y - resident.baseY;
+      return this._projectWorldPoint(this._scratchWorldVec);
     }
     if (target.type === "lamp" && this.lampGroup) {
       return this._projectWorldPoint(
-        new THREE.Vector3(this.lampGroup.position.x, this.lampGroup.position.y + 0.65, this.lampGroup.position.z)
+        this._scratchWorldVec.set(this.lampGroup.position.x, this.lampGroup.position.y + 0.65, this.lampGroup.position.z)
       );
     }
     return null;
@@ -183,10 +182,11 @@ export class SceneCameraRenderMethods {
   }
 
   render(now, dt, animateMotion) {
-    this.theta += (this.targetTheta - this.theta) * 0.14;
-    this.phi += (this.targetPhi - this.phi) * 0.14;
-    this.radius += (this.targetRadius - this.radius) * 0.14;
-    this.lookTarget.lerp(this.targetLookTarget, 0.14);
+    const ease = 1 - Math.exp(-9 * Math.max(dt, 0.001));
+    this.theta += (this.targetTheta - this.theta) * ease;
+    this.phi += (this.targetPhi - this.phi) * ease;
+    this.radius += (this.targetRadius - this.radius) * ease;
+    this.lookTarget.lerp(this.targetLookTarget, ease);
 
     this.camera.position.set(
       this.lookTarget.x + this.radius * Math.sin(this.phi) * Math.sin(this.theta),
@@ -194,7 +194,11 @@ export class SceneCameraRenderMethods {
       this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
     );
     this.camera.lookAt(this.lookTarget);
-    this.updateWallCutaways();
+    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.y.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.focusedRoomId},${this.autoCutaway},${this.editMode}`;
+    if (cutawayKey !== this._lastCutawayKey || this._cutawayAnimating) {
+      this._lastCutawayKey = cutawayKey;
+      this.updateWallCutaways(dt, animateMotion);
+    }
 
     for (const [id, info] of this.residentGroups) {
       if (id !== "mori" && info.walk) this.advanceResidentWalk(info, dt, animateMotion);
@@ -353,16 +357,31 @@ export class SceneCameraRenderMethods {
   }
 
   dispose() {
-    disposeObjectTree(this.houseRoot, this.sharedMaterials);
-    disposeObjectTree(this.residentRoot, this.sharedMaterials);
-    disposeObjectTree(this.draftGroup, this.sharedMaterials);
-    disposeObjectTree(this.previewGroup, this.sharedMaterials);
-    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials);
-    disposeObjectTree(this.skyFxGroup, this.sharedMaterials);
-    disposeObjectTree(this.weatherFxGroup, this.sharedMaterials);
-    if (this.skyTexture) this.skyTexture.dispose();
+    disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.previewGroup, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.skyFxGroup, this.sharedMaterials, this.sharedGeometries);
+    disposeObjectTree(this.weatherFxGroup, this.sharedMaterials, this.sharedGeometries);
+    this.studioGround?.geometry?.dispose();
+    this.studioGround?.material?.dispose();
+    if (this.skyTextures) {
+      for (const tex of this.skyTextures.values()) tex.dispose();
+      this.skyTextures.clear();
+    } else if (this.skyTexture) {
+      this.skyTexture.dispose();
+    }
+    if (this.moonPhaseTextures) {
+      for (const tex of this.moonPhaseTextures.values()) tex.dispose();
+      this.moonPhaseTextures.clear();
+    }
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
+    this.assets?.dispose?.();
+    this.pool?.dispose?.();
     this.kit.dispose();
     this.renderer.dispose();
   }

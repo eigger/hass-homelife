@@ -176,12 +176,14 @@ export class ViewInputMethods {
         if (!this.contextLost) return;
         this.contextLost = false;
         this.signature = undefined;
+        this.liveSignature = undefined;
         this.condition = undefined;
         this.season = undefined;
         this.restoreCamera = true;
         if (!this.root.isConnected || this.root.hidden) return;
         const renderer = this.ensureRenderer();
         if (renderer && this.room?.apartment) {
+          renderer.rebuildEnvironment?.();
           renderer.setRoom(this.room, {
             roomId: this.roomId,
             lightId: this.lightId,

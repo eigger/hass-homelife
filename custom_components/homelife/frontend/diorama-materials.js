@@ -8,8 +8,8 @@ function makeCanvas(width, height, draw) {
   return canvas;
 }
 
-function makeOakTexture(tones) {
-  const canvas = makeCanvas(512, 512, (g) => {
+function makeOakTextures(tones) {
+  const colorCanvas = makeCanvas(512, 512, (g) => {
     g.fillStyle = tones[0];
     g.fillRect(0, 0, 512, 512);
     const rows = 8;
@@ -37,11 +37,72 @@ function makeOakTexture(tones) {
       g.fillRect(0, r * rowH + rowH - 2, 512, 2);
     }
   });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2.4, 2.4);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+
+  const bumpCanvas = makeCanvas(512, 512, (g) => {
+    g.fillStyle = "#d8d8d8";
+    g.fillRect(0, 0, 512, 512);
+    const rows = 8;
+    const rowH = 512 / rows;
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 3) * 140;
+      for (let col = -1; col < 3; col++) {
+        const px = col * 256 + offset;
+        const py = r * rowH;
+        const v = 205 + ((r * 7 + col * 11) % 24);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(px, py, 254, rowH - 2);
+        g.strokeStyle = "rgba(140, 140, 140, 0.22)";
+        g.lineWidth = 1;
+        for (let k = 0; k < 5; k++) {
+          const gy = py + 8 + k * 11;
+          g.beginPath();
+          g.moveTo(px + 4, gy);
+          g.bezierCurveTo(px + 80, gy + ((k % 2) * 3 - 1.5), px + 160, gy - ((k % 2) * 2 - 1), px + 250, gy);
+          g.stroke();
+        }
+        g.fillStyle = "#484848";
+        g.fillRect(px + 254, py, 2, rowH);
+      }
+      g.fillStyle = "#484848";
+      g.fillRect(0, r * rowH + rowH - 2, 512, 2);
+    }
+  });
+
+  const roughCanvas = makeCanvas(512, 512, (g) => {
+    g.fillStyle = "rgb(206,206,206)";
+    g.fillRect(0, 0, 512, 512);
+    const rows = 8;
+    const rowH = 512 / rows;
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 3) * 140;
+      for (let col = -1; col < 3; col++) {
+        const px = col * 256 + offset;
+        const py = r * rowH;
+        const v = 188 + ((r * 5 + col * 9 + 12) % 30);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(px, py, 254, rowH - 2);
+        g.fillStyle = "rgb(245,245,245)";
+        g.fillRect(px + 254, py, 2, rowH);
+      }
+      g.fillStyle = "rgb(245,245,245)";
+      g.fillRect(0, r * rowH + rowH - 2, 512, 2);
+    }
+  });
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2.4, 2.4);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(2.4, 2.4);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2.4, 2.4);
+
+  return { map, bumpMap, roughnessMap };
 }
 
 function makeGrassTexture() {
@@ -62,7 +123,7 @@ function makeGrassTexture() {
   return tex;
 }
 
-function makePlasterTexture() {
+function makePlasterTextures() {
   const canvas = makeCanvas(256, 256, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, "#ede4d7");
@@ -76,16 +137,25 @@ function makePlasterTexture() {
       g.fillRect((i * 97) % 256, (i * 53) % 256, 2, 2);
     }
   });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const bumpCanvas = makeCanvas(256, 256, (g) => {
+    g.fillStyle = "#c8c8c8";
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
+      g.fillRect((i * 97) % 256, (i * 53) % 256, 2, 2);
+    }
+  });
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  return { map, bumpMap };
 }
 
-function makeTileTexture(baseHex, groutHex, cells = 6, repeat = 1.5) {
-  const canvas = makeCanvas(256, 256, (g) => {
+function makeTileTextures(baseHex, groutHex, cells = 6, repeat = 1.5, tileRough = 120) {
+  const step = 256 / cells;
+  const colorCanvas = makeCanvas(256, 256, (g) => {
     g.fillStyle = baseHex;
     g.fillRect(0, 0, 256, 256);
-    const step = 256 / cells;
     g.strokeStyle = groutHex;
     g.lineWidth = 3;
     for (let i = 0; i <= cells; i++) {
@@ -97,11 +167,49 @@ function makeTileTexture(baseHex, groutHex, cells = 6, repeat = 1.5) {
       g.stroke();
     }
   });
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeat, repeat);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const bumpCanvas = makeCanvas(256, 256, (g) => {
+    g.fillStyle = "#e6e6e6";
+    g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = "#4a4a4a";
+    g.lineWidth = 4;
+    for (let i = 0; i <= cells; i++) {
+      g.beginPath();
+      g.moveTo(i * step, 0);
+      g.lineTo(i * step, 256);
+      g.moveTo(0, i * step);
+      g.lineTo(256, i * step);
+      g.stroke();
+    }
+  });
+  const roughCanvas = makeCanvas(256, 256, (g) => {
+    g.fillStyle = `rgb(${tileRough},${tileRough},${tileRough})`;
+    g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = "rgb(244,244,244)";
+    g.lineWidth = 4;
+    for (let i = 0; i <= cells; i++) {
+      g.beginPath();
+      g.moveTo(i * step, 0);
+      g.lineTo(i * step, 256);
+      g.moveTo(0, i * step);
+      g.lineTo(256, i * step);
+      g.stroke();
+    }
+  });
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(repeat, repeat);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeat, repeat);
+
+  return { map, bumpMap, roughnessMap };
 }
 
 function makeRugTexture(bgHex, borderHex, stripeHex) {
@@ -123,6 +231,21 @@ function makeRugTexture(bgHex, borderHex, stripeHex) {
   });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeRugBumpTexture() {
+  const canvas = makeCanvas(128, 128, (g) => {
+    g.fillStyle = "#b8b8b8";
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = "#e0e0e0";
+    for (let y = 0; y < 128; y += 4) {
+      for (let x = y % 8 === 0 ? 0 : 2; x < 128; x += 6) g.fillRect(x, y, 3, 2);
+    }
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
   return tex;
 }
 
@@ -189,7 +312,6 @@ function makeSoftParticleTexture() {
 }
 
 function makeSnowflakeTexture() {
-  // Crisp bright core + cool blue outer rim so snowflakes remain clearly visible against sky & snow.
   const canvas = makeCanvas(64, 64, (g) => {
     const grad = g.createRadialGradient(32, 32, 0, 32, 32, 30);
     grad.addColorStop(0, "rgba(255, 255, 255, 1)");
@@ -213,6 +335,86 @@ function makeRoomGlowTexture() {
     grad.addColorStop(1, "rgba(255, 255, 255, 0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 256, 256);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSunbeamTexture() {
+  const canvas = makeCanvas(128, 128, (g) => {
+    const grad = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grad.addColorStop(0, "rgba(255, 246, 204, 0.92)");
+    grad.addColorStop(0.45, "rgba(255, 240, 190, 0.52)");
+    grad.addColorStop(0.82, "rgba(255, 236, 180, 0.14)");
+    grad.addColorStop(1, "rgba(255, 236, 180, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCornerAOTexture() {
+  const canvas = makeCanvas(128, 128, (g) => {
+    g.clearRect(0, 0, 128, 128);
+    const drawEdge = (x0, y0, x1, y1) => {
+      const grad = g.createLinearGradient(x0, y0, x1, y1);
+      grad.addColorStop(0, "rgba(38, 28, 20, 0.42)");
+      grad.addColorStop(0.5, "rgba(38, 28, 20, 0.12)");
+      grad.addColorStop(1, "rgba(38, 28, 20, 0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+    };
+    drawEdge(0, 0, 0, 18);
+    drawEdge(0, 128, 0, 110);
+    drawEdge(0, 0, 18, 0);
+    drawEdge(128, 0, 110, 0);
+  });
+  return new THREE.CanvasTexture(canvas);
+}
+
+export function makeMoonPhaseTexture(phase = 0.18) {
+  const normPhase = ((phase % 1) + 1) % 1;
+  const k = Math.cos(normPhase * Math.PI * 2);
+  const fraction = (1 - k) / 2;
+  const waxing = normPhase <= 0.5;
+  const R = 26;
+
+  const canvas = makeCanvas(128, 128, (g) => {
+    const glowAlpha = 0.14 + 0.42 * fraction;
+    const glow = g.createRadialGradient(64, 64, 12, 64, 64, 60);
+    glow.addColorStop(0, `rgba(218, 232, 255, ${glowAlpha.toFixed(2)})`);
+    glow.addColorStop(1, "rgba(218, 232, 255, 0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 128, 128);
+
+    // Subtle earthshine on dark side
+    g.fillStyle = "rgba(175, 198, 235, 0.16)";
+    g.beginPath();
+    g.arc(64, 64, R, 0, Math.PI * 2);
+    g.fill();
+
+    // Lit lunar mask
+    const mask = makeCanvas(128, 128, (mg) => {
+      mg.fillStyle = "#f7faff";
+      for (let dy = -R; dy <= R; dy++) {
+        const halfW = Math.sqrt(Math.max(0, R * R - dy * dy));
+        const xStart = waxing ? k * halfW : -halfW;
+        const xEnd = waxing ? halfW : -k * halfW;
+        const width = xEnd - xStart;
+        if (width > 0.2) mg.fillRect(64 + xStart, 64 + dy, width, 1.2);
+      }
+      mg.globalCompositeOperation = "source-atop";
+      mg.fillStyle = "rgba(186, 202, 224, 0.24)";
+      mg.beginPath();
+      mg.arc(57, 56, 7, 0, Math.PI * 2);
+      mg.arc(72, 69, 5, 0, Math.PI * 2);
+      mg.arc(68, 52, 4, 0, Math.PI * 2);
+      mg.fill();
+    });
+    g.drawImage(mask, 0, 0);
   });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -256,57 +458,118 @@ export function makeRoundedPlateGeo(w, d, depth, r, bevel = 0.025) {
   });
 }
 
-export function createMaterialKit() {
-  const texOak = makeOakTexture(["#d4a672", "#c8965f", "#dcaf7d", "#c28f59", "#cfa06c"]);
-  const texHallOak = makeOakTexture(["#c89763", "#bc8955", "#d1a06c", "#b5814e", "#c4925e"]);
+export function createMaterialKit(maxAnisotropy = 4) {
+  const oak = makeOakTextures(["#d4a672", "#c8965f", "#dcaf7d", "#c28f59", "#cfa06c"]);
+  const hallOak = makeOakTextures(["#c89763", "#bc8955", "#d1a06c", "#b5814e", "#c4925e"]);
+  const texOak = oak.map;
+  const texHallOak = hallOak.map;
   const texGrass = makeGrassTexture();
-  const texPlaster = makePlasterTexture();
-  const texBathTile = makeTileTexture("#dbeae7", "#b5cec9", 6, 1.5);
-  const texKitchenTile = makeTileTexture("#ede5d6", "#d5cbb9", 5, 1.8);
-  const texBalconyTile = makeTileTexture("#6e7b86", "#505c66", 5, 1.5);
+  const plaster = makePlasterTextures();
+  const texPlaster = plaster.map;
+  const bathTile = makeTileTextures("#dbeae7", "#b5cec9", 6, 1.5, 108);
+  const kitchenTile = makeTileTextures("#ede5d6", "#d5cbb9", 5, 1.8, 122);
+  const balconyTile = makeTileTextures("#6e7b86", "#505c66", 5, 1.5, 96);
+  const texBathTile = bathTile.map;
+  const texKitchenTile = kitchenTile.map;
+  const texBalconyTile = balconyTile.map;
   const texCreamRug = makeRugTexture("#ebe4d8", "#dcd3c4", null);
   const texRunnerRug = makeRugTexture("#7a8d89", "#c8bfae", "#e8e0cf");
+  const texRugBump = makeRugBumpTexture();
   const texBlob = makeBlobShadowTexture();
   const texSunGlow = makeSunGlowTexture();
   const texMoon = makeCrescentMoonTexture();
   const texParticle = makeSoftParticleTexture();
   const texSnowflake = makeSnowflakeTexture();
   const texRoomGlow = makeRoomGlowTexture();
+  const texSunbeam = makeSunbeamTexture();
+  const texCornerAO = makeCornerAOTexture();
 
+  const surfaceTextures = [
+    texOak, oak.bumpMap, oak.roughnessMap,
+    texHallOak, hallOak.bumpMap, hallOak.roughnessMap,
+    texGrass,
+    texBathTile, bathTile.bumpMap, bathTile.roughnessMap,
+    texKitchenTile, kitchenTile.bumpMap, kitchenTile.roughnessMap,
+    texBalconyTile, balconyTile.bumpMap, balconyTile.roughnessMap,
+    texCreamRug, texRunnerRug, texRugBump,
+  ];
   const textures = [
-    texOak, texHallOak, texGrass, texPlaster, texBathTile, texKitchenTile,
-    texBalconyTile, texCreamRug, texRunnerRug, texBlob, texSunGlow, texMoon,
-    texParticle, texSnowflake, texRoomGlow,
+    ...surfaceTextures,
+    texPlaster, plaster.bumpMap,
+    texBlob, texSunGlow, texMoon, texParticle, texSnowflake, texRoomGlow,
+    texSunbeam, texCornerAO,
   ];
 
-  const matOakFloor = new THREE.MeshStandardMaterial({ map: texOak, roughness: 0.8, metalness: 0.01 });
-  const matLivingFloor = new THREE.MeshStandardMaterial({ map: texOak, color: "#fff8ee", roughness: 0.8, metalness: 0.01 });
-  const matHallFloor = new THREE.MeshStandardMaterial({ map: texHallOak, roughness: 0.8, metalness: 0.01 });
-  const matKitchenFloor = new THREE.MeshStandardMaterial({ map: texKitchenTile, roughness: 0.56, metalness: 0.04 });
-  const matBathFloor = new THREE.MeshStandardMaterial({ map: texBathTile, roughness: 0.48, metalness: 0.05 });
-  const matBalconyFloor = new THREE.MeshStandardMaterial({ map: texBalconyTile, roughness: 0.35, metalness: 0.08 });
-  const matPlaster = new THREE.MeshStandardMaterial({ map: texPlaster, roughness: 0.88, metalness: 0.0 });
-  const matWallCap = new THREE.MeshStandardMaterial({ color: "#4d5560", roughness: 0.72 });
-  const matCurb = new THREE.MeshStandardMaterial({ color: "#d9dad6", roughness: 0.85 });
-  const matSlab = new THREE.MeshStandardMaterial({ color: "#8c939c", roughness: 0.8 });
-  const matTurf = new THREE.MeshStandardMaterial({ color: "#7bb553", map: texGrass, roughness: 0.88, metalness: 0.0 });
+  const matOakFloor = new THREE.MeshStandardMaterial({
+    map: texOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, roughness: 0.88, metalness: 0.01,
+  });
+  const matLivingFloor = new THREE.MeshStandardMaterial({
+    map: texOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, color: "#fff8ee", roughness: 0.88, metalness: 0.01,
+  });
+  const matHallFloor = new THREE.MeshStandardMaterial({
+    map: texHallOak, bumpMap: hallOak.bumpMap, bumpScale: 0.014, roughnessMap: hallOak.roughnessMap, roughness: 0.88, metalness: 0.01,
+  });
+  const matKitchenFloor = new THREE.MeshStandardMaterial({
+    map: texKitchenTile, bumpMap: kitchenTile.bumpMap, bumpScale: 0.012, roughnessMap: kitchenTile.roughnessMap, roughness: 0.9, metalness: 0.03,
+  });
+  const matBathFloor = new THREE.MeshStandardMaterial({
+    map: texBathTile, bumpMap: bathTile.bumpMap, bumpScale: 0.012, roughnessMap: bathTile.roughnessMap, roughness: 0.88, metalness: 0.04,
+  });
+  const matBalconyFloor = new THREE.MeshStandardMaterial({
+    map: texBalconyTile, bumpMap: balconyTile.bumpMap, bumpScale: 0.012, roughnessMap: balconyTile.roughnessMap, roughness: 0.88, metalness: 0.06,
+  });
+  const matPlaster = new THREE.MeshStandardMaterial({
+    map: texPlaster, bumpMap: plaster.bumpMap, bumpScale: 0.006, roughness: 0.9, metalness: 0.0,
+  });
+  const matWallCap = new THREE.MeshStandardMaterial({ color: "#4d5560", roughness: 0.78 });
+  const matCurb = new THREE.MeshStandardMaterial({ color: "#d9dad6", roughness: 0.88 });
+  const matSlab = new THREE.MeshStandardMaterial({ color: "#8c939c", roughness: 0.84 });
+  const matTurf = new THREE.MeshStandardMaterial({ color: "#7bb553", map: texGrass, roughness: 0.9, metalness: 0.0 });
   const matPlinth = new THREE.MeshStandardMaterial({ color: "#6f4e37", roughness: 0.86 });
   const matPlinthTrim = new THREE.MeshStandardMaterial({ color: "#4a3324", roughness: 0.88 });
-  const matSteppingStone = new THREE.MeshStandardMaterial({ color: "#dfd7c9", roughness: 0.72, metalness: 0.04 });
-  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", roughness: 0.75 });
-  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", roughness: 0.76 });
-  const matMetalDark = new THREE.MeshStandardMaterial({ color: "#2d333b", roughness: 0.45, metalness: 0.45 });
-  const matStainless = new THREE.MeshStandardMaterial({ color: "#c3c9ce", roughness: 0.3, metalness: 0.68 });
-  const matSnow = new THREE.MeshStandardMaterial({ color: "#f3f8fe", roughness: 0.85 });
-  const matGlass = new THREE.MeshPhysicalMaterial({
+  const matSteppingStone = new THREE.MeshStandardMaterial({ color: "#dfd7c9", roughness: 0.76, metalness: 0.03 });
+  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", roughness: 0.8 });
+  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", roughness: 0.82 });
+  const matMetalDark = new THREE.MeshStandardMaterial({ color: "#3d4550", roughness: 0.52, metalness: 0.35 });
+  const matStainless = new THREE.MeshStandardMaterial({ color: "#c3c9ce", roughness: 0.32, metalness: 0.62 });
+  const matSnow = new THREE.MeshStandardMaterial({ color: "#f3f8fe", roughness: 0.88 });
+  const matGlass = new THREE.MeshStandardMaterial({
     color: "#d4e8f7",
     transparent: true,
-    opacity: 0.14,
-    roughness: 0.1,
-    metalness: 0.05,
+    opacity: 0.16,
+    roughness: 0.12,
+    metalness: 0.15,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+
+  const detailBindings = [
+    [matOakFloor, oak.bumpMap, oak.roughnessMap, 0.88, 0.8],
+    [matLivingFloor, oak.bumpMap, oak.roughnessMap, 0.88, 0.8],
+    [matHallFloor, hallOak.bumpMap, hallOak.roughnessMap, 0.88, 0.8],
+    [matKitchenFloor, kitchenTile.bumpMap, kitchenTile.roughnessMap, 0.9, 0.56],
+    [matBathFloor, bathTile.bumpMap, bathTile.roughnessMap, 0.88, 0.48],
+    [matBalconyFloor, balconyTile.bumpMap, balconyTile.roughnessMap, 0.88, 0.35],
+    [matPlaster, plaster.bumpMap, null, 0.9, 0.9],
+  ];
+
+  function applyAnisotropy(level) {
+    for (const tex of surfaceTextures) {
+      tex.anisotropy = level;
+      tex.needsUpdate = true;
+    }
+  }
+
+  function setDetailMapsEnabled(enabled) {
+    for (const [mat, bumpMap, roughnessMap, hiRough, loRough] of detailBindings) {
+      mat.bumpMap = enabled ? bumpMap : null;
+      mat.roughnessMap = enabled ? roughnessMap : null;
+      mat.roughness = enabled ? hiRough : loRough;
+      mat.needsUpdate = true;
+    }
+  }
+
+  applyAnisotropy(maxAnisotropy);
 
   const materials = [
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
@@ -317,12 +580,14 @@ export function createMaterialKit() {
 
   return {
     texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
-    texCreamRug, texRunnerRug, texBlob, texSunGlow, texMoon, texParticle, texSnowflake,
-    texRoomGlow,
+    texCreamRug, texRunnerRug, texRugBump, texBlob, texSunGlow, texMoon, texParticle, texSnowflake,
+    texRoomGlow, texSunbeam, texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
     matMetalDark, matStainless, matSnow, matGlass,
+    applyAnisotropy,
+    setDetailMapsEnabled,
     dispose() {
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());
