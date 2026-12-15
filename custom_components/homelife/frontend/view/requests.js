@@ -3,6 +3,7 @@ import {
   DECLINE_REASONS,
   DEFER_CHOICES,
   activeRequests,
+  awayModel,
   requestCardModel,
   requestSignature,
   unseenNotices,
@@ -23,6 +24,7 @@ export class ViewRequestMethods {
       residentName: member ? this.residentName(member) : request.resident_name,
       roomName: space ? this.roomName(space) : "",
       formatTemperature: (value) => this.formatRoomTemp(value),
+      error: this.requestErrors?.get(request.id) ?? "",
       formatTime: (at) => new Date(at * 1000).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
     });
   }
@@ -94,6 +96,13 @@ export class ViewRequestMethods {
       reaction.textContent = model.reaction;
       card.append(reaction);
     }
+    if (model.error) {
+      const error = document.createElement("p");
+      error.className = "request-error";
+      error.setAttribute("role", "alert");
+      error.textContent = model.error;
+      card.append(error);
+    }
     if (model.status) {
       const status = document.createElement("p");
       status.className = "request-status";
@@ -127,6 +136,7 @@ export class ViewRequestMethods {
         button(copy.requestDecline, "request-decline"),
         ...DECLINE_REASONS.map((reason) => button(copy[REASON_LABEL[reason]], "request-decline", { reason })),
       );
+      if (model.canApply) actions.append(button(copy.requestApply, "request-apply"));
       actions.append(button(copy.requestAccept, "request-accept"), later, decline);
       card.append(actions);
     }
@@ -154,9 +164,68 @@ export class ViewRequestMethods {
     this.refreshRequests();
   }
 
+  // Answer a request; a failure is shown on its card (not as a room-wide error) and nothing changes.
   async respondRequest(requestId, action, extras = {}) {
     if (!this.live || this.pending || !requestId) return;
-    await this.request("respond_request", { request_id: requestId, action, ...extras });
+    const errors = (this.requestErrors ??= new Map());
+    errors.delete(requestId);
+    const done = await this.request("respond_request", { request_id: requestId, action, ...extras }, "card");
+    if (!done) errors.set(requestId, this.requestError?.() || "failed");
+    this.refreshRequests();
+  }
+
+  // What ended while the user was away, as short dismissible lines (at most five).
+  async loadAwaySummary() {
+    try {
+      const result = await this.awaySummary?.();
+      const fresh = Array.isArray(result?.items) ? result.items : [];
+      const known = new Set(fresh.map(({ id }) => id));
+      this.awayItems = [...fresh, ...(this.awayItems ?? []).filter(({ id }) => !known.has(id))].slice(0, 5);
+    } catch {
+      return;
+    }
+    this.refreshAway();
+  }
+
+  dismissAway(id) {
+    this.awayItems = (this.awayItems ?? []).filter((item) => item.id !== id);
+    this.refreshAway();
+  }
+
+  refreshAway() {
+    const host = this.find(".resident-away");
+    const { copy, world } = this;
+    if (!host) return;
+    const models = !copy || !world || !this.live || this.editing || this.viewingMode ? []
+      : (this.awayItems ?? []).map((item) => {
+        const member = world.residents?.find(({ id }) => id === item.resident_id);
+        return awayModel(item, copy, { residentName: member ? this.residentName(member) : item.resident_name });
+      }).filter(Boolean);
+    host.hidden = !models.length;
+    const signature = JSON.stringify([this.language, models]);
+    if (host.dataset.signature === signature) return;
+    host.dataset.signature = signature;
+    host.replaceChildren();
+    if (!models.length) return;
+    const title = document.createElement("strong");
+    title.textContent = copy.awayTitle;
+    host.append(title);
+    for (const model of models) {
+      const row = document.createElement("div");
+      row.className = "away-item";
+      const text = document.createElement("span");
+      text.textContent = model.text;
+      const close = document.createElement("button");
+      close.type = "button";
+      close.dataset.dioramaAction = "dismiss-away";
+      close.dataset.awayId = model.id;
+      close.setAttribute("aria-label", copy.awayDismiss);
+      close.textContent = "×";
+      row.append(text, close);
+      host.append(row);
+    }
+    this.overlayCache = null;
+    this.wake();
   }
 
   // The "residents may ask about this" switch for the selected object.
@@ -208,6 +277,8 @@ export class ViewRequestMethods {
     form.elements.quietFrom.value = settings.quiet_hours[0];
     form.elements.quietTo.value = settings.quiet_hours[1];
     form.elements.dailyLimit.value = settings.daily_limit;
+    form.elements.climateMin.value = settings.climate_min;
+    form.elements.climateMax.value = settings.climate_max;
     const entries = candidates.map((item) => [item.entity_id, `${item.name} (${item.entity_id})`]);
     if (settings.presence_entity && !entries.some(([id]) => id === settings.presence_entity)) {
       entries.push([settings.presence_entity, settings.presence_entity]);
@@ -218,11 +289,13 @@ export class ViewRequestMethods {
   async saveRequestSettings(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { quietFrom, quietTo, dailyLimit, presenceEntity } = event.currentTarget.elements;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity, climateMin, climateMax } = event.currentTarget.elements;
     const done = await this.request("set_request_settings", {
       quiet_hours: [quietFrom.value, quietTo.value],
       daily_limit: Number(dailyLimit.value),
       presence_entity: presenceEntity.value || null,
+      climate_min: Number(climateMin.value),
+      climate_max: Number(climateMax.value),
     });
     this.find(".request-settings-status").textContent = done ? this.copy.requestSettingsSaved : "";
   }

@@ -74,6 +74,7 @@ class SnapshotMixin:
             "memories": list(self.memories),
             "unlocks": sorted(self.unlocks),
             "requests": self._requests_snapshot(),
+            "notices": self._notices_snapshot(),
             "request_settings": dict(self.request_settings),
         }
 

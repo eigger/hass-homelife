@@ -22,11 +22,13 @@ const connection = new EventTarget();
 const deferInitialState = new URLSearchParams(location.search).has("defer-initial-state");
 const hasHomeConditions = new URLSearchParams(location.search).has("home-conditions");
 const hasRequests = new URLSearchParams(location.search).has("requests");
+const hasAway = new URLSearchParams(location.search).has("away");
+state.notices = [];
 if (hasRequests) {
   state.requests = [{ id: "rq_1", resident_id: "cat1", resident_name: "Nabi", resident_kind: "cat", kind: "heat", room_id: "home",
     state: "pending", resolution: null, message: { key: "request_heat", variant: "direct", params: { room_id: "home", temperature: 17.5 } },
-    created_at: 1, updated_at: 1, expires_at: 2, defer_until: null, verify_until: null, response: null }];
-  state.request_settings = { quiet_hours: ["23:00", "08:00"], daily_limit: 3, presence_entity: null };
+    created_at: 1, updated_at: 1, expires_at: 2, defer_until: null, verify_until: null, response: null, can_apply: true }];
+  state.request_settings = { quiet_hours: ["23:00", "08:00"], daily_limit: 3, presence_entity: null, climate_min: 18, climate_max: 26 };
   Object.assign(state.apartment, {
     furniture: [{ id: "ac", room_id: "home", kind: "air_conditioner", x: 50, y: 30 }],
     furniture_sizes: { air_conditioner: [22, 16] },
@@ -49,6 +51,8 @@ if (hasHomeConditions) {
     ],
   };
   state.area_sensors = { bedroom: [...state.room_sensors.home] };
+  state.notices = [{ id: "nt_rain", kind: "rain_forecast", resident_id: "cat1",
+    params: { date: "2026-12-16", entity_id: "weather.home" }, created_at: 1 }];
 }
 connection.subscribeMessage = async (fn, message) => {
   if (message.type !== "homelife/subscribe") throw Error("Unexpected subscription");
@@ -74,7 +78,8 @@ const hass = { locale: {language:"en"}, states: hasHomeConditions ? { "weather.h
       return { ...state.request_settings, presence_candidates: [{ entity_id: "person.me", name: "Me", state: "home" }] };
     }
     if (hasRequests && data.type === "homelife/set_request_settings") {
-      state.request_settings = { quiet_hours: data.quiet_hours, daily_limit: data.daily_limit, presence_entity: data.presence_entity };
+      state.request_settings = { quiet_hours: data.quiet_hours, daily_limit: data.daily_limit, presence_entity: data.presence_entity,
+        climate_min: data.climate_min, climate_max: data.climate_max };
       window.fixture.publish();
       return state.request_settings;
     }
@@ -84,9 +89,22 @@ const hass = { locale: {language:"en"}, states: hasHomeConditions ? { "weather.h
       return true;
     }
     if (hasRequests && data.type === "homelife/respond_request") {
-      state.requests[0].state = data.action === "accept" ? "accepted" : "declined";
+      if (window.fixture.failNext) { const code = window.fixture.failNext; window.fixture.failNext = null; throw Error(code); }
+      state.requests[0].state = ["accept", "accept_apply"].includes(data.action) ? "accepted" : "declined";
+      state.requests[0].can_apply = false;
       window.fixture.publish();
       return state.requests[0];
+    }
+    if (data.type === "homelife/dismiss_notice") {
+      state.notices = state.notices.filter(({ id }) => id !== data.notice_id);
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/away_summary") {
+      return { items: hasAway ? [
+        { id: "rq_a", kind: "heat", outcome: "naturally", resident_id: "cat1", resident_name: "Nabi", at: 1 },
+        { id: "rq_b", kind: "music", outcome: "expired", resident_id: "cat1", resident_name: "Nabi", at: 2 },
+      ] : [] };
     }
     if (data.type === "homelife/areas" || data.type === "homelife/lights" || data.type === "homelife/entities") return [];
     if (hasHomeConditions && data.type === "homelife/tomorrow_forecast") return { date: "2026-12-16", entity_id: "weather.home", rain: true };

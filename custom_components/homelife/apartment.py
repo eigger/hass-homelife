@@ -182,6 +182,8 @@ class ResidentMember:
     expected_accept: dict = field(default_factory=dict)
     # A room moved to for relief: {"room_id", "origin", "axis", "at"}, held until the origin is fine.
     refuge: dict | None = None
+    # When each wish that is not a discomfort (softer light, sunlight, music) began.
+    desire_since: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality and feelings."""
@@ -196,6 +198,7 @@ class ResidentMember:
         self.coping_value = feelings.clean_coping_value(self.coping_value)
         self.expected_accept = feelings.clean_expected_accept(self.expected_accept)
         self.refuge = feelings.clean_refuge(self.refuge)
+        self.desire_since = feelings.clean_desire_since(self.desire_since)
 
     def derive_profile(self, *, reset: bool = False) -> None:
         """Fill traits and preferences from personality, kind and id (all, if reset)."""
@@ -376,6 +379,7 @@ class Apartment:
             coping_value=item.get("coping_value"),
             expected_accept=item.get("expected_accept"),
             refuge=item.get("refuge"),
+            desire_since=item.get("desire_since"),
         )
 
     def dump(self) -> dict:

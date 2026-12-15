@@ -1087,6 +1087,8 @@ async def test_request_settings_commands(hass, entry, hass_ws_client):
         "quiet_hours": ["22:30", "07:15"],
         "daily_limit": 2,
         "presence_entity": "person.me",
+        "climate_min": 18.0,
+        "climate_max": 26.0,
     }
     assert (await _command(client, "set_request_settings", presence_entity=None))[
         "success"
