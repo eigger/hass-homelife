@@ -16,16 +16,27 @@ export const STORY_KEYS = [
 ];
 
 // The sentence of a story: the wording for its key, with {what} filled from its params.
+// A story that needs {what} but has nothing to put there is not told (null): the caller
+// falls back to the greeting instead of a sentence with a hole in it.
 export function storyText(copy, story, field = "thought") {
   if (!story || !STORY_KEYS.includes(story.key)) return null;
   const text = copy?.[`${field}_story_${story.key}`];
   if (typeof text !== "string") return null;
+  if (!text.includes("{what}")) return text;
   const params = story.params ?? {};
   const what = params.request_kind ? copy[`request_kind_${params.request_kind}`]
     : params.activity ? (copy[`habit_${params.activity}`] ?? copy[`act_${params.activity}`])
     : params.peer;
-  const value = typeof what === "string" ? what : "";
-  return text.replace("{what}", () => value);
+  if (typeof what !== "string" || !what.trim()) return null;
+  return text.replace("{what}", () => what);
+}
+
+// Whether the backend sent a story this build can tell (key known, {what} given).
+export function storyUsable(story) {
+  if (!story || !STORY_KEYS.includes(story.key)) return false;
+  if (!/^(milestone_|request_)/.test(story.key)) return true;
+  const params = story.params ?? {};
+  return [params.request_kind, params.activity, params.peer].some((v) => typeof v === "string" && v.trim() !== "");
 }
 
 // Derive a small, non-persistent impression from the current simulation snapshot.
@@ -46,7 +57,7 @@ export function residentThought(member) {
   if (needs && Number.isFinite(needs.hunger) && needs.hunger < 40) return "hungry";
   if (needs && Number.isFinite(needs.fun) && needs.fun < 45) return "bored";
   if (member.activity === "sleep" || member.activity === "nap") return "sleepy";
-  if (member.daily_talk && member.daily_story && STORY_KEYS.includes(member.daily_story.key)) return `story_${member.daily_story.key}`;
+  if (member.daily_talk && storyUsable(member.daily_story)) return `story_${member.daily_story.key}`;
   if (member.daily_talk && ["first_snow", "rain_window", "tropical_night", "first_music", "first_request", "first_interaction"].includes(member.memory_recall)) return `recall_${member.memory_recall}`;
   if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
   if (member.activity === "snack") return "snack";

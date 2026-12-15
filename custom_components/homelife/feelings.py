@@ -242,10 +242,13 @@ def complete_preferences(
         + (unit(f"{resident_id}:humidity") - 0.5) * 2 * HUMIDITY_IDEAL_OFFSET,
         1,
     )
-    light = 0.5 + 0.4 * traits["curiosity"]
+    light = round(0.5 + 0.4 * traits["curiosity"], 2)
     if kind == "robot" or kind in PET_KINDS:
         light = 0.3
-    sunlight = clamp(0.3 + 0.5 * traits["activity"] + (0.2 if kind in PET_KINDS else 0))
+    sunlight = round(
+        clamp(0.3 + 0.5 * traits["activity"] + (0.2 if kind in PET_KINDS else 0)), 2
+    )
+    music = round(0.2 + 0.6 * traits["sociability"], 2)
     source = saved if isinstance(saved, dict) else {}
     temperature = source.get("temperature")
     temperature = temperature if isinstance(temperature, dict) else {}
@@ -259,18 +262,17 @@ def complete_preferences(
             ),
         },
         "humidity": {
+            # Four places: growth (P11) moves these in steps finer than a tenth.
             "ideal": round(
-                clean_number(humidity.get("ideal"), humidity_ideal, 10, 90), 1
+                clean_number(humidity.get("ideal"), humidity_ideal, 10, 90), 4
             ),
             "tolerance": round(
                 clean_number(humidity.get("tolerance"), humidity_tolerance, 2, 50), 1
             ),
         },
-        "light": round(clean_number(source.get("light"), light), 2),
-        "sunlight": round(clean_number(source.get("sunlight"), sunlight), 2),
-        "music": round(
-            clean_number(source.get("music"), 0.2 + 0.6 * traits["sociability"]), 2
-        ),
+        "light": round(clean_number(source.get("light"), light), 4),
+        "sunlight": round(clean_number(source.get("sunlight"), sunlight), 4),
+        "music": round(clean_number(source.get("music"), music), 4),
     }
 
 
@@ -300,7 +302,7 @@ def clean_discomfort(raw: Any) -> dict[str, dict[str, Any]]:
         }
         if isinstance(avoid, str) and avoid in COPING_WEIGHTS:
             result[axis]["avoid"] = avoid
-        for flag in ("learned", "escalated", "ran"):
+        for flag in ("learned", "escalated", "ran", "abandoned"):
             if entry.get(flag) is True:
                 result[axis][flag] = True
         if axis in HUMIDITY_AXES and (
@@ -635,7 +637,9 @@ def close_episode(
     humidity = axis in HUMIDITY_AXES
     if humidity and not entry.get("ran"):
         return
-    if not entry.get("learned"):
+    # A way of coping that could not be done is not something that was gone through.
+    abandoned = bool(entry.get("abandoned"))
+    if not entry.get("learned") and not abandoned:
         quick = now - float(entry.get("coping_at", 0.0)) <= COPING_SUCCESS_WINDOW
         learn_coping(
             member,
@@ -645,7 +649,7 @@ def close_episode(
     if now - float(entry.get("since", now)) >= INDEPENDENCE_MIN_EPISODE:
         if not humidity:
             nudge_independence(member, INDEPENDENCE_UP)
-        if kind not in PLAIN_COPING:
+        if kind not in PLAIN_COPING and not abandoned:
             moved = kind in MOVE_KINDS
             stories.record_event(
                 member,
@@ -684,6 +688,7 @@ def pace_humidity(member, axis: str, now: float) -> bool:
     entry["coping"], entry["refuge"] = None, None
     entry.pop("ran", None)
     entry.pop("learned", None)
+    entry.pop("abandoned", None)
     if member.refuge and member.refuge["axis"] == axis:
         member.refuge = None
     return True

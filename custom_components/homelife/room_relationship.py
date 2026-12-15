@@ -43,9 +43,9 @@ def clean_relationship(value):
         "shared": [x for x in value.get("shared", []) if isinstance(x, str)][:100]
         if isinstance(value.get("shared"), list)
         else [],
-        # P10: the one story told today, what was told, and what was gone through.
+        # P10: the one story told today and what was gone through (a saved "told"
+        # list from the first P10 saves is ignored: a story is of today, told once).
         "story": stories.clean_story(value.get("story")),
-        "told": stories.clean_told(value.get("told")),
         "events": stories.clean_events(value.get("events")),
     }
 
@@ -117,12 +117,19 @@ class RelationshipMixin:
             events=member.relationship["events"],
         )
 
+    @staticmethod
+    def _story_told_today(member, date):
+        return (member.relationship["story"] or {}).get("date") == date
+
     def _pick_story(self, member, date, hour):
         """Today's story for this resident, if it is theirs to tell in this hour.
 
         One resident per household tells a story in an hour: the one whose story is
         most salient (a hash of date, hour and id breaks ties, so it is fair and
-        stable). The others greet as usual and tell nothing today.
+        stable). A resident who lost, or who only greeted, has not used up the day's
+        story: they compete again in a later learned hour. Only residents who have
+        not told today and did not already have their talk in this very hour compete,
+        so the result does not depend on who is asked first.
         """
         if self._onboarding_pinned(member):
             return None
@@ -138,11 +145,15 @@ class RelationshipMixin:
         for other in residents:
             rel = other.relationship
             if self._onboarding_pinned(other) or (
-                other.id != member.id and rel["talk_date"] == date
+                other.id != member.id
+                and (
+                    self._story_told_today(other, date)
+                    or (rel["talk_date"] == date and rel["talk_hour"] == hour)
+                )
             ):
                 continue
             top = stories.best(
-                self._story_candidates(other, date), rel["told"], f"{date}:{other.id}"
+                self._story_candidates(other, date), f"{date}:{other.id}"
             )
             if top is None:
                 continue
@@ -161,6 +172,16 @@ class RelationshipMixin:
             "slot": slot,
         }
 
+    def _start_talk(self, member, now, hour, story):
+        rel = member.relationship
+        rel["talk_date"] = (
+            dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().isoformat()
+        )
+        rel["talk_until"] = now + 60
+        rel["talk_hour"] = hour
+        rel["story"] = story
+        self.store.async_delay_save(self._storage_data, 1)
+
     def _relationship_talk(self, member, now):
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         self._decay_rhythm(local.date().isoformat())
@@ -170,14 +191,21 @@ class RelationshipMixin:
         date = local.date().isoformat()
         rel = member.relationship
         if rel["talk_date"] != date:
-            story = self._pick_story(member, date, local.hour)
-            rel["talk_date"] = date
-            rel["talk_until"] = now + 60
-            rel["talk_hour"] = local.hour
-            rel["story"] = story
-            if story:
-                rel["told"] = [*rel["told"], story["id"]][-stories.MAX_TOLD :]
-            self.store.async_delay_save(self._storage_data, 1)
+            # The day's first talk: a greeting, with a story only if it is theirs.
+            self._start_talk(
+                member, now, local.hour, self._pick_story(member, date, local.hour)
+            )
+        elif rel["talk_hour"] != local.hour and not self._story_told_today(
+            member, date
+        ):
+            # Greeted already but with no story: another learned hour is another
+            # chance (once per hour), and the greeting did not use the story up.
+            attempt = (member.id, f"{date}:{local.hour}")
+            if attempt not in self._story_tried:
+                self._story_tried = {a for a in self._story_tried if a[1][:10] == date}
+                self._story_tried.add(attempt)
+                if story := self._pick_story(member, date, local.hour):
+                    self._start_talk(member, now, local.hour, story)
         if rel.get("talk_hour") == local.hour and now < rel.get("talk_until", 0):
             return "familiar" if rel["familiarity"] >= 10 else "new"
         return None

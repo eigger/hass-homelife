@@ -2,7 +2,7 @@
 
 > **Same environment. Different lives. Shared decisions.**
 >
-> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #70, P10(오늘의 이야기)은 #71에서 구현했다. P11(선호 성장 확장)은 계획 단계다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
+> **구현 상태:** P0–P7 구현 완료(PR #58–#68), P8(리뷰 후속 정리·문서 동기화)은 #69, P9(습도·조도 불편)는 #70, P10(오늘의 이야기)은 #71, P11(온도 밖의 선호 성장)은 #72에서 구현했다. 로드맵은 P11까지 모두 완료됐다. 본문 중 §1·§3·§14.1은 구현 전 분석(기록)이며, 나머지 절은 구현된 코드를 기준으로 갱신했다.
 >
 > 기준: 최초 분석 `86f7394`, 재검토 `main` `2610a2a`(PR #55·#56·#57 머지 후) — 이후 P0–P7이 구현되어 현재 코드는 이 기준과 다르다.
 >
@@ -195,7 +195,7 @@
 
 **성격 특성 벡터 [제안]**: `sociability`, `activity`, `sensitivity`(불편 민감도), `independence`(요청보다 자가 해결 선호), `curiosity`. 기존 `calm/playful/social`은 프리셋 값으로 매핑하여 호환한다. 신규 주민은 프리셋 + 작은 시드 편차(해시 기반, 결정적).
 
-**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 습도 `ideal ± tolerance`(P9 구현), 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감).
+**환경 선호 [제안]**: 온도 `ideal ± tolerance`, 습도 `ideal ± tolerance`(P9 구현), 선호 밝기(활동별), 햇빛 선호, 음악 선호. 초기값은 성격·종(kind)에서 유도(예: 고양이는 따뜻한 쪽, 로봇은 온도 둔감). **P11부터 온도·습도 `ideal`, 밝기·햇빛·음악 선호는 모두 경험에 따라 천천히 자란다**(축마다 기준점·월 예산·하루 한 번; §12 P11). `tolerance`와 성격 특성은 자라지 않는다.
 
 ### 5.2 결정 루프 (기존 `_evaluate_residents`에 끼워 넣기)
 
@@ -350,7 +350,7 @@ request_budget: {date, used: {resident_id: n}, last_by_kind: {kind: ts}}
 request_settings: {quiet_hours, daily_limit, presence_entity, climate_min, climate_max}   # D4·D5
 notices: list[{id, kind, resident_id, params, created_at, ...}]
 notice_state: {forecast_date, windows_open, adapted}
-household_prefs: {"cold"|"hot": {mean, count, at, last, last_at}}   # household.py, 집 단위(습도는 학습하지 않음)
+household_prefs: {"cold"|"hot": {mean, count, at, last, last_at}}   # household.py, 집 단위(습도는 학습하지 않음; 주민 개인 선호의 성장(growth)과는 별개)
 last_seen: {user_id: ts}
 user_rhythm: list[float]            # 24칸, 시간대별 관찰 초(일마다 ×0.9 감쇠)
 rhythm_date: "YYYY-MM-DD"
@@ -365,7 +365,9 @@ requestable: {"furniture:<id>" | "opening:<id>" | "light:<id>": [REQUEST_KINDS �
 id, name, kind, room_id, color, energy, hunger, fun, needs_updated_at, planned_activity,
 habit_progress, personality, habits, affinity, social_updated_at, joined_at, memory_marks,
 relationship, player_last_at, player_reaction, player_reaction_until, reaction,
-traits, preferences, growth {anchor, month, used, last_date},
+traits, preferences,
+growth {anchor, month, used, last_date,        # 온도(P7, 최상위 그대로)
+        humidity|light|sunlight|music: {...}},    # P11, 아래 참고
 comfort, discomfort, mood {valence, arousal, at}, coping_value, expected_accept,
 refuge, desire_since
 
@@ -379,12 +381,23 @@ coping_value: 새 대처 키 window_air, ac_dry, move_drier, humid_rest,
 # P10에서 추가된 필드 (모두 기본값 채움, P9 저장은 그대로 로드)
 discomfort.humid|dry: calm_until, ran        # 습도 대처 휴지 종료 시각 / 실제로 수행된 대처 표식
 
+# P11에서 추가된 필드 (기본값 채움, P10 저장은 그대로 로드)
+growth.humidity: {anchor, month, used, last_date}                  # 표본 축(온도와 같은 모양)
+growth.light|sunlight|music: {anchor, month, used, last_date,      # 노출 축
+                              day, seen, total, at}
+  # anchor = 그 축 선호의 시작점(없으면 현재 선호), month/used = 이번 달 예산 사용량,
+  # last_date = 마지막으로 반영한 날, day/seen/total = 진행 중인 날의 기회 초·경험 초,
+  # at = 직전 틱 시각. 읽기 실패·불일치 값은 모두 기본값(anchor=현재 선호, 나머지 0/"")으로 채운다.
+discomfort.*.abandoned: true      # 고른 대처를 못 하고 *_rest로 대신한 에피소드(학습·이야기 제외)
+preferences.humidity.ideal, preferences.light|sunlight|music: 소수 4자리까지 저장
+  # (기본값은 이전처럼 2자리, 성장한 값만 더 촘촘함)
+
 # relationship (room_relationship.clean_relationship)
 familiarity, trust, daily_date, daily_gain, talk_date, talk_until, talk_hour,
 interaction_date, shared,
 story: {id, kind, key, params, date, slot} | null   # P10: 오늘 들려주는 이야기(없으면 null)
-told: list[str]                                     # P10: 이미 들려준 에피소드 id (최대 30)
 events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피소드 (최대 12, 3일 보관)
+# (첫 P10 빌드가 저장한 `told`는 P11에서 제거: 읽을 때 무시하고 다시 쓰지 않는다)
 ```
 
 ```text
@@ -508,7 +521,7 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 ### P7. 장기 성장
 > **P7 구현 및 저장 형식 동결:** 기존 `homelife.world`는 유지하며 P6 저장에 `growth`가 없으면 현재 온도 선호를 기준점으로 채운다. 이후 저장 형식의 확장은 기존 값을 보존하고 새 필드에 기본값을 채우는 마이그레이션으로 처리한다(D10). 읽을 수 없는 손상 파일의 처리와 구 `homelife.room` 비호환은 §9.2의 정책을 따른다.
 >
-> 실제 성장 축은 현재 **온도 선호**다. 주민이 온보딩에 고정되지 않은 동안 현재 방의 유효하고 신선한 실제 온도를 현지 날짜당 최대 한 번 경험하면 선호 온도를 5% EMA로 조정한다. 이동량은 달마다 합계 0.6°C, 최초 기준점에서 ±2°C로 제한하며, 오프라인 기간의 센서값은 재생하지 않는다. 밝기·햇빛·음악 선호는 기존 초기값을 유지한다. 습관은 다른 긴급 욕구보다 우선하지 않으며 오후 16–17시에 최대 절반의 날짜에만 요리 또는 놀이 선택에 영향을 준다.
+> P7의 성장 축은 **온도 선호** 하나였고, P11에서 다른 선호로 확장했다(아래 P11). 주민이 온보딩에 고정되지 않은 동안 현재 방의 유효하고 신선한 실제 온도를 현지 날짜당 최대 한 번 경험하면 선호 온도를 5% EMA로 조정한다. 이동량은 달마다 합계 0.6°C, 최초 기준점에서 ±2°C로 제한하며, 오프라인 기간의 센서값은 재생하지 않는다. (P7 당시 밝기·햇빛·음악 선호는 초기값을 유지했다.) 습관은 다른 긴급 욕구보다 우선하지 않으며 오후 16–17시에 최대 절반의 날짜에만 요리 또는 놀이 선택에 영향을 준다.
 
 - **범위:** 선호 드리프트(경험 기반 EMA, 월 단위 상한), 습관이 루틴 가중치에 반영, 장기 시뮬레이션 하니스(가상 30–90일)로 집별 분화 확인.
 - **완료 기준:** 서로 다른 환경 트레이스를 입력한 동일 초기 주민이 측정 가능한 선호·행동 차이를 보임
@@ -541,15 +554,36 @@ events: list[{key, at, salience, params}]           # P10: 겪은 대처 에피�
 - **구현한 것**
   - **후보(그 주민, 현지 날짜 오늘; `stories.py`):** ① 오늘 만들어졌거나 오늘 다시 집계된 공유 추억(`last_date`, 없으면 `at`) — `memory_<kind>`(첫눈·창가의 비·열대야·첫 음악·첫 요청·첫 교감), 습관·친구 이정표(`milestone_habit|friend`); ② 오늘 끝난 요청 — 검증된 해결 `request_verified`, 저절로 해결 `request_naturally`, 거절 `request_declined`(거절 직후엔 아직 불편할 수 있으므로, 같은 축의 `coped_`/`moved_` 에피소드가 거절 이후 오늘 끝났을 때만 후보. 만료·취소는 제외), `params.request_kind`; ③ 오늘 끝난 의미 있는 대처 — 20분 이상 이어진 에피소드가 끝날 때(`feelings.close_episode`) `coped_<axis>`, 다른 방으로 옮긴 경우 `moved_<axis>`(참기·소등 대기 같은 plain 대처와 에스컬레이션된 에피소드는 제외).
   - **선택:** 살리언스가 가장 큰 후보(추억은 기존 `salience`, 요청 검증 2.6·자연 해결 1.6·거절 1.3, 이동 1.8·대처 1.4·습도 1.0, 하한 1.0). 동점은 `sha256(날짜:주민:에피소드 id)` 해시로 결정해 항상 같은 결과다. 후보가 없으면 기존 인사만 한다.
-  - **다시 말하지 않기:** 대화가 시작될 때(기존 `talk_date` 의미 그대로 주민당 하루 한 번) 고른 이야기를 `relationship.story`에 저장하고 에피소드 id를 `told`에 남긴다. 창(60초) 안에서는 같은 이야기가 유지되고 재시작 후에도 이어진다. 이미 `told`에 있는 id는 후보에서 빠진다.
-  - **같은 시간대에 모두가 말하지 않기:** 집 전체에서 한 시간(slot=`날짜:시`)에 이야기하는 주민은 한 명이다. 그 시간에 아직 대화하지 않은 주민들의 최선 후보를 비교해 (살리언스, `sha256(slot:주민 id)` 해시) 가장 큰 주민이 말하고 나머지는 평소 인사만 한다(이야기는 그날 건너뜀). 평가 순서와 무관하게 결과가 같고, 상태는 `story.slot`으로 저장되어 재시작해도 유지된다. 온보딩에 고정된 모리는 이야기하지 않는다.
+  - **다시 말하지 않기:** 인사는 주민당 하루 한 번(`talk_date`)이고, 그날 처음 대화가 시작될 때 고른 이야기를 `relationship.story`에 저장한다. 창(60초) 안에서는 같은 이야기가 유지되고 재시작 후에도 이어진다. 후보는 모두 *오늘의* 일이고 이야기는 하루 하나이므로 같은 이야기를 두 번 말할 수 없다. 그래서 처음 P10 빌드가 남기던 `told`(들려준 에피소드 id 목록, 최대 30)는 **P11에서 제거했다**: id에 날짜가 들어 있고 하루 한 이야기라 아무것도 막지 못했다. 저장된 `told`는 읽을 때 무시하고 다시 쓰지 않는다(호환). “오늘 이미 말했는가”는 `story.date == 오늘`로 판단한다.
+  - **같은 시간대에 모두가 말하지 않기:** 집 전체에서 한 시간(slot=`날짜:시`)에 이야기하는 주민은 한 명이다. 아직 오늘 말하지 않았고 *이 시간에 이미 인사하지 않은* 주민들의 최선 후보를 비교해 (살리언스, `sha256(slot:주민 id)` 해시) 가장 큰 주민이 말하고 나머지는 평소 인사만 한다. 평가 순서와 무관하게 결과가 같고, 상태는 `story.slot`으로 저장되어 재시작해도 유지된다. 온보딩에 고정된 모리는 이야기하지 않는다.
+  - **공정성(P11 수정):** 말하기 문턱(`user_rhythm[시] ≥ 1800`)은 집 전체 공통이라 모두가 같은 시간에 창에 들어온다. 처음에는 인사가 하루 한 번 이야기 기회도 소진해서 “시간당 한 명”이 사실상 “하루 한 명”이 되었다(진 주민의 이야기는 버려짐). 이제 **인사는 이야기 기회를 소모하지 않는다**: 오늘 인사만 한(이야기 없음) 주민은 이후의 *다른* 학습 시간대마다 한 번씩(메모리상 `_story_tried`, 재시작하면 한 번 더 시도해도 같은 결과) 다시 이야기를 겨루고, 이기면 그 시간에 새 60초 창을 열어 이야기를 한다. 결과적으로 이야기가 있는 모든 주민이 학습된 시간대가 충분하면 그날 안에 차례로 말한다(시간당 한 명, 하루 주민당 하나, 결정적).
   - **친밀도:** 이야기를 들려주는 것은 상호작용으로 세지 않는다(친밀도·신뢰 변화 없음). 일일 상한(2.0)과 무관하다.
   - **표시:** 스냅샷의 `daily_story`(대화 창 안에서만)를 `resident-thought.js`가 `story_<key>`로 말풍선에 쓰고, 선택된 주민 카드의 대화(`.player-dialog`)에도 같은 문장을 쓴다. 우선순위는 필요·반응·불편 다음, 기존 추억 회상·인사보다 앞이다. `{what}`은 요청 종류·습관·친구 이름으로 채운다.
-  - **저장:** `homelife.world` v1 유지. `relationship.story|told|events`와 `discomfort.*.calm_until|ran`은 누락 시 기본값(P9 저장 로드 테스트). LLM·서비스 호출 없음.
-- **완료 기준:** 오늘 겪은 일이 있는 주민이 학습된 시간대에 그중 가장 두드러진 하나를 하루 한 번만 말하고, 같은 에피소드를 다시 말하지 않으며, 한 시간에 한 명만 말하고, 겪은 일이 없으면 기존 인사로 돌아간다.
+  - **저장:** `homelife.world` v1 유지. `relationship.story|events`와 `discomfort.*.calm_until|ran`은 누락 시 기본값(P9 저장 로드 테스트). LLM·서비스 호출 없음.
+  - **P11에서 반영한 P10 후속 수정:** ① 위 공정성·`told` 제거. ② **포기한 대처는 기록하지 않는다:** 고른 대처를 할 수 없어(가구 삭제·자리 점유) `*_rest`로 대신했다면 항목에 `abandoned`를 표시하고(대처가 다시 실제로 수행되면 지움), `close_episode`가 그 에피소드의 `coped_/moved_` 사건(이야기)을 남기지 않으며 `ran`도 세우지 않는다(온도·습도 공통; 포기 시점의 학습은 기존대로 한 번). ③ **습도 휴지 중 `comfort`:** 휴지(calm) 동안 일과는 돌아가지만 불편은 남으므로 스냅샷 `comfort`도 `humid|dry`로 두어 말풍선과 일치시킨다(대처 `coping`만 비움). ④ `memory_tropical_night` 문구는 같은 저녁에도 말할 수 있으므로 “어젯밤”을 쓰지 않는 시간 중립 문장으로 바꿨다(ko·en). ⑤ `resident-thought.js`: `{what}`을 채울 수 없는 이야기(알 수 없는 `request_kind`, 빈 `what`)는 말하지 않고 인사로 돌아간다(`storyUsable`·`storyText`가 null). ⑥ **습도 대처가 학습·이야기가 되는 조건:** 습도 대처는 대처를 고른 뒤 20분(`HUMIDITY_COPE_SECONDS`) 안에 공기가 맑아졌을 때만 배우고 이야기가 된다. 20분이 지나면 `pace_humidity`가 `ran`·`learned`를 지우고 휴지에 들어가므로, 이후 에피소드가 끝나도 `coping`이 비어 있어 `close_episode`가 아무것도 하지 않는다(만성 습도가 `coped_humid`를 반복해 만드는 일 방지). ⑦ 테스트 보강: 이정표 후보(`last_date` 없음→`at`/journal), 습도 종료의 `coped_humid|moved_humid` 살리언스 1.0, `calm_until` 재시작 유지.
+- **완료 기준:** 오늘 겪은 일이 있는 주민이 학습된 시간대에 그중 가장 두드러진 하나를 하루 한 번만 말하고, 같은 에피소드를 다시 말하지 않으며, 한 시간에 한 명만 말하고(인사만 한 주민은 같은 날 이후의 학습 시간대에 말할 기회가 남는다), 겪은 일이 없으면 기존 인사로 돌아간다.
 
-### P11. 선호 성장 확장 (계획)
-- **범위:** P7의 성장을 온도 밖으로 넓혀 밝기·햇빛·음악 선호에도 적용한다. 월 상한·기준점 범위는 P7과 같은 규칙을 쓴다.
+### P11. 온도 밖의 선호 성장 (#72)
+- **범위:** P7의 성장(`growth.py`)을 습도·밝기·햇빛·음악 선호로 넓힌다. 안전장치는 P7 그대로다: 축마다 **기준점(anchor)**, 축마다 **월 예산**, 축마다 **하루 한 번**, 오프라인 재생 없음, 신선하고 유효한 *실제* 값만(estimated·virtual은 쓰지 않음), 온보딩 고정 중에는 배우지 않음. 5% EMA(`ALPHA`), 성장은 작고 결정적이다.
+- **축과 한도(축 범위에 비례; 온도 범위 5–40°C(35)에서 월 0.6=1.7%, 기준점 ±2=5.7%이므로 다른 축도 대략 2%·6%):**
+
+| 축 | 선호 값 | 월 예산 | 기준점 한도 | 경험의 출처 |
+| --- | --- | --- | --- | --- |
+| 온도(P7) | `temperature.ideal` 5–40°C | 0.6 (`MONTHLY_LIMIT`) | ±2 (`ANCHOR_LIMIT`) | 현재 방의 실제 온도 표본, 하루 첫 표본 |
+| 습도 | `humidity.ideal` 10–90% | 1.5 (`HUMIDITY_MONTHLY_LIMIT`) | ±5 (`HUMIDITY_ANCHOR_LIMIT`) | 현재 방의 실제 습도 표본, 하루 첫 표본(온도와 같은 경로, `tolerance`는 자라지 않음) |
+| 밝기 | `light` 0–1 | 0.02 (`UNIT_MONTHLY_LIMIT`) | ±0.06 (`UNIT_ANCHOR_LIMIT`) | 활동 중 방의 실제 조도, 하루 평균 |
+| 햇빛 | `sunlight` 0–1 | 0.02 | ±0.06 | 맑고 해가 높은 날 깨어 있는 시간 중 커튼이 열린 방에서 보낸 비율 |
+| 음악 | `music` 0–1 | 0.02 | ±0.06 | 깨어 있는 시간 중 방에서 음악이 재생된 비율 |
+
+- **표본 축(온도·습도):** 현지 날짜당 최대 한 번, 현재 방의 신선(6시간 이내)·유효·`source == "real"` 값 하나로 `ideal`을 EMA로 움직인다. 온도의 산술을 일반화한 `_nudge`를 함께 쓰므로 P7 동작(0.6/월, ±2, 90일 테스트)은 그대로다.
+- **노출 축(밝기·햇빛·음악):** 값 하나가 하루를 대표하지 못하므로 틱마다 “경험할 수 있었던 시간(opportunity)”과 “경험한 정도(level 0–1)”를 쌓고(`growth.observe`), **다음 현지 날짜의 첫 틱에서 하루를 한 번 정산**한다(그날의 기회가 `MIN_SEEN`=30분 이상일 때만). 정산값 = 평균 level을 `full`로 나눈 비율 → 선호 범위(0–1)의 목표점 → 기준점 ±한도로 자른 뒤 5% EMA·월 예산. 한 틱이 셈하는 시간은 직전 틱과의 간격이 `MAX_STEP`(900초, 루틴 STEP) 이하일 때만이고, 더 길면(오프라인·재시작·하루 한 틱) 0으로 쳐서 재생하지 않는다. 진행 중인 날(`day`·`seen`·`total`·`at`)은 저장되어 재시작해도 이어진다(저장은 평소 저장 주기에 실려 간다).
+  - **밝기:** 기회 = 활동이 `read·cook·play·sit·social·snack·music`이고 방에 *실제·신선·유효한 lux* 센서값이 있음. level = `min(1, lux/LUX_ENOUGH)`(P9의 100lx와 같은 기준: 그 이상은 충분히 밝음), `full`=1. **lux가 없으면 배우지 않는다.** 조명 켜짐/꺼짐만으로는 어두운 램프와 밝은 방을 구분하지 못하고(이미 `light` 선호가 곱해지는 값이라 순환), 켜짐 상태는 가상일 수도 있어 의미가 없다고 판단했다. 수면·낮잠·휴식·TV(어두운 편이 정상)는 기회가 아니다.
+  - **햇빛:** 기회 = 깨어 있고 `bright_day`(해 고도 ≥ 15°, 맑음·구름 조금; P2 요청 규칙과 같은 판정)이고 집에 *상태를 알려 주는 커튼/블라인드(`cover.*` 바인딩)* 가 하나라도 있음(없으면 햇빛에 대해 아무것도 알 수 없음). level = 주민이 있는 방에 열린 커튼이 있으면 1, 아니면 0. `full`=0.8(맑은 날 깨어 있는 시간의 80%를 햇빛 속에서 보내면 최대).
+  - **음악:** 기회 = 깨어 있고 집에 TV가 아닌 가구에 바인딩된 사용 가능한 `media_player`가 있음. level = 주민이 있는 방에서 기존 `_room_music_playing`이 참이면 1. `full`=0.5(깨어 있는 시간의 절반이 음악이면 최대).
+- **구조:** `growth.py`(순수 산술: `AXES` 한도, `clean_growth`, `learn_sample`, `observe`), `room_growth.py`(`GrowthMixin`: 틱의 경험 읽기·집의 가능성), `room_snapshot.py`가 계획 틱(`update_plan`)에서 비고정 주민에 대해 호출한다. 선호가 밖에서 바뀌어 기준점과 한도 이상 벌어졌으면 그 값을 새 기준점으로 삼는다(되돌리지 않음).
+- **저장:** `homelife.world` v1 유지. `growth`의 온도 필드는 최상위 그대로, 새 축은 `growth.<축>`에 중첩하고 없거나 깨지면 기준점=현재 선호·나머지 0으로 채운다(P10 저장 로드 테스트). 선호는 소수 4자리까지 저장한다(기본값은 이전처럼 2자리).
+- **테스트:** 습도 한도·하루 한 번·잘못된 입력, 노출 정산(다음 날에만, 월 예산·기준점 한도 양방향), 틱 간격 재생 금지·`MIN_SEEN`·기회 없음, estimated/virtual/stale 조도 무시·커튼·플레이어가 없는 집, 온보딩 고정 제외, P10 저장 로드, 외부에서 바뀐 선호의 재기준점, **두 집(어둡고 조용하고 커튼 닫힘 vs 밝고 음악이 나오고 커튼 열림) 75일 하니스**에서 같은 주민의 밝기·햇빛·음악 선호가 모두 0.05 이상 벌어지되 월 예산·기준점 한도 안에 머묾(중간 재시작 포함).
+- **완료 기준:** 서로 다른 밝기·음악·햇빛 경험을 한 같은 초기 주민이 한도 안에서 측정 가능하게 다른 선호를 갖고, 기존 온도 성장 동작과 저장 형식은 그대로다.
 
 **선택(후순위):** 로컬 LLM 문장 다듬기(옵트인, 결정에는 미사용). HA 알림 채널(D7)과 사용자별 관계(D6)는 이번 범위에서 제외하되 재검토 가능.
 

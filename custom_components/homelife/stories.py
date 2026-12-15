@@ -11,7 +11,6 @@ from hashlib import sha256
 from typing import Any
 
 MAX_EVENTS = 12
-MAX_TOLD = 30
 EVENT_KEEP = 3 * 86400.0  # coping events older than this are never told
 AXIS_FOR_KIND = {
     "heat": "cold",
@@ -85,13 +84,6 @@ def clean_story(raw: Any) -> dict[str, Any] | None:
         "date": date,
         "slot": slot,
     }
-
-
-def clean_told(raw: Any) -> list[str]:
-    """The ids of the stories already told, newest last."""
-    if not isinstance(raw, list):
-        return []
-    return [x[:80] for x in raw if isinstance(x, str) and x][-MAX_TOLD:]
 
 
 def clean_events(raw: Any) -> list[dict[str, Any]]:
@@ -252,13 +244,13 @@ def candidates(
 
 
 def best(
-    found: Iterable[dict[str, Any]], told: Iterable[str], tiebreak: str
+    found: Iterable[dict[str, Any]], tiebreak: str
 ) -> tuple[tuple[float, float], dict[str, Any]] | None:
-    """The most salient candidate not told yet, with its rank (hash breaks ties)."""
-    spent = set(told)
-    ranked = [
-        ((c["salience"], unit(f"{tiebreak}:{c['id']}")), c)
-        for c in found
-        if c["id"] not in spent
-    ]
+    """The most salient candidate, with its rank (a hash breaks ties).
+
+    There is no list of what was told: a resident tells one story per local day
+    (``relationship.story`` of today) and candidates are of today, so nothing can
+    be told twice.
+    """
+    ranked = [((c["salience"], unit(f"{tiebreak}:{c['id']}")), c) for c in found]
     return max(ranked, key=lambda item: item[0]) if ranked else None

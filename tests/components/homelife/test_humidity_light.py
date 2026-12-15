@@ -482,7 +482,7 @@ def test_humidity_coping_returns_after_the_calm(hass, monkeypatch):
     entry = member.discomfort["dry"]
     assert entry["coping"] is None and entry["calm_until"] > NOON
     [calm] = runtime._resident_members_snapshot(NOON + 1500, {"home"})
-    assert calm["coping"] is None and calm["comfort"] == "cozy"
+    assert calm["coping"] is None and calm["comfort"] == "dry"  # still felt
     after = NOON + feelings.HUMIDITY_COPE_SECONDS + feelings.HUMIDITY_CALM_SECONDS + 60
     runtime._resident_members_snapshot(after, {"home"})  # the calm ends
     [again] = runtime._resident_members_snapshot(after + 55, {"home"})
@@ -717,3 +717,116 @@ def test_window_air_is_abandoned_when_the_windows_are_deleted(hass, monkeypatch)
     [snap] = runtime._resident_members_snapshot(NOON + 55, {"home"})
     assert snap["coping"] == {"axis": "humid", "kind": "humid_rest"}
     assert member.coping_value["window_air"] < before
+
+
+# -- P11 follow-up of P10: abandoned coping is not learned or told ------------------
+
+
+def _closed(member, entry, axis):
+    entry = {"active": True, "since": NOON - 4000, "coping_at": NOON - 3900, **entry}
+    feelings.close_episode(member, entry, NOON, axis)
+    return [(e["key"], e["salience"]) for e in member.relationship["events"]]
+
+
+def test_closing_a_humidity_episode_records_the_coping_at_salience_one():
+    member = _person("a", HOMEBODY)
+    ran = {"coping": "window_air", "ran": True}
+    assert _closed(member, ran, "humid") == [("coped_humid", 1.0)]
+    member.relationship["events"].clear()
+    assert _closed(member, {"coping": "move_moister", "ran": True}, "dry") == [
+        ("moved_dry", 1.0)
+    ]
+    member.relationship["events"].clear()
+    # Humidity coping that did not really run says nothing.
+    assert _closed(member, {"coping": "window_air"}, "humid") == []
+    # Neither does one that was abandoned for the plain fallback.
+    assert (
+        _closed(
+            member, {"coping": "window_air", "ran": True, "abandoned": True}, "humid"
+        )
+        == []
+    )
+
+
+def test_an_abandoned_humidity_coping_is_not_marked_as_run(hass, monkeypatch):
+    runtime = _setup(
+        hass, monkeypatch, {"home": 90.0}, residents=[_person("a", HOMEBODY)]
+    )
+    runtime.apartment.openings["w"] = Opening("w", "home", "south", 1, "window")
+    member = runtime.apartment.residents["a"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    entry = member.discomfort["humid"]
+    assert entry["coping"] == "window_air" and entry["ran"]
+    del runtime.apartment.openings["w"]
+    [snap] = runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert snap["coping"]["kind"] == "humid_rest"  # the fallback runs ...
+    assert member.discomfort["humid"]["abandoned"]  # ... the chosen one did not
+    # The air clears after a long episode: nothing is told about a window never opened.
+    _humidity(monkeypatch, runtime, {"home": 50.0})
+    for step in range(2, 60):
+        runtime._resident_members_snapshot(NOON + step * 55, {"home"})
+    assert "humid" not in member.discomfort
+    assert member.relationship["events"] == []
+
+
+def test_an_abandoned_temperature_coping_is_not_told(hass, monkeypatch):
+    runtime = _runtime(
+        hass, residents=[_person("a", {**HOMEBODY, "independence": 0.5})]
+    )
+    temps = {"home": 8.0}
+    _readings(monkeypatch, runtime, temps)
+    member = runtime.apartment.residents["a"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    entry = member.discomfort["cold"]
+    entry["coping"], entry["coping_at"] = "blanket", NOON  # no sofa or chair here
+    [snap] = runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert snap["coping"] == {"axis": "cold", "kind": "cold_rest"}
+    assert member.discomfort["cold"]["abandoned"]
+    temps["home"] = 22.0
+    for step in range(2, 80):
+        runtime._resident_members_snapshot(NOON + step * 55, {"home"})
+    assert "cold" not in member.discomfort
+    assert member.relationship["events"] == []
+
+
+def test_a_coping_that_runs_again_after_a_gap_is_not_abandoned(hass, monkeypatch):
+    runtime = _runtime(
+        hass,
+        furniture=[Furniture("sofa", "home", "sofa", 30, 60)],
+        residents=[_person("a", HOMEBODY)],
+    )
+    _readings(monkeypatch, runtime, {"home": 8.0})
+    member = runtime.apartment.residents["a"]
+    runtime._resident_members_snapshot(NOON, {"home"})
+    entry = member.discomfort["cold"]
+    entry["coping"], entry["coping_at"] = "blanket", NOON
+    runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert "abandoned" not in member.discomfort["cold"]
+    sofa = runtime.apartment.furniture.pop("sofa")
+    runtime._resident_members_snapshot(NOON + 110, {"home"})
+    assert member.discomfort["cold"]["abandoned"]
+    runtime.apartment.furniture["sofa"] = sofa
+    runtime._resident_members_snapshot(NOON + 165, {"home"})
+    assert "abandoned" not in member.discomfort["cold"]
+
+
+def test_humidity_calm_survives_a_reload_and_the_flags_round_trip():
+    entry = {
+        "level": 55.0,
+        "since": 1.0,
+        "at": 2.0,
+        "active": True,
+        "coping": None,
+        "calm_until": 12345.0,
+        "ran": True,
+        "abandoned": True,
+    }
+    cleaned = feelings.clean_discomfort(
+        {"dry": entry, "cold": {**entry, "calm_until": 9}}
+    )
+    assert cleaned["dry"]["calm_until"] == 12345.0
+    assert cleaned["dry"]["ran"] and cleaned["dry"]["abandoned"]
+    assert "calm_until" not in cleaned["cold"]  # only humidity axes are paced
+    member = ResidentMember("a", "a", "cat", "home", discomfort={"dry": entry})
+    again = ResidentMember(**{**member.__dict__, "discomfort": dict(member.discomfort)})
+    assert again.discomfort["dry"]["calm_until"] == 12345.0

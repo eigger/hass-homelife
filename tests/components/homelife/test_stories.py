@@ -62,7 +62,7 @@ async def test_no_story_falls_back_to_the_plain_greeting(hass, entry, freezer):
     assert runtime._relationship_talk(mori, now) == "new"
     assert runtime._daily_story(mori, now) is None
     assert mori.relationship["story"] is None
-    assert mori.relationship["told"] == []
+    assert "told" not in mori.relationship
 
 
 async def test_a_memory_made_today_is_told_with_kind_key_and_params_only(
@@ -127,12 +127,9 @@ async def test_the_most_salient_episode_wins_and_ties_break_by_hash(
             {"key": "coped_hot", "at": now + 1, "salience": 1.4, "params": {}},
         ],
     )
-    first = stories.best(found, [], f"{date}:mori")
-    assert first == stories.best(list(reversed(found)), [], f"{date}:mori")
-    assert (
-        stories.best(found, [first[1]["id"]], f"{date}:mori")[1]["id"] != first[1]["id"]
-    )
-    assert stories.best(found, [c["id"] for c in found], "x") is None
+    first = stories.best(found, f"{date}:mori")
+    assert first == stories.best(list(reversed(found)), f"{date}:mori")
+    assert stories.best([], "x") is None
 
 
 async def test_request_outcomes_today(hass, entry, freezer):
@@ -249,7 +246,6 @@ async def test_a_story_is_not_retold_and_there_is_one_a_day(hass, entry, freezer
     _memory(runtime, "first_snow", mori, now, date)
     runtime._relationship_talk(mori, now)
     assert runtime._daily_story(mori, now)
-    assert len(mori.relationship["told"]) == 1
     # Later the same day (another hour, a new episode): nothing more is told.
     _request(runtime, mori, now + 7200)
     later = now + 7200
@@ -261,12 +257,6 @@ async def test_a_story_is_not_retold_and_there_is_one_a_day(hass, entry, freezer
     freezer.move_to(datetime.fromtimestamp(tomorrow, UTC))
     assert runtime._relationship_talk(mori, tomorrow) in ("new", "familiar")
     assert runtime._daily_story(mori, tomorrow)["key"] == "memory_first_music"
-    # An id already told is skipped even when it is the most salient.
-    told = mori.relationship["told"]
-    assert len(told) == 2 and len(set(told)) == 2
-    assert (
-        stories.best(runtime._story_candidates(mori, "2026-03-05"), told, "k") is None
-    )
 
 
 async def test_one_storyteller_per_household_per_hour(hass, entry, freezer):
@@ -288,7 +278,7 @@ async def test_one_storyteller_per_household_per_hour(hass, entry, freezer):
     assert all(m.relationship["story"] is None for m in (mori, tama))
     # The decision does not depend on who asks first.
     for member in (mori, tama, nabi):
-        member.relationship.update(talk_date="", story=None, told=[])
+        member.relationship.update(talk_date="", story=None)
     for member in (nabi, tama, mori):
         runtime._relationship_talk(member, now)
     assert [m.id for m in (mori, tama, nabi) if runtime._daily_story(m, now)] == [
@@ -297,34 +287,84 @@ async def test_one_storyteller_per_household_per_hour(hass, entry, freezer):
 
 
 async def test_equal_stories_share_the_days_fairly_and_stably(hass, entry, freezer):
+    """Everyone enters the talk window at once, yet each gets their turn that day."""
     runtime = entry.runtime_data
-    now, date = _setup(runtime, freezer, "tama", "nabi")
-    winners = set()
+    now, _date = _setup(runtime, freezer, "tama", "nabi")
+    residents = list(runtime.apartment.residents.values())
+    first_winners = set()
     for day in range(1, 8):
         stamp = now + day * 86400
-        freezer.move_to(datetime.fromtimestamp(stamp, UTC))
         local = dt_util.as_local(datetime.fromtimestamp(stamp, UTC))
-        for member in runtime.apartment.residents.values():
-            member.relationship.update(talk_date="", story=None)
+        date = local.date().isoformat()
+        for member in residents:
             _memory(
                 runtime,
                 "first_snow",
                 member,
                 stamp,
-                local.date().isoformat(),
+                date,
                 dedupe_key=f"{member.id}{day}",
                 id=f"{member.id}{day}",
             )
-        for member in runtime.apartment.residents.values():
-            runtime._relationship_talk(member, stamp)
-        who = [
-            m.id
-            for m in runtime.apartment.residents.values()
-            if runtime._daily_story(m, stamp)
-        ]
-        assert len(who) == 1
-        winners.add(who[0])
-    assert len(winners) >= 2  # not always the same resident
+        told_at: dict[str, list[int]] = {m.id: [] for m in residents}
+        for hour in range(9, 15):
+            moment = stamp + (hour - local.hour) * 3600 + 60
+            freezer.move_to(datetime.fromtimestamp(moment, UTC))
+            for member in residents:
+                runtime._relationship_talk(member, moment)
+            speakers = [m.id for m in residents if runtime._daily_story(m, moment)]
+            assert len(speakers) <= 1  # one storyteller per household per hour
+            for who in speakers:
+                told_at[who].append(hour)
+        # Greeting did not use up anyone's story: all three told, once, on their day.
+        assert all(len(hours) == 1 for hours in told_at.values()), told_at
+        first_winners.add(min(told_at, key=lambda who: told_at[who][0]))
+    assert len(first_winners) >= 2  # not always the same resident goes first
+
+
+async def test_a_resident_who_only_greeted_tells_in_a_later_hour(hass, entry, freezer):
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    now, date = _setup(runtime, freezer, "tama")
+    tama = runtime.apartment.residents["tama"]
+    _memory(runtime, "first_snow", mori, now, date)
+    _memory(runtime, "first_music", tama, now, date)
+    # Both are asked in the same hour: one tells, the other only greets.
+    for member in (mori, tama):
+        runtime._relationship_talk(member, now)
+    speakers = [m for m in (mori, tama) if runtime._daily_story(m, now)]
+    assert len(speakers) == 1
+    loser = mori if speakers[0] is tama else tama
+    assert loser.relationship["talk_date"] == date
+    assert loser.relationship["story"] is None
+    # The next learned hour the loser still has their chance; the winner does not.
+    later = now + 3600
+    freezer.move_to(datetime.fromtimestamp(later, UTC))
+    for member in (mori, tama):
+        runtime._relationship_talk(member, later)
+    assert runtime._daily_story(loser, later) is not None
+    assert runtime._daily_story(speakers[0], later) is None
+    # Nothing more is told that day, in any hour.
+    for extra in (7200, 10800):
+        moment = now + extra
+        freezer.move_to(datetime.fromtimestamp(moment, UTC))
+        for member in (mori, tama):
+            runtime._relationship_talk(member, moment)
+            assert runtime._daily_story(member, moment) is None
+
+
+async def test_the_story_slot_stays_unspent_without_a_story(hass, entry, freezer):
+    """A greeting in an hour with nothing to tell leaves the story open for later."""
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    now, date = _setup(runtime, freezer)
+    assert runtime._relationship_talk(mori, now) == "new"
+    assert mori.relationship["story"] is None
+    _memory(runtime, "first_snow", mori, now + 600, date)
+    later = now + 7200
+    freezer.move_to(datetime.fromtimestamp(later, UTC))
+    assert runtime._relationship_talk(mori, later) in ("new", "familiar")
+    assert runtime._daily_story(mori, later)["key"] == "memory_first_snow"
 
 
 async def test_the_pinned_onboarding_mori_tells_nothing(hass, entry, freezer):
@@ -363,12 +403,12 @@ async def test_story_survives_reload_and_p9_era_saves_load(hass, entry, freezer)
     assert runtime._relationship_talk(restored, now + 90) is None
     # A P9-era save has none of the new fields: they default and the world runs.
     for resident in saved["apartment"]["residents"]:
-        for field in ("story", "told", "events"):
+        for field in ("story", "events"):
             resident["relationship"].pop(field, None)
     runtime._restore_world(saved, now + 10)
     old = runtime.apartment.residents["mori"]
     assert old.relationship["story"] is None
-    assert old.relationship["told"] == [] and old.relationship["events"] == []
+    assert old.relationship["events"] == []
     runtime._resident_members_snapshot(now + 20, set())
     assert (
         "story" in runtime._storage_data()["apartment"]["residents"][0]["relationship"]
@@ -379,7 +419,7 @@ def test_clean_story_fields_reject_garbage():
     clean = clean_relationship(
         {
             "story": {"id": 3, "kind": "memory"},
-            "told": ["a", 5, "", "b"] + ["x"] * 50,
+            "told": ["a", "b"],  # saved by the first P10 builds, now ignored
             "events": [
                 {"key": "coped_cold", "at": float("nan"), "salience": 1},
                 {"key": 7, "at": 1.0},
@@ -395,9 +435,9 @@ def test_clean_story_fields_reject_garbage():
         }
     )
     assert clean["story"] is None
-    assert len(clean["told"]) == stories.MAX_TOLD and clean["told"][-1] == "x"
+    assert "told" not in clean
     assert len(clean["events"]) == stories.MAX_EVENTS
-    assert clean_relationship({"events": "no", "told": 3, "story": []})["events"] == []
+    assert clean_relationship({"events": "no", "story": []})["events"] == []
     ok = clean_relationship(
         {
             "story": {
@@ -432,3 +472,39 @@ def test_events_are_capped_and_forgotten():
     stories.record_event(member, "coped_hot", 1000.0 + stories.EVENT_KEEP + 100, 1.4)
     assert [e["key"] for e in member.relationship["events"]] == ["coped_hot"]
     assert pytest.approx(stories.unit("x")) == stories.unit("x")
+
+
+async def test_milestone_memories_without_last_date_are_stories_of_their_day(
+    hass, entry, freezer
+):
+    """Habit and friend milestones come from the journal: dated by ``at``."""
+    runtime = entry.runtime_data
+    mori = runtime.apartment.residents["mori"]
+    now, date = _setup(runtime, freezer)
+    runtime._log_journal(
+        now,
+        resident_id="mori",
+        resident_name="Mori",
+        room_id="study",
+        event="habit_memory",
+        detail="cook",
+    )
+    runtime._retain_milestone(runtime.journal[-1], "habit:cook", now)
+    runtime._log_journal(
+        now,
+        resident_id="mori",
+        resident_name="Mori",
+        room_id="study",
+        event="friend_memory",
+        detail="Tama",
+        peer_id="tama",
+        peer_name="Tama",
+    )
+    runtime._retain_milestone(runtime.journal[-1], "friend:tama", now)
+    assert all("last_date" not in m for m in runtime.memories)
+    found = {c["key"]: c for c in runtime._story_candidates(mori, date)}
+    assert found["milestone_habit"]["params"] == {"activity": "cook"}
+    assert found["milestone_friend"]["params"] == {"peer": "Tama"}
+    assert all(c["kind"] == "memory" for c in found.values())
+    # Yesterday's milestone is not today's news.
+    assert not runtime._story_candidates(mori, "2026-03-05")
