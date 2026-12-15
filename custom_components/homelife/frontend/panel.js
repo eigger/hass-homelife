@@ -371,9 +371,7 @@ class HomeLifePanel extends HTMLElement {
     onboarding.hidden = this.onboardingDismissed || this.diorama.editing || !room || Boolean(room.lamp?.entity_id);
     onboarding.querySelector('[data-action="onboarding-connect"]').disabled = !this.live || this.pending;
     const status = this.find(".panel-status");
-    status.textContent = this.loadError
-      ? copy[this.loadError]
-      : !room ? copy.loadingPlan : "";
+    status.textContent = this.loadError ? copy[this.loadError] : "";
     status.hidden = !status.textContent;
   }
 }

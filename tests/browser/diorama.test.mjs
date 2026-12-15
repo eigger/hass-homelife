@@ -18,6 +18,44 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404).end(); }
 });
 
+test("panel keeps startup progress visible until the first home frame", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+    const loading = page.locator("homelife-panel").locator(".diorama-loading");
+    assert.equal(await loading.isVisible(), true);
+    assert.equal(await loading.locator("progress").getAttribute("value"), "20");
+    assert.match(await loading.textContent(), /Connecting to your home/);
+
+    const preparing = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      window.fixture.publish();
+      return new Promise((resolve) => requestAnimationFrame(() => resolve({
+        displayed: getComputedStyle(view.loadingEl).display !== "none",
+        percent: view.loadingEl.querySelector("progress").value,
+        label: view.loadingEl.querySelector(".loading-label").textContent,
+        hasRenderer: Boolean(view.renderer),
+        firstFrameRendered: view.firstFrameRendered,
+      })));
+    });
+    assert.deepEqual(preparing, {
+      displayed: true,
+      percent: 60,
+      label: "Preparing 3D diorama…",
+      hasRenderer: false,
+      firstFrameRendered: false,
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    assert.equal(await loading.isVisible(), false);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("real Chromium renders panel and card, preserves quality and cleans up", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({headless:true, args:["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]});
