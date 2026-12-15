@@ -2589,3 +2589,30 @@ async def test_failing_migration_tolerates_a_missing_file(
         room = await _setup_seeded(hass, hass_ws_client)
     assert room["apartment"]["spaces"]
     assert "could not back up the old file" in caplog.text
+
+
+async def test_storage_data_does_not_advance_simulation(hass, entry, freezer):
+    """Serializing is read-only; only explicit simulation steps advance state."""
+    runtime = entry.runtime_data
+    runtime.async_add_resident("Ann", "person_casual", "home")
+    runtime.async_add_resident("Bo", "cat", "home")
+    await _advance(hass, freezer, 10)
+    freezer.tick(timedelta(hours=2))
+
+    def state():
+        return (
+            runtime.apartment.dump(),
+            list(runtime.journal),
+            list(runtime.memories),
+            set(runtime.unlocks),
+        )
+
+    before = state()
+    first = runtime._storage_data()
+    freezer.tick(timedelta(hours=1))
+    runtime._storage_data()
+    assert state() == before
+    assert first["apartment"] == before[0]
+    # An explicit step does advance the world.
+    runtime._advance_world(dt_util.utcnow().timestamp())
+    assert runtime.apartment.dump() != before[0]

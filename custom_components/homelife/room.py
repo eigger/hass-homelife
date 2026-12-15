@@ -401,6 +401,7 @@ class RoomRuntime:
 
     async def async_save(self, _event: Event | None = None) -> None:
         """Flush the current room, including its simulation clock."""
+        self._advance_world(dt_util.utcnow().timestamp(), schedule_save=False)
         await self.store.async_save(self._storage_data())
 
     @callback
@@ -854,6 +855,21 @@ class RoomRuntime:
         )
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
+
+    def _advance_world(self, now: float, *, schedule_save: bool = True) -> None:
+        """Advance social ties, needs and memories to now (explicit sim step)."""
+        if not self.apartment.residents:
+            return
+        advance_social(self.apartment.residents, list(self.apartment.spaces), now)
+        for member in self.apartment.residents.values():
+            advance_needs(
+                member,
+                now,
+                lambda timestamp: (
+                    dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
+                ),
+            )
+        self._collect_memories(now, schedule_save=schedule_save)
 
     def _collect_memories(self, now: float, *, schedule_save: bool = True) -> None:
         """Record each habit and friendship milestone once per resident or pair."""
@@ -1389,15 +1405,12 @@ class RoomRuntime:
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
-        advance_social(self.apartment.residents, space_ids, now)
+        self._advance_world(now)
         occupied: dict[str, set[tuple[int, int]]] = {}
         reserved: set[str] = set()
         local_hour = lambda timestamp: (
             dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
         )
-        for member in self.apartment.residents.values():
-            advance_needs(member, now, local_hour)
-        self._collect_memories(now)
         for member in sorted(
             self.apartment.residents.values(), key=lambda item: item.id
         ):
@@ -1836,14 +1849,15 @@ class RoomRuntime:
         self._timer = None
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
         previous = self.room.resident.updated_at
+        previous_needs = {
+            member.id: member.needs_updated_at
+            for member in self.apartment.residents.values()
+        }
+        self._advance_world(now)
         self.room.advance(now, lamp_on=self._bedroom_lit())
         if self.room.resident.updated_at != previous:
             self._changed(now)
         else:
-            previous_needs = {
-                member.id: member.needs_updated_at
-                for member in self.apartment.residents.values()
-            }
             self._schedule_and_publish(now)
             if any(
                 previous_needs[member.id] is None
@@ -1968,17 +1982,7 @@ class RoomRuntime:
 
     @callback
     def _storage_data(self) -> dict[str, Any]:
-        now = dt_util.utcnow().timestamp()
-        advance_social(self.apartment.residents, list(self.apartment.spaces), now)
-        for member in self.apartment.residents.values():
-            advance_needs(
-                member,
-                now,
-                lambda timestamp: (
-                    dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
-                ),
-            )
-        self._collect_memories(now, schedule_save=False)
+        """Serialize the current state without advancing the simulation."""
         room = asdict(self.room)
         room.pop("chair_position")
         return {
