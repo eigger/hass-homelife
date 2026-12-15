@@ -497,6 +497,7 @@ class SnapshotMixin:
                 "sit": ("chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase"),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
+                feelings.DRINK_ACTIVITY: ("kitchen_counter",),
             }
             planned = activity
             if activity in exclusive:
@@ -783,7 +784,7 @@ class SnapshotMixin:
             return ("rest", unit) if unit else None
         if kind == "water_drink":
             counter = first("kitchen_counter")
-            return ("cook", counter) if counter else None
+            return (feelings.DRINK_ACTIVITY, counter) if counter else None
         if kind in ("blanket", "move_warmer", "move_cooler"):
             seat = first("sofa", "chair")
             if seat or kind != "blanket":
@@ -791,7 +792,7 @@ class SnapshotMixin:
             return None
         if kind in ("warm_drink", "cool_drink"):
             counter = first("kitchen_counter")
-            return ("cook", counter) if counter else None
+            return (feelings.DRINK_ACTIVITY, counter) if counter else None
         if kind == "bed_rest":
             bed = first("bed")
             return ("sleep", bed) if bed else None

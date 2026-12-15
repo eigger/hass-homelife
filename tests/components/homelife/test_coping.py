@@ -111,7 +111,7 @@ def test_same_cold_room_different_coping(hass, monkeypatch):
     )
     assert result["a"]["furniture_kind"] == "sofa"
     assert (result["b"]["activity"], result["b"]["coping"]) == (
-        "cook",
+        "drink",
         {"axis": "cold", "kind": "warm_drink"},
     )
     assert result["b"]["furniture_kind"] == "kitchen_counter"

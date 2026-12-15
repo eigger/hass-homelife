@@ -63,6 +63,7 @@ export function residentThought(member) {
   if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";
+  if (member.activity === "drink") return "drink";
   if (member.activity === "play") return "playing";
   if (member.activity === "window") return "window";
   if (member.activity === "tv") return "tv";
