@@ -400,12 +400,15 @@ class RequestsMixin:
                 (
                     "sunlight",
                     rules.sunlight_level(member.preferences["sunlight"], bright),
-                    True,
+                    # Only a room whose curtain can say wants (or lacks) sunlight, the
+                    # same definition growth and perception use.
+                    view.curtain.valid,
                 ),
                 (
                     "music",
                     rules.music_level(member.preferences["music"], member.fun),
-                    True,
+                    # Music is a non-TV player of the room (one shared definition).
+                    view.music.valid,
                 ),
             )
             for kind, level, reading_ok in desires:

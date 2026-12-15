@@ -7,7 +7,7 @@ from homeassistant.util import dt as dt_util
 
 from . import growth
 from . import requests_rules as rules
-from .room_perception import SUN_ENTITY_ID, normalize_sun, opening_is_open
+from .room_perception import SUN_ENTITY_ID, normalize_sun
 
 # Up and about in a room that is lived in; resting, sleeping and watching TV (which
 # wants it dim) do not say how bright a room should be.
@@ -28,33 +28,27 @@ class GrowthMixin:
             "music": self._home_has_music(),
         }
 
-    def _room_cover_open(self, room_id: str) -> bool | None:
-        """Whether a curtain or blind of this room is open (None: none can say)."""
-        known = []
-        for _kind, _obj, entity_id in self._bound_by_room().get(room_id, []):
-            state = self.hass.states.get(entity_id)
-            if (
-                entity_id.startswith("cover.")
-                and state is not None
-                and (is_open := opening_is_open(state)) is not None
-            ):
-                known.append(is_open)
-        return any(known) if known else None
-
     def _home_has_music(self) -> bool:
-        """Whether a media player (not a TV) is bound and available anywhere."""
-        for item in self.apartment.furniture.values():
-            if item.kind == "tv":
-                continue
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if (
-                state
-                and state.domain == "media_player"
-                and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
-            ):
-                return True
-        return False
+        """Whether a music player (see ``_room_music_players``) is available anywhere."""
+        return any(
+            state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            for room_id in self._bound_by_room()
+            for state in self._room_music_players(room_id)
+        )
+
+    def _grow_samples(self, member, activity, temperature, humidity, now) -> bool:
+        """Offer the daytime climate to the sampled axes; return whether it saved.
+
+        Only an awake resident inside the daytime window samples (the first fresh real
+        reading of the day wins), so the night's bedroom climate is never learned.
+        """
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        if not growth.may_sample(activity not in ASLEEP, local.hour):
+            return False
+        day = local.date()
+        learned_temperature = growth.learn_temperature(member, temperature, day)
+        learned_humidity = growth.learn_humidity(member, humidity, day)
+        return learned_temperature or learned_humidity
 
     def _grow_exposure(self, member, context, room_id, activity, lux, now) -> bool:
         """Account this tick for light, sunlight and music; return whether it saved."""

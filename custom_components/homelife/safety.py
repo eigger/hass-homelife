@@ -20,6 +20,9 @@ REQUESTABLE_DOMAINS = frozenset(
 )
 # Furniture whose switch is a lamp; any other switch could be a socket for anything.
 LAMP_FURNITURE = frozenset({"floor_lamp"})
+# Furniture whose media player is never "music": a TV plays programmes. Perception,
+# growth and memories read this too, so what can be asked for is what counts.
+NON_MUSIC_FURNITURE = frozenset({"tv"})
 KIND_DOMAINS: dict[str, frozenset[str]] = {
     "light_up": frozenset({"light", "switch"}),
     "light_down": frozenset({"light", "switch"}),
@@ -71,7 +74,16 @@ def eligible_kinds(
         return ()
     if target_type == "light" and domain not in ("light", "switch"):
         return ()
-    return tuple(kind for kind in REQUEST_KINDS if domain in KIND_DOMAINS[kind])
+    return tuple(
+        kind
+        for kind in REQUEST_KINDS
+        if domain in KIND_DOMAINS[kind]
+        and not (
+            kind == "music"
+            and target_type == "furniture"
+            and object_kind in NON_MUSIC_FURNITURE
+        )
+    )
 
 
 def allowed(

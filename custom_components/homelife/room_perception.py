@@ -19,6 +19,7 @@ from homeassistant.core import State, callback
 
 from .const import ROOM_ID
 from .requests_rules import presence_from_state
+from .safety import EXCLUDED_COVER_CLASSES, NON_MUSIC_FURNITURE
 
 SOURCE_REAL = "real"
 SOURCE_ESTIMATED = "estimated"
@@ -310,6 +311,60 @@ class PerceptionMixin:
         return grouped
 
     @callback
+    def _room_cover_states(self, room_id: str) -> list[State]:
+        """The one definition of a room's curtain: window covers and furniture covers.
+
+        A cover bound to a window opening or to a piece of furniture (a curtain or
+        blind) counts; one bound to a patio door does not, and neither does any
+        cover whose class is a garage, gate or door (``safety``: never requestable
+        and not a curtain). Perception, growth and the request signals all read it.
+        """
+        found: list[State] = []
+        for kind, obj, entity_id in self._bound_by_room().get(room_id, []):
+            if not entity_id.startswith("cover.") or (
+                kind == "opening" and obj != "window"
+            ):
+                continue
+            state = self.hass.states.get(entity_id)
+            if (
+                state is not None
+                and state.attributes.get("device_class") not in EXCLUDED_COVER_CLASSES
+            ):
+                found.append(state)
+        return found
+
+    @callback
+    def _room_cover_open(self, room_id: str) -> bool | None:
+        """Whether a curtain or blind of this room is open (None: none can say)."""
+        known = [
+            is_open
+            for state in self._room_cover_states(room_id)
+            if (is_open := opening_is_open(state)) is not None
+        ]
+        return any(known) if known else None
+
+    @callback
+    def _room_music_players(self, room_id: str) -> list[State]:
+        """The one definition of a room's music: media players of furniture, not a TV.
+
+        A TV playing is a programme, not music (the TV reaction has its own priority
+        and ``first_music`` is about listening), so a TV never counts.
+        """
+        return [
+            state
+            for kind, obj, entity_id in self._bound_by_room().get(room_id, [])
+            if kind == "furniture"
+            and obj not in NON_MUSIC_FURNITURE
+            and entity_id.startswith("media_player.")
+            and (state := self.hass.states.get(entity_id)) is not None
+        ]
+
+    @callback
+    def _room_music_playing(self, room_id: str) -> bool:
+        """Whether any music player of this room is playing."""
+        return any(s.state == "playing" for s in self._room_music_players(room_id))
+
+    @callback
     def _room_temperature_readings(self, now: float) -> dict[str, Reading]:
         """The last valid bound sensor wins; else a valid sensor of the room's area."""
         default_unit = self.hass.config.units.temperature_unit
@@ -421,16 +476,6 @@ class PerceptionMixin:
                 for kind, obj, entity_id in items
                 if kind == "opening" and obj in WINDOW_KINDS
             ]
-            curtains = [
-                states.get(entity_id)
-                for kind, _obj, entity_id in items
-                if kind == "furniture" and entity_id.startswith("cover.")
-            ]
-            players = [
-                states.get(entity_id)
-                for kind, _obj, entity_id in items
-                if kind == "furniture" and entity_id.startswith("media_player.")
-            ]
             rooms[room_id] = RoomView(
                 temperature=temperatures.get(room_id, MISSING),
                 humidity=first_valid(
@@ -441,8 +486,8 @@ class PerceptionMixin:
                 ),
                 lit=self._lit_reading(room_id, now),
                 window_open=normalize_open(windows, now),
-                curtain=normalize_open(curtains, now),
-                music=normalize_music(players, now),
+                curtain=normalize_open(self._room_cover_states(room_id), now),
+                music=normalize_music(self._room_music_players(room_id), now),
             )
         season, _marker = self._season(now)
         return EnvironmentView(
