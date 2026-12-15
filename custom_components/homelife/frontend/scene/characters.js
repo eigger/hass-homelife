@@ -44,6 +44,20 @@ function addChoreProp(group, { activity, id }) {
     for (let i = -3; i <= 3; i++) {
       part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
     }
+  } else if (activity === "drink") {
+    part(new THREE.CylinderGeometry(0.036, 0.031, 0.079, 16), "#84d2d7", 0, 0, 0);
+    part(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 16), "#825737", 0, 0.04, 0);
+    part(new THREE.TorusGeometry(0.022, 0.006, 6, 16), "#84d2d7", 0.038, 0, 0);
+  } else if (activity === "cook" || activity === "snack") {
+    const cooking = activity === "cook";
+    part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
+      cooking ? "#cf6046" : "#f8ede2", 0, 0, 0);
+    part(new THREE.SphereGeometry(0.05, 12, 8), "#fff2b5", 0, 0.014, 0);
+    for (const side of [-1, 1]) {
+      part(new THREE.SphereGeometry(0.017, 8, 6), side < 0 ? "#68a15e" : "#f69042",
+        side * 0.03, 0.051, 0.012);
+      if (cooking) part(new THREE.BoxGeometry(0.04, 0.012, 0.023), "#544843", side * 0.08, 0.01, 0);
+    }
   } else if (activity === "water_plant") {
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
@@ -187,7 +201,7 @@ export class SceneCharacterMethods {
         continue;
       }
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
-      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "read" && SEAT_KINDS.has(furniture?.kind));
+      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (["read", "snack", "drink"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       const sleeping = ["sleep", "nap"].includes(member.activity);
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
@@ -244,6 +258,24 @@ export class SceneCharacterMethods {
       }
       if (existing && built !== existing) this._disposeResident(existing);
       addChoreProp(built.group, member);
+      // Reuse a short collision-checked path for repeated cleaning passes.
+      // Constrain it to this room even if a shortcut through a door exists.
+      built.cleaning = null;
+      if (member.activity === "sweep" && route) {
+        const local = { ...world, spaces: [space], doors: [] };
+        const far = {
+          x: space.x + space.width * (member.x < 50 ? 0.77 : 0.23),
+          y: space.y + space.height * (member.y < 50 ? 0.72 : 0.28),
+          roomId: space.id,
+        };
+        for (const end of [far, { ...far, x: goal.x }, { ...far, y: goal.y }]) {
+          const path = residentRoute(local, goal, end, { radius, lamp: room.lamp });
+          if (path?.length > 1) {
+            built.cleaning = { path, delay: 3 };
+            break;
+          }
+        }
+      }
       built.activity = member.activity;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
@@ -276,7 +308,7 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
-    let remaining = animateMotion ? dt * 0.85 : Infinity;
+    let remaining = animateMotion ? dt * (walk.cleaning ? 0.33 : 0.85) : Infinity;
     while (walk.index < walk.points.length) {
       const point = walk.points[walk.index];
       const dx = point.x - cx - info.group.position.x;
@@ -309,6 +341,7 @@ export class SceneCharacterMethods {
     }
     info.walk = null;
     info.group.rotation.x = info.sleepTilt;
+    if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });

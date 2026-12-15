@@ -844,7 +844,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     await page.evaluate(() => {
       const members = window.fixture.state.apartment.residents;
       Object.assign(members.find((m) => m.id === "p_cozy"), {
-        activity: "sweep", furniture_id: null, furniture_kind: null, x: 55, y: 45,
+        activity: "sweep", furniture_id: null, furniture_kind: null, x: 86, y: 59,
       });
       members.find((m) => m.id === "p_glasses").activity = "nap";
       window.fixture.publish();
@@ -864,6 +864,24 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       const info = renderer.residentGroups.get("p_cozy");
       return !renderer.residentFocus && info.activity === "sweep" && info.group.userData.rig.prop?.visible;
     });
+    const sweep = await page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const info = renderer.residentGroups.get("p_cozy");
+      const floorPosition = () => info.group.position.clone().setY(0);
+      const start = floorPosition();
+      info.cleaning.delay = 0;
+      renderer.render(1000, 0.1, true);
+      const moved = floorPosition().distanceTo(start);
+      renderer.focusResident("p_cozy", () => {});
+      const paused = floorPosition();
+      renderer.render(1100, 0.1, true);
+      const still = paused.distanceTo(floorPosition());
+      const visible = info.group.userData.rig.prop.visible;
+      renderer.focusResident(null);
+      renderer.render(1200, 0.1, true);
+      return { moved, still, visible, resumed: paused.distanceTo(floorPosition()) };
+    });
+    assert.ok(sweep.visible && sweep.moved > 0 && sweep.still === 0 && sweep.resumed > 0, JSON.stringify(sweep));
     assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();

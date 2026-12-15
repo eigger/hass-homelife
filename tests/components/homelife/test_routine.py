@@ -672,3 +672,27 @@ def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):
     )
     assert sleeper["activity"] == "sleep"
     assert viewer["social_peer_id"] is sleeper["social_peer_id"] is None
+
+
+def test_meal_uses_free_kitchen_stations_in_order(hass):
+    """A hungry resident can prepare food and eat at the table."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    runtime.apartment.furniture = {
+        kind: Furniture(kind, "home", kind, 50, 50)
+        for kind in ("fridge", "kitchen_counter", "dining_table")
+    }
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "person_casual", "home", hunger=10)
+    }
+    meals = []
+    for slot in range(787, 790):
+        [member] = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=True)
+        meals.append((member["activity"], member["furniture_id"]))
+    assert meals == [
+        ("cook", "fridge"),
+        ("cook", "kitchen_counter"),
+        ("snack", "dining_table"),
+    ]
