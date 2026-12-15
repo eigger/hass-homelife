@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.components import frontend
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
 from homeassistant.loader import async_get_integration
@@ -52,6 +53,21 @@ async def entry(hass):
     await hass.async_block_till_done()
     await _set_state(hass, STATE_OFF)
     return config_entry
+
+
+async def test_static_path_uses_cache_headers(hass):
+    """The versioned frontend path is registered with cache headers enabled."""
+    config_entry = MockConfigEntry(domain=DOMAIN, title="HomeLife", data={})
+    config_entry.add_to_hass(hass)
+    with patch(
+        "custom_components.homelife.StaticPathConfig", wraps=StaticPathConfig
+    ) as config:
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    config.assert_called_once()
+    assert config.call_args.args[0] == f"/homelife_frontend/{version}"
+    assert config.call_args.kwargs["cache_headers"] is True
 
 
 async def test_panel_lifecycle(hass, entry, hass_client):

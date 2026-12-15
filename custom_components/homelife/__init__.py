@@ -27,7 +27,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     version = str(integration.version)
     url = f"/{DOMAIN}_frontend/{version}"
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(url, str(Path(__file__).parent / "frontend"), False)]
+        [
+            StaticPathConfig(
+                url,
+                str(Path(__file__).parent / "frontend"),
+                cache_headers=True,
+            )
+        ]
     )
     hass.data[DOMAIN] = {
         "module_url": f"{url}/panel.js",
