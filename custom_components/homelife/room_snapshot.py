@@ -32,6 +32,8 @@ LEISURE_PREFERENCES = {
 
 
 class SnapshotMixin:
+    """Building the state snapshot sent to the frontend."""
+
     @staticmethod
     def _member_view(member) -> dict[str, Any]:
         """The saved resident as a snapshot sends it: internals of growth and stories stay home."""
@@ -43,8 +45,6 @@ class SnapshotMixin:
             if key not in ("events", "story")
         }
         return view
-
-    """Building the state snapshot sent to the frontend."""
 
     @callback
     def snapshot(self, now: float) -> dict[str, Any]:

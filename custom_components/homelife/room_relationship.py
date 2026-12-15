@@ -1,6 +1,5 @@
 """Household relationships and observation rhythms."""
 
-import math
 from datetime import UTC, datetime
 
 from homeassistant.util import dt as dt_util
@@ -16,14 +15,8 @@ def clean_relationship(value):
     hour = value.get("talk_hour")
 
     def number(key, default=0.0, high=100.0):
-        v = value.get(key, default)
-        return (
-            max(0.0, min(high, float(v)))
-            if isinstance(v, (int, float))
-            and not isinstance(v, bool)
-            and math.isfinite(v)
-            else default
-        )
+        v = stories.finite(value.get(key, default))
+        return default if v is None else max(0.0, min(high, v))
 
     return {
         "familiarity": number("familiarity"),
@@ -56,9 +49,7 @@ def clean_rhythm(value):
     if not isinstance(value, list) or len(value) != 24:
         return [0.0] * 24
     return [
-        min(86400.0, max(0.0, float(x)))
-        if isinstance(x, (int, float)) and math.isfinite(x)
-        else 0.0
+        0.0 if (v := stories.finite(x)) is None else min(86400.0, max(0.0, v))
         for x in value
     ]
 

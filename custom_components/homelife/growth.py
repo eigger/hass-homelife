@@ -22,6 +22,8 @@ import math
 from datetime import date
 from typing import NamedTuple
 
+from .stories import finite
+
 ALPHA = 0.05  # one nudge moves 5% of the way toward what was experienced
 MAX_STEP = (
     900.0  # seconds one tick may account for (the routine STEP); longer gaps count 0
@@ -76,13 +78,8 @@ NESTED_AXES = ("humidity", *EXPOSURE_AXES)
 
 
 def _number(value, default, low, high):
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
-        return default
-    return min(high, max(low, float(value)))
+    number = finite(value)
+    return default if number is None else min(high, max(low, number))
 
 
 def current_value(preferences, axis):
@@ -166,6 +163,8 @@ def _nudge(member, axis, observed, day):
     spec = AXES[axis]
     state = _state(member, axis)
     current = current_value(member.preferences, axis)
+    # Invariant: |anchor - current| <= spec.anchor. Every writer of a preference
+    # outside this module must re-run clean_growth (a load does) so it holds here.
     month = day[:7]
     if month != state["month"]:
         state["month"], state["used"] = month, 0.0
@@ -181,7 +180,7 @@ def _nudge(member, axis, observed, day):
     applied = math.floor(abs(following - current) * 10000 + 1e-8) / 10000
     applied = math.copysign(applied, following - current)
     _set_value(member.preferences, axis, round(current + applied, 4))
-    state["used"] = round(state["used"] + abs(applied), 6)
+    state["used"] = round(min(spec.monthly, state["used"] + abs(applied)), 6)
 
 
 def learn_sample(member, axis, reading, local_date):
@@ -193,12 +192,8 @@ def learn_sample(member, axis, reading, local_date):
         or reading.is_stale()
     ):
         return False
-    value = reading.value
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
+    value = finite(reading.value)
+    if value is None:
         return False
     day = local_date.isoformat()
     if day <= _state(member, axis)["last_date"]:

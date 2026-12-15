@@ -545,3 +545,30 @@ async def test_milestone_memories_without_last_date_are_stories_of_their_day(
     assert all(c["kind"] == "memory" for c in found.values())
     # Yesterday's milestone is not today's news.
     assert not runtime._story_candidates(mori, "2026-03-05")
+
+
+def test_huge_integers_in_saved_data_are_garbage_not_a_crash():
+    huge = 10**400
+    clean = clean_relationship(
+        {
+            "familiarity": huge,
+            "trust": -huge,
+            "talk_until": huge,
+            "events": [{"key": "k", "at": huge, "salience": huge}],
+            "story": {
+                "id": "m:1",
+                "kind": "memory",
+                "key": "k",
+                "date": "2026-03-04",
+                "slot": "2026-03-04:9",
+                "params": {"n": huge, "ok": 2},
+            },
+        }
+    )
+    assert clean["familiarity"] == 0.0 and clean["trust"] == 0.0
+    assert clean["events"] == []
+    assert clean["story"]["params"] == {"ok": 2}
+    from custom_components.homelife.room_relationship import clean_rhythm
+
+    assert clean_rhythm([huge] + [True] + [5] * 22)[:3] == [0.0, 0.0, 5.0]
+    assert feelings.clean_number(huge, 0.5) == 0.5

@@ -1,7 +1,8 @@
 """Selection and retention rules for shared experiences."""
 
-import math
 from hashlib import sha256
+
+from .stories import finite
 
 MAX_MEMORIES = 100
 MAX_PER_RESIDENT = 60
@@ -51,11 +52,7 @@ def candidate(
         "detail": detail,
         "salience": round(
             (3.0 if first else 2.0)
-            + (
-                min(abs(mood), 1.0)
-                if isinstance(mood, (int, float)) and math.isfinite(mood)
-                else 0.0
-            )
+            + (min(abs(mood), 1.0) if (mood := finite(mood)) is not None else 0.0)
             + (1.0 if request_id or kind == "first_interaction" else 0.0),
             2,
         ),
@@ -95,13 +92,9 @@ def retain(memories, episode, now):
 
         def weight(m):
             at = m.get("at", now)
-            at = at if isinstance(at, (int, float)) and math.isfinite(at) else now
+            at = now if (at := finite(at)) is None else at
             salience = m.get("salience", 1)
-            salience = (
-                salience
-                if isinstance(salience, (int, float)) and math.isfinite(salience)
-                else 1
-            )
+            salience = 1 if (salience := finite(salience)) is None else salience
             return salience / (1 + max(0, now - at) / (30 * DAY))
 
         victim = min(removable, key=lambda m: (weight(m), str(m.get("id", ""))))

@@ -254,6 +254,23 @@ def test_exposure_ignores_gaps_short_days_and_nothing_to_experience():
     assert member.growth["light"]["seen"] == 0
 
 
+def test_huge_integers_in_a_saved_growth_state_fall_back():
+    member = _member()
+    saved = Apartment.starter().dump()
+    saved["residents"] = [asdict(member)]
+    saved["residents"][0]["growth"] = {
+        "anchor": 10**400,
+        "used": 10**400,
+        "humidity": {"anchor": 10**400, "seen": 10**400, "day": "2026-01-01"},
+    }
+    old = Apartment.restore(saved).residents["a"]
+    assert old.growth["anchor"] == old.preferences["temperature"]["ideal"]
+    assert old.growth["humidity"]["anchor"] == old.preferences["humidity"]["ideal"]
+    assert not growth.learn_humidity(
+        old, Reading(10**400, "real", 0, True), date(2026, 1, 1)
+    )
+
+
 def test_days_missed_while_offline_are_not_settled():
     """After a long absence only the last day seen is settled, once, on its own date."""
     member = _member()

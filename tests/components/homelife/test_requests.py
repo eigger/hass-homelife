@@ -1184,6 +1184,7 @@ async def test_respond_request_command(hass, entry, hass_ws_client, monkeypatch)
     assert again["error"]["message"] == "request_not_pending"
 
 
+@pytest.mark.freeze_time("2026-01-15 18:00:00+00:00")
 async def test_authority_boundary_across_the_request_lifecycle(
     hass, entry, hass_ws_client, freezer
 ):
@@ -1221,7 +1222,11 @@ async def test_authority_boundary_across_the_request_lifecycle(
             "success"
         ]
     runtime.request_settings["quiet_hours"] = ["00:00", "00:00"]
-    with patch.object(ServiceRegistry, "async_call", new_callable=AsyncMock) as call:
+    # The hash draw (keyed by the random member ids) is not what is tested here.
+    with (
+        patch.object(rules, "is_chosen", return_value=True),
+        patch.object(ServiceRegistry, "async_call", new_callable=AsyncMock) as call,
+    ):
         for _ in range(120):
             freezer.tick(60)
             now = dt_util.utcnow().timestamp()
