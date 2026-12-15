@@ -121,6 +121,11 @@ class StorageMixin:
                         dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
                     ),
                     offline=True,
+                    local_day=lambda timestamp: (
+                        dt_util.as_local(datetime.fromtimestamp(timestamp, UTC))
+                        .date()
+                        .toordinal()
+                    ),
                 )
             member.planned_activity = None
             member.needs_updated_at = now

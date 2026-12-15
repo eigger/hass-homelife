@@ -175,6 +175,7 @@ class ResidentMember:
     # What this resident is like and what they like; derived (see feelings.py) when absent.
     traits: dict = field(default_factory=dict)
     preferences: dict = field(default_factory=dict)
+    growth: dict = field(default_factory=dict)
     # Comfort is a need like energy; discomfort is per axis: {"cold": {"level", "since", ...}}.
     comfort: float = 80.0
     discomfort: dict = field(default_factory=dict)
@@ -195,6 +196,11 @@ class ResidentMember:
                 sha256(self.id.encode()).digest()[0] % 3
             ]
         self.derive_profile()
+        from .growth import clean_growth
+
+        self.growth = clean_growth(
+            self.growth, self.preferences["temperature"]["ideal"]
+        )
         self.comfort = feelings.clean_number(self.comfort, 80.0, 0.0, 100.0)
         self.discomfort = feelings.clean_discomfort(self.discomfort)
         self.mood = feelings.clean_mood(self.mood)
@@ -385,6 +391,7 @@ class Apartment:
             else None,
             traits=item.get("traits"),
             preferences=item.get("preferences"),
+            growth=item.get("growth"),
             comfort=item.get("comfort", 80.0),
             discomfort=item.get("discomfort"),
             mood=item.get("mood"),
@@ -963,6 +970,11 @@ class Apartment:
             if kind != member.kind:
                 member.kind = kind
                 member.derive_profile(reset=True)
+                from .growth import clean_growth
+
+                member.growth = clean_growth(
+                    None, member.preferences["temperature"]["ideal"]
+                )
         if room_id is not None:
             if room_id not in self.spaces:
                 raise HomeAssistantError("invalid_space")

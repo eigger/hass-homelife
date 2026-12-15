@@ -9,6 +9,11 @@ STEP = 900
 MAX_OFFLINE = 7 * 86400
 
 
+def habit_slot(day_ordinal: int, resident_id: str) -> int:
+    """Give one resident a stable slot for a local calendar day."""
+    return day_ordinal + sum(map(ord, resident_id))
+
+
 def choose_activity(
     energy: float,
     hunger: float,
@@ -16,6 +21,8 @@ def choose_activity(
     hour: int,
     personality: str = "",
     habits: dict | None = None,
+    *,
+    habit_slot: int = 0,
 ) -> str:
     """Choose a routine from satisfaction levels and local time."""
     if (
@@ -30,13 +37,21 @@ def choose_activity(
         return "play"
     if habits and hour in (16, 17):
         favourite = max(("play", "cook"), key=lambda key: habits.get(key, 0))
-        if habits.get(favourite, 0) >= 4:
+        count = max(0, min(10000, habits.get(favourite, 0)))
+        # At most half of eligible days; urgent needs above always win.
+        weight = min(4, count // 4)
+        if weight and habit_slot % 8 < weight:
             return favourite
     return "rest"
 
 
 def advance_needs(
-    member, now: float, local_hour: Callable[[float], int], *, offline: bool = False
+    member,
+    now: float,
+    local_hour: Callable[[float], int],
+    *,
+    offline: bool = False,
+    local_day: Callable[[float], int] | None = None,
 ) -> None:
     """Apply the last actual plan, or deterministic routine when history is unavailable."""
     if member.planned_activity and not offline and member.needs_updated_at is not None:
@@ -101,6 +116,10 @@ def advance_needs(
             local_hour(start),
             member.personality,
             member.habits,
+            habit_slot=habit_slot(
+                local_day(start) if local_day else int(start // 86400) + 719163,
+                member.id,
+            ),
         )
         member.habits[activity] = min(10000, member.habits.get(activity, 0) + 1)
         member.energy = max(
