@@ -26,3 +26,17 @@ test("uses placed interior doors and rejects unknown rooms", () => {
   assert.ok(residentRoute(world, start, goal));
   assert.equal(residentRoute(world, start, { ...goal, roomId: "missing" }), null);
 });
+
+test("rotated furniture collision box in a non-square room swaps rendered world dimensions", () => {
+  // Room is 4x2; furniture [50, 20] -> unrotated 2.0m wide x 0.4m deep.
+  // Rotated 90 deg -> 0.4m wide x 2.0m deep (blocks full height y=0..2 around x=2.0).
+  const rectRooms = [{ id: "r1", x: 0, y: 0, width: 4, height: 2 }];
+  const world = {
+    spaces: rectRooms,
+    doors: [],
+    furniture: [{ id: "bar", kind: "counter", room_id: "r1", x: 50, y: 50 }],
+    furniture_sizes: { counter: [50, 20] },
+    rotations: { bar: 90 },
+  };
+  assert.equal(residentRoute(world, { roomId: "r1", x: 0.4, y: 1.0 }, { roomId: "r1", x: 3.6, y: 1.0 }), null);
+});

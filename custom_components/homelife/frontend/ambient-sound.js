@@ -11,18 +11,23 @@ export class AmbientSound {
     if (!this.context) {
       const context = this.createContext();
       this.context = context;
-      const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.2;
-      const source = context.createBufferSource();
-      const filter = context.createBiquadFilter();
-      const gain = context.createGain();
-      source.buffer = buffer; source.loop = true;
-      filter.type = "lowpass"; filter.frequency.value = 420;
-      gain.gain.value = 0.045;
-      source.connect(filter); filter.connect(gain); gain.connect(context.destination);
-      source.start();
-      this.source = source; this.filter = filter; this.gain = gain;
+      try {
+        const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.2;
+        const source = context.createBufferSource();
+        const filter = context.createBiquadFilter();
+        const gain = context.createGain();
+        source.buffer = buffer; source.loop = true;
+        filter.type = "lowpass"; filter.frequency.value = 420;
+        gain.gain.value = 0.045;
+        source.connect(filter); filter.connect(gain); gain.connect(context.destination);
+        source.start();
+        this.source = source; this.filter = filter; this.gain = gain;
+      } catch (err) {
+        await this.dispose().catch(() => {});
+        throw err;
+      }
     }
     this.enabled = true;
     return this.setVisible(visible);
@@ -52,7 +57,10 @@ export class AmbientSound {
     const context = this.context;
     this.context = null;
     if (!context) return;
-    this.source?.stop(); this.source?.disconnect(); this.filter?.disconnect(); this.gain?.disconnect();
+    try { this.source?.stop(); } catch { /* AudioBufferSourceNode may not have started. */ }
+    try { this.source?.disconnect(); } catch { /* Ignore disconnect errors. */ }
+    try { this.filter?.disconnect(); } catch { /* Ignore disconnect errors. */ }
+    try { this.gain?.disconnect(); } catch { /* Ignore disconnect errors. */ }
     this.source = this.filter = this.gain = null;
     await this.queue.catch(() => {});
     if (context.state !== "closed") await context.close();

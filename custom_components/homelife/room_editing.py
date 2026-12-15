@@ -262,6 +262,7 @@ class EditingMixin:
                 raise HomeAssistantError("invalid_weather")
         if entity_id != self.weather_entity_id:
             self.weather_entity_id = entity_id
+            self._watch_light()
             self._changed(dt_util.utcnow().timestamp())
 
     @callback

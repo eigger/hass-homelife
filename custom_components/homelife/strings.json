@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Set up HomeLife",
-        "description": "Create your room and open HomeLife from the sidebar to connect a light."
+        "description": "Create your home and open HomeLife from the sidebar to explore or connect a light."
       }
     },
     "abort": {

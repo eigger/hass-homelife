@@ -81,7 +81,6 @@ export class ScenePropMethods {
       active: Boolean(lit),
     };
     this.practicalRequests?.push(request);
-    this.emissiveBulbs.push({ mat: shadeMat, baseEmissive: lit ? 1.45 : 0 });
     return { shadeMat, request };
   }
 

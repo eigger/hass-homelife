@@ -108,8 +108,6 @@ export class SceneRoomMethods {
     this.cutawayWalls = [];
     this.spacesById.clear();
     this.practicalRequests = [];
-    this.practicalLights = [];
-    this.emissiveBulbs = [];
     this.exteriorSconces = [];
     this.flowerMeshes = [];
     this.gardenBushes = [];
@@ -130,7 +128,11 @@ export class SceneRoomMethods {
     this.objectSelectionMesh = null;
     this.openingSelectionMesh = null;
 
-    if (!room?.apartment?.spaces?.length) return;
+    if (!room?.apartment?.spaces?.length) {
+      this._lastRoom = null;
+      return;
+    }
+    this._lastRoom = room;
     const world = room.apartment;
     const spaces = world.spaces;
     for (const s of spaces) this.spacesById.set(s.id, s);
@@ -558,8 +560,6 @@ export class SceneRoomMethods {
       const diffuser = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.125, 0.045, 20), diffuserMat);
       diffuser.position.y = -0.02;
       fg.add(diffuser);
-      const bulbEntry = { mat: diffuserMat, baseEmissive: on ? 1.8 : 0 };
-      this.emissiveBulbs.push(bulbEntry);
 
       const anchor = new THREE.Object3D();
       anchor.position.y = -0.06;
@@ -607,7 +607,7 @@ export class SceneRoomMethods {
       guide.visible = !on;
       fg.add(guide);
 
-      this.fixtureStates.set(light.id, { diffuserMat, bulbEntry, wash, washMat, guide, lightRequest, space });
+      this.fixtureStates.set(light.id, { diffuserMat, wash, washMat, guide, lightRequest, space });
 
       const hit = new THREE.Mesh(
         new THREE.SphereGeometry(0.26, 10, 8),
@@ -767,6 +767,7 @@ export class SceneRoomMethods {
   }
 
   updateLiveState(room) {
+    this._lastRoom = room;
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
     const { cx, cz } = this.worldOrigin;
@@ -790,7 +791,6 @@ export class SceneRoomMethods {
       st.diffuserMat.color.set(on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab");
       st.diffuserMat.emissive.set(col);
       st.diffuserMat.emissiveIntensity = on ? 1.8 : 0;
-      if (st.bulbEntry) st.bulbEntry.baseEmissive = on ? 1.8 : 0;
       st.wash.visible = on;
       st.washMat.color.set(col);
       st.washMat.opacity = Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom));

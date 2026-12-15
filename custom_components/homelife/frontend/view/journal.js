@@ -36,14 +36,15 @@ export class ViewJournalMethods {
         const dt = new Date(entry.at * 1000);
         if (Number.isFinite(dt.getTime())) {
           timeEl.dateTime = dt.toISOString();
-          timeEl.textContent = dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+          const locale = this.language === "ko" ? "ko-KR" : "en-US";
+          timeEl.textContent = dt.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
         }
         const textEl = document.createElement("span");
         const who = entry.resident_id === "mori" ? this.copy.residentName : entry.resident_name;
         let text = this.copy[`journal_${entry.event}`] ?? entry.event;
         if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
         if (entry.event === "friend_memory") text = text.replace("{friend}", entry.detail);
-        textEl.textContent = entry.event.startsWith("season_") ? text : `${who}${this.copy.residentName === "모리" ? "" : " "}${text}`;
+        textEl.textContent = entry.event.startsWith("season_") ? text : `${who}${this.language === "ko" ? "" : " "}${text}`;
         li.append(timeEl, textEl);
         return li;
       }));
@@ -76,24 +77,34 @@ export class ViewJournalMethods {
       }
     }
     const container = this.find(".album-photos");
+    const captureBtn = this.find('[data-diorama-action="capture-photo"]');
+    const photoSig = `${this.albumVersion ?? 0}:${this.copy.albumPhoto}:${this.copy.deletePhoto}:${Boolean(this.renderer)}:${this.contextLost}`;
+    if (container.dataset.sig === photoSig && container.childElementCount >= 0) {
+      return;
+    }
     try {
       const photos = readAlbum(localStorage);
-      container.replaceChildren(...photos.map((photo, index) => {
-        const figure = document.createElement("figure");
-        const img = document.createElement("img");
-        img.src = photo.data;
-        img.alt = this.copy.albumPhoto;
-        const caption = document.createElement("figcaption");
-        caption.textContent = new Date(photo.at).toLocaleString();
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.dataset.dioramaAction = "delete-photo";
-        remove.dataset.photoIndex = String(index);
-        remove.textContent = this.copy.deletePhoto;
-        figure.append(img, caption, remove);
-        return figure;
-      }));
-      this.find('[data-diorama-action="capture-photo"]').disabled = !this.renderer || this.contextLost || photos.length >= ALBUM_LIMIT;
+      const renderedSig = `${photoSig}:${photos.map((p) => `${p.at}:${p.data.length}`).join(",")}`;
+      if (container.dataset.renderedSig !== renderedSig) {
+        container.dataset.renderedSig = renderedSig;
+        container.replaceChildren(...photos.map((photo, index) => {
+          const figure = document.createElement("figure");
+          const img = document.createElement("img");
+          img.src = photo.data;
+          img.alt = this.copy.albumPhoto;
+          const caption = document.createElement("figcaption");
+          caption.textContent = new Date(photo.at).toLocaleString(this.language === "ko" ? "ko-KR" : "en-US");
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.dataset.dioramaAction = "delete-photo";
+          remove.dataset.photoIndex = String(index);
+          remove.textContent = this.copy.deletePhoto;
+          figure.append(img, caption, remove);
+          return figure;
+        }));
+      }
+      container.dataset.sig = photoSig;
+      captureBtn.disabled = !this.renderer || this.contextLost || photos.length >= ALBUM_LIMIT;
     } catch {
       container.replaceChildren();
       this.find(".album-status").textContent = this.copy.albumError;
@@ -110,6 +121,7 @@ export class ViewJournalMethods {
       canvas.height = Math.max(1, Math.round(this.canvas.height * scale));
       canvas.getContext("2d").drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
       savePhoto(localStorage, canvas.toDataURL("image/jpeg", 0.72), Date.now());
+      this.albumVersion = (this.albumVersion ?? 0) + 1;
       this.find(".album-status").textContent = this.copy.albumSaved;
       this.refreshAlbum();
     } catch {

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HomeLife 설정",
-        "description": "방을 만들고 사이드바에서 HomeLife를 열어 조명을 연결하세요."
+        "description": "집을 만들고 사이드바에서 HomeLife를 열어 집을 둘러보거나 조명을 연결하세요."
       }
     },
     "abort": {

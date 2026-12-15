@@ -33,7 +33,7 @@ Home Assistant를 재시작하고 **설정 → 기기 및 서비스 → 통합 �
 
 ## 빠른 시작
 
-1. 사이드바에서 **HomeLife**를 열고 **라이브** 모드에서 가구가 배치된 3D 기본 집을 살펴보세요. 드래그로 회전하고 휠 또는 두 손가락으로 확대·축소할 수 있습니다. 카메라 버튼으로 시점을 전환하고 **자동 벽 자르기**으로 선택한 방을 가리는 벽을 낮출 수 있습니다.
+1. 사이드바에서 **HomeLife**를 열고 **라이브** 모드에서 가구가 배치된 3D 기본 집을 살펴보세요. 드래그로 회전하고 휠 또는 두 손가락으로 확대·축소할 수 있습니다. 카메라 버튼으로 시점을 전환하고 **자동 벽 자르기**로 선택한 방을 가리는 벽을 낮출 수 있습니다.
 2. 실제 조명을 연결하려면 **편집** 모드에서 침실 스탠드나 천장등을 선택하고 Home Assistant 조명 또는 스위치를 연결합니다. **라이브**로 돌아가 조명을 눌러 동작을 확인하세요. 실제 스위치에서 바꾼 상태도 디오라마에 반영됩니다.
 3. 침실 조명을 다시 켜고 모리가 책상에서 책을 읽기 시작할 때까지 기다립니다. 패널을 닫은 뒤 연결된 조명을 끕니다. 돌아와 책상이나 독서 의자에 남은 책을 누르면 무슨 일이 있었는지 확인할 수 있습니다.
 
@@ -53,11 +53,11 @@ Home Assistant를 재시작하고 **설정 → 기기 및 서비스 → 통합 �
 
 - **편집** 모드에서 Home Assistant 날씨 엔티티를 선택하거나 **자동 선택**을 사용하세요. 정원은 지역의 계절과 비, 눈 같은 날씨를 반영합니다.
 - 하늘은 Home Assistant에 설정된 위치와 현재 시각에 맞춰 해, 달, 별의 위치를 표시합니다. 달의 위상이 바뀌고 밤에는 조건에 따라 별자리가 보입니다. 카메라 설정의 **하늘 방향**에서 집을 기준으로 하늘의 방위를 고를 수 있습니다.
-- 카메라 설정에서 그래픽 품질, 초당 프레임 수(15·30·60), 환경음을 조절할 수 있습니다. **감상 모드**에서는 조작 버튼이 숨겨지고 오브제를 눌러도 동작하지 않습니다. 패널이 숨겨지거나 화면 밖에 있으면 렌더링이 멈춥니다.
+- 카메라 설정에서 그래픽 품질(낮음·균형·높음), 초당 프레임 수(15·30·60), 환경음을 조절할 수 있습니다. **감상 모드**에서는 조작 버튼이 숨겨지고 오브제를 눌러도 동작하지 않습니다. 패널이 숨겨지거나 화면 밖에 있으면 렌더링이 멈춥니다.
 
 ## 대시보드 카드
 
-**설정 → 대시보드 → 리소스**에서 `/homelife_frontend/<version>/lovelace-card.js`를 **JavaScript 모듈**로 등록합니다. `<version>`을 설치한 HomeLife 버전으로 바꾸되 앞의 `v`는 빼세요. 통합 버전이 바뀌면 리소스 URL도 갱신합니다.
+**설정 → 대시보드 → 리소스**에서 `/homelife_frontend/latest/lovelace-card.js`를 **JavaScript 모듈**로 등록합니다(캐시 고정이 필요하면 `/homelife_frontend/<version>/lovelace-card.js` 경로도 사용할 수 있습니다).
 
 ```yaml
 type: custom:homelife-card
@@ -72,7 +72,8 @@ quality: balanced       # 선택 사항. 그래픽 품질 (low, balanced, high)
 
 - [게임 설계와 구현 구조](docs/GAME-DESIGN.md) · [저장소 표준과 검증](STANDARDS.md)
 - Node.js 22 환경에서 `npm ci`와 `npm test`로 프런트엔드 단위 테스트를 실행합니다. 브라우저 테스트는 `npx playwright install chromium` 실행 후 `npm run test:browser`로 실행합니다.
-- 가구 모델에는 [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt)가 포함됩니다.
+- 백엔드 테스트는 `pytest tests/components/homelife/ -v`로, Python 린트는 `ruff check custom_components tests`로 실행합니다.
+- 3D 렌더링에는 [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt)를 사용하며, 가구 모델에는 [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt)가 포함됩니다.
 
 <!-- hass-standards:support:start -->
 ## 지원

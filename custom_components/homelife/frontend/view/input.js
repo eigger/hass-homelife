@@ -1,5 +1,6 @@
 import { canStartFurnitureDrag } from "../editor-gestures.js";
 import { linkedEntityForHit, createLongPress } from "../ha-area.js";
+import { structureSignature, liveStateSignature } from "../scene/state-signature.js";
 import { TOGGLEABLE_DOMAINS } from "./catalog.js";
 
 export class ViewInputMethods {
@@ -126,7 +127,8 @@ export class ViewInputMethods {
       const existed = pointers.delete(event.pointerId);
       const held = pointers.size === 0 ? press.finish() : false;
       if (cancelled) press.cancel();
-      if (pointers.size < 2) pinchDist = 0;
+      if (pointers.size === 2) pinchDist = pointerDistance();
+      else if (pointers.size < 2) pinchDist = 0;
       if (pointers.size === 0) {
         this.canvas.classList.remove("is-dragging");
         const wasDraftDrag = draggingDraft;
@@ -166,9 +168,11 @@ export class ViewInputMethods {
     this.canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.contextLost = true;
+      this.firstFrameRendered = false;
       this.resetGesture();
       this.stop();
       if (this.fallbackEl) { this.fallbackEl.textContent = this.copy?.contextLost ?? ""; this.fallbackEl.hidden = false; }
+      this.updateLoadingProgress?.();
     });
 
     this.canvas.addEventListener("webglcontextrestored", () => {
@@ -177,8 +181,11 @@ export class ViewInputMethods {
         this.contextLost = false;
         this.signature = undefined;
         this.liveSignature = undefined;
+        const savedCondition = this.condition;
         this.condition = undefined;
         this.season = undefined;
+        this.lastCelestialKey = "";
+        this.lastCelestialAt = 0;
         this.restoreCamera = true;
         if (!this.root.isConnected || this.root.hidden) return;
         const renderer = this.ensureRenderer();
@@ -192,6 +199,8 @@ export class ViewInputMethods {
             doorKey: this.doorSelection?.key ?? null,
             lampSelected: this.lampSelected,
           });
+          this.signature = structureSignature(this.room);
+          this.liveSignature = liveStateSignature(this.room);
           renderer.setSeason(this.room.season);
           this.season = this.room.season;
           renderer.setEditMode(this.editing);
@@ -201,8 +210,14 @@ export class ViewInputMethods {
           renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
           renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
           renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+          this.condition = savedCondition;
           renderer.setWeather(this.weather);
+          if (this._lastCelestialInput) {
+            renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });
+            this.lastCelestialAt = Date.now();
+          }
           if (this.fallbackEl) this.fallbackEl.hidden = true;
+          this.updateLoadingProgress?.();
           this.wake();
         }
       });
@@ -267,7 +282,7 @@ export class ViewInputMethods {
           void this.request("set_fixture", {
             light_id: light.id,
             entity_id: light.entity_id,
-            on: light.state === "off",
+            on: light.state !== "on",
           });
         }
         return;
@@ -309,6 +324,14 @@ export class ViewInputMethods {
       }
       return;
     }
+    const expandMobileInspector = () => {
+      const sidebar = this.find(".diorama-sidebar");
+      const toggle = this.find('[data-diorama-action="toggle-editor"]');
+      if (sidebar?.hasAttribute("data-collapsed") && (this.root.clientWidth || window.innerWidth) < 820) {
+        sidebar.removeAttribute("data-collapsed");
+        toggle?.setAttribute("aria-expanded", "true");
+      }
+    };
     if (hit.type === "resident") {
       if (hit.isMori) {
         this.preserveScroll(() => {
@@ -325,6 +348,7 @@ export class ViewInputMethods {
           });
         }
       }
+      expandMobileInspector();
       return;
     }
     if (hit.type === "lamp") {
@@ -332,6 +356,7 @@ export class ViewInputMethods {
         this.editTab = "objects";
         this.selectRoom(hit.roomId || this.room?.lamp?.room_id || this.room?.id, undefined, undefined, undefined, null, true);
       });
+      expandMobileInspector();
       return;
     }
     if (hit.type === "opening") {
@@ -339,6 +364,7 @@ export class ViewInputMethods {
         this.editTab = "objects";
         this.selectRoom(hit.roomId, undefined, undefined, hit.id, null, false);
       });
+      expandMobileInspector();
       return;
     }
     if (hit.type === "door") {
@@ -347,6 +373,7 @@ export class ViewInputMethods {
         this.editTab = "objects";
         this.selectRoom(targetRoom, undefined, undefined, undefined, hit, false);
       });
+      expandMobileInspector();
       return;
     }
     if (hit.type === "fixture") {
@@ -354,6 +381,7 @@ export class ViewInputMethods {
         this.editTab = "objects";
         this.selectRoom(hit.roomId, hit.id, undefined, undefined, null, false);
       });
+      expandMobileInspector();
       return;
     }
     if (hit.type === "furniture") {
@@ -361,6 +389,7 @@ export class ViewInputMethods {
         this.editTab = "objects";
         this.selectRoom(hit.roomId, undefined, hit.id, undefined, null, false);
       });
+      expandMobileInspector();
       return;
     }
     if (hit.type === "room") {

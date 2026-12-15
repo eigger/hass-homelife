@@ -38,15 +38,17 @@ export class Diorama3DRenderer {
     this.pool = createResourcePool();
     this.finishMaterials = [];
     this.sharedGeometries = this.pool.sharedGeometries;
-    this.sharedMaterials = new Set([
-      ...this.pool.sharedMaterials,
+    this.sharedMaterials = this.pool.sharedMaterials;
+    for (const mat of [
       this.kit.matOakFloor, this.kit.matLivingFloor, this.kit.matHallFloor,
       this.kit.matKitchenFloor, this.kit.matBathFloor, this.kit.matBalconyFloor,
       this.kit.matPlaster, this.kit.matWallCap, this.kit.matCurb, this.kit.matSlab,
       this.kit.matTurf, this.kit.matPlinth, this.kit.matPlinthTrim,
       this.kit.matSteppingStone, this.kit.matWoodLight, this.kit.matWoodMid,
       this.kit.matMetalDark, this.kit.matStainless, this.kit.matSnow, this.kit.matGlass,
-    ]);
+    ]) {
+      this.sharedMaterials.add(mat);
+    }
 
     this.hemiLight = new THREE.HemisphereLight("#cfe0ee", "#6d747c", 1.0);
     this.scene.add(this.hemiLight);
@@ -121,8 +123,6 @@ export class Diorama3DRenderer {
     this.allOpeningsList = [];
     this.worldOrigin = { cx: 0, cz: 0 };
     this.practicalRequests = [];
-    this.practicalLights = [];
-    this.emissiveBulbs = [];
     this.exteriorSconces = [];
     this.flowerMeshes = [];
     this.gardenBushes = [];
@@ -183,12 +183,15 @@ export class Diorama3DRenderer {
     this._scratchWorldVec = new THREE.Vector3();
     this._lastCutawayKey = "";
     this._practicalScale = 0.95;
+    this._disposed = false;
     this.onAssetUpgrade = null;
+    this.onAssetProgress = null;
 
     this.assets = createAssetLibrary({
       sharedMaterials: this.sharedMaterials,
       sharedGeometries: this.sharedGeometries,
       onAssetReady: (kind) => this._onAssetReady(kind),
+      onProgress: (progress) => this.onAssetProgress?.(progress),
     });
 
     this.envRenderTarget = null;
@@ -233,6 +236,10 @@ export class Diorama3DRenderer {
       this.envRenderTarget = null;
       this.scene.environment = null;
     }
+  }
+
+  getAssetProgress() {
+    return this.assets?.getProgress?.() ?? { loaded: 0, total: 0, pending: 0 };
   }
 
   rebuildEnvironment() {

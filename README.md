@@ -57,7 +57,7 @@ When upgrading an existing installation, keep the same integration entry. HomeLi
 
 ## Dashboard card
 
-Register `/homelife_frontend/<version>/lovelace-card.js` as a **JavaScript module** under **Settings → Dashboards → Resources**. Replace `<version>` with the installed HomeLife version without the `v` prefix and update the URL when the integration version changes.
+Register `/homelife_frontend/latest/lovelace-card.js` as a **JavaScript module** under **Settings → Dashboards → Resources** (versioned paths like `/homelife_frontend/<version>/lovelace-card.js` also remain available for cache-pinned setups).
 
 ```yaml
 type: custom:homelife-card
@@ -72,7 +72,8 @@ The administrator-only card is read-only. It shows the live diorama and resident
 
 - [Game design and architecture](docs/GAME-DESIGN.md) · [Repository standards and verification](STANDARDS.md)
 - With Node.js 22, run `npm ci` and `npm test` for frontend unit tests. Run `npx playwright install chromium` and `npm run test:browser` for browser tests.
-- Furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt).
+- Run `pytest tests/components/homelife/ -v` for backend tests and `ruff check custom_components tests` for Python linting.
+- 3D rendering uses [three.js (MIT)](custom_components/homelife/frontend/vendor/LICENSE-THREE.txt) and furniture models include [KayKit Furniture Bits (CC0)](custom_components/homelife/frontend/assets/LICENSE-KAYKIT.txt).
 
 <!-- hass-standards:support:start -->
 ## Support

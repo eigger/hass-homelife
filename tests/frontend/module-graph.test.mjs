@@ -45,3 +45,20 @@ test("every relative import resolves to a file that exports the imported names",
   }
   assert.deepEqual(problems, []);
 });
+
+test("every non-vendor frontend module is reachable from panel.js or lovelace-card.js", () => {
+  const files = new Set(sources(frontend));
+  const visited = new Set();
+  const queue = [resolve(frontend, "panel.js"), resolve(frontend, "lovelace-card.js")];
+  while (queue.length) {
+    const file = queue.pop();
+    if (visited.has(file) || !files.has(file)) continue;
+    visited.add(file);
+    const text = readFileSync(file, "utf8");
+    for (const m of text.matchAll(/^(?:import|export)\s+(?:(?:\*\s+as\s+[\w$]+)|\{[^}]*\})\s+from\s+"(\.[^"]+)";/gm)) {
+      queue.push(resolve(dirname(file), m[1]));
+    }
+  }
+  const orphans = [...files].filter((file) => !visited.has(file)).map((file) => relative(frontend, file));
+  assert.deepEqual(orphans, []);
+});

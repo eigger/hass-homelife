@@ -51,6 +51,7 @@ export function createResourcePool() {
 
   const matInvisibleHit = new THREE.MeshBasicMaterial({ visible: false });
   const sharedMaterials = new Set([matInvisibleHit]);
+  const ownedMaterials = new Set([matInvisibleHit]);
 
   const roundedBoxes = new Map();
   const standardMats = new Map();
@@ -74,6 +75,7 @@ export function createResourcePool() {
       mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
       standardMats.set(key, mat);
       sharedMaterials.add(mat);
+      ownedMaterials.add(mat);
     }
     return mat;
   }
@@ -90,17 +92,22 @@ export function createResourcePool() {
       });
       shadowBlobMats.set(key, mat);
       sharedMaterials.add(mat);
+      ownedMaterials.add(mat);
     }
     return mat;
   }
 
   function dispose() {
     for (const geo of sharedGeometries) geo.dispose();
-    for (const mat of sharedMaterials) mat.dispose();
+    for (const mat of ownedMaterials) {
+      sharedMaterials.delete(mat);
+      mat.dispose();
+    }
     roundedBoxes.clear();
     standardMats.clear();
     shadowBlobMats.clear();
     sharedGeometries.clear();
+    ownedMaterials.clear();
     sharedMaterials.clear();
   }
 

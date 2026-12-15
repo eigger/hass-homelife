@@ -15,14 +15,42 @@ export const FURNITURE_ASSETS = {
   floor_lamp: { file: "lamp_standing.gltf", rotY: 0, targetHeight: 1.12 },
 };
 
-export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetReady } = {}) {
+export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetReady, onProgress } = {}) {
   const templates = new Map();
   const loading = new Map();
   const failed = new Set();
+  const requested = new Set();
+  const completed = new Set();
   const basePath = new URL("../assets/furniture/", import.meta.url).href;
   let sharedAtlas = null;
   let anisotropy = 4;
   let loader = null;
+  let disposed = false;
+
+  function getProgress() {
+    return {
+      loaded: completed.size,
+      total: requested.size,
+      pending: loading.size,
+    };
+  }
+
+  function emitProgress() {
+    onProgress?.(getProgress());
+  }
+
+  function disposeDetachedScene(scene) {
+    scene?.traverse?.((obj) => {
+      if (obj.geometry) obj.geometry.dispose?.();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          m?.map?.dispose?.();
+          m?.dispose?.();
+        }
+      }
+    });
+  }
 
   function ensureLoader() {
     if (!loader) {
@@ -82,19 +110,30 @@ export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetR
 
   function loadKind(kind) {
     const spec = FURNITURE_ASSETS[kind];
-    if (!spec || templates.has(kind) || failed.has(kind) || loading.has(kind)) return;
+    if (disposed || !spec || templates.has(kind) || failed.has(kind) || loading.has(kind)) return;
+    requested.add(kind);
     const promise = ensureLoader()
       .loadAsync(spec.file)
       .then((gltf) => {
         loading.delete(kind);
+        if (disposed) {
+          disposeDetachedScene(gltf?.scene);
+          return;
+        }
         templates.set(kind, normalizeTemplate(gltf.scene, spec));
+        completed.add(kind);
+        emitProgress();
         onAssetReady?.(kind);
       })
       .catch(() => {
         loading.delete(kind);
+        if (disposed) return;
         failed.add(kind);
+        completed.add(kind);
+        emitProgress();
       });
     loading.set(kind, promise);
+    emitProgress();
   }
 
   function getTemplate(kind) {
@@ -131,6 +170,7 @@ export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetR
   }
 
   function dispose() {
+    disposed = true;
     for (const tpl of templates.values()) {
       tpl.root.traverse((obj) => {
         if (obj.geometry) {
@@ -148,6 +188,8 @@ export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetR
     }
     templates.clear();
     loading.clear();
+    requested.clear();
+    completed.clear();
     if (sharedAtlas) {
       sharedAtlas.dispose();
       sharedAtlas = null;
@@ -158,6 +200,7 @@ export function createAssetLibrary({ sharedMaterials, sharedGeometries, onAssetR
     getTemplate,
     instantiate,
     setAnisotropy,
+    getProgress,
     dispose,
   };
 }

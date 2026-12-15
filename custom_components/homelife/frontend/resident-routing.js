@@ -20,8 +20,10 @@ export function residentRoute(world, start, goal) {
         const size = world.furniture_sizes?.[item.kind];
         if (!size) return false;
         const swapped = (world.rotations?.[item.id] ?? 0) % 180 !== 0;
-        const width = (swapped ? size[1] : size[0]) * room.width / 100;
-        const depth = (swapped ? size[0] : size[1]) * room.height / 100;
+        const rawW = size[0] * room.width / 100;
+        const rawD = size[1] * room.height / 100;
+        const width = swapped ? rawD : rawW;
+        const depth = swapped ? rawW : rawD;
         const fx = room.x + item.x * room.width / 100;
         const fy = room.y + item.y * room.height / 100;
         return Math.abs(x - fx) < width / 2 + 0.08 && Math.abs(y - fy) < depth / 2 + 0.08;
@@ -65,8 +67,13 @@ export function residentRoute(world, start, goal) {
   const previous = new Map();
   const closed = new Set();
   while (open.length) {
-    open.sort((a, b) => b.score - a.score);
-    const current = open.pop().node;
+    let bestIdx = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (open[i].score < open[bestIdx].score) bestIdx = i;
+    }
+    const current = open[bestIdx].node;
+    open[bestIdx] = open[open.length - 1];
+    open.pop();
     if (closed.has(current.id)) continue;
     if (current.id === destination.id) {
       const steps = [];

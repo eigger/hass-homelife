@@ -39,6 +39,7 @@ export class SceneFurnitureMethods {
   }
 
   _onAssetReady(kind) {
+    if (this._disposed) return;
     let upgraded = false;
     for (const [itemId, info] of this.furnitureGroups ?? []) {
       const pending = info.group?.userData?.pendingAsset;
@@ -49,9 +50,6 @@ export class SceneFurnitureMethods {
       const oldLive = g.userData.liveTarget;
       if (oldLive?.request) {
         this.practicalRequests = this.practicalRequests.filter((r) => r !== oldLive.request);
-      }
-      if (oldLive?.shadeMat) {
-        this.emissiveBulbs = this.emissiveBulbs.filter((b) => b.mat !== oldLive.shadeMat);
       }
       disposeObjectTree(g, this.sharedMaterials, this.sharedGeometries);
       g.clear();
@@ -74,7 +72,8 @@ export class SceneFurnitureMethods {
       upgraded = true;
     }
     if (upgraded) {
-      this._assignPracticalLightPool?.();
+      if (this._lastRoom) this.updateLiveState(this._lastRoom);
+      else this._assignPracticalLightPool?.();
       this.renderer.shadowMap.needsUpdate = true;
       this.onAssetUpgrade?.();
     }

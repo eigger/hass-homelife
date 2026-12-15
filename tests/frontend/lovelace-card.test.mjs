@@ -13,6 +13,7 @@ function card() {
   instance.visible = true;
   instance.status = (value) => { instance.error = value; };
   instance.showLive = () => {};
+  instance.toggleAttribute = () => {};
   instance.pointers = new Map();
   instance.drawRoom = () => { instance.draws = (instance.draws ?? 0) + 1; };
   return instance;
@@ -52,4 +53,34 @@ test("room focus falls back to whole home for stale room and config validates", 
   assert.throws(() => view.setConfig({ room: 1 }));
   assert.throws(() => view.setConfig({ mini: "yes" }));
   assert.throws(() => view.setConfig({ quality: "ultra" }));
+});
+
+test("card retries on unknown_command, provides getGridOptions, and skips redundant translate on hass updates", async () => {
+  const view = card();
+  view.setConfig({ type: "custom:homelife-card", mini: true });
+  assert.deepEqual(view.getGridOptions(), { columns: 12, min_columns: 6, rows: 4, min_rows: 3 });
+
+  let translations = 0;
+  view.translate = () => { translations++; };
+  view.unwatch = () => {};
+  view.watch = () => {};
+  const conn = {};
+  view.hass = { locale: { language: "en" }, connection: conn, states: {} };
+  view.hass = { locale: { language: "en" }, connection: conn, states: { "sensor.noise": { state: "1" } } };
+  assert.equal(translations, 1);
+  view.hass = { locale: { language: "ko" }, connection: conn, states: {} };
+  assert.equal(translations, 2);
+
+  view.connection = {
+    subscribeMessage: async () => {
+      const err = new Error("missing");
+      err.code = "unknown_command";
+      throw err;
+    },
+  };
+  await view.subscribe();
+  assert.equal(view.error, "reconnecting");
+  assert.ok(view.retry !== undefined);
+  view.endSubscription();
+  assert.equal(view.retry, undefined);
 });

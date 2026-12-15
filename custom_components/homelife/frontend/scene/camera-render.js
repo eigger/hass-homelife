@@ -23,10 +23,13 @@ export class SceneCameraRenderMethods {
     }
   }
 
-  resize() {
+  resize(force = false) {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     if (!w || !h) return;
+    if (!force && w === this._lastCanvasW && h === this._lastCanvasH) return;
+    this._lastCanvasW = w;
+    this._lastCanvasH = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -357,6 +360,13 @@ export class SceneCameraRenderMethods {
   }
 
   dispose() {
+    this._disposed = true;
+    this._lastRoom = null;
+    if (this.dirLight?.shadow?.map) {
+      this.dirLight.shadow.map.dispose();
+      this.dirLight.shadow.map = null;
+    }
+    this.dirLight?.dispose?.();
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
     disposeObjectTree(this.draftGroup, this.sharedMaterials, this.sharedGeometries);

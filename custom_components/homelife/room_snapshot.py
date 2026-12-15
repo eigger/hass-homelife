@@ -131,7 +131,10 @@ class SnapshotMixin:
             if state and state.state not in ("unknown", "unavailable", ""):
                 return state.state
             return None
-        for state in self.hass.states.async_all("weather"):
+        for state in sorted(
+            self.hass.states.async_all("weather"),
+            key=lambda item: item.entity_id,
+        ):
             if state.state not in ("unknown", "unavailable", ""):
                 return state.state
         return None
@@ -180,10 +183,23 @@ class SnapshotMixin:
                 return "fresh_air", None, opening
         return None
 
+    def _plan_residents(self, now: float) -> None:
+        """Update deterministic resident activity plans without building a snapshot."""
+        self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
+
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
     ) -> list[dict[str, Any]]:
         """Compute live room, furniture target and activity for added residents."""
+        if not self.apartment.residents:
+            return []
+        self._advance_world(now)
+        return self._evaluate_residents(now, lit_rooms, update_plan=False)
+
+    def _evaluate_residents(
+        self, now: float, lit_rooms: set[str], *, update_plan: bool
+    ) -> list[dict[str, Any]]:
+        """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
             return []
         temps = self._room_temperatures()
@@ -191,12 +207,10 @@ class SnapshotMixin:
         space_ids = list(self.apartment.spaces)
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
-        self._advance_world(now)
         occupied: dict[str, set[tuple[int, int]]] = {}
         reserved: set[str] = set()
-        local_hour = lambda timestamp: (
-            dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
-        )
+        def local_hour(timestamp: float) -> int:
+            return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
         for member in sorted(
             self.apartment.residents.values(), key=lambda item: item.id
         ):
@@ -393,9 +407,10 @@ class SnapshotMixin:
                     reserved.add(target_item.id)
 
             # Account for this chosen plan until the next state change or schedule tick.
-            if member.planned_activity is None:
-                member.needs_updated_at = now
-            member.planned_activity = activity
+            if update_plan or member.planned_activity is None:
+                if member.planned_activity is None:
+                    member.needs_updated_at = now
+                member.planned_activity = activity
 
             if target_item is not None:
                 x = target_item.x
@@ -479,12 +494,10 @@ class SnapshotMixin:
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)
-        lit_rooms = {ROOM_ID} if self.light == STATE_ON else set()
+        lit_rooms = self._lit_rooms()
         for item in data["lights"]:
             fixture = self.apartment.lights[item["id"]]
             state = self._fixture_state(fixture)
-            if state == STATE_ON:
-                lit_rooms.add(fixture.room_id)
             entity = (
                 self.hass.states.get(fixture.entity_id) if fixture.entity_id else None
             )

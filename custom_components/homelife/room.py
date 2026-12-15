@@ -95,6 +95,8 @@ class RoomRuntime(
         }
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
+        self._toggling_entities: set[str] = set()
+        self._watched_weather: str | None = None
         self._publish_timer: Callable[[], None] | None = None
         self._last_bound_publish = 0.0
         self.light = "unavailable"
@@ -109,6 +111,7 @@ class RoomRuntime(
         """Mirror the current light and start listening without synthesizing an event."""
         self._watch_light()
         now = dt_util.utcnow().timestamp()
+        self._advance_world(now)
         if self._bedroom_ready() and self._bedroom_lit():
             self.room.light_on(now)
         elif self.room.tutorial == Tutorial.EXTERNAL_OFF and self.light == STATE_OFF:

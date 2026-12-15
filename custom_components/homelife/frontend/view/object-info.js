@@ -28,6 +28,18 @@ const DEFAULT_DOMAIN_BY_KIND = {
   plant: "sensor",
 };
 
+function toggleActionLabel(binding, copy) {
+  if (!binding) return copy.turnOnCeiling;
+  if (binding.domain === "lock") {
+    return binding.state === "locked" ? copy.lockUnlock : copy.lockLock;
+  }
+  if (binding.domain === "cover") {
+    return ["open", "opening"].includes(binding.state) ? copy.coverClose : copy.coverOpen;
+  }
+  const active = ["on", "playing", "paused"].includes(binding.state);
+  return copy[active ? "turnOffCeiling" : "turnOnCeiling"];
+}
+
 export class ViewObjectMethods {
   openMoreInfo(entityId) {
     if (entityId) this.root.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
@@ -110,7 +122,6 @@ export class ViewObjectMethods {
       const space = world.spaces.find((s) => s.id === item.room_id);
       const binding = world.bindings?.[`furniture:${item.id}`];
       const canToggle = Boolean(binding && TOGGLEABLE_DOMAINS.has(binding.domain));
-      const isActive = binding && ["on", "open", "opening", "locked", "playing", "paused"].includes(binding.state);
       const customName = world.labels?.[`furniture:${item.id}`];
       const baseLabel = this.furnitureName(item.kind);
       const rot = world.rotations?.[item.id];
@@ -132,7 +143,7 @@ export class ViewObjectMethods {
         hasLink: Boolean(binding),
         canUnlink: Boolean(binding),
         canToggle,
-        toggleLabel: copy[isActive ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleLabel: toggleActionLabel(binding, copy),
         toggleDisabled: !binding || ["unavailable", "unknown"].includes(binding.state),
       };
     }
@@ -141,7 +152,6 @@ export class ViewObjectMethods {
       const space = world.spaces.find((s) => s.id === op.room_id);
       const binding = world.bindings?.[`opening:${op.id}`];
       const canToggle = Boolean(binding && TOGGLEABLE_DOMAINS.has(binding.domain));
-      const isActive = binding && ["on", "open", "opening", "locked", "playing", "paused"].includes(binding.state);
       const customName = world.labels?.[`opening:${op.id}`];
       const baseLabel = this.openingName(op.kind);
       return {
@@ -162,7 +172,7 @@ export class ViewObjectMethods {
         hasLink: Boolean(binding),
         canUnlink: Boolean(binding),
         canToggle,
-        toggleLabel: copy[isActive ? "turnOffCeiling" : "turnOnCeiling"],
+        toggleLabel: toggleActionLabel(binding, copy),
         toggleDisabled: !binding || ["unavailable", "unknown"].includes(binding.state),
       };
     }
@@ -206,7 +216,7 @@ export class ViewObjectMethods {
         const visit = this.room?.resident?.visit;
         const text = this.copy[visit ? "awayActivity" : `${activity}Activity`];
         const temp = this.room?.environment?.room_temperatures?.[visit?.room_id || this.room?.id];
-        this.entityBadgeEl.textContent = Number.isFinite(temp) ? `${text} · ${temp}°C` : text;
+        this.entityBadgeEl.textContent = Number.isFinite(temp) ? `${text} · ${this.formatRoomTemp(temp)}` : text;
         return;
       }
       const member = this.world?.residents?.find((r) => r.id === this.liveEntityTarget.id);
@@ -217,7 +227,7 @@ export class ViewObjectMethods {
       const act = this.copy[`act_${member.activity}`] ?? member.activity;
       const temp = this.room?.environment?.room_temperatures?.[member.current_room_id];
       this.entityBadgeEl.textContent = Number.isFinite(temp)
-        ? `${member.name} · ${act} (${temp}°C)`
+        ? `${member.name} · ${act} (${this.formatRoomTemp(temp)})`
         : `${member.name} · ${act}`;
       return;
     }

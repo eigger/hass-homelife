@@ -50,3 +50,24 @@ def test_lights_out_with_no_chair_leaves_the_book_on_the_desk():
     assert room.trace.location == "desk"
     assert room.trace.reason == "noChair"
     assert room.book_position() == (24, 31)
+
+
+def test_light_on_fatigue_clamping_and_chair_position_precedence():
+    """Verify Room.light_on, fatigue [0, 100] bounds, and chair_position precedence."""
+    room = Room(
+        chair_spot="rug",
+        chair_position=(61, 37),
+        resident=Resident(Activity.REST, fatigue=5, updated_at=0, due_at=None),
+    )
+    # Fatigue clamps at 0 during rest and 100 during desk work
+    assert room.resident.fatigue_at(1000) == 0
+    room.light_on(100)
+    assert room.resident.due_at == 145
+    room.resident.begin(Activity.DESK, 200)
+    assert room.resident.fatigue_at(5000) == 100
+
+    # chair_position overrides legacy named chair_spot
+    assert room.seat_position() == (61, 37)
+    room.resident.activity = Activity.CHAIR
+    assert room.position() == (61, 37)
+

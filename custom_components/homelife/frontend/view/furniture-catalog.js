@@ -48,6 +48,6 @@ export function furnitureIcon(kind) {
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("furniture-icon");
-  svg.innerHTML = OBJECT_SVG[kind] ?? OBJECT_SVG.chair;
+  svg.innerHTML = Object.hasOwn(OBJECT_SVG, kind) ? OBJECT_SVG[kind] : OBJECT_SVG.chair;
   return svg;
 }
