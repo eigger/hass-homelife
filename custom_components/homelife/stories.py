@@ -13,6 +13,11 @@ from typing import Any
 MAX_EVENTS = 12
 MAX_TOLD = 30
 EVENT_KEEP = 3 * 86400.0  # coping events older than this are never told
+AXIS_FOR_KIND = {
+    "heat": "cold",
+    "cool": "hot",
+    "light_up": "dark",
+}  # as in requests_rules
 MIN_SALIENCE = 1.0
 MOVED_SALIENCE = 1.8
 COPED_SALIENCE = 1.4
@@ -97,7 +102,7 @@ def clean_events(raw: Any) -> list[dict[str, Any]]:
     for item in raw:
         if not isinstance(item, dict) or not isinstance(item.get("key"), str):
             continue
-        at = _number(item.get("at"), -1.0, 0.0, 1e12)
+        at = _number(item.get("at"), -1.0, 0.0, 1e11)
         if at < 0 or not item["key"]:
             continue
         events.append(
@@ -153,15 +158,27 @@ def candidates(
     requests: Iterable[dict[str, Any]],
     events: Iterable[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Everything notable that happened today to this resident."""
+    """Everything notable that happened today to this resident.
+
+    Saved timestamps may be garbage: one that cannot be a date skips its candidate.
+    """
+
+    def day(at: Any) -> str | None:
+        if isinstance(at, bool) or not isinstance(at, (int, float)):
+            return None
+        try:
+            return date_of(at)
+        except ValueError, OverflowError, OSError:
+            return None
+
+    event_list = list(events)
     found: list[dict[str, Any]] = []
     for memory in memories:
         if memory.get("resident_id") != resident_id:
             continue
         when = memory.get("last_date")
         if not isinstance(when, str):
-            at = memory.get("at")
-            when = date_of(at) if isinstance(at, (int, float)) else None
+            when = day(memory.get("at"))
         if when != date:
             continue
         salience = _number(memory.get("salience"), 2.0, 0.0, 10.0)
@@ -195,12 +212,19 @@ def candidates(
         if request.get("resident_id") != resident_id:
             continue
         updated = request.get("updated_at")
-        if not isinstance(updated, (int, float)) or date_of(updated) != date:
+        if day(updated) != date:
             continue
         state, resolution = request.get("state"), request.get("resolution")
         if state == "resolved" and resolution in ("verified", "naturally"):
             outcome = resolution
-        elif state == "declined":
+        elif state == "declined" and any(
+            e["key"] in (f"coped_{axis}", f"moved_{axis}")
+            and e["at"] >= updated
+            and day(e["at"]) == date
+            for axis in [AXIS_FOR_KIND.get(request.get("kind"))]
+            for e in event_list
+        ):
+            # Told only once the resident really got through it on their own.
             outcome = "declined"
         else:
             continue
@@ -213,8 +237,8 @@ def candidates(
                 {"request_kind": str(request.get("kind"))},
             )
         )
-    for event in events:
-        if date_of(event["at"]) == date:
+    for event in event_list:
+        if day(event["at"]) == date:
             found.append(
                 _candidate(
                     f"e:{event['at']}:{event['key']}",

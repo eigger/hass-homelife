@@ -160,15 +160,59 @@ async def test_request_outcomes_today(hass, entry, freezer):
         "state": "declined",
         "resolution": None,
     }
-    found = stories.candidates(
-        "mori",
-        _date,
-        local_date,
-        memories=[],
-        requests=[stale, expired, declined],
-        events=[],
-    )
-    assert [c["key"] for c in found] == ["request_declined"]
+
+    def told(events):
+        return [
+            c["key"]
+            for c in stories.candidates(
+                "mori",
+                _date,
+                local_date,
+                memories=[],
+                requests=[stale, expired, declined],
+                events=events,
+            )
+            if c["kind"] == "request"
+        ]
+
+    def coped(key, at):
+        return {"key": key, "at": at, "salience": 1.4, "params": {}}
+
+    # A no leaves the resident possibly still cold: no story until they got through it
+    # (a matching coped_/moved_ event for the request's axis after the decline).
+    assert told([]) == []
+    assert told([coped("coped_cold", now)]) == []  # another axis
+    assert told([coped("coped_hot", now - 3600)]) == []  # before the decline
+    assert told([coped("coped_hot", now)]) == ["request_declined"]
+    assert told([coped("moved_hot", now)]) == ["request_declined"]
+
+
+def test_unusable_saved_times_skip_the_candidate_instead_of_crashing():
+    for bad in (5e11, 1e300, -1e300, float("nan"), "x", True):
+        found = stories.candidates(
+            "mori",
+            "2026-03-04",
+            local_date,
+            memories=[
+                {"resident_id": "mori", "kind": "first_snow", "id": "m", "at": bad}
+            ],
+            requests=[
+                {
+                    "resident_id": "mori",
+                    "id": "r",
+                    "kind": "heat",
+                    "state": "resolved",
+                    "resolution": "verified",
+                    "updated_at": bad,
+                }
+            ],
+            events=[{"key": "coped_cold", "at": bad, "salience": 1.4, "params": {}}],
+        )
+        assert found == [], bad
+    # Saved events are capped well inside what a date can be.
+    cleaned = clean_relationship({"events": [{"key": "k", "at": 5e11}]})["events"]
+    assert cleaned[0]["at"] <= 1e11
+    local_date(cleaned[0]["at"])
 
 
 async def test_coping_that_took_a_while_becomes_an_event(hass, entry, freezer):

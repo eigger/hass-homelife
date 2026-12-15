@@ -24,7 +24,8 @@ export function storyText(copy, story, field = "thought") {
   const what = params.request_kind ? copy[`request_kind_${params.request_kind}`]
     : params.activity ? (copy[`habit_${params.activity}`] ?? copy[`act_${params.activity}`])
     : params.peer;
-  return text.replace("{what}", typeof what === "string" ? what : "");
+  const value = typeof what === "string" ? what : "";
+  return text.replace("{what}", () => value);
 }
 
 // Derive a small, non-persistent impression from the current simulation snapshot.
