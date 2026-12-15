@@ -635,6 +635,12 @@ def test_empty_room_and_single_object_breaks(hass):
     assert activities == {"water_plant", "sweep", "nap"}
     assert pet_activities == {"play", "groom", "nap"}
 
+    # A well-rested pet stays available for play even in an empty room.
+    runtime.apartment.residents["b"].energy = 100
+    for slot in range(785, 798):
+        _, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
+        assert pet["activity"] in {"play", "groom"}
+
 
 def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):
     """Use a spare sofa for TV while a friend sleeps in the same room."""

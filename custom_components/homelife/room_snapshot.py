@@ -80,11 +80,12 @@ def _leisure_target(items, reserved, member, slot, *, fun_only=False, windows=Fa
             return CHORES[target.kind], target
         if not choices or turn % 11 == 4:
             bed = next((i for i in free if i.kind in ("bed", "sofa")), None)
-            if bed and (member.energy < 65 or (not choices and turn % 3 == 1)):
+            quiet_break = not choices and member.energy < 90 and turn % 3 == 1
+            if bed and (member.energy < 65 or quiet_break):
                 return "nap", bed
             if windows and turn % 3 == 0:
                 return "window", None
-            if not choices and (member.energy < 60 or turn % 3 == 1):
+            if not choices and (member.energy < 60 or quiet_break):
                 return "nap", None
             if pet:
                 return ("groom" if turn % 3 == 0 else "play"), None
@@ -468,7 +469,11 @@ class SnapshotMixin:
                 weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
             ):
                 activity = "window"
-            elif not room_lit and (beds := [i for i in room_items if i.kind == "bed"]):
+            elif (
+                not room_lit
+                and member.energy < 90
+                and (beds := [i for i in room_items if i.kind == "bed"])
+            ):
                 target_item = beds[0]
                 activity = "sleep"
             else:
