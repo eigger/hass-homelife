@@ -12,7 +12,11 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import MIRROR_STEPS, _mirror_step
+from custom_components.homelife.room_snapshot import (
+    MIRROR_SPREAD,
+    MIRROR_STEPS,
+    _mirror_step,
+)
 
 TICK = 55
 
@@ -216,27 +220,192 @@ def test_one_mirror_serves_one_resident_at_a_time(hass):
         assert len({v[who]["activity"] for v in views}) >= 3, who
 
 
+# Seeds 97, 142 and 187 differ by multiples of 45, and 45 * MIRROR_SPREAD is 1 (mod 128):
+# their turns overlap one tick apart, the worst case for a single mirror.
+CLASH = ("a", "GG", "Gt")
+
+
+def _assert_no_orphan_steps(views, who):
+    for tick, view in enumerate(views):
+        step = view[who]["mirror_step"]
+        if step in MIRROR_STEPS[1:]:
+            previous = views[tick - 1][who] if tick else None
+            expected = MIRROR_STEPS[MIRROR_STEPS.index(step) - 1]
+            assert previous and previous["mirror_step"] == expected, (who, tick, step)
+
+
 def test_a_taken_mirror_sends_the_other_on_with_their_normal_day(hass):
-    with_mirror = _runtime(hass, [_person("a"), _person("b")])
-    without = _runtime(hass, [_person("a"), _person("b")], ("chair",))
+    with_mirror = _runtime(
+        hass, [_person("a"), _person("GG")], ("full_length_mirror", "chair")
+    )
+    without = _runtime(hass, [_person("a"), _person("GG")], ("chair",))
     start = _at(6)
-    checked = 0
+    seen = set()
     for step in range(520):
         now = start + TICK * step
         view = _evaluate(with_mirror, now)
-        other = view["b"]
-        if view["a"]["activity"] != "mirror":
-            continue
-        assert other["activity"] != "mirror"
-        assert other["furniture_id"] != "full_length_mirror0"
-        # The pick of b is the one it makes in a home with no mirror at all.
-        plain = _evaluate(without, now)["b"]
-        assert other["activity"] == plain["activity"] or plain["furniture_id"] == (
-            "chair0"
+        if view["a"]["activity"] == "mirror" and view["GG"]["activity"] != "mirror":
+            plain = _evaluate(without, now)["GG"]
+            assert view["GG"]["furniture_id"] != "full_length_mirror0"
+            assert view["GG"]["activity"] == plain["activity"]
+            seen.add(step)
+    assert seen, "never saw a resident go on while the mirror was taken"
+
+
+def test_clashing_residents_never_share_or_orphan_a_step(hass):
+    runtime = _runtime(
+        hass,
+        [_person(name) for name in CLASH],
+        ("full_length_mirror", "chair", "desk", "sofa"),
+    )
+    for start in (_at(6), _at(9, 40), _at(21, 40)):
+        for item in runtime.apartment.residents.values():
+            item.needs_updated_at = start
+            item.planned_activity = None
+        views = _ticks(runtime, start, 400)
+        for view in views:
+            at_mirror = [
+                v for v in view.values() if v["furniture_id"] == "full_length_mirror0"
+            ]
+            assert len(at_mirror) <= 1
+        for who in CLASH:
+            _assert_no_orphan_steps(views, who)
+
+
+def test_a_turn_under_way_keeps_the_mirror_against_a_starter(hass):
+    runtime = _runtime(hass, [_person(name) for name in CLASH])
+    views = _ticks(runtime, _at(6), 300)
+    # Some turns ran whole although the three residents all wanted the mirror.
+    brushes = {
+        who: sum(v[who]["mirror_step"] == "brush" for v in views) for who in CLASH
+    }
+    assert sum(brushes.values()) >= 2, brushes
+    assert any(v[who]["mirror_step"] == "straighten" for v in views for who in CLASH)
+    for tick, view in enumerate(views):
+        for who in CLASH:
+            if view[who]["mirror_step"] in MIRROR_STEPS[1:]:
+                # The one who continues is the one who had it a tick before.
+                assert views[tick - 1][who]["activity"] == "mirror"
+
+
+def test_steps_continue_only_from_the_previous_step_even_at_the_hour_edge(hass):
+    runtime = _runtime(hass, [_person("a")], start=_at(9, 40))
+    views = _ticks(runtime, _at(9, 40), 150)  # runs across 10:00
+    _assert_no_orphan_steps(views, "a")
+
+
+def test_reads_do_not_start_a_late_step(hass):
+    """A read of a turn's later step with no earlier step planned is a normal pick."""
+    runtime = _runtime(hass, [_person("a")])
+    start = _at(6)
+    for step in range(262):
+        now = start + TICK * step
+        if _mirror_step(int(now // TICK) + 97 * MIRROR_SPREAD, 7) == "turn":
+            assert _evaluate(runtime, now)["a"]["activity"] != "mirror"
+            return
+    raise AssertionError("no turn tick")
+
+
+def _home(hass, residents, rooms, start=None):
+    """A home of several rooms (name to furniture kinds); residents live in the first."""
+    start = _at(6) if start is None else start
+    runtime = RoomRuntime(hass)
+    for item in residents:
+        item.needs_updated_at = start
+        item.room_id = next(iter(rooms))
+    spaces = {
+        name: Space(name, "bedroom", index * 3, 0, 3, 3)
+        for index, name in enumerate(rooms)
+    }
+    furniture = {
+        f"{name}_{kind}": Furniture(f"{name}_{kind}", name, kind, 30 + 20 * n, 40)
+        for name, kinds in rooms.items()
+        for n, kind in enumerate(kinds)
+    }
+    runtime.apartment = Apartment(
+        spaces=spaces,
+        doors=[],
+        furniture=furniture,
+        residents={item.id: item for item in residents},
+    )
+    return runtime
+
+
+def test_the_mirror_in_another_room_is_reached(hass):
+    runtime = _home(
+        hass,
+        [_person("a")],
+        {
+            "bedroom": ("bed", "desk"),
+            "hall": ("sofa",),
+            "bath": ("full_length_mirror",),
+        },
+    )
+    views = _ticks(runtime, _at(6), 262)
+    turns = [v["a"] for v in views if v["a"]["activity"] == "mirror"]
+    assert turns
+    assert {v["current_room_id"] for v in turns} == {"bath"}
+    assert {v["furniture_id"] for v in turns} == {"bath_full_length_mirror"}
+    _assert_no_orphan_steps(views, "a")
+    # Between turns the resident is back in their own room, not parked at the mirror.
+    assert any(v["a"]["current_room_id"] == "bedroom" for v in views)
+
+
+def test_an_unlit_bedroom_with_a_bed_still_has_its_turn_at_the_mirror(hass):
+    resting = _person("a")
+    resting.energy = 80
+    runtime = _home(hass, [resting], {"bedroom": ("bed", "full_length_mirror", "desk")})
+    views = [
+        _evaluate(runtime, _at(6) + TICK * step, lit=(), update_plan=True)
+        for step in range(262)
+    ]
+    assert _mirror_ticks(views, "a")
+    _assert_no_orphan_steps(views, "a")
+    # Without a mirror the old rule stands: an unlit room with a bed means sleep.
+    other = _person("a")
+    other.energy = 80
+    plain = _home(hass, [other], {"bedroom": ("bed", "desk")})
+    first = _evaluate(plain, _at(6), lit=(), update_plan=True)["a"]
+    assert first["activity"] == "sleep"
+
+
+def test_urgent_sleep_beats_the_mirror(hass):
+    tired = _person("a")
+    tired.energy = 15
+    runtime = _home(hass, [tired], {"bedroom": ("bed", "full_length_mirror")})
+    for step in range(3):
+        view = _evaluate(runtime, _at(6) + TICK * step, lit=(), update_plan=True)["a"]
+        assert view["activity"] in ("sleep", "nap")
+
+
+def test_the_mirror_room_move_leaves_shared_time_accounting_alone(hass):
+    from custom_components.homelife.routine import advance_social
+
+    def affinity(kinds):
+        first, second = _person("a"), _person("GG")
+        runtime = _home(
+            hass,
+            [first, second],
+            {"bedroom": ("bed", "desk"), "hall": ("sofa",), "bath": kinds},
         )
-        if _mirror_step(int(now // TICK) + sum(map(ord, "b")), 7):
-            checked += 1
-    assert checked, "the two residents never wanted the mirror together"
+        _ticks(runtime, _at(6), 200)
+        for item in (first, second):
+            item.social_updated_at = _at(6)
+            item.joined_at = _at(6)
+        advance_social(
+            runtime.apartment.residents, list(runtime.apartment.spaces), _at(6) + 3600
+        )
+        return first.affinity.get("GG"), second.affinity.get("a")
+
+    # Shared time follows the schedule's room rule whether or not a mirror exists.
+    assert affinity(("full_length_mirror",)) == affinity(("chair",))
+
+
+def test_robots_and_mori_do_not_groom(hass):
+    runtime = _runtime(hass, [_person("a", "robot"), _person("GG", "mori")])
+    for view in _ticks(runtime, _at(6), 262):
+        for item in view.values():
+            assert item["activity"] != "mirror"
 
 
 def test_a_free_second_mirror_takes_the_second_resident(hass):

@@ -78,6 +78,11 @@ def _coffee_stage(slot: int) -> str:
 MIRROR_STEPS = ("brush", "turn", "straighten")
 # A resident's turn at the mirror comes round this often (in plan ticks of 55 s):
 # about every two hours in the morning, every six hours through the rest of the day.
+# Residents' turns are spread apart by this many ticks per unit of their seed, so
+# housemates (whose seeds are close) do not all want the one mirror together.
+# It is 1 mod 4, so a turn keeps the phase of the resident's own slot modulo 4
+# and still never meets the room-visit tick.
+MIRROR_SPREAD = 37
 MIRROR_PERIODS = {"morning": 128, "day": 384}
 
 
@@ -454,10 +459,26 @@ class SnapshotMixin:
 
         awake = []
 
-        # Pinned residents choose first so nobody takes their desk.
+        def continuing_turn(res) -> bool:
+            """Whether the resident is in the middle of a turn at the mirror."""
+            return (
+                res.planned_activity == "mirror"
+                and _mirror_step(
+                    slot_base + MIRROR_SPREAD * sum(ord(ch) for ch in res.id),
+                    local_hour(now),
+                )
+                in MIRROR_STEPS[1:]
+            )
+
+        # Pinned residents choose first so nobody takes their desk; a turn at the
+        # mirror that is under way keeps its mirror before a new one starts.
         for member in sorted(
             self.apartment.residents.values(),
-            key=lambda item: (not self._onboarding_pinned(item), item.id),
+            key=lambda item: (
+                not self._onboarding_pinned(item),
+                not continuing_turn(item),
+                item.id,
+            ),
         ):
             pinned = self._onboarding_pinned(member)
             reaction = (
@@ -484,7 +505,52 @@ class SnapshotMixin:
             )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
+            urgent_sleep = member.energy < 25 or (
+                member.planned_activity in ("sleep", "nap") and member.energy < 55
+            )
+            urgent_food = member.hunger < 30 or (
+                member.planned_activity in ("cook", "snack") and member.hunger < 70
+            )
+            urgent_fun = member.fun < 20 or (
+                member.planned_activity == "play" and member.fun < 60
+            )
+            # Getting ready: this tick is a step of the resident's turn at a
+            # mirror. A turn starts at its first step; the later steps only
+            # continue a turn that was under way on the previous tick.
+            mirror_step = _mirror_step(
+                slot_base + MIRROR_SPREAD * seed, local_hour(now)
+            )
+            wants_mirror = bool(
+                mirror_step
+                and routine == "rest"
+                and not pinned
+                and reaction is None
+                and member.kind.startswith("person_")
+                and (
+                    mirror_step == MIRROR_STEPS[0]
+                    or member.planned_activity == "mirror"
+                )
+            )
             current_room_id, refuge_ended = base_room(member)
+            if (
+                wants_mirror
+                and not member.refuge
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+            ):
+                # The turn goes to a room with a free mirror: this one if it
+                # has one, else the first that does (like a short visit). Only
+                # the plan is moved: shared-time accounting keeps the room rule
+                # of the schedule, as it does for a refuge from the climate.
+                mirrors = [
+                    item
+                    for item in self.apartment.furniture.values()
+                    if item.kind == "full_length_mirror"
+                    and item.room_id in self.apartment.spaces
+                    and not seats.full(item, member.id)
+                ]
+                if mirrors and all(item.room_id != current_room_id for item in mirrors):
+                    current_room_id = mirrors[0].room_id
             if refuge_ended and update_plan:
                 # The hold ended (or its room is gone): the room that was left
                 # is not an order any more, or the resident would be sent back
@@ -571,17 +637,19 @@ class SnapshotMixin:
 
             target_item = None
             target_window = None
-            mirror_step = None
             activity = "rest"
-            urgent_sleep = member.energy < 25 or (
-                member.planned_activity in ("sleep", "nap") and member.energy < 55
-            )
-            urgent_food = member.hunger < 30 or (
-                member.planned_activity in ("cook", "snack") and member.hunger < 70
-            )
-            urgent_fun = member.fun < 20 or (
-                member.planned_activity == "play" and member.fun < 60
-            )
+            # A free mirror in this room, for the turn this tick belongs to.
+            mirror = None
+            if wants_mirror:
+                mirror = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == "full_length_mirror"
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
             if pinned:
                 target_item = next(
                     (i for i in room_items if i.kind in READING_KINDS), None
@@ -618,6 +686,7 @@ class SnapshotMixin:
                 activity = "window"
             elif (
                 not room_lit
+                and mirror is None
                 and member.energy < 90
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
@@ -650,26 +719,11 @@ class SnapshotMixin:
                     # The sip continues the brew of the previous tick: it is not a
                     # fresh pick, and does not need the machine to be free.
                     activity = "coffee"
-                elif (
-                    routine == "rest"
-                    and member.kind not in PET_KINDS
-                    and (mirror_step := _mirror_step(slot, local_hour(now)))
-                    and (
-                        mirror := next(
-                            (
-                                item
-                                for item in room_items
-                                if item.kind == "full_length_mirror"
-                                and not seats.full(item, member.id)
-                            ),
-                            None,
-                        )
-                    )
-                ):
-                    # Getting ready: a free mirror in this room. With none (or
-                    # taken) this branch is skipped and the resident goes on
-                    # with the normal pick, without waiting. Taken here, before
-                    # darkness coping, so nothing can replace it unjudged.
+                elif mirror is not None:
+                    # Getting ready at a free mirror. With none (or taken) this
+                    # is skipped and the resident goes on with the normal pick,
+                    # without waiting. Taken here, before darkness coping, so
+                    # nothing can replace it unjudged.
                     activity, target_item = "mirror", mirror
                     seats.take(mirror, member.id)
                 else:
