@@ -105,6 +105,42 @@ def _mirror_step(slot: int, hour: int) -> str | None:
     return MIRROR_STEPS[offset] if 0 <= offset < len(MIRROR_STEPS) else None
 
 
+# Washing up at a washbasin: a short turn on plan ticks 10, 11 and 12 of every WASH_RETRY
+# (in the resident's own spread slot), only inside one of the windows of the day, and
+# only for persons. What is washed depends on the window: the morning is face, teeth and
+# a towel; after lunch hands and a towel; before bed teeth and a towel. A resident washes
+# once per window: a turn that ran to its towel is done, but one that was interrupted, or
+# that found no free basin, is simply tried again WASH_RETRY ticks later (about a quarter
+# of an hour), until the window ends. Nobody waits at a basin. The turn clock is 10 mod 16
+# while the mirror's turn is 2 mod 128, so one resident's wash and mirror never share a
+# tick (a morning has both); 10, 11 and 12 are 2, 3 and 0 mod 4, so a turn also keeps clear
+# of the room-visit tick (``slot % 4 == 1``), as the mirror does.
+WASHBASIN = "washbasin"
+WASH_ACTIVITY = "wash"
+WASH_WINDOWS = ((6, 10, "morning"), (12, 14, "midday"), (21, 24, "night"))
+WASH_STEPS = {
+    "morning": ("face", "teeth", "dry"),
+    "midday": ("hands", "dry"),
+    "night": ("teeth", "dry"),
+}
+WASH_RETRY = 16
+WASH_START = 10
+WASH_SPREAD = 37
+
+
+def _wash_window(hour: int) -> str | None:
+    """The window of the day a wash turn may start in at this local hour, if any."""
+    return next(
+        (name for start, end, name in WASH_WINDOWS if start <= hour < end), None
+    )
+
+
+def _wash_tick(slot: int) -> int | None:
+    """Which tick of a wash turn this slot of the resident's own clock is, if any."""
+    offset = slot % WASH_RETRY - WASH_START
+    return offset if 0 <= offset < 3 else None
+
+
 # A pet bowl: a hungry pet eats BOWL_BITE portions per plan slot from a bowl that
 # still has some; a bowl with BOWL_LOW or less is filled up by a resident who is not a
 # pet. A meal from "urgent" hunger (just under 30) to full (70) takes about 90 bites,
@@ -300,7 +336,7 @@ def _leisure_target(
     free = [
         item
         for item in items
-        if item.kind not in ("pet_bowl", PET_BED, CAT_TREE, PET_BALL)
+        if item.kind not in ("pet_bowl", PET_BED, CAT_TREE, PET_BALL, WASHBASIN)
         and not seats.full(item, member.id)
     ]
     pet = member.kind in PET_KINDS
@@ -687,6 +723,28 @@ class SnapshotMixin:
                 return step
             return None
 
+        # Washbasins. ``wash_state`` (not saved) keeps each person's last wash step:
+        # {person ID: {"window": (local day, name), "step", "basin", "slot", "done"}}. The
+        # slot's first plan tick decides every turn from it and writes it, then marks the
+        # slot (``_wash_slot``): later plans and reads of that slot show exactly the step
+        # recorded (a slot whose first plan recorded nothing never starts a turn in a
+        # re-plan). A later step is only ever taken after the step before it was planned
+        # on the tick before, so a step is never orphaned however the turn was cut short.
+        washbasins = sorted(
+            (
+                item
+                for item in self.apartment.furniture.values()
+                if item.kind == WASHBASIN and item.room_id in self.apartment.spaces
+            ),
+            key=lambda item: item.id,
+        )
+        wash_state = getattr(self, "_wash_state", None)
+        if wash_state is None or not washbasins:
+            wash_state = self._wash_state = {}
+        wash_frozen = (
+            bool(washbasins) and getattr(self, "_wash_slot", None) == slot_base
+        )
+
         # Toy balls. ``ball_log`` (not saved) is the record of the slot's first plan tick:
         # {"slot", "pairs": {pet ID: {"step", "person", "ball"}}}. A slot with a record
         # shows exactly it (a later re-plan never starts a round or changes a partner, and
@@ -733,6 +791,40 @@ class SnapshotMixin:
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
+        local_day = (
+            dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
+        )
+
+        def wash_turn(res) -> tuple[int, str | None, tuple[int, str]] | None:
+            """The step of a wash turn this person is due now, if any, as (step number,
+            basin it continues at or None, window): a recorded step of this slot, else
+            the step after the one planned on the tick before, else a turn starting on
+            the clock in a window the person has not washed in yet."""
+            if not washbasins or not res.kind.startswith("person_"):
+                return None
+            entry = wash_state.get(res.id)
+            if wash_frozen:
+                if entry and entry["slot"] == slot_base:
+                    return entry["step"], entry["basin"], entry["window"]
+                return None
+            if (
+                entry
+                and entry["slot"] == slot_base - 1
+                and res.planned_activity == WASH_ACTIVITY
+                and entry["step"] + 1 < len(WASH_STEPS[entry["window"][1]])
+            ):
+                return entry["step"] + 1, entry["basin"], entry["window"]
+            window = _wash_window(local_hour(now))
+            key = (local_day, window)
+            if (
+                window
+                and _wash_tick(slot_base + WASH_SPREAD * sum(ord(ch) for ch in res.id))
+                == 0
+                and not (entry and entry["window"] == key and entry["done"])
+            ):
+                return 0, None, key
+            return None
+
         def base_room(res) -> tuple[str, bool]:
             """Where a resident is before coping moves them, and whether a held
             refuge has just ended (the caller clears it; this reads only)."""
@@ -762,7 +854,9 @@ class SnapshotMixin:
         awake = []
 
         def continuing_turn(res) -> bool:
-            """Whether the resident is in the middle of a turn at the mirror."""
+            """Whether the resident is in the middle of a turn at the mirror or a basin."""
+            if (turn := wash_turn(res)) is not None and turn[0] > 0:
+                return True
             return (
                 res.planned_activity == "mirror"
                 and _mirror_step(
@@ -831,14 +925,47 @@ class SnapshotMixin:
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
             )
+
+            def active_tvs(items):
+                return [
+                    item
+                    for item in items
+                    if item.kind == "tv"
+                    and (binding := self.apartment.bindings.get(f"furniture:{item.id}"))
+                    and (state := self.hass.states.get(binding))
+                    and state.state in (STATE_ON, "playing")
+                ]
+
+            def rainy_window(windows):
+                return weather in ("rainy", "pouring", "snowy", "snowy-rainy") and bool(
+                    windows
+                )
+
+            def continuing_coffee(items, member=member, slot=slot):
+                return (
+                    slot % 2 == 1
+                    and member.planned_activity == "coffee"
+                    and any(item.kind == "coffee_machine" for item in items)
+                )
+
             # Getting ready: this tick is a step of the resident's turn at a
             # mirror. A turn starts at its first step; the later steps only
             # continue a turn that was under way on the previous tick.
             mirror_step = _mirror_step(
                 slot_base + MIRROR_SPREAD * seed, local_hour(now)
             )
+            # Washing up: a step of a turn at a washbasin (see ``wash_turn``). The two
+            # clocks never meet on one tick; should they ever, the wash goes first.
+            wash = wash_turn(member)
+            wants_wash = bool(
+                wash is not None
+                and routine == "rest"
+                and not pinned
+                and reaction is None
+            )
             wants_mirror = bool(
                 mirror_step
+                and not wants_wash
                 and routine == "rest"
                 and not pinned
                 and reaction is None
@@ -896,6 +1023,48 @@ class SnapshotMixin:
                 ]
                 if mirrors and all(item.room_id != current_room_id for item in mirrors):
                     current_room_id = mirrors[0].room_id
+            if (
+                wants_wash
+                and not (urgent_sleep or urgent_food or urgent_fun)
+                and not member.refuge
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+            ):
+                # The turn goes to a room with a free washbasin (the one it began at,
+                # for a later step): this one if it has one, else the first room that
+                # does. Only the plan is moved: shared-time accounting keeps the room
+                # rule of the schedule, as for a mirror turn or a refuge.
+                basins = [
+                    item
+                    for item in washbasins
+                    if (wash[1] is None or item.id == wash[1])
+                    and not seats.full(item, member.id)
+                ]
+
+                def wash_preempted(room_id):
+                    items, windows, _ = self._room_context(room_id, lit_rooms)
+                    return bool(
+                        rainy_window(windows)
+                        or active_tvs(items)
+                        or self._resident_device_reaction(items, windows)
+                        or continuing_coffee(items)
+                    )
+
+                if (
+                    basins
+                    and all(item.room_id != current_room_id for item in basins)
+                    and not wash_preempted(current_room_id)
+                ):
+                    destination = next(
+                        (
+                            item.room_id
+                            for item in basins
+                            if not wash_preempted(item.room_id)
+                        ),
+                        None,
+                    )
+                    if destination is not None:
+                        current_room_id = destination
             if (
                 member.kind in PET_KINDS
                 and member.planned_activity in ("sleep", "nap")
@@ -1018,6 +1187,19 @@ class SnapshotMixin:
                     ),
                     None,
                 )
+            # A free washbasin in this room, for the step this tick belongs to.
+            basin = None
+            if wants_wash:
+                basin = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == WASHBASIN
+                        and (wash[1] is None or item.id == wash[1])
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
             if pinned:
                 target_item = next(
                     (i for i in room_items if i.kind in READING_KINDS), None
@@ -1049,13 +1231,12 @@ class SnapshotMixin:
                     kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
                 coping = {"axis": climate_axis, "kind": kind}
-            elif (
-                weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
-            ):
+            elif rainy_window(room_windows):
                 activity = "window"
             elif (
                 not room_lit
                 and mirror is None
+                and basin is None
                 and member.energy < 90
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
@@ -1064,14 +1245,7 @@ class SnapshotMixin:
                 target_item = beds[0]
                 activity = "sleep"
             else:
-                tvs = [
-                    i
-                    for i in room_items
-                    if i.kind == "tv"
-                    and (b := self.apartment.bindings.get(f"furniture:{i.id}"))
-                    and (st := self.hass.states.get(b))
-                    and st.state in (STATE_ON, "playing")
-                ]
+                tvs = active_tvs(room_items)
                 if tvs:
                     target_item = tvs[0]
                     activity = "tv"
@@ -1082,14 +1256,17 @@ class SnapshotMixin:
                 elif routine in ("sleep", "cook"):
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
-                elif (
-                    slot % 2 == 1
-                    and member.planned_activity == "coffee"
-                    and any(item.kind == "coffee_machine" for item in room_items)
-                ):
+                elif continuing_coffee(room_items):
                     # The sip continues the brew of the previous tick: it is not a
                     # fresh pick, and does not need the machine to be free.
                     activity = "coffee"
+                elif basin is not None:
+                    # Washing up at a free basin. With none (or taken) this is
+                    # skipped, the resident goes on with the normal pick without
+                    # waiting, and the next try is a retry interval later. Taken
+                    # here, before darkness coping, like the mirror.
+                    activity, target_item = WASH_ACTIVITY, basin
+                    seats.take(basin, member.id)
                 elif mirror is not None:
                     # Getting ready at a free mirror. With none (or taken) this
                     # is skipped and the resident goes on with the normal pick,
@@ -1506,6 +1683,25 @@ class SnapshotMixin:
                             if before
                             else None,
                         }
+            wash_step = None
+            if (
+                wash is not None
+                and activity == WASH_ACTIVITY
+                and target_item is not None
+                and target_item.kind == WASHBASIN
+            ):
+                # Taken after everything that could still replace the wash: the step
+                # shown is the step the record keeps (a re-plan of a recorded slot
+                # shows the record, and never rewrites it).
+                wash_step = WASH_STEPS[wash[2][1]][wash[0]]
+                if update_plan and not wash_frozen:
+                    wash_state[member.id] = {
+                        "window": wash[2],
+                        "step": wash[0],
+                        "basin": target_item.id,
+                        "slot": slot_base,
+                        "done": wash[0] == len(WASH_STEPS[wash[2][1]]) - 1,
+                    }
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
                 climate_coped = False if climate_coped is not None else None
@@ -1574,6 +1770,7 @@ class SnapshotMixin:
                     "bathtub",
                     "coffee_machine",
                     "full_length_mirror",
+                    WASHBASIN,
                 ) or activity in ("music", "vacuum", "airflow"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
@@ -1637,6 +1834,7 @@ class SnapshotMixin:
                     else None,
                     "coffee_stage": coffee_stage if activity == "coffee" else None,
                     "mirror_step": mirror_step if activity == "mirror" else None,
+                    "wash_step": wash_step,
                     "pet_bed_step": pet_bed_step,
                     "cat_tree_step": cat_tree_step,
                     "ball_step": ball_role[1] if ball_role else None,
@@ -1703,6 +1901,14 @@ class SnapshotMixin:
             else:
                 ball_views[pet_id]["ball_partner_id"] = entry["person"]
         if update_plan:
+            if washbasins:
+                self._wash_slot = slot_base
+                for who in [
+                    key for key in wash_state if key not in self.apartment.residents
+                ]:
+                    del wash_state[who]
+            else:
+                self._wash_slot = None
             if balls and not ball_frozen:
                 self._ball_log = {
                     "slot": slot_base,

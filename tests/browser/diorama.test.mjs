@@ -1012,6 +1012,64 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.activity === "rest");
+    // Washbasin: the resident stands in front of the bowl facing it; the tap runs while washing,
+    // the toothbrush and the towel are in hand only for their own steps.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_wb", kind: "washbasin", room_id: "home", x: 92, y: 8 });
+      state.furniture_sizes.washbasin = [16, 12];
+      state.residents.push({
+        id: "p_washer", kind: "person_casual", name: "Dae", current_room_id: "home", activity: "wash", wash_step: "face",
+        furniture_id: "f_wb", furniture_kind: "washbasin", x: 92, y: 24, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    const washState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const guest = renderer.residentGroups.get("p_washer");
+      const basin = renderer.furnitureGroups.get("f_wb")?.group;
+      const rig = guest?.group.userData.rig;
+      const toward = basin ? Math.atan2(basin.position.x - guest.group.position.x, basin.position.z - guest.group.position.z) : null;
+      const delta = toward === null ? null : Math.abs(Math.atan2(Math.sin(guest.group.rotation.y - toward), Math.cos(guest.group.rotation.y - toward)));
+      const water = basin?.children.find((node) => node.isGroup && node.children.length === 3);
+      return { step: guest?.washStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, headPitch: rig?.head.rotation.x, armRaise: rig?.arms[0].rotation.x, running: water?.visible ?? null, facingError: delta };
+    });
+    const showWashStep = async (step) => {
+      await page.evaluate((next) => {
+        window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer").wash_step = next;
+        window.fixture.publish();
+      }, step);
+      await page.waitForFunction((next) => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_washer")?.washStep === next, step);
+      return washState();
+    };
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_washer");
+      return guest?.washStep === "face" && guest.furnitureId === "f_wb" && !guest.walk;
+    });
+    let wash = await washState();
+    assert.ok(!wash.sitting && wash.prop === null && wash.running === true && wash.armRaise < -1.8 && wash.headPitch > 0.4 && wash.facingError < 0.2, JSON.stringify(wash));
+    wash = await showWashStep("teeth");
+    assert.ok(wash.prop === true && wash.running === true && wash.facingError < 0.2, JSON.stringify(wash));
+    wash = await showWashStep("dry");
+    assert.ok(wash.prop === true && wash.running === false && !wash.sitting && wash.furnitureId === "f_wb", JSON.stringify(wash));
+    wash = await showWashStep("hands");
+    assert.ok(wash.prop === null && wash.running === true && wash.armRaise > -1.2, JSON.stringify(wash));
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer"), { activity: "rest", wash_step: null, furniture_id: null, furniture_kind: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_washer")?.activity === "rest");
+    assert.equal(await page.evaluate(() => {
+      const basin = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_wb")?.group;
+      return basin?.children.find((node) => node.isGroup && node.children.length === 3)?.visible;
+    }), false, "the tap is off again once nobody washes");
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "p_washer");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_wb");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_washer"));
     // Pet bowl: the food follows the saved level live, the cat eats with its head down, a person pours from a bag.
     await page.evaluate(() => {
       const state = window.fixture.state.apartment;

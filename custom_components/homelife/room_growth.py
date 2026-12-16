@@ -19,6 +19,7 @@ LIGHT_ACTIVITIES = frozenset(
         "coffee",
         "mirror",
         "play",
+        "wash",
         "sit",
         "social",
         "snack",
