@@ -61,7 +61,11 @@ def advance_needs(
         elapsed = max(0.0, min(MAX_OFFLINE, now - member.needs_updated_at))
         if not elapsed:
             return
-        activity = member.planned_activity
+        # A pet eating from its bowl is a meal like any other: the same recovery
+        # and the same cooking habit, counted once.
+        activity = (
+            "cook" if member.planned_activity == "eat_bowl" else member.planned_activity
+        )
         hours = elapsed / 3600
         member.energy = max(
             0,

@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from . import feelings
 from .apartment import (
+    BOWL_FULL,
     FURNITURE_SIZES,
     OPENING_KINDS,
     ROOM_SIZES,
@@ -104,6 +105,16 @@ def _mirror_step(slot: int, hour: int) -> str | None:
     return MIRROR_STEPS[offset] if 0 <= offset < len(MIRROR_STEPS) else None
 
 
+# A pet bowl: a hungry pet eats BOWL_BITE portions per plan slot from a bowl that
+# still has some; a bowl with BOWL_LOW or less is filled up by a resident who is not a
+# pet. A meal from "urgent" hunger (just under 30) to full (70) takes about 90 bites,
+# so BOWL_LOW is one meal's worth with a little to spare: a bowl that is filled once
+# it holds less than that always has a whole meal in it.
+BOWL_BITE = 1
+BOWL_LOW = 95
+EAT_BOWL = "eat_bowl"
+REFILL_BOWL = "refill_bowl"
+
 CHORES = {
     "plant": "water_plant",
     "washer": "laundry",
@@ -187,10 +198,26 @@ def _armchair_activity(item, member) -> str:
 
 
 def _leisure_target(
-    items, seats, member, slot, *, fun_only=False, windows=False, no_coffee=False
+    items,
+    seats,
+    member,
+    slot,
+    *,
+    fun_only=False,
+    windows=False,
+    no_coffee=False,
+    refill=frozenset(),
 ):
-    """Rotate through interests, chores and quiet breaks without changing HA devices."""
-    free = [item for item in items if not seats.full(item, member.id)]
+    """Rotate through interests, chores and quiet breaks without changing HA devices.
+
+    ``refill`` holds the IDs of pet bowls that want food; a resident who is not a
+    pet fills the first free one on the first plan turn of a pair of slots.
+    """
+    free = [
+        item
+        for item in items
+        if item.kind != "pet_bowl" and not seats.full(item, member.id)
+    ]
     pet = member.kind in PET_KINDS
     # A computer in use is still chosen when a free desk is left to read at.
     desk_free = any(item.kind in READING_KINDS for item in free)
@@ -208,6 +235,16 @@ def _leisure_target(
     ]
     turn = slot // 2
     if not fun_only:
+        bowl = next(
+            (
+                item
+                for item in items
+                if item.id in refill and not seats.full(item, member.id)
+            ),
+            None,
+        )
+        if bowl and not pet and turn % 2 == 0:
+            return REFILL_BOWL, bowl
         # A quiet reading corner supports the existing light-response routine.
         if member.personality == "calm" and all(
             item.kind in ("desk", "chair", "bookcase", "bed") for item in free
@@ -428,6 +465,40 @@ class SnapshotMixin:
         occupied: dict[str, set[tuple[int, int]]] = {}
         seats = _Seats(getattr(self, "_seat_memory", None))
 
+        # Pet bowls. ``levels`` is this evaluation's view of the food left: it takes in
+        # what the residents evaluated so far eat or pour, for reads as well as plan
+        # ticks, but only a plan tick stores it. ``bowl_log`` remembers (not saved) who
+        # ate or poured in the current slot, so a plan evaluated again within the same
+        # slot - a snapshot, a command - neither eats twice nor changes its mind.
+        bowl_items = {
+            item.id: item
+            for item in self.apartment.furniture.values()
+            if item.kind == "pet_bowl"
+        }
+        levels = {key: self.apartment.bowl_level(key) for key in bowl_items}
+        bowl_log = getattr(self, "_bowl_log", None)
+        if bowl_log is None:
+            bowl_log = self._bowl_log = {}
+        meals: dict[str, set[str]] = {}
+        pours: dict[str, str] = {}
+
+        def logged(bowl_id: str) -> dict:
+            entry = bowl_log.get(bowl_id)
+            if entry and entry["slot"] == slot_base:
+                return entry
+            return {"slot": slot_base, "eaters": set(), "refiller": None}
+
+        def bowl_has_food(bowl, who: str) -> bool:
+            # Food just poured is for the next slot's meal: whoever pours holds
+            # the bowl for this one, whatever order the residents are read in.
+            if who in logged(bowl.id)["eaters"]:
+                return True
+            poured = bowl.id in pours or logged(bowl.id)["refiller"] is not None
+            return levels[bowl.id] >= BOWL_BITE and not poured
+
+        def bowl_wants_food(bowl, who: str) -> bool:
+            return levels[bowl.id] <= BOWL_LOW or logged(bowl.id)["refiller"] == who
+
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
 
@@ -470,13 +541,24 @@ class SnapshotMixin:
                 in MIRROR_STEPS[1:]
             )
 
+        def continuing_meal(res) -> bool:
+            """Whether the pet is in the middle of a meal at a bowl that has food."""
+            return (
+                res.kind in PET_KINDS
+                and res.planned_activity == EAT_BOWL
+                and res.hunger < 70
+                and any(level >= BOWL_BITE for level in levels.values())
+            )
+
         # Pinned residents choose first so nobody takes their desk; a turn at the
-        # mirror that is under way keeps its mirror before a new one starts.
+        # mirror or a meal at a bowl that is under way keeps its place before a new
+        # one starts (or a refill: the pourer waits for the next turn, not the eater).
         for member in sorted(
             self.apartment.residents.values(),
             key=lambda item: (
                 not self._onboarding_pinned(item),
                 not continuing_turn(item),
+                not continuing_meal(item),
                 item.id,
             ),
         ):
@@ -509,7 +591,8 @@ class SnapshotMixin:
                 member.planned_activity in ("sleep", "nap") and member.energy < 55
             )
             urgent_food = member.hunger < 30 or (
-                member.planned_activity in ("cook", "snack") and member.hunger < 70
+                member.planned_activity in ("cook", "snack", EAT_BOWL)
+                and member.hunger < 70
             )
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
@@ -532,6 +615,34 @@ class SnapshotMixin:
                 )
             )
             current_room_id, refuge_ended = base_room(member)
+            if (
+                member.kind in PET_KINDS
+                and urgent_food
+                and not urgent_sleep
+                and not pinned
+                and reaction is None
+                and not member.refuge
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+            ):
+                # A hungry pet goes to a bowl with food: this room's, else the
+                # first room (by ID) that has one. With none, the usual way of
+                # eating stays as it was. Only the plan is moved: shared-time
+                # accounting (advance_social) keeps the schedule's room rule, so a
+                # meal in another room counts its time with the schedule's room for
+                # the roughly 80 minutes it lasts (a known, documented difference).
+                fed = sorted(
+                    (
+                        item
+                        for item in bowl_items.values()
+                        if item.room_id in self.apartment.spaces
+                        and not seats.full(item, member.id)
+                        and bowl_has_food(item, member.id)
+                    ),
+                    key=lambda item: item.id,
+                )
+                if fed and all(item.room_id != current_room_id for item in fed):
+                    current_room_id = fed[0].room_id
             if (
                 wants_mirror
                 and not member.refuge
@@ -728,7 +839,16 @@ class SnapshotMixin:
                     seats.take(mirror, member.id)
                 else:
                     leisure = dict(
-                        windows=bool(room_windows), fun_only=routine == "play"
+                        windows=bool(room_windows),
+                        fun_only=routine == "play",
+                        refill=frozenset(
+                            item.id
+                            for item in room_items
+                            if item.kind == "pet_bowl"
+                            and bowl_wants_food(item, member.id)
+                        )
+                        if member.kind not in PET_KINDS
+                        else frozenset(),
                     )
                     activity, target_item = _leisure_target(
                         room_items, seats, member, slot, **leisure
@@ -854,6 +974,39 @@ class SnapshotMixin:
                         None,
                         None,
                     )
+
+            if activity == REFILL_BOWL and target_item is not None:
+                # One pourer at a bowl; taken, the resident just does something else.
+                if seats.full(target_item, member.id):
+                    activity, target_item = "rest", None
+                else:
+                    seats.take(target_item, member.id)
+                    levels[target_item.id] = BOWL_FULL
+                    pours[target_item.id] = member.id
+            elif (
+                activity == "cook"
+                and member.kind in PET_KINDS
+                and reaction is None
+                and coping is None
+            ):
+                # A hungry pet eats at a bowl that has food and is not in use;
+                # without one it eats the way it always did (hunger recovers alike).
+                bowl = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == "pet_bowl"
+                        and not seats.full(item, member.id)
+                        and bowl_has_food(item, member.id)
+                    ),
+                    None,
+                )
+                if bowl is not None:
+                    activity, target_item = EAT_BOWL, bowl
+                    seats.take(bowl, member.id)
+                    if member.id not in logged(bowl.id)["eaters"]:
+                        levels[bowl.id] = max(0, levels[bowl.id] - BOWL_BITE)
+                    meals.setdefault(bowl.id, set()).add(member.id)
 
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
@@ -985,6 +1138,8 @@ class SnapshotMixin:
                     y = min(84, y + 18)
                 elif target_item.kind == "table":
                     y += 24 if y <= 60 else -24
+                elif target_item.kind == "pet_bowl":
+                    y = min(84, y + 8)
                 elif target_item.kind in (
                     "kitchen_counter",
                     "bookcase",
@@ -1097,6 +1252,25 @@ class SnapshotMixin:
         if slot_base % 3 != 1:
             _pair_friends(awake)
         if update_plan:
+            for bowl_id in meals.keys() | pours.keys():
+                entry = logged(bowl_id)
+                entry["eaters"] = entry["eaters"] | meals.get(bowl_id, set())
+                entry["refiller"] = pours.get(bowl_id, entry["refiller"])
+                bowl_log[bowl_id] = entry
+            for bowl_id in [key for key in bowl_log if key not in bowl_items]:
+                del bowl_log[bowl_id]
+            for bowl_id, level in levels.items():
+                before = self.apartment.bowl_level(bowl_id)
+                if level != before:
+                    self.apartment.set_bowl_level(bowl_id, level)
+                    # A bite is not worth a write: the level rides the next save.
+                    # A pour, an empty bowl and crossing the refill line are.
+                    if (
+                        bowl_id in pours
+                        or level == 0
+                        or (before > BOWL_LOW) != (level > BOWL_LOW)
+                    ):
+                        self._world_dirty = True
             # Only a plan tick moves the memory: repeated reads of the same
             # state then give identical seats however often they happen.
             self._seat_memory = {
@@ -1113,7 +1287,7 @@ class SnapshotMixin:
             for item in self.apartment.furniture.values()
             if item.kind in LEISURE_ACTIVITIES
             or item.kind in CHORES
-            or item.kind in ("bed", "tv", "fridge")
+            or item.kind in ("bed", "tv", "fridge", "pet_bowl")
         }
         destinations.update(res.room_id for res in self.apartment.residents.values())
         return [key for key in self.apartment.spaces if key in destinations]
@@ -1441,6 +1615,8 @@ class SnapshotMixin:
             }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        # The residents' plan may just have changed what is in a bowl.
+        data["bowls"] = dict(self.apartment.bowls)
         eligible = self._request_eligible()
         data["request_eligible"] = eligible
         return data

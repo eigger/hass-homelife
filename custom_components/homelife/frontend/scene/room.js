@@ -39,7 +39,18 @@ export function edgesFor(spaces) {
   return [...edges.values()];
 }
 
+// The share of a full pet bowl (0..1) the saved level stands for; no level means full.
+export function bowlFraction(world, id) {
+  const level = world?.bowls?.[id];
+  return Number.isFinite(level) ? Math.max(0, Math.min(100, level)) / 100 : 1;
+}
+
 export class SceneRoomMethods {
+  // Food in each bowl follows the saved level; the mound is only scaled, never rebuilt.
+  _syncBowls(world) {
+    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setLevel?.(bowlFraction(world, id));
+  }
+
   setRoom(room, selection) {
     const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
     const previousResidents = new Map([...this.residentGroups].map(([id, info]) => [id, {
@@ -698,6 +709,7 @@ export class SceneRoomMethods {
     }
 
     this.setResidents(room, previousResidents);
+    this._syncBowls(world);
 
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
@@ -924,6 +936,9 @@ export class SceneRoomMethods {
         }
       }
     }
+
+    // 5b. Pet bowls show the food left in them.
+    this._syncBowls(world);
 
     // 6. Residents
     this.setResidents(room);

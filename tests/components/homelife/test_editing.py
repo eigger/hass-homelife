@@ -1757,3 +1757,32 @@ async def test_full_length_mirror_can_be_added_rotated_and_removed(
     )
     assert apartment["rotations"][item_id] == 90
     assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+
+
+async def test_pet_bowl_can_be_added_rotated_and_removed(hass, entry, hass_ws_client):
+    """The bowl follows the catalogue and drops its food level with the bowl."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="pet_bowl", x=70, y=75
+    )
+    assert added["success"]
+    item_id = added["result"]["item_id"]
+    assert (await _command(client, "rotate_furniture", item_id=item_id, rotation=90))[
+        "success"
+    ]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["furniture_sizes"]["pet_bowl"] == [10, 8]
+    assert any(
+        item["id"] == item_id and item["kind"] == "pet_bowl"
+        for item in apartment["furniture"]
+    )
+    assert apartment["rotations"][item_id] == 90
+    # A new bowl is full: no level is stored until someone eats from it.
+    assert item_id not in apartment["bowls"]
+    runtime = entry.runtime_data
+    runtime.apartment.set_bowl_level(item_id, 12)
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["bowls"][item_id] == 12
+    assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert item_id not in apartment["bowls"]
