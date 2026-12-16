@@ -46,6 +46,7 @@ export class SceneFurnitureMethods {
       if (modelBuilt) {
         liveTarget = modelBuilt.liveTarget;
         g.userData.residentAnchor = modelBuilt.residentAnchor;
+        if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;
       } else if (kind === "rug" || kind === "runner_rug") {
         this._addBox(
           g,

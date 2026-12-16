@@ -838,6 +838,28 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.ok(positions.sofa[0] < -0.18 && positions.sofa[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.dining[0] > 0.34 && positions.dining[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.desk[0] < -0.35 && positions.desk[1] < 0.03, JSON.stringify(positions));
+    // Two residents share the sofa on different seats; the first keeps the single-seat spot.
+    await page.evaluate(() => {
+      const residents = window.fixture.state.apartment.residents;
+      Object.assign(residents.find(({ id }) => id === "p_glasses"), { seat_index: 0 });
+      residents.push({
+        id: "p_guest", kind: "person_casual", name: "Guest", current_room_id: "home", activity: "tv", furniture_id: "f_sofa",
+        furniture_kind: "sofa", x: 25, y: 28, seat_index: 1, color: "#6c92b8", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const groups = document.querySelector("homelife-panel").diorama.renderer.residentGroups;
+      return groups.get("p_guest")?.furnitureId === "f_sofa" && ![...groups.values()].some((entry) => entry.walk);
+    });
+    const seats = await page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const sofa = renderer.furnitureGroups.get("f_sofa").group;
+      const at = (id) => renderer.residentGroups.get(id).group.position.clone().sub(sofa.position).toArray();
+      return { first: at("p_glasses"), second: at("p_guest") };
+    });
+    assert.ok(seats.first[0] < -0.18 && Math.abs(seats.first[0] + seats.second[0]) < 1e-6, JSON.stringify(seats));
+    assert.ok(Math.abs(seats.first[0] - seats.second[0]) > 0.3 && Math.abs(seats.first[1] - seats.second[1]) < 1e-6, JSON.stringify(seats));
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();

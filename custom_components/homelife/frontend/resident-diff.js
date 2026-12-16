@@ -2,7 +2,7 @@
 export function residentVisual(member) {
   return {
     pose: JSON.stringify([member.kind, member.color, member.activity, member.furniture_kind]),
-    location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id]),
+    location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id, member.seat_index ?? null]),
   };
 }
 

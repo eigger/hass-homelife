@@ -14,6 +14,53 @@ test("metadata does not change visual state; moves and poses are distinguished",
   assert.equal(planResidentUpdates(initial.next, []).changes[0].kind, "remove");
 });
 
+test("a seat change on the same furniture is a move; seat 0 is not an absent seat", () => {
+  const a = { id: "a", kind: "cat", color: "#fff", activity: "tv", furniture_kind: "sofa", furniture_id: "sofa", current_room_id: "home", x: 50, y: 60, seat_index: 0 };
+  const initial = planResidentUpdates(new Map(), [a]);
+  assert.equal(planResidentUpdates(initial.next, [{ ...a }]).changes.length, 0);
+  assert.equal(planResidentUpdates(initial.next, [{ ...a, seat_index: 1 }]).changes[0].kind, "move");
+  assert.equal(planResidentUpdates(initial.next, [{ ...a, seat_index: null }]).changes[0].kind, "move");
+  const legacy = { ...a }; delete legacy.seat_index;
+  const old = planResidentUpdates(new Map(), [legacy]);
+  assert.equal(planResidentUpdates(old.next, [{ ...legacy, seat_index: null }]).changes.length, 0);
+  assert.equal(planResidentUpdates(old.next, [{ ...legacy, seat_index: 0 }]).changes[0].kind, "move");
+});
+
+test("two residents on one sofa stand on different seats, and a missing seat keeps the old anchor", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.worldOrigin = { cx: 0, cz: 0 };
+  renderer.spacesById = new Map([["home", { id: "home", x: 0, y: 0, width: 4, height: 4 }]]);
+  renderer.residentRoot = new THREE.Group();
+  renderer.houseRoot = new THREE.Group();
+  renderer.residentGroups = new Map(); renderer.residentVisuals = new Map();
+  renderer.animatedTails = []; renderer.sharedMaterials = new Set();
+  renderer.renderer = { shadowMap: { needsUpdate: false } };
+  renderer._buildCharacterGroup = (_kind, _color, x, z, sitting, sleeping, _book, parent) => {
+    const group = new THREE.Group(); parent.add(group);
+    return { group, baseY: 0, baseScale: 1, sleeping, sleepTilt: 0, labelHeight: 0.48 };
+  };
+  const sofa = new THREE.Group();
+  sofa.position.set(2, 0, 2);
+  const anchor = (x) => ({ x, y: 0.2, z: 0.04, yaw: 0 });
+  sofa.userData.residentAnchor = anchor(0.3);
+  sofa.userData.residentSeats = [anchor(0.3), anchor(-0.3)];
+  renderer.furnitureGroups = new Map([["sofa", { group: sofa }]]);
+  const base = { kind: "person_casual", color: "#fff", activity: "tv", furniture_kind: "sofa", furniture_id: "sofa", current_room_id: "home", x: 50, y: 50 };
+  const place = (residents, rotations = {}) => {
+    renderer.setResidents({ id: "home", apartment: {
+      residents, spaces: [...renderer.spacesById.values()], rotations, furniture_sizes: {},
+      furniture: [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }],
+    } });
+    return (id) => renderer.residentGroups.get(id).group.position;
+  };
+  let at = place([{ ...base, id: "a", seat_index: 0 }, { ...base, id: "b", seat_index: 1 }]);
+  assert.ok(Math.abs(at("a").x - 2.3) < 1e-6 && Math.abs(at("b").x - 1.7) < 1e-6);
+  assert.ok(Math.abs(at("a").z - at("b").z) < 1e-6);
+  // Without a seat number the single anchor is used, as for older snapshots.
+  at = place([{ ...base, id: "a" }, { ...base, id: "b", seat_index: null }]);
+  assert.ok(Math.abs(at("a").x - 2.3) < 1e-6 && Math.abs(at("b").x - 2.3) < 1e-6);
+});
+
 test("resident updates reuse the house and dispose replaced character resources", () => {
   const renderer = Object.create(Diorama3DRenderer.prototype);
   renderer.worldOrigin = { cx: 0, cz: 0 };
