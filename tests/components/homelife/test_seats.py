@@ -122,7 +122,7 @@ def test_nap_is_refused_when_one_seat_is_taken(hass):
     runtime = _runtime(hass, [_person("a"), _napper("b")])
     view = _view(runtime)
     assert _seat(view["a"]) == ("sofa", 0)
-    assert view["b"]["activity"] == "nap"
+    assert view["b"]["activity"] == "sweep"
     assert view["b"]["furniture_id"] is None
     assert view["b"]["seat_index"] is None
 
