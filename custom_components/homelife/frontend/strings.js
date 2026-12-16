@@ -1010,7 +1010,7 @@ export const messages = {
     emotion_recall_first_request: "추억", thought_recall_first_request: "그날 도와줘서 고마웠어.",
     emotion_recall_first_interaction: "추억", thought_recall_first_interaction: "처음 함께한 시간이 생각나.",
     emotion_story_memory_first_snow: "오늘", thought_story_memory_first_snow: "오늘 처음으로 눈이 왔어. 한참 구경했어.",
-    emotion_story_memory_rain_window: "오늘", thought_story_memory_rain_window: "오늘은 창가에서 비를 오래 봤어.",
+    emotion_story_memory_rain_window: "오늘", thought_story_memory_rain_window: "오늘은 창가에서 비를 봤어.",
     emotion_story_memory_tropical_night: "오늘", thought_story_memory_tropical_night: "무더운 밤이라 잠들기 힘들었어.",
     emotion_story_memory_first_music: "오늘", thought_story_memory_first_music: "오늘 처음으로 같이 음악을 들었어.",
     emotion_story_memory_first_request: "오늘", thought_story_memory_first_request: "오늘 네가 도와줘서 정말 좋았어.",

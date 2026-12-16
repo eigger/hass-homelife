@@ -7,7 +7,7 @@ from homeassistant.util import dt as dt_util
 from . import memory_rules
 from .room_perception import SOURCE_REAL, normalize_weather
 
-RAIN_SECONDS = 30 * 60
+RAIN_SECONDS = 55  # One full activity tick of the short visit to the window.
 TROPICAL_SECONDS = 2 * 3600
 MAX_GAP = 5 * 60
 

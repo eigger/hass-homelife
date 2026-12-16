@@ -56,6 +56,37 @@ test("panel keeps startup progress visible until the first home frame", async ()
   }
 });
 
+test("a resident walks to an off-center window and faces it", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const goal = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const { apartment } = state;
+      apartment.openings = [{ id: "rain-window", room_id: "kitchen", side: "east", offset: 0, kind: "window" }];
+      Object.assign(apartment.residents[0], {
+        activity: "window", opening_id: "rain-window", x: 100 - 100 * 0.55 / 2, y: 100 * 0.5 / 3,
+      });
+      publish();
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("cat1");
+      return info.walk?.goal;
+    });
+    assert.ok(Math.abs(goal?.x - 4.45) < 1e-6);
+    assert.ok(Math.abs(goal?.y - 0.5) < 1e-6);
+    const yaw = await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("cat1");
+      return !info?.walk && info?.activity === "window" && info.group.rotation.y;
+    });
+    assert.ok(Math.abs(await yaw.jsonValue() - Math.PI / 2) < 1e-6);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a resident's request is answered in the panel and shown read-only on the card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

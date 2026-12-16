@@ -47,6 +47,11 @@ LEISURE_ACTIVITIES = {
     "table": "play",
 }
 
+# Two 55-second slots at home every 11 minutes in wet weather.
+WEATHER_WATCH_PERIOD = 12
+WEATHER_WATCH_START = 10
+WINDOW_STAND_BACK = 0.55
+
 
 # What a resident does at a computer; the order starts differently per personality.
 COMPUTER_MODES = {
@@ -993,11 +998,6 @@ class SnapshotMixin:
                     and state.state in (STATE_ON, "playing")
                 ]
 
-            def rainy_window(windows):
-                return weather in ("rainy", "pouring", "snowy", "snowy-rainy") and bool(
-                    windows
-                )
-
             def continuing_coffee(items, member=member, slot=slot):
                 return (
                     slot % 2 == 1
@@ -1062,8 +1062,7 @@ class SnapshotMixin:
             def shower_room_preempted(room_id, member=member):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
-                    rainy_window(windows)
-                    or active_tvs(items)
+                    active_tvs(items)
                     or self._resident_device_reaction(items, windows)
                     or continuing_coffee(items)
                     or (
@@ -1208,8 +1207,7 @@ class SnapshotMixin:
                 def wash_preempted(room_id):
                     items, windows, _ = self._room_context(room_id, lit_rooms)
                     return bool(
-                        rainy_window(windows)
-                        or active_tvs(items)
+                        active_tvs(items)
                         or self._resident_device_reaction(items, windows)
                         or continuing_coffee(items)
                     )
@@ -1417,8 +1415,6 @@ class SnapshotMixin:
                     kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
                 coping = {"axis": climate_axis, "kind": kind}
-            elif rainy_window(room_windows):
-                activity = "window"
             elif (
                 not room_lit
                 and mirror is None
@@ -1463,6 +1459,13 @@ class SnapshotMixin:
                     # nothing can replace it unjudged.
                     activity, target_item = "mirror", mirror
                     seats.take(mirror, member.id)
+                elif (
+                    routine == "rest"
+                    and room_windows
+                    and slot % WEATHER_WATCH_PERIOD >= WEATHER_WATCH_START
+                    and weather in ("rainy", "pouring", "snowy", "snowy-rainy")
+                ):
+                    activity = "window"
                 else:
                     leisure = dict(
                         windows=bool(room_windows),
@@ -2045,6 +2048,7 @@ class SnapshotMixin:
                     member.needs_updated_at = now
                 member.planned_activity = activity
 
+            opening_id = None
             if target_item is not None:
                 x = target_item.x
                 y = target_item.y
@@ -2070,16 +2074,17 @@ class SnapshotMixin:
                 furniture_kind = target_item.kind
             elif activity in ("window", "fresh_air") and room_windows:
                 win = target_window or room_windows[0]
-                x = (
-                    50
-                    if win.side in ("north", "south")
-                    else (20 if win.side == "west" else 80)
-                )
-                y = (
-                    50
-                    if win.side in ("east", "west")
-                    else (20 if win.side == "north" else 80)
-                )
+                space = self.apartment.spaces[current_room_id]
+                along = win.offset + 0.5
+                if win.side in ("north", "south"):
+                    x = 100 * along / space.width
+                    depth = 100 * WINDOW_STAND_BACK / space.height
+                    y = depth if win.side == "north" else 100 - depth
+                else:
+                    y = 100 * along / space.height
+                    depth = 100 * WINDOW_STAND_BACK / space.width
+                    x = depth if win.side == "west" else 100 - depth
+                opening_id = win.id
                 furniture_id = None
                 furniture_kind = None
             elif beside_machine is not None:
@@ -2121,6 +2126,7 @@ class SnapshotMixin:
                     "y": y,
                     "furniture_id": furniture_id,
                     "furniture_kind": furniture_kind,
+                    "opening_id": opening_id,
                     "seat_index": seat_index,
                     "computer_mode": _computer_mode(member, slot)
                     if activity == "computer"

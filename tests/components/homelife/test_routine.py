@@ -77,8 +77,8 @@ def test_needs_do_not_depend_on_snapshot_frequency():
 
 
 def test_environment_and_shared_target_positions(hass, monkeypatch):
-    """Weather, comfort, darkness and TV remain meaningful around routines."""
-    from custom_components.homelife.apartment import Furniture, Opening
+    """Comfort, darkness and TV remain meaningful around routines."""
+    from custom_components.homelife.apartment import Furniture
     from custom_components.homelife.room import RoomRuntime
 
     runtime = RoomRuntime(hass)
@@ -88,7 +88,6 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
         for key in ("a", "b")
     }
     runtime.apartment.furniture = {"bed": Furniture("bed", "home", "bed", 50, 50)}
-    runtime.apartment.openings = {"win": Opening("win", "home", "north", 1, "window")}
     _set_temps(monkeypatch, runtime, lambda: {"home": 17})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
     snapshots = runtime._resident_members_snapshot(43200, {"home"})
@@ -106,20 +105,69 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
         runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "hot_rest"
     )
     _set_temps(monkeypatch, runtime, dict)
-    monkeypatch.setattr(runtime, "_weather_condition", lambda: "rainy")
-    # Discomfort fades over time once the room is comfortable again.
-    assert (
-        runtime._resident_members_snapshot(43800, {"home"})[0]["activity"] == "window"
-    )
-    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
-    assert runtime._resident_members_snapshot(43200, set())[0]["activity"] == "sleep"
+    now = 43800  # Let the earlier heat discomfort fade.
+    assert runtime._resident_members_snapshot(now, set())[0]["activity"] == "sleep"
     runtime.apartment.furniture = {"tv": Furniture("tv", "home", "tv", 50, 50)}
     runtime.apartment.bindings = {"furniture:tv": "media_player.tv"}
     hass.states.async_set("media_player.tv", "playing")
-    tv = runtime._resident_members_snapshot(43200, {"home"})[0]
+    tv = runtime._resident_members_snapshot(now, {"home"})[0]
     assert (tv["activity"], tv["furniture_id"], tv["y"]) == ("tv", "tv", 68)
     runtime.apartment.furniture = {"seat": Furniture("seat", "home", "chair", 50, 50)}
-    assert runtime._resident_members_snapshot(43200, {"home"})[0]["activity"] == "sit"
+    assert runtime._resident_members_snapshot(now, {"home"})[0]["activity"] == "sit"
+
+
+def test_rain_watch_uses_the_window_and_gives_way_to_routines(hass, monkeypatch):
+    """Persistent rain permits brief window visits, sitting and sleep."""
+    from datetime import UTC, datetime
+
+    from homeassistant.core import State
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homelife.apartment import Furniture, Opening
+    from custom_components.homelife.room import RoomRuntime
+
+    monkeypatch.setattr(dt_util, "as_local", lambda value: value)
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {
+        key: runtime.apartment.spaces[key] for key in ("home", "kitchen")
+    }
+    now = 44055
+    runtime.apartment.residents = {
+        "a": ResidentMember("a", "A", "cat", "home", needs_updated_at=now),
+        "b": ResidentMember("b", "B", "cat", "kitchen", needs_updated_at=now),
+    }
+    runtime.apartment.furniture = {
+        "sofa": Furniture("sofa", "home", "sofa", 50, 50),
+        "bed": Furniture("bed", "kitchen", "bed", 50, 50),
+    }
+    runtime.apartment.openings = {
+        "north": Opening("north", "home", "north", 2, "window"),
+        "east": Opening("east", "kitchen", "east", 0, "window"),
+    }
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "rainy")
+    weather = State(
+        "weather.test", "rainy", last_updated=datetime.fromtimestamp(now, UTC)
+    )
+    monkeypatch.setattr(runtime, "_weather_state", lambda: weather)
+
+    lit = {"home", "kitchen"}
+    first, second = runtime._resident_members_snapshot(now, lit)
+    assert (first["activity"], first["opening_id"]) == ("window", "north")
+    assert (second["activity"], second["opening_id"]) == ("window", "east")
+    assert first["x"] == 100 * 2.5 / 3
+    assert first["y"] == 100 * 0.55 / 3
+    assert second["x"] == 100 - 100 * 0.55 / 2
+    assert second["y"] == 100 * 0.5 / 3
+    assert not any(memory["kind"] == "rain_window" for memory in runtime.memories)
+    first, second = runtime._resident_members_snapshot(now + 55, {"home"})
+    assert first["activity"] == "window"
+    assert (second["activity"], second["furniture_id"]) == ("sleep", "bed")
+    assert any(
+        memory["kind"] == "rain_window" and memory["resident_id"] == "a"
+        for memory in runtime.memories
+    )
+    first = runtime._resident_members_snapshot(now + 110, lit)[0]
+    assert (first["activity"], first["furniture_id"]) == ("sit", "sofa")
 
 
 def test_adding_resident_schedules_routine_tick(hass, monkeypatch):
@@ -224,7 +272,8 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
     runtime.apartment.bindings = {"opening:window": "binary_sensor.window"}
     hass.states.async_set("binary_sensor.window", "on", {"device_class": "window"})
     resident = runtime._resident_members_snapshot(43200, {"home"})[0]
-    assert (resident["activity"], resident["x"]) == ("fresh_air", 80)
+    assert (resident["activity"], resident["opening_id"]) == ("fresh_air", "window")
+    assert (resident["x"], resident["y"]) == (100 - 100 * 0.55 / 3, 50)
     hass.states.async_set("binary_sensor.window", "off", {"device_class": "window"})
     assert (
         runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
