@@ -113,3 +113,14 @@ test("a computer is approached from the front", () => {
   const behind = residentRoute(world, { ...start, y: 0.4 }, goal, { goalFurnitureId: "pc", approach: { x: 1.5, y: 1.4 } });
   assert.ok(near(behind), JSON.stringify(behind));
 });
+
+test("leaving a computer first steps out on the stool side", () => {
+  const world = {
+    spaces: [{ id: "a", x: 0, y: 0, width: 3, height: 3 }], doors: [], rotations: {}, furniture_sizes: { computer: [30, 18] },
+    furniture: [{ id: "pc", kind: "computer", room_id: "a", x: 50, y: 30 }],
+  };
+  const start = { roomId: "a", x: 1.5, y: 1.05, furnitureId: "pc" };
+  const goal = { roomId: "a", x: 0.5, y: 0.45 };
+  const out = residentRoute(world, start, goal, { departure: { x: 1.5, y: 1.4 } });
+  assert.ok(out.length > 1 && out[0].y > 1.2, JSON.stringify(out));
+});

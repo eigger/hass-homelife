@@ -26,7 +26,7 @@ function intersects(a, b, box) {
 
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
-export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, lamp } = {}) {
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, lamp } = {}) {
   const inset = WALL_T / 2 + radius + 0.02;
   const rooms = new Map();
   const furniture = furnitureIncludingPlacedLamp(world, lamp);
@@ -162,7 +162,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   }
 
   const source = sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
-    ? connect(sourceRoom, start, start.furnitureId)
+    ? connect(sourceRoom, start, start.furnitureId, departure)
     : sourceRoom.doorStart;
   if (!source) return null;
   const open = [{ node: source, score: distance(source, target) }];

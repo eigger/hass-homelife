@@ -155,7 +155,8 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
     if not fun_only:
         # A quiet reading corner supports the existing light-response routine.
         if member.personality == "calm" and all(
-            item.kind in ("desk", "chair", "bookcase", "bed") for item in free
+            item.kind in ("desk", "chair", "bookcase", "bed", "computer")
+            for item in free
         ):
             reader = next(
                 (item for item in choices if item.kind in READING_KINDS), None
@@ -636,6 +637,35 @@ class SnapshotMixin:
                 if target_item:
                     seats.take(target_item, member.id, whole=True)
 
+            if activity == "computer":
+                # One seat at the monitor; without a free computer, read at a desk
+                # (before darkness coping, so that read is judged like any other).
+                if (
+                    target_item is None
+                    or target_item.kind != "computer"
+                    or seats.full(target_item, member.id)
+                ):
+                    target_item = next(
+                        (
+                            item
+                            for item in room_items
+                            if item.kind == "computer"
+                            and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                if target_item is None:
+                    target_item = next(
+                        (
+                            item
+                            for kind in READING_KINDS
+                            for item in room_items
+                            if item.kind == kind and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                    activity = "read" if target_item else "rest"
+
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
                     self._cope_with_darkness(
@@ -684,33 +714,6 @@ class SnapshotMixin:
                     )
                     if station:
                         target_item = station
-            if activity == "computer":
-                # One seat at the monitor; without a free computer, read at a desk.
-                if (
-                    target_item is None
-                    or target_item.kind != "computer"
-                    or seats.full(target_item, member.id)
-                ):
-                    target_item = next(
-                        (
-                            item
-                            for item in room_items
-                            if item.kind == "computer"
-                            and not seats.full(item, member.id)
-                        ),
-                        None,
-                    )
-                if target_item is None or member.kind in PET_KINDS:
-                    target_item = next(
-                        (
-                            item
-                            for kind in READING_KINDS
-                            for item in room_items
-                            if item.kind == kind and not seats.full(item, member.id)
-                        ),
-                        None,
-                    )
-                    activity = "read" if target_item else "rest"
             planned = activity
             if activity in exclusive:
                 if target_item is None or seats.full(target_item, member.id):

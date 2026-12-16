@@ -240,7 +240,12 @@ export class SceneCharacterMethods {
       // A computer is used from its stool: walk up to it from the front, never from behind the desk.
       const approach = wantedFurniture && furniture.kind === "computer"
         ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 } : undefined;
-      const route = atSamePose ? [goal] : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, lamp: room.lamp });
+      // Leaving a computer starts on the stool side as well.
+      const leaving = start?.furnitureId && (world.furniture ?? []).find((item) => item.id === start.furnitureId)?.kind === "computer"
+        ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
+      const departure = leaving === null ? undefined
+        : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
+      const route = atSamePose ? [goal] : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, departure, lamp: room.lamp });
       let furnitureId = wantedFurniture;
       let seated = sitting;
       if (!route) {

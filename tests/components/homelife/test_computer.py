@@ -9,7 +9,7 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.room import RoomRuntime
 
-DAY = 86400 + 55 * 13  # Afternoon on the test clock; plan slot 1680 for resident "a".
+DAY = 86400 + 55 * 13  # 00:11 UTC, afternoon only under the fixture time zone.
 
 
 def _runtime(hass, residents, kinds=("computer",)):
@@ -109,7 +109,12 @@ def test_other_activities_have_no_mode(hass):
 
 
 def test_occupied_computer_sends_the_second_resident_to_a_desk(hass):
-    runtime = _runtime(hass, [_person("a"), _person("b")], ("computer", "desk"))
+    # Playful residents: calm ones keep their reading corner when a desk is free.
+    runtime = _runtime(
+        hass,
+        [_person("a", personality="playful"), _person("b", personality="playful")],
+        ("computer", "desk"),
+    )
     seen = False
     for step in range(400):
         view = _evaluate(runtime, DAY + 55 * step)
@@ -160,3 +165,34 @@ def test_using_a_computer_calls_no_services(hass):
     assert times
     runtime._evaluate_residents(times[0], {"home"}, update_plan=True)
     assert calls == []
+
+
+def test_desk_fallback_reading_in_the_dark_gets_dark_coping(hass):
+    """The read that replaces a taken computer is judged like any other read."""
+    traits = {
+        "sociability": 0.1,
+        "activity": 0.1,
+        "sensitivity": 0.9,
+        "independence": 0.9,
+        "curiosity": 0.2,
+    }
+    runtime = _runtime(
+        hass,
+        [_person("a", personality="playful"), _person("b", personality="playful")],
+        ("computer", "desk"),
+    )
+    runtime.apartment.residents["b"].traits = traits
+    for step in range(400):
+        now = DAY + 55 * step
+        view = _evaluate(runtime, now)
+        if (view["a"]["activity"], view["b"]["activity"]) == ("computer", "read"):
+            break
+    else:
+        raise AssertionError("no time with a computer user and a desk reader")
+    dark = {
+        item["id"]: item
+        for item in runtime._evaluate_residents(now, set(), update_plan=True)
+    }
+    assert dark["a"]["activity"] == "computer"
+    assert dark["b"]["coping"] == {"axis": "dark", "kind": "dark_switch"}
+    assert dark["b"]["activity"] == "rest"
