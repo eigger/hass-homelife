@@ -867,6 +867,20 @@ export class SceneRoomMethods {
         target.topRingMat.emissive.set(purOn ? "#55db98" : "#000000");
         target.topRingMat.emissiveIntensity = purOn ? 0.9 : 0;
         if (target.breezeGroup) target.breezeGroup.visible = purOn;
+      } else if (target.kind === "thermometer") {
+        // The column follows a real, fresh reading only; any other binding or none rests at neutral.
+        target.setReading(binding?.reading?.value ?? null);
+      } else if (target.kind === "humidifier") {
+        const unitOn = binding?.state === "on";
+        const drying = binding?.device_class === "dehumidifier";
+        target.ledMat.color.set(unitOn ? (drying ? "#ffd27a" : "#74e4ff") : "#89949e");
+        target.ledMat.emissive.set(unitOn ? (drying ? "#ffb23e" : "#5cd8ff") : "#000000");
+        target.ledMat.emissiveIntensity = unitOn ? 1.1 : 0;
+        target.mist.visible = unitOn && !drying;
+      } else if (target.kind === "fan") {
+        if (target.breezeGroup) {
+          target.breezeGroup.visible = Boolean(binding && ["on", "auto"].includes(binding.state));
+        }
       } else if (target.kind === "floor_lamp" || target.kind === "practical_lamp") {
         if (target.outerShadeMat) {
           target.outerShadeMat.color.set(effectiveLit ? "#fff3db" : "#d9d2c5");

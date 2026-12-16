@@ -24,6 +24,9 @@ const DEFAULT_DOMAIN_BY_KIND = {
   door: "binary_sensor",
   air_conditioner: "climate",
   air_purifier: "fan",
+  thermometer: "sensor",
+  humidifier: "humidifier",
+  fan: "fan",
   tv: "media_player",
   plant: "sensor",
 };
@@ -58,6 +61,8 @@ export class ViewObjectMethods {
       const unit = binding.unit || "";
       return `${stateText} · ${binding.current_temperature}${unit}`;
     }
+    // A thermometer's reading that is too old to show is said to be outdated.
+    if (binding.reading?.stale) return `${stateText} (${this.copy.readingStale ?? "outdated"})`;
     return binding.unit && !["unavailable", "unknown"].includes(raw)
       ? `${stateText} ${binding.unit}`
       : stateText;

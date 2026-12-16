@@ -34,13 +34,15 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
   const nod = speaking ? 0.12 * Math.sin(time * 6) : 0;
   const computing = activity === "computer";
+  // Refilling a humidifier or emptying a dehumidifier tank: leaning over the unit, hands out in front.
+  const tankChore = activity === "refill_water" || activity === "empty_tank";
   const cooling = active && activity === "hot_rest";
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
   const dozing = activity === "nap" && sitting && !rig.pet;
   const lounging = reclined && !computing && !dozing;
   const pitch = focused ? -0.3 : dozing ? 0.4 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
-    : active && activity === "refill_bowl" ? 0.34
+    : active && (activity === "refill_bowl" || tankChore) ? 0.34
     : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14
     : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
   const coffee = activity === "coffee";
@@ -64,7 +66,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     if (activity === "sweep") {
       rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
-    } else if (activity === "refill_bowl") {
+    } else if (activity === "refill_bowl" || activity === "refill_water") {
       // The food bag is held out over the bowl and tipped to pour.
       rig.prop.position.set(0, 0.2, 0.135);
       rig.prop.rotation.set(0.85 + chore * 0.08, 0, 0);
@@ -188,7 +190,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
       : reclined && dozing ? -0.4
       : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)
-      : activity === "refill_bowl" && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
+      : (activity === "refill_bowl" || tankChore) && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }
