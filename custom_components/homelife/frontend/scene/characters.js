@@ -507,13 +507,16 @@ export class SceneCharacterMethods {
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
     const maxSpeed = (walk.cleaning ? 0.33 : 0.85) * residentPace(info.personality);
-    let distanceLeft = 0;
-    let x = info.group.position.x + cx, z = info.group.position.z + cz;
-    for (let i = walk.index; i < walk.points.length; i++) {
-      const point = walk.points[i];
-      distanceLeft += Math.hypot(point.x - x, point.y - z);
-      x = point.x; z = point.y;
+    if (!walk.remainingLengths) {
+      walk.remainingLengths = new Array(walk.points.length).fill(0);
+      for (let i = walk.points.length - 2; i >= 0; i--) {
+        const a = walk.points[i], b = walk.points[i + 1];
+        walk.remainingLengths[i] = walk.remainingLengths[i + 1] + Math.hypot(b.x - a.x, b.y - a.y);
+      }
     }
+    const next = walk.points[walk.index];
+    const firstDistance = next ? Math.hypot(next.x - cx - info.group.position.x, next.y - cz - info.group.position.z) : 0;
+    const distanceLeft = (firstDistance < 1e-6 ? 0 : firstDistance) + (walk.remainingLengths[walk.index] ?? 0);
     const acceleration = 2.5;
     const speed = Math.min(maxSpeed, Math.sqrt(2 * acceleration * distanceLeft), (walk.speed ?? 0) + acceleration * Math.max(0, dt));
     walk.speed = speed;
@@ -524,7 +527,8 @@ export class SceneCharacterMethods {
       const point = walk.points[walk.index];
       const dx = point.x - cx - info.group.position.x;
       const dz = point.y - cz - info.group.position.z;
-      const distance = Math.hypot(dx, dz);
+      const rawDistance = Math.hypot(dx, dz);
+      const distance = rawDistance < 1e-6 ? 0 : rawDistance;
       if (distance > 0.001) {
         const targetYaw = Math.atan2(dx, dz);
         if (animateMotion) {

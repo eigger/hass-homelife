@@ -63,6 +63,21 @@ test("walking accelerates and slows, advances gait by distance, and reduced moti
   assert.equal(reduced.group.rotation.y, Math.PI);
 });
 
+test("walks arrive at nearby goals with a shifted world origin", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.worldOrigin = { cx: 2, cz: 0 };
+  renderer.renderer = { shadowMap: {} };
+  renderer.updateShowerEffects = () => {};
+  for (let n = 1; n <= 200; n++) {
+    const goal = { x: 2 + n / 100, y: 0 };
+    const group = new THREE.Group();
+    const info = { group, baseY: 0, sleepTilt: 0, finalRotation: 0, walk: { points: [goal], index: 0, goal } };
+    for (let frame = 0; frame < 300 && info.walk; frame++) renderer.advanceResidentWalk(info, 1 / 30, true);
+    assert.equal(info.walk, null, `goal ${goal.x}`);
+    assert.ok(Math.abs(group.position.x - (goal.x - 2)) < 1e-9);
+  }
+});
+
 test("metadata does not change visual state; moves and poses are distinguished", () => {
   const a = { id: "a", kind: "cat", color: "#fff", activity: "rest", current_room_id: "home", x: 40, y: 50 };
   const initial = planResidentUpdates(new Map(), [a]);
