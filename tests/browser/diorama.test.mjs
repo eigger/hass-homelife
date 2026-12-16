@@ -1012,6 +1012,85 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.activity === "rest");
+    // Pet bowl: the food follows the saved level live, the cat eats with its head down, a person pours from a bag.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_bowl", kind: "pet_bowl", room_id: "home", x: 86, y: 46 });
+      state.furniture_sizes.pet_bowl = [10, 8];
+      state.bowls = { f_bowl: 80 };
+      state.residents.push({
+        id: "r_eater", kind: "dog", name: "Bori", current_room_id: "home", activity: "eat_bowl", furniture_id: "f_bowl",
+        furniture_kind: "pet_bowl", x: 86, y: 58, seat_index: null, color: "#c98b55", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    const bowlState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const bowl = renderer.furnitureGroups.get("f_bowl")?.group;
+      let food = null;
+      bowl?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      const info = (id) => renderer.residentGroups.get(id);
+      const facing = (id) => {
+        const body = info(id)?.group;
+        if (!bowl || !body) return null;
+        const toward = Math.atan2(bowl.position.x - body.position.x, bowl.position.z - body.position.z);
+        return Math.abs(Math.atan2(Math.sin(body.rotation.y - toward), Math.cos(body.rotation.y - toward)));
+      };
+      const rig = (id) => info(id)?.group.userData.rig;
+      return {
+        food: food ? { visible: food.visible, height: food.scale.y } : null,
+        dog: { furnitureId: info("r_eater")?.furnitureId, walking: Boolean(info("r_eater")?.walk), headDown: rig("r_eater")?.petPose.head.rotation.x, headY: rig("r_eater")?.petPose.head.position.y, facing: facing("r_eater") },
+        pourer: { furnitureId: info("p_pourer")?.furnitureId, walking: Boolean(info("p_pourer")?.walk), prop: rig("p_pourer")?.prop ? { visible: rig("p_pourer").prop.visible, tilt: rig("p_pourer").prop.rotation.x } : null, facing: facing("p_pourer") },
+      };
+    });
+    await page.waitForFunction(() => {
+      const cat = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("r_eater");
+      return cat?.activity === "eat_bowl" && cat.furnitureId === "f_bowl" && !cat.walk;
+    });
+    let bowl = await bowlState();
+    assert.ok(bowl.food?.visible && bowl.dog.headDown > 0.8 && bowl.dog.headY < 0.15 && bowl.dog.facing < 0.35, JSON.stringify(bowl));
+    const eightyPercent = bowl.food.height;
+    // The level drops without any rebuild of the room or the resident: only the mound shrinks.
+    await page.evaluate(() => { window.fixture.state.apartment.bowls = { f_bowl: 20 }; window.fixture.publish(); });
+    await page.waitForFunction((height) => {
+      const bowlGroup = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_bowl")?.group;
+      let food = null;
+      bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      return food && food.scale.y < height * 0.6;
+    }, eightyPercent);
+    await page.evaluate(() => { window.fixture.state.apartment.bowls = { f_bowl: 0 }; window.fixture.publish(); });
+    await page.waitForFunction(() => {
+      const bowlGroup = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_bowl")?.group;
+      let food = null;
+      bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      return food && !food.visible;
+    });
+    // A person fills the empty bowl from a bag, leaning over it; the cat has gone off to rest.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "r_eater");
+      state.residents.push({
+        id: "p_pourer", kind: "person_casual", name: "Pourer", current_room_id: "home", activity: "refill_bowl", furniture_id: "f_bowl",
+        furniture_kind: "pet_bowl", x: 86, y: 58, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true },
+      });
+      state.bowls = {};
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_pourer");
+      return guest?.activity === "refill_bowl" && guest.furnitureId === "f_bowl" && !guest.walk;
+    });
+    bowl = await bowlState();
+    assert.ok(bowl.food?.visible && bowl.food.height > eightyPercent, JSON.stringify(bowl));
+    assert.ok(bowl.pourer.prop?.visible && bowl.pourer.prop.tilt > 0.6 && bowl.pourer.facing < 0.35, JSON.stringify(bowl));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "p_pourer");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_bowl");
+      state.bowls = {};
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_pourer"));
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();

@@ -56,6 +56,7 @@ FURNITURE_SIZES = {
     "computer": (30, 18),
     "coffee_machine": (16, 14),
     "full_length_mirror": (12, 6),
+    "pet_bowl": (10, 8),
     "table": (31, 26),
     "dining_table": (34, 26),
     "bookcase": (30, 15),
@@ -74,6 +75,8 @@ FURNITURE_SIZES = {
     "plant": (16, 16),
     "floor_lamp": (14, 14),
 }
+# A pet bowl holds 0-100 portions of food; one that was never touched is full.
+BOWL_FULL = 100
 WALKABLE_FURNITURE = {"rug", "runner_rug"}
 FURNITURE_WALL_CLEARANCE = 0.10
 OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
@@ -253,6 +256,9 @@ class Apartment:
     residents: dict[str, ResidentMember] = field(default_factory=dict)
     # Objects residents may ask about: {"furniture:<id>" | "opening:<id>" | "light:<id>": [kinds]}.
     requestable: dict[str, list[str]] = field(default_factory=dict)
+    # Food left in each pet bowl (furniture ID -> 0..BOWL_FULL); a bowl without an
+    # entry is full, so old saves and new bowls need no migration.
+    bowls: dict[str, int] = field(default_factory=dict)
 
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
@@ -377,10 +383,34 @@ class Apartment:
             labels,
             residents,
             safety.clean_requestable(data.get("requestable")),
+            cls._restore_bowls(data.get("bowls")),
         )
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
         return apartment
+
+    @staticmethod
+    def _restore_bowls(raw) -> dict[str, int]:
+        """Keep only sane saved bowl levels; anything else means a full bowl."""
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(key): max(0, min(BOWL_FULL, value))
+            for key, value in raw.items()
+            if type(value) is int and value != BOWL_FULL
+        }
+
+    def bowl_level(self, item_id: str) -> int:
+        """Food in one pet bowl; a bowl nobody has eaten from is full."""
+        return self.bowls.get(item_id, BOWL_FULL)
+
+    def set_bowl_level(self, item_id: str, level: int) -> None:
+        """Remember the food left in a bowl (a full bowl needs no entry)."""
+        level = max(0, min(BOWL_FULL, int(level)))
+        if level == BOWL_FULL:
+            self.bowls.pop(item_id, None)
+        else:
+            self.bowls[item_id] = level
 
     @staticmethod
     def _restore_space(item: dict) -> Space:
@@ -491,6 +521,7 @@ class Apartment:
             ],
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
+            "bowls": dict(self.bowls),
             "labels": dict(self.labels),
             "residents": [asdict(member) for member in self.residents.values()],
             "requestable": {
@@ -949,6 +980,13 @@ class Apartment:
             item_id: rot
             for item_id, rot in self.rotations.items()
             if item_id in self.furniture and rot in VALID_ROTATIONS and rot != 0
+        }
+        self.bowls = {
+            item_id: level
+            for item_id, level in self.bowls.items()
+            if (item := self.furniture.get(item_id)) is not None
+            and item.kind == "pet_bowl"
+            and 0 <= level < BOWL_FULL
         }
         self.labels = {
             key: label

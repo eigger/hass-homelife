@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "air_conditioner",
     "air_purifier", "washer", "bathtub", "coffee_machine",
   ],
-  props: ["plant", "rug", "runner_rug"],
+  props: ["plant", "rug", "runner_rug", "pet_bowl"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -22,6 +22,7 @@ const OBJECT_SVG = {
   computer: '<rect x="5" y="3" width="14" height="10" rx="1.2"/><path d="M12 13v3M8 16h8M3 20h18M7 8h6"/>',
   coffee_machine: '<rect x="6" y="3" width="12" height="13" rx="1.5"/><path d="M6 7h12M10 16v2M14 16v2M8 20h8"/><path d="M10 11h4v2h-4z"/>',
   full_length_mirror: '<rect x="7" y="2" width="10" height="17" rx="5"/><path d="M10 6l2-1M10 10l4-3M8 21h8M12 19v2"/>',
+  pet_bowl: '<path d="M4 11h16l-2 7a2 2 0 0 1-2 1.5H8A2 2 0 0 1 6 18z"/><path d="M7 11c0-2 2-3.5 5-3.5s5 1.5 5 3.5M9.5 14.5h.01M12.5 15.5h.01M14.5 13.5h.01"/>',
   dining_table: '<ellipse cx="12" cy="11" rx="7" ry="4"/><path d="M12 15v5M8 20h8M3 9v5M21 9v5"/>',
   console: '<rect x="4" y="8" width="16" height="9" rx="1"/><path d="M4 12h16M7 17v3M17 17v3"/>',
   sofa: '<rect x="3" y="7" width="18" height="5" rx="2"/><rect x="2" y="10" width="20" height="7" rx="2"/><path d="M5 17v2M19 17v2"/>',

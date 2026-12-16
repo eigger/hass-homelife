@@ -54,6 +54,11 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     part(new THREE.CylinderGeometry(0.0085, 0.0105, 0.075, 10), "#8a5a35", 0, 0, 0);
     part(new THREE.BoxGeometry(0.034, 0.016, 0.044), "#c98f5d", 0, 0.0475, 0);
     part(new THREE.BoxGeometry(0.028, 0.012, 0.036), "#f2e8d5", 0, 0.0605, 0);
+  } else if (activity === "refill_bowl") {
+    // A bag of kibble: a tan paper sack with a folded top and a pale label.
+    part(new THREE.BoxGeometry(0.085, 0.12, 0.05), "#b98550", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.087, 0.02, 0.052), "#8f6338", 0, 0.068, 0);
+    part(new THREE.BoxGeometry(0.05, 0.04, 0.004), "#f3e9d6", 0, 0.005, 0.027);
   } else if (activity === "cook" || activity === "snack") {
     const cooking = activity === "cook";
     part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
@@ -243,6 +248,7 @@ export class SceneCharacterMethods {
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "computer" && furniture?.kind === "computer")
         || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
+        || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;

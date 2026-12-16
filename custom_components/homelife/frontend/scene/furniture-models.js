@@ -10,6 +10,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "computer",
   "coffee_machine",
   "full_length_mirror",
+  "pet_bowl",
   "table",
   "dining_table",
   "side_table",
@@ -636,6 +637,62 @@ function buildFullLengthMirror(ctx, g, targetW, targetD, ghost) {
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI } };
 }
 
+// A shallow ceramic dish on the floor with a mound of kibble. The mound is one
+// mesh that setLevel scales (and hides when the bowl is empty), so the food
+// follows the saved level without a rebuild; geometry and materials go with the
+// model tree. Residents stand in front of it, facing it: a pet leans in to eat
+// and a person pours from a bag.
+const BOWL_FOOD_MAX = 0.05;
+
+function buildPetBowl(ctx, g, targetW, targetD, ghost) {
+  const radius = Math.max(0.07, Math.min(targetW, targetD) * 0.42);
+  const wallH = 0.062;
+  if (!ghost) ctx._addShadowBlob(g, radius * 2.8, radius * 2.8, 0, 0, 0.5);
+  // Foot ring, the dish (wide at the rim) and a darker inner floor.
+  const trim = ctx._stdMat("#4f9d94", 0.5);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.62, radius * 0.7, 0.012, 20), trim);
+  foot.position.y = 0.006;
+  g.add(foot);
+  // An open wall, seen from inside as well, so its own material draws both faces.
+  const dishMat = new THREE.MeshStandardMaterial({ color: "#e8ddcc", roughness: 0.45, side: THREE.DoubleSide });
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.66, wallH, 24, 1, true), dishMat);
+    dish.position.y = 0.012 + wallH / 2;
+  dish.castShadow = true;
+  dish.receiveShadow = true;
+  g.add(dish);
+  const inside = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.66, 24), ctx._stdMat("#c9bca8", 0.7));
+  inside.rotation.x = -Math.PI / 2;
+  inside.position.y = 0.016;
+  g.add(inside);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.007, 8, 28), trim);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.012 + wallH;
+  g.add(rim);
+
+  // The kibble: a unit-height cylinder narrowing upwards, scaled to the level.
+  const foodMat = new THREE.MeshStandardMaterial({ color: "#a2663a", roughness: 0.9 });
+  const food = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.72, radius * 0.86, 1, 18), foodMat);
+  food.castShadow = false;
+  g.add(food);
+  const baseY = 0.018;
+  const setLevel = (fraction) => {
+    const level = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 1;
+    food.visible = level > 0.01;
+    const height = Math.max(0.006, level * BOWL_FOOD_MAX);
+    food.scale.set(1, height, 1);
+    food.position.y = baseY + height / 2;
+  };
+  setLevel(1);
+
+  return {
+    liveTarget: null,
+    height: 0.012 + wallH + BOWL_FOOD_MAX * 0.5,
+    setLevel,
+    // Standing spot beside the bowl, turned to face it.
+    residentAnchor: { x: 0, y: 0, z: targetD / 2 + 0.2, yaw: Math.PI },
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1025,6 +1082,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
+  if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);

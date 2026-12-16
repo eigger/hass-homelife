@@ -56,6 +56,8 @@ export function residentThought(member) {
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";
   if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
+  // A meal at the bowl and a refill are what they are doing; hunger is being dealt with.
+  if (member.activity === "eat_bowl" || member.activity === "refill_bowl") return member.activity;
   if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
