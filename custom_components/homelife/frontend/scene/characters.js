@@ -23,7 +23,7 @@ const DEFAULT_ACCENTS = {
 };
 
 // Props belong to the disposable resident tree and only appear at the destination.
-function addChoreProp(group, { activity, id, coffee_stage: coffeeStage }) {
+function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_step: mirrorStep }) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -49,6 +49,11 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage }) {
   } else if (activity === "drink" || (activity === "coffee" && coffeeStage === "sip")) {
     // The cup is carried from the machine to the seat and sipped from.
     prop.add(buildCup());
+  } else if (activity === "mirror" && (mirrorStep ?? "brush") === "brush") {
+    // A hairbrush: wooden handle, a flat head with a row of bristles.
+    part(new THREE.CylinderGeometry(0.0085, 0.0105, 0.075, 10), "#8a5a35", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.034, 0.016, 0.044), "#c98f5d", 0, 0.0475, 0);
+    part(new THREE.BoxGeometry(0.028, 0.012, 0.036), "#f2e8d5", 0, 0.0605, 0);
   } else if (activity === "cook" || activity === "snack") {
     const cooking = activity === "cook";
     part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
@@ -237,6 +242,7 @@ export class SceneCharacterMethods {
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "computer" && furniture?.kind === "computer")
+        || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
@@ -316,6 +322,7 @@ export class SceneCharacterMethods {
       built.activity = member.activity;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
+      built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
@@ -328,7 +335,7 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, reclined: built.reclined, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -396,7 +403,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, reclined: info.reclined, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, reclined: info.reclined, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }

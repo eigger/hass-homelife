@@ -74,6 +74,31 @@ def _coffee_stage(slot: int) -> str:
     return "brew" if slot % 2 == 0 else "sip"
 
 
+# Getting ready at a full-length mirror: three plan ticks, always in this order.
+MIRROR_STEPS = ("brush", "turn", "straighten")
+# A resident's turn at the mirror comes round this often (in plan ticks of 55 s):
+# about every two hours in the morning, every six hours through the rest of the day.
+MIRROR_PERIODS = {"morning": 128, "day": 384}
+
+
+def _mirror_step(slot: int, hour: int) -> str | None:
+    """The grooming step of this plan tick, or None when it is not mirror time.
+
+    Derived from the resident's own slot and the local hour alone, so the same
+    time always gives the same answer and nothing needs to be remembered. The
+    turn starts two ticks into the period, which keeps its three ticks clear of
+    the room visit that falls on ``slot % 4 == 1``.
+    """
+    if 6 <= hour < 10:
+        period = MIRROR_PERIODS["morning"]
+    elif 10 <= hour < 22:
+        period = MIRROR_PERIODS["day"]
+    else:
+        return None
+    offset = slot % period - 2
+    return MIRROR_STEPS[offset] if 0 <= offset < len(MIRROR_STEPS) else None
+
+
 CHORES = {
     "plant": "water_plant",
     "washer": "laundry",
@@ -546,6 +571,7 @@ class SnapshotMixin:
 
             target_item = None
             target_window = None
+            mirror_step = None
             activity = "rest"
             urgent_sleep = member.energy < 25 or (
                 member.planned_activity in ("sleep", "nap") and member.energy < 55
@@ -624,6 +650,28 @@ class SnapshotMixin:
                     # The sip continues the brew of the previous tick: it is not a
                     # fresh pick, and does not need the machine to be free.
                     activity = "coffee"
+                elif (
+                    routine == "rest"
+                    and member.kind not in PET_KINDS
+                    and (mirror_step := _mirror_step(slot, local_hour(now)))
+                    and (
+                        mirror := next(
+                            (
+                                item
+                                for item in room_items
+                                if item.kind == "full_length_mirror"
+                                and not seats.full(item, member.id)
+                            ),
+                            None,
+                        )
+                    )
+                ):
+                    # Getting ready: a free mirror in this room. With none (or
+                    # taken) this branch is skipped and the resident goes on
+                    # with the normal pick, without waiting. Taken here, before
+                    # darkness coping, so nothing can replace it unjudged.
+                    activity, target_item = "mirror", mirror
+                    seats.take(mirror, member.id)
                 else:
                     leisure = dict(
                         windows=bool(room_windows), fun_only=routine == "play"
@@ -891,6 +939,7 @@ class SnapshotMixin:
                     "washer",
                     "bathtub",
                     "coffee_machine",
+                    "full_length_mirror",
                 ) or activity in ("music", "vacuum", "airflow"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
@@ -953,6 +1002,7 @@ class SnapshotMixin:
                     if activity == "computer"
                     else None,
                     "coffee_stage": coffee_stage if activity == "coffee" else None,
+                    "mirror_step": mirror_step if activity == "mirror" else None,
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),

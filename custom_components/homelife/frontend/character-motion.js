@@ -6,8 +6,16 @@ function computerArm(index, mode, moving, time, phase) {
   return -0.8 + flutter(11, index * Math.PI) * 0.09;
 }
 
+// At the mirror the right hand raises the brush, the arms hang for the head turn and rest at the waist to straighten clothes.
+function mirrorArm(index, step, moving, time, phase) {
+  const sway = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
+  if (step === "turn") return -0.12 + sway(1.6) * 0.03;
+  if (step === "straighten") return -0.78 + sway(5, index * Math.PI) * 0.1;
+  return index === 1 ? -2.5 + sway(3.8) * 0.18 : -0.15;
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -26,14 +34,23 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const coffee = activity === "coffee";
   // Coffee: looking down at the machine while it brews, head back a little for the sip.
   const headPitch = active && coffee ? (coffeeStage === "brew" ? 0.2 : -0.1) : pitch;
+  // Grooming: brushing looks up into the mirror, the head sweeps from side to side, straightening looks down at the clothes.
+  const mirror = activity === "mirror";
+  const step = mirror ? mirrorStep ?? "brush" : null;
+  const mirrorPitch = step === "brush" ? -0.05 : step === "straighten" ? 0.22 : 0;
+  const mirrorYaw = active && step === "turn" ? (motion ? Math.sin(time * 1.6 + phase) * 0.6 : 0.55) : 0;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
-  if (rig.head) rig.head.rotation.set(headPitch + nod, turn, tilt, "YXZ");
+  if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = !walking || Boolean(cleaning) || coffee;
     if (activity === "sweep") {
       rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
+    } else if (mirror) {
+      // The brush is held beside the head and strokes down the hair.
+      rig.prop.position.set(0.07, 0.31 - chore * 0.012, 0.075);
+      rig.prop.rotation.set(-0.3, 0, -0.5 + chore * 0.12);
     } else {
       const sip = activity === "drink" || coffee ? (chore + 1) * 0.045 : 0;
       rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
@@ -66,6 +83,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
+      : mirror && !sleeping ? mirrorArm(index, step, motion && !focused, time, phase)
       : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
       : reclined && dozing ? -0.4
       : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)

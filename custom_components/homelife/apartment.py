@@ -55,6 +55,7 @@ FURNITURE_SIZES = {
     "desk": (30, 18),
     "computer": (30, 18),
     "coffee_machine": (16, 14),
+    "full_length_mirror": (12, 6),
     "table": (31, 26),
     "dining_table": (34, 26),
     "bookcase": (30, 15),

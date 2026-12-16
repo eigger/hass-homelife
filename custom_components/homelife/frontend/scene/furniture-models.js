@@ -9,6 +9,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "desk",
   "computer",
   "coffee_machine",
+  "full_length_mirror",
   "table",
   "dining_table",
   "side_table",
@@ -591,6 +592,50 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   return { liveTarget: null, height: standH + bodyH, setBrewing };
 }
 
+// A tall, thin standing mirror in a wooden frame. The glass is only a bright,
+// glossy panel with a soft streak (no reflection pass), so it costs two meshes
+// and the whole model is freed with its tree. Residents stand in front of it.
+function buildFullLengthMirror(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.3, targetW);
+  const d = Math.max(0.14, targetD);
+  const height = 1.3;
+  const frameT = 0.03;
+  const legH = 0.1;
+  const panelH = height - legH - frameT;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 2, 0, 0, 0.45);
+  // Two feet carry the frame.
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(g, 0.035, 0.03, d * 0.95, side * (w / 2 - 0.04), 0.015, 0, ctx.kit.matWoodMid, 0.008);
+    ctx._addBox(g, 0.026, legH, 0.026, side * (w / 2 - 0.04), legH / 2, 0, ctx.kit.matWoodMid);
+  }
+  // Frame: two uprights, top and bottom rails, a rounded back board.
+  const frameBottom = legH;
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(g, frameT, panelH + frameT, 0.05, side * (w / 2 - frameT / 2), frameBottom + (panelH + frameT) / 2, 0, ctx.kit.matWoodLight, 0.008);
+  }
+  for (const y of [frameBottom + frameT / 2, height - frameT / 2]) {
+    ctx._addRoundedBox(g, w, frameT, 0.05, 0, y, 0, ctx.kit.matWoodLight, 0.008);
+  }
+  ctx._addBox(g, w - frameT * 2, panelH - frameT, 0.012, 0, frameBottom + frameT + (panelH - frameT) / 2, -0.014, ctx.kit.matWoodMid);
+
+  // The glass: bright and glossy, with a pale diagonal streak for the "reflection".
+  const glassMat = new THREE.MeshStandardMaterial({ color: "#d9eef5", metalness: 0.85, roughness: 0.06, emissive: "#8db6c6", emissiveIntensity: 0.22 });
+  const glassW = w - frameT * 2;
+  const glassH = panelH - frameT;
+  const glassY = frameBottom + frameT + glassH / 2;
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(glassW, glassH, 0.006), glassMat);
+  glass.position.set(0, glassY, 0.012);
+  g.add(glass);
+  const streakMat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.38, depthWrite: false });
+  const streak = new THREE.Mesh(new THREE.BoxGeometry(glassW * 0.16, glassH * 0.7, 0.002), streakMat);
+  streak.position.set(-glassW * 0.18, glassY + glassH * 0.08, 0.0165);
+  streak.rotation.z = -0.28;
+  g.add(streak);
+
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI } };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -979,6 +1024,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "desk") return buildDesk(ctx, g, targetW, targetD, ghost);
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
+  if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);
