@@ -127,6 +127,32 @@ PET_BED = "pet_bed"
 BED_GAP = 3
 RUG_KINDS = ("rug", "runner_rug")
 
+# A cat tree: a cat that is about to play climbs it, looks round from the top and comes
+# down: three plan ticks, always in this order, as a leisure choice that replaces a
+# floor play (the activity stays "play", so fun recovers exactly as before). Only
+# cats use it (dogs and foxes keep playing on the floor), one cat at a time; a cat
+# that finds it taken just plays as it did, without waiting.
+CAT_TREE = "cat_tree"
+CAT_TREE_STEPS = ("climb", "perch", "descend")
+# A cat's turn at the tree comes round this often (in plan ticks), spread by this many
+# ticks per unit of the cat's seed so housemates do not all want it together. Both are
+# chosen so the three ticks keep the phase of the cat's own slot modulo 4 and never meet
+# the room-visit tick (``slot % 4 == 1``), as the mirror's turn does.
+CAT_TREE_PERIOD = 20
+CAT_TREE_SPREAD = 41
+# Picks a climb never replaces: the cat sleeps when it is sleepy.
+CAT_TREE_KEEPS = frozenset({"sleep", "nap"})
+
+
+def _cat_tree_step(slot: int) -> str | None:
+    """The step of a turn at the cat tree this plan tick belongs to, or None.
+
+    Derived from the cat's own slot alone; whether the turn really runs is decided
+    by the caller (a free tree, an idle pick, and for perch and descend the step
+    before it having really been taken)."""
+    offset = slot % CAT_TREE_PERIOD - 2
+    return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
+
 
 def _pet_spot(items, seats, member, own_bed=None):
     """Where a pet curls up in a room with a pet bed: a free bed (its own one first),
@@ -565,6 +591,49 @@ class SnapshotMixin:
                 return entry
             return None
 
+        # Cat trees. ``tree_log`` (not saved) remembers each cat's last step on a tree:
+        # {cat ID: {"tree", "step", "slot", "prev"}}. A perch or a descent is only ever
+        # shown for a cat whose record from the slot just before says it took the step
+        # before, so a step is never orphaned however the cat was interrupted. The first
+        # plan tick of a slot that records a step freezes it; later re-plans of the slot
+        # read the record from before it (``prev``), so every plan and read of a slot
+        # agrees with it.
+        trees = {
+            item.id: item
+            for item in self.apartment.furniture.values()
+            if item.kind == CAT_TREE
+        }
+        tree_log = getattr(self, "_tree_log", None)
+        if tree_log is None:
+            tree_log = self._tree_log = {}
+
+        def tree_prior(res) -> dict | None:
+            """The cat's last step on a tree as it stood before this slot."""
+            entry = tree_log.get(res.id)
+            if entry and entry["slot"] == slot_base:
+                entry = entry["prev"]
+            if entry and entry["tree"] in trees:
+                return entry
+            return None
+
+        def tree_due(res) -> str | None:
+            """The step of a turn at the tree this cat is due, if it can take it."""
+            if res.kind != "cat" or not trees:
+                return None
+            step = _cat_tree_step(
+                slot_base + CAT_TREE_SPREAD * sum(ord(ch) for ch in res.id)
+            )
+            if step is None or step == CAT_TREE_STEPS[0]:
+                return step
+            before = tree_prior(res)
+            if (
+                before
+                and before["slot"] == slot_base - 1
+                and before["step"] == CAT_TREE_STEPS[CAT_TREE_STEPS.index(step) - 1]
+            ):
+                return step
+            return None
+
         def logged(bowl_id: str) -> dict:
             entry = bowl_log.get(bowl_id)
             if entry and entry["slot"] == slot_base:
@@ -644,6 +713,7 @@ class SnapshotMixin:
                 not continuing_turn(item),
                 not continuing_meal(item),
                 not (item.kind in PET_KINDS and sleeping_run(item)),
+                tree_due(item) in (None, CAT_TREE_STEPS[0]),
                 item.id,
             ),
         ):
@@ -852,6 +922,8 @@ class SnapshotMixin:
             target_item = None
             target_window = None
             activity = "rest"
+            # Whether the activity is a leisure pick (a cat tree may take its place).
+            leisure_pick = False
             # The pet bed this pet has been sleeping in, which it keeps while it can.
             own_run = sleeping_run(member) if member.kind in PET_KINDS else None
             own_bed = own_run["bed"] if own_run else None
@@ -886,6 +958,7 @@ class SnapshotMixin:
                 activity, target_item = _leisure_target(
                     room_items, seats, member, slot, fun_only=True
                 )
+                leisure_pick = True
             elif climate_axis:
                 fallback = f"{climate_axis}_rest"
                 kind = member.discomfort[climate_axis].get("coping") or fallback
@@ -972,6 +1045,37 @@ class SnapshotMixin:
                             own_bed=own_bed,
                             **leisure,
                         )
+                    leisure_pick = True
+            # A cat's turn at a cat tree: a climb takes the place of a floor play, a
+            # perch or a descent follows a climb (or a perch) taken on the tick before
+            # in place of whatever idle choice was made. Nothing else is replaced, so
+            # needs, reactions, climate, darkness and sleep keep their priority.
+            tree_turn = tree_due(member) if leisure_pick else None
+            if tree_turn is not None and (
+                activity == "play"
+                if tree_turn == CAT_TREE_STEPS[0]
+                else activity not in CAT_TREE_KEEPS
+            ):
+                before = tree_prior(member)
+                tree = next(
+                    (
+                        item
+                        for item in sorted(room_items, key=lambda item: item.id)
+                        if item.kind == CAT_TREE
+                        and (
+                            tree_turn == CAT_TREE_STEPS[0] or before["tree"] == item.id
+                        )
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if tree is not None:
+                    activity, target_item = "play", tree
+                    seats.take(tree, member.id)
+                else:
+                    tree_turn = None
+            else:
+                tree_turn = None
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -1253,6 +1357,7 @@ class SnapshotMixin:
                     and pet_beds[run["bed"]].room_id == current_room_id
                     and activity in STRETCH_AFTER
                     and seat_index is None
+                    and tree_turn is None
                     and not (pinned or reaction or coping or climate_axis)
                     and not (urgent_sleep or urgent_food or urgent_fun)
                     and not seats.full(pet_beds[run["bed"]], member.id)
@@ -1277,6 +1382,28 @@ class SnapshotMixin:
                         else None
                     )
                 bed_updates[member.id] = new_record
+            cat_tree_step = None
+            if (
+                tree_turn is not None
+                and activity == "play"
+                and target_item is not None
+                and target_item.kind == CAT_TREE
+            ):
+                # Taken after everything that could still replace the play: the
+                # step shown is the step the record keeps.
+                cat_tree_step = tree_turn
+                if update_plan:
+                    written = tree_log.get(member.id)
+                    if written is None or written["slot"] != slot_base:
+                        before = tree_prior(member)
+                        tree_log[member.id] = {
+                            "tree": target_item.id,
+                            "step": tree_turn,
+                            "slot": slot_base,
+                            "prev": {k: v for k, v in before.items() if k != "prev"}
+                            if before
+                            else None,
+                        }
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
                 climate_coped = False if climate_coped is not None else None
@@ -1409,6 +1536,7 @@ class SnapshotMixin:
                     "coffee_stage": coffee_stage if activity == "coffee" else None,
                     "mirror_step": mirror_step if activity == "mirror" else None,
                     "pet_bed_step": pet_bed_step,
+                    "cat_tree_step": cat_tree_step,
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),
@@ -1441,6 +1569,7 @@ class SnapshotMixin:
                 and not coping
                 and activity not in ("sleep", "nap", "bathe")
                 and pet_bed_step != "stretch"
+                and cat_tree_step is None
             ):
                 awake.append((member, result[-1]))
             if update_plan and not pinned:
@@ -1485,6 +1614,14 @@ class SnapshotMixin:
                 or (entry["state"] == "stretch" and entry["last"] < slot_base)
             ]:
                 del bed_log[pet_id]
+            for cat_id in [
+                key
+                for key, entry in tree_log.items()
+                if key not in self.apartment.residents
+                or entry["tree"] not in trees
+                or entry["slot"] < slot_base - 1
+            ]:
+                del tree_log[cat_id]
             # Only a plan tick moves the memory: repeated reads of the same
             # state then give identical seats however often they happen.
             self._seat_memory = {

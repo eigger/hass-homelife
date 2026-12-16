@@ -15,7 +15,7 @@ function mirrorArm(index, step, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, catTreeStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -69,21 +69,31 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const bedStep = rig.pet && !walking && !sleeping && !focused ? petBedStep : null;
   const circling = bedStep === "circle";
   const stretching = bedStep === "stretch";
+  // On a cat tree a cat climbs up (stretched upward, nose up), sits upright on the top platform
+  // and looks round, and comes down head first with its front paws lower than its back.
+  const treeStep = rig.pet && !walking && !sleeping && !focused ? catTreeStep : null;
+  const climbing = treeStep === "climb";
+  const perching = treeStep === "perch";
+  const descending = treeStep === "descend";
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
     leg.rotation.x = walking ? swing * 0.55 * direction
       : curled ? (index < 2 ? 1.35 : -1.25)
       : stretching ? (index < 2 ? -1.15 : 0.12)
+      : climbing ? (index < 2 ? -1.3 + (motion ? Math.sin(time * 5 + phase) * 0.2 * direction : 0) : 0.3)
+      : perching ? (index < 2 ? 0 : -0.9)
+      : descending ? (index < 2 ? -0.55 : 0.3)
       : circling ? (motion ? Math.sin(time * 7 + phase) * 0.4 * direction : (index % 2 ? 0.3 : -0.3))
       : sitting && !rig.pet ? -Math.PI / 2 : 0;
     if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068;
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
-    body.position.y = curled ? -0.03 : stretching ? -0.012 : 0;
+    body.position.y = curled ? -0.03 : stretching ? -0.012 : perching ? -0.035 : 0;
     // The body twists as the pet turns round; a stretch tips it nose down, back up.
     body.rotation.set(
-      stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0) : 0,
+      stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0)
+        : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : 0,
       circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55) : 0,
       0,
     );
@@ -94,6 +104,16 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       else if (stretching) {
         head.position.set(0, 0.165, 0.105);
         head.rotation.set(0.55, 0, 0);
+      } else if (climbing) {
+        head.position.set(0, 0.235, 0.075);
+        head.rotation.set(-0.5, 0, 0);
+      } else if (perching) {
+        // Looking out over the room: the head turns slowly, held to one side with reduced motion.
+        head.position.set(0, 0.226, 0.07);
+        head.rotation.set(-0.08, motion ? Math.sin(time * 0.9 + phase) * 0.85 : 0.6, 0);
+      } else if (descending) {
+        head.position.set(0, 0.15, 0.11);
+        head.rotation.set(0.95, 0, 0);
       } else if (circling) {
         // Looking back over the shoulder at the spot it is turning around.
         head.rotation.set(0.25, motion ? Math.sin(time * 3.2 + phase + 0.6) * 0.75 : 0.75, 0);

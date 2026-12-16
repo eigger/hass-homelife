@@ -10,6 +10,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
   if (member?.activity === "mirror" && member.mirror_step) return `act_mirror_${member.mirror_step}`;
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
+  if (member?.cat_tree_step) return `act_cat_tree_${member.cat_tree_step}`;
   return `act_${member?.activity}`;
 }
 
@@ -61,6 +62,8 @@ export function residentThought(member) {
   if (member.activity === "eat_bowl" || member.activity === "refill_bowl") return member.activity;
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;
+  // Climbing, looking out from the top and coming down are what the cat is doing right now.
+  if (member.cat_tree_step) return `cat_tree_${member.cat_tree_step}`;
   if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
