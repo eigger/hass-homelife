@@ -236,7 +236,9 @@ export class SceneCharacterMethods {
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
       const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
-      const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing;
+      // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
+      const onPetBed = furniture?.kind === "pet_bed" && PET_KINDS.has(member.kind);
+      const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
@@ -244,6 +246,7 @@ export class SceneCharacterMethods {
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
+        || onPetBed
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "computer" && furniture?.kind === "computer")
@@ -329,6 +332,7 @@ export class SceneCharacterMethods {
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
+      built.petBedStep = onPetBed ? member.pet_bed_step ?? null : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
@@ -341,7 +345,7 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, reclined: built.reclined, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, petBedStep: built.petBedStep, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -409,7 +413,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, reclined: info.reclined, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, reclined: info.reclined, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }

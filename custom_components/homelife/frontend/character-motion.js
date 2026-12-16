@@ -15,7 +15,7 @@ function mirrorArm(index, step, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -64,20 +64,40 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   const swing = motion && walking ? Math.sin(time * 9 + phase) : 0;
   const curled = rig.pet && sleeping && !walking;
+  // At a pet bed a pet circles before lying down (awake, turning on the spot) and stretches after
+  // waking (front legs reaching forward, back raised); curling up is the usual sleeping pose.
+  const bedStep = rig.pet && !walking && !sleeping && !focused ? petBedStep : null;
+  const circling = bedStep === "circle";
+  const stretching = bedStep === "stretch";
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
     leg.rotation.x = walking ? swing * 0.55 * direction
-      : curled ? (index < 2 ? 1.35 : -1.25) : sitting && !rig.pet ? -Math.PI / 2 : 0;
-    if (rig.petPose) leg.position.y = curled ? 0.041 : 0.068;
+      : curled ? (index < 2 ? 1.35 : -1.25)
+      : stretching ? (index < 2 ? -1.15 : 0.12)
+      : circling ? (motion ? Math.sin(time * 7 + phase) * 0.4 * direction : (index % 2 ? 0.3 : -0.3))
+      : sitting && !rig.pet ? -Math.PI / 2 : 0;
+    if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068;
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
-    body.position.y = curled ? -0.03 : 0;
+    body.position.y = curled ? -0.03 : stretching ? -0.012 : 0;
+    // The body twists as the pet turns round; a stretch tips it nose down, back up.
+    body.rotation.set(
+      stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0) : 0,
+      circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55) : 0,
+      0,
+    );
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
     head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
     if (!curled) {
       if (active && activity === "groom") head.rotation.set(0.72 + chore * 0.22, -0.55, 0.22);
-      else if (active && activity === "eat_bowl") {
+      else if (stretching) {
+        head.position.set(0, 0.165, 0.105);
+        head.rotation.set(0.55, 0, 0);
+      } else if (circling) {
+        // Looking back over the shoulder at the spot it is turning around.
+        head.rotation.set(0.25, motion ? Math.sin(time * 3.2 + phase + 0.6) * 0.75 : 0.75, 0);
+      } else if (active && activity === "eat_bowl") {
         // The head goes down to the bowl and bobs a little with each mouthful.
         head.position.set(0, 0.125, 0.118);
         head.rotation.set(0.95 + chore * 0.08, 0, 0);
