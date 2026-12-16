@@ -422,11 +422,12 @@ export class SceneCharacterMethods {
       built.furnitureId = furnitureId;
       built.baseY = target.y + (built.poseBaseY ?? built.baseY);
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
+      built.arrivalTurning = false;
       const initial = built.walk ? (start.furnitureId ? route[0] : start) : goal;
       built.currentRoomId = initial.roomId;
       built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
       built.finalRotation = yaw;
-      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
+      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
@@ -497,7 +498,20 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
-    let remaining = animateMotion ? dt * (walk.cleaning ? 0.33 : 0.85) : Infinity;
+    const maxSpeed = walk.cleaning ? 0.33 : 0.85;
+    let distanceLeft = 0;
+    let x = info.group.position.x + cx, z = info.group.position.z + cz;
+    for (let i = walk.index; i < walk.points.length; i++) {
+      const point = walk.points[i];
+      distanceLeft += Math.hypot(point.x - x, point.y - z);
+      x = point.x; z = point.y;
+    }
+    const acceleration = 2.5;
+    const speed = Math.min(maxSpeed, Math.sqrt(2 * acceleration * distanceLeft), (walk.speed ?? 0) + acceleration * Math.max(0, dt));
+    walk.speed = speed;
+    info.gaitStrength = animateMotion ? speed / maxSpeed : 0;
+    let remaining = animateMotion ? Math.min(distanceLeft, dt * speed) : Infinity;
+    const initialRemaining = remaining;
     while (walk.index < walk.points.length) {
       const point = walk.points[walk.index];
       const dx = point.x - cx - info.group.position.x;
@@ -508,7 +522,7 @@ export class SceneCharacterMethods {
         if (animateMotion) {
           let diff = ((targetYaw - info.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (diff < -Math.PI) diff += Math.PI * 2;
-          info.group.rotation.y += diff * Math.min(1, dt * 10);
+          info.group.rotation.y += diff * (1 - Math.exp(-10 * dt));
         } else {
           info.group.rotation.y = targetYaw;
         }
@@ -516,6 +530,7 @@ export class SceneCharacterMethods {
       if (distance > remaining) {
         info.group.position.x += dx * remaining / distance;
         info.group.position.z += dz * remaining / distance;
+        info.gaitPhase = (info.gaitPhase ?? 0) + initialRemaining * (9 / 0.85);
         return true;
       }
       info.group.position.x = point.x - cx;
@@ -529,10 +544,12 @@ export class SceneCharacterMethods {
       walk.index++;
     }
     info.walk = null;
+    if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * (9 / 0.85);
     info.privacyHeld = false;
     info.group.rotation.x = info.sleepTilt;
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
-    info.group.rotation.y = info.finalRotation;
+    if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
+    else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false });
     this.updateShowerEffects();

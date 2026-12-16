@@ -263,7 +263,12 @@ export class SceneCameraRenderMethods {
         cleaning.delay = 4;
       }
       if (info.walk) this.advanceResidentWalk(info, dt, animateMotion);
-      if (info.walk) residentWalking = true;
+      if (!info.walk && info.arrivalTurning) {
+        const diff = Math.atan2(Math.sin(info.finalRotation - info.group.rotation.y), Math.cos(info.finalRotation - info.group.rotation.y));
+        if (!animateMotion || Math.abs(diff) < 0.002) { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
+        else info.group.rotation.y += diff * (1 - Math.exp(-10 * dt));
+      }
+      if (info.walk || info.arrivalTurning) residentWalking = true;
     }
     const shadowMoving = residentWalking;
     if (shadowRefreshDue({
@@ -297,7 +302,7 @@ export class SceneCameraRenderMethods {
         if (info.walk && attention) {
           info.group.position.y = 0.02;
         } else if (info.walk) {
-          info.group.position.y = 0.02 + Math.abs(Math.sin(t * 9 + idx)) * 0.035;
+          info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * 0.035 * (info.gaitStrength ?? 0);
         } else if (info.sleeping) {
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
         } else {
@@ -306,7 +311,7 @@ export class SceneCameraRenderMethods {
         }
         // A pet at its bed turns right round on the cushion before it lies down.
         if (info.petBedStep === "circle" && !info.walk) info.group.rotation.y = info.finalRotation + (t * 1.7 + idx) % (Math.PI * 2);
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
         idx++;
       }
       updateBallEffects(this, t, true);

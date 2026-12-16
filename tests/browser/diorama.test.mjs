@@ -78,7 +78,7 @@ test("a resident walks to an off-center window and faces it", async () => {
     assert.ok(Math.abs(goal?.y - 0.5) < 1e-6);
     const yaw = await page.waitForFunction(() => {
       const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("cat1");
-      return !info?.walk && info?.activity === "window" && info.group.rotation.y;
+      return !info?.walk && !info?.arrivalTurning && info?.activity === "window" && info.group.rotation.y;
     });
     assert.ok(Math.abs(await yaw.jsonValue() - Math.PI / 2) < 1e-6);
   } finally {

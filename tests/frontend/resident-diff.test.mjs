@@ -4,6 +4,38 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { planResidentUpdates } from "../../custom_components/homelife/frontend/resident-diff.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 
+test("walking accelerates and slows, advances gait by distance, and reduced motion arrives immediately", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.worldOrigin = { cx: 0, cz: 0 };
+  renderer.renderer = { shadowMap: {} };
+  renderer.updateShowerEffects = () => {};
+  const make = (cleaning = false) => ({
+    group: new THREE.Group(), baseY: 0, sleepTilt: 0, finalRotation: Math.PI,
+    walk: { points: [{ x: 0, y: 0 }, { x: 2, y: 0 }], index: 0, goal: { x: 2, y: 0 }, cleaning },
+  });
+  const person = make();
+  const speeds = [];
+  while (person.walk && speeds.length < 500) {
+    renderer.advanceResidentWalk(person, 0.02, true);
+    if (person.walk) speeds.push(person.walk.speed);
+  }
+  assert.equal(person.walk, null);
+  assert.ok(speeds[0] < speeds[10]);
+  assert.ok(speeds.at(-1) < Math.max(...speeds));
+  assert.ok(Math.abs(person.gaitPhase - 2 * 9 / 0.85) < 1e-8);
+  assert.equal(person.arrivalTurning, true);
+  assert.notEqual(person.group.rotation.y, person.finalRotation);
+  const cleaner = make(true);
+  for (let i = 0; i < 20; i++) renderer.advanceResidentWalk(cleaner, 0.02, true);
+  assert.ok(cleaner.walk.speed <= 0.33);
+  assert.ok(Math.abs(cleaner.gaitPhase - cleaner.group.position.x * 9 / 0.85) < 1e-8);
+  const reduced = make();
+  renderer.advanceResidentWalk(reduced, 0, false);
+  assert.equal(reduced.walk, null);
+  assert.equal(reduced.group.position.x, 2);
+  assert.equal(reduced.group.rotation.y, Math.PI);
+});
+
 test("metadata does not change visual state; moves and poses are distinguished", () => {
   const a = { id: "a", kind: "cat", color: "#fff", activity: "rest", current_room_id: "home", x: 40, y: 50 };
   const initial = planResidentUpdates(new Map(), [a]);
