@@ -33,6 +33,8 @@ Choose **Tutorial** to start in a furnished home with a lighting guide, or **Min
 
 When upgrading, keep the same integration entry. Existing `homelife.world` data is preserved; new fields receive defaults. The earlier `homelife.room` format is not migrated.
 
+Testing a pre-release? See the [beta installation and smoke checks](docs/TESTING-BETA.md).
+
 ## Quick start
 
 1. Open **HomeLife** from the sidebar to explore the furnished 3D starter home in **Live**. Drag to orbit, scroll or pinch to zoom, and use the camera controls to switch views. **Auto cutaway** lowers walls that block the focused room.
