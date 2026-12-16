@@ -1100,6 +1100,40 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_shower"));
+    // Toilet: private use is followed by a flush and hand washing outside.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.spaces.push({ id: "toilet_room", kind: "bathroom", x: 7, y: 0, width: 4, height: 4, lit: true });
+      state.furniture.push({ id: "f_toilet", kind: "toilet", room_id: "toilet_room", x: 30, y: 30 }, { id: "f_toilet_basin", kind: "washbasin", room_id: "toilet_room", x: 72, y: 36 });
+      state.furniture_sizes.toilet = [24, 24]; state.furniture_sizes.washbasin = [16, 12];
+      state.residents.push({ id: "p_toilet", kind: "person_casual", name: "Dae", current_room_id: "toilet_room", activity: "toilet", toilet_step: "use", furniture_id: "f_toilet", furniture_kind: "toilet", x: 30, y: 30, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true } });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_toilet");
+      return info?.toiletStep === "use" && !info.walk && !info.group.visible && info.toiletUsed;
+    });
+    await page.evaluate(() => { window.fixture.state.apartment.residents.find(({id}) => id === "p_toilet").toilet_step = "flush"; window.fixture.publish(); });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_toilet");
+      return info?.toiletStep === "flush" && !info.group.visible && info.toiletFlushed;
+    });
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({id}) => id === "p_toilet"), {toilet_step: "hands", furniture_id: "f_toilet_basin", furniture_kind: "washbasin"});
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_toilet");
+      return info?.toiletStep === "hands" && !info.walk && info.group.visible && info.furnitureId === "f_toilet_basin";
+    });
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({id}) => id !== "p_toilet");
+      state.furniture = state.furniture.filter(({id}) => !["f_toilet", "f_toilet_basin"].includes(id));
+      state.spaces = state.spaces.filter(({id}) => id !== "toilet_room");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_toilet"));
     // Pet bowl: the food follows the saved level live, the cat eats with its head down, a person pours from a bag.
     await page.evaluate(() => {
       const state = window.fixture.state.apartment;
