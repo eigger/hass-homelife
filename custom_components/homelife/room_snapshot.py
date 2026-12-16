@@ -123,6 +123,8 @@ PET_BED_STEPS = ("circle", "curl", "stretch")
 # What a pet that has just woken may replace with a stretch: only idle choices.
 STRETCH_AFTER = frozenset({"rest", "play", "groom", "window"})
 PET_BED = "pet_bed"
+# Plan ticks a sleeping pet may miss without starting its sleep over.
+BED_GAP = 3
 RUG_KINDS = ("rug", "runner_rug")
 
 
@@ -305,14 +307,14 @@ def _leisure_target(
             bed = next((i for i in beds if i.kind == "bed"), beds[0] if beds else None)
             # A pet naps in a pet bed (or on a rug) when its room has one.
             spot = _pet_spot(items, seats, member, own_bed) if pet else None
-            bed = spot or bed
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
             if bed and (member.energy < 65 or quiet_break):
-                return "nap", bed
+                # The pet bed only changes where the nap is, never whether.
+                return "nap", spot or bed
             if windows and turn % 3 == 0:
                 return "window", None
             if not choices and (member.energy < 60 or quiet_break):
-                return "nap", spot
+                return "nap", None
             if pet:
                 return ("groom" if turn % 3 == 0 else "play"), None
             return "sweep", None
@@ -524,9 +526,13 @@ class SnapshotMixin:
         # bed: {pet ID: {"bed", "state" ("sleep" or "stretch"), "since", "last",
         # "prev"}}, with plan slots as the clock. Every decision of a slot is taken
         # from the record as it stood before the slot (``prev`` once the slot has
-        # written its own), and a plan tick overwrites what an earlier tick of the
-        # same slot wrote, so however often a slot is evaluated, whatever the order,
-        # the steps of a pet come out the same.
+        # written its own), and the first plan tick of a slot that has something to
+        # record writes it and freezes it: later re-plans of the slot (each read of
+        # the world advances needs and plans again, which can flip a pet between
+        # asleep and awake within one slot) never rewrite it, so a pet cannot
+        # circle or stretch twice in a row. What a re-plan of the same slot shows
+        # can still differ from the first (it may wake, or not), as for any
+        # activity; the step it shows is always the one the record gives.
         pet_beds = {
             item.id: item
             for item in self.apartment.furniture.values()
@@ -547,9 +553,15 @@ class SnapshotMixin:
             return None
 
         def sleeping_run(res) -> dict | None:
-            """The pet's sleep at a pet bed that reaches into this slot, if any."""
+            """The pet's sleep at a pet bed that reaches into this slot, if any.
+
+            A pet whose last plan still says it sleeps keeps its run over a few
+            missed plan ticks (a late timer), so it does not circle afresh."""
             entry = bed_record(res)
-            if entry and entry["state"] == "sleep" and entry["last"] >= slot_base - 1:
+            if not entry or entry["state"] != "sleep":
+                return None
+            asleep = res.planned_activity in ("sleep", "nap")
+            if entry["last"] >= slot_base - (BED_GAP if asleep else 1):
                 return entry
             return None
 
@@ -735,6 +747,24 @@ class SnapshotMixin:
                 ]
                 if mirrors and all(item.room_id != current_room_id for item in mirrors):
                     current_room_id = mirrors[0].room_id
+            if (
+                member.kind in PET_KINDS
+                and member.planned_activity in ("sleep", "nap")
+                and not urgent_food
+                and not pinned
+                and reaction is None
+                and not member.refuge
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+                and (run := sleeping_run(member))
+                and pet_beds[run["bed"]].room_id in self.apartment.spaces
+            ):
+                # A pet asleep in a pet bed stays in its room when the schedule
+                # sends it visiting for a tick; otherwise it would circle again
+                # on coming back. Only the plan is held: shared-time accounting
+                # (advance_social) keeps the schedule's room rule, so that tick
+                # counts with the schedule's room (as for a refuge or a meal).
+                current_room_id = pet_beds[run["bed"]].room_id
             if refuge_ended and update_plan:
                 # The hold ended (or its room is gone): the room that was left
                 # is not an order any more, or the resident would be sent back
@@ -875,17 +905,11 @@ class SnapshotMixin:
                 not room_lit
                 and mirror is None
                 and member.energy < 90
-                and (
-                    beds := [
-                        i
-                        for i in room_items
-                        if i.kind == "bed"
-                        or (i.kind == PET_BED and member.kind in PET_KINDS)
-                    ]
-                )
+                and (beds := [i for i in room_items if i.kind == "bed"])
             ):
-                # The human bed first; a pet may be moved to a pet bed below.
-                target_item = min(beds, key=lambda i: i.kind != "bed")
+                # Only a human bed starts this (a pet bed changes where a pet
+                # sleeps, never when); a pet is moved to a pet bed below.
+                target_item = beds[0]
                 activity = "sleep"
             else:
                 tvs = [
@@ -1219,6 +1243,12 @@ class SnapshotMixin:
                     }
                 elif (
                     run
+                    # A slot whose first plan already recorded a sleep is not
+                    # followed by a stretch in the same slot (a re-plan may wake).
+                    and not (
+                        bed_log.get(member.id, {}).get("last") == slot_base
+                        and bed_log[member.id]["state"] == "sleep"
+                    )
                     and run["last"] == slot_base - 1
                     and pet_beds[run["bed"]].room_id == current_room_id
                     and activity in STRETCH_AFTER
@@ -1439,22 +1469,19 @@ class SnapshotMixin:
                         or (before > BOWL_LOW) != (level > BOWL_LOW)
                     ):
                         self._world_dirty = True
-            # This slot's word replaces an earlier tick's of the same slot.
+            # The first plan tick of a slot that records something freezes it.
             for pet_id, record in bed_updates.items():
                 written = bed_log.get(pet_id)
-                if record is not None:
+                if record is not None and (
+                    written is None or written["last"] != slot_base
+                ):
                     bed_log[pet_id] = record
-                elif written and written["last"] == slot_base:
-                    if written["prev"]:
-                        bed_log[pet_id] = written["prev"]
-                    else:
-                        del bed_log[pet_id]
             for pet_id in [
                 key
                 for key, entry in bed_log.items()
                 if key not in self.apartment.residents
                 or entry["bed"] not in pet_beds
-                or entry["last"] < slot_base - 1
+                or entry["last"] < slot_base - BED_GAP
                 or (entry["state"] == "stretch" and entry["last"] < slot_base)
             ]:
                 del bed_log[pet_id]

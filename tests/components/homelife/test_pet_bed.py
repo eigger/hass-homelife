@@ -214,9 +214,34 @@ def test_an_unlit_room_sends_a_pet_to_the_pet_bed(hass):
     runtime = _runtime(hass, [_pet("a", energy=70)], ("pet_bed", "bed"))
     view = _evaluate(runtime, _at(12), lit=(), update_plan=True)["a"]
     assert (view["activity"], view["furniture_kind"]) == ("sleep", "pet_bed")
-    only = _runtime(hass, [_pet("a", energy=70)], ("pet_bed",))
-    view = _evaluate(only, _at(12), lit=(), update_plan=True)["a"]
-    assert (view["activity"], view["furniture_kind"]) == ("sleep", "pet_bed")
+
+
+def test_a_pet_bed_alone_never_starts_the_dark_room_sleep(hass):
+    """The pet bed changes where a pet sleeps in the dark, never when."""
+
+    def trace(kinds):
+        runtime = _runtime(hass, [_pet("a", energy=88)], kinds)
+        start = _at(12)
+        out = []
+        for step in range(400):
+            now = start + TICK * step
+            runtime._advance_world(now, schedule_save=False)
+            view = _evaluate(runtime, now, lit=())["a"]
+            out.append((view["activity"] in ("sleep", "nap"), view["pet_bed_step"]))
+        return out
+
+    # With no human bed the dark rule does not fire: identical with and without.
+    assert [s for s, _ in trace(("pet_bed", "rug"))] == [s for s, _ in trace(("rug",))]
+    # With a human bed it fires on the same ticks, only the place differs.
+    with_bed = trace(("bed", "pet_bed", "rug"))
+    plain = trace(("bed", "rug"))
+    assert [s for s, _ in with_bed] == [s for s, _ in plain]
+    assert any(s for s, _ in with_bed)
+    starts = sum(
+        1 for (a, _), (b, _) in zip(with_bed, with_bed[1:], strict=False) if b and not a
+    )
+    circles = sum(1 for _, step in with_bed if step == "circle")
+    assert circles <= starts + 1
 
 
 def test_a_leisure_nap_goes_to_the_pet_bed(hass):
@@ -330,6 +355,41 @@ def test_a_pet_stretches_the_tick_after_it_wakes_and_then_moves_on(hass):
     assert all(step[2] is None for step in after[1:])
 
 
+def _check_steps(trace):
+    """Each circle starts a sleep, each stretch follows one, none repeats."""
+    seen = set()
+    for who, views in trace.items():
+        last_sleep = None
+        before = None
+        for tick, view in enumerate(views):
+            step = view["pet_bed_step"]
+            seen.add(step)
+            if step in ("circle", "curl"):
+                assert view["activity"] in ("sleep", "nap"), (who, tick)
+            if step == "circle":
+                # A move to another bed (taken by someone else) is a new arrival.
+                assert (
+                    before != "circle"
+                    or views[tick - 1]["furniture_id"] != view["furniture_id"]
+                ), ("circle twice", who, tick)
+                assert (
+                    before != "curl"
+                    or views[tick - 1]["furniture_id"] != view["furniture_id"]
+                ), ("re-circle mid-sleep", who, tick)
+            if step == "stretch":
+                assert before != "stretch", ("stretch twice", who, tick)
+                assert last_sleep is not None and tick - last_sleep <= 3, (who, tick)
+                assert view["activity"] == "rest"
+            if view["furniture_kind"] == "pet_bed":
+                assert step is not None, (who, tick)
+            else:
+                assert step is None, (who, tick)
+            if step in ("circle", "curl"):
+                last_sleep = tick
+            before = step
+    return seen
+
+
 def test_no_orphan_circle_or_stretch_over_many_ticks(hass):
     """Over a long day: a circle only starts a sleep, a stretch only follows one."""
     seen = set()
@@ -341,7 +401,7 @@ def test_no_orphan_circle_or_stretch_over_many_ticks(hass):
         ]
         runtime = _runtime(hass, pets, ("pet_bed", "pet_bed", "rug", "sofa", "bed"))
         start = _at(8) + TICK * parity
-        previous = {}
+        trace = {pet.id: [] for pet in pets}
         for step in range(900):
             now = start + TICK * step
             runtime._advance_world(now, schedule_save=False)
@@ -350,36 +410,83 @@ def test_no_orphan_circle_or_stretch_over_many_ticks(hass):
             for who, view in planned.items():
                 assert read[who]["pet_bed_step"] == view["pet_bed_step"]
                 assert read[who]["activity"] == view["activity"]
-                step_name = view["pet_bed_step"]
-                seen.add(step_name)
-                before = previous.get(who)
-                if step_name == "circle":
-                    assert view["activity"] in ("sleep", "nap")
-                    assert (
-                        before is None
-                        or before["pet_bed_step"]
-                        not in (
-                            "curl",
-                            "circle",
-                        )
-                        or before["furniture_id"] != view["furniture_id"]
-                    )
-                elif step_name == "curl":
-                    assert view["activity"] in ("sleep", "nap")
-                    assert before is not None
-                    assert before["pet_bed_step"] in ("circle", "curl")
-                    assert before["furniture_id"] == view["furniture_id"]
-                elif step_name == "stretch":
-                    assert before is not None
-                    assert before["pet_bed_step"] in ("circle", "curl")
-                    assert before["furniture_id"] == view["furniture_id"]
-                    assert view["activity"] == "rest"
-                if view["furniture_kind"] == "pet_bed":
-                    assert step_name is not None
-                else:
-                    assert step_name is None
-                previous[who] = view
+                trace[who].append(view)
+        seen |= _check_steps(trace)
     assert {"circle", "curl", "stretch"} <= seen
+
+
+ROOMS = {
+    "den": ("pet_bed", "rug"),
+    "kitchen": ("fridge",),
+    "bath": ("bathtub",),
+    "hall": ("sofa",),
+}
+
+
+def test_a_sleeper_stays_in_its_pet_bed_room_through_the_room_visits(hass):
+    """Visit ticks (slot % 4 == 1) must not pull a sleeper away to circle again."""
+    pets = [_pet("a", energy=15)]
+    runtime = _home(hass, pets, ROOMS)
+    start = _at(2)
+    trace = {pet.id: [] for pet in pets}
+    rooms = {pet.id: [] for pet in pets}
+    for step in range(600):
+        now = start + TICK * step
+        runtime._advance_world(now, schedule_save=False)
+        views = _evaluate(runtime, now, lit=tuple(ROOMS), update_plan=True)
+        for who, view in views.items():
+            trace[who].append(view)
+            rooms[who].append(view["current_room_id"])
+    seen = _check_steps(trace)
+    assert {"circle", "curl"} <= seen
+    for who, views in trace.items():
+        # While curled the pet is never taken out of its room.
+        for tick, view in enumerate(views[1:], 1):
+            if view["pet_bed_step"] == "curl":
+                assert rooms[who][tick - 1] == rooms[who][tick], (who, tick)
+    sleeper = trace["a"]
+    curls = sum(v["pet_bed_step"] == "curl" for v in sleeper)
+    circles = sum(v["pet_bed_step"] == "circle" for v in sleeper)
+    assert curls > 5 * max(1, circles), (curls, circles)
+
+
+def test_a_missed_plan_tick_does_not_start_the_sleep_over(hass):
+    runtime = _runtime(hass, [_pet("a")], ("pet_bed", "rug"))
+    start = _at(12)
+    _both(runtime, start)
+    _both(runtime, start + TICK)
+    # A late timer: two slots go by without a plan tick.
+    view = _both(runtime, start + TICK * 4)["a"]
+    assert (view["activity"], view["pet_bed_step"]) == ("sleep", "curl")
+
+
+def test_extra_replans_in_a_slot_never_repeat_a_step(hass):
+    """Every read of the world advances needs and plans again: still no double step."""
+
+    def run(extra):
+        pets = [_pet("a", energy=20), _pet("b", "dog", 23), _pet("c", "fox", 50)]
+        runtime = _runtime(hass, pets, ("pet_bed", "pet_bed", "rug", "bed"))
+        start = _at(8)
+        trace = {pet.id: [] for pet in pets}
+        for step in range(800):
+            now = start + TICK * step
+            for _ in range(1 + extra):
+                runtime._advance_world(now, schedule_save=False)
+            for who, view in _evaluate(runtime, now, update_plan=True).items():
+                trace[who].append(view)
+        return trace
+
+    one = run(0)
+    many = run(3)
+    seen = _check_steps(one) | _check_steps(many)
+    assert {"circle", "curl", "stretch"} <= seen
+    # Whatever the re-plans do to the activity, the steps come from the first
+    # plan of each slot: every pet sleeps the same number of times, to within
+    # the few slots a re-plan can shift.
+    for who in one:
+        a = sum(v["pet_bed_step"] == "circle" for v in one[who])
+        b = sum(v["pet_bed_step"] == "circle" for v in many[who])
+        assert abs(a - b) <= max(2, a // 3), (who, a, b)
 
 
 def test_repeated_reads_in_one_slot_never_advance_the_steps(hass):
