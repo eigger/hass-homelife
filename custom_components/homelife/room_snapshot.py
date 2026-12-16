@@ -497,6 +497,29 @@ def _armchair_activity(item, member) -> str:
     return LEISURE_ACTIVITIES[item.kind]
 
 
+def _routine_leisure(choices, member, turn, hour):
+    """Pick a stable two-slot activity, rotating distinct activities in daily order.
+
+    Related activities are adjacent (a meal and a seat, coffee and reading).
+    Sort IDs so a storage reload or furniture insertion order cannot change a pick.
+    """
+    order = ("cook", "sit", "coffee", "read", "computer", "play")
+    groups = {activity: [] for activity in order}
+    for item in sorted(choices, key=lambda item: item.id):
+        groups[_armchair_activity(item, member)].append(item)
+    available = [activity for activity in order if groups[activity]]
+    if not available:
+        return None
+    # The day period changes the starting point but never introduces new needs.
+    period = 0 if 6 <= hour < 12 else 1 if 12 <= hour < 18 else 2
+    seed = zlib.crc32(member.id.encode())
+    # Shift successive cycles so periodic chores do not always hide the same choice.
+    cycle_shift = turn // len(available) if len(available) > 2 else 0
+    activity = available[(turn + cycle_shift + seed + period) % len(available)]
+    targets = groups[activity]
+    return activity, targets[(turn // len(available) + seed) % len(targets)]
+
+
 def _leisure_target(
     items,
     seats,
@@ -510,6 +533,7 @@ def _leisure_target(
     own_bed=None,
     tanks=None,
     blankets=frozenset(),
+    hour=None,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -625,6 +649,12 @@ def _leisure_target(
         preferred = ("rug", "runner_rug", "table")
     favourites = [item for item in choices if item.kind in preferred]
     pool = favourites if favourites and turn % 5 != 3 else choices
+    if (
+        hour is not None
+        and not fun_only
+        and len({_armchair_activity(item, member) for item in pool}) > 1
+    ):
+        return _routine_leisure(pool, member, turn, hour)
     target = pool[turn % len(pool)]
     return _armchair_activity(target, member), target
 
@@ -2008,6 +2038,7 @@ class SnapshotMixin:
                     leisure = dict(
                         windows=bool(room_windows),
                         fun_only=routine == "play",
+                        hour=local_hour((slot_base - slot % 2) * 55),
                         refill=frozenset(
                             item.id
                             for item in room_items
