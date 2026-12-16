@@ -8,6 +8,9 @@ from custom_components.homelife.room_relationship import add_familiarity
 
 
 async def test_observation_union_and_reload(hass, entry, freezer):
+    # Keep the observation interval on one local day so its totals are not decayed.
+    local = dt_util.as_local(datetime.now(UTC))
+    freezer.move_to(local.replace(hour=12, minute=0, second=0, microsecond=0))
     runtime = entry.runtime_data
     first = async_add_subscriber(hass)
     freezer.tick(600)
