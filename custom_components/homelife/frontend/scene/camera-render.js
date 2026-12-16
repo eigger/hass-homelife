@@ -283,7 +283,7 @@ export class SceneCameraRenderMethods {
       for (const [id, info] of this.residentGroups) {
         info.group.position.y = info.walk ? 0.02 : info.baseY;
         info.group.scale.setScalar(info.baseScale);
-        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
     }
@@ -302,7 +302,7 @@ export class SceneCameraRenderMethods {
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
         idx++;
       }
       for (const tail of this.animatedTails) {

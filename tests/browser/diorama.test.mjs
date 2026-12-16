@@ -860,6 +860,47 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     });
     assert.ok(seats.first[0] < -0.18 && Math.abs(seats.first[0] + seats.second[0]) < 1e-6, JSON.stringify(seats));
     assert.ok(Math.abs(seats.first[0] - seats.second[0]) > 0.3 && Math.abs(seats.first[1] - seats.second[1]) < 1e-6, JSON.stringify(seats));
+    // A resident at a computer sits on its stool facing the monitor, and the screen follows the mode.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      // Clear the walkways around the new computer.
+      state.furniture = state.furniture.filter(({ id }) => !["f_table", "f_chair"].includes(id));
+      state.furniture.push({ id: "f_pc", kind: "computer", room_id: "home", x: 50, y: 50 });
+      state.furniture_sizes.computer = [30, 18];
+      Object.assign(state.residents.find(({ id }) => id === "p_guest"), {
+        activity: "computer", computer_mode: "game", furniture_id: "f_pc", furniture_kind: "computer", x: 50, y: 50, seat_index: null,
+      });
+      window.fixture.publish();
+    });
+    const screenState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const pc = renderer.furnitureGroups.get("f_pc")?.group;
+      const layers = [];
+      pc?.traverse((node) => { if (node.name?.startsWith("screen_") && node.visible) layers.push(node.name); });
+      const guest = renderer.residentGroups.get("p_guest");
+      return { layers, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, mode: guest?.computerMode };
+    });
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const guest = renderer.residentGroups.get("p_guest");
+      return guest?.furnitureId === "f_pc" && !guest.walk;
+    });
+    let screen = await screenState();
+    assert.deepEqual(screen.layers, ["screen_game"], JSON.stringify(screen));
+    assert.ok(screen.sitting && screen.mode === "game", JSON.stringify(screen));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest").computer_mode = "video";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.computerMode === "video");
+    screen = await screenState();
+    assert.deepEqual(screen.layers, ["screen_video"], JSON.stringify(screen));
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), { activity: "rest", furniture_id: null, furniture_kind: null, computer_mode: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.computerMode === null);
+    assert.deepEqual((await screenState()).layers, ["screen_off"]);
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();

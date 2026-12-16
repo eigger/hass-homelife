@@ -5,6 +5,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "chair",
   "bed",
   "desk",
+  "computer",
   "table",
   "dining_table",
   "side_table",
@@ -383,6 +384,106 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
   addMesh(g, new THREE.CylinderGeometry(0.021, 0.021, 0.008, 10), ctx._stdMat("#382b24", 0.4), -w * 0.28, height + 0.053, -0.09, { cast: false });
 
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI } };
+}
+
+// A desk with a monitor and a tucked-in stool. The screen holds one pre-built
+// layer per mode; setScreenMode only toggles visibility, so nothing is
+// allocated or left to dispose when a resident starts or stops using it.
+export const COMPUTER_SCREEN_MODES = ["type", "game", "video"];
+
+function buildComputer(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.65, targetW);
+  const d = Math.max(0.4, targetD);
+  // The desk takes the back of the footprint and the stool the front, so the
+  // whole model stays inside the catalogue footprint.
+  const dd = d * 0.6;
+  const deskZ = -d / 2 + dd / 2;
+  const height = 0.5;
+  const topT = 0.036;
+  const legH = height - topT;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.12, 0, 0, 0.58);
+  ctx._addRoundedBox(g, w, topT, dd, 0, height - topT / 2, deskZ, ctx.kit.matWoodLight, 0.014);
+  ctx._addBox(g, w - 0.08, 0.035, dd - 0.06, 0, height - topT - 0.018, deskZ, ctx.kit.matWoodMid);
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.055, deskZ - dd / 2 + 0.05],
+      [w / 2 - 0.055, deskZ - dd / 2 + 0.05],
+      [-w / 2 + 0.055, deskZ + dd / 2 - 0.05],
+      [w / 2 - 0.055, deskZ + dd / 2 - 0.05],
+    ],
+    0.018,
+    0.012,
+    legH,
+    ctx.kit.matMetalDark,
+    0.04
+  );
+
+  // Monitor facing the front (+z), keyboard and mouse
+  const screenW = Math.min(0.4, w * 0.5);
+  const screenH = screenW * 0.6;
+  const monZ = deskZ - dd / 2 + 0.07;
+  const monY = height + 0.1 + screenH / 2;
+  ctx._addBox(g, 0.14, 0.012, 0.1, 0, height + 0.006, monZ, ctx.kit.matMetalDark);
+  ctx._addBox(g, 0.03, 0.1, 0.03, 0, height + 0.06, monZ - 0.005, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, screenW + 0.03, screenH + 0.03, 0.024, 0, monY, monZ, ctx.kit.matMetalDark, 0.008);
+  ctx._addRoundedBox(g, screenW * 0.9, 0.012, 0.07, 0, height + 0.008, monZ + 0.13, ctx._stdMat("#2f3640", 0.5), 0.004);
+  ctx._addRoundedBox(g, 0.035, 0.014, 0.05, screenW * 0.65, height + 0.008, monZ + 0.13, ctx._stdMat("#2f3640", 0.5), 0.006);
+
+  const screen = new THREE.Group();
+  screen.position.set(0, monY, monZ + 0.0135);
+  g.add(screen);
+  const glow = (color) => new THREE.MeshBasicMaterial({ color });
+  const layer = (name, base) => {
+    const layerGroup = new THREE.Group();
+    layerGroup.name = `screen_${name}`;
+    layerGroup.visible = false;
+    screen.add(layerGroup);
+    ctx._addBox(layerGroup, screenW, screenH, 0.002, 0, 0, 0, glow(base), false, false);
+    return layerGroup;
+  };
+  const bar = (parent, bw, bh, x, y, color) => ctx._addBox(parent, bw, bh, 0.002, x, y, 0.002, glow(color), false, false);
+  const off = layer("off", "#1b222b");
+  const type = layer("type", "#e9eff6");
+  for (const [row, ratio] of [0.85, 0.65, 0.78, 0.4].entries()) {
+    bar(type, (screenW - 0.05) * ratio, 0.011, -(screenW - 0.05) * (1 - ratio) / 2, screenH / 2 - 0.035 - row * 0.03, "#5877a3");
+  }
+  bar(type, 0.008, 0.016, -screenW / 2 + 0.035 + (screenW - 0.05) * 0.4, screenH / 2 - 0.035 - 3 * 0.03, "#222831");
+  const game = layer("game", "#15122e");
+  bar(game, 0.06, 0.04, -screenW * 0.25, screenH * 0.18, "#e0408f");
+  bar(game, 0.05, 0.05, screenW * 0.2, screenH * 0.1, "#37d0e0");
+  bar(game, 0.08, 0.025, screenW * 0.05, -screenH * 0.2, "#f2c744");
+  bar(game, 0.03, 0.03, -screenW * 0.3, -screenH * 0.18, "#5be37a");
+  const video = layer("video", "#08080c");
+  bar(video, screenW * 0.86, screenH * 0.66, 0, 0.012, "#c9824a");
+  bar(video, 0.05, 0.05, 0, 0.012, "#fff4e4");
+  bar(video, screenW * 0.86, 0.007, 0, -screenH / 2 + 0.018, "#4a4a56");
+  bar(video, screenW * 0.86 * 0.35, 0.007, -screenW * 0.86 * 0.325, -screenH / 2 + 0.018, "#e0463c");
+  const layers = { off, type, game, video };
+  const setScreenMode = (mode) => {
+    const active = layers[mode] ? mode : "off";
+    for (const [name, node] of Object.entries(layers)) node.visible = name === active;
+    screen.userData.mode = active;
+  };
+  setScreenMode(null);
+
+  // Stool in front of the monitor
+  const seatH = 0.3;
+  const stoolZ = d / 2 - 0.12;
+  const stoolMat = ctx._stdMat("#59708a", 0.85);
+  ctx._addRoundedBox(g, 0.24, 0.04, 0.22, 0, seatH - 0.02, stoolZ, stoolMat, 0.014);
+  ctx._addRoundedBox(g, 0.22, 0.14, 0.02, 0, seatH + 0.09, stoolZ + 0.1, stoolMat, 0.01);
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    ctx._addBox(g, 0.02, seatH - 0.04, 0.02, lx * 0.09, (seatH - 0.04) / 2, stoolZ + lz * 0.08, ctx.kit.matMetalDark);
+  }
+
+  return {
+    liveTarget: null,
+    height,
+    setScreenMode,
+    residentAnchor: { x: 0, y: seatH + 0.02, z: stoolZ, yaw: Math.PI },
+  };
 }
 
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
@@ -770,6 +871,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "chair") return buildChair(ctx, g, targetW, targetD, ghost);
   if (kind === "bed") return buildBed(ctx, g, targetW, targetD, ghost);
   if (kind === "desk") return buildDesk(ctx, g, targetW, targetD, ghost);
+  if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);

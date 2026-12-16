@@ -202,7 +202,7 @@ export class SceneCharacterMethods {
         continue;
       }
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
-      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (["read", "snack", "drink"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       const sleeping = ["sleep", "nap"].includes(member.activity);
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
@@ -213,6 +213,7 @@ export class SceneCharacterMethods {
       const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
+        || (member.activity === "computer" && furniture?.kind === "computer")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
@@ -236,7 +237,18 @@ export class SceneCharacterMethods {
       const wantedFurniture = anchor ? furniture.id : undefined;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture
         && Math.hypot(start.x - goal.x, start.y - goal.y) < 0.02;
-      const route = atSamePose ? [goal] : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp });
+      // A computer is used from its stool: walk up to it from the front, never from behind the desk.
+      const approach = wantedFurniture && furniture.kind === "computer"
+        ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 } : undefined;
+      // Leaving a computer starts on the stool side as well.
+      const leaving = start?.furnitureId && (world.furniture ?? []).find((item) => item.id === start.furnitureId)?.kind === "computer"
+        ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
+      const departure = leaving === null ? undefined
+        : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
+      const route = atSamePose ? [goal]
+        : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, departure, lamp: room.lamp })
+          // The preferred side is only a preference: a pocket there must not strand the resident.
+          ?? ((approach || departure) ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp }) : null);
       let furnitureId = wantedFurniture;
       let seated = sitting;
       if (!route) {
@@ -278,6 +290,7 @@ export class SceneCharacterMethods {
         }
       }
       built.activity = member.activity;
+      built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.furnitureId = furnitureId;
@@ -289,10 +302,16 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
+    // A monitor shows what its user does; a free one is dark.
+    const screens = new Map();
+    for (const member of world.residents ?? []) {
+      if (member.activity === "computer" && member.furniture_id) screens.set(member.furniture_id, member.computer_mode ?? "type");
+    }
+    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setScreenMode?.(screens.get(id) ?? null);
     updateGaze();
     this.residentVisuals = next;
     this.pickResidentTargets = [...this.residentRoot.children];
@@ -345,7 +364,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }

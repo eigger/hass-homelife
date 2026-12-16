@@ -52,6 +52,7 @@ FURNITURE_SIZES = {
     "bed": (28, 42),
     "sofa": (42, 24),
     "desk": (30, 18),
+    "computer": (30, 18),
     "table": (31, 26),
     "dining_table": (34, 26),
     "bookcase": (30, 15),

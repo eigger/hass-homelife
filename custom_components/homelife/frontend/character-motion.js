@@ -1,5 +1,13 @@
+// Hands on the keyboard: typing alternates quickly, gaming works both hands on a pad, video rests them.
+function computerArm(index, mode, moving, time, phase) {
+  const flutter = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
+  if (mode === "video") return -0.2 + flutter(1.1) * 0.03;
+  if (mode === "game") return -0.55 + flutter(14, index * 1.7) * 0.07;
+  return -0.8 + flutter(11, index * Math.PI) * 0.09;
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -7,8 +15,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const direction = focused ? focusYaw : active ? rig.lookYaw || 0 : 0;
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
   const nod = speaking ? 0.12 * Math.sin(time * 6) : 0;
-  const pitch = focused ? -0.3 : active && activity === "read" ? 0.24 : 0;
-  if (rig.head) rig.head.rotation.set(pitch + nod, turn, focused ? 0.09 : 0, "YXZ");
+  const computing = activity === "computer";
+  // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
+  const pitch = focused ? -0.3 : active && activity === "read" ? 0.24
+    : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
+  const tilt = focused ? 0.09 : active && computing && computerMode === "game" ? 0.14 : 0;
+  if (rig.head) rig.head.rotation.set(pitch + nod, turn, tilt, "YXZ");
   if (rig.prop) {
     rig.prop.visible = !walking || Boolean(cleaning);
     if (activity === "sweep") {
@@ -45,6 +57,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
+      : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }

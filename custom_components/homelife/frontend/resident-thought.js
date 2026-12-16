@@ -4,7 +4,9 @@ function activeDiscomfort(member, axis) {
 
 // The label for what a resident is doing: the way they cope, else the activity.
 export function residentActivityKey(member) {
-  return member?.coping?.kind ? `coping_${member.coping.kind}` : `act_${member?.activity}`;
+  if (member?.coping?.kind) return `coping_${member.coping.kind}`;
+  if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
+  return `act_${member?.activity}`;
 }
 
 // The stories a resident can tell about today (the backend sends only {kind, key, params}).
@@ -69,6 +71,7 @@ export function residentThought(member) {
   if (member.activity === "play") return "playing";
   if (member.activity === "window") return "window";
   if (member.activity === "tv") return "tv";
+  if (member.activity === "computer") return member.computer_mode ? `computer_${member.computer_mode}` : "computer_type";
   if (member.activity === "music") return "music";
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";
