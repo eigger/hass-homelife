@@ -10,6 +10,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "computer",
   "coffee_machine",
   "full_length_mirror",
+  "washbasin",
   "pet_bowl",
   "pet_bed",
   "cat_tree",
@@ -814,6 +815,94 @@ function buildPetBall(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A washbasin on a small vanity: a cabinet, a ceramic top with a round bowl, a back splash and a
+// mixer tap. The running water is pre-built (a thin stream and two splash puffs) and only toggled
+// by setRunning, so washing allocates nothing and leaves nothing to dispose beyond the model tree.
+// Residents stand in front of the bowl and face it.
+function buildWashbasin(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.36, targetW);
+  const d = Math.max(0.28, targetD);
+  const counterH = 0.8;
+  const topT = 0.035;
+  const bowlZ = d * 0.06;
+  const bowlR = Math.min(w, d) * 0.34;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
+  // The vanity: a cabinet with two doors and a plinth, under a white ceramic top.
+  const ceramic = ctx._stdMat("#f4f6f7", 0.28, 0.04);
+  ctx._addRoundedBox(g, w * 0.96, counterH - topT - 0.06, d * 0.92, 0, 0.06 + (counterH - topT - 0.06) / 2, 0, ctx.kit.matWoodLight, 0.012);
+  ctx._addBox(g, w * 0.84, 0.06, d * 0.8, 0, 0.03, 0, ctx.kit.matMetalDark);
+  for (const side of [-1, 1]) {
+    ctx._addBox(g, w * 0.4, counterH - topT - 0.14, 0.008, side * w * 0.225, 0.07 + (counterH - topT - 0.14) / 2, d * 0.46 + 0.004, ctx.kit.matWoodMid, false, false);
+    ctx._addBox(g, 0.016, 0.07, 0.012, side * w * 0.05, counterH * 0.7, d * 0.46 + 0.012, ctx.kit.matStainless, false, false);
+  }
+  ctx._addRoundedBox(g, w, topT, d, 0, counterH - topT / 2, 0, ceramic, 0.012);
+  // A low back splash along the wall side.
+  ctx._addRoundedBox(g, w, 0.11, 0.03, 0, counterH + 0.055, -d / 2 + 0.015, ceramic, 0.008);
+
+  // The bowl: a shallow dish sunk into the top, a darker well and a drain.
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(bowlR, bowlR * 0.82, 0.02, 24), ctx._stdMat("#e3eaee", 0.22, 0.04));
+  dish.position.set(0, counterH + 0.001, bowlZ);
+  g.add(dish);
+  const well = new THREE.Mesh(new THREE.CylinderGeometry(bowlR * 0.8, bowlR * 0.7, 0.012, 24), ctx._stdMat("#bcc9d1", 0.3, 0.08));
+  well.position.set(0, counterH + 0.0105, bowlZ);
+  g.add(well);
+  const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12), ctx.kit.matMetalDark);
+  drain.position.set(0, counterH + 0.0175, bowlZ);
+  g.add(drain);
+
+  // The mixer tap: a base, a neck and a spout reaching over the bowl, one lever.
+  const tapZ = -d / 2 + 0.07;
+  const neckH = 0.14;
+  const chrome = ctx.kit.matStainless;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.03, 14), chrome);
+  base.position.set(0, counterH + 0.015, tapZ);
+  g.add(base);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, neckH, 10), chrome);
+  neck.position.set(0, counterH + 0.03 + neckH / 2, tapZ);
+  g.add(neck);
+  const spoutLength = bowlZ - tapZ;
+  const spoutY = counterH + 0.03 + neckH;
+  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, spoutLength, 10), chrome);
+  spout.rotation.x = Math.PI / 2;
+  spout.position.set(0, spoutY, tapZ + spoutLength / 2);
+  g.add(spout);
+  ctx._addBox(g, 0.05, 0.012, 0.014, 0.034, counterH + 0.075, tapZ, chrome, false, false);
+
+  // The running water: a thin clear stream from the spout into the bowl, and two splash puffs
+  // that the scene animates like other wisps (reduced motion keeps them still).
+  const waterMat = new THREE.MeshBasicMaterial({ color: "#8fd3f4", transparent: true, opacity: 0.7, depthWrite: false });
+  const streamH = spoutY - (counterH + 0.02);
+  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0075, streamH, 8), waterMat);
+  stream.position.set(0, counterH + 0.02 + streamH / 2, bowlZ);
+  const water = new THREE.Group();
+  water.visible = false;
+  water.add(stream);
+  const puffs = [];
+  for (let i = 0; i < 2; i++) {
+    const material = new THREE.MeshBasicMaterial({ color: "#d8f0fb", transparent: true, opacity: 0.5, depthWrite: false });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.014 + i * 0.004, 8, 6), material);
+    const baseY = counterH + 0.03 + i * 0.03;
+    puff.position.set((i - 0.5) * 0.04, baseY, bowlZ);
+    water.add(puff);
+    puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.5 });
+  }
+  g.add(water);
+  if (!ghost) ctx.breezeFX?.push(...puffs);
+
+  const setRunning = (on) => {
+    water.visible = Boolean(on);
+  };
+  setRunning(false);
+
+  return {
+    liveTarget: null,
+    height: counterH + 0.16,
+    residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI },
+    setRunning,
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1203,6 +1292,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
+  if (kind === "washbasin") return buildWashbasin(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);

@@ -14,8 +14,18 @@ function mirrorArm(index, step, moving, time, phase) {
   return index === 1 ? -2.5 + sway(3.8) * 0.18 : -0.15;
 }
 
+// At the basin the hands rub under the tap, both rise to splash the face, the right hand brings the
+// toothbrush to the mouth, and both hold the towel to the face.
+function washArm(index, step, moving, time, phase) {
+  const sway = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
+  if (step === "face") return -2.05 + sway(5.5, index * Math.PI) * 0.16;
+  if (step === "teeth") return index === 1 ? -2.35 + sway(9) * 0.14 : -0.15;
+  if (step === "dry") return -1.75 + sway(2.6, index * Math.PI) * 0.1;
+  return -0.95 + sway(6, index * Math.PI) * 0.12;
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -40,8 +50,13 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const step = mirror ? mirrorStep ?? "brush" : null;
   const mirrorPitch = step === "brush" ? -0.05 : step === "straighten" ? 0.22 : 0;
   const mirrorYaw = active && step === "turn" ? (motion ? Math.sin(time * 1.6 + phase) * 0.6 : 0.55) : 0;
+  // Washing up: hands look down at the water, the face is bent over the bowl, brushing teeth looks
+  // straight ahead and drying looks up a little into the towel.
+  const washing = activity === "wash";
+  const wash = washing ? washStep ?? "hands" : null;
+  const washPitch = wash === "hands" ? 0.3 : wash === "face" ? 0.62 : wash === "teeth" ? 0.04 : -0.1;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
-  if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
+  if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = !walking || Boolean(cleaning) || coffee;
@@ -52,6 +67,15 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       // The food bag is held out over the bowl and tipped to pour.
       rig.prop.position.set(0, 0.2, 0.135);
       rig.prop.rotation.set(0.85 + chore * 0.08, 0, 0);
+    } else if (washing) {
+      // The toothbrush is at the mouth and scrubs; the towel is held across the face.
+      if (wash === "dry") {
+        rig.prop.position.set(0, 0.285, 0.105);
+        rig.prop.rotation.set(0.15, 0, chore * 0.05);
+      } else {
+        rig.prop.position.set(0.03, 0.26 - chore * 0.006, 0.1);
+        rig.prop.rotation.set(1.3, 0, -0.35 + chore * 0.18);
+      }
     } else if (mirror) {
       // The brush is held beside the head and strokes down the hair.
       rig.prop.position.set(0.07, 0.31 - chore * 0.012, 0.075);
@@ -158,6 +182,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
       : mirror && !sleeping ? mirrorArm(index, step, motion && !focused, time, phase)
+      : washing && !sleeping ? washArm(index, wash, motion && !focused, time, phase)
       : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
       : reclined && dozing ? -0.4
       : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)

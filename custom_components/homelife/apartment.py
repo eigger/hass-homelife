@@ -56,6 +56,7 @@ FURNITURE_SIZES = {
     "computer": (30, 18),
     "coffee_machine": (16, 14),
     "full_length_mirror": (12, 6),
+    "washbasin": (16, 12),
     "pet_bowl": (10, 8),
     "pet_bed": (14, 14),
     "cat_tree": (12, 12),
