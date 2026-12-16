@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDue, bubbleFits, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
+import { frameDue, advanceFrameTime, bubbleFits, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
+
+test("frame pacing maintains its target across display refresh rates and missed frames", () => {
+  for (const refresh of [60, 90, 120, 144]) {
+    for (const fps of [15, 30, 60]) {
+      let last, count = 0;
+      for (let tick = 0; tick < refresh * 10; tick++) {
+        const time = tick * 1000 / refresh;
+        if (!frameDue(time, last, fps)) continue;
+        last = advanceFrameTime(time, last, fps);
+        count++;
+      }
+      assert.ok(Math.abs(count - fps * 10) <= 1, `${refresh}Hz at ${fps}fps: ${count}`);
+    }
+  }
+  assert.ok(Math.abs(advanceFrameTime(1000, 0, 30) - 1000) < 0.001);
+  assert.equal(frameDue(1001, advanceFrameTime(1000, 0, 30), 30), false);
+});
 
 test("frameDue and bubbleFits enforce frame pacing and non-overlapping thought bubbles", () => {
   assert.equal(frameDue(0, undefined, 30), true);

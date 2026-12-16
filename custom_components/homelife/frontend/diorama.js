@@ -2,7 +2,7 @@ import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { residentThought } from "./resident-thought.js";
-import { frameDue, bubbleFits } from "./render-policy.js";
+import { frameDue, advanceFrameTime, bubbleFits } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
 import { ViewRefreshMethods } from "./view/refresh.js";
@@ -975,9 +975,9 @@ export class DioramaView {
       this.frame = requestAnimationFrame(this.renderFrame);
       return;
     }
-    const dt = this.prevTime ? Math.min(0.1, (time - this.prevTime) / 1000) : 0.016;
+    const dt = this.prevTime != null ? Math.min(0.1, (time - this.prevTime) / 1000) : 0.016;
     this.prevTime = time;
-    this.lastRenderTime = time;
+    this.lastRenderTime = advanceFrameTime(time, this.lastRenderTime, this.frameRate);
     const gl = this.renderer.renderer.getContext();
     if (gl.isContextLost()) return;
     if (Date.now() - this.lastCelestialAt > 60000) {
@@ -995,6 +995,7 @@ export class DioramaView {
       this.frame = requestAnimationFrame(this.renderFrame);
     } else {
       this.prevTime = undefined;
+      this.lastRenderTime = undefined;
     }
   }
 }

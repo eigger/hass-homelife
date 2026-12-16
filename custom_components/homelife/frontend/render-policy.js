@@ -1,5 +1,13 @@
 export function frameDue(time, lastRendered, fps) {
-  return lastRendered == null || time - lastRendered >= 1000 / fps - 1;
+  return lastRendered == null || time - lastRendered >= 1000 / fps - 0.001;
+}
+
+// Keep the fractional remainder so refresh rates that are not multiples of
+// the requested rate do not systematically render too slowly.
+export function advanceFrameTime(time, lastRendered, fps) {
+  if (lastRendered == null || time < lastRendered) return time;
+  const interval = 1000 / fps;
+  return lastRendered + Math.floor((time - lastRendered + 0.001) / interval) * interval;
 }
 
 export function bubbleFits(x, y, width, height, stageWidth, stageHeight, obstacles) {

@@ -232,7 +232,7 @@ export class SceneCameraRenderMethods {
   }
 
   render(now, dt, animateMotion) {
-    const ease = 1 - Math.exp(-9 * Math.max(dt, 0.001));
+    const ease = 1 - Math.exp(-9 * Math.max(dt, 0));
     const previousTheta = this.theta;
     this.theta += (this.targetTheta - this.theta) * ease;
     if (this.theta !== previousTheta) this._updateSkyBackdropVisibility();
@@ -252,6 +252,7 @@ export class SceneCameraRenderMethods {
       this.updateWallCutaways(dt, animateMotion);
     }
 
+    let residentWalking = false;
     for (const [id, info] of this.residentGroups) {
       if (id === this.residentFocus?.id) continue;
       const cleaning = info.cleaning;
@@ -262,10 +263,7 @@ export class SceneCameraRenderMethods {
         cleaning.delay = 4;
       }
       if (info.walk) this.advanceResidentWalk(info, dt, animateMotion);
-    }
-    let residentWalking = false;
-    for (const [id, info] of this.residentGroups) {
-      if (info.walk && id !== this.residentFocus?.id) { residentWalking = true; break; }
+      if (info.walk) residentWalking = true;
     }
     const shadowMoving = residentWalking;
     if (shadowRefreshDue({

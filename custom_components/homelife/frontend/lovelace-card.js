@@ -4,6 +4,7 @@ import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
 import { activeRequests, requestCardModel } from "./request-card.js";
 import { roomNameKind } from "./view/catalog.js";
+import { frameDue, advanceFrameTime } from "./render-policy.js";
 
 // This card deliberately exposes only the existing admin-only subscription.
 export class HomeLifeCard extends HTMLElement {
@@ -82,14 +83,16 @@ export class HomeLifeCard extends HTMLElement {
     this.frame = (time) => {
       this.raf = undefined;
       if (!this.active() || !this.renderer) return;
-      if (this.lastFrame && time - this.lastFrame < 1000 / 30) { this.wake(); return; }
-      const dt = this.lastFrame ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0;
+      if (!frameDue(time, this.lastRenderTime, 30)) { this.wake(); return; }
+      const dt = this.lastFrame != null ? Math.min((time - this.lastFrame) / 1000, 0.1) : 0;
       this.lastFrame = time;
+      this.lastRenderTime = advanceFrameTime(time, this.lastRenderTime, 30);
       const gl = this.renderer.renderer.getContext();
       if (gl.isContextLost()) return;
       try { this.renderer.render(time, dt, !this.motion.matches); } catch (error) { if (gl.isContextLost()) return; throw error; }
       if (!this.firstFrameRendered) { this.firstFrameRendered = true; this.updateLoadingProgress(); }
       if (!this.motion.matches || this.renderer.isSettling()) this.wake();
+      else { this.lastFrame = undefined; this.lastRenderTime = undefined; }
     };
   }
   setConfig(config) {
@@ -246,7 +249,7 @@ export class HomeLifeCard extends HTMLElement {
     host.replaceChildren(...lines.map(([text, note]) => { const line = document.createElement("p"); line.textContent = text; const small = document.createElement("small"); small.textContent = note; line.append(small); return line; }));
   }
   applyFocus() { if (!this.renderer) return; if (this.focus && this.room?.apartment?.spaces.some((space) => space.id === this.focus)) this.renderer.focusRoom(this.focus); else this.renderer.showWholeHome(); this.wake(); }
-  stop() { if (this.raf !== undefined) cancelAnimationFrame(this.raf); this.raf = undefined; this.lastFrame = undefined; }
+  stop() { if (this.raf !== undefined) cancelAnimationFrame(this.raf); this.raf = undefined; this.lastFrame = undefined; this.lastRenderTime = undefined; }
   wake() { if (this.active() && !this.contextLost && this.renderer && this.raf === undefined) this.raf = requestAnimationFrame(this.frame); }
 }
 
