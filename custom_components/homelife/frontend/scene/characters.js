@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
+import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree } from "./shared.js";
@@ -213,7 +214,7 @@ export class SceneCharacterMethods {
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
-      const anchor = usesFurniturePose ? model?.userData.residentAnchor : null;
+      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;

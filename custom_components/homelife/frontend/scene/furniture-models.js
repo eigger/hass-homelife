@@ -161,7 +161,10 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, armW + 0.03, 0.04, 0.24, w / 2 - armW / 2, legH + 0.335, 0.04, throwMat, 0.016);
   ctx._addRoundedBox(g, 0.036, 0.19, 0.23, w / 2 + 0.008, legH + 0.245, 0.04, throwMat, 0.014);
 
-  return { liveTarget: null, height, residentAnchor: { x: cushionW / 2 + 0.006, y: seatY + 0.095 / 2, z: seatZ, yaw: 0 } };
+  // Seat 0 is the right cushion: it is the single anchor used before sofas had two seats.
+  const seatX = cushionW / 2 + 0.006;
+  const seatAnchor = (x) => ({ x, y: seatY + 0.095 / 2, z: seatZ, yaw: 0 });
+  return { liveTarget: null, height, residentAnchor: seatAnchor(seatX), residentSeats: [seatAnchor(seatX), seatAnchor(-seatX)] };
 }
 
 function buildChair(ctx, g, targetW, targetD, ghost) {
