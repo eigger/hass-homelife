@@ -925,6 +925,29 @@ class SnapshotMixin:
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
             )
+
+            def active_tvs(items):
+                return [
+                    item
+                    for item in items
+                    if item.kind == "tv"
+                    and (binding := self.apartment.bindings.get(f"furniture:{item.id}"))
+                    and (state := self.hass.states.get(binding))
+                    and state.state in (STATE_ON, "playing")
+                ]
+
+            def rainy_window(windows):
+                return weather in ("rainy", "pouring", "snowy", "snowy-rainy") and bool(
+                    windows
+                )
+
+            def continuing_coffee(items, member=member, slot=slot):
+                return (
+                    slot % 2 == 1
+                    and member.planned_activity == "coffee"
+                    and any(item.kind == "coffee_machine" for item in items)
+                )
+
             # Getting ready: this tick is a step of the resident's turn at a
             # mirror. A turn starts at its first step; the later steps only
             # continue a turn that was under way on the previous tick.
@@ -1002,6 +1025,7 @@ class SnapshotMixin:
                     current_room_id = mirrors[0].room_id
             if (
                 wants_wash
+                and not (urgent_sleep or urgent_food or urgent_fun)
                 and not member.refuge
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
@@ -1016,8 +1040,31 @@ class SnapshotMixin:
                     if (wash[1] is None or item.id == wash[1])
                     and not seats.full(item, member.id)
                 ]
-                if basins and all(item.room_id != current_room_id for item in basins):
-                    current_room_id = basins[0].room_id
+
+                def wash_preempted(room_id):
+                    items, windows, _ = self._room_context(room_id, lit_rooms)
+                    return bool(
+                        rainy_window(windows)
+                        or active_tvs(items)
+                        or self._resident_device_reaction(items, windows)
+                        or continuing_coffee(items)
+                    )
+
+                if (
+                    basins
+                    and all(item.room_id != current_room_id for item in basins)
+                    and not wash_preempted(current_room_id)
+                ):
+                    destination = next(
+                        (
+                            item.room_id
+                            for item in basins
+                            if not wash_preempted(item.room_id)
+                        ),
+                        None,
+                    )
+                    if destination is not None:
+                        current_room_id = destination
             if (
                 member.kind in PET_KINDS
                 and member.planned_activity in ("sleep", "nap")
@@ -1184,9 +1231,7 @@ class SnapshotMixin:
                     kind, chosen = fallback, self._coping_target(fallback, room_items)
                 activity, target_item = chosen
                 coping = {"axis": climate_axis, "kind": kind}
-            elif (
-                weather in ("rainy", "pouring", "snowy", "snowy-rainy") and room_windows
-            ):
+            elif rainy_window(room_windows):
                 activity = "window"
             elif (
                 not room_lit
@@ -1200,14 +1245,7 @@ class SnapshotMixin:
                 target_item = beds[0]
                 activity = "sleep"
             else:
-                tvs = [
-                    i
-                    for i in room_items
-                    if i.kind == "tv"
-                    and (b := self.apartment.bindings.get(f"furniture:{i.id}"))
-                    and (st := self.hass.states.get(b))
-                    and st.state in (STATE_ON, "playing")
-                ]
+                tvs = active_tvs(room_items)
                 if tvs:
                     target_item = tvs[0]
                     activity = "tv"
@@ -1218,11 +1256,7 @@ class SnapshotMixin:
                 elif routine in ("sleep", "cook"):
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
-                elif (
-                    slot % 2 == 1
-                    and member.planned_activity == "coffee"
-                    and any(item.kind == "coffee_machine" for item in room_items)
-                ):
+                elif continuing_coffee(room_items):
                     # The sip continues the brew of the previous tick: it is not a
                     # fresh pick, and does not need the machine to be free.
                     activity = "coffee"

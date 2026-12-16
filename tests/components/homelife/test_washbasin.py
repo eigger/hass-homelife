@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.apartment import (
@@ -150,6 +151,84 @@ def _assert_no_orphans(trace, who):
 
 def _ids(slot_base, who):
     return slot_base + WASH_SPREAD * sum(ord(ch) for ch in who)
+
+
+@pytest.mark.parametrize(
+    ("planned", "energy", "hunger", "fun", "activity"),
+    [
+        ("sleep", 50, 95, 95, "nap"),
+        ("cook", 95, 50, 95, "snack"),
+        ("play", 95, 95, 50, "play"),
+    ],
+)
+def test_due_remote_wash_does_not_divert_urgent_activity(
+    hass, planned, energy, hunger, fun, activity
+):
+    person = _person("a")
+    person.planned_activity = planned
+    person.energy, person.hunger, person.fun = energy, hunger, fun
+    now = next(
+        _at(8) + TICK * tick
+        for tick in range(WASH_RETRY)
+        if _wash_tick(_ids(int((_at(8) + TICK * tick) // TICK), person.id)) == 0
+    )
+    runtime = _home(hass, [person], {"bedroom": (), "bathroom": ("washbasin",)}, now)
+    view = _evaluate(runtime, now, lit=("bedroom", "bathroom"), update_plan=True)["a"]
+    assert view["current_room_id"] == "bedroom"
+    assert view["activity"] == activity
+    assert view["wash_step"] is None
+
+
+@pytest.mark.parametrize("override_room", ["bedroom", "bathroom"])
+def test_due_remote_wash_does_not_divert_for_device_override(hass, override_room):
+    person = _person("a")
+    now = next(
+        _at(8) + TICK * tick
+        for tick in range(WASH_RETRY)
+        if _wash_tick(_ids(int((_at(8) + TICK * tick) // TICK), person.id)) == 0
+    )
+    runtime = _home(
+        hass, [person], {"bedroom": ("fan",), "bathroom": ("washbasin", "fan")}, now
+    )
+    fan = runtime.apartment.furniture[
+        f"{override_room}_fan{0 if override_room == 'bedroom' else 1}"
+    ]
+    runtime.apartment.bindings[f"furniture:{fan.id}"] = "fan.test"
+    hass.states.async_set("fan.test", "on")
+    view = _evaluate(runtime, now, lit=("bedroom", "bathroom"), update_plan=True)["a"]
+    assert view["current_room_id"] == "bedroom"
+    assert view["wash_step"] is None
+    if override_room == "bedroom":
+        assert view["activity"] == "airflow"
+
+
+def test_due_wash_uses_next_remote_basin_if_first_is_preempted(hass):
+    person = _person("a")
+    now = next(
+        _at(8) + TICK * tick
+        for tick in range(WASH_RETRY)
+        if _wash_tick(_ids(int((_at(8) + TICK * tick) // TICK), person.id)) == 0
+    )
+    runtime = _home(
+        hass,
+        [person],
+        {
+            "bedroom": (),
+            "bathroom_a": ("washbasin", "fan"),
+            "bathroom_b": ("washbasin",),
+        },
+        now,
+    )
+    runtime.apartment.bindings["furniture:bathroom_a_fan1"] = "fan.test"
+    hass.states.async_set("fan.test", "on")
+    view = _evaluate(
+        runtime, now, lit=("bedroom", "bathroom_a", "bathroom_b"), update_plan=True
+    )["a"]
+    assert (view["current_room_id"], view["activity"], view["wash_step"]) == (
+        "bathroom_b",
+        "wash",
+        "face",
+    )
 
 
 def test_washbasin_is_a_small_placeable_kind():
