@@ -17,6 +17,18 @@ export function bubbleFits(x, y, width, height, stageWidth, stageHeight, obstacl
     && rect.top < other.bottom && rect.bottom > other.top);
 }
 
+export function overlayRect(x, y, width, height) {
+  return { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y };
+}
+
+export function thoughtPosition(x, y, width, height, obstacles) {
+  for (const [dx, dy] of [[0, -8], [28, -8], [-28, -8], [0, -36], [28, -36], [-28, -36], [0, 26]]) {
+    const px = x + dx, py = y + dy;
+    if (bubbleFits(px, py, 22, 22, width, height, obstacles)) return { x: px, y: py };
+  }
+  return null;
+}
+
 export const SHADOW_REFRESH_INTERVAL_MS = 50;
 
 // Decide whether the (manually updated) shadow map must be refreshed this frame

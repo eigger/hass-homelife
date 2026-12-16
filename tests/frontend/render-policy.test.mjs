@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDue, advanceFrameTime, bubbleFits, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
+import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
+
+test("mobile thought markers try alternatives against current projected overlays", () => {
+  const obstacles = [overlayRect(190, 192, 22, 22)];
+  const fallback = thoughtPosition(190, 200, 390, 400, obstacles);
+  assert.deepEqual(fallback, { x: 218, y: 192 });
+  assert.equal(bubbleFits(fallback.x, fallback.y, 22, 22, 390, 400, obstacles), true);
+  assert.deepEqual(thoughtPosition(190, 200, 390, 400, []), { x: 190, y: 192 });
+  assert.equal(thoughtPosition(190, 200, 390, 400, [{ left: 0, top: 0, right: 390, bottom: 400 }]), null);
+});
 
 test("frame pacing maintains its target across display refresh rates and missed frames", () => {
   for (const refresh of [60, 90, 120, 144]) {

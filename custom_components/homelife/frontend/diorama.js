@@ -2,7 +2,7 @@ import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { residentThought } from "./resident-thought.js";
-import { frameDue, advanceFrameTime, bubbleFits } from "./render-policy.js";
+import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
 import { ViewRefreshMethods } from "./view/refresh.js";
@@ -873,7 +873,7 @@ export class DioramaView {
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
-      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-journal-drawer")]
         .filter((el) => !el.hidden && el.getClientRects().length)
         .map((el) => {
           const rect = el.getBoundingClientRect();
@@ -881,6 +881,8 @@ export class DioramaView {
         });
       this.overlayCache = { at: time, obstacles, width: stage.width, height: stage.height };
     }
+    const cache = this.overlayCache;
+    const obstacles = [...cache.obstacles];
     if (this.roomBadgeEl && this.renderer && this.selectedRoomLabel) {
       const pos = this.editing ? this.renderer.projectRoomLabel(this.roomId) : null;
       if (!this.editing || !pos?.visible) {
@@ -897,6 +899,7 @@ export class DioramaView {
       } else {
         this.bookReasonEl.hidden = false;
         this._setOverlayTransform(this.bookReasonEl, pos.x, pos.y);
+        obstacles.push(overlayRect(pos.x, pos.y, 170, 28));
       }
     }
     if (this.entityBadgeEl && this.renderer) {
@@ -909,6 +912,40 @@ export class DioramaView {
       } else {
         this.entityBadgeEl.hidden = false;
         this._setOverlayTransform(this.entityBadgeEl, pos.x, pos.y);
+        obstacles.push(overlayRect(pos.x, pos.y, 170, 28));
+      }
+    }
+    if (this.sensorLayerEl && this.renderer && this.copy) {
+      const active = !this.editing && this.showSensors && this.world?.bindings;
+      this.sensorLayerEl.hidden = !active;
+      const seenKeys = new Set();
+      if (active) {
+        const projected = this.renderer.projectAllBindings(this.world.bindings);
+        for (const item of projected) {
+          seenKeys.add(item.key);
+          let pill = this.sensorPills.get(item.key);
+          if (!pill) {
+            pill = document.createElement("span");
+            pill.className = "diorama-sensor-pill";
+            this.sensorPills.set(item.key, pill);
+            this.sensorLayerEl.appendChild(pill);
+          }
+          const label = this.world.labels?.[item.key] || item.binding.name;
+          const text = `${label}: ${this.formatEntityState(item.binding)}`;
+          if (pill.textContent !== text) pill.textContent = text;
+          const width = Math.min(170, cache.width);
+          const x = Math.max(width / 2, Math.min(cache.width - width / 2, item.x));
+          const y = Math.max(26, Math.min(cache.height, item.y));
+          const fits = bubbleFits(x, y, width, 26, cache.width, cache.height, obstacles);
+          pill.hidden = !fits;
+          if (fits) {
+            this._setOverlayTransform(pill, x, y);
+            obstacles.push(overlayRect(x, y, width, 26));
+          }
+        }
+      }
+      for (const [key, pill] of this.sensorPills) {
+        if (!seenKeys.has(key)) { pill.remove(); this.sensorPills.delete(key); }
       }
     }
     const thought = this.thoughtEl;
@@ -932,38 +969,9 @@ export class DioramaView {
           || ["cold", "hot", "humid", "dry", "hungry", "unsettled"].includes(key);
         const marker = speaking ? "···" : attention ? "!" : "?";
         if (thought.textContent !== marker) thought.textContent = marker;
-        this._setOverlayTransform(thought, pos.x, pos.y - 8);
-        const cache = this.overlayCache;
-        thought.hidden = !bubbleFits(pos.x, pos.y - 8, 22, 22, cache.width, cache.height, cache.obstacles);
-      }
-    }
-    if (this.sensorLayerEl && this.renderer && this.copy) {
-      const active = !this.editing && this.showSensors && this.world?.bindings;
-      this.sensorLayerEl.hidden = !active;
-      if (active) {
-        const projected = this.renderer.projectAllBindings(this.world.bindings);
-        const seenKeys = new Set();
-        for (const item of projected) {
-          seenKeys.add(item.key);
-          let pill = this.sensorPills.get(item.key);
-          if (!pill) {
-            pill = document.createElement("span");
-            pill.className = "diorama-sensor-pill";
-            this.sensorPills.set(item.key, pill);
-            this.sensorLayerEl.appendChild(pill);
-          }
-          const label = this.world.labels?.[item.key] || item.binding.name;
-          const text = `${label}: ${this.formatEntityState(item.binding)}`;
-          if (pill.textContent !== text) pill.textContent = text;
-          pill.hidden = false;
-          this._setOverlayTransform(pill, item.x, item.y);
-        }
-        for (const [key, pill] of this.sensorPills) {
-          if (!seenKeys.has(key)) {
-            pill.remove();
-            this.sensorPills.delete(key);
-          }
-        }
+        const placed = thoughtPosition(pos.x, pos.y, cache.width, cache.height, obstacles);
+        thought.hidden = !placed;
+        if (placed) this._setOverlayTransform(thought, placed.x, placed.y);
       }
     }
   }
