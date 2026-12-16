@@ -48,6 +48,8 @@ export class SceneFurnitureMethods {
         g.userData.residentAnchor = modelBuilt.residentAnchor;
         if (modelBuilt.setScreenMode) g.userData.setScreenMode = modelBuilt.setScreenMode;
         if (modelBuilt.setBrewing) g.userData.setBrewing = modelBuilt.setBrewing;
+        if (modelBuilt.setShowering) g.userData.setShowering = modelBuilt.setShowering;
+        if (modelBuilt.showerApproach) g.userData.showerApproach = modelBuilt.showerApproach;
         if (modelBuilt.setRunning) g.userData.setRunning = modelBuilt.setRunning;
         if (modelBuilt.setLevel) g.userData.setLevel = modelBuilt.setLevel;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;

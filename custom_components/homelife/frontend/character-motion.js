@@ -52,8 +52,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const mirrorYaw = active && step === "turn" ? (motion ? Math.sin(time * 1.6 + phase) * 0.6 : 0.55) : 0;
   // Washing up: hands look down at the water, the face is bent over the bowl, brushing teeth looks
   // straight ahead and drying looks up a little into the towel.
-  const washing = activity === "wash";
-  const wash = washing ? washStep ?? "hands" : null;
+  const washing = activity === "wash" || activity === "shower";
+  const wash = washing ? (activity === "shower" ? "dry" : washStep ?? "hands") : null;
   const washPitch = wash === "hands" ? 0.3 : wash === "face" ? 0.62 : wash === "teeth" ? 0.04 : -0.1;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
   if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");

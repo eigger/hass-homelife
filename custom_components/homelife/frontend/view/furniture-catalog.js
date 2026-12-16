@@ -6,7 +6,7 @@ export const OBJECT_CATEGORIES = {
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "air_conditioner",
-    "air_purifier", "washer", "bathtub", "washbasin", "coffee_machine",
+    "air_purifier", "washer", "bathtub", "washbasin", "shower_booth", "coffee_machine",
   ],
   props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
@@ -43,6 +43,7 @@ const OBJECT_SVG = {
   air_conditioner: '<rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M9 7h6M9 10h6M14 16h1"/>',
   air_purifier: '<rect x="7" y="5" width="10" height="15" rx="4"/><path d="M7 14h10M10 8h4"/>',
   washer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h10"/>',
+  shower_booth: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18M10 12h1"/>',
   bathtub: '<rect x="3" y="9" width="18" height="8" rx="2"/><path d="M5 17l-1 3M19 17l1 3M6 9V6h2"/>',
   window: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M12 5v14M4 12h16"/>',
   patio_door: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M12 3v18M9 12h1M14 12h1"/>',

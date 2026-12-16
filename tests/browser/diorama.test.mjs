@@ -1070,6 +1070,36 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_washer"));
+    // The booth closes only after arrival, then opens for a towel outside.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.spaces.push({ id: "shower_room", kind: "bathroom", x: 7, y: 0, width: 3, height: 3, lit: true });
+      state.furniture.push({ id: "f_shower", kind: "shower_booth", room_id: "shower_room", x: 50, y: 35 });
+      state.furniture_sizes.shower_booth = [24, 24];
+      state.residents.push({ id: "p_shower", kind: "person_casual", name: "Dae", current_room_id: "shower_room", activity: "shower", shower_step: "shower", furniture_id: "f_shower", furniture_kind: "shower_booth", x: 92, y: 24, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true } });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const scene = document.querySelector("homelife-panel").diorama.renderer;
+      const info = scene.residentGroups.get("p_shower");
+      return info?.showerStep === "shower" && info.furnitureId === "f_shower" && !info.walk && !info.group.visible;
+    });
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_shower").shower_step = "dry";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_shower");
+      return info?.showerStep === "dry" && !info.walk && info.group.visible && info.group.userData.rig.prop?.visible;
+    });
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "p_shower");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_shower");
+      state.spaces = state.spaces.filter(({ id }) => id !== "shower_room");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_shower"));
     // Pet bowl: the food follows the saved level live, the cat eats with its head down, a person pours from a bag.
     await page.evaluate(() => {
       const state = window.fixture.state.apartment;
