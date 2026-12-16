@@ -1,7 +1,7 @@
 export const OBJECT_CATEGORIES = {
   lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
-    "chair", "bed", "sofa", "desk", "computer", "table", "dining_table",
+    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table",
     "bookcase", "dresser", "console", "side_table",
   ],
   appliances: [
@@ -15,6 +15,7 @@ export const OBJECT_CATEGORIES = {
 const OBJECT_SVG = {
   ceiling_light: '<path d="M12 3v5M6.5 13a5.5 5.5 0 0 1 11 0h-11zM9 16.5l-1 2.5M12 16.5v3M15 16.5l1 2.5"/>',
   chair: '<rect x="5" y="4" width="14" height="8" rx="2"/><rect x="4" y="10" width="16" height="8" rx="2"/><path d="M6 18v2M18 18v2"/>',
+  armchair: '<path d="M6 11V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3"/><rect x="3" y="10" width="5" height="8" rx="2"/><rect x="16" y="10" width="5" height="8" rx="2"/><rect x="7" y="13" width="10" height="5" rx="1.5"/><path d="M6 18v2M18 18v2"/>',
   bed: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="5" y="6" width="6" height="4" rx="1"/><rect x="13" y="6" width="6" height="4" rx="1"/><path d="M3 12h18"/>',
   table: '<rect x="4" y="6" width="16" height="4" rx="1"/><path d="M6 10v9M18 10v9"/>',
   desk: '<rect x="3" y="8" width="18" height="3" rx="1"/><path d="M5 11v9M19 11v9"/><rect x="12" y="4" width="6" height="4" rx="0.5"/>',

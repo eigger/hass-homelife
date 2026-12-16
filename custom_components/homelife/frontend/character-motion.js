@@ -7,7 +7,7 @@ function computerArm(index, mode, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -17,12 +17,16 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const nod = speaking ? 0.12 * Math.sin(time * 6) : 0;
   const computing = activity === "computer";
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
-  const pitch = focused ? -0.3 : active && activity === "read" ? 0.24
+  // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
+  const dozing = activity === "nap" && sitting && !rig.pet;
+  const lounging = reclined && !computing && !dozing;
+  const pitch = focused ? -0.3 : dozing ? 0.4 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
+    : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14
     : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
   const coffee = activity === "coffee";
   // Coffee: looking down at the machine while it brews, head back a little for the sip.
   const headPitch = active && coffee ? (coffeeStage === "brew" ? 0.2 : -0.1) : pitch;
-  const tilt = focused ? 0.09 : active && computing && computerMode === "game" ? 0.14 : 0;
+  const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
   if (rig.head) rig.head.rotation.set(headPitch + nod, turn, tilt, "YXZ");
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
@@ -63,6 +67,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
       : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
+      : reclined && dozing ? -0.4
+      : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }
@@ -72,11 +78,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : leaf.baseRotZ;
   }
   if (rig.book) rig.book.visible = !walking;
+  if (rig.blanket) rig.blanket.visible = !walking;
   const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);
   const gaze = motion && !sleeping && !walking ? Math.sin(time * 0.65 + phase) * 0.004 : 0;
   for (const eye of rig.eyes ?? []) {
     const baseScaleY = eye.baseScaleY ?? 1;
-    eye.mesh.scale.y = (focused && sleeping ? 0.48 : sleeping && !walking || blink ? 0.12 : 1) * baseScaleY;
+    eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
 }

@@ -25,7 +25,7 @@ from .room_perception import normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
 
 LEISURE_PREFERENCES = {
-    "calm": {"desk", "bookcase", "computer", "coffee_machine"},
+    "calm": {"desk", "bookcase", "computer", "coffee_machine", "armchair"},
     "playful": {"rug", "runner_rug", "computer"},
     "social": {"dining_table", "sofa", "coffee_machine"},
 }
@@ -34,6 +34,7 @@ LEISURE_PREFERENCES = {
 LEISURE_ACTIVITIES = {
     "sofa": "sit",
     "chair": "sit",
+    "armchair": "sit",
     "dining_table": "sit",
     "desk": "read",
     "bookcase": "read",
@@ -61,7 +62,7 @@ def _computer_mode(member, slot: int) -> str:
 
 
 # Where a cup of coffee is carried to, in order of preference.
-COFFEE_SEATS = ("sofa", "chair", "dining_table")
+COFFEE_SEATS = ("armchair", "sofa", "chair", "dining_table")
 
 
 def _coffee_stage(slot: int) -> str:
@@ -148,6 +149,13 @@ class _Seats:
         return seat if self.count(item) > 1 else None
 
 
+def _armchair_activity(item, member) -> str:
+    """Calm residents read in an armchair, everyone else (pets too) sits back."""
+    if item.kind == "armchair" and member.personality == "calm":
+        return "read" if member.kind not in PET_KINDS else "sit"
+    return LEISURE_ACTIVITIES[item.kind]
+
+
 def _leisure_target(
     items, seats, member, slot, *, fun_only=False, windows=False, no_coffee=False
 ):
@@ -162,7 +170,7 @@ def _leisure_target(
         if (item in free or (item.kind == "computer" and desk_free))
         and item.kind in LEISURE_ACTIVITIES
         and not (no_coffee and item.kind == "coffee_machine")
-        and (not pet or item.kind in ("chair", "sofa", "rug", "runner_rug"))
+        and (not pet or item.kind in ("chair", "armchair", "sofa", "rug", "runner_rug"))
         and (
             not fun_only
             or LEISURE_ACTIVITIES[item.kind] in ("read", "play", "computer")
@@ -184,15 +192,15 @@ def _leisure_target(
             target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
             return CHORES[target.kind], target
         if not choices or turn % 11 == 4:
-            bed = next(
-                (
-                    i
-                    for i in free
-                    if i.kind == "bed"
-                    or (i.kind == "sofa" and seats.empty(i, member.id))
-                ),
-                None,
-            )
+            # A bed first, then an empty sofa, or doze in an armchair (people only).
+            beds = [
+                i
+                for i in free
+                if i.kind == "bed"
+                or (i.kind == "sofa" and seats.empty(i, member.id))
+                or (i.kind == "armchair" and not pet)
+            ]
+            bed = next((i for i in beds if i.kind == "bed"), beds[0] if beds else None)
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
             if bed and (member.energy < 65 or quiet_break):
                 return "nap", bed
@@ -211,7 +219,7 @@ def _leisure_target(
     favourites = [item for item in choices if item.kind in preferred]
     pool = favourites if favourites and turn % 5 != 3 else choices
     target = pool[turn % len(pool)]
-    return LEISURE_ACTIVITIES[target.kind], target
+    return _armchair_activity(target, member), target
 
 
 def _pair_friends(awake):
@@ -634,7 +642,7 @@ class SnapshotMixin:
                 target_item = next(
                     (
                         item
-                        for kind in ("sofa", "chair")
+                        for kind in ("sofa", "armchair", "chair")
                         for item in room_items
                         if item.kind == kind and not seats.full(item, member.id)
                     ),
@@ -655,7 +663,10 @@ class SnapshotMixin:
                         (
                             item
                             for item in room_items
-                            if item.kind in ("bed", "sofa")
+                            if item.kind in ("bed", "sofa", "armchair")
+                            and (
+                                item.kind != "armchair" or member.kind not in PET_KINDS
+                            )
                             and not seats.full(item, member.id)
                             and seats.empty(item, member.id)
                         ),
@@ -761,8 +772,8 @@ class SnapshotMixin:
             # Furniture used for solitary activities is reserved in stable resident-ID order.
             exclusive = {
                 "sleep": ("bed",),
-                "sit": ("chair", "sofa", "dining_table"),
-                "read": ("desk", "bookcase"),
+                "sit": ("armchair", "chair", "sofa", "dining_table"),
+                "read": ("desk", "bookcase", "armchair"),
                 "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: ("kitchen_counter", "fridge", "dining_table"),
@@ -1029,7 +1040,7 @@ class SnapshotMixin:
         options: dict[str, str | None] = {}
         if axis == "cold":
             options["cold_rest"] = None
-            if kinds & {"sofa", "chair"}:
+            if kinds & {"sofa", "chair", "armchair"}:
                 options["blanket"] = None
             if "kitchen_counter" in kinds and member.kind not in PET_KINDS:
                 options["warm_drink"] = None
@@ -1137,7 +1148,7 @@ class SnapshotMixin:
             counter = first("kitchen_counter")
             return (feelings.DRINK_ACTIVITY, counter) if counter else None
         if kind in ("blanket", "move_warmer", "move_cooler"):
-            seat = first("sofa", "chair")
+            seat = first("armchair", "sofa", "chair")
             if seat or kind != "blanket":
                 return ("sit", seat) if seat else ("rest", None)
             return None
@@ -1209,7 +1220,7 @@ class SnapshotMixin:
                 target_item = next(
                     (
                         item
-                        for kind in ("desk", "bookcase", "chair", "sofa")
+                        for kind in ("desk", "bookcase", "armchair", "chair", "sofa")
                         for item in room_items
                         if item.kind == kind
                     ),
@@ -1245,7 +1256,7 @@ class SnapshotMixin:
                 0
                 if kinds & {"desk", "bookcase"}
                 else 1
-                if kinds & {"chair", "sofa"}
+                if kinds & {"armchair", "chair", "sofa"}
                 else None
             )
             if rank is not None and (best is None or rank < best[0]):
