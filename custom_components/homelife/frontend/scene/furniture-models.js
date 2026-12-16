@@ -12,6 +12,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "full_length_mirror",
   "washbasin",
   "shower_booth",
+  "toilet",
   "pet_bowl",
   "pet_bed",
   "cat_tree",
@@ -822,7 +823,7 @@ function buildPetBall(ctx, g, targetW, targetD, ghost) {
 // Residents stand in front of the bowl and face it.
 // Opaque enclosure and roof provide privacy from every camera direction. The
 // sliding door and steam are prebuilt and changed only when a resident arrives.
-function buildShowerBooth(ctx, g, targetW, targetD, ghost) {
+function buildShowerBooth(ctx, g, targetW, targetD, ghost, toilet = false) {
   const w = Math.max(0.42, targetW), d = Math.max(0.42, targetD), h = 1.75;
   const panel = ctx._stdMat("#b9d3d0", 0.8);
   const trim = ctx.kit.matStainless;
@@ -835,10 +836,15 @@ function buildShowerBooth(ctx, g, targetW, targetD, ghost) {
   ctx._addBox(door, 0.018, 0.2, 0.025, -w * 0.04, 0.9, d / 2 + 0.025, trim);
   g.add(door);
   ctx._addBox(g, w * 0.49, h, 0.035, w * 0.255, h / 2 + 0.07, d / 2, panel);
+  if (toilet) {
+    const ceramic = ctx._stdMat("#f6f8f8", 0.35);
+    ctx._addRoundedBox(g, w * 0.45, 0.42, d * 0.5, 0, 0.25, -d * 0.08, ceramic, 0.035);
+    ctx._addRoundedBox(g, w * 0.4, 0.35, d * 0.16, 0, 0.63, -d * 0.34, ceramic, 0.025);
+  }
   const steam = new THREE.Group();
   steam.visible = false;
   for (let i = 0; i < 2; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.45, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ color: toilet ? "#7dc8ed" : "#ffffff", transparent: true, opacity: 0.45, depthWrite: false });
     const puff = new THREE.Mesh(new THREE.SphereGeometry(0.045 + i * 0.012, 8, 6), mat);
     puff.position.set((i - 0.5) * 0.12, h + 0.14 + i * 0.06, 0);
     steam.add(puff);
@@ -851,7 +857,8 @@ function buildShowerBooth(ctx, g, targetW, targetD, ghost) {
     residentAnchor: { x: 0, y: 0, z: 0, yaw: Math.PI },
     residentSeats: [{ x: 0, y: 0, z: 0, yaw: Math.PI }, { x: 0, y: 0, z: d / 2 + 0.25, yaw: Math.PI }],
     showerApproach: { x: -w * 0.245, z: d / 2 },
-    setShowering(on) { door.position.x = on ? 0 : w * 0.49; steam.visible = Boolean(on); },
+    setShowering: toilet ? null : (on) => { door.position.x = on ? 0 : w * 0.49; steam.visible = Boolean(on); },
+    setToiletState: toilet ? (state) => { door.position.x = state ? 0 : w * 0.49; steam.visible = state === "flush"; } : null,
   };
 }
 
@@ -1328,6 +1335,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
+  if (kind === "toilet") return buildShowerBooth(ctx, g, targetW, targetD, ghost, true);
   if (kind === "shower_booth") return buildShowerBooth(ctx, g, targetW, targetD, ghost);
   if (kind === "washbasin") return buildWashbasin(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);

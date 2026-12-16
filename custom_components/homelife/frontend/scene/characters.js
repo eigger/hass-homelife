@@ -13,6 +13,12 @@ const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
 const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "dining_table"]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
+export function toiletVisualAllowed(step, previous, furnitureId) {
+  if (step === "use") return true;
+  if (step === "flush") return Boolean(previous?.toiletUsed && previous.toiletStep === "use" && previous.furnitureId === furnitureId && !previous.walk);
+  if (step === "hands") return Boolean(previous?.toiletFlushed && previous.toiletStep === "flush" && !previous.walk);
+  return false;
+}
 const DEFAULT_ACCENTS = {
   mori: "#98bd5e",
   cat: "#e5a365",
@@ -243,7 +249,8 @@ export class SceneCharacterMethods {
         next.delete(change.id);
         continue;
       }
-      const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
+      const toiletVisible = member.activity !== "toilet" || toiletVisualAllowed(member.toilet_step, existing, member.furniture_id);
+      const furniture = toiletVisible ? (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id) : null;
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
       const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
@@ -283,6 +290,7 @@ export class SceneCharacterMethods {
         || onBall
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (member.activity === "shower" && furniture?.kind === "shower_booth")
+        || (member.activity === "toilet" && ["toilet", "washbasin"].includes(furniture?.kind))
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "computer" && furniture?.kind === "computer")
         || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
@@ -319,13 +327,13 @@ export class SceneCharacterMethods {
         point.add(new THREE.Vector3(0, 0, 0.34).applyEuler(group.rotation));
         return { x: point.x + cx, y: point.z + cz };
       };
-      const enteringBooth = wantedFurniture && furniture.kind === "shower_booth";
+      const enteringBooth = wantedFurniture && ["shower_booth", "toilet"].includes(furniture.kind);
       const approach = enteringBooth ? boothFront(model)
         : wantedFurniture && furniture.kind === "computer"
           ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 } : undefined;
       // Leaving a computer starts on the stool side as well.
       const startKind = (world.furniture ?? []).find((item) => item.id === start?.furnitureId)?.kind;
-      const leavingBooth = startKind === "shower_booth";
+      const leavingBooth = ["shower_booth", "toilet"].includes(startKind);
       const leaving = startKind === "computer"
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
       const departure = leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
@@ -339,9 +347,10 @@ export class SceneCharacterMethods {
       if (!route) {
         if (built !== existing) this._disposeResident(built);
         if (existing) {
-          if (existing.activity === "shower" && existing.showerStep === "shower" && !existing.walk) {
+          if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
+            existing.toiletStep = null;
           }
           next.set(change.id, this.residentVisuals.get(change.id) ?? {});
           continue;
@@ -358,6 +367,9 @@ export class SceneCharacterMethods {
       } else if (!anchor) {
         goal = route.at(-1);
       }
+      const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
+        && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
+      const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
       if (existing && built !== existing) this._disposeResident(existing);
       addChoreProp(built.group, member);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
@@ -379,13 +391,16 @@ export class SceneCharacterMethods {
           }
         }
       }
-      built.activity = member.activity;
+      built.activity = toiletVisible ? member.activity : "rest";
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
+      built.toiletStep = toiletVisible && member.activity === "toilet" ? member.toilet_step : null;
+      built.toiletUsed = toiletUsed;
+      built.toiletFlushed = toiletFlushed;
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
-      built.washStep = member.activity === "wash" ? member.wash_step ?? "hands" : null;
+      built.washStep = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
       built.washBasinId = member.activity === "wash" && furniture?.kind === "washbasin" ? furniture.id : null;
       built.petBedStep = onPetBed ? member.pet_bed_step ?? null : null;
       built.catTreeStep = onCatTree ? member.cat_tree_step : null;
@@ -403,7 +418,7 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -426,7 +441,7 @@ export class SceneCharacterMethods {
     for (const member of world.residents ?? []) {
       if (member.activity === "wash" && member.wash_step && member.wash_step !== "dry" && member.furniture_id) running.add(member.furniture_id);
     }
-    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setRunning?.(running.has(id));
+    this._washRunning = running;
     this.updateShowerEffects();
     updateGaze();
     this.residentVisuals = next;
@@ -442,13 +457,24 @@ export class SceneCharacterMethods {
 
   // Drive privacy and water from the visual arrival, not merely the plan.
   updateShowerEffects() {
-    const occupied = new Set();
+    const occupied = new Set(), toiletStates = new Map(), running = new Set(this._washRunning ?? []);
     for (const info of this.residentGroups.values()) {
-      const inside = info.activity === "shower" && info.showerStep === "shower" && info.furnitureId && !info.walk;
-      info.group.visible = !inside && !info.privacyHeld;
-      if (inside) occupied.add(info.furnitureId);
+      const showerInside = info.activity === "shower" && info.showerStep === "shower" && info.furnitureId && !info.walk;
+      const toiletInside = info.activity === "toilet" && (info.toiletStep === "use" || (info.toiletStep === "flush" && info.toiletUsed)) && info.furnitureId && !info.walk;
+      info.group.visible = !showerInside && !toiletInside && !info.privacyHeld;
+      if (showerInside) occupied.add(info.furnitureId);
+      if (toiletInside) {
+        if (info.toiletStep === "use") info.toiletUsed = true;
+        if (info.toiletStep === "flush" && info.toiletUsed) info.toiletFlushed = true;
+        toiletStates.set(info.furnitureId, info.toiletStep === "flush" && info.toiletUsed ? "flush" : "use");
+      }
+      if (info.activity === "toilet" && info.toiletStep === "hands" && info.furnitureId && !info.walk) running.add(info.furnitureId);
     }
-    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setShowering?.(occupied.has(id));
+    for (const [id, info] of this.furnitureGroups ?? []) {
+      info.group.userData.setShowering?.(occupied.has(id));
+      info.group.userData.setToiletState?.(toiletStates.get(id) ?? null);
+      info.group.userData.setRunning?.(running.has(id));
+    }
   }
 
   advanceResidentWalk(info, dt, animateMotion) {
@@ -487,6 +513,7 @@ export class SceneCharacterMethods {
       walk.index++;
     }
     info.walk = null;
+    info.privacyHeld = false;
     info.group.rotation.x = info.sleepTilt;
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
