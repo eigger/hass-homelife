@@ -3,6 +3,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { residentPace } from "../../custom_components/homelife/frontend/scene/resident-animation.js";
 
 const makeRig = (pet = false) => ({
   pet,
@@ -10,6 +11,35 @@ const makeRig = (pet = false) => ({
   arms: pet ? [] : [new THREE.Group(), new THREE.Group()],
   eyes: [{ mesh: new THREE.Object3D(), x: 0.03 }],
   book: { visible: true },
+});
+
+test("individual idle and conversation motions respect focus and reduced motion", () => {
+  const rig = makeRig();
+  rig.head = new THREE.Group();
+  applyCharacterMotion(rig, { activity: "rest", personality: "playful", time: 1.5 });
+  const playfulYaw = rig.head.rotation.y;
+  applyCharacterMotion(rig, { activity: "rest", personality: "calm", time: 1.5 });
+  assert.ok(playfulYaw > rig.head.rotation.y && rig.head.rotation.y > 0);
+  applyCharacterMotion(rig, { activity: "rest", time: 1.5, motion: false });
+  assert.equal(rig.head.rotation.y, 0);
+  applyCharacterMotion(rig, { activity: "rest", time: 1.5, focused: true, focusYaw: 0.4 });
+  assert.equal(rig.head.rotation.y, 0.4);
+  applyCharacterMotion(rig, { activity: "rest", time: 1.5, sitting: true });
+  assert.equal(rig.head.rotation.y, 0);
+  rig.talking = true; rig.speakerOffset = 0;
+  applyCharacterMotion(rig, { activity: "rest", personality: "social", time: 0.2 });
+  const socialPitch = rig.head.rotation.x;
+  applyCharacterMotion(rig, { activity: "rest", personality: "calm", time: 0.2 });
+  assert.ok(socialPitch > rig.head.rotation.x);
+  assert.ok(residentPace("calm") < residentPace("") && residentPace("") < residentPace("playful"));
+  const pet = makeRig(true);
+  pet.petPose = { body: new THREE.Group(), head: new THREE.Group(), tailPivot: new THREE.Group(), tuckedTail: new THREE.Group() };
+  applyCharacterMotion(pet, { activity: "rest", residentKind: "cat", time: 1.5 });
+  const catPitch = pet.petPose.head.rotation.x;
+  applyCharacterMotion(pet, { activity: "rest", residentKind: "dog_shiba", time: 1.5 });
+  assert.ok(pet.petPose.head.rotation.x > catPitch);
+  applyCharacterMotion(pet, { activity: "rest", residentKind: "dog_shiba", time: 1.5, motion: false });
+  assert.equal(pet.petPose.head.rotation.x, 0);
 });
 
 test("walking unseats joints and hides book, then restores the seated pose", () => {

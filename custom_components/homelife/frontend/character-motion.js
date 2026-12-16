@@ -25,14 +25,17 @@ function washArm(index, step, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
   const speaking = active && rig.talking && motion && Math.sin(time * 1.7 + rig.speakerOffset) > 0;
-  const direction = focused ? focusYaw : active ? rig.lookYaw || 0 : 0;
+  const idleTime = ((time + phase * 2.7) % 19 + 19) % 19;
+  const idle = motion && active && !sitting && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
+    ? Math.sin(idleTime * Math.PI / 3) : 0;
+  const direction = focused ? focusYaw : active ? (rig.lookYaw || 0) + idle * (personality === "playful" ? 0.3 : 0.18) : 0;
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
-  const nod = speaking ? 0.12 * Math.sin(time * 6) : 0;
+  const nod = speaking ? (personality === "social" ? 0.16 : 0.1) * Math.sin(time * 6) : 0;
   const computing = activity === "computer";
   // Refilling a humidifier or emptying a dehumidifier tank: leaning over the unit, hands out in front.
   const tankChore = activity === "refill_water" || activity === "empty_tank";
@@ -186,7 +189,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         head.position.set(0, 0.125, 0.118);
         head.rotation.set(0.95 + chore * 0.08, 0, 0);
       }
-      else head.rotation.set(pitch + nod, turn, focused ? 0.2 : 0);
+      else head.rotation.set(pitch + nod + idle * (residentKind === "cat" ? 0.1 : 0.2), turn, focused ? 0.2 : 0);
     }
     tailPivot.visible = !curled && !(fox && walking);
     tuckedTail.visible = !tailPivot.visible;
