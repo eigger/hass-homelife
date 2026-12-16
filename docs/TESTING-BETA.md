@@ -2,26 +2,28 @@
 
 ## English
 
-`v0.1.2-beta.5` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.2-beta.6` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.2-beta.5`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.2-beta.6`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
 5. In **Live**, observe residents over time while the devices change state. Check short reactions to an air purifier, floor heating, a running or finished machine, an open fridge door, a doorbell, mail, a calendar event, an alarm, rain and low batteries. A device that stays on for hours should only draw residents for short moments, and a finished machine is unloaded by one person. Try reduced-motion mode.
 6. Leave some objects unlinked, or make the linked entity unavailable, and check that residents continue with virtual routines (refilling a humidifier, checking the mail, glancing at the calendar or panel) and that nothing operates a real device. Inspect the Home Assistant logs and browser console again, and report the version, layout, linked entities, resident state, local time, observed behavior, and steps to reproduce any issue.
+7. In **Edit**, click an existing room or object and check that its edit controls open. Add a room and drag its preview along a wall. Apply a valid placement and verify that cancelling a second move preserves the saved layout. Move a door and check that the highlighted wall slot matches the saved position. Try deleting a doorway that is the only route to a room and verify that the editor explains the restriction.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.2-beta.5`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.2-beta.6`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.2-beta.5`을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.2-beta.6` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
 5. **라이브**에서 기기 상태가 바뀌는 동안 주민을 관찰합니다. 공기청정기, 바닥 난방, 작동 중이거나 끝난 가전, 열린 냉장고 문, 초인종, 우편, 캘린더 일정, 알람, 비, 배터리 부족에 대한 짧은 반응을 확인합니다. 몇 시간씩 켜져 있는 기기는 주민을 잠깐씩만 붙잡아야 하고, 끝난 가전은 한 명이 꺼냅니다. 모션 감소 모드도 확인합니다.
 6. 일부 오브제는 연결하지 않거나 연결한 엔티티를 사용 불가로 만들어, 주민이 가상 일과(가습기 물 보충, 우편 확인, 달력·패널 보기)를 이어가고 실제 기기를 작동시키지 않는지 확인합니다. Home Assistant 로그와 브라우저 콘솔을 다시 확인하고, 이상이 있으면 버전, 방 배치, 연결한 엔티티, 주민 상태, 현지 시각, 관찰 결과와 재현 절차를 함께 기록합니다.
+7. **편집**에서 기존 방이나 오브제를 눌러 해당 편집 화면이 열리는지 확인합니다. 방을 만들고 미리보기를 벽으로 끌어 배치합니다. 유효한 위치를 적용한 뒤 다시 이동을 시도하고, 취소하면 저장된 위치가 유지되는지 확인합니다. 방문을 옮겨 선택한 벽 칸과 저장 위치가 같은지 확인합니다. 방으로 통하는 유일한 방문을 삭제하려고 하면 이유가 표시되는지 확인합니다.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
