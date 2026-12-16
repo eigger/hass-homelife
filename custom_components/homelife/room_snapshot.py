@@ -393,10 +393,7 @@ def _leisure_target(
         if not pet and chores and turn % (4 if choices else 2) == 0:
             target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
             return CHORES[target.kind], target
-        seating_only = member.kind.startswith("person_") and all(
-            LEISURE_ACTIVITIES[item.kind] == "sit" for item in choices
-        )
-        if not choices or turn % (5 if seating_only else 11) == 4:
+        if not choices or turn % 11 == 4:
             # A bed first, then an empty sofa, or doze in an armchair (people only).
             beds = [
                 i
@@ -973,11 +970,12 @@ class SnapshotMixin:
             if update_plan and member.reaction and reaction is None:
                 member.reaction = None
                 self._world_dirty = True
+            hour = local_hour(now)
             routine = choose_activity(
                 member.energy,
                 member.hunger,
                 member.fun,
-                local_hour(now),
+                hour,
                 member.personality,
                 member.habits,
                 habit_slot=habit_slot(
@@ -987,7 +985,7 @@ class SnapshotMixin:
                     member.id,
                 ),
             )
-            dark_bedtime = not human or routine == "sleep"
+            dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             urgent_sleep = member.energy < 25 or (

@@ -156,7 +156,7 @@ def _ids(slot_base, who):
 @pytest.mark.parametrize(
     ("planned", "energy", "hunger", "fun", "activity"),
     [
-        ("sleep", 50, 95, 95, "nap"),
+        ("sleep", 50, 95, 95, "tired_rest"),
         ("cook", 95, 50, 95, "snack"),
         ("play", 95, 95, 50, "play"),
     ],
