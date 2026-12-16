@@ -19,6 +19,16 @@ NON_HABIT_ACTIVITIES = frozenset(
         "unload_laundry",
         "unload_dishes",
         "warm_hands",
+        # What the notice objects (doorbell, mailbox, calendar, alarm clock, umbrella stand,
+        # battery box, smart panel) make a resident do is a reaction to the home, not a routine.
+        "answer_door",
+        "pet_alert",
+        "check_mail",
+        "look_calendar",
+        "wake_alarm",
+        "take_umbrella",
+        "check_batteries",
+        "check_panel",
     }
 )
 

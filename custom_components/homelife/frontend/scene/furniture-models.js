@@ -21,6 +21,13 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "dryer",
   "dishwasher",
   "water_purifier",
+  "doorbell",
+  "mailbox",
+  "wall_calendar",
+  "alarm_clock",
+  "umbrella_stand",
+  "battery_box",
+  "smart_panel",
   "shower_booth",
   "toilet",
   "pet_bowl",
@@ -1328,6 +1335,204 @@ function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// Notice objects (O-11d). They only show what a bound entity says (a ring, mail, an event, an alarm
+// time, a low battery) and residents react to them; nothing here is ever switched or sent anywhere.
+// A tiny intercom post: a plate, a slim post and a head with a lens and a round button that lights up
+// for a while after the bound doorbell rings (setRinging).
+function buildDoorbell(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.3, 0, 0, 0.45);
+  ctx._addRoundedBox(g, 0.2, 0.025, 0.2, 0, 0.0125, 0, ctx.kit.matWoodMid, 0.008);
+  ctx._addBox(g, 0.045, 0.3, 0.045, 0, 0.175, 0, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, 0.13, 0.17, 0.055, 0, 0.36, 0, ctx._stdMat("#e9e4da", 0.5), 0.02);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 12), ctx.kit.matMetalDark);
+  lens.rotation.x = Math.PI / 2;
+  lens.position.set(0, 0.405, 0.03);
+  g.add(lens);
+  const buttonMat = new THREE.MeshStandardMaterial({ color: "#c9d0d4", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16), buttonMat);
+  button.rotation.x = Math.PI / 2;
+  button.position.set(0, 0.34, 0.032);
+  g.add(button);
+  const setRinging = (on) => {
+    buttonMat.color.set(on ? "#ffd27a" : "#c9d0d4");
+    buttonMat.emissive.set(on ? "#ffb23e" : "#000000");
+    buttonMat.emissiveIntensity = on ? 1.2 : 0;
+  };
+  return {
+    liveTarget: { kind: "doorbell", setRinging },
+    height: 0.45,
+    residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI },
+  };
+}
+
+// A mailbox on a post: a red box with a door and a flag that stands up while the bound sensor says
+// there is mail (setFlag).
+function buildMailbox(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.34, 0.34, 0, 0, 0.45);
+  ctx._addBox(g, 0.1, 0.02, 0.1, 0, 0.01, 0, ctx.kit.matMetalDark);
+  ctx._addBox(g, 0.05, 0.3, 0.05, 0, 0.17, 0, ctx.kit.matWoodMid);
+  const red = ctx._stdMat("#d66857", 0.72);
+  ctx._addRoundedBox(g, 0.2, 0.13, 0.26, 0, 0.375, 0, red, 0.03);
+  ctx._addBox(g, 0.12, 0.02, 0.012, 0, 0.385, 0.134, ctx.kit.matMetalDark, false, false);
+  const flag = new THREE.Group();
+  flag.position.set(0.105, 0.4, -0.03);
+  ctx._addBox(flag, 0.012, 0.1, 0.012, 0, 0.05, 0, ctx.kit.matMetalDark, false, false);
+  ctx._addBox(flag, 0.012, 0.045, 0.07, 0, 0.095, 0.035, ctx._stdMat("#f2c14e", 0.6), false, false);
+  g.add(flag);
+  const setFlag = (up) => {
+    flag.rotation.x = up ? 0 : Math.PI / 2;
+  };
+  setFlag(false);
+  return {
+    liveTarget: { kind: "mailbox", setFlag },
+    height: 0.45,
+    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+  };
+}
+
+// A standing wall calendar: a board on an easel foot with a red header and a grid of days. A marker
+// glows on one day while the bound calendar has an event happening now (setBusy). No dates or text.
+function buildWallCalendar(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.46, 0.2, 0, 0, 0.45);
+  const board = ctx._stdMat("#f4f1ea", 0.8);
+  ctx._addBox(g, 0.34, 0.02, 0.12, 0, 0.01, 0, ctx.kit.matWoodMid);
+  ctx._addBox(g, 0.34, 0.34, 0.02, 0, 0.19, 0, board);
+  ctx._addBox(g, 0.34, 0.07, 0.024, 0, 0.325, 0, ctx._stdMat("#cf5c4f", 0.7), false, false);
+  const cell = ctx._stdMat("#cfd6db", 0.8);
+  for (let row = 0; row < 3; row++) {
+    for (let column = 0; column < 4; column++) {
+      ctx._addBox(g, 0.058, 0.05, 0.004, -0.108 + column * 0.072, 0.245 - row * 0.07, 0.012, cell, false, false);
+    }
+  }
+  const markMat = new THREE.MeshStandardMaterial({ color: "#cfd6db", emissive: "#000000", emissiveIntensity: 0, roughness: 0.5 });
+  ctx._addBox(g, 0.058, 0.05, 0.006, 0.036, 0.175, 0.014, markMat, false, false);
+  const setBusy = (on) => {
+    markMat.color.set(on ? "#ffd27a" : "#cfd6db");
+    markMat.emissive.set(on ? "#ffb23e" : "#000000");
+    markMat.emissiveIntensity = on ? 1 : 0;
+  };
+  return {
+    liveTarget: { kind: "wall_calendar", setBusy },
+    height: 0.36,
+    residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
+  };
+}
+
+// A twin-bell alarm clock on little feet: a round face, two bells and two hands. The face lights up
+// for a few minutes after the bound alarm time (setRinging).
+function buildAlarmClock(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.2, 0, 0, 0.45);
+  const body = ctx._stdMat("#d9534f", 0.5);
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.07, 24), body);
+  shell.rotation.x = Math.PI / 2;
+  shell.position.set(0, 0.16, 0);
+  g.add(shell);
+  for (const side of [-1, 1]) {
+    ctx._addBox(g, 0.02, 0.05, 0.02, side * 0.07, 0.025, 0, ctx.kit.matMetalDark, false, false);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), ctx.kit.matStainless);
+    bell.position.set(side * 0.08, 0.27, 0);
+    bell.rotation.z = side * -0.5;
+    g.add(bell);
+  }
+  const faceMat = new THREE.MeshStandardMaterial({ color: "#f6f3ea", emissive: "#000000", emissiveIntensity: 0, roughness: 0.6 });
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.006, 24), faceMat);
+  face.rotation.x = Math.PI / 2;
+  face.position.set(0, 0.16, 0.037);
+  g.add(face);
+  ctx._addBox(g, 0.008, 0.07, 0.006, 0, 0.19, 0.044, ctx.kit.matMetalDark, false, false);
+  const minute = ctx._addBox(g, 0.06, 0.008, 0.006, 0.024, 0.16, 0.044, ctx.kit.matMetalDark, false, false);
+  minute.rotation.z = 0.5;
+  const setRinging = (on) => {
+    faceMat.color.set(on ? "#fff1b8" : "#f6f3ea");
+    faceMat.emissive.set(on ? "#ffd54a" : "#000000");
+    faceMat.emissiveIntensity = on ? 0.9 : 0;
+  };
+  return {
+    liveTarget: { kind: "alarm_clock", setRinging },
+    height: 0.3,
+    residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
+  };
+}
+
+// An umbrella stand: a round pot with three folded umbrellas leaning in it.
+function buildUmbrellaStand(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.34, 0.34, 0, 0, 0.5);
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.3, 18, 1, true), ctx._stdMat("#8a97a3", 0.6));
+  pot.position.y = 0.15;
+  pot.castShadow = true;
+  g.add(pot);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.015, 18), ctx.kit.matMetalDark);
+  base.position.y = 0.0075;
+  g.add(base);
+  const colors = ["#3f6fa8", "#c4604f", "#4e8a62"];
+  colors.forEach((color, index) => {
+    const lean = new THREE.Group();
+    lean.position.set((index - 1) * 0.035, 0.1, (index % 2 ? 1 : -1) * 0.015);
+    lean.rotation.z = (1 - index) * 0.12;
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.34, 10), ctx._stdMat(color, 0.7));
+    canopy.position.y = 0.3;
+    lean.add(canopy);
+    ctx._addBox(lean, 0.012, 0.18, 0.012, 0, 0.09, 0, ctx.kit.matMetalDark, false, false);
+    ctx._addBox(lean, 0.05, 0.012, 0.012, 0.02, 0.005, 0, ctx.kit.matWoodMid, false, false);
+    g.add(lean);
+  });
+  return {
+    liveTarget: null,
+    height: 0.52,
+    residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI },
+  };
+}
+
+// A battery box: a small cabinet with a drawer and a battery sign. Its light turns red while any
+// battery in the home is low (setLow); which one is never shown.
+function buildBatteryBox(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.38, 0.32, 0, 0, 0.45);
+  ctx._addRoundedBox(g, 0.28, 0.3, 0.22, 0, 0.17, 0, ctx.kit.matWoodLight, 0.02);
+  for (const side of [-1, 1]) ctx._addBox(g, 0.03, 0.02, 0.03, side * 0.11, 0.01, 0.07, ctx.kit.matMetalDark, false, false);
+  ctx._addBox(g, 0.22, 0.12, 0.012, 0, 0.17, 0.114, ctx.kit.matWoodMid, false, false);
+  const sign = ctx._stdMat("#3a4048", 0.5);
+  ctx._addBox(g, 0.1, 0.05, 0.008, -0.02, 0.2, 0.123, sign, false, false);
+  ctx._addBox(g, 0.012, 0.025, 0.008, 0.038, 0.2, 0.123, sign, false, false);
+  ctx._addBox(g, 0.05, 0.012, 0.008, -0.02, 0.2, 0.128, ctx._stdMat("#7dd69b", 0.5), false, false);
+  const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  ctx._addBox(g, 0.026, 0.026, 0.01, 0.09, 0.28, 0.114, ledMat, false, false);
+  const setLow = (low) => {
+    ledMat.color.set(low ? "#ff8a80" : "#89949e");
+    ledMat.emissive.set(low ? "#ff3b30" : "#000000");
+    ledMat.emissiveIntensity = low ? 1.2 : 0;
+  };
+  return {
+    liveTarget: { kind: "battery_box", setLow },
+    height: 0.32,
+    residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
+  };
+}
+
+// A smart-home panel: a tablet tilted back on a slim stand, its screen a few colored tiles.
+function buildSmartPanel(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.38, 0.22, 0, 0, 0.45);
+  ctx._addRoundedBox(g, 0.22, 0.025, 0.12, 0, 0.0125, 0, ctx.kit.matMetalDark, 0.008);
+  ctx._addBox(g, 0.04, 0.24, 0.04, 0, 0.14, 0, ctx.kit.matStainless);
+  const tablet = new THREE.Group();
+  tablet.position.set(0, 0.4, 0.03);
+  tablet.rotation.x = -0.12;
+  g.add(tablet);
+  ctx._addRoundedBox(tablet, 0.34, 0.24, 0.028, 0, 0, 0, ctx._stdMat("#2b2f35", 0.4), 0.012);
+  const screen = new THREE.MeshStandardMaterial({ color: "#25374a", emissive: "#1d4d73", emissiveIntensity: 0.55, roughness: 0.3 });
+  ctx._addBox(tablet, 0.3, 0.2, 0.004, 0, 0, 0.015, screen, false, false);
+  const tiles = ["#ffd27a", "#7dd69b", "#74c7ec", "#f2a1b3"];
+  tiles.forEach((color, index) => {
+    const tile = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
+    ctx._addBox(tablet, 0.058, 0.058, 0.004, -0.095 + index * 0.0635, 0.045, 0.0185, tile, false, false);
+  });
+  ctx._addBox(tablet, 0.26, 0.05, 0.004, 0, -0.05, 0.0185, ctx._stdMat("#5b7a99", 0.4), false, false);
+  return {
+    liveTarget: null,
+    height: 0.54,
+    residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1730,6 +1935,13 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "dryer") return buildDryer(ctx, g, targetW, targetD, ghost);
   if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
   if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);
+  if (kind === "doorbell") return buildDoorbell(ctx, g, targetW, targetD, ghost);
+  if (kind === "mailbox") return buildMailbox(ctx, g, targetW, targetD, ghost);
+  if (kind === "wall_calendar") return buildWallCalendar(ctx, g, targetW, targetD, ghost);
+  if (kind === "alarm_clock") return buildAlarmClock(ctx, g, targetW, targetD, ghost);
+  if (kind === "umbrella_stand") return buildUmbrellaStand(ctx, g, targetW, targetD, ghost);
+  if (kind === "battery_box") return buildBatteryBox(ctx, g, targetW, targetD, ghost);
+  if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);

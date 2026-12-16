@@ -38,7 +38,7 @@ function createTestContext() {
   return { ctx, pool, kit };
 }
 
-test("all 32 procedural furniture models build synchronously, recolor cleanly, and dispose safely", () => {
+test("all 39 procedural furniture models build synchronously, recolor cleanly, and dispose safely", () => {
   const { ctx, pool, kit } = createTestContext();
   const origWoodLightColor = kit.matWoodLight.color.getHexString();
   const origWoodMidColor = kit.matWoodMid.color.getHexString();

@@ -40,6 +40,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const machineLook = activity === "watch_machine" || activity === "peek_fridge";
   // Warming hands at a heater: leaning in a little toward it, both hands held out in front.
   const warmHands = activity === "warm_hands";
+  // Notice reactions: a hand out toward the door, the mailbox flap or the umbrellas, a head turned up
+  // toward the calendar or the panel, a stretch on waking, a lean over the battery box.
+  const reachOut = activity === "answer_door" || activity === "check_mail" || activity === "take_umbrella";
+  const lookUp = activity === "look_calendar" || activity === "check_panel";
+  const waking = activity === "wake_alarm";
+  const batteryLook = activity === "check_batteries";
   const cooling = active && activity === "hot_rest";
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
@@ -49,6 +55,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     : active && (activity === "refill_bowl" || tankChore) ? 0.34
     : active && machineLook ? 0.3
     : active && warmHands ? 0.18
+    : active && (batteryLook || activity === "check_mail") ? 0.26
+    : active && (lookUp || waking || activity === "pet_alert") ? -0.2
+    : active && reachOut ? 0.08
     : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14
     : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
   const coffee = activity === "coffee";
@@ -199,6 +208,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : (activity === "refill_bowl" || tankChore) && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
       : activity === "peek_fridge" && index === 1 && !sleeping ? -1.2 + chore * 0.08
       : warmHands && !sleeping ? -1.1 + chore * 0.04 * (index ? 1 : -1)
+      : waking && !sleeping ? -2.4 + chore * 0.12 * (index ? 1 : -1)
+      : batteryLook && !sleeping ? -0.95 + chore * 0.05 * (index ? 1 : -1)
+      : (reachOut || lookUp) && index === 1 && !sleeping ? (lookUp ? -0.55 + chore * 0.06 : -1.25 + chore * 0.08)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }

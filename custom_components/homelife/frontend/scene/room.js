@@ -3,6 +3,7 @@ import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials 
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
 import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
+import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
 
 const CURB_H = 0.14;
 
@@ -888,6 +889,17 @@ export class SceneRoomMethods {
         target.setOn(Boolean(binding && ((binding.domain === "switch" && binding.state === "on") || (binding.domain === "climate" && binding.state === "heat"))));
       } else if (target.kind === "electric_blanket") {
         target.setOn(Boolean(binding && binding.domain === "switch" && binding.state === "on"));
+      } else if (target.kind === "doorbell") {
+        target.setRinging(doorbellRinging(binding, Date.now()));
+      } else if (target.kind === "mailbox") {
+        target.setFlag(mailWaiting(binding));
+      } else if (target.kind === "wall_calendar") {
+        target.setBusy(calendarBusy(binding));
+      } else if (target.kind === "alarm_clock") {
+        target.setRinging(alarmRinging(binding, Date.now()));
+      } else if (target.kind === "battery_box") {
+        // Only that some battery in the home is low, never which one.
+        target.setLow(Number(room?.environment?.low_batteries) > 0);
       } else if (target.kind === "appliance") {
         // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
         applyAppliancePhase(target, binding ? appliancePhase(binding.domain, binding.state) : null);
