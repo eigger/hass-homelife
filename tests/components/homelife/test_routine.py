@@ -636,6 +636,7 @@ def test_people_sleep_on_furniture_and_keep_daytime_routines(hass, monkeypatch):
 
     person.energy = 80
     person.planned_activity = None
+    runtime.apartment.openings = {}
     sofa_room_activities = {
         runtime._evaluate_residents(now, set(), update_plan=False)[0]["activity"]
         for now in range(43200, 44300, 55)
