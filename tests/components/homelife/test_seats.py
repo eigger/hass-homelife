@@ -9,7 +9,7 @@ from custom_components.homelife.apartment import (
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_snapshot import _leisure_target, _Seats
 
-NOON = 43200  # Pairing of friends happens on this plan slot.
+NOON_UTC = 43200  # 12:00 UTC; friends pair on this plan slot.
 
 
 def _runtime(hass, residents, *, sofa=True, chair=False, rotation=None):
@@ -32,32 +32,43 @@ def _runtime(hass, residents, *, sofa=True, chair=False, rotation=None):
     return runtime
 
 
+DAY_BREAK = 86400 + 55 * 13
+
+
 def _person(resident_id, **kwargs):
     return ResidentMember(
         resident_id,
         resident_id,
         "person_casual",
         "home",
-        needs_updated_at=NOON,
+        needs_updated_at=NOON_UTC,
         personality="calm",
         **kwargs,
     )
 
 
 def _napper(resident_id):
-    """A resident whose lights-out reaction is to lie down on the sofa."""
+    """A resident with a timed reaction that lies down on the sofa (a nap)."""
     return _person(
         resident_id,
         reaction={
             "activity": "nap",
             "furniture_id": "sofa",
             "room_id": "home",
-            "until": NOON + 600,
+            "until": NOON_UTC + 600,
         },
     )
 
 
-def _view(runtime, now=NOON):
+def _plan(runtime, now=NOON_UTC):
+    """A plan tick: this is what remembers who sits where."""
+    return {
+        item["id"]: item
+        for item in runtime._evaluate_residents(now, {"home"}, update_plan=True)
+    }
+
+
+def _view(runtime, now=NOON_UTC):
     return {
         item["id"]: item for item in runtime._resident_members_snapshot(now, {"home"})
     }
@@ -160,11 +171,52 @@ def test_friends_keep_their_seats_while_talking(hass):
 
 def test_one_resident_leaving_keeps_the_other_seat(hass):
     runtime = _runtime(hass, [_person("a"), _person("b")])
-    assert _seat(_view(runtime)["b"]) == ("sofa", 1)
+    assert _seat(_plan(runtime)["b"]) == ("sofa", 1)
     del runtime.apartment.residents["a"]
-    view = _view(runtime)
-    # The first free seat is used again; nothing else is disturbed.
-    assert _seat(view["b"]) == ("sofa", 0)
+    assert _seat(_view(runtime)["b"]) == ("sofa", 1)
+    assert _seat(_plan(runtime)["b"]) == ("sofa", 1)
+    # The free seat is used by the next one to arrive.
+    runtime.apartment.residents["c"] = _person("c")
+    assert _seat(_plan(runtime)["c"]) == ("sofa", 0)
+
+
+def test_lower_id_newcomer_does_not_displace_sitters(hass):
+    runtime = _runtime(hass, [_person("b"), _person("c")], chair=True)
+    first = _plan(runtime)
+    assert (_seat(first["b"]), _seat(first["c"])) == (("sofa", 0), ("sofa", 1))
+    runtime.apartment.residents["a"] = _person("a")
+    for run in (_view, _plan, _view):
+        view = run(runtime)
+        assert _seat(view["b"]) == ("sofa", 0)
+        assert _seat(view["c"]) == ("sofa", 1)
+        assert view["a"]["furniture_id"] == "chair"
+
+
+def test_repeated_reads_give_identical_seats(hass):
+    runtime = _runtime(hass, [_person(k) for k in "abc"], chair=True)
+    first = _plan(runtime)
+    seats = {key: _seat(item) for key, item in first.items()}
+    for _ in range(3):
+        assert {k: _seat(i) for k, i in _view(runtime).items()} == seats
+    assert {k: _seat(i) for k, i in _plan(runtime).items()} == seats
+
+
+def test_leisure_sofa_nap_runs_through_evaluation(hass):
+    runtime = _runtime(hass, [_person("a"), _person("b")])
+    del runtime.apartment.furniture["tv"]
+    hass.states.async_remove("media_player.tv")
+    runtime.apartment.residents["a"].energy = 64
+    # Plan slot 1680 (resident "a" adds 97) is a quiet break; the test clock
+    # is behind UTC, so this is the afternoon and the routine is leisure.
+    # Evaluate without advancing the needs, which would make "a" sleepy.
+    view = {
+        item["id"]: item
+        for item in runtime._evaluate_residents(DAY_BREAK, {"home"}, update_plan=False)
+    }
+    assert (view["a"]["activity"], view["a"]["furniture_id"]) == ("nap", "sofa")
+    assert view["a"]["seat_index"] is None
+    # The napper holds the whole sofa, so nobody else sits there.
+    assert view["b"]["furniture_id"] != "sofa"
 
 
 def test_rotated_and_removed_sofa_do_not_break_seating(hass):

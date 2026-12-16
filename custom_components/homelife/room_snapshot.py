@@ -61,30 +61,58 @@ class _Seats:
 
     A furniture piece is free while at least one seat is left. Lying down on a
     sofa takes every seat, and is only possible while the sofa is empty.
+    ``memory`` maps resident ID to the (furniture ID, seat) of the previous
+    plan: a resident keeps that seat while it is free, and seats of residents
+    not yet evaluated are held back from others, so sitters are not shuffled
+    when someone gets up or a newcomer with a lower ID arrives.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, memory: dict[str, tuple[str, int]] | None = None) -> None:
         self._used: dict[str, set[int]] = {}
+        self._memory = dict(memory or {})
 
     @staticmethod
     def count(item) -> int:
         return SEAT_COUNTS.get(item.kind, 1)
 
-    def full(self, item) -> bool:
-        return len(self._used.get(item.id, ())) >= self.count(item)
+    def _held(self, item, who: str | None) -> set[int]:
+        used = self._used.get(item.id, set())
+        return {
+            seat
+            for rid, (fid, seat) in self._memory.items()
+            if fid == item.id and rid != who and seat not in used
+        }
 
-    def empty(self, item) -> bool:
-        return not self._used.get(item.id)
+    def done(self, who: str) -> None:
+        """The resident is planned: their remembered seat is no longer held."""
+        self._memory.pop(who, None)
 
-    def take(self, item, *, whole: bool = False) -> int | None:
+    def full(self, item, who: str | None = None) -> bool:
+        taken = self._used.get(item.id, set()) | self._held(item, who)
+        return len(taken) >= self.count(item)
+
+    def empty(self, item, who: str | None = None) -> bool:
+        return not self._used.get(item.id) and not self._held(item, who)
+
+    def take(self, item, who: str | None = None, *, whole: bool = False) -> int | None:
         """Reserve one seat (its index is returned) or, with whole, every seat."""
         used = self._used.setdefault(item.id, set())
         if whole:
             used.update(range(self.count(item)))
             return None
-        seat = next(
-            (index for index in range(self.count(item)) if index not in used), None
-        )
+        remembered = self._memory.get(who)
+        held = self._held(item, who)
+        if remembered and remembered[0] == item.id and remembered[1] not in used:
+            seat = remembered[1]
+        else:
+            seat = next(
+                (
+                    index
+                    for index in range(self.count(item))
+                    if index not in used and index not in held
+                ),
+                None,
+            )
         if seat is None:
             return None
         used.add(seat)
@@ -93,7 +121,7 @@ class _Seats:
 
 def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False):
     """Rotate through interests, chores and quiet breaks without changing HA devices."""
-    free = [item for item in items if not seats.full(item)]
+    free = [item for item in items if not seats.full(item, member.id)]
     pet = member.kind in PET_KINDS
     choices = [
         item
@@ -122,7 +150,8 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
                 (
                     i
                     for i in free
-                    if i.kind == "bed" or (i.kind == "sofa" and seats.empty(i))
+                    if i.kind == "bed"
+                    or (i.kind == "sofa" and seats.empty(i, member.id))
                 ),
                 None,
             )
@@ -321,7 +350,7 @@ class SnapshotMixin:
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
-        seats = _Seats()
+        seats = _Seats(getattr(self, "_seat_memory", None))
 
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
@@ -551,7 +580,6 @@ class SnapshotMixin:
                         fun_only=routine == "play",
                     )
             seat_index: int | None = None
-            claimed: str | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
                 target_item = next(
@@ -559,16 +587,18 @@ class SnapshotMixin:
                         item
                         for kind in ("sofa", "chair")
                         for item in room_items
-                        if item.kind == kind and not seats.full(item)
+                        if item.kind == kind and not seats.full(item, member.id)
                     ),
                     target_item,
                 )
-                seat_index = seats.take(target_item)
-                claimed = target_item.id
+                seat_index = seats.take(target_item, member.id)
             elif target_item and activity in ("nap", *CHORES.values()):
                 if activity == "nap" and (
-                    seats.full(target_item)
-                    or (target_item.kind == "sofa" and not seats.empty(target_item))
+                    seats.full(target_item, member.id)
+                    or (
+                        target_item.kind == "sofa"
+                        and not seats.empty(target_item, member.id)
+                    )
                 ):
                     # Lying down needs the whole sofa: take another bed or an
                     # empty sofa, or nap without furniture.
@@ -577,14 +607,13 @@ class SnapshotMixin:
                             item
                             for item in room_items
                             if item.kind in ("bed", "sofa")
-                            and not seats.full(item)
-                            and seats.empty(item)
+                            and not seats.full(item, member.id)
+                            and seats.empty(item, member.id)
                         ),
                         None,
                     )
                 if target_item:
-                    seats.take(target_item, whole=True)
-                    claimed = target_item.id
+                    seats.take(target_item, member.id, whole=True)
 
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
@@ -626,7 +655,8 @@ class SnapshotMixin:
                         (
                             item
                             for item in room_items
-                            if item.kind == stations[stage] and not seats.full(item)
+                            if item.kind == stations[stage]
+                            and not seats.full(item, member.id)
                         ),
                         None,
                     )
@@ -634,13 +664,13 @@ class SnapshotMixin:
                         target_item = station
             planned = activity
             if activity in exclusive:
-                if target_item is None or seats.full(target_item):
+                if target_item is None or seats.full(target_item, member.id):
                     target_item = next(
                         (
                             item
                             for kind in exclusive[activity]
                             for item in room_items
-                            if item.kind == kind and not seats.full(item)
+                            if item.kind == kind and not seats.full(item, member.id)
                         ),
                         None,
                     )
@@ -649,8 +679,7 @@ class SnapshotMixin:
                         activity, "cold_rest" if comfort == "cold" else "rest"
                     )
                 else:
-                    seat_index = seats.take(target_item)
-                    claimed = target_item.id
+                    seat_index = seats.take(target_item, member.id)
                     if (
                         activity == "cook"
                         and target_item.kind == "dining_table"
@@ -708,9 +737,6 @@ class SnapshotMixin:
                     member.needs_updated_at = now
                 member.planned_activity = activity
 
-            if target_item is None or target_item.id != claimed:
-                # Darkness coping may have moved the resident to another place.
-                seat_index = None
             if target_item is not None:
                 x = target_item.x
                 y = target_item.y
@@ -767,6 +793,7 @@ class SnapshotMixin:
                 if self._observed_at is not None
                 else None
             )
+            seats.done(member.id)
             result.append(
                 {
                     **self._member_view(member),
@@ -816,6 +843,14 @@ class SnapshotMixin:
                 )
         if slot_base % 3 != 1:
             _pair_friends(awake)
+        if update_plan:
+            # Only a plan tick moves the memory: repeated reads of the same
+            # state then give identical seats however often they happen.
+            self._seat_memory = {
+                view["id"]: (view["furniture_id"], view["seat_index"])
+                for view in result
+                if view["seat_index"] is not None
+            }
         return result
 
     def _visit_rooms(self):
