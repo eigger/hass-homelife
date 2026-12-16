@@ -76,10 +76,46 @@ export class ViewActionMethods {
     return true;
   }
 
+  stepCamera(direction) {
+    const pan = CAMERA_PAN[direction];
+    if (pan) this.renderer?.panCamera(...pan);
+    else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
+    this.wake();
+  }
+
+  // Press and hold on the on-stage pad keeps moving or rotating the camera.
+  bindCameraPad() {
+    const pad = this.find(".camera-direction-pad");
+    if (!pad) return;
+    const stop = () => {
+      clearTimeout(this.cameraPadTimer);
+      clearInterval(this.cameraPadRepeat);
+      this.cameraPadTimer = this.cameraPadRepeat = undefined;
+    };
+    this.stopCameraPad = stop;
+    pad.addEventListener("pointerdown", (event) => {
+      const button = event.target.closest("button[data-direction]");
+      if (!button || event.button !== 0) return;
+      stop();
+      const direction = button.dataset.direction;
+      this.stepCamera(direction);
+      this.cameraPadTimer = setTimeout(() => {
+        this.cameraPadRepeat = setInterval(() => this.stepCamera(direction), 110);
+      }, 380);
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture"]) pad.addEventListener(type, stop);
+    pad.addEventListener("blur", stop, true);
+  }
+
   async clicked(event) {
     const button = event.target.closest("[data-diorama-action]");
     if (!button) return;
     const action = button.dataset.dioramaAction;
+    // Pointer presses already stepped the camera on pointerdown; keyboard clicks have no detail.
+    if (action === "camera-direction") {
+      if (event.detail === 0) this.stepCamera(button.dataset.direction);
+      return;
+    }
 
     if (action === "ambient-sound") {
       const status = this.find(".ambient-status");
@@ -205,14 +241,6 @@ export class ViewActionMethods {
     }
     if (action === "zoom-in" || action === "zoom-out") {
       this.renderer?.zoom(action === "zoom-in" ? -100 : 100);
-      this.wake();
-      return;
-    }
-    if (action === "camera-direction") {
-      const direction = button.dataset.direction;
-      const pan = CAMERA_PAN[direction];
-      if (pan) this.renderer?.panCamera(...pan);
-      else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
       this.wake();
       return;
     }
