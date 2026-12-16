@@ -253,7 +253,7 @@ export class SceneCharacterMethods {
       const furniture = toiletVisible ? (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id) : null;
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
-      const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = furniture?.kind === "pet_bed" && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).

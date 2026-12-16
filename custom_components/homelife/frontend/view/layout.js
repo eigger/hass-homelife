@@ -28,8 +28,8 @@ export const dioramaLayout = `
           <div id="resident-card" class="live-resident-card" hidden>
             <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
             <div class="live-resident-detail" aria-live="polite">
-              <span class="live-resident-kind"></span><span class="live-resident-room"></span>
-              <span class="live-resident-activity"></span><span class="live-resident-temperature"></span>
+              <span class="live-resident-activity"></span>
+              <span class="live-resident-kind"></span><span class="live-resident-room"></span><span class="live-resident-temperature"></span>
               <span class="live-resident-personality"></span><span class="live-resident-habit"></span><span class="live-resident-affinity"></span>
               <span class="live-resident-adaptation"></span><span class="live-resident-adaptation-asks"></span>
             </div>

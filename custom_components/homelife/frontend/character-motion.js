@@ -34,6 +34,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
   const nod = speaking ? 0.12 * Math.sin(time * 6) : 0;
   const computing = activity === "computer";
+  const cooling = active && activity === "hot_rest";
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
   const dozing = activity === "nap" && sitting && !rig.pet;
@@ -179,6 +180,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : throwing ? (index === 1 ? (motion ? -2.3 + Math.sin(time * 4 + phase) * 0.55 : -2.2) : -0.3)
       : waiting ? (index === 1 ? -1.15 : -0.35)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
+      : cooling && index === 1 ? -1.9 + chore * 0.22
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
       : mirror && !sleeping ? mirrorArm(index, step, motion && !focused, time, phase)

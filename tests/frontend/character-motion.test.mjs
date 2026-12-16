@@ -25,6 +25,16 @@ test("walking unseats joints and hides book, then restores the seated pose", () 
   assert.equal(rig.book.visible, true);
 });
 
+test("a person fans themselves when cooling off after the walk", () => {
+  const rig = makeRig();
+  applyCharacterMotion(rig, { activity: "hot_rest", time: 0 });
+  const angle = rig.arms[1].rotation.x;
+  applyCharacterMotion(rig, { activity: "hot_rest", time: Math.PI / 7.6 });
+  assert.ok(rig.arms[1].rotation.x > angle);
+  applyCharacterMotion(rig, { activity: "hot_rest", walking: true, motion: false });
+  assert.equal(rig.arms[1].rotation.x, 0);
+});
+
 test("pet diagonal gait, blink, gaze and reduced motion reset", () => {
   const rig = makeRig(true);
   applyCharacterMotion(rig, { walking: true, time: Math.PI / 18 });

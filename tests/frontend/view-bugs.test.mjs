@@ -542,11 +542,13 @@ test("view/residents closes card when residents list becomes empty and localizes
   view.world = {
     spaces: [{ id: "home", name: "Home" }],
     residents: [
-      { id: "a", name: "Sam", kind: "person_casual", current_room_id: "home", activity: "rest", affinity: { mori: 120 } },
+      { id: "a", name: "Sam", kind: "person_casual", current_room_id: "home", activity: "hot_rest", coping: { kind: "hot_rest" }, habits: { window: 5 }, affinity: { mori: 120 } },
       { id: "mori", name: "Mori", kind: "mori", current_room_id: "home", activity: "rest", affinity: {} },
     ],
   };
   view.refreshLiveResident();
+  assert.equal(view.find(".live-resident-activity").textContent, "현재 활동: 더위를 식히며 쉬는 중");
+  assert.equal(view.find(".live-resident-habit").textContent, "습관: 창밖 구경하기");
   assert.ok(view.find(".live-resident-affinity").textContent.includes("모리"));
 
   // Removing all residents closes residentCardOpen
