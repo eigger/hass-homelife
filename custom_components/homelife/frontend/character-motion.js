@@ -36,6 +36,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const computing = activity === "computer";
   // Refilling a humidifier or emptying a dehumidifier tank: leaning over the unit, hands out in front.
   const tankChore = activity === "refill_water" || activity === "empty_tank";
+  // Watching a machine run or looking into the fridge: leaning in toward it, a hand reaching out for the door.
+  const machineLook = activity === "watch_machine" || activity === "peek_fridge";
   const cooling = active && activity === "hot_rest";
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
@@ -43,6 +45,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const lounging = reclined && !computing && !dozing;
   const pitch = focused ? -0.3 : dozing ? 0.4 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
     : active && (activity === "refill_bowl" || tankChore) ? 0.34
+    : active && machineLook ? 0.3
     : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14
     : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
   const coffee = activity === "coffee";
@@ -191,6 +194,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : reclined && dozing ? -0.4
       : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)
       : (activity === "refill_bowl" || tankChore) && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
+      : activity === "peek_fridge" && index === 1 && !sleeping ? -1.2 + chore * 0.08
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }

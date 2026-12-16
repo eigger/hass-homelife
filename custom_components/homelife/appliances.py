@@ -1,0 +1,79 @@
+"""What a bound household appliance is doing, read from its state (never controlled).
+
+LG ThinQ washers, dryers and dishwashers expose ``sensor.*_current_status`` (a
+``device_class: enum``) and a ``switch.*_power``. Either may be bound to the object.
+The classification is deliberately conservative: only a state that clearly means "a
+cycle is in progress" is ``running`` and only ``end`` is ``done``; anything else
+(``power_off``, ``initial``, ``reserved``, ``pause``, ``cancel``, ``error``,
+``power_fail``, unavailable, unknown or a word nobody has heard of) is ``None``.
+"""
+
+from homeassistant.const import STATE_ON
+
+RUNNING = "running"
+DONE = "done"
+
+# Cycle states of the LG washer, dryer and dishwasher in which the drum or the spray arms
+# are doing something. "detergent_amount" and "reserved" are waiting, not working.
+RUNNING_STATES = frozenset(
+    {
+        "running",
+        "prewash",
+        "rinsing",
+        "rinse_hold",
+        "spinning",
+        "drying",
+        "night_dry",
+        "detecting",
+        "dispensing",
+        "refreshing",
+        "steam_softening",
+        "cooling",
+        "wrinkle_care",
+        "add_drain",
+    }
+)
+DONE_STATES = frozenset({"end"})
+
+# A fridge door: a door sensor says "on" (open) or, for some integrations, "open".
+DOOR_OPEN_STATES = frozenset({STATE_ON, "open"})
+
+# How long after the state changed to ``end`` a resident still unloads the machine, and how
+# long after the door opened one still peeks into the fridge (seconds). The real machine may
+# sit at ``end`` for hours; the residents have long since lost interest. Unloading is
+# short so the one resident who does it is not held at the machine.
+UNLOAD_WINDOW = 10 * 60.0
+FRIDGE_PEEK_WINDOW = 5 * 60.0
+
+
+def appliance_phase(domain: str, value: str) -> str | None:
+    """``running``, ``done`` or ``None`` for a bound appliance state."""
+    value = value.strip().lower()
+    if domain == "switch":
+        return RUNNING if value == STATE_ON else None
+    if domain == "sensor":
+        if value in RUNNING_STATES:
+            return RUNNING
+        if value in DONE_STATES:
+            return DONE
+    return None
+
+
+def door_open(domain: str, value: str) -> bool:
+    """Whether a bound door sensor says the door is open.
+
+    Only a door sensor counts: a fridge may be bound to another entity of the appliance
+    (an express-mode switch, a temperature) whose "on" says nothing about the door.
+    """
+    return domain == "binary_sensor" and value.strip().lower() in DOOR_OPEN_STATES
+
+
+__all__ = [
+    "DONE",
+    "DOOR_OPEN_STATES",
+    "FRIDGE_PEEK_WINDOW",
+    "RUNNING",
+    "UNLOAD_WINDOW",
+    "appliance_phase",
+    "door_open",
+]

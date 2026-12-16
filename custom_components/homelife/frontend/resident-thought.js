@@ -50,6 +50,10 @@ export function storyUsable(story) {
 }
 
 // Derive a small, non-persistent impression from the current simulation snapshot.
+// Reactions to a bound appliance (a cycle running or finished, a fridge door open) and the chores
+// of a dryer and a dishwasher. Each is its own thought; the label is act_<activity>.
+export const APPLIANCE_ACTIVITIES = ["watch_machine", "unload_laundry", "fold_laundry", "unload_dishes", "load_dishwasher", "peek_fridge"];
+
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
@@ -80,6 +84,7 @@ export function residentThought(member) {
   if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
   if (member.social_peer_id) return "social";
   if (["sweep", "wash_dishes", "water_plant", "laundry", "bathe", "shower", "toilet", "groom"].includes(member.activity)) return member.activity;
+  if (APPLIANCE_ACTIVITIES.includes(member.activity)) return member.activity;
   if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";

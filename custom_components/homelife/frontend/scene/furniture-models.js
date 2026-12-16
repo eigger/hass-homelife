@@ -14,6 +14,9 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "thermometer",
   "humidifier",
   "fan",
+  "dryer",
+  "dishwasher",
+  "water_purifier",
   "shower_booth",
   "toilet",
   "pet_bowl",
@@ -1083,6 +1086,99 @@ function buildFan(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// Household appliances (O-11b). Each has a status light, a door glass that tints while a cycle
+// runs and a small "load" (clothes or plates) that shows behind it only then; the scene drives
+// them with applyAppliancePhase() from the bound entity. Nothing here is ever switched by a
+// resident. The washer keeps its inline model in furniture.js and shares addDoorLoad.
+export function addDoorLoad(ctx, parent, y, z, radius) {
+  const load = new THREE.Group();
+  load.visible = false;
+  const colors = ["#e9a0a6", "#8fbfe3", "#f4d98f"];
+  for (const [index, color] of colors.entries()) {
+    const blob = new THREE.Mesh(new THREE.SphereGeometry(radius * (0.42 - index * 0.05), 10, 8), ctx._stdMat(color, 0.9));
+    const angle = index * 2.1 + 0.4;
+    blob.position.set(Math.cos(angle) * radius * 0.42, y + Math.sin(angle) * radius * 0.42, z);
+    blob.castShadow = false;
+    load.add(blob);
+  }
+  parent.add(load);
+  return load;
+}
+
+function applianceLight(ctx, g, x, y, z) {
+  const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  ctx._addBox(g, 0.05, 0.016, 0.01, x, y, z, ledMat, false, false);
+  return ledMat;
+}
+
+function buildDryer(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.62, 0.58, 0, 0, 0.62);
+  ctx._addRoundedBox(g, 0.54, 0.68, 0.52, 0, 0.34, 0, ctx._stdMat("#e9eef2", 0.45), 0.045);
+  ctx._addBox(g, 0.46, 0.09, 0.02, 0, 0.6, 0.265, ctx.kit.matMetalDark);
+  const ledMat = applianceLight(ctx, g, 0.17, 0.6, 0.277);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 18), ctx.kit.matStainless);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(0, 0.3, 0.26);
+  g.add(rim);
+  const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.05, 16), glassMat);
+  glass.rotation.x = Math.PI / 2;
+  glass.position.set(0, 0.3, 0.265);
+  g.add(glass);
+  // A row of vent slots under the door tells it from the washer.
+  for (let i = -2; i <= 2; i++) ctx._addBox(g, 0.05, 0.008, 0.006, i * 0.07, 0.07, 0.262, ctx.kit.matMetalDark, false, false);
+  const load = addDoorLoad(ctx, g, 0.3, 0.294, 0.12);
+  return {
+    liveTarget: { kind: "appliance", ledMat, glassMat, load },
+    height: 0.68,
+    residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
+  };
+}
+
+function buildDishwasher(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.58, 0.54, 0, 0, 0.62);
+  ctx._addRoundedBox(g, 0.5, 0.62, 0.46, 0, 0.31, 0, ctx.kit.matStainless, 0.035);
+  ctx._addBox(g, 0.5, 0.02, 0.466, 0, 0.62, 0, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, 0.36, 0.022, 0.026, 0, 0.5, 0.245, ctx.kit.matMetalDark, 0.008);
+  const ledMat = applianceLight(ctx, g, 0.16, 0.575, 0.236);
+  const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
+  const window = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.012), glassMat);
+  window.position.set(0, 0.3, 0.236);
+  g.add(window);
+  // The plates behind the window: a rack of upright discs.
+  const load = new THREE.Group();
+  load.visible = false;
+  for (let i = -2; i <= 2; i++) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.008, 14), ctx._stdMat("#f4efe6", 0.4));
+    plate.rotation.z = Math.PI / 2;
+    plate.position.set(i * 0.055, 0.3, 0.245);
+    plate.castShadow = false;
+    load.add(plate);
+  }
+  g.add(load);
+  return {
+    liveTarget: { kind: "appliance", ledMat, glassMat, load },
+    height: 0.62,
+    residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
+  };
+}
+
+// A small water purifier: a slim tower with a tank window, two taps and a drip tray. It has no
+// useful live state and is only a virtual spot: residents drink from it when it is there.
+function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.3, 0, 0, 0.5);
+  ctx._addRoundedBox(g, 0.2, 0.34, 0.2, 0, 0.17, 0, ctx._stdMat("#f1f3f4", 0.46), 0.04);
+  ctx._addBox(g, 0.18, 0.1, 0.012, 0, 0.27, 0.102, ctx._stdMat("#bfe6f5", 0.2), false, false);
+  for (const [side, color] of [[-1, "#4a9fdc"], [1, "#e0654f"]]) {
+    ctx._addBox(g, 0.028, 0.022, 0.04, side * 0.04, 0.17, 0.115, ctx._stdMat(color, 0.5), false, false);
+  }
+  ctx._addBox(g, 0.19, 0.012, 0.07, 0, 0.08, 0.12, ctx.kit.matMetalDark, false, false);
+  return {
+    height: 0.34,
+    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1478,6 +1574,9 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "thermometer") return buildThermometer(ctx, g, targetW, targetD, ghost);
   if (kind === "humidifier") return buildHumidifier(ctx, g, targetW, targetD, ghost);
   if (kind === "fan") return buildFan(ctx, g, targetW, targetD, ghost);
+  if (kind === "dryer") return buildDryer(ctx, g, targetW, targetD, ghost);
+  if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
+  if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);

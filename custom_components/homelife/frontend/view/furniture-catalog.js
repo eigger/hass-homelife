@@ -6,7 +6,7 @@ export const OBJECT_CATEGORIES = {
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "air_conditioner",
-    "air_purifier", "humidifier", "fan", "thermometer", "washer", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
+    "air_purifier", "humidifier", "fan", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
   props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
@@ -45,6 +45,9 @@ const OBJECT_SVG = {
   tv: '<rect x="3" y="5" width="18" height="10" rx="1.5"/><path d="M9 18h6M12 15v3"/>',
   air_conditioner: '<rect x="7" y="3" width="10" height="18" rx="1.5"/><path d="M9 7h6M9 10h6M14 16h1"/>',
   air_purifier: '<rect x="7" y="5" width="10" height="15" rx="4"/><path d="M7 14h10M10 8h4"/>',
+  dryer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h4M10 11.5c1 1 1 2 2 2.5s2 .5 2.5 1.5"/>',
+  dishwasher: '<rect x="4" y="3" width="16" height="17" rx="1.5"/><path d="M4 8h16M8 5.5h.01M16 5.5h.01M8 14h8M10 11v6M14 11v6"/>',
+  water_purifier: '<rect x="7" y="3" width="10" height="17" rx="2"/><path d="M10 7h4M10 12.5h1.5M12.5 12.5H14M9 17h6M12 8.6c-.8 1-1.2 1.6-1.2 2.1a1.2 1.2 0 0 0 2.4 0c0-.5-.4-1.1-1.2-2.1z"/>',
   washer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h10"/>',
   toilet: '<path d="M7 3h10v6H7zM6 10h12v3a6 6 0 0 1-12 0zM9 19h6v2H9z"/>',
   shower_booth: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M12 3v18M10 12h1"/>',

@@ -90,10 +90,10 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
-  } else if (activity === "wash_dishes") {
+  } else if (["wash_dishes", "unload_dishes", "load_dishwasher"].includes(activity)) {
     part(new THREE.CylinderGeometry(0.077, 0.055, 0.018, 18), "#eefaff", 0, 0, 0, 0.8);
     part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
-  } else if (activity === "laundry") {
+  } else if (["laundry", "unload_laundry", "fold_laundry"].includes(activity)) {
     part(new THREE.BoxGeometry(0.18, 0.07, 0.1), "#c58957", 0, 0, 0);
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);

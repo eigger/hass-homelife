@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
+import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
 
 const CURB_H = 0.14;
 
@@ -881,6 +882,11 @@ export class SceneRoomMethods {
         if (target.breezeGroup) {
           target.breezeGroup.visible = Boolean(binding && ["on", "auto"].includes(binding.state));
         }
+      } else if (target.kind === "appliance") {
+        // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
+        applyAppliancePhase(target, binding ? appliancePhase(binding.domain, binding.state) : null);
+      } else if (target.kind === "fridge") {
+        if (target.glow) target.glow.visible = Boolean(binding && doorOpen(binding.domain, binding.state));
       } else if (target.kind === "floor_lamp" || target.kind === "practical_lamp") {
         if (target.outerShadeMat) {
           target.outerShadeMat.color.set(effectiveLit ? "#fff3db" : "#d9d2c5");

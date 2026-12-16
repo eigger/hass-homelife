@@ -1883,7 +1883,14 @@ async def test_washbasin_can_be_added_rotated_and_removed(hass, entry, hass_ws_c
 
 @pytest.mark.parametrize(
     ("kind", "size"),
-    [("thermometer", [6, 6]), ("humidifier", [12, 12]), ("fan", [14, 14])],
+    [
+        ("thermometer", [6, 6]),
+        ("humidifier", [12, 12]),
+        ("fan", [14, 14]),
+        ("dryer", [22, 22]),
+        ("dishwasher", [20, 20]),
+        ("water_purifier", [10, 10]),
+    ],
 )
 async def test_air_objects_can_be_added_rotated_and_removed(
     hass, entry, hass_ws_client, kind, size

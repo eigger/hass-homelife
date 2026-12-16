@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
-import { buildFurnitureModel } from "./furniture-models.js";
+import { addDoorLoad, buildFurnitureModel } from "./furniture-models.js";
 
 function fitFurnitureFootprint(group, width, depth, breezeGroup) {
   group.updateWorldMatrix(true, true);
@@ -91,6 +91,13 @@ export class SceneFurnitureMethods {
         this._addBox(g, 0.525, 0.02, 0.485, 0, 0.72, 0, this.kit.matMetalDark);
         this._addRoundedBox(g, 0.025, 0.32, 0.025, 0.19, 0.94, 0.248, this.kit.matMetalDark, 0.008);
         this._addRoundedBox(g, 0.025, 0.38, 0.025, 0.19, 0.46, 0.248, this.kit.matMetalDark, 0.008);
+        // A warm light spills from the front while the bound door sensor says it is open.
+        const glowMat = new THREE.MeshBasicMaterial({ color: "#fff1c4", transparent: true, opacity: 0.55, depthWrite: false });
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.9), glowMat);
+        glow.position.set(0, 0.62, 0.255);
+        glow.visible = false;
+        g.add(glow);
+        liveTarget = { kind: "fridge", glow };
         g.scale.set(targetW / 0.56, 1, targetD / 0.52);
       } else if (kind === "bathtub") {
         g.userData.residentAnchor = { x: 0, y: 0.13, z: -0.06, yaw: Math.PI / 2 };
@@ -209,14 +216,17 @@ export class SceneFurnitureMethods {
         rim.rotation.x = Math.PI / 2;
         rim.position.set(0, 0.31, 0.26);
         g.add(rim);
-        const glassDoor = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16),
-          this._stdMat("#283542", 0.2)
-        );
+        // The door glass tints, a status light glows and a load shows while a bound cycle runs.
+        const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
+        const glassDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16), glassMat);
         glassDoor.rotation.x = Math.PI / 2;
         glassDoor.position.set(0, 0.31, 0.265);
         g.add(glassDoor);
         this._addBox(g, 0.46, 0.08, 0.02, 0, 0.59, 0.265, this.kit.matMetalDark);
+        const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+        this._addBox(g, 0.05, 0.016, 0.01, 0.17, 0.59, 0.277, ledMat, false, false);
+        const load = addDoorLoad(this, g, 0.31, 0.294, 0.11);
+        liveTarget = { kind: "appliance", ledMat, glassMat, load };
         g.scale.set(targetW / 0.58, 1, targetD / 0.56);
       }
       parent.add(g);
