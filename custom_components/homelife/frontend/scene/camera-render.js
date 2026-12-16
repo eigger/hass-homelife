@@ -3,6 +3,7 @@ import { shadowRefreshDue } from "../render-policy.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
 import { updateBallEffects } from "./pet-ball.js";
+import { smoothProgress } from "./resident-animation.js";
 
 export class SceneCameraRenderMethods {
   _updateDefaultFraming(snap = false) {
@@ -268,7 +269,13 @@ export class SceneCameraRenderMethods {
         if (!animateMotion || Math.abs(diff) < 0.002) { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
         else info.group.rotation.y += diff * (1 - Math.exp(-10 * dt));
       }
-      if (info.walk || info.arrivalTurning) residentWalking = true;
+      if (animateMotion && info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && (info.bedCircleTime ?? 0) < 3.7) {
+        info.bedCircleTime = Math.min(3.7, (info.bedCircleTime ?? 0) + dt);
+        info.group.rotation.y = info.finalRotation + Math.PI * 2 * smoothProgress(info.bedCircleTime, 3.7);
+        if (info.bedCircleTime === 3.7) info.group.rotation.y = info.finalRotation;
+      }
+      if (animateMotion && info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && (info.bedCircleTime ?? 0) >= 3.7) info.group.rotation.y = info.finalRotation;
+      if (info.walk || info.arrivalTurning || info.arrivalPose || (info.petBedStep === "circle" && animateMotion && (info.bedCircleTime ?? 0) < 3.7)) residentWalking = true;
     }
     const shadowMoving = residentWalking;
     if (shadowRefreshDue({
@@ -286,9 +293,11 @@ export class SceneCameraRenderMethods {
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         info.group.position.y = info.walk ? 0.02 : info.baseY;
+        info.arrivalPose = null;
+        info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
         info.group.scale.setScalar(info.baseScale);
         // Reduced motion shows the pet mid-turn rather than spinning.
-        if (info.petBedStep === "circle" && !info.walk) info.group.rotation.y = info.finalRotation + 1.1;
+        if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
@@ -296,23 +305,34 @@ export class SceneCameraRenderMethods {
     }
     if (animateMotion) {
       const t = now / 1000;
-      let idx = 0;
       for (const [id, info] of this.residentGroups) {
+        const idx = info.idlePhase ?? 0;
         const attention = this._residentAttention(id, info);
+        const curledAfterCircle = info.petBedStep === "circle" && (info.bedCircleTime ?? 0) >= 3.7;
         if (info.walk && attention) {
           info.group.position.y = 0.02;
         } else if (info.walk) {
           info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * 0.035 * (info.gaitStrength ?? 0);
-        } else if (info.sleeping) {
+        } else if (info.sleeping || curledAfterCircle) {
+          info.group.position.y = info.baseY;
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
         } else {
+          info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 1.5 + idx) * 0.008));
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
-        // A pet at its bed turns right round on the cushion before it lies down.
-        if (info.petBedStep === "circle" && !info.walk) info.group.rotation.y = info.finalRotation + (t * 1.7 + idx) % (Math.PI * 2);
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
-        idx++;
+        const rig = info.group.userData.rig;
+        applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
+        if (info.arrivalPose && !info.walk) {
+          const pose = info.arrivalPose;
+          pose.elapsed += dt;
+          const blend = smoothProgress(pose.elapsed, 0.55);
+          info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
+          info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
+          for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
+          for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
+          if (blend === 1) info.arrivalPose = null;
+        }
       }
       updateBallEffects(this, t, true);
       for (const tail of this.animatedTails) {

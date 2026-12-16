@@ -3,6 +3,7 @@ import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
+import { residentPhase } from "./resident-animation.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
@@ -412,7 +413,11 @@ export class SceneCharacterMethods {
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
       built.washStep = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
       built.washBasinId = member.activity === "wash" && furniture?.kind === "washbasin" ? furniture.id : null;
-      built.petBedStep = onPetBed ? member.pet_bed_step ?? null : null;
+      const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
+      if (bedStep !== "circle" || existing?.petBedStep !== "circle") built.bedCircleTime = 0;
+      else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
+      built.petBedStep = bedStep;
+      built.idlePhase = residentPhase(member.id);
       built.catTreeStep = onCatTree ? member.cat_tree_step : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
@@ -423,6 +428,7 @@ export class SceneCharacterMethods {
       built.baseY = target.y + (built.poseBaseY ?? built.baseY);
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
       built.arrivalTurning = false;
+      built.arrivalPose = null;
       const initial = built.walk ? (start.furnitureId ? route[0] : start) : goal;
       built.currentRoomId = initial.roomId;
       built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
@@ -546,12 +552,18 @@ export class SceneCharacterMethods {
     info.walk = null;
     if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * (9 / 0.85);
     info.privacyHeld = false;
-    info.group.rotation.x = info.sleepTilt;
+    const rig = info.group.userData.rig;
+    info.arrivalPose = animateMotion && (info.sitting || info.sleeping) ? {
+      elapsed: 0, y: info.group.position.y, tilt: info.group.rotation.x,
+      legs: (rig?.legs ?? []).map((leg) => leg.rotation.x),
+      arms: (rig?.arms ?? []).map((arm) => arm.rotation.x),
+    } : null;
+    if (!info.arrivalPose) info.group.rotation.x = info.sleepTilt;
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
     else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
-    info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false });
+    info.group.position.set(walk.goal.x - cx, info.arrivalPose ? info.arrivalPose.y : info.baseY, walk.goal.y - cz);
+    if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false });
     this.updateShowerEffects();
     this.renderer.shadowMap.needsUpdate = true;
     return false;
