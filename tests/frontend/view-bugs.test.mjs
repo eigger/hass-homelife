@@ -453,6 +453,7 @@ test("HomeLifeCard fixes: deferred time, F temp, rendererFailed, reduced-motion 
 
     realCard.active = () => true;
     realCard.lastFrame = 1000;
+    realCard.lastRenderTime = 1000;
     realCard.wake = () => { wakes++; };
     realCard.renderer = {
       renderer: { getContext: () => ({ isContextLost: () => false }) },
