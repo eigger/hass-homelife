@@ -106,9 +106,12 @@ def _mirror_step(slot: int, hour: int) -> str | None:
 
 
 # A pet bowl: a hungry pet eats BOWL_BITE portions per plan slot from a bowl that
-# still has some; a bowl at BOWL_LOW or less is filled up by a resident who is not a pet.
+# still has some; a bowl with BOWL_LOW or less is filled up by a resident who is not a
+# pet. A meal from "urgent" hunger (just under 30) to full (70) takes about 90 bites,
+# so BOWL_LOW is one meal's worth with a little to spare: a bowl that is filled once
+# it holds less than that always has a whole meal in it.
 BOWL_BITE = 1
-BOWL_LOW = 30
+BOWL_LOW = 95
 EAT_BOWL = "eat_bowl"
 REFILL_BOWL = "refill_bowl"
 
@@ -538,13 +541,24 @@ class SnapshotMixin:
                 in MIRROR_STEPS[1:]
             )
 
+        def continuing_meal(res) -> bool:
+            """Whether the pet is in the middle of a meal at a bowl that has food."""
+            return (
+                res.kind in PET_KINDS
+                and res.planned_activity == EAT_BOWL
+                and res.hunger < 70
+                and any(level >= BOWL_BITE for level in levels.values())
+            )
+
         # Pinned residents choose first so nobody takes their desk; a turn at the
-        # mirror that is under way keeps its mirror before a new one starts.
+        # mirror or a meal at a bowl that is under way keeps its place before a new
+        # one starts (or a refill: the pourer waits for the next turn, not the eater).
         for member in sorted(
             self.apartment.residents.values(),
             key=lambda item: (
                 not self._onboarding_pinned(item),
                 not continuing_turn(item),
+                not continuing_meal(item),
                 item.id,
             ),
         ):
@@ -613,7 +627,10 @@ class SnapshotMixin:
             ):
                 # A hungry pet goes to a bowl with food: this room's, else the
                 # first room (by ID) that has one. With none, the usual way of
-                # eating stays as it was.
+                # eating stays as it was. Only the plan is moved: shared-time
+                # accounting (advance_social) keeps the schedule's room rule, so a
+                # meal in another room counts its time with the schedule's room for
+                # the roughly 80 minutes it lasts (a known, documented difference).
                 fed = sorted(
                     (
                         item
@@ -1243,9 +1260,17 @@ class SnapshotMixin:
             for bowl_id in [key for key in bowl_log if key not in bowl_items]:
                 del bowl_log[bowl_id]
             for bowl_id, level in levels.items():
-                if level != self.apartment.bowl_level(bowl_id):
+                before = self.apartment.bowl_level(bowl_id)
+                if level != before:
                     self.apartment.set_bowl_level(bowl_id, level)
-                    self._world_dirty = True
+                    # A bite is not worth a write: the level rides the next save.
+                    # A pour, an empty bowl and crossing the refill line are.
+                    if (
+                        bowl_id in pours
+                        or level == 0
+                        or (before > BOWL_LOW) != (level > BOWL_LOW)
+                    ):
+                        self._world_dirty = True
             # Only a plan tick moves the memory: repeated reads of the same
             # state then give identical seats however often they happen.
             self._seat_memory = {
@@ -1590,6 +1615,8 @@ class SnapshotMixin:
             }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        # The residents' plan may just have changed what is in a bowl.
+        data["bowls"] = dict(self.apartment.bowls)
         eligible = self._request_eligible()
         data["request_eligible"] = eligible
         return data

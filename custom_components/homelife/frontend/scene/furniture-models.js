@@ -656,7 +656,7 @@ function buildPetBowl(ctx, g, targetW, targetD, ghost) {
   // An open wall, seen from inside as well, so its own material draws both faces.
   const dishMat = new THREE.MeshStandardMaterial({ color: "#e8ddcc", roughness: 0.45, side: THREE.DoubleSide });
   const dish = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.66, wallH, 24, 1, true), dishMat);
-    dish.position.y = 0.012 + wallH / 2;
+  dish.position.y = 0.012 + wallH / 2;
   dish.castShadow = true;
   dish.receiveShadow = true;
   g.add(dish);

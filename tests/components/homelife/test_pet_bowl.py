@@ -559,3 +559,103 @@ def test_the_bowl_calls_no_services(hass):
     views = _run(runtime, _at(12), 150)
     assert any(v["c"]["activity"] == "eat_bowl" for v in views)
     assert calls == []
+
+
+# --- review fixes ---------------------------------------------------------------
+
+
+def test_ordinary_bites_do_not_dirty_the_world_but_the_level_is_still_saved(hass):
+    runtime = _runtime(hass, [_pet("a")])
+    start = _at(12)
+    runtime._world_dirty = False
+    dirty = []
+    for step in range(30):
+        runtime._world_dirty = False
+        runtime._plan_residents(start + TICK * step)
+        dirty.append(runtime._world_dirty)
+    assert _levels(runtime) < BOWL_FULL - 20
+    # Bites cost no write (the pet's own wellbeing may mark the world now and then,
+    # but a bowl alone never does).
+    plain = _runtime(hass, [_pet("a")], ("rug",))
+    plain_dirty = []
+    for step in range(30):
+        plain._world_dirty = False
+        plain._plan_residents(start + TICK * step)
+        plain_dirty.append(plain._world_dirty)
+    # The only difference is the one bite that crosses the refill line.
+    assert [a for a, b in zip(dirty, plain_dirty, strict=True) if a != b] == [True]
+    # Yet the next save carries the level, and a restart reads it back.
+    saved = runtime._storage_data()["apartment"]
+    assert saved["bowls"] == {BOWL: _levels(runtime)}
+    assert Apartment.restore(saved).bowl_level(BOWL) == _levels(runtime)
+
+
+def test_a_pour_an_empty_bowl_and_the_refill_line_do_mark_the_world(hass):
+    runtime = _runtime(hass, [_resident("p")])
+    runtime.apartment.set_bowl_level(BOWL, BOWL_LOW)
+    start = _at(12)
+    poured = False
+    for step in range(8):
+        runtime._world_dirty = False
+        runtime._plan_residents(start + TICK * step)
+        poured = poured or runtime._world_dirty
+    assert poured and _levels(runtime) == BOWL_FULL
+    # The last bite and the bite across the refill line.
+    for level in (1, BOWL_LOW + 1):
+        eater = _runtime(hass, [_pet("a")])
+        eater.apartment.set_bowl_level(BOWL, level)
+        eater._world_dirty = False
+        eater._plan_residents(start)
+        assert eater._world_dirty is True, level
+        assert eater.apartment.bowl_level(BOWL) == level - BOWL_BITE
+
+
+def test_a_meal_under_way_keeps_the_bowl_against_a_lower_id_pet(hass):
+    eater = _pet("b", "dog", hunger=50)
+    eater.planned_activity = "eat_bowl"
+    newcomer = _pet("a", "cat", hunger=20)
+    runtime = _runtime(hass, [newcomer, eater])
+    start = _at(12)
+    for step in range(30):
+        view = _evaluate(runtime, start + TICK * step, update_plan=True)
+        assert view["b"]["activity"] == "eat_bowl", step
+        assert view["a"]["activity"] != "eat_bowl", step
+        eater.hunger = 50
+    # Once the eater is full the other one is served.
+    eater.hunger = 90
+    eater.planned_activity = "rest"
+    assert _evaluate(runtime, start + 40 * TICK, update_plan=True)["a"]["activity"] == (
+        "eat_bowl"
+    )
+
+
+def test_a_refill_never_displaces_an_eater(hass):
+    runtime = _runtime(hass, [_resident("a"), _pet("b", hunger=28)])
+    start = _at(12)
+    views = _run(runtime, start, 150)
+    meal = [i for i, v in enumerate(views) if v["b"]["activity"] == "eat_bowl"]
+    assert meal
+    for tick in range(meal[0], meal[-1] + 1):
+        assert views[tick]["b"]["activity"] == "eat_bowl", tick
+        assert views[tick]["a"]["activity"] != "refill_bowl", tick
+    # The bowl is topped up once the meal is over.
+    assert any(v["a"]["activity"] == "refill_bowl" for v in views[meal[-1] + 1 :])
+
+
+def test_a_meal_on_a_bowl_filled_at_the_threshold_never_runs_dry(hass):
+    cat = _pet("b", hunger=29)
+    runtime = _runtime(hass, [cat])
+    runtime.apartment.set_bowl_level(BOWL, BOWL_LOW)
+    views = _run(runtime, _at(12), 130)
+    meal = [i for i, v in enumerate(views) if v["b"]["activity"] == "eat_bowl"]
+    assert meal == list(range(meal[0], meal[-1] + 1))
+    assert views[meal[-1] + 1]["b"]["needs"]["hunger"] >= 70
+    assert _levels(runtime) > 0
+
+
+def test_the_snapshot_shows_the_levels_after_this_tick(hass):
+    runtime = _runtime(hass, [_pet("a")])
+    now = _at(12)
+    data = runtime._apartment_snapshot(now)
+    assert data["bowls"] == runtime.apartment.bowls
+    assert data["bowls"].get(BOWL, BOWL_FULL) < BOWL_FULL
