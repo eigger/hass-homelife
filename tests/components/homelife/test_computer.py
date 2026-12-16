@@ -196,3 +196,12 @@ def test_desk_fallback_reading_in_the_dark_gets_dark_coping(hass):
     assert dark["a"]["activity"] == "computer"
     assert dark["b"]["coping"] == {"axis": "dark", "kind": "dark_switch"}
     assert dark["b"]["activity"] == "rest"
+
+
+def test_calm_resident_still_uses_the_computer_in_a_room_with_a_desk(hass):
+    """A computer is more than a reading corner: calm residents do not only read."""
+    runtime = _runtime(hass, [_person("a")], ("desk", "computer"))
+    activities = {
+        _evaluate(runtime, DAY + 55 * step)["a"]["activity"] for step in range(600)
+    }
+    assert "computer" in activities

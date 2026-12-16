@@ -148,7 +148,9 @@ class _Seats:
         return seat if self.count(item) > 1 else None
 
 
-def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False):
+def _leisure_target(
+    items, seats, member, slot, *, fun_only=False, windows=False, no_coffee=False
+):
     """Rotate through interests, chores and quiet breaks without changing HA devices."""
     free = [item for item in items if not seats.full(item, member.id)]
     pet = member.kind in PET_KINDS
@@ -159,6 +161,7 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
         for item in items
         if (item in free or (item.kind == "computer" and desk_free))
         and item.kind in LEISURE_ACTIVITIES
+        and not (no_coffee and item.kind == "coffee_machine")
         and (not pet or item.kind in ("chair", "sofa", "rug", "runner_rug"))
         and (
             not fun_only
@@ -169,9 +172,7 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
     if not fun_only:
         # A quiet reading corner supports the existing light-response routine.
         if member.personality == "calm" and all(
-            item.kind
-            in ("desk", "chair", "bookcase", "bed", "computer", "coffee_machine")
-            for item in free
+            item.kind in ("desk", "chair", "bookcase", "bed") for item in free
         ):
             reader = next(
                 (item for item in choices if item.kind in READING_KINDS), None
@@ -607,15 +608,26 @@ class SnapshotMixin:
                 elif routine in ("sleep", "cook"):
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
+                elif (
+                    slot % 2 == 1
+                    and member.planned_activity == "coffee"
+                    and any(item.kind == "coffee_machine" for item in room_items)
+                ):
+                    # The sip continues the brew of the previous tick: it is not a
+                    # fresh pick, and does not need the machine to be free.
+                    activity = "coffee"
                 else:
-                    activity, target_item = _leisure_target(
-                        room_items,
-                        seats,
-                        member,
-                        slot,
-                        windows=bool(room_windows),
-                        fun_only=routine == "play",
+                    leisure = dict(
+                        windows=bool(room_windows), fun_only=routine == "play"
                     )
+                    activity, target_item = _leisure_target(
+                        room_items, seats, member, slot, **leisure
+                    )
+                    if activity == "coffee" and slot % 2 == 1:
+                        # Nobody starts a coffee at the sip: pick something else.
+                        activity, target_item = _leisure_target(
+                            room_items, seats, member, slot, no_coffee=True, **leisure
+                        )
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -682,6 +694,7 @@ class SnapshotMixin:
                     activity = "read" if target_item else "rest"
 
             coffee_stage = None
+            beside_machine = None
             if activity == "coffee":
                 # Resolved before darkness coping, like the computer's desk read,
                 # so whatever replaces coffee is judged like any other activity.
@@ -714,6 +727,13 @@ class SnapshotMixin:
                     # Brewing, or finishing the cup beside the machine.
                     target_item = machine
                     seats.take(machine, member.id)
+                elif coffee_stage == "sip" and (
+                    beside_machine := next(
+                        (i for i in room_items if i.kind == "coffee_machine"), None
+                    )
+                ):
+                    # Someone else brews: finish the cup at a spot next to it.
+                    target_item = None
                 else:
                     # Defensive: with no free machine have a plain drink elsewhere.
                     activity, target_item, coffee_stage = (
@@ -876,6 +896,11 @@ class SnapshotMixin:
                     if win.side in ("east", "west")
                     else (20 if win.side == "north" else 80)
                 )
+                furniture_id = None
+                furniture_kind = None
+            elif beside_machine is not None:
+                x = min(90, beside_machine.x + 12)
+                y = min(84, beside_machine.y + 14)
                 furniture_id = None
                 furniture_kind = None
             else:
