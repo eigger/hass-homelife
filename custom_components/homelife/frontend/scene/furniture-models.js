@@ -12,6 +12,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "full_length_mirror",
   "pet_bowl",
   "pet_bed",
+  "cat_tree",
   "table",
   "dining_table",
   "side_table",
@@ -728,6 +729,60 @@ function buildPetBed(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A cat tree: a carpeted base, a sisal scratching post and two platforms. The cat climbs to
+// the middle platform, perches on the top one and comes down again, so the model has an
+// anchor for each platform (seat 0 the middle one, seat 1 and the single anchor the top one).
+// The post stands towards the back of the footprint and the cat sits in front of it.
+export const CAT_TREE_PLATFORMS = { middle: 0.44, top: 0.86 };
+const CAT_TREE_PLATE = 0.03;
+
+function buildCatTree(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.3, targetW);
+  const d = Math.max(0.3, targetD);
+  const postZ = -d * 0.24;
+  const platW = w * 0.94;
+  const platD = d * 0.9;
+  if (!ghost) ctx._addShadowBlob(g, w * 1.5, d * 1.5, 0, 0, 0.5);
+  const carpet = ctx._stdMat("#b9a58a", 0.95);
+  const rope = ctx._stdMat("#cdb27d", 0.95);
+  const felt = ctx._stdMat("#8fa3a0", 0.92);
+  const wood = ctx.kit.matWoodMid;
+  const base = ctx._addRoundedBox(g, w, 0.045, d, 0, 0.0225, 0, carpet, 0.012);
+  base.receiveShadow = true;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, CAT_TREE_PLATFORMS.top, 16), rope);
+  post.position.set(0, CAT_TREE_PLATFORMS.top / 2, postZ);
+  post.castShadow = true;
+  g.add(post);
+  // Rope bands round the post read as a scratching post from a distance.
+  for (let y = 0.1; y < CAT_TREE_PLATFORMS.top - 0.05; y += 0.12) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.006, 6, 16), wood);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, y, postZ);
+    g.add(band);
+  }
+  const middle = ctx._addRoundedBox(g, platW, CAT_TREE_PLATE, platD, 0, CAT_TREE_PLATFORMS.middle - CAT_TREE_PLATE / 2, 0, felt, 0.012);
+  const top = ctx._addRoundedBox(g, platW, CAT_TREE_PLATE, platD, 0, CAT_TREE_PLATFORMS.top - CAT_TREE_PLATE / 2, 0, felt, 0.012);
+  for (const platform of [middle, top]) { platform.castShadow = true; platform.receiveShadow = true; }
+  // A low rim round the top platform: the lookout.
+  const rim = ctx._addRoundedBox(g, platW, 0.035, 0.03, 0, CAT_TREE_PLATFORMS.top + 0.012, -platD / 2 + 0.015, carpet, 0.01);
+  rim.castShadow = true;
+  // A dangling toy from the middle platform.
+  const string = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.16, 6), wood);
+  string.position.set(platW * 0.32, CAT_TREE_PLATFORMS.middle - CAT_TREE_PLATE - 0.08, platD * 0.32);
+  g.add(string);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), ctx._stdMat("#d66857", 0.7));
+  ball.position.set(platW * 0.32, CAT_TREE_PLATFORMS.middle - CAT_TREE_PLATE - 0.19, platD * 0.32);
+  g.add(ball);
+  // The cat sits in front of the post, on top of each platform.
+  const spot = (y) => ({ x: 0, y: y + 0.004, z: d * 0.1, yaw: 0 });
+  return {
+    liveTarget: null,
+    height: CAT_TREE_PLATFORMS.top + 0.05,
+    residentAnchor: spot(CAT_TREE_PLATFORMS.top),
+    residentSeats: [spot(CAT_TREE_PLATFORMS.middle), spot(CAT_TREE_PLATFORMS.top)],
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1119,6 +1174,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
+  if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);

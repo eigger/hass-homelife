@@ -1144,6 +1144,57 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("r_sleeper"));
+    // Cat tree: the cat stands on the middle platform climbing, on the top one perching, and back down.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_tree", kind: "cat_tree", room_id: "home", x: 86, y: 56 });
+      state.furniture_sizes.cat_tree = [12, 12];
+      state.residents.push({
+        id: "r_climber", kind: "cat", name: "Nabi", current_room_id: "home", activity: "play", furniture_id: "f_tree",
+        furniture_kind: "cat_tree", cat_tree_step: "climb", x: 86, y: 56, seat_index: null, color: "#c9a27a", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    const treeState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const tree = renderer.furnitureGroups.get("f_tree")?.group;
+      const info = renderer.residentGroups.get("r_climber");
+      const rig = info?.group.userData.rig;
+      return info && tree ? {
+        step: info.catTreeStep, walking: Boolean(info.walk), furnitureId: info.furnitureId,
+        offset: Math.hypot(info.group.position.x - tree.position.x, info.group.position.z - tree.position.z),
+        height: info.group.position.y - tree.position.y,
+        bodyPitch: rig.petPose.body.rotation.x, headYaw: rig.petPose.head.rotation.y, headPitch: rig.petPose.head.rotation.x,
+      } : null;
+    });
+    const waitForTreeStep = (step) => page.waitForFunction((wanted) => {
+      const climber = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("r_climber");
+      return climber?.catTreeStep === wanted && climber.furnitureId === "f_tree" && !climber.walk;
+    }, step);
+    await waitForTreeStep("climb");
+    const climbing = await treeState();
+    assert.ok(climbing.offset < 0.3 && climbing.height > 0.3 && climbing.height < 0.75 && climbing.bodyPitch < -0.3, JSON.stringify(climbing));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "r_climber").cat_tree_step = "perch";
+      window.fixture.publish();
+    });
+    await waitForTreeStep("perch");
+    const perched = await treeState();
+    assert.ok(perched.height > climbing.height + 0.25 && perched.height > 0.7 && Math.abs(perched.headYaw) > 0.4, JSON.stringify(perched));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "r_climber").cat_tree_step = "descend";
+      window.fixture.publish();
+    });
+    await waitForTreeStep("descend");
+    const descending = await treeState();
+    assert.ok(descending.height < perched.height - 0.25 && descending.bodyPitch > 0.4 && descending.headPitch > 0.7, JSON.stringify(descending));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "r_climber");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_tree");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("r_climber"));
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();
