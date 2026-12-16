@@ -25,7 +25,7 @@ function washArm(index, step, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -104,7 +104,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.prop.rotation.x = activity === "water_plant" ? 0.48 + chore * 0.25 : chore * 0.16;
     }
   }
-  const swing = motion && walking ? Math.sin(time * 9 + phase) : 0;
+  const swing = motion && walking ? Math.sin(gaitPhase ?? (time * 9 + phase)) * gaitStrength : 0;
   const curled = rig.pet && sleeping && !walking;
   // At a pet bed a pet circles before lying down (awake, turning on the spot) and stretches after
   // waking (front legs reaching forward, back raised); curling up is the usual sleeping pose.
