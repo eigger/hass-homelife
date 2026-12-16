@@ -26,7 +26,7 @@ function intersects(a, b, box) {
 
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
-export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, lamp } = {}) {
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, lamp } = {}) {
   const inset = WALL_T / 2 + radius + 0.02;
   const rooms = new Map();
   const furniture = furnitureIncludingPlacedLamp(world, lamp);
@@ -72,9 +72,12 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   const destinationRoom = rooms.get(goal.roomId);
   if (!destinationRoom) return null;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const connect = (graph, point, ignoredId) => {
+  const connect = (graph, point, ignoredId, preferred) => {
     const reach = ignoredId ? 1.25 : STEP * 2;
-    const nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
+    let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
+    // Furniture used from one side is entered from that side when a floor node is there.
+    const front = preferred ? nearby.filter((node) => distance(node, preferred) <= 0.5) : [];
+    if (front.length) nearby = front;
     if (!nearby.length) return null;
     const endpoint = { ...point, pose: Boolean(ignoredId), links: [] };
     for (const node of nearby) {
@@ -85,7 +88,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   };
   const closest = (graph, point) => graph.nodes.reduce((best, node) => !best || distance(node, point) < distance(best, point) ? node : best, null);
   const pointIsClear = destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
-  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId);
+  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach);
   if (goalFurnitureId && !destination) return null;
   const target = destination || closest(destinationRoom, goal);
   if (!target) return null;

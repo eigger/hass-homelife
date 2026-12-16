@@ -1669,3 +1669,24 @@ def test_resident_color_must_fully_match_a_hex_color():
 
     assert Apartment._clean_resident_color("#aabbcc") == "#aabbcc"
     assert Apartment._clean_resident_color("#aabbcc\n") == "#6c92b8"
+
+
+async def test_computer_can_be_added_rotated_and_removed(hass, entry, hass_ws_client):
+    """The computer follows the catalogue: placeable, rotatable and saved with a size."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="computer", x=70, y=75
+    )
+    assert added["success"]
+    item_id = added["result"]["item_id"]
+    assert (await _command(client, "rotate_furniture", item_id=item_id, rotation=180))[
+        "success"
+    ]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["furniture_sizes"]["computer"] == [30, 18]
+    assert any(
+        item["id"] == item_id and item["kind"] == "computer"
+        for item in apartment["furniture"]
+    )
+    assert apartment["rotations"][item_id] == 180
+    assert (await _command(client, "remove_furniture", item_id=item_id))["success"]

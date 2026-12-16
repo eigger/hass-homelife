@@ -25,8 +25,8 @@ from .room_perception import normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
 
 LEISURE_PREFERENCES = {
-    "calm": {"desk", "bookcase"},
-    "playful": {"rug", "runner_rug"},
+    "calm": {"desk", "bookcase", "computer"},
+    "playful": {"rug", "runner_rug", "computer"},
     "social": {"dining_table", "sofa"},
 }
 
@@ -37,11 +37,26 @@ LEISURE_ACTIVITIES = {
     "dining_table": "sit",
     "desk": "read",
     "bookcase": "read",
+    "computer": "computer",
     "kitchen_counter": "cook",
     "rug": "play",
     "runner_rug": "play",
     "table": "play",
 }
+
+
+# What a resident does at a computer; the order starts differently per personality.
+COMPUTER_MODES = {
+    "calm": ("type", "video", "game"),
+    "playful": ("game", "video", "type"),
+    "social": ("video", "game", "type"),
+}
+
+
+def _computer_mode(member, slot: int) -> str:
+    """Typing, gaming or watching video: stable for a few minutes, never random."""
+    order = COMPUTER_MODES.get(member.personality, COMPUTER_MODES["calm"])
+    return order[(slot // 8) % len(order)]
 
 
 CHORES = {
@@ -123,12 +138,18 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
     """Rotate through interests, chores and quiet breaks without changing HA devices."""
     free = [item for item in items if not seats.full(item, member.id)]
     pet = member.kind in PET_KINDS
+    # A computer in use is still chosen when a free desk is left to read at.
+    desk_free = any(item.kind in READING_KINDS for item in free)
     choices = [
         item
-        for item in free
-        if item.kind in LEISURE_ACTIVITIES
+        for item in items
+        if (item in free or (item.kind == "computer" and desk_free))
+        and item.kind in LEISURE_ACTIVITIES
         and (not pet or item.kind in ("chair", "sofa", "rug", "runner_rug"))
-        and (not fun_only or LEISURE_ACTIVITIES[item.kind] in ("read", "play"))
+        and (
+            not fun_only
+            or LEISURE_ACTIVITIES[item.kind] in ("read", "play", "computer")
+        )
     ]
     turn = slot // 2
     if not fun_only:
@@ -636,6 +657,7 @@ class SnapshotMixin:
                 "sleep": ("bed",),
                 "sit": ("chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase"),
+                "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: ("kitchen_counter", "fridge", "dining_table"),
             }
@@ -662,6 +684,33 @@ class SnapshotMixin:
                     )
                     if station:
                         target_item = station
+            if activity == "computer":
+                # One seat at the monitor; without a free computer, read at a desk.
+                if (
+                    target_item is None
+                    or target_item.kind != "computer"
+                    or seats.full(target_item, member.id)
+                ):
+                    target_item = next(
+                        (
+                            item
+                            for item in room_items
+                            if item.kind == "computer"
+                            and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                if target_item is None or member.kind in PET_KINDS:
+                    target_item = next(
+                        (
+                            item
+                            for kind in READING_KINDS
+                            for item in room_items
+                            if item.kind == kind and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                    activity = "read" if target_item else "rest"
             planned = activity
             if activity in exclusive:
                 if target_item is None or seats.full(target_item, member.id):
@@ -804,6 +853,9 @@ class SnapshotMixin:
                     "furniture_id": furniture_id,
                     "furniture_kind": furniture_kind,
                     "seat_index": seat_index,
+                    "computer_mode": _computer_mode(member, slot)
+                    if activity == "computer"
+                    else None,
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),

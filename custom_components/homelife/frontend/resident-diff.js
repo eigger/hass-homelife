@@ -1,7 +1,7 @@
 // Compare only fields that affect the 3D character; needs and names belong to the HUD.
 export function residentVisual(member) {
   return {
-    pose: JSON.stringify([member.kind, member.color, member.activity, member.furniture_kind]),
+    pose: JSON.stringify([member.kind, member.color, member.activity, member.furniture_kind, member.computer_mode ?? null]),
     location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id, member.seat_index ?? null]),
   };
 }
