@@ -245,7 +245,10 @@ export class SceneCharacterMethods {
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
       const departure = leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
-      const route = atSamePose ? [goal] : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, departure, lamp: room.lamp });
+      const route = atSamePose ? [goal]
+        : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, departure, lamp: room.lamp })
+          // The preferred side is only a preference: a pocket there must not strand the resident.
+          ?? ((approach || departure) ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp }) : null);
       let furnitureId = wantedFurniture;
       let seated = sitting;
       if (!route) {
