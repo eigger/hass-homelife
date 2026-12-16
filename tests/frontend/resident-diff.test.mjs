@@ -3,6 +3,33 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { planResidentUpdates } from "../../custom_components/homelife/frontend/resident-diff.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { residentPhase, smoothProgress } from "../../custom_components/homelife/frontend/scene/resident-animation.js";
+
+test("resident idle phases are stable by id and pose transitions ease to rest", () => {
+  assert.equal(residentPhase("alice"), residentPhase("alice"));
+  assert.notEqual(residentPhase("alice"), residentPhase("bob"));
+  assert.equal(smoothProgress(-1, 1), 0);
+  assert.equal(smoothProgress(0.5, 1), 0.5);
+  assert.equal(smoothProgress(2, 1), 1);
+  assert.ok(smoothProgress(0.1, 1) < 0.1);
+});
+
+test("a sitting arrival retains its starting pose until the transition runs", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.worldOrigin = { cx: 0, cz: 0 };
+  renderer.renderer = { shadowMap: {} };
+  renderer.updateShowerEffects = () => {};
+  const group = new THREE.Group();
+  group.position.y = 0.02;
+  group.userData.rig = { legs: [new THREE.Group()], arms: [new THREE.Group()] };
+  group.userData.rig.legs[0].rotation.x = 0.3;
+  const info = { group, sitting: true, baseY: 0.4, sleepTilt: 0, finalRotation: 0,
+    walk: { points: [{ x: 0, y: 0 }], index: 0, goal: { x: 0, y: 0 } } };
+  renderer.advanceResidentWalk(info, 0.02, true);
+  assert.equal(info.group.position.y, 0.02);
+  assert.equal(info.arrivalPose.legs[0], 0.3);
+  assert.equal(info.arrivalPose.elapsed, 0);
+});
 
 test("walking accelerates and slows, advances gait by distance, and reduced motion arrives immediately", () => {
   const renderer = Object.create(Diorama3DRenderer.prototype);
