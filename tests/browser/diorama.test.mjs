@@ -87,6 +87,37 @@ test("a resident walks to an off-center window and faces it", async () => {
   }
 });
 
+test("a resident cooling off sits on the sofa and raises a hand", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.furniture_sizes = { sofa: [42, 24] };
+      state.apartment.furniture = [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }];
+      state.apartment.residents = [{
+        id: "anna", name: "Anna", kind: "person_casual", current_room_id: "home",
+        activity: "hot_rest", coping: { kind: "hot_rest" }, furniture_id: "sofa",
+        furniture_kind: "sofa", seat_index: 0, x: 50, y: 50,
+      }];
+      publish();
+    });
+    const pose = await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer?.residentGroups.get("anna");
+      if (!info || info.walk) return null;
+      const rig = info.group.userData.rig;
+      return { sitting: info.sitting, furniture: info.furnitureId, leg: rig.legs[0].rotation.x, arm: rig.arms[1].rotation.x };
+    });
+    assert.deepEqual(await pose.jsonValue(), { sitting: true, furniture: "sofa", leg: -Math.PI / 2, arm: -1.9 });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a resident's request is answered in the panel and shown read-only on the card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

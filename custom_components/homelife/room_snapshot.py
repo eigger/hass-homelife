@@ -1258,6 +1258,7 @@ class SnapshotMixin:
                 current_room_id, lit_rooms
             )
             temp_axis = None
+            temp_felt = None
             humidity_axis = None
             humidity_felt = None
             if not pinned:
@@ -1265,7 +1266,13 @@ class SnapshotMixin:
                     member, temp_readings.get(current_room_id), now
                 ):
                     self._world_dirty = True
-                temp_axis = feelings.active_temperature_axis(member)
+                temp_felt = feelings.active_temperature_axis(member)
+                temp_axis = temp_felt
+                if temp_axis == "hot":
+                    if update_plan and feelings.pace_heat(member, now):
+                        self._world_dirty = True
+                    if feelings.coping_paused(member, temp_axis, now):
+                        temp_axis = None
                 if temp_axis and reaction is None and update_plan:
                     self._choose_temperature_coping(
                         member,
@@ -1293,15 +1300,15 @@ class SnapshotMixin:
                 # Humidity cannot be fixed, so coping with it is bounded.
                 if (
                     humidity_axis
-                    and not temp_axis
+                    and not temp_felt
                     and update_plan
                     and feelings.pace_humidity(member, humidity_axis, now)
                 ):
                     self._world_dirty = True
                 humidity_felt = humidity_axis
-                if feelings.humidity_calm(member, humidity_axis, now):
+                if feelings.coping_paused(member, humidity_axis, now):
                     humidity_axis = None
-                if humidity_axis and not temp_axis and reaction is None and update_plan:
+                if humidity_axis and not temp_felt and reaction is None and update_plan:
                     self._choose_temperature_coping(
                         member,
                         humidity_axis,
@@ -1321,10 +1328,8 @@ class SnapshotMixin:
                             current_room_id, lit_rooms
                         )
             tv_id = None
-            climate_axis = temp_axis or humidity_axis
-            # While humidity is lived with (calm) the routine goes on, but the
-            # resident still feels it: comfort says so, as the bubble does.
-            comfort = temp_axis or humidity_felt or "cozy"
+            climate_axis = temp_axis or (None if temp_felt else humidity_axis)
+            comfort = temp_felt or humidity_felt or "cozy"
             coping: dict[str, str] | None = None
             # Whether the chosen way of coping really ran (None: no climate coping).
             climate_coped: bool | None = None
@@ -1875,21 +1880,26 @@ class SnapshotMixin:
                     "done": toilet_step != "use",
                 }
             planned = activity
-            if activity in exclusive:
+            reservation = (
+                "sit" if activity == "hot_rest" and target_item is None else activity
+            )
+            if reservation in exclusive:
                 if target_item is None or seats.full(target_item, member.id):
                     target_item = next(
                         (
                             item
-                            for kind in exclusive[activity]
+                            for kind in exclusive[reservation]
                             for item in room_items
                             if item.kind == kind and not seats.full(item, member.id)
                         ),
                         None,
                     )
                 if target_item is None:
-                    activity = {"sleep": "nap", "cook": "snack"}.get(
-                        activity, "cold_rest" if comfort == "cold" else "rest"
-                    )
+                    activity = {
+                        "sleep": "nap",
+                        "cook": "snack",
+                        "hot_rest": "hot_rest",
+                    }.get(activity, "cold_rest" if comfort == "cold" else "rest")
                 else:
                     seat_index = seats.take(target_item, member.id)
                     if (
