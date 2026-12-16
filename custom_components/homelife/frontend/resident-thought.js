@@ -10,6 +10,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
   if (member?.activity === "mirror" && member.mirror_step) return `act_mirror_${member.mirror_step}`;
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
+  if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
   if (member?.cat_tree_step) return `act_cat_tree_${member.cat_tree_step}`;
   if (member?.ball_step) return `act_ball_${member.ball_step}`;
@@ -93,7 +94,8 @@ export function residentThought(member) {
   if (member.activity === "music") return "music";
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";
-  if (member.activity === "fresh_air") return "fresh_air";
+  if (member.activity === "fresh_air") return member.furniture_kind === "air_purifier" ? "clean_air" : "fresh_air";
+  if (["warm_floor", "refill_water", "empty_tank"].includes(member.activity)) return member.activity;
   if (member.activity === "social") return "social";
   return "resting";
 }

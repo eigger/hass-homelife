@@ -11,6 +11,9 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "coffee_machine",
   "full_length_mirror",
   "washbasin",
+  "thermometer",
+  "humidifier",
+  "fan",
   "shower_booth",
   "toilet",
   "pet_bowl",
@@ -946,6 +949,140 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A small standing thermometer: a wooden plaque on a foot, a glass tube with a bulb and a red
+// column. The column height follows the reading (setReading, in degrees Celsius); with no usable
+// reading the column rests at a neutral height and turns grey. Residents stand in front of it.
+export const THERMOMETER_RANGE = { min: -10, max: 40, neutral: 21 };
+
+function buildThermometer(ctx, g, targetW, targetD, ghost) {
+  const boardH = 0.34;
+  const tubeH = 0.24;
+  const tubeY = 0.1;
+  if (!ghost) ctx._addShadowBlob(g, 0.2, 0.16, 0, 0, 0.45);
+  ctx._addRoundedBox(g, 0.14, 0.02, 0.1, 0, 0.01, 0, ctx.kit.matWoodMid, 0.006);
+  ctx._addRoundedBox(g, 0.085, boardH, 0.02, 0, 0.02 + boardH / 2, 0, ctx.kit.matWoodLight, 0.01);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, tubeH, 10), ctx._stdMat("#eef6fa", 0.2));
+  glass.position.set(0, tubeY + tubeH / 2, 0.014);
+  g.add(glass);
+  const bulbMat = new THREE.MeshStandardMaterial({ color: "#d9473f", roughness: 0.35 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), bulbMat);
+  bulb.position.set(0, tubeY - 0.004, 0.014);
+  g.add(bulb);
+  // The column: a unit-height cylinder, scaled to the reading.
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 1, 8), bulbMat);
+  column.castShadow = false;
+  g.add(column);
+  for (let tick = 0; tick < 6; tick++) {
+    ctx._addBox(g, tick % 5 === 0 ? 0.028 : 0.018, 0.004, 0.004, 0.03, tubeY + 0.02 + tick * 0.04, 0.012, ctx.kit.matMetalDark, false, false);
+  }
+  const setReading = (celsius) => {
+    const usable = Number.isFinite(celsius);
+    const value = usable ? celsius : THERMOMETER_RANGE.neutral;
+    const span = THERMOMETER_RANGE.max - THERMOMETER_RANGE.min;
+    const fraction = Math.max(0.04, Math.min(1, (value - THERMOMETER_RANGE.min) / span));
+    const height = fraction * (tubeH - 0.02);
+    column.scale.set(1, height, 1);
+    column.position.set(0, tubeY + height / 2, 0.014);
+    bulbMat.color.set(usable ? "#d9473f" : "#9aa1a8");
+  };
+  setReading(null);
+  return {
+    liveTarget: { kind: "thermometer", setReading },
+    height: 0.02 + boardH,
+    residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI },
+  };
+}
+
+// A humidifier / dehumidifier unit: a cylindrical body with a translucent tank and a status light.
+// One model serves both roles; the scene colors the light by the bound entity's device class and
+// shows the mist only while a real humidifier is on. Nothing here is ever switched by a resident.
+function buildHumidifier(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.5);
+  ctx._addRoundedBox(g, 0.26, 0.36, 0.22, 0, 0.18, 0, ctx._stdMat("#f1f3f4", 0.46), 0.05);
+  ctx._addBox(g, 0.24, 0.02, 0.2, 0, 0.012, 0, ctx.kit.matMetalDark, false, false);
+  const tank = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.085, 0.095, 0.22, 18),
+    new THREE.MeshStandardMaterial({ color: "#bfe6f5", transparent: true, opacity: 0.55, roughness: 0.15 }),
+  );
+  tank.position.set(0, 0.47, 0);
+  tank.castShadow = false;
+  g.add(tank);
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.088, 0.13, 18), ctx._stdMat("#7ec8ea", 0.2));
+  water.position.set(0, 0.425, 0);
+  water.castShadow = false;
+  g.add(water);
+  ctx._addRoundedBox(g, 0.13, 0.025, 0.12, 0, 0.592, 0, ctx._stdMat("#dfe4e7", 0.5), 0.01);
+  const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  ctx._addBox(g, 0.05, 0.016, 0.01, 0, 0.27, 0.112, ledMat, false, false);
+  const mist = new THREE.Group();
+  mist.visible = false;
+  const puffs = [];
+  for (let i = 0; i < 3; i++) {
+    const material = new THREE.MeshBasicMaterial({ color: "#eaf7fc", transparent: true, opacity: 0.5, depthWrite: false });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.03 + i * 0.008, 8, 6), material);
+    const baseY = 0.64 + i * 0.05;
+    puff.position.set((i - 1) * 0.025, baseY, 0);
+    mist.add(puff);
+    puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.33 });
+  }
+  g.add(mist);
+  if (!ghost) ctx.breezeFX?.push(...puffs);
+  return {
+    liveTarget: { kind: "humidifier", ledMat, mist },
+    height: 0.62,
+    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+  };
+}
+
+// A small pedestal fan: a round foot, a pole, a motor, a guard ring with four blades and a faint breeze
+// that shows while the bound entity is on. The blades are static (a fixed, slightly twisted pose).
+function buildFan(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.5);
+  const white = ctx._stdMat("#eceff1", 0.5);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.025, 20), ctx.kit.matMetalDark);
+  foot.position.y = 0.0125;
+  g.add(foot);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.018, 0.5, 10), white);
+  pole.position.y = 0.275;
+  g.add(pole);
+  const head = new THREE.Group();
+  head.position.set(0, 0.6, 0);
+  g.add(head);
+  const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.07, 14), white);
+  motor.rotation.x = Math.PI / 2;
+  motor.position.z = -0.03;
+  head.add(motor);
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.007, 6, 28), ctx.kit.matStainless);
+  guard.position.z = 0.02;
+  head.add(guard);
+  const bladeMat = ctx._stdMat("#9ec3d6", 0.4);
+  for (let i = 0; i < 4; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.045, 0.006), bladeMat);
+    const angle = (i * Math.PI) / 2 + 0.35;
+    blade.position.set(Math.cos(angle) * 0.07, Math.sin(angle) * 0.07, 0.018);
+    blade.rotation.z = angle;
+    head.add(blade);
+  }
+  let breezeGroup = null;
+  if (!ghost) {
+    breezeGroup = new THREE.Group();
+    breezeGroup.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const material = new THREE.MeshBasicMaterial({ color: "#d8f1ff", transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+      const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.03), material);
+      ribbon.position.set(0, 0.6 + (i - 1) * 0.07, 0.2 + i * 0.08);
+      breezeGroup.add(ribbon);
+      ctx.breezeFX?.push({ mesh: ribbon, mat: material, baseZ: 0.2 + i * 0.08, phase: i * 1.3 });
+    }
+    g.add(breezeGroup);
+  }
+  return {
+    liveTarget: { kind: "fan", breezeGroup },
+    height: 0.78,
+    residentAnchor: { x: 0, y: 0, z: 0.32, yaw: Math.PI },
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1338,6 +1475,9 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "toilet") return buildShowerBooth(ctx, g, targetW, targetD, ghost, true);
   if (kind === "shower_booth") return buildShowerBooth(ctx, g, targetW, targetD, ghost);
   if (kind === "washbasin") return buildWashbasin(ctx, g, targetW, targetD, ghost);
+  if (kind === "thermometer") return buildThermometer(ctx, g, targetW, targetD, ghost);
+  if (kind === "humidifier") return buildHumidifier(ctx, g, targetW, targetD, ghost);
+  if (kind === "fan") return buildFan(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);

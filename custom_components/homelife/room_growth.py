@@ -25,6 +25,8 @@ LIGHT_ACTIVITIES = frozenset(
         "snack",
         "eat_bowl",
         "refill_bowl",
+        "refill_water",
+        "empty_tank",
         "music",
     }
 )

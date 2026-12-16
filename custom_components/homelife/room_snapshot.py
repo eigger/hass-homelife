@@ -1,5 +1,6 @@
 """Building the state snapshot sent to the frontend."""
 
+import zlib
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -8,6 +9,8 @@ from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
 )
 from homeassistant.core import (
     callback,
@@ -22,7 +25,7 @@ from .apartment import (
     ROOM_SIZES,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
-from .room_perception import normalize_weather
+from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
 
 LEISURE_PREFERENCES = {
@@ -160,6 +163,49 @@ BOWL_BITE = 1
 BOWL_LOW = 95
 EAT_BOWL = "eat_bowl"
 REFILL_BOWL = "refill_bowl"
+
+# Air objects. A humidifier is one kind for both roles: a bound entity whose device_class
+# is "dehumidifier" is one (its tank is emptied), anything else - or no binding - is a
+# humidifier (its tank is refilled). With no usable real state (unbound, unavailable or
+# unknown) a person occasionally does that chore in a short, deterministic window of the
+# shared clock: TANK_TURNS turns of two plan slots in every TANK_PERIOD turns (about twice
+# a day), at a point that depends only on the unit's ID. Nothing is saved or controlled.
+HUMIDIFIER = "humidifier"
+THERMOMETER = "thermometer"
+FAN = "fan"
+REFILL_WATER = "refill_water"
+EMPTY_TANK = "empty_tank"
+TANK_PERIOD = 400
+TANK_TURNS = 2
+# How long (seconds) a resident looks at a thermometer before just waiting it out.
+THERMOMETER_GLANCE = 60.0
+# Air objects are not seats and not leisure destinations.
+AIR_KINDS = (THERMOMETER, HUMIDIFIER, FAN)
+NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+
+
+# Ambient devices (an air purifier that is always on, floor heating that runs for hours)
+# would otherwise pin every resident of the room to one reaction all day. They react only
+# in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
+# offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
+AMBIENT_PERIOD = 8
+AMBIENT_TURNS = {"warm_floor": 2, "fresh_air": 1}
+
+
+def _ambient_due(item_id: str, now: float, activity: str) -> bool:
+    """Whether an ambient device reaction shows at this time."""
+    turns = AMBIENT_TURNS.get(activity)
+    if turns is None:
+        return True
+    turn = int(now // 55) // 2 + zlib.crc32(item_id.encode())
+    return turn % AMBIENT_PERIOD < turns
+
+
+def _tank_due(unit_id: str, turn: int) -> bool:
+    """Whether this shared turn (two plan slots) is inside the unit's chore window."""
+    start = zlib.crc32(unit_id.encode()) % TANK_PERIOD
+    return (turn - start) % TANK_PERIOD < TANK_TURNS
+
 
 # A pet bed: a pet that sleeps or naps in a room that has one curls up in a free one
 # (else on a free rug, else as it always did). Arriving it circles once, then curls up
@@ -339,17 +385,27 @@ def _leisure_target(
     no_coffee=False,
     refill=frozenset(),
     own_bed=None,
+    tanks=None,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
     ``refill`` holds the IDs of pet bowls that want food; a resident who is not a
-    pet fills the first free one on the first plan turn of a pair of slots.
+    pet fills the first free one on the first plan turn of a pair of slots. ``tanks``
+    maps the IDs of humidifiers due for their chore to its activity.
     """
     free = [
         item
         for item in items
         if item.kind
-        not in ("pet_bowl", PET_BED, CAT_TREE, PET_BALL, WASHBASIN, "toilet")
+        not in (
+            "pet_bowl",
+            PET_BED,
+            CAT_TREE,
+            PET_BALL,
+            WASHBASIN,
+            "toilet",
+            *AIR_KINDS,
+        )
         and not (member.kind in PET_KINDS and item.kind == "shower_booth")
         and not seats.full(item, member.id)
     ]
@@ -380,6 +436,16 @@ def _leisure_target(
         )
         if bowl and not pet and turn % 2 == 0:
             return REFILL_BOWL, bowl
+        unit = next(
+            (
+                item
+                for item in items
+                if tanks and item.id in tanks and not seats.full(item, member.id)
+            ),
+            None,
+        )
+        if unit and not pet:
+            return tanks[unit.id], unit
         # A quiet reading corner supports the existing light-response routine.
         if member.personality == "calm" and all(
             item.kind in ("desk", "chair", "bookcase", "bed") for item in free
@@ -558,27 +624,59 @@ class SnapshotMixin:
             "weather": self._weather_condition(),
         }
 
-    def _resident_device_reaction(self, room_items, room_windows):
-        """Read active devices bound in this room without controlling them."""
-        for activity, domain, states in (
-            ("vacuum", "vacuum", {"cleaning"}),
-            ("music", "media_player", {"playing"}),
-            ("airflow", "fan", {"on"}),
-            ("airflow", "climate", {"cool", "heat", "fan_only"}),
-        ):
-            for item in room_items:
-                entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-                state = self.hass.states.get(entity_id) if entity_id else None
-                if not state or state.domain != domain or state.state not in states:
-                    continue
-                if domain == "media_player" and item.kind == "tv":
-                    continue  # The existing TV reaction has its own priority.
-                if domain == "climate" and state.attributes.get("hvac_action") in (
-                    "idle",
-                    "off",
+    @staticmethod
+    def _device_activity(item, state) -> str | None:
+        """The read-only reaction an item's bound entity state calls for, if any.
+
+        Unavailable and unknown states never react. A heat-only climate (a boiler or
+        floor heating: no cooling, fan or dry mode and no fan speeds) warms the floor
+        instead of moving air.
+        """
+        if state.state in NO_REAL_STATE:
+            return None
+        domain, value = state.domain, state.state
+        if domain == "vacuum" and value == "cleaning":
+            return "vacuum"
+        if domain == "media_player" and value == "playing":
+            # The existing TV reaction has its own priority.
+            return None if item.kind == "tv" else "music"
+        if item.kind == "air_purifier" and domain in ("fan", "switch"):
+            return "fresh_air" if value == "on" else None
+        if domain == "fan" and value == "on":
+            return "airflow"
+        if domain == "switch" and item.kind == FAN and value == "on":
+            return "airflow"
+        if domain == "climate" and value in ("cool", "heat", "fan_only"):
+            if state.attributes.get("hvac_action") in ("idle", "off"):
+                return None
+            if value == "heat":
+                modes = state.attributes.get("hvac_modes")
+                if (
+                    isinstance(modes, (list, tuple))
+                    and modes
+                    and not state.attributes.get("fan_modes")
+                    and not set(modes)
+                    & {"cool", "fan_only", "heat_cool", "auto", "dry"}
                 ):
-                    continue
-                return activity, item, None
+                    return "warm_floor"
+            return "airflow"
+        return None
+
+    def _resident_device_reaction(self, room_items, room_windows, now: float):
+        """Read active devices bound in this room without controlling them."""
+        found: dict[str, Any] = {}
+        for item in room_items:
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if (
+                state
+                and (activity := self._device_activity(item, state))
+                and _ambient_due(item.id, now, activity)
+            ):
+                found.setdefault(activity, item)
+        for activity in ("vacuum", "music", "airflow", "warm_floor", "fresh_air"):
+            if activity in found:
+                return activity, found[activity], None
         for opening in room_windows:
             entity_id = self.apartment.bindings.get(f"opening:{opening.id}")
             state = self.hass.states.get(entity_id) if entity_id else None
@@ -636,6 +734,21 @@ class SnapshotMixin:
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
         seats = _Seats(getattr(self, "_seat_memory", None))
+        # Humidifiers with no usable real state do their chore in a shared window.
+        tanks: dict[str, str] = {}
+        for item in self.apartment.furniture.values():
+            if item.kind != HUMIDIFIER:
+                continue
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if (state is None or state.state in NO_REAL_STATE) and _tank_due(
+                item.id, slot_base // 2
+            ):
+                tanks[item.id] = (
+                    EMPTY_TANK
+                    if self._humidifier_role(item) == "dehumidifier"
+                    else REFILL_WATER
+                )
         heat_phases = {
             resident_id: index % feelings.HEAT_REST_PHASES
             for index, resident_id in enumerate(sorted(self.apartment.residents))
@@ -1076,7 +1189,7 @@ class SnapshotMixin:
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
                     active_tvs(items)
-                    or self._resident_device_reaction(items, windows)
+                    or self._resident_device_reaction(items, windows, now)
                     or continuing_coffee(items)
                     or (
                         not lit
@@ -1222,7 +1335,7 @@ class SnapshotMixin:
                     items, windows, _ = self._room_context(room_id, lit_rooms)
                     return bool(
                         active_tvs(items)
-                        or self._resident_device_reaction(items, windows)
+                        or self._resident_device_reaction(items, windows, now)
                         or continuing_coffee(items)
                     )
 
@@ -1431,7 +1544,22 @@ class SnapshotMixin:
             elif climate_axis:
                 fallback = f"{climate_axis}_rest"
                 kind = member.discomfort[climate_axis].get("coping") or fallback
-                chosen = self._coping_target(kind, room_items, bool(room_windows))
+                if kind == "check_thermometer" and (
+                    now - member.discomfort[climate_axis].get("coping_at", now)
+                    >= THERMOMETER_GLANCE
+                ):
+                    # The glance is short; after it the resident waits it out.
+                    kind = fallback
+                chosen = self._coping_target(
+                    kind,
+                    room_items,
+                    bool(room_windows),
+                    {
+                        item.id: self._humidifier_role(item)
+                        for item in room_items
+                        if item.kind == HUMIDIFIER
+                    },
+                )
                 climate_coped = chosen is not None
                 if chosen is None:
                     if update_plan:
@@ -1457,7 +1585,7 @@ class SnapshotMixin:
                     target_item = tvs[0]
                     activity = "tv"
                 elif device_reaction := self._resident_device_reaction(
-                    room_items, room_windows
+                    room_items, room_windows, now
                 ):
                     activity, target_item, target_window = device_reaction
                 elif routine in ("sleep", "cook"):
@@ -1505,7 +1633,13 @@ class SnapshotMixin:
                         else frozenset(),
                     )
                     activity, target_item = _leisure_target(
-                        room_items, seats, member, slot, own_bed=own_bed, **leisure
+                        room_items,
+                        seats,
+                        member,
+                        slot,
+                        own_bed=own_bed,
+                        tanks=tanks,
+                        **leisure,
                     )
                     if activity == "coffee" and slot % 2 == 1:
                         # Nobody starts a coffee at the sip: pick something else.
@@ -1516,6 +1650,7 @@ class SnapshotMixin:
                             slot,
                             no_coffee=True,
                             own_bed=own_bed,
+                            tanks=tanks,
                             **leisure,
                         )
                     leisure_pick = True
@@ -1774,6 +1909,12 @@ class SnapshotMixin:
                     seats.take(target_item, member.id)
                     levels[target_item.id] = BOWL_FULL
                     pours[target_item.id] = member.id
+            elif activity in (REFILL_WATER, EMPTY_TANK) and target_item is not None:
+                # One person at a unit; taken, the resident just does something else.
+                if seats.full(target_item, member.id):
+                    activity, target_item = "rest", None
+                else:
+                    seats.take(target_item, member.id)
             elif (
                 activity == "cook"
                 and member.kind in PET_KINDS
@@ -2132,7 +2273,8 @@ class SnapshotMixin:
                     "coffee_machine",
                     "full_length_mirror",
                     WASHBASIN,
-                ) or activity in ("music", "vacuum", "airflow"):
+                    *AIR_KINDS,
+                ) or activity in ("music", "vacuum", "airflow", "fresh_air"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
                 furniture_kind = target_item.kind
@@ -2234,7 +2376,8 @@ class SnapshotMixin:
                 not pinned
                 and not reaction
                 and not coping
-                and activity not in ("sleep", "nap", "bathe", "shower", "toilet")
+                and activity
+                not in ("sleep", "nap", "bathe", "shower", "toilet", "warm_floor")
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
                 and ball_role is None
@@ -2478,6 +2621,8 @@ class SnapshotMixin:
                 options["warm_drink"] = None
             if "bed" in kinds:
                 options["bed_rest"] = None
+            if THERMOMETER in kinds:
+                options["check_thermometer"] = None
             if other := feelings.better_room(
                 "cold", room_id, readings, member.preferences
             ):
@@ -2488,6 +2633,10 @@ class SnapshotMixin:
                 options["cool_drink"] = None
             if "air_conditioner" in kinds:
                 options["air_conditioner"] = None
+            if FAN in kinds:
+                options["fan"] = None
+            if THERMOMETER in kinds:
+                options["check_thermometer"] = None
             if other := feelings.better_room(
                 "hot", room_id, readings, member.preferences
             ):
@@ -2498,6 +2647,12 @@ class SnapshotMixin:
                 options["window_air"] = None
             if "air_conditioner" in kinds:
                 options["ac_dry"] = None
+            if any(
+                self._humidifier_role(item) == "dehumidifier"
+                for item in room_items
+                if item.kind == HUMIDIFIER
+            ):
+                options["dehumidifier"] = None
             if other := feelings.better_room(
                 "humid", room_id, readings, member.preferences
             ):
@@ -2506,6 +2661,12 @@ class SnapshotMixin:
             options["dry_rest"] = None
             if "kitchen_counter" in kinds:
                 options["water_drink"] = None
+            if any(
+                self._humidifier_role(item) == "humidifier"
+                for item in room_items
+                if item.kind == HUMIDIFIER
+            ):
+                options["humidifier"] = None
             if other := feelings.better_room(
                 "dry", room_id, readings, member.preferences
             ):
@@ -2560,9 +2721,22 @@ class SnapshotMixin:
         ):
             self._world_dirty = True
 
+    def _humidifier_role(self, item) -> str:
+        """ "dehumidifier" when the bound entity says so, else "humidifier"."""
+        entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state and state.attributes.get("device_class") == "dehumidifier":
+            return "dehumidifier"
+        return "humidifier"
+
     @staticmethod
-    def _coping_target(kind: str, room_items, has_window: bool = False):
-        """Return (activity, furniture) for a coping option, or None if it cannot be done here."""
+    def _coping_target(
+        kind: str, room_items, has_window: bool = False, roles: dict | None = None
+    ):
+        """Return (activity, furniture) for a coping option, or None if it cannot be done here.
+
+        ``roles`` maps humidifier IDs to their role (see ``_humidifier_role``).
+        """
 
         def first(*kinds):
             return next(
@@ -2579,6 +2753,20 @@ class SnapshotMixin:
         if kind == "ac_dry":
             unit = first("air_conditioner")
             return ("rest", unit) if unit else None
+        if kind in ("humidifier", "dehumidifier"):
+            unit = next(
+                (
+                    item
+                    for item in room_items
+                    if item.kind == HUMIDIFIER
+                    and (roles or {}).get(item.id, "humidifier") == kind
+                ),
+                None,
+            )
+            return ("rest", unit) if unit else None
+        if kind == "check_thermometer":
+            gauge = first(THERMOMETER)
+            return ("rest", gauge) if gauge else None
         if kind == "water_drink":
             counter = first("kitchen_counter")
             return (feelings.DRINK_ACTIVITY, counter) if counter else None
@@ -2595,6 +2783,9 @@ class SnapshotMixin:
             return ("sleep", bed) if bed else None
         if kind == "air_conditioner":
             unit = first("air_conditioner")
+            return ("hot_rest", unit) if unit else None
+        if kind == "fan":
+            unit = first(FAN)
             return ("hot_rest", unit) if unit else None
         if kind in ("cold_rest", "hot_rest"):
             return kind, None
@@ -2770,6 +2961,20 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            furniture_id = key.removeprefix("furniture:")
+            if (
+                key.startswith("furniture:")
+                and (item := self.apartment.furniture.get(furniture_id))
+                and item.kind == THERMOMETER
+            ):
+                # What a thermometer shows: a real, understood and fresh reading in °C.
+                reading = normalize_temperature(entity, now)
+                enriched_bindings[key]["reading"] = {
+                    "value": reading.value
+                    if reading.valid and not reading.is_stale()
+                    else None,
+                    "stale": reading.valid and reading.is_stale(),
+                }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
         # The residents' plan may just have changed what is in a bowl.

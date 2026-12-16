@@ -86,7 +86,7 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
         side * 0.03, 0.051, 0.012);
       if (cooking) part(new THREE.BoxGeometry(0.04, 0.012, 0.023), "#544843", side * 0.08, 0.01, 0);
     }
-  } else if (activity === "water_plant") {
+  } else if (activity === "water_plant" || activity === "refill_water") {
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
@@ -262,7 +262,8 @@ export class SceneCharacterMethods {
       let onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
-      const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      // Lying on a warm floor (a person stretched out, a pet curled up) is the resting pose on the floor.
+      const sleeping = ["sleep", "nap", "warm_floor"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
