@@ -255,6 +255,7 @@ CHORES = {
 
 # Furniture kinds with more than one seat. Every other kind has a single place.
 SEAT_COUNTS = {"sofa": 2}
+HUMAN_SLEEP_FURNITURE = ("bed", "sofa", "armchair")
 
 
 class _Seats:
@@ -392,7 +393,10 @@ def _leisure_target(
         if not pet and chores and turn % (4 if choices else 2) == 0:
             target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
             return CHORES[target.kind], target
-        if not choices or turn % 11 == 4:
+        seating_only = member.kind.startswith("person_") and all(
+            LEISURE_ACTIVITIES[item.kind] == "sit" for item in choices
+        )
+        if not choices or turn % (5 if seating_only else 11) == 4:
             # A bed first, then an empty sofa, or doze in an armchair (people only).
             beds = [
                 i
@@ -405,12 +409,15 @@ def _leisure_target(
             # A pet naps in a pet bed (or on a rug) when its room has one.
             spot = _pet_spot(items, seats, member, own_bed) if pet else None
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
-            if bed and (member.energy < 65 or quiet_break):
+            can_nap = (
+                not member.kind.startswith("person_") or bool(choices) or turn % 3 == 1
+            )
+            if can_nap and bed and (member.energy < 65 or quiet_break):
                 # The pet bed only changes where the nap is, never whether.
                 return "nap", spot or bed
             if windows and turn % 3 == 0:
                 return "window", None
-            if not choices and (member.energy < 60 or quiet_break):
+            if can_nap and not choices and (member.energy < 60 or quiet_break):
                 return "nap", None
             if pet:
                 return ("groom" if turn % 3 == 0 else "play"), None
@@ -956,6 +963,7 @@ class SnapshotMixin:
                 item.id,
             ),
         ):
+            human = member.kind.startswith("person_")
             pinned = self._onboarding_pinned(member)
             reaction = (
                 member.reaction
@@ -979,6 +987,7 @@ class SnapshotMixin:
                     member.id,
                 ),
             )
+            dark_bedtime = not human or routine == "sleep"
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             urgent_sleep = member.energy < 25 or (
@@ -1063,7 +1072,9 @@ class SnapshotMixin:
                 else None
             )
 
-            def shower_room_preempted(room_id, member=member):
+            def shower_room_preempted(
+                room_id, member=member, dark_bedtime=dark_bedtime
+            ):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
                     active_tvs(items)
@@ -1071,6 +1082,7 @@ class SnapshotMixin:
                     or continuing_coffee(items)
                     or (
                         not lit
+                        and dark_bedtime
                         and member.energy < 90
                         and any(i.kind == "bed" for i in items)
                     )
@@ -1431,6 +1443,7 @@ class SnapshotMixin:
                 coping = {"axis": climate_axis, "kind": kind}
             elif (
                 not room_lit
+                and dark_bedtime
                 and mirror is None
                 and basin is None
                 and member.energy < 90
@@ -1649,7 +1662,9 @@ class SnapshotMixin:
                     target_item,
                 )
                 seat_index = seats.take(target_item, member.id)
-            elif target_item and activity in ("nap", *CHORES.values()):
+            elif target_item and (
+                activity in CHORES.values() or (activity == "nap" and not human)
+            ):
                 if activity == "nap" and (
                     seats.full(target_item, member.id)
                     or (
@@ -1889,10 +1904,41 @@ class SnapshotMixin:
                     "done": toilet_step != "use",
                 }
             planned = activity
+            if human and activity in ("sleep", "nap"):
+                if target_item is None or not seats.empty(target_item, member.id):
+                    # The apartment keeps its rooms connected by shared doors.
+                    target_item = min(
+                        (
+                            item
+                            for item in self.apartment.furniture.values()
+                            if item.kind in HUMAN_SLEEP_FURNITURE
+                            and item.room_id in self.apartment.spaces
+                            and (
+                                not (coping or reaction)
+                                or item.room_id == current_room_id
+                            )
+                            and seats.empty(item, member.id)
+                        ),
+                        key=lambda item: (
+                            HUMAN_SLEEP_FURNITURE.index(item.kind),
+                            item.room_id != current_room_id,
+                            item.id,
+                        ),
+                        default=None,
+                    )
+                if target_item:
+                    current_room_id = target_item.room_id
+                    if target_item.kind != "bed":
+                        activity = "nap"
+                    seats.take(target_item, member.id, whole=True)
+                else:
+                    activity = "tired_rest" if activity == "sleep" else "sweep"
             reservation = (
-                "sit" if activity == "hot_rest" and target_item is None else activity
+                "sit"
+                if activity in ("hot_rest", "tired_rest") and target_item is None
+                else activity
             )
-            if reservation in exclusive:
+            if reservation in exclusive and not (human and activity == "sleep"):
                 if target_item is None or seats.full(target_item, member.id):
                     target_item = next(
                         (
@@ -1908,6 +1954,7 @@ class SnapshotMixin:
                         "sleep": "nap",
                         "cook": "snack",
                         "hot_rest": "hot_rest",
+                        "tired_rest": "tired_rest",
                     }.get(activity, "cold_rest" if comfort == "cold" else "rest")
                 else:
                     seat_index = seats.take(target_item, member.id)

@@ -75,9 +75,9 @@ def advance_needs(
                 + (
                     18
                     if activity in ("sleep", "nap")
-                    # Coffee is the one awake activity that restores a little.
+                    # Quiet rest without a bed and coffee restore a little energy.
                     else 8
-                    if activity == "coffee"
+                    if activity in ("coffee", "tired_rest")
                     else -4
                 )
                 * hours,

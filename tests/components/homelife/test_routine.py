@@ -601,6 +601,55 @@ def test_hot_rest_uses_available_sofa_seats(hass, monkeypatch):
     assert [r["id"] for r in next_rest if r["activity"] == "hot_rest"] == ["a"]
 
 
+def test_people_sleep_on_furniture_and_keep_daytime_routines(hass, monkeypatch):
+    """People can visit a bed, use a sofa, or rest awake when no bed is free."""
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    monkeypatch.setattr(dt_util, "as_local", lambda value: value)
+    runtime = RoomRuntime(hass)
+    runtime.apartment.furniture = {
+        "bed": Furniture("bed", "home", "bed", 50, 50),
+        "sofa": Furniture("sofa", "kitchen", "sofa", 50, 50),
+    }
+    person = ResidentMember("a", "A", "person_casual", "home", needs_updated_at=43200)
+    runtime.apartment.residents = {person.id: person}
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    _set_temps(monkeypatch, runtime, dict)
+
+    [awake] = runtime._resident_members_snapshot(43200, set())
+    assert awake["activity"] not in ("sleep", "nap")
+
+    person.room_id = "kitchen"
+    person.energy = 20
+    [asleep] = runtime._resident_members_snapshot(43200, set())
+    assert (asleep["activity"], asleep["current_room_id"], asleep["furniture_id"]) == (
+        "sleep",
+        "home",
+        "bed",
+    )
+    del runtime.apartment.furniture["bed"]
+    [napping] = runtime._resident_members_snapshot(43200, set())
+    assert (napping["activity"], napping["furniture_id"]) == ("nap", "sofa")
+
+    person.energy = 80
+    person.planned_activity = None
+    sofa_room_activities = {
+        runtime._evaluate_residents(now, set(), update_plan=False)[0]["activity"]
+        for now in range(43200, 44300, 55)
+    }
+    assert {"sit", "sweep"} <= sofa_room_activities
+
+    person.energy = 20
+    del runtime.apartment.furniture["sofa"]
+    [resting] = runtime._resident_members_snapshot(43200, set())
+    assert (resting["activity"], resting["furniture_id"]) == ("tired_rest", None)
+    runtime._resident_members_snapshot(44100, set())
+    assert person.energy > 20
+
+
 def test_residents_take_turns_resting_when_heat_starts_together(hass, monkeypatch):
     """Three residents feeling the same heat start resting five minutes apart."""
     from custom_components.homelife import feelings
@@ -789,7 +838,7 @@ def test_empty_room_and_single_object_breaks(hass):
         pet_activities.add(pet["activity"])
         if person["activity"] == "water_plant":
             assert person["furniture_id"] == "pot"
-    assert activities == {"water_plant", "sweep", "nap"}
+    assert activities == {"water_plant", "sweep"}
     assert pet_activities == {"play", "groom", "nap"}
 
     # A well-rested pet stays available for play even in an empty room.
