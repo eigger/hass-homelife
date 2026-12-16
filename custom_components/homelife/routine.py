@@ -67,7 +67,16 @@ def advance_needs(
             0,
             min(
                 100,
-                member.energy + (18 if activity in ("sleep", "nap") else -4) * hours,
+                member.energy
+                + (
+                    18
+                    if activity in ("sleep", "nap")
+                    # Coffee is the one awake activity that restores a little.
+                    else 8
+                    if activity == "coffee"
+                    else -4
+                )
+                * hours,
             ),
         )
         member.hunger = max(
