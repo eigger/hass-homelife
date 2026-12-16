@@ -14,6 +14,32 @@ const { edgesFor } = await import("../../custom_components/homelife/frontend/sce
 const { buildFurnitureModel } = await import("../../custom_components/homelife/frontend/scene/furniture-models.js");
 const { createResourcePool } = await import("../../custom_components/homelife/frontend/scene/resource-pool.js");
 const { disposeObjectTree, rgbToHex } = await import("../../custom_components/homelife/frontend/scene/shared.js");
+const { SceneInteractionMethods } = await import("../../custom_components/homelife/frontend/scene/interaction.js");
+const { ScenePropMethods } = await import("../../custom_components/homelife/frontend/scene/props.js");
+
+test("door slot clicks select the visible cell at each projected center", () => {
+  const ctx = Object.create(SceneInteractionMethods.prototype);
+  Object.assign(ctx, {
+    _tagPick: ScenePropMethods.prototype._tagPick,
+    spacesById: new Map([["a", { id: "a", x: 0, y: 0, width: 4, height: 3 }], ["b", { id: "b", x: 0, y: 3, width: 4, height: 3 }]]),
+    allDoorsList: [], allOpeningsList: [], openingSlotsGroup: new THREE.Group(),
+    worldOrigin: { cx: 0, cz: 0 }, raycaster: new THREE.Raycaster(), pointer: new THREE.Vector2(),
+    canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) },
+    pickPropTargets: [], pickResidentTargets: [], pickDraftTargets: [], pickFixtureTargets: [],
+    pickOpeningTargets: [], pickFurnitureTargets: [], interactiveFloors: [],
+  });
+  ctx.setOpeningDraft("door");
+  ctx.openingSlotsGroup.updateMatrixWorld(true);
+  ctx.camera = new THREE.PerspectiveCamera(45, 800 / 600, 0.1, 100);
+  ctx.camera.position.set(3, 5, 8);
+  ctx.camera.lookAt(2, 0.66, 3);
+  ctx.camera.updateMatrixWorld(true);
+  for (const slot of ctx.pickWallSlotTargets) {
+    const point = slot.position.clone().project(ctx.camera);
+    const picked = ctx.pickAt((point.x + 1) * 400, (1 - point.y) * 300);
+    assert.equal(picked.offset, slot.userData.pick.offset);
+  }
+});
 
 function makeRoomRenderer() {
   const ctx = Object.create(Diorama3DRenderer.prototype);

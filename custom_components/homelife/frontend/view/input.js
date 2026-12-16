@@ -8,6 +8,11 @@ export class ViewInputMethods {
     let pinchDist = 0;
     let hadPinch = false;
     let draggingDraft = false;
+    let draggingRoom = false;
+    let roomDragOrigin = null;
+    let roomDragPreview = null;
+    let roomDragMoved = false;
+    let roomMoveCandidate = null;
     let dragCandidate = null;
     let movedDist = 0;
     let hintFaded = false;
@@ -17,10 +22,27 @@ export class ViewInputMethods {
         this.openMoreInfo(entityId);
       }
     });
+    const restoreRoomPlacement = () => {
+      if (!draggingRoom || !roomDragOrigin || !roomDragMoved) return;
+      const { anchor, side, offset } = this.find(".plan-add-room").elements;
+      [anchor.value, side.value, offset.value] = roomDragOrigin.values;
+      this.moveAnchor = anchor.value;
+      this.roomDragInvalid = roomDragOrigin.invalid;
+      this.refresh();
+    };
+    const startRoomPlacementDrag = () => {
+      const { anchor, side, offset } = this.find(".plan-add-room").elements;
+      roomDragOrigin = { values: [anchor.value, side.value, offset.value], invalid: this.roomDragInvalid };
+      roomDragPreview = this.preview;
+      roomDragMoved = false;
+      draggingRoom = true;
+    };
     this.cancelLongPress = () => press.cancel();
     this.resetGesture = () => {
       press.cancel(); pointers.clear(); pinchDist = 0; hadPinch = false;
       draggingDraft = false; dragCandidate = null; movedDist = 0;
+      restoreRoomPlacement();
+      draggingRoom = false; roomDragOrigin = null; roomMoveCandidate = null;
       this.canvas.classList.remove("is-dragging");
     };
 
@@ -38,14 +60,21 @@ export class ViewInputMethods {
 
     this.canvas.addEventListener("pointerdown", (event) => {
       if (!this.renderer || event.button !== 0) return;
+      if (this.draft || this.openingDraftKind || this.isPlacingRoom()) event.preventDefault();
       if (pointers.size === 0) {
         movedDist = 0;
         hadPinch = false;
         draggingDraft = false;
+        if (!this.pending && this.isPlacingRoom()) startRoomPlacementDrag();
         dragCandidate = null;
+        roomMoveCandidate = null;
         press.start(null);
         if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
+          if (!this.mode && this.editing && this.editTab === "rooms") {
+            const roomId = this.renderer.roomAt(event.clientX, event.clientY);
+            if (this.movableRoomDoor(roomId)) roomMoveCandidate = roomId;
+          }
           const entityId = !this.editing && !this.viewingMode && this.live ? linkedEntityForHit(hit, this.room, this.world) : null;
           if (entityId) press.start({ hit, entityId });
           if (this.draft && hit?.type === "draft") draggingDraft = true;
@@ -53,6 +82,9 @@ export class ViewInputMethods {
         }
       } else {
         press.cancel();
+        restoreRoomPlacement();
+        draggingRoom = false;
+        roomMoveCandidate = null;
         draggingDraft = false;
         dragCandidate = null;
       }
@@ -80,6 +112,56 @@ export class ViewInputMethods {
         movedDist += Math.hypot(dx, dy);
         press.move(movedDist);
         if (press.fired) return;
+        if (roomMoveCandidate && movedDist >= 6) {
+          const roomId = roomMoveCandidate;
+          roomMoveCandidate = null;
+          if (roomId !== this.roomId) this.selectRoom(roomId);
+          if (this.beginRoomMove()) {
+            this.refresh();
+            startRoomPlacementDrag();
+          }
+        }
+        if (draggingRoom) {
+          if (movedDist < 6) return;
+          roomDragMoved = true;
+          const form = this.find(".plan-add-room");
+          const selected = this.world.spaces.find(({ id }) => id === this.roomId);
+          const pt = selected && this.renderer.floorPointAt(event.clientX, event.clientY, selected.id);
+          if (pt && roomDragPreview) {
+            const x = selected.x + pt.x * selected.width / 100;
+            const y = selected.y + pt.y * selected.height / 100;
+            const { width, height } = roomDragPreview;
+            const candidates = [];
+            for (const room of this.world.spaces) {
+              if (this.mode === "move-space" && room.id === this.roomId) continue;
+              for (const side of ["east", "west", "north", "south"]) {
+                const vertical = side === "east" || side === "west";
+                const raw = vertical ? y - height / 2 - room.y : x - width / 2 - room.x;
+                const offset = Math.max(1 - (vertical ? height : width), Math.min((vertical ? room.height : room.width) - 1, Math.round(raw)));
+                const preview = this.roomPreview(room, side, offset, width, height, roomDragPreview.kind, this.mode === "move-space" ? this.roomId : null);
+                const distance = Math.hypot(x - (preview.x + width / 2), y - (preview.y + height / 2));
+                candidates.push({ room, side, offset, distance });
+              }
+            }
+            candidates.sort((a, b) => a.distance - b.distance);
+            const best = candidates[0];
+            if (best && best.distance <= 2) {
+              this.roomDragInvalid = false;
+              this.moveAnchor = best.room.id;
+              form.elements.anchor.value = best.room.id;
+              form.elements.side.value = best.side;
+              form.elements.offset.value = best.offset;
+              this.refresh();
+            } else {
+              this.roomDragInvalid = true;
+              this.refresh();
+            }
+          } else {
+            this.roomDragInvalid = true;
+            this.refresh();
+          }
+          return;
+        }
         if (dragCandidate && movedDist >= 6) {
           const item = this.world?.furniture?.find((entry) => entry.id === dragCandidate.id);
           if (item) {
@@ -130,7 +212,10 @@ export class ViewInputMethods {
       else if (pointers.size < 2) pinchDist = 0;
       if (pointers.size === 0) {
         this.canvas.classList.remove("is-dragging");
-        const wasDraftDrag = draggingDraft;
+        const wasDraftDrag = draggingDraft || (draggingRoom && roomDragMoved);
+        if (cancelled) restoreRoomPlacement();
+        draggingRoom = false;
+        roomDragOrigin = null;
         draggingDraft = false;
         dragCandidate = null;
         if (!cancelled && !held && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
@@ -145,7 +230,7 @@ export class ViewInputMethods {
 
     this.canvas.addEventListener("contextmenu", (event) => { if (!this.editing) event.preventDefault(); });
     this.canvas.addEventListener("dblclick", (event) => {
-      if (this.draft || this.mode === "move-space" || this.pending) return;
+      if (this.draft || this.openingDraftKind || this.isPlacingRoom() || this.pending) return;
       const id = this.renderer?.roomAt(event.clientX, event.clientY);
       if (id) {
         this.selectRoom(id);
@@ -198,10 +283,21 @@ export class ViewInputMethods {
 
   handleCanvasTap(clientX, clientY) {
     if (!this.renderer || this.pending || this.viewingMode) return;
+    if (this.isPlacingRoom()) {
+      const roomId = this.renderer.roomAt(clientX, clientY);
+      if (roomId && (this.mode === "create-room" || roomId !== this.roomId)) {
+        this.roomDragInvalid = false;
+        this.moveAnchor = roomId;
+        this.refresh();
+      }
+      return;
+    }
     if (this.openingDraftKind) {
       const hit = this.renderer.pickAt(clientX, clientY);
       if (hit?.type === "wall_slot") {
-        void this.placeOpeningAt(hit.roomId, hit.side, hit.offset, hit.kind);
+        this._pendingOpeningTarget = { roomId: hit.roomId, side: hit.side, offset: String(hit.offset) };
+        this.refreshOpeningPlacement();
+        this.wake();
       }
       return;
     }
@@ -221,6 +317,7 @@ export class ViewInputMethods {
       return;
     }
     const hit = this.renderer.pickAt(clientX, clientY);
+    if (this.editing && hit && hit.type !== "book") this.objectCatalogOpen = false;
     if (!this.editing && this.residentCardOpen && hit?.type !== "resident") {
       this.residentCardOpen = false;
       this.refreshLiveResident();
@@ -364,12 +461,9 @@ export class ViewInputMethods {
       return;
     }
     if (hit.type === "room") {
-      if (this.mode === "move-space" && hit.roomId !== this.roomId) {
-        this.moveAnchor = hit.roomId;
-        this.refresh();
-      } else if (this.mode !== "move-space") {
-        this.selectRoom(hit.roomId);
-      }
+      this.editTab = "rooms";
+      this.selectRoom(hit.roomId);
+      expandMobileInspector();
     }
   }
 }

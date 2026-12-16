@@ -562,6 +562,7 @@ class Apartment:
         side: str,
         width: int | None = None,
         height: int | None = None,
+        offset: int = 0,
     ) -> str:
         """Attach a room to an outside wall and cut a single shared doorway."""
         try:
@@ -576,7 +577,10 @@ class Apartment:
         ):
             raise HomeAssistantError("invalid_room_size")
         space = Space(uuid4().hex, kind, 0, 0, w, h)
-        space, door = self._placement(space, anchor, side, 0)
+        space, door = self._placement(space, anchor, side, offset)
+        self._validate_space_change(
+            {**self.spaces, space.id: space}, [*self.doors, door]
+        )
         self.spaces[space.id] = space
         self.doors.append(door)
         self._prune_invalid_openings()
@@ -685,6 +689,7 @@ class Apartment:
                         space, *placement, placed_lamp
                     ):
                         raise HomeAssistantError(error)
+                self._validate_space_change({**self.spaces, room_id: cand}, next_doors)
                 self.spaces[room_id] = cand
                 self.doors = next_doors
                 self._prune_invalid_openings()
@@ -713,9 +718,12 @@ class Apartment:
         placed, door = self._placement(space, anchor, side, offset)
         if (placed.x, placed.y) != destination:
             raise HomeAssistantError("room_moved")
-        self.spaces[room_id] = placed
         door.color = connections[0].color
-        self.doors[self.doors.index(connections[0])] = door
+        next_doors = list(self.doors)
+        next_doors[next_doors.index(connections[0])] = door
+        self._validate_space_change({**self.spaces, room_id: placed}, next_doors)
+        self.spaces[room_id] = placed
+        self.doors = next_doors
         self._prune_invalid_openings()
 
     def _placement(
@@ -817,6 +825,11 @@ class Apartment:
         connections = [door for door in self.doors if room_id in door.rooms]
         if len(connections) > 1:
             raise HomeAssistantError("room_connects_spaces")
+        remaining_spaces = {
+            key: value for key, value in self.spaces.items() if key != room_id
+        }
+        remaining_doors = [door for door in self.doors if room_id not in door.rooms]
+        self._validate_space_change(remaining_spaces, remaining_doors)
         del self.spaces[room_id]
         self.doors = [door for door in self.doors if room_id not in door.rooms]
         self.lights = {
@@ -1197,6 +1210,11 @@ class Apartment:
         """Remove a stored wall opening."""
         if opening_id not in self.openings:
             raise HomeAssistantError("invalid_opening")
+        opening = self.openings[opening_id]
+        if opening.kind == "door" and not self._doors_connected(
+            self.doors, (op for op in self.openings.values() if op.id != opening_id)
+        ):
+            raise HomeAssistantError("door_disconnects")
         del self.openings[opening_id]
         self._prune_invalid_bindings()
 
@@ -1219,17 +1237,50 @@ class Apartment:
             for op in self.openings.values()
         ):
             raise HomeAssistantError("opening_occupied")
+        if opening.kind == "door":
+            moved = replace(opening, room_id=room_id, side=side, offset=offset)
+            candidates = (
+                moved if op.id == opening_id else op for op in self.openings.values()
+            )
+            if not self._doors_connected(self.doors, candidates):
+                raise HomeAssistantError("door_disconnects")
         opening.room_id = room_id
         opening.side = side
         opening.offset = offset
         return opening
 
-    def _doors_connected(self, doors: Iterable[Door]) -> bool:
+    def _validate_space_change(
+        self, spaces: dict[str, Space], doors: list[Door]
+    ) -> None:
+        """Check the graph after invalid openings would be pruned."""
+        candidate = replace(
+            self, spaces=spaces, doors=doors, openings=dict(self.openings)
+        )
+        candidate._prune_invalid_openings()
+        if self._doors_connected(self.doors) and not candidate._doors_connected(doors):
+            raise HomeAssistantError("door_disconnects")
+
+    def _doors_connected(
+        self, doors: Iterable[Door], openings: Iterable[Opening] | None = None
+    ) -> bool:
         """Whether every room can be reached from the home through these doors."""
         neighbours: dict[str, set[str]] = {room_id: set() for room_id in self.spaces}
         for door in doors:
             first, second = door.rooms
             if first in neighbours and second in neighbours:
+                neighbours[first].add(second)
+                neighbours[second].add(first)
+        for opening in self.openings.values() if openings is None else openings:
+            if opening.kind != "door":
+                continue
+            space = self.spaces.get(opening.room_id)
+            if space is None:
+                continue
+            rooms = self._shared_rooms_for_cell(
+                *self._wall_cell(space, opening.side, opening.offset)
+            )
+            if rooms is not None:
+                first, second = rooms
                 neighbours[first].add(second)
                 neighbours[second].add(first)
         reached = {ROOM_ID}

@@ -480,7 +480,14 @@ export class ViewObjectMethods {
         y: 50,
         entity_id: value,
       });
-      if (result) this.nextLightId = result.light_id;
+      if (result) {
+        this.nextLightId = result.light_id;
+        this.objectCatalogOpen = false;
+        this.itemId = undefined;
+        this.openingId = undefined;
+        this.doorSelection = null;
+        this.lampSelected = false;
+      }
     } else if (this.mode === "bind") {
       result = await this.request("bind_fixture", {
         light_id: this.bindingTarget.lightId,

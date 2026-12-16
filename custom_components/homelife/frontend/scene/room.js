@@ -779,6 +779,7 @@ export class SceneRoomMethods {
     });
     if (this.activeDraft) this.setDraft(this.activeDraft);
     if (this.activeOpeningKind) this.setOpeningDraft(this.activeOpeningKind, this.activeOpeningIgnore);
+    if (this.activePreview) this.setRoomPreview(this.activePreview);
     this.setWeather(this.weather);
     this._assignPracticalLightPool();
     this.renderer.shadowMap.needsUpdate = true;

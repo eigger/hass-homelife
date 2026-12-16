@@ -173,7 +173,6 @@ export class ViewRefreshMethods {
     viewingToggle.textContent = copy[this.viewingMode ? "exitViewingMode" : "viewingMode"];
     viewingToggle.setAttribute("aria-pressed", String(this.viewingMode));
     this.renderer?.setEditMode(this.editing);
-    this.find(".edit-tabs").hidden = !this.editing;
     for (const tabBtn of this.root.querySelectorAll("[data-edit-tab]")) {
       tabBtn.setAttribute("aria-selected", String(tabBtn.dataset.editTab === this.editTab));
     }
@@ -258,11 +257,22 @@ export class ViewRefreshMethods {
     const info = this.selectedObjectInfo();
     const bindingOpen = ["bind", "connect-existing", "bind-object", "bind-lamp"].includes(this.mode)
       && (this.mode === "connect-existing" || Boolean(info));
+    const roomPlacement = this.isPlacingRoom();
+    const objectPlacement = placing || placingOpening || bindingOpen;
+    const showObjectEdit = this.editing && !this.objectCatalogOpen && !objectPlacement;
+    this.find(".edit-tabs").hidden = !this.editing || roomPlacement || objectPlacement;
+    this.find(".sidebar-room-bar").hidden = roomPlacement || objectPlacement;
+    this.find(".object-add-entry").hidden = !showObjectEdit;
+    this.find(".object-add-back").hidden = !this.editing || !this.objectCatalogOpen || objectPlacement;
     const hasSelection = Boolean(info);
-    this.find(".object-inspector").hidden = !this.editing || placing || placingOpening || !hasSelection || this.mode === "connect-existing";
-    this.find(".inspector-empty").hidden = !this.editing || placing || placingOpening || hasSelection || bindingOpen;
-    this.find(".object-actions").hidden = bindingOpen;
-    this.find(".inspector-ha-card").hidden = bindingOpen;
+    const selectionKey = info ? `${info.targetType}:${info.id}` : "";
+    if (selectionKey !== this.inspectorSelectionKey) {
+      this.inspectorSelectionKey = selectionKey;
+      this.find(".object-details").open = false;
+      this.find(".object-destructive-status").textContent = "";
+    }
+    this.find(".object-inspector").hidden = !showObjectEdit || !hasSelection;
+    this.find(".inspector-empty").hidden = !showObjectEdit || hasSelection;
     const renameForm = this.find(".object-rename-form");
     if (info) {
       const iconHost = this.find(".object-icon");
@@ -285,10 +295,9 @@ export class ViewRefreshMethods {
       const renameInput = renameForm.elements.objectName;
       renameInput.placeholder = copy.objectNamePlaceholder;
       renameInput.disabled = this.pending;
-      const renameKey = `${info.targetType}:${info.id}`;
-      if (this.renameTargetKey !== renameKey || (this.renameSavedValue !== (info.customName ?? "") && activeEl !== renameInput)) {
+      if (this.renameTargetKey !== selectionKey || (this.renameSavedValue !== (info.customName ?? "") && activeEl !== renameInput)) {
         renameInput.value = info.customName ?? "";
-        this.renameTargetKey = renameKey;
+        this.renameTargetKey = selectionKey;
         this.renameSavedValue = info.customName ?? "";
       }
 
@@ -319,8 +328,8 @@ export class ViewRefreshMethods {
     this.find(".world-reset-preset").disabled = this.pending;
     this.refreshFinishForms(selected, info, bindingOpen);
     this.find(".plan-binding").hidden = !bindingOpen;
-    this.find(".room-lighting").hidden = this.editing && (placing || placingOpening);
-    this.refreshFurniturePicker(bindingOpen);
+    this.find(".room-lighting").hidden = this.editing && !showObjectEdit;
+    this.refreshFurniturePicker(objectPlacement);
     for (const button of this.root.querySelectorAll(
       "form button[type=submit]:not(.plan-resize-room button, .opening-placement button, .plan-placement button), [data-diorama-action=connect-existing]",
     )) {
@@ -336,6 +345,7 @@ export class ViewRefreshMethods {
     this.refreshJournalDrawer();
     this.syncStageButtons();
     if (this.editing || this.rendererFailed) {
+      this.find(".object-history").hidden = !showObjectEdit || (!this.undoMoves.length && !this.redoMoves.length);
       this.find('[data-diorama-action="undo-move"]').disabled = this.pending || Boolean(this.draft) || !this.undoMoves.length;
       this.find('[data-diorama-action="redo-move"]').disabled = this.pending || Boolean(this.draft) || !this.redoMoves.length;
       this.refreshResidentsPanel();
@@ -343,11 +353,18 @@ export class ViewRefreshMethods {
     } else {
       this.preview = null;
     }
-    const activePreview = this.preview && !this.preview.occupied ? this.preview : null;
+    this.find(".plan-navigation").hidden = roomPlacement;
+    for (const selector of [".remove-room", ".remove-room-reason"]) {
+      this.find(selector).hidden = roomPlacement;
+    }
+    const activePreview = this.roomDragInvalid ? null : this.preview;
     const previewSig = activePreview ? JSON.stringify(activePreview) : "";
     if (previewSig !== this._lastPreviewSig) {
       this._lastPreviewSig = previewSig;
-      this.renderer?.setRoomPreview(activePreview);
+      if (this.renderer) {
+        this.renderer.setRoomPreview(activePreview);
+        this.wake();
+      }
     }
     this.updateBookReason();
     this.updateEntityBadge();
@@ -511,17 +528,18 @@ export class ViewRefreshMethods {
   refreshRoomPlacement(selected) {
     const form = this.find(".plan-add-room");
     const moving = this.mode === "move-space";
-    const visible = moving || this.mode === "create-room";
+    const visible = this.editTab === "rooms" && (moving || this.mode === "create-room");
     form.hidden = !visible;
+    this.find(".room-details").hidden = visible;
     this.preview = null;
     if (!visible) return;
 
     const { anchor, kind, side, offset, roomWidth, roomHeight } = form.elements;
     this.find(".room-kind").hidden = moving;
     form.querySelector(".room-size-inputs").hidden = moving;
-    this.find(".room-anchor").hidden = !moving;
-    this.find(".room-offset").hidden = !moving;
-    offset.disabled = !moving;
+    this.find(".room-anchor").hidden = false;
+    this.find(".room-offset").hidden = false;
+    offset.disabled = false;
     roomWidth.disabled = moving;
     roomHeight.disabled = moving;
     if (!moving && this.addKind !== kind.value && this.world.room_sizes?.[kind.value]) {
@@ -530,16 +548,13 @@ export class ViewRefreshMethods {
       roomHeight.value = dh;
       this.addKind = kind.value;
     }
-    let origin = selected;
-    if (moving) {
-      const targets = this.world.spaces.filter(({ id }) => id !== selected.id);
-      options(
-        anchor,
-        targets.map((space) => [space.id, this.roomName(space)]),
-        targets.some(({ id }) => id === this.moveAnchor) ? this.moveAnchor : targets[0]?.id,
-      );
-      origin = targets.find(({ id }) => id === anchor.value);
-    }
+    const targets = this.world.spaces.filter(({ id }) => !moving || id !== selected.id);
+    options(
+      anchor,
+      targets.map((space) => [space.id, this.roomName(space)]),
+      targets.some(({ id }) => id === this.moveAnchor) ? this.moveAnchor : targets[0]?.id,
+    );
+    const origin = targets.find(({ id }) => id === anchor.value);
     if (origin) {
       const vertical = side.value === "east" || side.value === "west";
       const [defW, defH] = this.world.room_sizes[kind.value] ?? [3, 3];
@@ -554,14 +569,14 @@ export class ViewRefreshMethods {
       const max = (vertical ? origin.height : origin.width) - 1;
       offset.min = min;
       offset.max = max;
-      if (moving && Number.isFinite(offset.valueAsNumber) && !offset.validity.valid) {
+      if (Number.isFinite(offset.valueAsNumber) && !offset.validity.valid) {
         offset.value = Math.max(min, Math.min(max, offset.valueAsNumber));
       }
-      if (!moving || offset.validity.valid) {
+      if (offset.validity.valid) {
         this.preview = this.roomPreview(
           origin,
           side.value,
-          moving ? offset.valueAsNumber : 0,
+          offset.valueAsNumber,
           width,
           height,
           moving ? selected.kind : kind.value,
@@ -571,14 +586,11 @@ export class ViewRefreshMethods {
       this.find("[data-offset='-1']").disabled = this.pending || offset.valueAsNumber <= min;
       this.find("[data-offset='1']").disabled = this.pending || offset.valueAsNumber >= max;
     }
-    this.find(".room-preview-status").textContent = this.preview?.occupied
-      ? this.copy.room_overlap
-      : this.preview
-        ? this.copy[moving ? "previewMoveRoom" : "previewRoom"]
-        : "";
+    this.find(".room-preview-status").textContent = this.copy[
+      this.roomDragInvalid ? "dragRoomToWall" : this.preview?.occupied ? "room_overlap" : "dragRoomPreview"
+    ];
     const submit = form.querySelector("[type=submit]");
-    submit.textContent = this.copy[moving ? "apply" : "saveRoom"];
-    submit.disabled = this.pending || !this.preview || this.preview.occupied;
+    submit.disabled = this.pending || this.roomDragInvalid || !this.preview || this.preview.occupied;
   }
 
   roomPreview(anchor, side, offset, width, height, kind, roomId) {
@@ -599,7 +611,7 @@ export class ViewRefreshMethods {
 
   async addRoom(event) {
     event.preventDefault();
-    if (!this.preview || this.preview.occupied || !["create-room", "move-space"].includes(this.mode)) return;
+    if (this.pending || this.roomDragInvalid || !this.preview || this.preview.occupied || !["create-room", "move-space"].includes(this.mode)) return;
     const { anchor, kind, side, offset, roomWidth, roomHeight } = event.currentTarget.elements;
     const moving = this.mode === "move-space";
     if (moving) {
@@ -616,7 +628,8 @@ export class ViewRefreshMethods {
       if (!result) return;
     } else {
       const result = await this.request("add_space", {
-        anchor: this.roomId,
+        anchor: anchor.value,
+        offset: offset.valueAsNumber,
         kind: kind.value,
         side: side.value,
         width: Math.max(1, Math.min(10, Math.trunc(roomWidth.valueAsNumber))),
@@ -657,53 +670,45 @@ export class ViewRefreshMethods {
     }
   }
 
-  refreshFurniturePicker(bindingOpen = false) {
-    const open = this.editing && !this.draft && !this.openingDraftKind && !bindingOpen && Boolean(this.world?.furniture_sizes);
+  refreshFurniturePicker(placing = false) {
+    const open = this.editing && this.objectCatalogOpen && !placing && Boolean(this.world?.furniture_sizes);
     this.find(".furniture-picker").hidden = !open;
     if (!open || !this.world?.furniture_sizes) return;
 
-    for (const tab of this.root.querySelectorAll(".furniture-tabs [role=tab]")) {
-      const cat = tab.dataset.category;
-      const available = cat === "openings"
-        ? Boolean(this.world.opening_kinds?.length)
-        : cat === "lighting"
-          ? true
-          : OBJECT_CATEGORIES[cat].some((k) => Boolean(this.world.furniture_sizes[k]));
-      tab.hidden = !available;
-      tab.setAttribute("aria-selected", String(cat === this.pickerCategory));
-    }
-
+    const filter = this.find(".furniture-category");
+    const categories = Object.entries({
+      lighting: this.copy.catLighting,
+      furniture: this.copy.catFurniture,
+      appliances: this.copy.catAppliances,
+      props: this.copy.catProps,
+      openings: this.copy.catOpenings,
+    }).map(([category, label]) => {
+      const kinds = category === "openings"
+        ? (this.world.opening_kinds ?? [])
+        : OBJECT_CATEGORIES[category].filter((kind) =>
+          kind === "ceiling_light" || Boolean(this.world.furniture_sizes[kind]));
+      return { category, label, kinds };
+    }).filter(({ kinds }) => kinds.length);
+    options(filter, [["", this.copy.allObjectCategories], ...categories.map(({ category, label }) => [category, label])]);
+    const visibleCategories = filter.value ? categories.filter(({ category }) => category === filter.value) : categories;
+    const items = visibleCategories.flatMap(({ category, kinds }) => kinds.map((kind) => {
+      const action = kind === "ceiling_light" ? "add-fixture" : category === "openings" ? "opening-kind" : "furniture-kind";
+      const label = kind === "ceiling_light" ? this.copy.ceilingLight
+        : category === "openings" ? this.openingName(kind) : this.furnitureName(kind);
+      return { kind, action, label };
+    }));
     const list = this.find(".furniture-options");
-    const cat = this.pickerCategory;
-    const items = cat === "openings"
-      ? (this.world.opening_kinds ?? [])
-      : cat === "lighting"
-        ? OBJECT_CATEGORIES.lighting.filter((k) => k === "ceiling_light" || Boolean(this.world.furniture_sizes[k]))
-        : OBJECT_CATEGORIES[cat].filter((k) => Boolean(this.world.furniture_sizes[k]));
-    const sig = `${cat}:${this.copy.chooseFurniture}:${this.copy.ceilingLight}:${items.join(",")}`;
-    if (list.dataset.sig === sig && list.childElementCount) return;
+    const sig = JSON.stringify(items);
+    if (list.dataset.sig === sig) return;
     list.dataset.sig = sig;
     list.replaceChildren(
-      ...items.map((kind) => {
+      ...items.map(({ kind, action, label }) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "furniture-option";
-        if (kind === "ceiling_light") {
-          button.dataset.dioramaAction = "add-fixture";
-        } else {
-          button.dataset.dioramaAction = cat === "openings" ? "opening-kind" : "furniture-kind";
-          button.dataset.kind = kind;
-        }
-        button.append(
-          furnitureIcon(kind),
-          document.createTextNode(
-            kind === "ceiling_light"
-              ? this.copy.ceilingLight
-              : cat === "openings"
-                ? this.openingName(kind)
-                : this.furnitureName(kind),
-          ),
-        );
+        button.dataset.dioramaAction = action;
+        button.dataset.kind = kind;
+        button.append(furnitureIcon(kind), document.createTextNode(label));
         return button;
       }),
     );

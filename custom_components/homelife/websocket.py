@@ -640,6 +640,7 @@ _ROOM_DIM = vol.All(strict_int, vol.Range(min=1, max=10))
         vol.Required("side"): vol.In(SIDES),
         vol.Optional("width"): _ROOM_DIM,
         vol.Optional("height"): _ROOM_DIM,
+        vol.Optional("offset", default=0): strict_int,
     }
 )
 @websocket_api.require_admin
@@ -652,6 +653,7 @@ def websocket_add_space(hass, connection, msg) -> None:
         msg["side"],
         msg.get("width"),
         msg.get("height"),
+        msg["offset"],
     )
     connection.send_result(msg["id"], {"room_id": room_id})
 
