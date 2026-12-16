@@ -25,9 +25,9 @@ from .room_perception import normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
 
 LEISURE_PREFERENCES = {
-    "calm": {"desk", "bookcase", "computer"},
+    "calm": {"desk", "bookcase", "computer", "coffee_machine"},
     "playful": {"rug", "runner_rug", "computer"},
-    "social": {"dining_table", "sofa"},
+    "social": {"dining_table", "sofa", "coffee_machine"},
 }
 
 
@@ -38,6 +38,7 @@ LEISURE_ACTIVITIES = {
     "desk": "read",
     "bookcase": "read",
     "computer": "computer",
+    "coffee_machine": "coffee",
     "kitchen_counter": "cook",
     "rug": "play",
     "runner_rug": "play",
@@ -57,6 +58,19 @@ def _computer_mode(member, slot: int) -> str:
     """Typing, gaming or watching video: stable for a few minutes, never random."""
     order = COMPUTER_MODES.get(member.personality, COMPUTER_MODES["calm"])
     return order[(slot // 8) % len(order)]
+
+
+# Where a cup of coffee is carried to, in order of preference.
+COFFEE_SEATS = ("sofa", "chair", "dining_table")
+
+
+def _coffee_stage(slot: int) -> str:
+    """Brew at the machine on the first plan tick of a turn, sip on the second.
+
+    A leisure choice lasts two slots (``turn = slot // 2``), so the two ticks of
+    one coffee always meet the same choice: the cup is made, then carried off.
+    """
+    return "brew" if slot % 2 == 0 else "sip"
 
 
 CHORES = {
@@ -134,7 +148,9 @@ class _Seats:
         return seat if self.count(item) > 1 else None
 
 
-def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False):
+def _leisure_target(
+    items, seats, member, slot, *, fun_only=False, windows=False, no_coffee=False
+):
     """Rotate through interests, chores and quiet breaks without changing HA devices."""
     free = [item for item in items if not seats.full(item, member.id)]
     pet = member.kind in PET_KINDS
@@ -145,6 +161,7 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
         for item in items
         if (item in free or (item.kind == "computer" and desk_free))
         and item.kind in LEISURE_ACTIVITIES
+        and not (no_coffee and item.kind == "coffee_machine")
         and (not pet or item.kind in ("chair", "sofa", "rug", "runner_rug"))
         and (
             not fun_only
@@ -155,8 +172,7 @@ def _leisure_target(items, seats, member, slot, *, fun_only=False, windows=False
     if not fun_only:
         # A quiet reading corner supports the existing light-response routine.
         if member.personality == "calm" and all(
-            item.kind in ("desk", "chair", "bookcase", "bed", "computer")
-            for item in free
+            item.kind in ("desk", "chair", "bookcase", "bed") for item in free
         ):
             reader = next(
                 (item for item in choices if item.kind in READING_KINDS), None
@@ -592,15 +608,26 @@ class SnapshotMixin:
                 elif routine in ("sleep", "cook"):
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
+                elif (
+                    slot % 2 == 1
+                    and member.planned_activity == "coffee"
+                    and any(item.kind == "coffee_machine" for item in room_items)
+                ):
+                    # The sip continues the brew of the previous tick: it is not a
+                    # fresh pick, and does not need the machine to be free.
+                    activity = "coffee"
                 else:
-                    activity, target_item = _leisure_target(
-                        room_items,
-                        seats,
-                        member,
-                        slot,
-                        windows=bool(room_windows),
-                        fun_only=routine == "play",
+                    leisure = dict(
+                        windows=bool(room_windows), fun_only=routine == "play"
                     )
+                    activity, target_item = _leisure_target(
+                        room_items, seats, member, slot, **leisure
+                    )
+                    if activity == "coffee" and slot % 2 == 1:
+                        # Nobody starts a coffee at the sip: pick something else.
+                        activity, target_item = _leisure_target(
+                            room_items, seats, member, slot, no_coffee=True, **leisure
+                        )
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -665,6 +692,55 @@ class SnapshotMixin:
                         None,
                     )
                     activity = "read" if target_item else "rest"
+
+            coffee_stage = None
+            beside_machine = None
+            if activity == "coffee":
+                # Resolved before darkness coping, like the computer's desk read,
+                # so whatever replaces coffee is judged like any other activity.
+                coffee_stage = _coffee_stage(slot)
+                machine = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == "coffee_machine"
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                seat = None
+                if coffee_stage == "sip":
+                    seat = next(
+                        (
+                            item
+                            for kind in COFFEE_SEATS
+                            for item in room_items
+                            if item.kind == kind and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                if seat is not None:
+                    # The cup is carried to a free seat, claimed through the ledger.
+                    target_item = seat
+                    seat_index = seats.take(seat, member.id)
+                elif machine is not None:
+                    # Brewing, or finishing the cup beside the machine.
+                    target_item = machine
+                    seats.take(machine, member.id)
+                elif coffee_stage == "sip" and (
+                    beside_machine := next(
+                        (i for i in room_items if i.kind == "coffee_machine"), None
+                    )
+                ):
+                    # Someone else brews: finish the cup at a spot next to it.
+                    target_item = None
+                else:
+                    # Defensive: with no free machine have a plain drink elsewhere.
+                    activity, target_item, coffee_stage = (
+                        feelings.DRINK_ACTIVITY,
+                        None,
+                        None,
+                    )
 
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
@@ -803,6 +879,7 @@ class SnapshotMixin:
                     "fridge",
                     "washer",
                     "bathtub",
+                    "coffee_machine",
                 ) or activity in ("music", "vacuum", "airflow"):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
@@ -819,6 +896,11 @@ class SnapshotMixin:
                     if win.side in ("east", "west")
                     else (20 if win.side == "north" else 80)
                 )
+                furniture_id = None
+                furniture_kind = None
+            elif beside_machine is not None:
+                x = min(90, beside_machine.x + 12)
+                y = min(84, beside_machine.y + 14)
                 furniture_id = None
                 furniture_kind = None
             else:
@@ -859,6 +941,7 @@ class SnapshotMixin:
                     "computer_mode": _computer_mode(member, slot)
                     if activity == "computer"
                     else None,
+                    "coffee_stage": coffee_stage if activity == "coffee" else None,
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),

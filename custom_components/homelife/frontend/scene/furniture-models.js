@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { buildCup } from "./cup.js";
 
 export const PROCEDURAL_FURNITURE_KINDS = [
   "sofa",
@@ -6,6 +7,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "bed",
   "desk",
   "computer",
+  "coffee_machine",
   "table",
   "dining_table",
   "side_table",
@@ -486,6 +488,67 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A small stand with an espresso machine. The cup and the steam are pre-built
+// and only toggled by setBrewing, so starting or ending a coffee allocates
+// nothing and leaves nothing to dispose beyond the model tree itself.
+function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.36, targetW);
+  const d = Math.max(0.3, targetD);
+  const standH = 0.4;
+  const topT = 0.03;
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.56);
+  ctx._addRoundedBox(g, w, standH - topT, d * 0.94, 0, (standH - topT) / 2, 0, ctx.kit.matWoodMid, 0.014);
+  ctx._addRoundedBox(g, w + 0.02, topT, d, 0, standH - topT / 2, 0, ctx.kit.matWoodLight, 0.012);
+  ctx._addBox(g, w * 0.5, 0.012, 0.014, 0, standH * 0.55, d * 0.47, ctx.kit.matMetalDark);
+
+  // Machine body at the back, a head that overhangs the cup, a drip tray in front.
+  const bodyW = w * 0.62;
+  const bodyD = d * 0.5;
+  const bodyZ = -d / 2 + bodyD / 2 + 0.02;
+  const bodyH = 0.3;
+  const body = ctx._stdMat("#8a2f2a", 0.5, 0.15);
+  ctx._addRoundedBox(g, bodyW, bodyH, bodyD, 0, standH + bodyH / 2, bodyZ, body, 0.02);
+  const headD = bodyD + 0.09;
+  ctx._addRoundedBox(g, bodyW + 0.01, 0.07, headD, 0, standH + bodyH - 0.035, bodyZ + 0.045, ctx.kit.matStainless, 0.015);
+  ctx._addBox(g, 0.026, 0.05, 0.026, 0, standH + bodyH - 0.095, bodyZ + bodyD / 2 + 0.06, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, bodyW * 0.9, 0.012, 0.11, 0, standH + 0.006, bodyZ + bodyD / 2 + 0.065, ctx.kit.matMetalDark, 0.005);
+  const lampMat = new THREE.MeshBasicMaterial({ color: "#3a3030" });
+  ctx._addBox(g, 0.024, 0.024, 0.006, bodyW * 0.3, standH + bodyH - 0.12, bodyZ + bodyD / 2 + 0.003, lampMat, false, false);
+  ctx._addBox(g, 0.1, 0.05, 0.004, -bodyW * 0.12, standH + bodyH * 0.42, bodyZ + bodyD / 2 + 0.002, ctx.kit.matMetalDark, false, false);
+
+  // The cup stands under the spout only while coffee is brewing.
+  const cupZ = bodyZ + bodyD / 2 + 0.065;
+  const cup = buildCup({ lid: false });
+  cup.position.set(0, standH + 0.012 + 0.04, cupZ);
+  cup.visible = false;
+  g.add(cup);
+
+  const steam = new THREE.Group();
+  steam.visible = false;
+  g.add(steam);
+  const puffs = [];
+  for (let i = 0; i < 3; i++) {
+    const material = new THREE.MeshBasicMaterial({ color: "#f4f7fa", transparent: true, opacity: 0.5, depthWrite: false });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.02 + i * 0.004, 8, 6), material);
+    const baseY = standH + 0.12 + i * 0.05;
+    puff.position.set((i - 1) * 0.018, baseY, cupZ);
+    steam.add(puff);
+    puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.33 });
+  }
+  // The scene animates these like other wisps; reduced motion keeps them still.
+  if (!ghost) ctx.breezeFX?.push(...puffs);
+
+  const setBrewing = (on) => {
+    cup.visible = Boolean(on);
+    steam.visible = Boolean(on);
+    lampMat.color.set(on ? "#ffb347" : "#3a3030");
+  };
+  setBrewing(false);
+
+  return { liveTarget: null, height: standH + bodyH, setBrewing };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -872,6 +935,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "bed") return buildBed(ctx, g, targetW, targetD, ghost);
   if (kind === "desk") return buildDesk(ctx, g, targetW, targetD, ghost);
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
+  if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);

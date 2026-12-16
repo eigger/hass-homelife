@@ -6,6 +6,7 @@ function activeDiscomfort(member, axis) {
 export function residentActivityKey(member) {
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
+  if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
   return `act_${member?.activity}`;
 }
 
@@ -72,6 +73,7 @@ export function residentThought(member) {
   if (member.activity === "window") return "window";
   if (member.activity === "tv") return "tv";
   if (member.activity === "computer") return member.computer_mode ? `computer_${member.computer_mode}` : "computer_type";
+  if (member.activity === "coffee") return member.coffee_stage === "sip" ? "coffee_sip" : "coffee_brew";
   if (member.activity === "music") return "music";
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";

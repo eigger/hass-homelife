@@ -5,6 +5,7 @@ import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree } from "./shared.js";
+import { buildCup } from "./cup.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 const HUMAN_SCALE = 1.55;
@@ -22,7 +23,7 @@ const DEFAULT_ACCENTS = {
 };
 
 // Props belong to the disposable resident tree and only appear at the destination.
-function addChoreProp(group, { activity, id }) {
+function addChoreProp(group, { activity, id, coffee_stage: coffeeStage }) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -45,10 +46,9 @@ function addChoreProp(group, { activity, id }) {
     for (let i = -3; i <= 3; i++) {
       part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
     }
-  } else if (activity === "drink") {
-    part(new THREE.CylinderGeometry(0.036, 0.031, 0.079, 16), "#84d2d7", 0, 0, 0);
-    part(new THREE.CylinderGeometry(0.03, 0.03, 0.004, 16), "#825737", 0, 0.04, 0);
-    part(new THREE.TorusGeometry(0.022, 0.006, 6, 16), "#84d2d7", 0.038, 0, 0);
+  } else if (activity === "drink" || (activity === "coffee" && coffeeStage === "sip")) {
+    // The cup is carried from the machine to the seat and sipped from.
+    prop.add(buildCup());
   } else if (activity === "cook" || activity === "snack") {
     const cooking = activity === "cook";
     part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
@@ -202,7 +202,7 @@ export class SceneCharacterMethods {
         continue;
       }
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
-      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       const sleeping = ["sleep", "nap"].includes(member.activity);
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
@@ -291,6 +291,7 @@ export class SceneCharacterMethods {
       }
       built.activity = member.activity;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
+      built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.furnitureId = furnitureId;
@@ -302,7 +303,7 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -312,6 +313,12 @@ export class SceneCharacterMethods {
       if (member.activity === "computer" && member.furniture_id) screens.set(member.furniture_id, member.computer_mode ?? "type");
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setScreenMode?.(screens.get(id) ?? null);
+    // A machine brews (cup under it, steam) only while someone makes coffee at it.
+    const brewing = new Set();
+    for (const member of world.residents ?? []) {
+      if (member.activity === "coffee" && member.coffee_stage === "brew" && member.furniture_id) brewing.add(member.furniture_id);
+    }
+    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setBrewing?.(brewing.has(id));
     updateGaze();
     this.residentVisuals = next;
     this.pickResidentTargets = [...this.residentRoot.children];
@@ -364,7 +371,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }

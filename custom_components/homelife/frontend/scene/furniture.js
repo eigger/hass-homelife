@@ -47,6 +47,7 @@ export class SceneFurnitureMethods {
         liveTarget = modelBuilt.liveTarget;
         g.userData.residentAnchor = modelBuilt.residentAnchor;
         if (modelBuilt.setScreenMode) g.userData.setScreenMode = modelBuilt.setScreenMode;
+        if (modelBuilt.setBrewing) g.userData.setBrewing = modelBuilt.setBrewing;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;
       } else if (kind === "rug" || kind === "runner_rug") {
         this._addBox(

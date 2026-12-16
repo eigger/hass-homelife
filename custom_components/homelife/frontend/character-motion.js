@@ -7,7 +7,7 @@ function computerArm(index, mode, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -19,15 +19,19 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   const pitch = focused ? -0.3 : active && activity === "read" ? 0.24
     : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
+  const coffee = activity === "coffee";
+  // Coffee: looking down at the machine while it brews, head back a little for the sip.
+  const headPitch = active && coffee ? (coffeeStage === "brew" ? 0.2 : -0.1) : pitch;
   const tilt = focused ? 0.09 : active && computing && computerMode === "game" ? 0.14 : 0;
-  if (rig.head) rig.head.rotation.set(pitch + nod, turn, tilt, "YXZ");
+  if (rig.head) rig.head.rotation.set(headPitch + nod, turn, tilt, "YXZ");
   if (rig.prop) {
-    rig.prop.visible = !walking || Boolean(cleaning);
+    // The cup is carried from the machine to the seat, so it stays visible on the way.
+    rig.prop.visible = !walking || Boolean(cleaning) || coffee;
     if (activity === "sweep") {
       rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
     } else {
-      const sip = activity === "drink" ? (chore + 1) * 0.045 : 0;
+      const sip = activity === "drink" || coffee ? (chore + 1) * 0.045 : 0;
       rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
       rig.prop.rotation.x = activity === "water_plant" ? 0.48 + chore * 0.25 : chore * 0.16;
     }
@@ -58,6 +62,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
+      : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
   }

@@ -901,6 +901,50 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.computerMode === null);
     assert.deepEqual((await screenState()).layers, ["screen_off"]);
+    // Coffee: brewing shows the cup and steam on the machine, then the cup is carried and sipped in hand.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_cm", kind: "coffee_machine", room_id: "home", x: 72, y: 22 });
+      state.furniture_sizes.coffee_machine = [16, 14];
+      Object.assign(state.residents.find(({ id }) => id === "p_guest"), {
+        activity: "coffee", coffee_stage: "brew", furniture_id: "f_cm", furniture_kind: "coffee_machine", x: 72, y: 36, seat_index: null,
+      });
+      window.fixture.publish();
+    });
+    const coffeeState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const machine = renderer.furnitureGroups.get("f_cm")?.group;
+      const hiddenFx = [];
+      machine?.traverse((node) => { if (node.isGroup && node !== machine) hiddenFx.push(node.visible); });
+      const guest = renderer.residentGroups.get("p_guest");
+      return { fx: hiddenFx, stage: guest?.coffeeStage, walking: Boolean(guest?.walk), sitting: guest?.sitting, furnitureId: guest?.furnitureId, prop: guest?.group.userData.rig.prop?.visible ?? null, propParts: guest?.group.userData.rig.prop?.children.length ?? 0 };
+    });
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      return guest?.coffeeStage === "brew" && !guest.walk;
+    });
+    let coffee = await coffeeState();
+    assert.deepEqual(coffee.fx, [true, true], JSON.stringify(coffee));
+    assert.equal(coffee.prop, null, "nothing in hand while the coffee brews");
+    assert.equal(coffee.sitting, false);
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), {
+        coffee_stage: "sip", furniture_id: "f_sofa", furniture_kind: "sofa", x: 35, y: 24, seat_index: 1,
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      return guest?.coffeeStage === "sip" && guest.furnitureId === "f_sofa" && !guest.walk;
+    });
+    coffee = await coffeeState();
+    assert.deepEqual(coffee.fx, [false, false], JSON.stringify(coffee));
+    assert.ok(coffee.sitting && coffee.prop === true && coffee.propParts === 1, JSON.stringify(coffee));
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), { activity: "rest", furniture_id: null, furniture_kind: null, coffee_stage: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.coffeeStage === null);
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();
