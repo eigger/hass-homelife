@@ -741,6 +741,7 @@
     height: min(92vw, 62dvh);
   }
   .diorama-hint { display: none; }
+  .diorama-asset-progress { top: 168px; right: 12px; }
   .diorama-weather { max-width: min(55%, 200px); }
   .diorama-live-status {
     bottom: 72px;
@@ -774,7 +775,8 @@
   color: #f3f7fb;
   font: inherit;
 }
-.diorama-workspace:not([data-editing]) .diorama-hint { top: 62px; }
+.diorama-hint { top: 112px; }
+.diorama-workspace:not([data-editing]) .diorama-hint { top: 164px; }
 .diorama-workspace[data-viewing] .live-residents,
 .diorama-workspace[data-viewing] .diorama-stage > :not(canvas):not(.viewing-toggle):not(.diorama-fallback) {
   display: none;
@@ -1087,8 +1089,43 @@
   box-shadow: 0 8px 22px #1119;
 }
 .camera-menu button { min-height: 40px; text-align: left; }
-.camera-direction-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.camera-direction-pad button { display: grid; place-items: center; min-height: 44px; padding: 0; }
+.camera-direction-pad {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #d8e3ef38;
+  border-radius: 14px;
+  background: #222c27ed;
+  box-shadow: 0 5px 15px #1118;
+}
+.diorama-workspace:not([data-editing]) .camera-direction-pad { top: 64px; }
+.camera-direction-pad button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #eef5e8;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+.camera-direction-pad button:hover { background: #607852; }
+.camera-direction-pad button:focus-visible { outline: 3px solid #fbdb99; outline-offset: 1px; }
+.camera-direction-pad svg { width: 22px; height: 22px; }
+@media (pointer: coarse) {
+  .camera-direction-pad { grid-template-columns: repeat(3, 44px); }
+  .camera-direction-pad button { width: 44px; height: 44px; min-height: 44px; }
+}
 .frame-rate-control, .quality-control, .orientation-control { justify-content: space-between; }
 @container room-content (max-width: 560px) {
   .live-residents .resident-portrait { margin: 0; }
@@ -1205,7 +1242,7 @@
 .diorama-asset-progress {
   position: absolute;
   top: 12px;
-  right: 12px;
+  right: 168px;
   z-index: 5;
   display: grid;
   gap: 4px;
