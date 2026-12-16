@@ -1894,6 +1894,13 @@ async def test_washbasin_can_be_added_rotated_and_removed(hass, entry, hass_ws_c
         ("heater", [14, 12]),
         ("electric_blanket", [26, 30]),
         ("charging_station", [12, 12]),
+        ("doorbell", [8, 8]),
+        ("mailbox", [10, 10]),
+        ("wall_calendar", [16, 6]),
+        ("alarm_clock", [8, 8]),
+        ("umbrella_stand", [10, 10]),
+        ("battery_box", [12, 10]),
+        ("smart_panel", [14, 6]),
     ],
 )
 async def test_air_objects_can_be_added_rotated_and_removed(

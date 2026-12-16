@@ -28,6 +28,10 @@ ENTITY_LINK_DOMAINS = (
     "lock",
     "humidifier",
     "vacuum",
+    # Notice objects (O-11d) read these and never control them.
+    "event",
+    "calendar",
+    "weather",
 )
 TOGGLEABLE_ENTITY_DOMAINS = (
     "light",

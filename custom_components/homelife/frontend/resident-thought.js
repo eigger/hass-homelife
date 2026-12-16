@@ -54,6 +54,12 @@ export function storyUsable(story) {
 // of a dryer and a dishwasher. Each is its own thought; the label is act_<activity>.
 export const APPLIANCE_ACTIVITIES = ["watch_machine", "unload_laundry", "fold_laundry", "unload_dishes", "load_dishwasher", "peek_fridge"];
 
+// Reactions to a notice object (a doorbell, mailbox, calendar, alarm clock, umbrella stand, battery
+// box or smart panel). Each is its own thought; the label is act_<activity>. Answering the door,
+// a pet's alert and waking to the alarm are events of the moment and come before needs and mood.
+export const NOTICE_ACTIVITIES = ["answer_door", "pet_alert", "check_mail", "look_calendar", "wake_alarm", "take_umbrella", "check_batteries", "check_panel"];
+const NOTICE_EVENTS = ["answer_door", "pet_alert", "wake_alarm"];
+
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
@@ -75,6 +81,7 @@ export function residentThought(member) {
   if (member.ball_step) return `ball_${member.ball_step}`;
   // A robot on its charging station is charging, however low its energy still is.
   if (member.activity === "charge") return "charge";
+  if (NOTICE_EVENTS.includes(member.activity)) return member.activity;
   if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
@@ -87,6 +94,9 @@ export function residentThought(member) {
   if (member.social_peer_id) return "social";
   if (["sweep", "wash_dishes", "water_plant", "laundry", "bathe", "shower", "toilet", "groom"].includes(member.activity)) return member.activity;
   if (APPLIANCE_ACTIVITIES.includes(member.activity)) return member.activity;
+  // A calendar glance on a day that lasts all day is a small special-day thought (no event text exists here).
+  if (member.activity === "look_calendar" && member.calendar_step === "special") return "special_day";
+  if (NOTICE_ACTIVITIES.includes(member.activity)) return member.activity;
   if (member.activity === "snack") return "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";
