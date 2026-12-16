@@ -76,6 +76,7 @@ FURNITURE_SIZES = {
     "air_purifier": (16, 16),
     "washer": (22, 22),
     "bathtub": (42, 26),
+    "shower_booth": (24, 24),
     "plant": (16, 16),
     "floor_lamp": (14, 14),
 }

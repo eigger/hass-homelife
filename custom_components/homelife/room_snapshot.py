@@ -239,6 +239,7 @@ CHORES = {
     "washer": "laundry",
     "kitchen_counter": "wash_dishes",
     "bathtub": "bathe",
+    "shower_booth": "bathe",
 }
 
 
@@ -337,6 +338,7 @@ def _leisure_target(
         item
         for item in items
         if item.kind not in ("pet_bowl", PET_BED, CAT_TREE, PET_BALL, WASHBASIN)
+        and not (member.kind in PET_KINDS and item.kind == "shower_booth")
         and not seats.full(item, member.id)
     ]
     pet = member.kind in PET_KINDS
@@ -875,6 +877,11 @@ class SnapshotMixin:
                 and any(level >= BOWL_BITE for level in levels.values())
             )
 
+        shower_log = getattr(self, "_shower_log", None)
+        if shower_log is None:
+            shower_log = self._shower_log = {}
+        shower_frozen = getattr(self, "_shower_slot", None) == slot_base
+
         # Pinned residents choose first so nobody takes their desk; a turn at the
         # mirror, a meal at a bowl or a sleep in a pet bed that is under way keeps its
         # place before a new one starts (or a refill: the pourer waits for the next
@@ -884,6 +891,10 @@ class SnapshotMixin:
             key=lambda item: (
                 not self._onboarding_pinned(item),
                 not continuing_turn(item),
+                not (
+                    shower_log.get(item.id, {}).get("slot") == slot_base - 1
+                    and shower_log[item.id]["step"] == "shower"
+                ),
                 not continuing_meal(item),
                 not (item.kind in PET_KINDS and sleeping_run(item)),
                 tree_due(item) in (None, CAT_TREE_STEPS[0]),
@@ -976,6 +987,64 @@ class SnapshotMixin:
                 )
             )
             current_room_id, refuge_ended = base_room(member)
+            # A one-tick room visit can start a shower. Stay for the following
+            # towel only if neither room has a higher-priority reason to do otherwise.
+            shower_before = shower_log.get(member.id)
+            shower_booth = (
+                self.apartment.furniture.get(shower_before["booth"])
+                if shower_before
+                else None
+            )
+
+            def shower_room_preempted(room_id, member=member):
+                items, windows, lit = self._room_context(room_id, lit_rooms)
+                return bool(
+                    rainy_window(windows)
+                    or active_tvs(items)
+                    or self._resident_device_reaction(items, windows)
+                    or continuing_coffee(items)
+                    or (
+                        not lit
+                        and member.energy < 90
+                        and any(i.kind == "bed" for i in items)
+                    )
+                )
+
+            if (
+                shower_before
+                and shower_booth
+                and shower_booth.kind == "shower_booth"
+                and shower_booth.room_id in self.apartment.spaces
+                and (
+                    (
+                        shower_before["slot"] == slot_base - 1
+                        and shower_before["step"] == "shower"
+                        and member.planned_activity == "shower"
+                    )
+                    or (
+                        shower_frozen
+                        and shower_before["slot"] == slot_base
+                        and shower_before["step"] == "dry"
+                    )
+                )
+                and routine == "rest"
+                and not (
+                    pinned
+                    or reaction
+                    or urgent_sleep
+                    or urgent_food
+                    or urgent_fun
+                    or wants_wash
+                    or wants_mirror
+                    or member.refuge
+                )
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+                and not seats.full(shower_booth, member.id)
+                and not shower_room_preempted(current_room_id)
+                and not shower_room_preempted(shower_booth.room_id)
+            ):
+                current_room_id = shower_booth.room_id
             if (
                 member.kind in PET_KINDS
                 and urgent_food
@@ -1354,6 +1423,85 @@ class SnapshotMixin:
                 )
                 if ball_role is not None:
                     activity, target_item = "play", ball_role[0]
+            # The booth takes an ordinary bath choice, without adding another daily
+            # clock. A towel follows only a shower planned on the previous tick.
+            # The first plan of a slot freezes its stage, including no stage.
+            shower_step = None
+            record = shower_log.get(member.id)
+            shower_candidate = None
+            if (
+                leisure_pick
+                and member.kind.startswith("person_")
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                if shower_frozen:
+                    if record and record["slot"] == slot_base:
+                        shower_candidate = (record["booth"], record["step"])
+                elif (
+                    record
+                    and record["slot"] == slot_base - 1
+                    and record["step"] == "shower"
+                    and member.planned_activity == "shower"
+                ):
+                    shower_candidate = (record["booth"], "dry")
+                elif (
+                    activity == "bathe"
+                    and target_item
+                    and target_item.kind == "shower_booth"
+                ):
+                    # Do not immediately repeat the completed turn.
+                    if not record or (
+                        not (record["step"] == "dry" and record["day"] == local_day)
+                        and slot_base - record["slot"] >= 16
+                    ):
+                        shower_candidate = (target_item.id, "shower")
+                    elif record["step"] == "dry" and record["day"] == local_day:
+                        activity, target_item = "rest", None
+                    else:
+                        target_item = next(
+                            (
+                                i
+                                for i in room_items
+                                if i.kind == "bathtub" and not seats.full(i, member.id)
+                            ),
+                            None,
+                        )
+                        if target_item is None:
+                            activity = "rest"
+            if shower_candidate:
+                booth = next(
+                    (
+                        i
+                        for i in room_items
+                        if i.id == shower_candidate[0]
+                        and i.kind == "shower_booth"
+                        and not seats.full(i, member.id)
+                    ),
+                    None,
+                )
+                if booth:
+                    activity, target_item, shower_step = (
+                        "shower",
+                        booth,
+                        shower_candidate[1],
+                    )
+                    seats.take(booth, member.id)
+            # A frozen empty slot cannot start a fresh booth turn on a re-plan.
+            if (
+                activity == "bathe"
+                and target_item
+                and target_item.kind == "shower_booth"
+            ):
+                target_item = next(
+                    (
+                        i
+                        for i in room_items
+                        if i.kind == "bathtub" and not seats.full(i, member.id)
+                    ),
+                    None,
+                )
+                if target_item is None:
+                    activity = "rest"
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -1578,6 +1726,19 @@ class SnapshotMixin:
                     )
                     if station:
                         target_item = station
+            if (
+                activity != "shower"
+                or not target_item
+                or target_item.kind != "shower_booth"
+            ):
+                shower_step = None
+            if shower_step and update_plan and not shower_frozen:
+                shower_log[member.id] = {
+                    "slot": slot_base,
+                    "booth": target_item.id,
+                    "step": shower_step,
+                    "day": local_day,
+                }
             planned = activity
             if activity in exclusive:
                 if target_item is None or seats.full(target_item, member.id):
@@ -1835,6 +1996,7 @@ class SnapshotMixin:
                     "coffee_stage": coffee_stage if activity == "coffee" else None,
                     "mirror_step": mirror_step if activity == "mirror" else None,
                     "wash_step": wash_step,
+                    "shower_step": shower_step,
                     "pet_bed_step": pet_bed_step,
                     "cat_tree_step": cat_tree_step,
                     "ball_step": ball_role[1] if ball_role else None,
@@ -1869,7 +2031,7 @@ class SnapshotMixin:
                 not pinned
                 and not reaction
                 and not coping
-                and activity not in ("sleep", "nap", "bathe")
+                and activity not in ("sleep", "nap", "bathe", "shower")
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
                 and ball_role is None
@@ -1901,6 +2063,18 @@ class SnapshotMixin:
             else:
                 ball_views[pet_id]["ball_partner_id"] = entry["person"]
         if update_plan:
+            self._shower_slot = slot_base
+            for who in list(shower_log):
+                entry = shower_log[who]
+                if (
+                    who not in self.apartment.residents
+                    or entry["booth"] not in self.apartment.furniture
+                    or (
+                        entry["slot"] < slot_base - 16
+                        and (entry["step"] != "dry" or entry["day"] != local_day)
+                    )
+                ):
+                    del shower_log[who]
             if washbasins:
                 self._wash_slot = slot_base
                 for who in [

@@ -11,6 +11,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "coffee_machine",
   "full_length_mirror",
   "washbasin",
+  "shower_booth",
   "pet_bowl",
   "pet_bed",
   "cat_tree",
@@ -819,6 +820,41 @@ function buildPetBall(ctx, g, targetW, targetD, ghost) {
 // mixer tap. The running water is pre-built (a thin stream and two splash puffs) and only toggled
 // by setRunning, so washing allocates nothing and leaves nothing to dispose beyond the model tree.
 // Residents stand in front of the bowl and face it.
+// Opaque enclosure and roof provide privacy from every camera direction. The
+// sliding door and steam are prebuilt and changed only when a resident arrives.
+function buildShowerBooth(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.42, targetW), d = Math.max(0.42, targetD), h = 1.75;
+  const panel = ctx._stdMat("#b9d3d0", 0.8);
+  const trim = ctx.kit.matStainless;
+  ctx._addRoundedBox(g, w, 0.07, d, 0, 0.035, 0, ctx._stdMat("#eef4f2", 0.5), 0.012);
+  ctx._addBox(g, w, h, 0.035, 0, h / 2 + 0.07, -d / 2, panel);
+  for (const side of [-1, 1]) ctx._addBox(g, 0.035, h, d, side * (w / 2 - 0.0175), h / 2 + 0.07, 0, panel);
+  ctx._addBox(g, w, 0.035, d, 0, h + 0.07, 0, panel);
+  const door = new THREE.Group();
+  ctx._addBox(door, w * 0.49, h, 0.035, -w * 0.245, h / 2 + 0.07, d / 2, panel);
+  ctx._addBox(door, 0.018, 0.2, 0.025, -w * 0.04, 0.9, d / 2 + 0.025, trim);
+  g.add(door);
+  ctx._addBox(g, w * 0.49, h, 0.035, w * 0.255, h / 2 + 0.07, d / 2, panel);
+  const steam = new THREE.Group();
+  steam.visible = false;
+  for (let i = 0; i < 2; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.45, depthWrite: false });
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.045 + i * 0.012, 8, 6), mat);
+    puff.position.set((i - 0.5) * 0.12, h + 0.14 + i * 0.06, 0);
+    steam.add(puff);
+    if (!ghost) ctx.breezeFX?.push({ mesh: puff, mat, baseY: puff.position.y, vertical: true, phase: i * 0.5 });
+  }
+  g.add(steam);
+  door.position.x = w * 0.49;
+  return {
+    liveTarget: null, height: h + 0.07,
+    residentAnchor: { x: 0, y: 0, z: 0, yaw: Math.PI },
+    residentSeats: [{ x: 0, y: 0, z: 0, yaw: Math.PI }, { x: 0, y: 0, z: d / 2 + 0.25, yaw: Math.PI }],
+    showerApproach: { x: -w * 0.245, z: d / 2 },
+    setShowering(on) { door.position.x = on ? 0 : w * 0.49; steam.visible = Boolean(on); },
+  };
+}
+
 function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.36, targetW);
   const d = Math.max(0.28, targetD);
@@ -1292,6 +1328,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
+  if (kind === "shower_booth") return buildShowerBooth(ctx, g, targetW, targetD, ghost);
   if (kind === "washbasin") return buildWashbasin(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);

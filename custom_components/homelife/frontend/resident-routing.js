@@ -26,7 +26,7 @@ function intersects(a, b, box) {
 
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
-export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, lamp } = {}) {
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp } = {}) {
   const inset = WALL_T / 2 + radius + 0.02;
   const rooms = new Map();
   const furniture = furnitureIncludingPlacedLamp(world, lamp);
@@ -72,7 +72,15 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   const destinationRoom = rooms.get(goal.roomId);
   if (!destinationRoom) return null;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const connect = (graph, point, ignoredId, preferred) => {
+  const connect = (graph, point, ignoredId, preferred, strict = false) => {
+    if (strict) {
+      if (!preferred || !graph.contains(preferred) || !graph.clear(preferred) || !graph.clear(point, preferred, ignoredId)) return null;
+      const portal = connect(graph, { ...preferred, roomId: point.roomId });
+      if (!portal) return null;
+      const endpoint = { ...point, pose: true, links: [{ node: portal }] };
+      portal.links.push({ node: endpoint });
+      return endpoint;
+    }
     const reach = ignoredId ? 1.25 : STEP * 2;
     let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
     // Furniture used from one side is entered from that side when a floor node is there.
@@ -88,7 +96,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   };
   const closest = (graph, point) => graph.nodes.reduce((best, node) => !best || distance(node, point) < distance(best, point) ? node : best, null);
   const pointIsClear = destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
-  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach);
+  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach, strictApproach);
   if (goalFurnitureId && !destination) return null;
   const target = destination || closest(destinationRoom, goal);
   if (!target) return null;
@@ -162,7 +170,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   }
 
   const source = sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
-    ? connect(sourceRoom, start, start.furnitureId, departure)
+    ? connect(sourceRoom, start, start.furnitureId, departure, strictDeparture)
     : sourceRoom.doorStart;
   if (!source) return null;
   const open = [{ node: source, score: distance(source, target) }];
