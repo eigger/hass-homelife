@@ -4,7 +4,7 @@ import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { buildCharacterModel } from "./character-models.js";
-import { disposeObjectTree } from "./shared.js";
+import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
 
@@ -366,6 +366,14 @@ export class SceneCharacterMethods {
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot);
       } else if (!anchor) {
         goal = route.at(-1);
+        const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);
+        if (opening) {
+          const cell = wallCellOf(space, opening.side, opening.offset);
+          const horizontal = cell.axis === "horizontal";
+          const windowX = horizontal ? cell.along + 0.5 : cell.fixed;
+          const windowY = horizontal ? cell.fixed : cell.along + 0.5;
+          yaw = Math.atan2(windowX - goal.x, windowY - goal.y);
+        }
       }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));

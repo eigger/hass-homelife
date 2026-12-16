@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.2-beta.1` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.2-beta.2` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.2-beta.1`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.2-beta.2`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save a washbasin, shower booth and toilet with unobstructed entrances; reopen the panel and check their placement. Add people and a pet if needed. Avoid resetting an existing home to perform this test.
 4. In **Live**, observe residents over time. Check washbasin stages, a private shower followed by a towel, and private toilet use followed by a flush and hand washing when a basin in the same room is free. These are autonomous choices and may take time; a toilet's ordinary cycle is approximately four hours. Confirm the occupant is hidden from different camera angles, and try reduced-motion mode.
@@ -15,9 +15,9 @@ Interaction progress for bathroom fixtures and some pet actions is held in memor
 
 ## 한국어
 
-`v0.1.2-beta.1`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.2-beta.2`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.2-beta.1`을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.2-beta.2`을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 세면대, 샤워부스, 변기를 출입구가 막히지 않게 배치하고 회전·저장한 뒤 패널을 다시 열어 위치를 확인합니다. 필요하면 사람과 반려동물을 추가합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. **라이브**에서 시간을 두고 주민을 관찰합니다. 세면대 단계, 가려진 샤워와 이후 수건 사용, 가려진 변기 사용과 물 내림, 같은 방 세면대가 비었을 때의 손 씻기를 확인합니다. 자율 행동이므로 시간이 걸릴 수 있으며 변기의 일반 주기는 약 4시간입니다. 여러 카메라 각도와 모션 감소 모드에서도 가림을 확인합니다.
