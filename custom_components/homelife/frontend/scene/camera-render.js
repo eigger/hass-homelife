@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
+import { updateBallEffects } from "./pet-ball.js";
 
 export class SceneCameraRenderMethods {
   _updateDefaultFraming(snap = false) {
@@ -285,9 +286,10 @@ export class SceneCameraRenderMethods {
         info.group.scale.setScalar(info.baseScale);
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk) info.group.rotation.y = info.finalRotation + 1.1;
-        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
+      updateBallEffects(this, 0, false);
     }
     if (animateMotion) {
       const t = now / 1000;
@@ -306,9 +308,10 @@ export class SceneCameraRenderMethods {
         }
         // A pet at its bed turns right round on the cushion before it lies down.
         if (info.petBedStep === "circle" && !info.walk) info.group.rotation.y = info.finalRotation + (t * 1.7 + idx) % (Math.PI * 2);
-        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
+        applyCharacterMotion(info.group.userData.rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, motion: !(attention && info.walk), time: t, phase: idx, ...attention });
         idx++;
       }
+      updateBallEffects(this, t, true);
       for (const tail of this.animatedTails) {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
         tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);

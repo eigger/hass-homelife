@@ -38,7 +38,7 @@ function createTestContext() {
   return { ctx, pool, kit };
 }
 
-test("all 18 procedural furniture models build synchronously, recolor cleanly, and dispose safely", () => {
+test("all 19 procedural furniture models build synchronously, recolor cleanly, and dispose safely", () => {
   const { ctx, pool, kit } = createTestContext();
   const origWoodLightColor = kit.matWoodLight.color.getHexString();
   const origWoodMidColor = kit.matWoodMid.color.getHexString();
@@ -56,7 +56,7 @@ test("all 18 procedural furniture models build synchronously, recolor cleanly, a
     const size = new THREE.Vector3();
     box.getSize(size);
     // A bowl or cushion on the floor are the only models that are not a piece of standing furniture.
-    const minHeight = kind === "pet_bowl" || kind === "pet_bed" ? 0.05 : 0.25;
+    const minHeight = ["pet_bowl", "pet_bed", "pet_ball"].includes(kind) ? 0.05 : 0.25;
     assert.ok(size.y > minHeight, `expected height > ${minHeight}m for ${kind}, got ${size.y}`);
 
     if (kind === "side_table" || kind === "console") {

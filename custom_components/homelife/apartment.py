@@ -59,6 +59,7 @@ FURNITURE_SIZES = {
     "pet_bowl": (10, 8),
     "pet_bed": (14, 14),
     "cat_tree": (12, 12),
+    "pet_ball": (6, 6),
     "table": (31, 26),
     "dining_table": (34, 26),
     "bookcase": (30, 15),

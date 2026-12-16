@@ -1195,6 +1195,72 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("r_climber"));
+    // Toy ball: a person throws, a dog chases and brings it back; alone it nudges the ball.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_ball", kind: "pet_ball", room_id: "home", x: 80, y: 30 });
+      state.furniture_sizes.pet_ball = [6, 6];
+      const base = { current_room_id: "home", activity: "play", furniture_id: "f_ball", furniture_kind: "pet_ball", seat_index: null, player: { bond: 0, can_interact: true } };
+      state.residents.push(
+        { ...base, id: "r_thrower", kind: "person_casual", name: "Thrower", color: "#6c92b8", x: 80, y: 30, ball_step: "throw", ball_partner_id: "r_fetcher" },
+        { ...base, id: "r_fetcher", kind: "dog", name: "Bori", color: "#c98b55", x: 80, y: 30, ball_step: "chase", ball_partner_id: "r_thrower" },
+      );
+      window.fixture.publish();
+    });
+    const ballState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const ball = renderer.furnitureGroups.get("f_ball")?.group;
+      const thrower = renderer.residentGroups.get("r_thrower");
+      const dog = renderer.residentGroups.get("r_fetcher");
+      if (!ball || !thrower || !dog) return null;
+      const world = ball.userData.ballMesh.getWorldPosition(new ball.position.constructor());
+      return {
+        ball: { y: world.y, toDog: Math.hypot(world.x - dog.group.position.x, world.z - dog.group.position.z), toHand: Math.hypot(world.x - thrower.group.position.x, world.z - thrower.group.position.z) },
+        arm: thrower.group.userData.rig.arms[1].rotation.x, headPitch: dog.group.userData.rig.petPose.head.rotation.x, headY: dog.group.userData.rig.petPose.head.position.y,
+        apart: Math.hypot(thrower.group.position.x - dog.group.position.x, thrower.group.position.z - dog.group.position.z),
+      };
+    });
+    const waitForBall = (thrower, dog) => page.waitForFunction(([a, b]) => {
+      const { residentGroups } = document.querySelector("homelife-panel").diorama.renderer;
+      const person = residentGroups.get("r_thrower");
+      const pet = residentGroups.get("r_fetcher");
+      return person?.ballStep === a && pet?.ballStep === b && !person.walk && !pet.walk;
+    }, [thrower, dog]);
+    await waitForBall("throw", "chase");
+    const thrown = await ballState();
+    assert.ok(thrown.arm < -1.5 && thrown.apart > 0.5, JSON.stringify(thrown));
+    await page.evaluate(() => {
+      const residents = window.fixture.state.apartment.residents;
+      Object.assign(residents.find(({ id }) => id === "r_thrower"), { ball_step: "wait" });
+      Object.assign(residents.find(({ id }) => id === "r_fetcher"), { ball_step: "fetch" });
+      window.fixture.publish();
+    });
+    await waitForBall("wait", "fetch");
+    const fetched = await ballState();
+    assert.ok(fetched.ball.toDog < 0.4 && fetched.ball.y > 0.1 && fetched.ball.y < 0.3 && fetched.headPitch < 0, JSON.stringify(fetched));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "r_thrower");
+      Object.assign(state.residents.find(({ id }) => id === "r_fetcher"), { ball_step: "roll", ball_partner_id: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const { residentGroups } = document.querySelector("homelife-panel").diorama.renderer;
+      return !residentGroups.has("r_thrower") && residentGroups.get("r_fetcher")?.ballStep === "roll" && !residentGroups.get("r_fetcher").walk;
+    });
+    const rolled = await page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const dog = renderer.residentGroups.get("r_fetcher");
+      return { headPitch: dog.group.userData.rig.petPose.head.rotation.x, ballY: renderer.furnitureGroups.get("f_ball").group.userData.ballMesh.position.y };
+    });
+    assert.ok(rolled.headPitch > 0.4 && rolled.ballY < 0.1, JSON.stringify(rolled));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "r_fetcher");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_ball");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("r_fetcher"));
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();

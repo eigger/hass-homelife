@@ -13,6 +13,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "pet_bowl",
   "pet_bed",
   "cat_tree",
+  "pet_ball",
   "table",
   "dining_table",
   "side_table",
@@ -783,6 +784,30 @@ function buildCatTree(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A small rubber ball on the floor. Its mesh is the one part that moves (a throw, a fetch, a nudge),
+// so it is kept on the model; the anchors are a spot beside it for a pet (seat 0) and a spot a
+// few steps back for a person (seat 1), both facing it.
+export const PET_BALL_RADIUS = 0.055;
+
+function buildPetBall(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.2, 0.2, 0, 0, 0.45);
+  const ball = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(PET_BALL_RADIUS, 18, 14), ctx._stdMat("#d9573f", 0.55));
+  shell.castShadow = true;
+  ball.add(shell);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(PET_BALL_RADIUS * 0.99, 0.008, 6, 22), ctx._stdMat("#f3e6c8", 0.6));
+  ball.add(band);
+  ball.position.set(0, PET_BALL_RADIUS, 0);
+  g.add(ball);
+  g.userData.ballMesh = ball;
+  return {
+    liveTarget: null,
+    height: PET_BALL_RADIUS * 2,
+    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+    residentSeats: [{ x: 0, y: 0, z: 0.3, yaw: Math.PI }, { x: 0, y: 0, z: 1.1, yaw: Math.PI }],
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1175,6 +1200,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
+  if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);
