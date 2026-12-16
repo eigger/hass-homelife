@@ -73,7 +73,8 @@ test("ball model is a small sphere at rest, with a spot for the pet and one for 
   const userData = { residentAnchor: built.residentAnchor, residentSeats: built.residentSeats };
   const petSpot = residentSeatAnchor(userData, 0, false);
   const personSpot = residentSeatAnchor(userData, 1, false);
-  assert.ok(personSpot.z > petSpot.z + 0.4, "the person stands back from the ball");
+  assert.ok(personSpot.z > petSpot.z + 0.4 && personSpot.z < 0.8, "the person stands a short step off");
+  assert.ok(Math.hypot(personSpot.x - petSpot.x, personSpot.z - petSpot.z) > 0.5, "and not on top of the pet");
   assert.equal(petSpot.y, 0);
 });
 

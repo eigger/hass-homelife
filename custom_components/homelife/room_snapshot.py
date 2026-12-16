@@ -147,8 +147,9 @@ CAT_TREE_KEEPS = frozenset({"sleep", "nap"})
 # A toy ball. A pet that is about to play, in a room with a free ball, plays at it: alone it
 # rolls it ("roll"). Now and then (the ball's own clock) a person who is about to play too
 # throws it for a dog: the person "throw"s while the dog gives "chase"; on the next tick the
-# dog brings it back ("fetch") while the person holds out a hand ("wait"). Activities stay
-# "play" throughout (fun recovers as for any play). Only dogs fetch; cats and foxes only roll
+# dog brings it back ("fetch") while the person holds out a hand ("wait"). Only a pick of
+# "play" is ever replaced, in either tick, and the activity stays "play" throughout, so
+# needs and habits are exactly those of the play it replaces. Only dogs fetch; cats and foxes only roll
 # the ball alone. The pair is a ball pair, not a conversation (``social_peer_id`` is left to
 # the friends' pairing), so the partner is a separate field.
 PET_BALL = "pet_ball"
@@ -157,8 +158,6 @@ BALL_SPREAD = 41
 BALL_FETCHERS = ("dog", "dog_shiba", "dog_husky")
 # A round of fetch is two ticks of the ball's clock (period offsets 2 and 3).
 BALL_CLOCK = {2: "throw", 3: "back"}
-# Picks a ball round never replaces: whoever is sleepy sleeps.
-BALL_KEEPS = frozenset({"sleep", "nap"})
 
 
 def _ball_tick(slot: int) -> str | None:
@@ -395,6 +394,37 @@ def _pair_friends(awake):
                 view["social_peer_id"] = peer.id
                 other["social_peer_id"] = member.id
                 break
+
+
+def _claim_ball_pets(pets, people, balls, views) -> None:
+    """Persons who were playing in a pet's room claim its chase or fetch.
+
+    A chase is claimed by the first person (by ID) in the room, a fetch only by the
+    person it was thrown by; the person's view then shows the ball step and the ball.
+    Persons are patched here, after everyone is evaluated, so the order in which
+    residents pick their places is the same with or without a ball."""
+    for person_id, (room_id, view) in sorted(people.items()):
+        for pet_id, entry in sorted(pets.items()):
+            if (
+                entry["claimed"]
+                or entry["room"] != room_id
+                or entry["step"] not in ("chase", "fetch")
+                or entry["person"] not in (None, person_id)
+                or (entry["person"] is None and entry["step"] != "chase")
+            ):
+                continue
+            ball = balls[entry["ball"]]
+            entry["claimed"], entry["person"] = True, person_id
+            view.update(
+                furniture_id=ball.id,
+                furniture_kind=ball.kind,
+                x=ball.x,
+                y=ball.y,
+                seat_index=None,
+                ball_step="throw" if entry["step"] == "chase" else "wait",
+                ball_partner_id=pet_id,
+            )
+            break
 
 
 class SnapshotMixin:
@@ -662,7 +692,9 @@ class SnapshotMixin:
         # shows exactly it (a later re-plan never starts a round or changes a partner, and
         # a step is only shown while its partner shows the matching one); a slot without
         # one decides afresh, and a fetch or a wait needs the chase before it, in the slot
-        # just before. Pets give their step first and persons then claim them.
+        # just before. Pets give their step as they are
+        # evaluated and the persons who were playing claim them afterwards, so nobody is
+        # evaluated in a different order for the ball.
         balls = {
             item.id: item
             for item in self.apartment.furniture.values()
@@ -675,19 +707,11 @@ class SnapshotMixin:
         else:
             ball_record = {}
         ball_pets: dict[str, dict] = {}
-        ball_persons: dict[str, dict] = {}
+        ball_people: dict[str, tuple[str, dict]] = {}
         ball_views: dict[str, dict] = {}
 
         def ball_clock(ball) -> str | None:
             return _ball_tick(slot_base + BALL_SPREAD * sum(ord(ch) for ch in ball.id))
-
-        def ball_first(res) -> bool:
-            """A dog whose round is on (decided before the persons it plays with)."""
-            if not balls or res.kind not in BALL_FETCHERS:
-                return False
-            if ball_frozen:
-                return res.id in ball_record
-            return any(ball_clock(item) is not None for item in balls.values())
 
         def logged(bowl_id: str) -> dict:
             entry = bowl_log.get(bowl_id)
@@ -769,7 +793,6 @@ class SnapshotMixin:
                 not continuing_meal(item),
                 not (item.kind in PET_KINDS and sleeping_run(item)),
                 tree_due(item) in (None, CAT_TREE_STEPS[0]),
-                not ball_first(item),
                 item.id,
             ),
         ):
@@ -1132,26 +1155,25 @@ class SnapshotMixin:
                     tree_turn = None
             else:
                 tree_turn = None
-            # A toy ball: only a play (or the second tick of a round) is replaced.
+            # A toy ball: only a play is replaced (by a pet's step; a person's follows).
             ball_role = None
             if (
                 balls
+                and member.kind in PET_KINDS
                 and leisure_pick
                 and tree_turn is None
                 and not (target_item is not None and target_item.kind == CAT_TREE)
-                and activity not in BALL_KEEPS
+                and activity == "play"
             ):
-                ball_role = self._ball_turn(
+                ball_role = self._ball_offer(
                     member,
                     room_items,
                     current_room_id,
-                    activity,
                     seats,
                     ball_frozen,
                     ball_record,
                     ball_clock,
                     ball_pets,
-                    ball_persons,
                 )
                 if ball_role is not None:
                     activity, target_item = "play", ball_role[0]
@@ -1657,10 +1679,20 @@ class SnapshotMixin:
                 awake.append((member, result[-1]))
             if ball_role is not None:
                 ball_views[member.id] = result[-1]
+            elif (
+                balls
+                and leisure_pick
+                and activity == "play"
+                and member.kind.startswith("person_")
+                and not (pinned or reaction or coping)
+            ):
+                ball_people[member.id] = (current_room_id, result[-1])
             if update_plan and not pinned:
                 feelings.update_wellbeing(
                     member, now, (member.energy + member.hunger + member.fun) / 3
                 )
+        _claim_ball_pets(ball_pets, ball_people, balls, ball_views)
+        awake = [(who, view) for who, view in awake if view["ball_step"] is None]
         # A chase or fetch nobody claimed is the dog rolling the ball alone; a person's
         # step always has its dog (it was claimed from one).
         for pet_id, entry in ball_pets.items():
@@ -1741,23 +1773,12 @@ class SnapshotMixin:
         return result
 
     @staticmethod
-    def _ball_turn(
-        member,
-        room_items,
-        room_id,
-        activity,
-        seats,
-        frozen,
-        record,
-        clock,
-        pets,
-        persons,
-    ):
-        """This resident's part in a ball round: (ball, step, partner ID) or None.
+    def _ball_offer(member, room_items, room_id, seats, frozen, record, clock, pets):
+        """A pet's step at a free ball in its room, as (ball, step, person) or None.
 
-        A pet gives its step (a record gives it when the slot has one, else the clock
-        and the round before) and a person claims a pet that is chasing or fetching in
-        the same room; ``pets`` and ``persons`` collect the steps for the caller."""
+        A record gives it when the slot has one; else the ball's clock does, with a fetch
+        only after the chase of the slot before. The pick was a play (checked by the
+        caller), so needs and habits are those of the play it replaces."""
         free = sorted(
             (
                 item
@@ -1766,69 +1787,44 @@ class SnapshotMixin:
             ),
             key=lambda item: item.id,
         )
-        if member.kind in PET_KINDS:
-            held = record.get(member.id)
-            if frozen:
-                ball = next((i for i in free if held and i.id == held["ball"]), None)
-                step = held["step"] if ball is not None else None
-                person = held["person"] if held else None
-            else:
-                ball = next(
-                    (i for i in free if held and i.id == held["ball"]),
-                    free[0] if free else None,
-                )
-                step, person = None, None
-                if ball is not None:
-                    tick = clock(ball)
-                    fetches = member.kind in BALL_FETCHERS
-                    if (
-                        fetches
-                        and tick == "back"
-                        and held
-                        and held["step"] == "chase"
-                        and held["person"] is not None
-                        and held["ball"] == ball.id
-                    ):
-                        step, person = "fetch", held["person"]
-                    elif activity == "play" and fetches and tick == "throw":
-                        step = "chase"
-                    elif activity == "play":
-                        step = "roll"
-            if ball is None or step is None:
+        held = record.get(member.id)
+        if frozen:
+            ball = next((i for i in free if held and i.id == held["ball"]), None)
+            step = held["step"] if ball is not None else None
+            person = held["person"] if ball is not None else None
+        else:
+            ball = next(
+                (i for i in free if held and i.id == held["ball"]),
+                free[0] if free else None,
+            )
+            step, person = "roll", None
+            tick = clock(ball) if ball is not None else None
+            if tick is not None and member.kind not in BALL_FETCHERS:
+                # The ball is kept free for the dogs' round: cats and foxes roll it
+                # (alone) on the other ticks only.
                 return None
-            seats.take(ball, member.id)
-            pets[member.id] = {
-                "step": step,
-                "person": person,
-                "ball": ball.id,
-                "room": room_id,
-                "claimed": False,
-            }
-            return ball, step, person
-        if not member.kind.startswith("person_"):
+            if ball is not None and member.kind in BALL_FETCHERS:
+                if (
+                    tick == "back"
+                    and held
+                    and held["step"] == "chase"
+                    and held["person"] is not None
+                    and held["ball"] == ball.id
+                ):
+                    step, person = "fetch", held["person"]
+                elif tick == "throw":
+                    step = "chase"
+        if ball is None or step is None:
             return None
-        for pet_id, entry in sorted(pets.items()):
-            if (
-                entry["claimed"]
-                or entry["room"] != room_id
-                or entry["step"] not in ("chase", "fetch")
-                or entry["person"] not in (None, member.id)
-                or (
-                    entry["person"] is None
-                    and (
-                        entry["step"] != "chase" or (not frozen and activity != "play")
-                    )
-                )
-            ):
-                continue
-            ball = next((i for i in room_items if i.id == entry["ball"]), None)
-            if ball is None:
-                continue
-            entry["claimed"], entry["person"] = True, member.id
-            step = "throw" if entry["step"] == "chase" else "wait"
-            persons[member.id] = {"step": step, "pet": pet_id}
-            return ball, step, pet_id
-        return None
+        seats.take(ball, member.id)
+        pets[member.id] = {
+            "step": step,
+            "person": person,
+            "ball": ball.id,
+            "room": room_id,
+            "claimed": False,
+        }
+        return ball, step, person
 
     def _visit_rooms(self):
         """Schedule visits only to rooms with things to use or friends to visit."""

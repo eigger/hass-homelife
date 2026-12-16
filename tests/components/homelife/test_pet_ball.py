@@ -310,24 +310,69 @@ def test_homes_without_a_ball_are_unchanged(hass):
             assert all(v["furniture_kind"] != "pet_ball" for v in views)
 
 
-def test_a_ball_changes_no_activity_or_need(hass):
-    """Where the residents already play, the ball changes where and how, not what."""
+def _calm(resident_id, fun=60):
+    person = _person(resident_id, fun=fun)
+    person.personality = "calm"
+    return person
 
-    def run(kinds):
-        runtime = _runtime(hass, [_person("p"), _pet("d"), _pet("c", "cat")], kinds)
-        trace = _run(runtime, _at(12), 120)
+
+def _same_with_and_without_the_ball(hass, rooms_with, rooms_without, count=240):
+    def run(rooms):
+        residents = [
+            _calm("p", 70),
+            _person("q", "person_athletic", fun=40),
+            _pet("d", fun=50),
+            _pet("e", "dog_shiba", fun=60),
+            _pet("c", "cat", fun=50),
+        ]
+        runtime = _home(hass, residents, rooms)
+        trace = _run(runtime, _at(10), count, lit=tuple(rooms))
         return (
             {w: [v["activity"] for v in views] for w, views in trace.items()},
             {
-                w: (round(m.energy, 6), round(m.hunger, 6), round(m.fun, 6))
+                w: (
+                    round(m.energy, 6),
+                    round(m.hunger, 6),
+                    round(m.fun, 6),
+                    dict(m.habits),
+                )
                 for w, m in runtime.apartment.residents.items()
             },
+            {v["ball_step"] for views in trace.values() for v in views},
         )
 
-    with_ball, needs_with = run(("pet_ball",))
-    plain, needs_plain = run(())
-    assert with_ball == plain
-    assert needs_with == needs_plain
+    with_ball, plain = run(rooms_with), run(rooms_without)
+    assert with_ball[0] == plain[0]
+    assert with_ball[1] == plain[1]
+    assert plain[2] == {None}
+    return with_ball[2]
+
+
+def test_a_ball_changes_no_activity_need_or_habit(hass):
+    """Rooms with sofa, rug and desk: the ball only replaces plays, so nothing differs."""
+    seen = set()
+    for kinds in (
+        ("sofa", "rug", "desk"),
+        ("sofa", "desk"),
+        ("rug", "runner_rug", "sofa", "desk", "armchair"),
+    ):
+        seen |= _same_with_and_without_the_ball(
+            hass, {"home": (*kinds, "pet_ball")}, {"home": kinds}
+        )
+    assert {"roll"} <= seen
+
+
+def test_a_ball_changes_no_need_or_habit_in_a_four_room_home(hass):
+    rooms = {
+        "den": ("sofa", "rug", "desk"),
+        "kitchen": ("fridge",),
+        "bath": ("bathtub",),
+        "hall": ("sofa",),
+    }
+    seen = _same_with_and_without_the_ball(
+        hass, {**rooms, "den": (*rooms["den"], "pet_ball")}, rooms, count=400
+    )
+    assert "roll" in seen
 
 
 def test_the_ball_does_not_change_other_residents_or_the_calm_reading_rule(hass):

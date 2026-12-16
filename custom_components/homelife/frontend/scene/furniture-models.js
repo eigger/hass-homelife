@@ -785,9 +785,15 @@ function buildCatTree(ctx, g, targetW, targetD, ghost) {
 }
 
 // A small rubber ball on the floor. Its mesh is the one part that moves (a throw, a fetch, a nudge),
-// so it is kept on the model; the anchors are a spot beside it for a pet (seat 0) and a spot a
-// few steps back for a person (seat 1), both facing it.
+// so it is kept on the model; the anchors are a spot at its side for a pet (seat 0) and a spot
+// a short step off for a person (seat 1), both facing it.
 export const PET_BALL_RADIUS = 0.055;
+// The pet stands at the ball's side looking at it; the person a short step off to the front (about
+// half a metre, so a wall or a sofa rarely stands in the way), looking at the ball too.
+export const PET_BALL_SPOTS = {
+  pet: { x: -0.2, y: 0, z: 0.3, yaw: 2.55 },
+  person: { x: 0.2, y: 0, z: 0.75, yaw: Math.PI },
+};
 
 function buildPetBall(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.2, 0.2, 0, 0, 0.45);
@@ -803,8 +809,8 @@ function buildPetBall(ctx, g, targetW, targetD, ghost) {
   return {
     liveTarget: null,
     height: PET_BALL_RADIUS * 2,
-    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
-    residentSeats: [{ x: 0, y: 0, z: 0.3, yaw: Math.PI }, { x: 0, y: 0, z: 1.1, yaw: Math.PI }],
+    residentAnchor: PET_BALL_SPOTS.pet,
+    residentSeats: [PET_BALL_SPOTS.pet, PET_BALL_SPOTS.person],
   };
 }
 

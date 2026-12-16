@@ -242,8 +242,8 @@ export class SceneCharacterMethods {
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
       const onCatTree = furniture?.kind === "cat_tree" && member.kind === "cat" && Boolean(member.cat_tree_step);
       // A pet and a person at a toy ball stand at their own spot beside it (seats 0 and 1).
-      const onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
-      const ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
+      let onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
+      let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
@@ -252,6 +252,21 @@ export class SceneCharacterMethods {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
+      if (onBall && model && !PET_KINDS.has(member.kind)) {
+        // A person's spot may be blocked (a wall, a sofa): try the pet's spot, and if that is blocked
+        // too the person simply plays near the ball without the throwing pose.
+        const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+        const spot = [1, 0].find((seat) => {
+          const place = residentSeatAnchor(model.userData, seat, false);
+          const point = new THREE.Vector3(place.x, 0, place.z).multiply(model.scale).applyEuler(model.rotation).add(model.position);
+          const goalPoint = { x: point.x + cx, y: point.z + cz, roomId: space.id };
+          // Already standing there (the step changed): nothing to route.
+          if (from?.furnitureId === furniture.id && Math.hypot(from.x - goalPoint.x, from.y - goalPoint.y) < 0.02) return true;
+          return residentRoute(world, from, goalPoint, { radius: 0.22, goalFurnitureId: furniture.id, lamp: room.lamp });
+        });
+        if (spot === undefined) onBall = false;
+        else ballSeat = spot;
+      }
       const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
