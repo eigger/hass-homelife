@@ -35,6 +35,15 @@ from .appliances import (
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
 from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
+from .signals import (
+    alarm_ringing,
+    calendar_phase,
+    day_window,
+    doorbell_ringing,
+    low_battery,
+    mail_waiting,
+    mailbox_usable,
+)
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase", "computer", "coffee_machine", "armchair"},
@@ -205,7 +214,15 @@ NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
 # offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
 AMBIENT_PERIOD = 8
-AMBIENT_TURNS = {"warm_floor": 2, "warm_hands": 2, "fresh_air": 1, "watch_machine": 1}
+AMBIENT_TURNS = {
+    "warm_floor": 2,
+    "warm_hands": 2,
+    "fresh_air": 1,
+    "watch_machine": 1,
+    "look_calendar": 1,
+    "take_umbrella": 1,
+    "check_batteries": 1,
+}
 
 
 def _ambient_due(item_id: str, now: float, activity: str) -> bool:
@@ -236,6 +253,61 @@ CHORE_ACTIVITIES = frozenset(UNLOAD_ACTIVITIES.values()) | {PEEK_FRIDGE}
 WATER_PURIFIER = "water_purifier"
 # Where a drink to cope with the weather is poured, the purifier before the counter.
 DRINK_KINDS = frozenset({WATER_PURIFIER, "kitchen_counter"})
+
+
+# Notice objects (O-11d). Each reads a bound entity's state (a time, an on/off, a number, a
+# device class; never a text) and reacts for a short, bounded time:
+#  - a doorbell that rang in the last two minutes: one person answers the door, pets glance up;
+#  - a mailbox sensor that turned on in the last 15 minutes: one person checks the mail;
+#  - a calendar whose event is happening now: an ambient glance (a small "special day"
+#    thought when it lasts all day);
+#  - an alarm time that passed in the last five minutes: those asleep in that room wake;
+#  - wet weather at an umbrella stand and a low battery somewhere (for the battery box): ambient
+#    glances at one in AMBIENT_PERIOD turns.
+# A mailbox, a calendar and a smart panel with nothing usable to read do a virtual glance in a
+# deterministic window of the local day (``day_window``; nothing is saved). A doorbell and an
+# alarm clock never fake anything. Everything but the pets' doorbell alert is a single-person
+# reaction of people (and robots), and none of it controls a device.
+DOORBELL = "doorbell"
+MAILBOX = "mailbox"
+WALL_CALENDAR = "wall_calendar"
+ALARM_CLOCK = "alarm_clock"
+UMBRELLA_STAND = "umbrella_stand"
+BATTERY_BOX = "battery_box"
+SMART_PANEL = "smart_panel"
+NOTICE_KINDS = (
+    DOORBELL,
+    MAILBOX,
+    WALL_CALENDAR,
+    ALARM_CLOCK,
+    UMBRELLA_STAND,
+    BATTERY_BOX,
+    SMART_PANEL,
+)
+ANSWER_DOOR = "answer_door"
+PET_ALERT = "pet_alert"
+CHECK_MAIL = "check_mail"
+LOOK_CALENDAR = "look_calendar"
+WAKE_ALARM = "wake_alarm"
+TAKE_UMBRELLA = "take_umbrella"
+CHECK_BATTERIES = "check_batteries"
+CHECK_PANEL = "check_panel"
+# Notice reactions that take a whole piece (one person at a time); a pet's alert does not.
+NOTICE_PERSON_ACTIVITIES = frozenset(
+    {
+        ANSWER_DOOR,
+        CHECK_MAIL,
+        LOOK_CALENDAR,
+        TAKE_UMBRELLA,
+        CHECK_BATTERIES,
+        CHECK_PANEL,
+    }
+)
+CHORE_ACTIVITIES = CHORE_ACTIVITIES | NOTICE_PERSON_ACTIVITIES
+# Daily windows in local minutes after midnight: (start, spread of the per-day offset, length).
+VIRTUAL_MAIL_WINDOW = (9 * 60, 120, 10)
+VIRTUAL_CALENDAR_WINDOW = (7 * 60, 120, 5)
+VIRTUAL_PANEL_WINDOWS = ((7 * 60 + 30, 120, 5), (18 * 60 + 30, 180, 5))
 
 
 def _tank_due(unit_id: str, turn: int) -> bool:
@@ -458,6 +530,7 @@ def _leisure_target(
             "toilet",
             *AIR_KINDS,
             *WARM_KINDS,
+            *NOTICE_KINDS,
         )
         and not (member.kind in PET_KINDS and item.kind == "shower_booth")
         and not seats.full(item, member.id)
@@ -679,10 +752,19 @@ class SnapshotMixin:
         return reading.value if reading.valid else None
 
     def _environment_snapshot(self) -> dict[str, Any]:
-        return {
+        environment = {
             "room_temperatures": self._room_temperatures(),
             "weather": self._weather_condition(),
         }
+        if any(item.kind == BATTERY_BOX for item in self.apartment.furniture.values()):
+            # How many batteries are low somewhere, for the battery box's light; no names.
+            environment["low_batteries"] = self._low_battery_count()
+        return environment
+
+    def _low_battery_count(self) -> int:
+        return sum(
+            1 for state in self.hass.states.async_all("sensor") if low_battery(state)
+        )
 
     @staticmethod
     def _device_activity(item, state) -> str | None:
@@ -778,6 +860,156 @@ class SnapshotMixin:
             ):
                 watch = item
         return (WATCH_MACHINE, watch) if watch else None
+
+    def _notice_context(
+        self, now: float, weather: str | None, local_day: int, minute: int
+    ) -> dict[str, Any] | None:
+        """What each notice object in the home says right now, from states and the clock alone.
+
+        None when the home has no notice object. Otherwise the IDs of the objects that are due
+        for a reaction (``ring``, ``mail``, ``calendar`` mapping to its step, ``umbrella``,
+        ``batteries``, ``panel``) and, per room, the alarm clock that is ringing (``alarms``).
+        Nothing is read from an entity but its state, a few attributes that are booleans or
+        device classes, and ``last_changed``; no text of any entity is looked at.
+        """
+        items = sorted(
+            (
+                item
+                for item in self.apartment.furniture.values()
+                if item.kind in NOTICE_KINDS and item.room_id in self.apartment.spaces
+            ),
+            key=lambda item: item.id,
+        )
+        if not items:
+            return None
+        context: dict[str, Any] = {
+            "ring": set(),
+            "mail": set(),
+            "calendar": {},
+            "alarms": {},
+            "umbrella": set(),
+            "batteries": set(),
+            "panel": set(),
+        }
+        low_batteries: int | None = None
+        for item in items:
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if item.kind == DOORBELL:
+                # Never faked: an unbound or silent doorbell does not ring.
+                if doorbell_ringing(state, now):
+                    context["ring"].add(item.id)
+            elif item.kind == MAILBOX:
+                if mailbox_usable(state):
+                    if mail_waiting(state, now):
+                        context["mail"].add(item.id)
+                elif day_window(
+                    item.id,
+                    local_day,
+                    minute,
+                    start=VIRTUAL_MAIL_WINDOW[0],
+                    spread=VIRTUAL_MAIL_WINDOW[1],
+                    length=VIRTUAL_MAIL_WINDOW[2],
+                ):
+                    context["mail"].add(item.id)
+            elif item.kind == WALL_CALENDAR:
+                phase = calendar_phase(state)
+                if phase:
+                    if _ambient_due(item.id, now, LOOK_CALENDAR):
+                        context["calendar"][item.id] = (
+                            "special" if phase == "all_day" else None
+                        )
+                elif (
+                    state is None
+                    or state.domain != "calendar"
+                    or state.state in NO_REAL_STATE
+                ) and day_window(
+                    item.id,
+                    local_day,
+                    minute,
+                    start=VIRTUAL_CALENDAR_WINDOW[0],
+                    spread=VIRTUAL_CALENDAR_WINDOW[1],
+                    length=VIRTUAL_CALENDAR_WINDOW[2],
+                    salt="calendar",
+                ):
+                    context["calendar"][item.id] = None
+            elif item.kind == ALARM_CLOCK:
+                # Never faked either: without a bound alarm time nobody is woken.
+                if alarm_ringing(state, now):
+                    context["alarms"].setdefault(item.room_id, item)
+            elif item.kind == UMBRELLA_STAND:
+                condition = weather
+                if (
+                    state is not None
+                    and state.domain == "weather"
+                    and state.state not in NO_REAL_STATE
+                ):
+                    condition = state.state
+                if condition in feelings.WET_WEATHER and _ambient_due(
+                    item.id, now, TAKE_UMBRELLA
+                ):
+                    context["umbrella"].add(item.id)
+            elif item.kind == BATTERY_BOX:
+                if low_batteries is None:
+                    low_batteries = self._low_battery_count()
+                if low_batteries and _ambient_due(item.id, now, CHECK_BATTERIES):
+                    context["batteries"].add(item.id)
+            elif item.kind == SMART_PANEL and any(
+                day_window(
+                    item.id,
+                    local_day,
+                    minute,
+                    start=start,
+                    spread=spread,
+                    length=length,
+                    salt=str(index),
+                )
+                for index, (start, spread, length) in enumerate(VIRTUAL_PANEL_WINDOWS)
+            ):
+                context["panel"].add(item.id)
+        return context
+
+    @staticmethod
+    def _notice_reaction(member, room_items, seats, notices):
+        """The notice reaction of a resident to the objects of this room, if any.
+
+        Returns (activity, item, step) or None. A doorbell makes every pet look up; people
+        (and robots) take one reaction at a time per object, the first of them in resident-ID
+        order, so a second person simply carries on. The order of the objects is the order of
+        ``NOTICE_KINDS``: the doorbell, the mailbox, the calendar, the umbrella stand, the
+        battery box, the panel.
+        """
+        if notices is None:
+            return None
+        pet = member.kind in PET_KINDS
+        for item in sorted(
+            (item for item in room_items if item.kind in NOTICE_KINDS),
+            key=lambda item: (NOTICE_KINDS.index(item.kind), item.id),
+        ):
+            step = None
+            if item.kind == DOORBELL and item.id in notices["ring"]:
+                if pet:
+                    return PET_ALERT, item, None
+                activity = ANSWER_DOOR
+            elif pet:
+                continue
+            elif item.kind == MAILBOX and item.id in notices["mail"]:
+                activity = CHECK_MAIL
+            elif item.kind == WALL_CALENDAR and item.id in notices["calendar"]:
+                activity, step = LOOK_CALENDAR, notices["calendar"][item.id]
+            elif item.kind == UMBRELLA_STAND and item.id in notices["umbrella"]:
+                activity = TAKE_UMBRELLA
+            elif item.kind == BATTERY_BOX and item.id in notices["batteries"]:
+                activity = CHECK_BATTERIES
+            elif item.kind == SMART_PANEL and item.id in notices["panel"]:
+                activity = CHECK_PANEL
+            else:
+                continue
+            if seats.full(item, member.id):
+                continue
+            seats.take(item, member.id, whole=True)
+            return activity, item, step
+        return None
 
     def _resident_device_reaction(self, room_items, room_windows, now: float):
         """Read active devices bound in this room without controlling them."""
@@ -1094,6 +1326,10 @@ class SnapshotMixin:
 
         local_day = (
             dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
+        )
+        local_clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        notices = self._notice_context(
+            now, weather, local_day, local_clock.hour * 60 + local_clock.minute
         )
 
         def wash_turn(res) -> tuple[int, str | None, tuple[int, str]] | None:
@@ -1602,6 +1838,8 @@ class SnapshotMixin:
             activity = "rest"
             # Whether the activity is a leisure pick (a cat tree may take its place).
             leisure_pick = False
+            # The step of a calendar glance ("special" when the event lasts all day).
+            calendar_step = None
             # The pet bed this pet has been sleeping in, which it keeps while it can.
             own_run = sleeping_run(member) if member.kind in PET_KINDS else None
             own_bed = own_run["bed"] if own_run else None
@@ -1752,6 +1990,13 @@ class SnapshotMixin:
                     # washbasin, mirror) so none of them is overridden; only the idle
                     # picks below give way. Chores are single-person, pets only watch.
                     activity, target_item = appliance
+                elif notice := self._notice_reaction(
+                    member, room_items, seats, notices
+                ):
+                    # The notice objects come right after the appliances, for the same
+                    # reason: a bounded reaction to a state of the home that no personal
+                    # flow gives way to, and that only the idle picks below give way to.
+                    activity, target_item, calendar_step = notice
                 elif (
                     routine == "rest"
                     and room_windows
@@ -2245,6 +2490,20 @@ class SnapshotMixin:
                     seats.take(target_item, member.id, whole=True)
                 else:
                     activity = "tired_rest" if activity == "sleep" else "sweep"
+            if (
+                notices is not None
+                and human
+                and not pinned
+                and reaction is None
+                and coping is None
+                and activity in ("sleep", "nap")
+                and (clock := notices["alarms"].get(current_room_id)) is not None
+            ):
+                # An alarm time that has just passed wakes people asleep or napping in that
+                # room (their bed having been settled above). It lasts as long as the alarm
+                # window and is a plan of the moment only: nothing is saved, and afterwards
+                # the usual routine decides again.
+                activity, target_item = WAKE_ALARM, clock
             reservation = (
                 "sit"
                 if activity in ("hot_rest", "tired_rest") and target_item is None
@@ -2451,6 +2710,7 @@ class SnapshotMixin:
                     WASHBASIN,
                     *AIR_KINDS,
                     HEATER,
+                    *NOTICE_KINDS,
                 ) or activity in (
                     "music",
                     "vacuum",
@@ -2526,6 +2786,9 @@ class SnapshotMixin:
                     "shower_step": shower_step,
                     "toilet_step": toilet_step,
                     "pet_bed_step": pet_bed_step,
+                    "calendar_step": calendar_step
+                    if activity == LOOK_CALENDAR
+                    else None,
                     "cat_tree_step": cat_tree_step,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,

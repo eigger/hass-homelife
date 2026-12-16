@@ -14,6 +14,9 @@ const LINK_DOMAINS = [
   "lock",
   "humidifier",
   "vacuum",
+  "event",
+  "calendar",
+  "weather",
 ];
 
 const DEFAULT_DOMAIN_BY_KIND = {
@@ -33,6 +36,12 @@ const DEFAULT_DOMAIN_BY_KIND = {
   charging_station: "sensor",
   dryer: "sensor",
   dishwasher: "sensor",
+  doorbell: "event",
+  mailbox: "binary_sensor",
+  wall_calendar: "calendar",
+  alarm_clock: "sensor",
+  umbrella_stand: "weather",
+  battery_box: "sensor",
   tv: "media_player",
   plant: "sensor",
 };
