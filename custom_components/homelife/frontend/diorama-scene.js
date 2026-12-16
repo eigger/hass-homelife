@@ -128,6 +128,7 @@ export class Diorama3DRenderer {
     this.splashInstances = [];
     this.sunbeams = [];
     this.breezeFX = [];
+    this.pulseFX = [];
     this.animatedTails = [];
     this.cloudMeshes = [];
     this.cloudMats = [];

@@ -181,6 +181,9 @@ REFILL_BOWL = "refill_bowl"
 HUMIDIFIER = "humidifier"
 THERMOMETER = "thermometer"
 FAN = "fan"
+# A circulator is a fan of its own kind: the same coping option and airflow reaction.
+CIRCULATOR = "circulator"
+FAN_KINDS = (FAN, CIRCULATOR)
 REFILL_WATER = "refill_water"
 EMPTY_TANK = "empty_tank"
 TANK_PERIOD = 400
@@ -188,7 +191,12 @@ TANK_TURNS = 2
 # How long (seconds) a resident looks at a thermometer before just waiting it out.
 THERMOMETER_GLANCE = 60.0
 # Air objects are not seats and not leisure destinations.
-AIR_KINDS = (THERMOMETER, HUMIDIFIER, FAN)
+AIR_KINDS = (THERMOMETER, HUMIDIFIER, *FAN_KINDS)
+# Warmth and charging objects (O-11c) are not seats and not leisure destinations either.
+HEATER = "heater"
+ELECTRIC_BLANKET = "electric_blanket"
+CHARGING_STATION = "charging_station"
+WARM_KINDS = (HEATER, ELECTRIC_BLANKET, CHARGING_STATION)
 NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
@@ -197,7 +205,7 @@ NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
 # offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
 AMBIENT_PERIOD = 8
-AMBIENT_TURNS = {"warm_floor": 2, "fresh_air": 1, "watch_machine": 1}
+AMBIENT_TURNS = {"warm_floor": 2, "warm_hands": 2, "fresh_air": 1, "watch_machine": 1}
 
 
 def _ambient_due(item_id: str, now: float, activity: str) -> bool:
@@ -296,17 +304,29 @@ def _cat_tree_step(slot: int) -> str | None:
     return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
 
 
-def _pet_spot(items, seats, member, own_bed=None):
+def _pet_spot(items, seats, member, own_bed=None, blankets=frozenset()):
     """Where a pet curls up in a room with a pet bed: a free bed (its own one first),
-    else a free rug; None without any pet bed in the room, so homes without one are
-    untouched, and None when neither is free (the usual places stay)."""
+    else a free electric blanket that is on (or not connected to anything; ``blankets``
+    holds the IDs of those), else a free rug; None without any pet bed or usable
+    blanket in the room, so homes without one are untouched, and None when none of
+    them is free (the usual places stay)."""
     beds = sorted(
         (item for item in items if item.kind == PET_BED),
         key=lambda item: (item.id != own_bed, item.id),
     )
-    if not beds:
+    warm = sorted(
+        (
+            item
+            for item in items
+            if item.kind == ELECTRIC_BLANKET and item.id in blankets
+        ),
+        key=lambda item: item.id,
+    )
+    if not beds and not warm:
         return None
-    free = next((item for item in beds if not seats.full(item, member.id)), None)
+    free = next(
+        (item for item in (*beds, *warm) if not seats.full(item, member.id)), None
+    )
     if free is not None:
         return free
     return next(
@@ -417,6 +437,7 @@ def _leisure_target(
     refill=frozenset(),
     own_bed=None,
     tanks=None,
+    blankets=frozenset(),
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -436,6 +457,7 @@ def _leisure_target(
             WASHBASIN,
             "toilet",
             *AIR_KINDS,
+            *WARM_KINDS,
         )
         and not (member.kind in PET_KINDS and item.kind == "shower_booth")
         and not seats.full(item, member.id)
@@ -508,7 +530,7 @@ def _leisure_target(
             ]
             bed = next((i for i in beds if i.kind == "bed"), beds[0] if beds else None)
             # A pet naps in a pet bed (or on a rug) when its room has one.
-            spot = _pet_spot(items, seats, member, own_bed) if pet else None
+            spot = _pet_spot(items, seats, member, own_bed, blankets) if pet else None
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
             can_nap = (
                 not member.kind.startswith("person_") or bool(choices) or turn % 3 == 1
@@ -673,6 +695,18 @@ class SnapshotMixin:
         if state.state in NO_REAL_STATE:
             return None
         domain, value = state.domain, state.state
+        if item.kind == HEATER:
+            # A heater only ever warms hands: a switch that is on, or a climate that is
+            # heating (not idle or off). Any other entity of the device says nothing.
+            if domain == "switch" and value == STATE_ON:
+                return "warm_hands"
+            if (
+                domain == "climate"
+                and value == "heat"
+                and state.attributes.get("hvac_action") not in ("idle", "off")
+            ):
+                return "warm_hands"
+            return None
         if domain == "vacuum" and value == "cleaning":
             return "vacuum"
         if domain == "media_player" and value == "playing":
@@ -682,7 +716,7 @@ class SnapshotMixin:
             return "fresh_air" if value == "on" else None
         if domain == "fan" and value == "on":
             return "airflow"
-        if domain == "switch" and item.kind == FAN and value == "on":
+        if domain == "switch" and item.kind in FAN_KINDS and value == "on":
             return "airflow"
         if domain == "climate" and value in ("cool", "heat", "fan_only"):
             if state.attributes.get("hvac_action") in ("idle", "off"):
@@ -757,7 +791,14 @@ class SnapshotMixin:
                 and _ambient_due(item.id, now, activity)
             ):
                 found.setdefault(activity, item)
-        for activity in ("vacuum", "music", "airflow", "warm_floor", "fresh_air"):
+        for activity in (
+            "vacuum",
+            "music",
+            "airflow",
+            "warm_floor",
+            "warm_hands",
+            "fresh_air",
+        ):
             if activity in found:
                 return activity, found[activity], None
         for opening in room_windows:
@@ -832,6 +873,12 @@ class SnapshotMixin:
                     if self._humidifier_role(item) == "dehumidifier"
                     else REFILL_WATER
                 )
+        # Electric blankets a pet may curl up on: switched on, or not connected to anything.
+        warm_blankets = frozenset(
+            item.id
+            for item in self.apartment.furniture.values()
+            if item.kind == ELECTRIC_BLANKET and self._blanket_usable(item)
+        )
         heat_phases = {
             resident_id: index % feelings.HEAT_REST_PHASES
             for index, resident_id in enumerate(sorted(self.apartment.residents))
@@ -1185,7 +1232,8 @@ class SnapshotMixin:
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             urgent_sleep = member.energy < 25 or (
-                member.planned_activity in ("sleep", "nap") and member.energy < 55
+                member.planned_activity in ("sleep", "nap", "charge")
+                and member.energy < 55
             )
             urgent_food = member.hunger < 30 or (
                 member.planned_activity in ("cook", "snack", EAT_BOWL)
@@ -1731,6 +1779,7 @@ class SnapshotMixin:
                         slot,
                         own_bed=own_bed,
                         tanks=tanks,
+                        blankets=warm_blankets,
                         **leisure,
                     )
                     if activity == "coffee" and slot % 2 == 1:
@@ -1743,6 +1792,7 @@ class SnapshotMixin:
                             no_coffee=True,
                             own_bed=own_bed,
                             tanks=tanks,
+                            blankets=warm_blankets,
                             **leisure,
                         )
                     leisure_pick = True
@@ -2052,7 +2102,7 @@ class SnapshotMixin:
                 # A pet that sleeps where there is a pet bed curls up in a free one
                 # (its own first), else on a free rug; with neither the usual bed
                 # or spot below stays. A sleeping pet's bed is reserved below.
-                spot = _pet_spot(room_items, seats, member, own_bed)
+                spot = _pet_spot(room_items, seats, member, own_bed, warm_blankets)
                 if spot is not None:
                     target_item = spot
                     if spot.kind != PET_BED:
@@ -2075,6 +2125,30 @@ class SnapshotMixin:
                         target_item=target_item,
                     )
                 )
+
+            if (
+                member.kind == "robot"
+                and not pinned
+                and reaction is None
+                and coping is None
+                and activity in ("sleep", "nap")
+                and (
+                    station := next(
+                        (
+                            item
+                            for item in sorted(room_items, key=lambda item: item.id)
+                            if item.kind == CHARGING_STATION
+                            and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                )
+            ):
+                # A robot that would sleep or nap charges at a free station of its room
+                # instead (one robot per station; without one nothing changes). Its
+                # energy recovers exactly as asleep (routine maps charge to sleep).
+                activity, target_item = "charge", station
+                seats.take(station, member.id, whole=True)
 
             # Furniture used for solitary activities is reserved in stable resident-ID order.
             exclusive = {
@@ -2376,7 +2450,14 @@ class SnapshotMixin:
                     "full_length_mirror",
                     WASHBASIN,
                     *AIR_KINDS,
-                ) or activity in ("music", "vacuum", "airflow", "fresh_air"):
+                    HEATER,
+                ) or activity in (
+                    "music",
+                    "vacuum",
+                    "airflow",
+                    "fresh_air",
+                    "warm_hands",
+                ):
                     y = min(84, y + 14)
                 furniture_id = target_item.id
                 furniture_kind = target_item.kind
@@ -2723,6 +2804,10 @@ class SnapshotMixin:
                 options["warm_drink"] = None
             if "bed" in kinds:
                 options["bed_rest"] = None
+            if HEATER in kinds:
+                options["heater"] = None
+            if ELECTRIC_BLANKET in kinds and kinds & {"bed", "sofa"}:
+                options["electric_blanket"] = None
             if THERMOMETER in kinds:
                 options["check_thermometer"] = None
             if other := feelings.better_room(
@@ -2735,7 +2820,7 @@ class SnapshotMixin:
                 options["cool_drink"] = None
             if "air_conditioner" in kinds:
                 options["air_conditioner"] = None
-            if FAN in kinds:
+            if kinds & set(FAN_KINDS):
                 options["fan"] = None
             if THERMOMETER in kinds:
                 options["check_thermometer"] = None
@@ -2823,6 +2908,16 @@ class SnapshotMixin:
         ):
             self._world_dirty = True
 
+    def _blanket_usable(self, item) -> bool:
+        """Whether a pet may lie on an electric blanket: on, or not connected to anything.
+
+        An entity that is unavailable, unknown or off is not "on"; only a real "on"
+        counts (a blanket whose entity does not exist is treated as not connected).
+        """
+        entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return state is None or state.state == STATE_ON
+
     def _humidifier_role(self, item) -> str:
         """ "dehumidifier" when the bound entity says so, else "humidifier"."""
         entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
@@ -2887,8 +2982,26 @@ class SnapshotMixin:
             unit = first("air_conditioner")
             return ("hot_rest", unit) if unit else None
         if kind == "fan":
-            unit = first(FAN)
+            unit = first(*FAN_KINDS)
             return ("hot_rest", unit) if unit else None
+        if kind == "heater":
+            unit = first(HEATER)
+            return ("warm_hands", unit) if unit else None
+        if kind == "electric_blanket":
+            blanket = first(ELECTRIC_BLANKET)
+            spots = [item for item in room_items if item.kind in ("bed", "sofa")]
+            if not blanket or not spots:
+                return None
+            # Under the blanket: the bed or sofa it lies on (else the nearest one).
+            spot = min(
+                spots,
+                key=lambda item: (
+                    (item.x - blanket.x) ** 2 + (item.y - blanket.y) ** 2,
+                    item.kind != "bed",
+                    item.id,
+                ),
+            )
+            return ("sleep", spot) if spot.kind == "bed" else ("nap", spot)
         if kind in ("cold_rest", "hot_rest"):
             return kind, None
         return None

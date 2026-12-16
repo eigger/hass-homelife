@@ -263,7 +263,7 @@ export class SceneCharacterMethods {
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       // Lying on a warm floor (a person stretched out, a pet curled up) is the resting pose on the floor.
-      const sleeping = ["sleep", "nap", "warm_floor"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      const sleeping = ["sleep", "nap", "warm_floor", "charge"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
@@ -285,7 +285,8 @@ export class SceneCharacterMethods {
         if (spot === undefined) onBall = false;
         else ballSeat = spot;
       }
-      const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
+      // A robot lies on its charging station and a pet on an electric blanket as on a bed.
+      const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -445,6 +446,12 @@ export class SceneCharacterMethods {
       if (member.activity === "coffee" && member.coffee_stage === "brew" && member.furniture_id) brewing.add(member.furniture_id);
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setBrewing?.(brewing.has(id));
+    // A station's light pulses only while a robot is charging at it.
+    const charging = new Set();
+    for (const member of world.residents ?? []) {
+      if (member.activity === "charge" && member.furniture_id) charging.add(member.furniture_id);
+    }
+    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setCharging?.(charging.has(id));
     // The tap runs while someone washes hands, face or teeth at the basin, and is off for the towel.
     const running = new Set();
     for (const member of world.residents ?? []) {

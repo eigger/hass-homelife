@@ -9,7 +9,13 @@ export const FURNITURE_WALL_CLEARANCE = 0.10;
 export const PLACED_LAMP_DIAMETER = 0.21;
 
 export function isFloorCovering(kind) {
-  return kind === "rug" || kind === "runner_rug";
+  return kind === "rug" || kind === "runner_rug" || kind === "electric_blanket";
+}
+
+// Pieces only collide with pieces of their own layer: a blanket lies on a bed or sofa, so it
+// overlaps them and rugs; only other blankets are in its way.
+export function placementLayer(kind) {
+  return kind === "electric_blanket" ? "blanket" : kind === "rug" || kind === "runner_rug" ? "rug" : "floor";
 }
 
 export function furnitureFootprint(size, space) {
@@ -48,7 +54,7 @@ export function furniturePlacementError(world, draft, lamp) {
   for (const item of furnitureIncludingPlacedLamp(world, lamp)) {
     const otherSize = world.furniture_sizes?.[item.kind];
     if ((!otherSize && item.kind !== "lamp") || item.room_id !== space.id || item.id === draft.objectId
-        || isFloorCovering(item.kind) !== isFloorCovering(draft.kind)) continue;
+        || placementLayer(item.kind) !== placementLayer(draft.kind)) continue;
     const other = furnitureRect(space, otherSize, item.x, item.y, world.rotations?.[item.id]);
     if (Math.abs(rect.x - other.x) + 1e-9 < rect.halfWidth + other.halfWidth
         && Math.abs(rect.y - other.y) + 1e-9 < rect.halfDepth + other.halfDepth) return "furniture_overlaps";

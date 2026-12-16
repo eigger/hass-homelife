@@ -57,7 +57,7 @@ class ResidentsMixin:
         activity = view["activity"]
         # Where they are now, which is not always the room they were assigned to.
         room_id = view["current_room_id"]
-        if activity in ("sleep", "nap"):
+        if activity in ("sleep", "nap", "charge"):
             reaction = "sleepy"
         elif activity in ("desk", "chair", "read") and action == "greet":
             reaction = "reading"

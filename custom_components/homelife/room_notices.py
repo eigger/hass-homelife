@@ -105,7 +105,11 @@ class NoticesMixin:
     def _awake_residents(self, now: float) -> list[dict[str, Any]]:
         infos = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
         return sorted(
-            (item for item in infos if item["activity"] not in ("sleep", "nap")),
+            (
+                item
+                for item in infos
+                if item["activity"] not in ("sleep", "nap", "charge")
+            ),
             key=lambda item: item["id"],
         )
 

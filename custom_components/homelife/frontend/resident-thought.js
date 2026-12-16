@@ -73,6 +73,8 @@ export function residentThought(member) {
   if (member.cat_tree_step) return `cat_tree_${member.cat_tree_step}`;
   // Throwing, chasing and fetching the ball are what they are doing right now.
   if (member.ball_step) return `ball_${member.ball_step}`;
+  // A robot on its charging station is charging, however low its energy still is.
+  if (member.activity === "charge") return "charge";
   if (member.mood && Number.isFinite(member.mood.valence) && member.mood.valence < -0.5) return "unsettled";
   const needs = member.needs;
   if (needs && Number.isFinite(needs.energy) && needs.energy < 30) return "sleepy";
@@ -100,7 +102,7 @@ export function residentThought(member) {
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";
   if (member.activity === "fresh_air") return member.furniture_kind === "air_purifier" ? "clean_air" : "fresh_air";
-  if (["warm_floor", "refill_water", "empty_tank"].includes(member.activity)) return member.activity;
+  if (["warm_floor", "warm_hands", "refill_water", "empty_tank"].includes(member.activity)) return member.activity;
   if (member.activity === "social") return "social";
   return "resting";
 }

@@ -326,6 +326,10 @@ export class SceneCameraRenderMethods {
           fx.mesh.position.z = fx.baseZ + p * 0.28;
         }
       }
+      // A charging station's light breathes while a robot charges at it.
+      for (const fx of this.pulseFX ?? []) {
+        if (fx.active) fx.mat.emissiveIntensity = 0.55 + 0.45 * Math.sin(t * 3.4);
+      }
       if (this.lampPulseMat) {
         this.lampPulseMat.opacity = 0.42 + 0.42 * (0.5 + 0.5 * Math.sin(t * 3.4));
       }
