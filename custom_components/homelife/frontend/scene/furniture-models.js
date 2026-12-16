@@ -11,6 +11,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "coffee_machine",
   "full_length_mirror",
   "pet_bowl",
+  "pet_bed",
   "table",
   "dining_table",
   "side_table",
@@ -693,6 +694,40 @@ function buildPetBowl(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A round pet cushion on the floor: a plump rim around a flat soft middle. The
+// resident anchor is the middle of the cushion, so a pet circles and curls up
+// right in it.
+const PET_BED_TOP = 0.058;
+
+function buildPetBed(ctx, g, targetW, targetD, ghost) {
+  const radius = Math.max(0.15, Math.min(targetW, targetD) * 0.47);
+  const rimR = Math.min(0.06, radius * 0.3);
+  if (!ghost) ctx._addShadowBlob(g, radius * 2.6, radius * 2.6, 0, 0, 0.5);
+  const rimMat = ctx._stdMat("#c98a6b", 0.9);
+  const padMat = ctx._stdMat("#f1e3cf", 0.95);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.9, radius * 0.94, 0.03, 28), padMat);
+  base.position.y = 0.015;
+  base.receiveShadow = true;
+  g.add(base);
+  // The rim is a squashed torus, plump rather than a round tube.
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius - rimR, rimR, 12, 36), rimMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.z = 0.8;
+  rim.position.y = rimR * 0.8;
+  rim.castShadow = true;
+  rim.receiveShadow = true;
+  g.add(rim);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius - rimR * 1.1, radius - rimR * 1.1, 0.03, 28), padMat);
+  pad.position.y = PET_BED_TOP - 0.015;
+  pad.receiveShadow = true;
+  g.add(pad);
+  return {
+    liveTarget: null,
+    height: rimR * 1.7,
+    residentAnchor: { x: 0, y: PET_BED_TOP, z: 0, yaw: 0 },
+  };
+}
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1083,6 +1118,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
+  if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
   if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);

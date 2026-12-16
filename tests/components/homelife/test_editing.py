@@ -1786,3 +1786,27 @@ async def test_pet_bowl_can_be_added_rotated_and_removed(hass, entry, hass_ws_cl
     assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
     apartment = (await _room(await hass_ws_client()))["apartment"]
     assert item_id not in apartment["bowls"]
+
+
+async def test_pet_bed_can_be_added_rotated_and_removed(hass, entry, hass_ws_client):
+    """The pet bed follows the catalogue like any small floor piece."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind="pet_bed", x=30, y=75
+    )
+    assert added["success"]
+    item_id = added["result"]["item_id"]
+    assert (await _command(client, "rotate_furniture", item_id=item_id, rotation=90))[
+        "success"
+    ]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["furniture_sizes"]["pet_bed"] == [14, 14]
+    assert any(
+        item["id"] == item_id and item["kind"] == "pet_bed"
+        for item in apartment["furniture"]
+    )
+    assert apartment["rotations"][item_id] == 90
+    assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert all(item["id"] != item_id for item in apartment["furniture"])
+    assert item_id not in apartment["rotations"]

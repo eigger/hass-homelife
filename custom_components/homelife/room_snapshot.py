@@ -115,6 +115,42 @@ BOWL_LOW = 95
 EAT_BOWL = "eat_bowl"
 REFILL_BOWL = "refill_bowl"
 
+# A pet bed: a pet that sleeps or naps in a room that has one curls up in a free one
+# (else on a free rug, else as it always did). Arriving it circles once, then curls up
+# for as long as it sleeps; the first tick after it wakes, if it stays idle, it
+# stretches at the bed. The steps are derived from a small unsaved log of the sleep.
+PET_BED_STEPS = ("circle", "curl", "stretch")
+# What a pet that has just woken may replace with a stretch: only idle choices.
+STRETCH_AFTER = frozenset({"rest", "play", "groom", "window"})
+PET_BED = "pet_bed"
+# Plan ticks a sleeping pet may miss without starting its sleep over.
+BED_GAP = 3
+RUG_KINDS = ("rug", "runner_rug")
+
+
+def _pet_spot(items, seats, member, own_bed=None):
+    """Where a pet curls up in a room with a pet bed: a free bed (its own one first),
+    else a free rug; None without any pet bed in the room, so homes without one are
+    untouched, and None when neither is free (the usual places stay)."""
+    beds = sorted(
+        (item for item in items if item.kind == PET_BED),
+        key=lambda item: (item.id != own_bed, item.id),
+    )
+    if not beds:
+        return None
+    free = next((item for item in beds if not seats.full(item, member.id)), None)
+    if free is not None:
+        return free
+    return next(
+        (
+            item
+            for item in items
+            if item.kind in RUG_KINDS and not seats.full(item, member.id)
+        ),
+        None,
+    )
+
+
 CHORES = {
     "plant": "water_plant",
     "washer": "laundry",
@@ -207,6 +243,7 @@ def _leisure_target(
     windows=False,
     no_coffee=False,
     refill=frozenset(),
+    own_bed=None,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -216,7 +253,7 @@ def _leisure_target(
     free = [
         item
         for item in items
-        if item.kind != "pet_bowl" and not seats.full(item, member.id)
+        if item.kind not in ("pet_bowl", PET_BED) and not seats.full(item, member.id)
     ]
     pet = member.kind in PET_KINDS
     # A computer in use is still chosen when a free desk is left to read at.
@@ -268,9 +305,12 @@ def _leisure_target(
                 or (i.kind == "armchair" and not pet)
             ]
             bed = next((i for i in beds if i.kind == "bed"), beds[0] if beds else None)
+            # A pet naps in a pet bed (or on a rug) when its room has one.
+            spot = _pet_spot(items, seats, member, own_bed) if pet else None
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
             if bed and (member.energy < 65 or quiet_break):
-                return "nap", bed
+                # The pet bed only changes where the nap is, never whether.
+                return "nap", spot or bed
             if windows and turn % 3 == 0:
                 return "window", None
             if not choices and (member.energy < 60 or quiet_break):
@@ -482,6 +522,49 @@ class SnapshotMixin:
         meals: dict[str, set[str]] = {}
         pours: dict[str, str] = {}
 
+        # Pet beds. ``bed_log`` (not saved) remembers each pet's last sleep at a pet
+        # bed: {pet ID: {"bed", "state" ("sleep" or "stretch"), "since", "last",
+        # "prev"}}, with plan slots as the clock. Every decision of a slot is taken
+        # from the record as it stood before the slot (``prev`` once the slot has
+        # written its own), and the first plan tick of a slot that has something to
+        # record writes it and freezes it: later re-plans of the slot (each read of
+        # the world advances needs and plans again, which can flip a pet between
+        # asleep and awake within one slot) never rewrite it, so a pet cannot
+        # circle or stretch twice in a row. What a re-plan of the same slot shows
+        # can still differ from the first (it may wake, or not), as for any
+        # activity; the step it shows is always the one the record gives.
+        pet_beds = {
+            item.id: item
+            for item in self.apartment.furniture.values()
+            if item.kind == PET_BED
+        }
+        bed_log = getattr(self, "_bed_log", None)
+        if bed_log is None:
+            bed_log = self._bed_log = {}
+        bed_updates: dict[str, dict | None] = {}
+
+        def bed_record(res) -> dict | None:
+            """The pet's sleep record as it stood before this slot."""
+            entry = bed_log.get(res.id)
+            if entry and entry["last"] == slot_base:
+                entry = entry["prev"]
+            if entry and entry["bed"] in pet_beds:
+                return entry
+            return None
+
+        def sleeping_run(res) -> dict | None:
+            """The pet's sleep at a pet bed that reaches into this slot, if any.
+
+            A pet whose last plan still says it sleeps keeps its run over a few
+            missed plan ticks (a late timer), so it does not circle afresh."""
+            entry = bed_record(res)
+            if not entry or entry["state"] != "sleep":
+                return None
+            asleep = res.planned_activity in ("sleep", "nap")
+            if entry["last"] >= slot_base - (BED_GAP if asleep else 1):
+                return entry
+            return None
+
         def logged(bowl_id: str) -> dict:
             entry = bowl_log.get(bowl_id)
             if entry and entry["slot"] == slot_base:
@@ -551,14 +634,16 @@ class SnapshotMixin:
             )
 
         # Pinned residents choose first so nobody takes their desk; a turn at the
-        # mirror or a meal at a bowl that is under way keeps its place before a new
-        # one starts (or a refill: the pourer waits for the next turn, not the eater).
+        # mirror, a meal at a bowl or a sleep in a pet bed that is under way keeps its
+        # place before a new one starts (or a refill: the pourer waits for the next
+        # turn, not the eater).
         for member in sorted(
             self.apartment.residents.values(),
             key=lambda item: (
                 not self._onboarding_pinned(item),
                 not continuing_turn(item),
                 not continuing_meal(item),
+                not (item.kind in PET_KINDS and sleeping_run(item)),
                 item.id,
             ),
         ):
@@ -662,6 +747,24 @@ class SnapshotMixin:
                 ]
                 if mirrors and all(item.room_id != current_room_id for item in mirrors):
                     current_room_id = mirrors[0].room_id
+            if (
+                member.kind in PET_KINDS
+                and member.planned_activity in ("sleep", "nap")
+                and not urgent_food
+                and not pinned
+                and reaction is None
+                and not member.refuge
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+                and (run := sleeping_run(member))
+                and pet_beds[run["bed"]].room_id in self.apartment.spaces
+            ):
+                # A pet asleep in a pet bed stays in its room when the schedule
+                # sends it visiting for a tick; otherwise it would circle again
+                # on coming back. Only the plan is held: shared-time accounting
+                # (advance_social) keeps the schedule's room rule, so that tick
+                # counts with the schedule's room (as for a refuge or a meal).
+                current_room_id = pet_beds[run["bed"]].room_id
             if refuge_ended and update_plan:
                 # The hold ended (or its room is gone): the room that was left
                 # is not an order any more, or the resident would be sent back
@@ -749,6 +852,9 @@ class SnapshotMixin:
             target_item = None
             target_window = None
             activity = "rest"
+            # The pet bed this pet has been sleeping in, which it keeps while it can.
+            own_run = sleeping_run(member) if member.kind in PET_KINDS else None
+            own_bed = own_run["bed"] if own_run else None
             # A free mirror in this room, for the turn this tick belongs to.
             mirror = None
             if wants_mirror:
@@ -801,6 +907,8 @@ class SnapshotMixin:
                 and member.energy < 90
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
+                # Only a human bed starts this (a pet bed changes where a pet
+                # sleeps, never when); a pet is moved to a pet bed below.
                 target_item = beds[0]
                 activity = "sleep"
             else:
@@ -851,12 +959,18 @@ class SnapshotMixin:
                         else frozenset(),
                     )
                     activity, target_item = _leisure_target(
-                        room_items, seats, member, slot, **leisure
+                        room_items, seats, member, slot, own_bed=own_bed, **leisure
                     )
                     if activity == "coffee" and slot % 2 == 1:
                         # Nobody starts a coffee at the sip: pick something else.
                         activity, target_item = _leisure_target(
-                            room_items, seats, member, slot, no_coffee=True, **leisure
+                            room_items,
+                            seats,
+                            member,
+                            slot,
+                            no_coffee=True,
+                            own_bed=own_bed,
+                            **leisure,
                         )
             seat_index: int | None = None
             if activity == "tv" and target_item:
@@ -1008,6 +1122,32 @@ class SnapshotMixin:
                         levels[bowl.id] = max(0, levels[bowl.id] - BOWL_BITE)
                     meals.setdefault(bowl.id, set()).add(member.id)
 
+            if (
+                member.kind in PET_KINDS
+                and not pinned
+                and reaction is None
+                and coping is None
+                and (
+                    (
+                        activity == "sleep"
+                        and (
+                            target_item is None or target_item.kind in ("bed", PET_BED)
+                        )
+                    )
+                    or (activity == "nap" and target_item is None)
+                )
+            ):
+                # A pet that sleeps where there is a pet bed curls up in a free one
+                # (its own first), else on a free rug; with neither the usual bed
+                # or spot below stays. A sleeping pet's bed is reserved below.
+                spot = _pet_spot(room_items, seats, member, own_bed)
+                if spot is not None:
+                    target_item = spot
+                    if spot.kind != PET_BED:
+                        activity = "nap"
+                    if activity == "nap":
+                        seats.take(spot, member.id, whole=True)
+
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
                     self._cope_with_darkness(
@@ -1081,6 +1221,62 @@ class SnapshotMixin:
                         and not coping
                     ):
                         activity = "snack"
+            pet_bed_step = None
+            if member.kind in PET_KINDS:
+                run = sleeping_run(member)
+                new_record = None
+                if (
+                    target_item is not None
+                    and target_item.kind == PET_BED
+                    and activity in ("sleep", "nap")
+                ):
+                    since = (
+                        run["since"] if run and run["bed"] == target_item.id else None
+                    )
+                    since = slot_base if since is None else since
+                    pet_bed_step = "circle" if since == slot_base else "curl"
+                    new_record = {
+                        "bed": target_item.id,
+                        "state": "sleep",
+                        "since": since,
+                        "last": slot_base,
+                    }
+                elif (
+                    run
+                    # A slot whose first plan already recorded a sleep is not
+                    # followed by a stretch in the same slot (a re-plan may wake).
+                    and not (
+                        bed_log.get(member.id, {}).get("last") == slot_base
+                        and bed_log[member.id]["state"] == "sleep"
+                    )
+                    and run["last"] == slot_base - 1
+                    and pet_beds[run["bed"]].room_id == current_room_id
+                    and activity in STRETCH_AFTER
+                    and seat_index is None
+                    and not (pinned or reaction or coping or climate_axis)
+                    and not (urgent_sleep or urgent_food or urgent_fun)
+                    and not seats.full(pet_beds[run["bed"]], member.id)
+                ):
+                    # Just woken and idle: stretch at the bed before moving on.
+                    target_item = pet_beds[run["bed"]]
+                    target_window = None
+                    activity = "rest"
+                    seats.take(target_item, member.id)
+                    pet_bed_step = "stretch"
+                    new_record = {
+                        "bed": target_item.id,
+                        "state": "stretch",
+                        "since": run["since"],
+                        "last": slot_base,
+                    }
+                if new_record is not None:
+                    before = bed_record(member)
+                    new_record["prev"] = (
+                        {k: v for k, v in before.items() if k != "prev"}
+                        if before
+                        else None
+                    )
+                bed_updates[member.id] = new_record
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.
                 climate_coped = False if climate_coped is not None else None
@@ -1212,6 +1408,7 @@ class SnapshotMixin:
                     else None,
                     "coffee_stage": coffee_stage if activity == "coffee" else None,
                     "mirror_step": mirror_step if activity == "mirror" else None,
+                    "pet_bed_step": pet_bed_step,
                     "comfort": comfort,
                     "coping": coping,
                     "adaptation": feelings.adaptation_summary(member),
@@ -1243,6 +1440,7 @@ class SnapshotMixin:
                 and not reaction
                 and not coping
                 and activity not in ("sleep", "nap", "bathe")
+                and pet_bed_step != "stretch"
             ):
                 awake.append((member, result[-1]))
             if update_plan and not pinned:
@@ -1271,6 +1469,22 @@ class SnapshotMixin:
                         or (before > BOWL_LOW) != (level > BOWL_LOW)
                     ):
                         self._world_dirty = True
+            # The first plan tick of a slot that records something freezes it.
+            for pet_id, record in bed_updates.items():
+                written = bed_log.get(pet_id)
+                if record is not None and (
+                    written is None or written["last"] != slot_base
+                ):
+                    bed_log[pet_id] = record
+            for pet_id in [
+                key
+                for key, entry in bed_log.items()
+                if key not in self.apartment.residents
+                or entry["bed"] not in pet_beds
+                or entry["last"] < slot_base - BED_GAP
+                or (entry["state"] == "stretch" and entry["last"] < slot_base)
+            ]:
+                del bed_log[pet_id]
             # Only a plan tick moves the memory: repeated reads of the same
             # state then give identical seats however often they happen.
             self._seat_memory = {
@@ -1287,7 +1501,7 @@ class SnapshotMixin:
             for item in self.apartment.furniture.values()
             if item.kind in LEISURE_ACTIVITIES
             or item.kind in CHORES
-            or item.kind in ("bed", "tv", "fridge", "pet_bowl")
+            or item.kind in ("bed", "tv", "fridge", "pet_bowl", PET_BED)
         }
         destinations.update(res.room_id for res in self.apartment.residents.values())
         return [key for key in self.apartment.spaces if key in destinations]

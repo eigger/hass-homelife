@@ -1091,6 +1091,59 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_pourer"));
+    // Pet bed: the cat circles on the cushion, curls up in the middle of it, then stretches.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_petbed", kind: "pet_bed", room_id: "home", x: 86, y: 56 });
+      state.furniture_sizes.pet_bed = [14, 14];
+      state.residents.push({
+        id: "r_sleeper", kind: "cat", name: "Nabi", current_room_id: "home", activity: "sleep", furniture_id: "f_petbed",
+        furniture_kind: "pet_bed", pet_bed_step: "circle", x: 86, y: 56, seat_index: null, color: "#c9a27a", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    const bedState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const bed = renderer.furnitureGroups.get("f_petbed")?.group;
+      const info = renderer.residentGroups.get("r_sleeper");
+      const rig = info?.group.userData.rig;
+      return info && bed ? {
+        step: info.petBedStep, sleeping: info.sleeping, walking: Boolean(info.walk), furnitureId: info.furnitureId,
+        offset: Math.hypot(info.group.position.x - bed.position.x, info.group.position.z - bed.position.z),
+        height: info.group.position.y, bedY: bed.position.y,
+        bodyYaw: rig.petPose.body.rotation.y, bodyPitch: rig.petPose.body.rotation.x, headY: rig.petPose.head.position.y, frontLeg: rig.legs[0].rotation.x,
+      } : null;
+    });
+    const waitForStep = (step) => page.waitForFunction((wanted) => {
+      const sleeper = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("r_sleeper");
+      return sleeper?.petBedStep === wanted && sleeper.furnitureId === "f_petbed" && !sleeper.walk;
+    }, step);
+    await waitForStep("circle");
+    let petBed = await bedState();
+    assert.ok(!petBed.sleeping && petBed.offset < 0.08 && Math.abs(petBed.bodyYaw) > 0.3, JSON.stringify(petBed));
+    await page.evaluate(() => {
+      const sleeper = window.fixture.state.apartment.residents.find(({ id }) => id === "r_sleeper");
+      sleeper.pet_bed_step = "curl";
+      window.fixture.publish();
+    });
+    await waitForStep("curl");
+    const curled = await bedState();
+    assert.ok(curled.sleeping && curled.offset < 0.12 && curled.headY < 0.15 && curled.bodyYaw === 0, JSON.stringify(curled));
+    await page.evaluate(() => {
+      const sleeper = window.fixture.state.apartment.residents.find(({ id }) => id === "r_sleeper");
+      Object.assign(sleeper, { activity: "rest", pet_bed_step: "stretch" });
+      window.fixture.publish();
+    });
+    await waitForStep("stretch");
+    const stretched = await bedState();
+    assert.ok(!stretched.sleeping && stretched.bodyPitch > 0.25 && stretched.frontLeg < -0.8 && stretched.offset < 0.12, JSON.stringify(stretched));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.residents = state.residents.filter(({ id }) => id !== "r_sleeper");
+      state.furniture = state.furniture.filter(({ id }) => id !== "f_petbed");
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("r_sleeper"));
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();
