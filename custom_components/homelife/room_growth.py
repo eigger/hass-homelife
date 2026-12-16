@@ -30,7 +30,7 @@ LIGHT_ACTIVITIES = frozenset(
         "music",
     }
 )
-ASLEEP = frozenset({"sleep", "nap"})
+ASLEEP = frozenset({"sleep", "nap", "charge"})
 
 
 class GrowthMixin:

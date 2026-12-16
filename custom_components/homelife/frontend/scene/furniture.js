@@ -52,6 +52,7 @@ export class SceneFurnitureMethods {
         if (modelBuilt.setShowering) g.userData.setShowering = modelBuilt.setShowering;
         if (modelBuilt.showerApproach) g.userData.showerApproach = modelBuilt.showerApproach;
         if (modelBuilt.setRunning) g.userData.setRunning = modelBuilt.setRunning;
+        if (modelBuilt.setCharging) g.userData.setCharging = modelBuilt.setCharging;
         if (modelBuilt.setLevel) g.userData.setLevel = modelBuilt.setLevel;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;
       } else if (kind === "rug" || kind === "runner_rug") {

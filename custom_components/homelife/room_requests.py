@@ -638,7 +638,7 @@ class RequestsMixin:
                     reading_real=reading_ok,
                     quiet=quiet,
                     present=present,
-                    awake=info["activity"] not in ("sleep", "nap"),
+                    awake=info["activity"] not in ("sleep", "nap", "charge"),
                     pinned=self._onboarding_pinned(member),
                     catching_up=catching_up,
                     already_met=met,
@@ -790,7 +790,7 @@ class RequestsMixin:
             changed = True
         standing = rules.Standing(
             resident_exists=member is not None and info is not None,
-            asleep=bool(info and info["activity"] in ("sleep", "nap")),
+            asleep=bool(info and info["activity"] in ("sleep", "nap", "charge")),
             feeling=bool(signal and signal.feeling),
             away_seconds=away,
             device_ok=self._request_device_ok(req),

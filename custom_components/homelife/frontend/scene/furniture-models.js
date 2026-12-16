@@ -14,6 +14,10 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "thermometer",
   "humidifier",
   "fan",
+  "circulator",
+  "heater",
+  "electric_blanket",
+  "charging_station",
   "dryer",
   "dishwasher",
   "water_purifier",
@@ -1086,6 +1090,151 @@ function buildFan(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+// A small desktop circulator: a round foot, a short neck, and a round head tilted upward so the air
+// travels across the room. Same breeze as the pedestal fan while the bound entity is on.
+function buildCirculator(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.34, 0.34, 0, 0, 0.5);
+  const body = ctx._stdMat("#dfe5e8", 0.5);
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.115, 0.04, 20), body);
+  foot.position.y = 0.02;
+  g.add(foot);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.12, 12), ctx.kit.matMetalDark);
+  neck.position.y = 0.1;
+  g.add(neck);
+  const head = new THREE.Group();
+  head.position.set(0, 0.25, 0);
+  head.rotation.x = -0.5;
+  g.add(head);
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 24), body);
+  shell.rotation.x = Math.PI / 2;
+  head.add(shell);
+  const grille = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.008, 6, 26), ctx.kit.matStainless);
+  grille.position.z = 0.055;
+  head.add(grille);
+  const bladeMat = ctx._stdMat("#8fb6c9", 0.4);
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.006), bladeMat);
+    const angle = (i * Math.PI * 2) / 3 + 0.3;
+    blade.position.set(Math.cos(angle) * 0.06, Math.sin(angle) * 0.06, 0.04);
+    blade.rotation.z = angle;
+    head.add(blade);
+  }
+  let breezeGroup = null;
+  if (!ghost) {
+    breezeGroup = new THREE.Group();
+    breezeGroup.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const material = new THREE.MeshBasicMaterial({ color: "#d8f1ff", transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+      const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.03), material);
+      ribbon.position.set(0, 0.3 + (i - 1) * 0.06, 0.2 + i * 0.08);
+      breezeGroup.add(ribbon);
+      ctx.breezeFX?.push({ mesh: ribbon, mat: material, baseZ: 0.2 + i * 0.08, phase: i * 1.3 });
+    }
+    g.add(breezeGroup);
+  }
+  return {
+    liveTarget: { kind: "fan", breezeGroup },
+    height: 0.4,
+    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+  };
+}
+
+// An electric space heater: a boxy cream body on two feet with a front grille whose bars glow orange
+// while the bound switch is on (or the climate heats). Residents stand in front of it, hands out.
+function buildHeater(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.42, 0.28, 0, 0, 0.5);
+  const body = ctx._stdMat("#e9e3d6", 0.5);
+  for (const side of [-1, 1]) ctx._addBox(g, 0.05, 0.03, 0.14, side * 0.12, 0.015, 0, ctx.kit.matMetalDark, false, false);
+  ctx._addRoundedBox(g, 0.32, 0.4, 0.12, 0, 0.23, 0, body, 0.035);
+  ctx._addBox(g, 0.26, 0.26, 0.012, 0, 0.26, 0.062, ctx.kit.matMetalDark, false, false);
+  const elementMat = new THREE.MeshStandardMaterial({ color: "#6b6b6b", emissive: "#000000", emissiveIntensity: 0, roughness: 0.5 });
+  for (let i = 0; i < 4; i++) ctx._addBox(g, 0.22, 0.022, 0.014, 0, 0.17 + i * 0.065, 0.07, elementMat, false, false);
+  const knobMat = ctx._stdMat("#8a5a3a", 0.6);
+  ctx._addBox(g, 0.04, 0.04, 0.02, -0.09, 0.42, 0.06, knobMat, false, false);
+  let glow = null;
+  if (!ghost) {
+    glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.34, 0.3),
+      new THREE.MeshBasicMaterial({ color: "#ff9a4d", transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    glow.position.set(0, 0.26, 0.16);
+    glow.visible = false;
+    g.add(glow);
+  }
+  const setOn = (on) => {
+    elementMat.color.set(on ? "#ff8a3d" : "#6b6b6b");
+    elementMat.emissive.set(on ? "#ff5a1e" : "#000000");
+    elementMat.emissiveIntensity = on ? 1.1 : 0;
+    if (glow) glow.visible = Boolean(on);
+  };
+  return {
+    liveTarget: { kind: "heater", setOn },
+    height: 0.45,
+    residentAnchor: { x: 0, y: 0, z: 0.32, yaw: Math.PI },
+  };
+}
+
+// An electric blanket: a thin quilted pad that lies on a bed or a sofa (a floor-covering layer, so it
+// may overlap them), with a cable and a small controller whose light is lit while the bound switch is on.
+// A pet that curls up on it lies at the pad's height.
+export const BLANKET_TOP = 0.32;
+
+function buildElectricBlanket(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.4, targetW * 0.96);
+  const d = Math.max(0.4, targetD * 0.96);
+  const padMat = new THREE.MeshStandardMaterial({ color: "#c9806f", emissive: "#000000", emissiveIntensity: 0, roughness: 0.92 });
+  ctx._addRoundedBox(g, w, 0.025, d, 0, BLANKET_TOP - 0.0125, 0, padMat, 0.012, false, true);
+  const stripeMat = ctx._stdMat("#b36b5a", 0.9);
+  for (let i = -2; i <= 2; i++) ctx._addBox(g, 0.014, 0.004, d * 0.94, (i * w) / 5.5, BLANKET_TOP + 0.001, 0, stripeMat, false, false);
+  const boxMat = ctx._stdMat("#f2efe8", 0.5);
+  ctx._addRoundedBox(g, 0.1, 0.03, 0.06, w / 2 - 0.08, BLANKET_TOP + 0.012, d / 2 - 0.06, boxMat, 0.008, false, true);
+  const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  ctx._addBox(g, 0.018, 0.006, 0.018, w / 2 - 0.06, BLANKET_TOP + 0.029, d / 2 - 0.06, ledMat, false, false);
+  const setOn = (on) => {
+    padMat.color.set(on ? "#e0845c" : "#c9806f");
+    padMat.emissive.set(on ? "#ff7a3a" : "#000000");
+    padMat.emissiveIntensity = on ? 0.28 : 0;
+    ledMat.color.set(on ? "#ffb35c" : "#89949e");
+    ledMat.emissive.set(on ? "#ff8a2e" : "#000000");
+    ledMat.emissiveIntensity = on ? 1.2 : 0;
+  };
+  return {
+    liveTarget: { kind: "electric_blanket", setOn },
+    height: BLANKET_TOP,
+    residentAnchor: { x: 0, y: BLANKET_TOP, z: 0, yaw: 0 },
+  };
+}
+
+// A robot charging station: a round dock with a short back post and a status light. The light pulses
+// (the scene animates it) only while a robot charges there; setCharging is driven by the residents.
+function buildChargingStation(ctx, g, targetW, targetD, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.5);
+  const dock = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.035, 24), ctx._stdMat("#cfd6db", 0.5));
+  dock.position.y = 0.0175;
+  dock.receiveShadow = true;
+  g.add(dock);
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.012, 24), ctx.kit.matMetalDark);
+  pad.position.y = 0.041;
+  g.add(pad);
+  ctx._addRoundedBox(g, 0.1, 0.22, 0.05, 0, 0.145, -0.12, ctx._stdMat("#e8ecee", 0.5), 0.02);
+  const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
+  ctx._addBox(g, 0.05, 0.03, 0.012, 0, 0.2, -0.092, ledMat, false, false);
+  const fx = { mat: ledMat, active: false };
+  if (!ghost) ctx.pulseFX?.push(fx);
+  const setCharging = (on) => {
+    fx.active = Boolean(on);
+    ledMat.color.set(on ? "#7dffb0" : "#89949e");
+    ledMat.emissive.set(on ? "#2ee88a" : "#000000");
+    ledMat.emissiveIntensity = on ? 0.9 : 0;
+  };
+  return {
+    liveTarget: null,
+    height: 0.26,
+    residentAnchor: { x: 0, y: 0.05, z: 0.02, yaw: 0 },
+    setCharging,
+  };
+}
+
 // Household appliances (O-11b). Each has a status light, a door glass that tints while a cycle
 // runs and a small "load" (clothes or plates) that shows behind it only then; the scene drives
 // them with applyAppliancePhase() from the bound entity. Nothing here is ever switched by a
@@ -1574,6 +1723,10 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "thermometer") return buildThermometer(ctx, g, targetW, targetD, ghost);
   if (kind === "humidifier") return buildHumidifier(ctx, g, targetW, targetD, ghost);
   if (kind === "fan") return buildFan(ctx, g, targetW, targetD, ghost);
+  if (kind === "circulator") return buildCirculator(ctx, g, targetW, targetD, ghost);
+  if (kind === "heater") return buildHeater(ctx, g, targetW, targetD, ghost);
+  if (kind === "electric_blanket") return buildElectricBlanket(ctx, g, targetW, targetD, ghost);
+  if (kind === "charging_station") return buildChargingStation(ctx, g, targetW, targetD, ghost);
   if (kind === "dryer") return buildDryer(ctx, g, targetW, targetD, ghost);
   if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
   if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);

@@ -18,6 +18,7 @@ NON_HABIT_ACTIVITIES = frozenset(
         "peek_fridge",
         "unload_laundry",
         "unload_dishes",
+        "warm_hands",
     }
 )
 
@@ -72,9 +73,10 @@ def advance_needs(
         if not elapsed:
             return
         # A pet eating from its bowl is a meal like any other: the same recovery
-        # and the same cooking habit, counted once.
-        activity = (
-            "cook" if member.planned_activity == "eat_bowl" else member.planned_activity
+        # and the same cooking habit, counted once. A robot on its charging station
+        # recovers, and builds the habit, exactly as one asleep.
+        activity = {"eat_bowl": "cook", "charge": "sleep"}.get(
+            member.planned_activity, member.planned_activity
         )
         hours = elapsed / 3600
         member.energy = max(

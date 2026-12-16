@@ -78,6 +78,10 @@ FURNITURE_SIZES = {
     "thermometer": (6, 6),
     "humidifier": (12, 12),
     "fan": (14, 14),
+    "circulator": (12, 12),
+    "heater": (14, 12),
+    "electric_blanket": (26, 30),
+    "charging_station": (12, 12),
     "washer": (22, 22),
     "dryer": (22, 22),
     "dishwasher": (20, 20),
@@ -90,6 +94,9 @@ FURNITURE_SIZES = {
 # A pet bowl holds 0-100 portions of food; one that was never touched is full.
 BOWL_FULL = 100
 WALKABLE_FURNITURE = {"rug", "runner_rug"}
+# An electric blanket lies on a bed or a sofa, so it may overlap them (and rugs); only
+# other blankets are in its way. Rugs likewise only meet rugs; everything else is a floor piece.
+BLANKET_KIND = "electric_blanket"
 FURNITURE_WALL_CLEARANCE = 0.10
 OPENING_KINDS = ("window", "patio_door", "entry_door", "door")
 WALL_FINISHES = ("default", "cream", "sage", "blue", "blush", "lavender", "gold")
@@ -1348,6 +1355,13 @@ class Apartment:
         depth = catalog_depth * min(space.height, 3) / 100
         return (depth, width) if rotation % 180 == 90 else (width, depth)
 
+    @staticmethod
+    def _placement_layer(kind: str) -> str:
+        """Pieces only collide with pieces of their own layer."""
+        if kind == BLANKET_KIND:
+            return "blanket"
+        return "rug" if kind in WALKABLE_FURNITURE else "floor"
+
     def _check_furniture_position(
         self,
         room_id: str,
@@ -1389,7 +1403,7 @@ class Apartment:
         ):
             if item.room_id != space.id or item.id == ignore_id:
                 continue
-            if (item.kind in WALKABLE_FURNITURE) != (kind in WALKABLE_FURNITURE):
+            if self._placement_layer(item.kind) != self._placement_layer(kind):
                 continue
             other_width, other_depth = self._furniture_footprint(
                 space, item.kind, self.rotations.get(item.id, 0)

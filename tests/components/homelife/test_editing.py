@@ -1890,6 +1890,10 @@ async def test_washbasin_can_be_added_rotated_and_removed(hass, entry, hass_ws_c
         ("dryer", [22, 22]),
         ("dishwasher", [20, 20]),
         ("water_purifier", [10, 10]),
+        ("circulator", [12, 12]),
+        ("heater", [14, 12]),
+        ("electric_blanket", [26, 30]),
+        ("charging_station", [12, 12]),
     ],
 )
 async def test_air_objects_can_be_added_rotated_and_removed(
@@ -1913,3 +1917,19 @@ async def test_air_objects_can_be_added_rotated_and_removed(
     )
     assert apartment["rotations"][item_id] == 90
     assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+
+
+async def test_an_electric_blanket_may_lie_on_a_bed_but_not_on_another_blanket(
+    hass, entry, hass_ws_client
+):
+    """On the starter bed, a blanket is its own layer: it overlaps beds and sofas, and only other blankets."""
+    client = await hass_ws_client()
+    first = await _command(
+        client, "add_furniture", room_id="home", kind="electric_blanket", x=81, y=42
+    )
+    assert first["success"]
+    second = await _command(
+        client, "add_furniture", room_id="home", kind="electric_blanket", x=81, y=42
+    )
+    assert not second["success"]
+    assert second["error"]["message"] == "furniture_overlaps"

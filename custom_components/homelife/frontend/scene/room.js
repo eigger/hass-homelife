@@ -93,6 +93,7 @@ export class SceneRoomMethods {
     this.splashInstances = [];
     this.sunbeams = [];
     this.breezeFX = [];
+    this.pulseFX = [];
     this.animatedTails = [];
     this.lampPulseMat = null;
     this.lampGroup = null;
@@ -882,6 +883,11 @@ export class SceneRoomMethods {
         if (target.breezeGroup) {
           target.breezeGroup.visible = Boolean(binding && ["on", "auto"].includes(binding.state));
         }
+      } else if (target.kind === "heater") {
+        // A switch that is on or a climate that is heating glows; anything else is a cold heater.
+        target.setOn(Boolean(binding && ((binding.domain === "switch" && binding.state === "on") || (binding.domain === "climate" && binding.state === "heat"))));
+      } else if (target.kind === "electric_blanket") {
+        target.setOn(Boolean(binding && binding.domain === "switch" && binding.state === "on"));
       } else if (target.kind === "appliance") {
         // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
         applyAppliancePhase(target, binding ? appliancePhase(binding.domain, binding.state) : null);
