@@ -90,9 +90,10 @@ DURATION_FULL = 3600.0
 DURATION_BONUS = 0.5
 MOVE_DELTA = 2.0  # another room must be this much better to be worth the walk
 COPING_HOLD = 1200.0
-# After coping in place for five minutes, continue the routine for twenty minutes.
+# After five minutes of in-place coping, allow at least twenty minutes of routine.
 HEAT_COPE_SECONDS = 300.0
 HEAT_CALM_SECONDS = 1200.0
+HEAT_REST_PHASES = 3
 REDUCED_WEIGHT = 0.5  # estimated or virtual source for a real-world axis
 STALE_WEIGHT = 0.5
 NEUTRAL_COMFORT = 80.0
@@ -662,7 +663,12 @@ def close_episode(
     only teaches a way of coping that actually ran (temperature can take over).
     """
     kind = entry.get("coping")
-    if not entry.get("active") or entry.get("escalated") or not kind:
+    if (
+        not entry.get("active")
+        or entry.get("escalated")
+        or not kind
+        or now < entry.get("coping_at", 0.0)
+    ):
         return
     axis = axis or COPING_AXIS.get(kind)
     humidity = axis in HUMIDITY_AXES
@@ -725,7 +731,7 @@ def pace_humidity(member, axis: str, now: float) -> bool:
     return True
 
 
-def pace_heat(member, now: float) -> bool:
+def pace_heat(member, now: float, phase: int) -> bool:
     """Pause in-place heat coping while retaining the discomfort and coping choice."""
     entry = member.discomfort["hot"]
     if until := entry.get("calm_until"):
@@ -738,7 +744,7 @@ def pace_heat(member, now: float) -> bool:
         and not entry.get("refuge")
         and now - entry["coping_at"] >= HEAT_COPE_SECONDS
     ):
-        entry["calm_until"] = now + HEAT_CALM_SECONDS
+        entry["calm_until"] = now + HEAT_CALM_SECONDS + phase * HEAT_COPE_SECONDS
         return True
     return False
 
@@ -746,7 +752,13 @@ def pace_heat(member, now: float) -> bool:
 def coping_paused(member, axis: str | None, now: float) -> bool:
     """Whether the resident can follow their routine while still uncomfortable."""
     entry = member.discomfort.get(axis) if axis else None
-    return bool(entry and now < entry.get("calm_until", 0.0))
+    return bool(
+        entry
+        and (
+            now < entry.get("calm_until", 0.0)
+            or (axis == "hot" and now < entry.get("coping_at", 0.0))
+        )
+    )
 
 
 def learn_expected_accept(

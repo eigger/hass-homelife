@@ -632,6 +632,10 @@ class SnapshotMixin:
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
         seats = _Seats(getattr(self, "_seat_memory", None))
+        heat_phases = {
+            resident_id: index % feelings.HEAT_REST_PHASES
+            for index, resident_id in enumerate(sorted(self.apartment.residents))
+        }
 
         # Pet bowls. ``levels`` is this evaluation's view of the food left: it takes in
         # what the residents evaluated so far eat or pour, for reads as well as plan
@@ -1269,7 +1273,9 @@ class SnapshotMixin:
                 temp_felt = feelings.active_temperature_axis(member)
                 temp_axis = temp_felt
                 if temp_axis == "hot":
-                    if update_plan and feelings.pace_heat(member, now):
+                    if update_plan and feelings.pace_heat(
+                        member, now, heat_phases[member.id]
+                    ):
                         self._world_dirty = True
                     if feelings.coping_paused(member, temp_axis, now):
                         temp_axis = None
@@ -1281,6 +1287,7 @@ class SnapshotMixin:
                         room_items,
                         temp_readings,
                         now,
+                        heat_phase=heat_phases[member.id],
                     )
                     new_refuge = member.discomfort.get(temp_axis, {}).get("refuge")
                     if (
@@ -1291,6 +1298,8 @@ class SnapshotMixin:
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
+                    if feelings.coping_paused(member, temp_axis, now):
+                        temp_axis = None
                 # Humidity is felt too, but temperature is the louder complaint.
                 if update_plan and feelings.apply_humidity(
                     member, humidity_readings.get(current_room_id), now
@@ -2397,7 +2406,16 @@ class SnapshotMixin:
         return items, windows, room_id in lit_rooms
 
     def _choose_temperature_coping(
-        self, member, axis, room_id, room_items, readings, now, weather=None
+        self,
+        member,
+        axis,
+        room_id,
+        room_items,
+        readings,
+        now,
+        weather=None,
+        *,
+        heat_phase=0,
     ) -> None:
         """Pick, once per episode, how this resident copes with being cold or hot."""
         entry = member.discomfort[axis]
@@ -2456,7 +2474,10 @@ class SnapshotMixin:
         kind = feelings.choose_coping(
             entry["level"], member.traits, member.coping_value, options, key
         )
-        entry.update(coping=kind, coping_at=now, refuge=options[kind])
+        start = now
+        if kind == "hot_rest" and not entry["coping_at"] and not entry.get("rerolls"):
+            start += heat_phase * feelings.HEAT_COPE_SECONDS
+        entry.update(coping=kind, coping_at=start, refuge=options[kind])
         entry.pop("learned", None)
         entry.pop("ran", None)
         entry.pop("abandoned", None)

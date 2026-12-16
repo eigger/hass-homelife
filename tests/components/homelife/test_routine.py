@@ -566,6 +566,7 @@ def test_environment_changes_apply_previous_plan_until_change(hass, monkeypatch)
 
 def test_hot_rest_uses_available_sofa_seats(hass, monkeypatch):
     """Residents cooling down can share a sofa without exceeding its capacity."""
+    from custom_components.homelife import feelings
     from custom_components.homelife.apartment import Furniture
     from custom_components.homelife.room import RoomRuntime
 
@@ -578,8 +579,12 @@ def test_hot_rest_uses_available_sofa_seats(hass, monkeypatch):
     }
     _set_temps(monkeypatch, runtime, lambda: {"home": 30})
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "rainy")
-
-    snapshots = runtime._resident_members_snapshot(43200, {"home"})
+    now = 43200
+    runtime._resident_members_snapshot(now, {"home"})
+    # An existing household can already be cooling off together.
+    for resident in runtime.apartment.residents.values():
+        resident.discomfort["hot"]["coping_at"] = now
+    snapshots = runtime._resident_members_snapshot(now, {"home"})
     assert [resident["activity"] for resident in snapshots] == ["hot_rest"] * 3
     assert [resident["coping"]["kind"] for resident in snapshots] == ["hot_rest"] * 3
     assert [resident["furniture_id"] for resident in snapshots] == [
@@ -588,6 +593,35 @@ def test_hot_rest_uses_available_sofa_seats(hass, monkeypatch):
         None,
     ]
     assert [resident["seat_index"] for resident in snapshots] == [0, 1, None]
+    pause_start = now + feelings.HEAT_COPE_SECONDS
+    runtime._resident_members_snapshot(pause_start, {"home"})
+    next_rest = runtime._resident_members_snapshot(
+        pause_start + feelings.HEAT_CALM_SECONDS, {"home"}
+    )
+    assert [r["id"] for r in next_rest if r["activity"] == "hot_rest"] == ["a"]
+
+
+def test_residents_take_turns_resting_when_heat_starts_together(hass, monkeypatch):
+    """Three residents feeling the same heat start resting five minutes apart."""
+    from custom_components.homelife import feelings
+    from custom_components.homelife.room import RoomRuntime
+
+    now = 43200
+    runtime = RoomRuntime(hass)
+    runtime.apartment.spaces = {"home": runtime.apartment.spaces["home"]}
+    runtime.apartment.furniture = {}
+    runtime.apartment.residents = {
+        key: ResidentMember(key, key, "person_casual", "home", needs_updated_at=now)
+        for key in ("a", "b", "c")
+    }
+    _set_temps(monkeypatch, runtime, lambda: {"home": 30})
+
+    for index, expected in enumerate(("a", "b", "c")):
+        snapshots = runtime._resident_members_snapshot(
+            now + index * feelings.HEAT_COPE_SECONDS, {"home"}
+        )
+        assert {resident["comfort"] for resident in snapshots} == {"hot"}
+        assert [r["id"] for r in snapshots if r["activity"] == "hot_rest"] == [expected]
 
 
 def test_sustained_heat_leaves_time_for_normal_routines(hass, monkeypatch):
