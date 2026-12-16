@@ -3,7 +3,7 @@ import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
-import { residentPhase } from "./resident-animation.js";
+import { residentPace, residentPhase } from "./resident-animation.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
@@ -197,7 +197,7 @@ export class SceneCharacterMethods {
     if (!world || !this.worldOrigin) return;
     for (const member of world.residents ?? []) {
       const existing = this.residentGroups.get(member.id);
-      if (existing) existing.reaction = member.player?.reaction ?? null;
+      if (existing) { existing.reaction = member.player?.reaction ?? null; existing.personality = member.personality ?? ""; }
     }
     if (this.residentFocus) {
       if ((world.residents ?? []).some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
@@ -418,6 +418,8 @@ export class SceneCharacterMethods {
       else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
       built.petBedStep = bedStep;
       built.idlePhase = residentPhase(member.id);
+      built.personality = member.personality ?? "";
+      built.residentKind = member.kind;
       built.catTreeStep = onCatTree ? member.cat_tree_step : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
@@ -504,7 +506,7 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
-    const maxSpeed = walk.cleaning ? 0.33 : 0.85;
+    const maxSpeed = (walk.cleaning ? 0.33 : 0.85) * residentPace(info.personality);
     let distanceLeft = 0;
     let x = info.group.position.x + cx, z = info.group.position.z + cz;
     for (let i = walk.index; i < walk.points.length; i++) {
