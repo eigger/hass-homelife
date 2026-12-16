@@ -189,6 +189,7 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     const panel = page.locator("homelife-panel");
     await panel.locator(".resident-requests").getByText(/warm the room up/).waitFor();
     await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(true); d.selectRoom("home", undefined, "ac"); });
+    await panel.locator(".object-details > summary").click();
     const toggle = panel.locator(".object-requestable input");
     await toggle.waitFor({ state: "visible" });
     assert.equal(await toggle.isChecked(), false);
@@ -277,6 +278,7 @@ test("residents report room conditions and the editor links areas from the room 
       view.find("#edit-tab-rooms").click();
     });
     const areas = panel.locator(".room-area-list");
+    await panel.locator(".room-details > summary").click();
     assert.equal(await areas.locator(".room-area-row").count(), 2);
     const bedroom = areas.locator('[data-room-id="home"]');
     const kitchen = areas.locator('[data-room-id="kitchen"]');
@@ -484,6 +486,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       s.apartment.openings = [
         { id: "op_win", room_id: "kitchen", side: "east", offset: 1, kind: "window" },
       ];
+      s.apartment.opening_kinds = ["window", "door"];
       s.apartment.lights = [
         { id: "l_kit", room_id: "kitchen", x: 50, y: 50, state: "off", entity_id: null },
       ];
@@ -516,6 +519,13 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       const d = panel.diorama;
       const sr = panel.shadowRoot;
       d.setEditing(true);
+      sr.querySelector(".object-add-entry").click();
+      const picker = sr.querySelector(".furniture-picker");
+      const category = picker.querySelector(".furniture-category");
+      category.value = "openings";
+      category.dispatchEvent(new Event("change"));
+      const filteredCatalog = [...picker.querySelectorAll(".furniture-option")].map((button) =>
+        [button.dataset.dioramaAction, button.dataset.kind]);
 
       // 1. Resident edit preserves kind ("cat") and room_id ("kitchen") on first open.
       sr.querySelector('[data-diorama-action="edit-tab"][data-edit-tab="residents"]').click();
@@ -549,18 +559,22 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       // 4. Mobile tap on 3D furniture in Edit mode auto-expands collapsed sidebar.
       const sidebar = sr.querySelector(".diorama-sidebar");
       sidebar.setAttribute("data-collapsed", "");
+      sr.querySelector(".object-add-entry").click();
       const oldPick = d.renderer.pickAt;
       d.renderer.pickAt = () => ({ type: "furniture", id: "f_sofa", roomId: "home" });
       d.handleCanvasTap(100, 100);
       d.renderer.pickAt = oldPick;
       const expandedOnMobile = !sidebar.hasAttribute("data-collapsed");
+      const editOpenedFromCatalog = picker.hidden && !sr.querySelector(".object-inspector").hidden;
 
       const placement = sr.querySelector(".plan-placement");
       const cancelPlacement = placement.querySelector('[data-diorama-action="cancel"]');
       const deleteObject = sr.querySelector('[data-diorama-action="delete-object"]');
       const callsBeforePlacement = window.fixture.calls.length;
 
-      sr.querySelector('[data-category="furniture"]').click();
+      sr.querySelector(".object-add-entry").click();
+      category.value = "furniture";
+      category.dispatchEvent(new Event("change"));
       sr.querySelector('[data-diorama-action="furniture-kind"][data-kind="sofa"]').click();
       const addPreview = !placement.hidden && d.draft?.mode === "add-furniture" && !d.draft.objectId;
       const addHasDelete = Boolean(deleteObject.getClientRects().length);
@@ -576,13 +590,14 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       const deleteAvailableAfterCancel = Boolean(deleteObject.getClientRects().length) && d.furniture?.id === "f_sofa";
 
       return {
-        residentSelects, openingSelects, openingMoveHasDelete, cancelledByEsc, dialogOpened, dialogClosed, expandedOnMobile,
+        filteredCatalog, residentSelects, openingSelects, openingMoveHasDelete, cancelledByEsc, dialogOpened, dialogClosed, expandedOnMobile, editOpenedFromCatalog,
         addPreview, addHasDelete, cancelPlacementLabel, addCancelled, moveHasDelete, deleteAvailableAfterCancel,
         placementCalls: window.fixture.calls.slice(callsBeforePlacement),
       };
     });
 
     assert.deepEqual(checks, {
+      filteredCatalog: [["opening-kind", "window"], ["opening-kind", "door"]],
       residentSelects: { kind: "cat", room: "kitchen" },
       openingSelects: { room: "kitchen", side: "east", offset: "1" },
       openingMoveHasDelete: false,
@@ -590,6 +605,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       dialogOpened: true,
       dialogClosed: true,
       expandedOnMobile: true,
+      editOpenedFromCatalog: true,
       addPreview: true,
       addHasDelete: false,
       cancelPlacementLabel: "Cancel placement",
@@ -598,6 +614,43 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       deleteAvailableAfterCancel: true,
       placementCalls: [],
     });
+
+    const panel = page.locator("homelife-panel");
+    const pickedSlot = await page.evaluate(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      d.selectRoom("kitchen", undefined, undefined, "op_win");
+      d.find('[data-diorama-action="move-object"]').click();
+      d.renderer.scene.updateMatrixWorld(true);
+      const slot = d.renderer.pickWallSlotTargets.find(({ userData: { pick }, visible }) =>
+        visible && pick.roomId === "kitchen" && pick.side === "south" && pick.offset === 1);
+      const point = slot.position.clone().project(d.renderer.camera);
+      const rect = d.canvas.getBoundingClientRect();
+      const x = rect.left + (point.x + 1) * rect.width / 2;
+      const y = rect.top + (1 - point.y) * rect.height / 2;
+      const hit = d.renderer.pickAt(x, y);
+      d.handleCanvasTap(x, y);
+      return hit;
+    });
+    assert.deepEqual(pickedSlot, { type: "wall_slot", roomId: "kitchen", side: "south", offset: 1, kind: "window" });
+    assert.equal(await panel.locator(".opening-placement [name=side]").inputValue(), "south");
+    assert.deepEqual(await windowCalls(page, "homelife/move_opening"), []);
+    await panel.locator(".opening-placement button[type=submit]").click();
+    await panel.locator(".opening-placement").waitFor({ state: "hidden" });
+    assert.deepEqual(await windowCalls(page, "homelife/move_opening"), [
+      { type: "homelife/move_opening", opening_id: "op_win", room_id: "kitchen", side: "south", offset: 1 },
+    ]);
+    await page.evaluate(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      d.selectRoom("kitchen", undefined, undefined, undefined, {
+        key: "vertical,3.00,1.50", rooms: ["home", "kitchen"], x: 3, y: 1.5, axis: "vertical",
+      });
+    });
+    await panel.locator('[data-diorama-action="delete-object"]').click();
+    await panel.locator(".confirm-dialog-ok").click();
+    await panel.getByText(
+      "That change to the door would cut off a room from the rest of the home.",
+      { exact: true },
+    ).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   } finally {
@@ -1492,6 +1545,111 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.deepEqual(charAssetRequests, []);
     assert.deepEqual(errors, []);
     await page.close();
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("room dragging previews placement and applies or cancels it", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-action="edit-mode"]').click();
+    await panel.locator('#edit-tab-rooms').click();
+    await panel.locator('[data-diorama-action="create-room"]').click();
+    assert.equal(await panel.locator('.room-details').isVisible(), false);
+    assert.equal(await panel.locator('.plan-navigation').isVisible(), false);
+    assert.equal(await panel.locator('.remove-room').isVisible(), false);
+    const projectRoomCoordinates = (from, to) => page.evaluate(async ({ from, to }) => {
+      const { Vector3 } = await import('/vendor/three.module.min.js');
+      const d = document.querySelector('homelife-panel').diorama;
+      const scene = d.renderer, rect = d.canvas.getBoundingClientRect();
+      const point = (x, y) => {
+        const v = new Vector3(x - scene.worldOrigin.cx, 0, y - scene.worldOrigin.cz).project(scene.camera);
+        return { x: rect.left + (v.x + 1) * rect.width / 2, y: rect.top + (1 - v.y) * rect.height / 2 };
+      };
+      return { from: point(...from), to: point(...to) };
+    }, { from, to });
+    const coords = await projectRoomCoordinates([1.5, 1.5], [1.5, -1.5]);
+    await page.mouse.move(coords.from.x, coords.from.y);
+    await page.mouse.down();
+    await page.mouse.move(coords.to.x, coords.to.y, { steps: 8 });
+    await page.mouse.up();
+    const preview = await page.evaluate(() => document.querySelector('homelife-panel').diorama.preview);
+    assert.equal(preview.y, -3);
+    await page.keyboard.press("Escape");
+    assert.equal(await panel.locator(".plan-add-room").isVisible(), false);
+    assert.deepEqual(await windowCalls(page, 'homelife/add_space'), []);
+    await panel.locator('[data-diorama-action="create-room"]').click();
+    await page.evaluate(({ from }) => {
+      const canvas = document.querySelector("homelife-panel").diorama.canvas;
+      for (const [type, x, y] of [
+        ["pointerdown", from.x, from.y],
+        ["pointermove", -1000, from.y + 200],
+        ["pointerup", -1000, from.y + 200],
+      ]) {
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: 9, clientX: x, clientY: y }));
+      }
+    }, coords);
+    const apply = panel.locator('.plan-add-room button[type="submit"]');
+    assert.equal(await apply.isDisabled(), true);
+    await page.mouse.move(coords.from.x, coords.from.y);
+    await page.mouse.down();
+    await page.mouse.move(coords.to.x, coords.to.y, { steps: 8 });
+    await page.mouse.up();
+    await apply.click();
+    const calls = await windowCalls(page, 'homelife/add_space');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].side, 'north');
+    assert.equal(calls[0].offset, 0);
+    await apply.waitFor({ state: "hidden" });
+    await panel.locator('#diorama-room option[value="new-room"]').waitFor({ state: "attached" });
+    const move = await projectRoomCoordinates([4, 1.5], [-1, 1.5]);
+    await page.mouse.move(move.from.x, move.from.y);
+    await page.mouse.down();
+    await page.mouse.move(move.to.x, move.to.y, { steps: 8 });
+    await page.mouse.up();
+    assert.deepEqual(await windowCalls(page, "homelife/move_space"), []);
+    await apply.click();
+    assert.deepEqual(await windowCalls(page, "homelife/move_space"), [
+      { type: "homelife/move_space", room_id: "kitchen", anchor: "home", side: "west", offset: 0,
+        expected_x: 3, expected_y: 0, target_x: -2, target_y: 0 },
+    ]);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("object add catalog and placement exclude editing controls", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-action="edit-mode"]').click();
+    assert.equal(await panel.locator('.furniture-picker').isVisible(), false);
+    await panel.locator('.object-add-entry').click();
+    assert.equal(await panel.locator('.furniture-picker').isVisible(), true);
+    assert.equal(await panel.locator('.object-inspector').isVisible(), false);
+    assert.equal(await panel.locator('.room-lighting').isVisible(), false);
+    await panel.locator('.furniture-option').first().click();
+    assert.equal(await panel.locator('.plan-placement').isVisible(), true);
+    assert.equal(await panel.locator('.furniture-picker').isVisible(), false);
+    assert.equal(await panel.locator('.object-add-back').isVisible(), false);
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.locator('.furniture-picker').isVisible(), true);
+    assert.equal(await panel.locator('.plan-placement').isVisible(), false);
+    await page.keyboard.press("Escape");
+    assert.equal(await panel.locator('.furniture-picker').isVisible(), false);
+    assert.equal(await panel.locator('.object-add-entry').isVisible(), true);
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

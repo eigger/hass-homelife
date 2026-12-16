@@ -31,6 +31,40 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
   };
   const seen = new Set();
   const slots = [];
+  const preservesConnections = (cell) => {
+    if (kind !== "door" || !ignoreTarget) return true;
+    const neighbours = new Map(world.spaces.map((space) => [space.id, new Set()]));
+    const connect = (rooms) => {
+      if (!rooms || rooms.length !== 2) return;
+      neighbours.get(rooms[0])?.add(rooms[1]);
+      neighbours.get(rooms[1])?.add(rooms[0]);
+    };
+    const roomsAt = (target) => world.spaces.filter((space) => {
+      if (target.axis === "horizontal") {
+        return (space.y === target.fixed || space.y + space.height === target.fixed)
+          && target.along >= space.x && target.along < space.x + space.width;
+      }
+      return (space.x === target.fixed || space.x + space.width === target.fixed)
+        && target.along >= space.y && target.along < space.y + space.height;
+    }).map((space) => space.id);
+    for (const door of world.doors ?? []) {
+      if (doorKeyOf(door) !== ignoreTarget.doorKey) connect(door.rooms);
+    }
+    for (const opening of world.openings ?? []) {
+      if (opening.kind !== "door" || opening.id === ignoreTarget.openingId) continue;
+      const space = world.spaces.find((entry) => entry.id === opening.room_id);
+      if (space) connect(roomsAt(wallCellOf(space, opening.side, opening.offset)));
+    }
+    connect(roomsAt(cell));
+    const reached = new Set(["home"]);
+    const pending = ["home"];
+    while (pending.length) {
+      for (const room of neighbours.get(pending.pop()) ?? []) {
+        if (!reached.has(room)) { reached.add(room); pending.push(room); }
+      }
+    }
+    return world.spaces.every((space) => reached.has(space.id));
+  };
   for (const sp of world.spaces) {
     for (const side of sides) {
       const limit = side === "east" || side === "west" ? sp.height : sp.width;
@@ -40,7 +74,7 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
         if (seen.has(key)) continue;
         seen.add(key);
         const shared = isShared(cell);
-        if ((kind === "door") !== shared || isOccupied(cell)) continue;
+        if ((kind === "door") !== shared || isOccupied(cell) || !preservesConnections(cell)) continue;
         slots.push({ room_id: sp.id, side, offset });
       }
     }
@@ -160,6 +194,7 @@ export class ViewPlacementMethods {
     this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
     this.syncCameraFlags();
     this.refresh();
+    this.find(".plan-placement [data-diorama-action=cancel]")?.focus();
     this.wake();
   }
 
@@ -175,7 +210,9 @@ export class ViewPlacementMethods {
 
   cancelPlacement(refreshAfter = true) {
     if (!this.draft) return;
+    if (refreshAfter && this.draft.objectId && this.draft.originalRoomId) this.roomId = this.draft.originalRoomId;
     this.draft = null;
+    this.mode = "";
     this.renderer?.setDraft(null);
     this.renderer?.exitPlacementCamera();
     this.syncCameraFlags();
@@ -223,6 +260,7 @@ export class ViewPlacementMethods {
     this.preserveScroll(() => {
       this.draft = null;
       this.mode = "";
+      this.objectCatalogOpen = false;
       this.renderer?.setDraft(null);
       this.renderer?.exitPlacementCamera();
       this.syncCameraFlags();
@@ -276,13 +314,31 @@ export class ViewPlacementMethods {
           offset: movingTarget.offset != null ? String(movingTarget.offset) : null,
         }
       : null;
+    if (movingTarget?.doorKey) {
+      const horizontal = movingTarget.axis === "horizontal";
+      const fixed = horizontal ? movingTarget.y : movingTarget.x;
+      const along = horizontal ? movingTarget.x : movingTarget.y;
+      let nearestDistance = Infinity;
+      for (const slot of validSlotsForKind(this.world, kind, movingTarget)) {
+        const room = this.world.spaces.find(({ id }) => id === slot.room_id);
+        const cell = wallCellOf(room, slot.side, slot.offset);
+        if (cell.axis !== movingTarget.axis || Math.abs(cell.fixed - fixed) >= 0.05) continue;
+        const distance = Math.abs(cell.along + 0.5 - along);
+        if (distance < nearestDistance) {
+          this._pendingOpeningTarget = { roomId: slot.room_id, side: slot.side, offset: String(slot.offset) };
+          nearestDistance = distance;
+        }
+      }
+    }
     this.refresh();
+    this.find(".opening-placement [data-diorama-action=cancel]")?.focus();
     this.wake();
   }
 
   cancelOpeningPlacement(refreshAfter = true) {
     if (!this.openingDraftKind) return;
     this.openingDraftKind = null;
+    this.mode = "";
     this.movingOpening = null;
     this._pendingOpeningTarget = null;
     this.renderer?.setOpeningDraft(null);
@@ -297,15 +353,16 @@ export class ViewPlacementMethods {
     const status = this.find(".opening-status");
     const submit = form.querySelector("[type=submit]");
     if (!slots.length) {
+      this.renderer?.setAvailableOpeningSlots?.(slots);
       status.textContent = this.copy.opening_unavailable;
+      this._pendingOpeningTarget = null;
       for (const el of form.querySelectorAll("select")) {
-        el.replaceChildren();
+        options(el, []);
         el.disabled = true;
       }
       submit.disabled = true;
       return;
     }
-    status.textContent = "";
     const roomIds = [...new Set(slots.map((s) => s.room_id))];
     const pendingRoom = this._pendingOpeningTarget?.roomId;
     const preferredRoom = pendingRoom && roomIds.includes(pendingRoom)
@@ -327,6 +384,7 @@ export class ViewPlacementMethods {
   syncOpeningSelects(cachedSlots) {
     const form = this.find(".opening-placement");
     const slots = cachedSlots ?? validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening);
+    this.renderer?.setAvailableOpeningSlots?.(slots);
     const roomSlots = slots.filter((s) => s.room_id === form.elements.room.value);
     const sideList = [...new Set(roomSlots.map((s) => s.side))];
     const pendingSide = this._pendingOpeningTarget?.side;
@@ -349,6 +407,12 @@ export class ViewPlacementMethods {
       preferredOffset,
     );
     form.elements.offset.disabled = this.pending || !offsetSlots.length;
+    if (offsetSlots.length) {
+      const { room, side, offset } = form.elements;
+      this.renderer?.selectOpeningSlot(room.value, side.value, Number(offset.value));
+      this.setText(".opening-status", `${room.selectedOptions[0].text} · ${side.selectedOptions[0].text} · ${offset.selectedOptions[0].text}`);
+    }
+    this.wake();
   }
 
   async confirmOpeningPlacement() {
@@ -356,7 +420,9 @@ export class ViewPlacementMethods {
     const roomId = form.elements.room.value;
     const side = form.elements.side.value;
     const offset = Number(form.elements.offset.value);
-    if (!roomId || !side || !Number.isInteger(offset)) return;
+    if (!validSlotsForKind(this.world, this.openingDraftKind, this.movingOpening).some(
+      (slot) => slot.room_id === roomId && slot.side === side && slot.offset === offset,
+    )) return;
     await this.placeOpeningAt(roomId, side, offset, this.openingDraftKind);
   }
 
@@ -395,19 +461,25 @@ export class ViewPlacementMethods {
     this.openingDraftKind = null;
     this.movingOpening = null;
     this.mode = "";
+    this.objectCatalogOpen = false;
     this.renderer?.setOpeningDraft(null);
     this.roomId = roomId;
     this.refresh();
   }
 
   async removeSelectedOpening() {
+    if (this.pending) return;
     const op = this.opening;
     const doorSel = this.doorSelection;
     if ((!op && !doorSel) || !(await this.confirmAction(this.copy.confirmOpening))) return;
+    this.setText(".object-destructive-status", "");
     const ok = op
-      ? await this.request("remove_opening", { opening_id: op.id })
-      : await this.request("remove_door", { x: doorSel.x, y: doorSel.y, axis: doorSel.axis });
-    if (!ok) return;
+      ? await this.request("remove_opening", { opening_id: op.id }, "card")
+      : await this.request("remove_door", { x: doorSel.x, y: doorSel.y, axis: doorSel.axis }, "card");
+    if (!ok) {
+      this.setText(".object-destructive-status", this.copy[this.requestError?.()] ?? this.copy.failed);
+      return;
+    }
     this.openingDraftKind = null;
     this.movingOpening = null;
     this.mode = "";

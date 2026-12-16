@@ -536,7 +536,6 @@
   line-height: 1.45;
 }
 .object-actions,
-.furniture-picker,
 .plan-placement,
 .opening-placement,
 .plan-resize-room {
@@ -548,36 +547,40 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.furniture-picker-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.editor-details {
+  border: 1px solid var(--line, #505743);
+  border-radius: 8px;
 }
-.furniture-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.editor-details > summary,
+.placement-details > summary {
+  cursor: pointer;
+  padding: 9px 10px;
 }
-.furniture-tabs button {
-  min-height: 32px !important;
-  padding: 4px 10px !important;
-  font-size: 13px !important;
-}
-.furniture-tabs button[aria-selected="true"] {
-  background: var(--lime, #d3dfad);
-  color: #27311f;
-  border-color: transparent;
+.editor-details > summary {
   font-weight: 600;
+}
+.editor-detail-content {
+  display: grid;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+.placement-details .editor-detail-content {
+  padding: 4px 0;
+}
+.placement-details > summary {
+  padding-inline: 0;
+  color: var(--muted, #c4c4ae);
+  font-size: 13px;
 }
 .opening-selects {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 8px;
 }
-.opening-status:empty { display: none; }
-.opening-status {
+.opening-status:empty,
+.object-destructive-status:empty { display: none; }
+.opening-status,
+.object-destructive-status {
   margin: 0;
   color: var(--muted, #c4c4ae);
   font-size: 13px;
@@ -592,6 +595,8 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
 }
 .furniture-option {
   display: flex;
@@ -686,7 +691,6 @@
   border-color: transparent;
   font-weight: 600;
 }
-.room-lighting,
 .plan-add-room,
 .plan-rename-room,
 .plan-resize-room,
@@ -694,8 +698,6 @@
   display: grid;
   gap: 10px;
 }
-.room-lighting,
-.plan-rename-room,
 .plan-resize-room,
 .plan-binding {
   padding-top: 12px;

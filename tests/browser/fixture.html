@@ -84,6 +84,33 @@ const hass = { locale: {language: new URLSearchParams(location.search).has("ko")
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/add_space" || data.type === "homelife/move_space") {
+      const anchor = state.apartment.spaces.find(({ id }) => id === data.anchor);
+      const moving = data.type === "homelife/move_space";
+      const space = moving
+        ? state.apartment.spaces.find(({ id }) => id === data.room_id)
+        : { id: "new-room", kind: data.kind, width: data.width, height: data.height };
+      const vertical = ["east", "west"].includes(data.side);
+      space.x = anchor.x + (vertical ? data.side === "east" ? anchor.width : -space.width : data.offset);
+      space.y = anchor.y + (vertical ? data.offset : data.side === "south" ? anchor.height : -space.height);
+      if (moving) {
+        state.apartment.doors = state.apartment.doors.filter(({ rooms }) => !rooms.includes(space.id));
+      } else {
+        state.apartment.spaces.push(space);
+      }
+      const centerX = (Math.max(anchor.x, space.x) + Math.min(anchor.x + anchor.width, space.x + space.width)) / 2;
+      const centerY = (Math.max(anchor.y, space.y) + Math.min(anchor.y + anchor.height, space.y + space.height)) / 2;
+      state.apartment.doors.push({ rooms: [anchor.id, space.id], x: centerX, y: centerY, axis: vertical ? "vertical" : "horizontal" });
+      window.fixture.publish();
+      return moving ? true : { room_id: space.id };
+    }
+    if (data.type === "homelife/move_opening") {
+      const opening = state.apartment.openings.find(({ id }) => id === data.opening_id);
+      Object.assign(opening, { room_id: data.room_id, side: data.side, offset: data.offset });
+      window.fixture.publish();
+      return true;
+    }
+    if (data.type === "homelife/remove_door") throw Error("door_disconnects");
     if (data.type === "homelife/remove_resident") {
       state.apartment.residents = state.apartment.residents.filter(({ id }) => id !== data.resident_id);
       window.fixture.publish();

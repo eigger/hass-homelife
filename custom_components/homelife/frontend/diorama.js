@@ -51,7 +51,6 @@ export class DioramaView {
     this.doorSelection = null;
     this.lampSelected = false;
     this.editTab = "objects";
-    this.pickerCategory = "lighting";
     this.addKind = null;
     this.resizeRoomId = null;
     this.resizeDims = "";
@@ -160,8 +159,10 @@ export class DioramaView {
       this.journalDate = event.target.value;
       this.refreshJournalDrawer();
     });
+    this.find(".furniture-category").addEventListener("change", () => this.refreshFurniturePicker());
     this.find(".plan-add-room").addEventListener("submit", (event) => void this.addRoom(event));
     this.find(".plan-add-room").addEventListener("change", (event) => {
+      this.roomDragInvalid = false;
       if (event.target.name === "anchor") this.moveAnchor = event.target.value;
       if (event.target.name === "kind" && this.world?.room_sizes?.[event.target.value]) {
         const [w, h] = this.world.room_sizes[event.target.value];
@@ -172,7 +173,11 @@ export class DioramaView {
       }
       this.refresh();
     });
-    this.find(".plan-add-room").addEventListener("input", () => this.refresh());
+    this.find(".plan-add-room").addEventListener("input", (event) => {
+      this.roomDragInvalid = false;
+      if (event.target.name === "anchor") this.moveAnchor = event.target.value;
+      this.refresh();
+    });
     this.find(".plan-resize-room").addEventListener("submit", (event) => void this.resizeRoom(event));
     this.find(".plan-resize-room").addEventListener("input", () => this.syncResizeButton());
     this.find(".plan-rename-room").addEventListener("submit", async (event) => {
@@ -290,16 +295,14 @@ export class DioramaView {
         this.overlayCache = null;
         this.wake();
         event.preventDefault();
-      } else if (this.draft) {
-        this.cancelPlacement(true);
+      } else if (this.draft || this.openingDraftKind || this.mode) {
+        const form = this.draft ? ".plan-placement"
+          : this.openingDraftKind ? ".opening-placement"
+            : this.isPlacingRoom() ? ".plan-add-room" : ".plan-binding";
+        this.find(`${form} [data-diorama-action=cancel]`)?.click();
         event.preventDefault();
-      } else if (this.openingDraftKind) {
-        this.cancelOpeningPlacement(true);
-        event.preventDefault();
-      } else if (this.mode) {
-        this.mode = "";
-        this.addKind = null;
-        this.refresh();
+      } else if (this.objectCatalogOpen) {
+        this.find(".object-add-back")?.click();
         event.preventDefault();
       }
     });
@@ -542,6 +545,7 @@ export class DioramaView {
     if (this.editing) this.journalOpen = false;
     this.updateEntityBadge();
     if (!this.editing) {
+      this.objectCatalogOpen = false;
       this.editTab = "objects";
       this.mode = "";
       this.lightId = undefined;
@@ -560,6 +564,10 @@ export class DioramaView {
       this.renderer?.resize();
       this.wake();
     });
+  }
+
+  isPlacingRoom() {
+    return this.mode === "create-room" || this.mode === "move-space";
   }
 
   focusRoomView(roomId = this.roomId) {
@@ -689,7 +697,8 @@ export class DioramaView {
       this.restoreCamera = false;
       renderer.setDraft(this.draft ? { ...this.draft, size: this.draftSize(this.draft) } : null);
       renderer.setOpeningDraft(this.openingDraftKind, this.movingOpening);
-      renderer.setRoomPreview(this.preview && !this.preview.occupied ? this.preview : null);
+      if (this.openingDraftKind) this.refreshOpeningPlacement();
+      renderer.setRoomPreview(this.roomDragInvalid ? null : this.preview);
       renderer.setWeather(this.weather);
       if (this._lastCelestialInput) {
         renderer.setCelestial({ ...this._lastCelestialInput, heading: this.skyHeading });

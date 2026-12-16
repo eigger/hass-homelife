@@ -31,6 +31,7 @@ export class ViewActionMethods {
   selectRoom(roomId, lightId, itemId, openingId, doorSelection = null, lampSelected = false) {
     this.bindingToken = (this.bindingToken ?? 0) + 1;
     this.loadingBindings = false;
+    if (lightId || itemId || openingId || doorSelection || lampSelected) this.objectCatalogOpen = false;
     this.roomId = roomId;
     this.lightId = lightId;
     this.itemId = itemId;
@@ -45,6 +46,34 @@ export class ViewActionMethods {
     this.mode = "";
     this.refresh();
     this.onHeadingChange?.();
+  }
+
+  movableRoomDoor(roomId) {
+    if (roomId === this.room?.id) return null;
+    const doors = this.world?.doors.filter(({ rooms }) => rooms.includes(roomId));
+    return doors?.length === 1 ? doors[0] : null;
+  }
+
+  beginRoomMove() {
+    const door = this.movableRoomDoor(this.roomId);
+    const space = this.world.spaces.find(({ id }) => id === this.roomId);
+    const anchorId = door?.rooms.find((id) => id !== this.roomId);
+    const anchor = this.world.spaces.find(({ id }) => id === anchorId);
+    if (!door || !space || !anchor) return false;
+    this.roomDragInvalid = false;
+    this.moveOrigin = space;
+    this.moveAnchor = anchorId;
+    this.mode = "move-space";
+    queueMicrotask(() => this.find(".plan-add-room [data-diorama-action=cancel]")?.focus());
+    const { side, offset } = this.find(".plan-add-room").elements;
+    if (door.axis === "vertical") {
+      side.value = space.x < anchor.x ? "west" : "east";
+      offset.value = space.y - anchor.y;
+    } else {
+      side.value = space.y < anchor.y ? "north" : "south";
+      offset.value = space.x - anchor.x;
+    }
+    return true;
   }
 
   async clicked(event) {
@@ -224,19 +253,27 @@ export class ViewActionMethods {
       return;
     }
 
-    if (["edit-tab", "picker-tab"].includes(action)) {
-      if (action === "edit-tab") {
-        this.preserveScroll(() => {
-          this.editTab = button.dataset.editTab;
-          if (this.editTab === "settings") this.requestSettingsFailed = false;
-          this.refresh();
-        });
-      } else {
-        this.preserveScroll(() => {
-          this.pickerCategory = button.dataset.category;
-          this.refreshFurniturePicker();
-        });
-      }
+    if (action === "open-object-add" || action === "close-object-add") {
+      this.objectCatalogOpen = action === "open-object-add";
+      this.refresh();
+      this.find(this.objectCatalogOpen ? ".furniture-category" : ".object-add-entry")?.focus();
+      return;
+    }
+
+    if (action === "edit-tab") {
+      if (this.pending || this.editTab === button.dataset.editTab) return;
+      this.preserveScroll(() => {
+        this.cancelPlacement(false);
+        this.cancelOpeningPlacement(false);
+        this.bindingToken = (this.bindingToken ?? 0) + 1;
+        this.loadingBindings = false;
+        this.mode = "";
+        this.roomDragInvalid = false;
+        this.editTab = button.dataset.editTab;
+        this.objectCatalogOpen = false;
+        if (this.editTab === "settings") this.requestSettingsFailed = false;
+        this.refresh();
+      });
       return;
     }
 
@@ -275,30 +312,18 @@ export class ViewActionMethods {
       case "create-room":
         this.mode = "create-room";
         this.addKind = null;
+        this.moveAnchor = this.roomId;
+        this.roomDragInvalid = false;
+        this.find(".plan-add-room").elements.offset.value = 0;
+        queueMicrotask(() => this.find(".plan-add-room [data-diorama-action=cancel]")?.focus());
         break;
-      case "move-space": {
-        const form = this.find(".plan-add-room");
-        this.moveOrigin = this.world.spaces.find(({ id }) => id === this.roomId);
-        const door = this.world.doors.find(({ rooms }) => rooms.includes(this.roomId));
-        this.moveAnchor = door?.rooms.find((id) => id !== this.roomId);
-        const anchor = this.world.spaces.find(({ id }) => id === this.moveAnchor);
-        if (!this.moveOrigin || !door || !anchor) {
-          this.mode = "";
-          break;
-        }
-        this.mode = "move-space";
-        if (door.axis === "vertical") {
-          form.elements.side.value = this.moveOrigin.x < anchor.x ? "west" : "east";
-          form.elements.offset.value = this.moveOrigin.y - anchor.y;
-        } else {
-          form.elements.side.value = this.moveOrigin.y < anchor.y ? "north" : "south";
-          form.elements.offset.value = this.moveOrigin.x - anchor.x;
-        }
+      case "move-space":
+        this.beginRoomMove();
         break;
-      }
       case "offset-down":
       case "offset-up": {
         const input = this.find(".plan-add-room [name=offset]");
+        this.roomDragInvalid = false;
         input.stepUp(Number(button.dataset.offset));
         break;
       }
@@ -413,11 +438,21 @@ export class ViewActionMethods {
         return;
       case "cancel":
         this.preserveScroll(() => {
+          const movingRoom = this.mode === "move-space";
+          const movingObject = Boolean(this.draft?.objectId || this.movingOpening);
+          if (this.draft?.objectId && this.draft.originalRoomId) this.roomId = this.draft.originalRoomId;
           this.cancelPlacement(false);
           this.cancelOpeningPlacement(false);
           this.mode = "";
           this.addKind = null;
           this.refresh();
+          if (this.editTab === "rooms") {
+            this.find(movingRoom ? "[data-diorama-action=move-space]" : "[data-diorama-action=create-room]")?.focus();
+          } else {
+            const control = this.objectCatalogOpen ? ".furniture-category"
+              : movingObject ? "[data-diorama-action=move-object]" : ".object-add-entry";
+            this.find(control)?.focus();
+          }
         });
         return;
     }

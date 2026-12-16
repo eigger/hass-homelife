@@ -346,9 +346,10 @@ class EditingMixin:
         side: str,
         width: int | None = None,
         height: int | None = None,
+        offset: int = 0,
     ) -> str:
         """Insert a connected room."""
-        room_id = self.apartment.add_space(anchor_id, kind, side, width, height)
+        room_id = self.apartment.add_space(anchor_id, kind, side, width, height, offset)
         if self._match_unlinked_room_areas():
             self._watch_light()
         self._changed(dt_util.utcnow().timestamp())

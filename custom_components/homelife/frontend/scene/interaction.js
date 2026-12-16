@@ -320,7 +320,6 @@ export class SceneInteractionMethods {
 
     const { cx, cz } = this.worldOrigin;
     const seen = new Set();
-    let slotFillMat = null;
     let slotWireMat = null;
     const slotGeos = new Map();
 
@@ -335,10 +334,7 @@ export class SceneInteractionMethods {
           const shared = this._isCellShared(cell);
           if ((kind === "door") !== shared || this._isCellOccupied(cell, ignoreTarget)) continue;
 
-          if (!slotFillMat) {
-            slotFillMat = new THREE.MeshBasicMaterial({
-              color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
-            });
+          if (!slotWireMat) {
             slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });
           }
 
@@ -357,14 +353,39 @@ export class SceneInteractionMethods {
             pair = { boxGeo, wireGeo };
             slotGeos.set(h, pair);
           }
-          const box = new THREE.Mesh(pair.boxGeo, slotFillMat);
+          const box = new THREE.Mesh(pair.boxGeo, new THREE.MeshBasicMaterial({
+            color: "#8ce874", transparent: true, opacity: 0.44, depthWrite: false, side: THREE.DoubleSide,
+          }));
           const wire = new THREE.LineSegments(pair.wireGeo, slotWireMat);
           sg.add(box, wire);
           this._tagPick(sg, { type: "wall_slot", roomId: sp.id, side, offset, kind });
+          // The outline is decorative. Three.js line picking uses a wide world-space
+          // threshold and otherwise selects a neighbouring slot.
+          delete wire.userData.pick;
           this.openingSlotsGroup.add(sg);
           this.pickWallSlotTargets.push(sg);
         }
       }
+    }
+  }
+
+  selectOpeningSlot(roomId, side, offset) {
+    for (const slot of this.pickWallSlotTargets) {
+      const pick = slot.userData.pick;
+      const selected = pick.roomId === roomId && pick.side === side && pick.offset === offset;
+      const box = slot.children.find((child) => child.isMesh);
+      if (box) {
+        box.material.color.set(selected ? "#ffd458" : "#8ce874");
+        box.material.opacity = selected ? 0.8 : 0.44;
+      }
+    }
+  }
+
+  setAvailableOpeningSlots(slots) {
+    const available = new Set(slots.map(({ room_id, side, offset }) => `${room_id}/${side}/${offset}`));
+    for (const slot of this.pickWallSlotTargets) {
+      const { roomId, side, offset } = slot.userData.pick;
+      slot.visible = available.has(`${roomId}/${side}/${offset}`);
     }
   }
 
@@ -379,10 +400,13 @@ export class SceneInteractionMethods {
     for (const list of [
       this.pickWallSlotTargets,
       this.pickDraftTargets,
-      this.pickFixtureTargets,
-      [...this.pickPropTargets, ...this.pickResidentTargets],
-      this.pickOpeningTargets,
-      this.pickFurnitureTargets,
+      [
+        ...this.pickFixtureTargets,
+        ...this.pickPropTargets,
+        ...this.pickResidentTargets,
+        ...this.pickOpeningTargets,
+        ...this.pickFurnitureTargets,
+      ],
     ]) {
       if (!list.length) continue;
       const hits = this.raycaster.intersectObjects(list, true);

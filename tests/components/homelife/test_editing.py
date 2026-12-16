@@ -1568,6 +1568,31 @@ def _tree():
     return Apartment.starter()
 
 
+def test_manual_door_preserves_connectivity_during_room_changes():
+    """A manual doorway must remain reachable across room edits."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.homelife.apartment import Apartment, Door, Opening, Space
+
+    rooms = {
+        "home": Space("home", "living", 0, 0, 3, 3),
+        "a": Space("a", "living", 3, 0, 3, 3),
+        "b": Space("b", "living", 6, 0, 3, 3),
+    }
+    doors = [
+        Door(("home", "a"), 3, 1.5, "vertical"),
+        Door(("a", "b"), 6, 1.5, "vertical"),
+    ]
+    apartment = Apartment(spaces=rooms, doors=doors)
+    apartment.openings["manual"] = Opening("manual", "a", "east", 0, "door")
+    apartment.remove_door(6, 1.5, "vertical")
+    with pytest.raises(HomeAssistantError, match="door_disconnects"):
+        apartment.remove_space("a")
+    with pytest.raises(HomeAssistantError, match="door_disconnects"):
+        apartment.move_space("a", "home", "north", 0, (3, 0), (0, -3))
+    assert "a" in apartment.spaces and "manual" in apartment.openings
+
+
 def test_door_removal_and_move_cannot_disconnect_the_home():
     """Doors that are the only way into a room stay, wherever they would go."""
     from homeassistant.exceptions import HomeAssistantError
