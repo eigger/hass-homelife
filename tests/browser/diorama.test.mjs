@@ -968,6 +968,45 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.activity === "read");
     armchair = await armchairState();
     assert.ok(armchair.sitting && armchair.reclined && armchair.blanket === null, JSON.stringify(armchair));
+    // Mirror: the resident stands in front of the glass facing it; the brush is in hand only while brushing.
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_mr", kind: "full_length_mirror", room_id: "home", x: 10, y: 44 });
+      state.furniture_sizes.full_length_mirror = [12, 6];
+      Object.assign(state.residents.find(({ id }) => id === "p_guest"), {
+        activity: "mirror", mirror_step: "brush", furniture_id: "f_mr", furniture_kind: "full_length_mirror", x: 10, y: 58, seat_index: null,
+      });
+      window.fixture.publish();
+    });
+    const mirrorState = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const guest = renderer.residentGroups.get("p_guest");
+      const mirror = renderer.furnitureGroups.get("f_mr")?.group;
+      const rig = guest?.group.userData.rig;
+      const toward = mirror ? Math.atan2(mirror.position.x - guest.group.position.x, mirror.position.z - guest.group.position.z) : null;
+      const delta = toward === null ? null : Math.abs(Math.atan2(Math.sin(guest.group.rotation.y - toward), Math.cos(guest.group.rotation.y - toward)));
+      return { step: guest?.mirrorStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, armRaise: rig?.arms[1].rotation.x, headYaw: rig?.head.rotation.y, facingError: delta };
+    });
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      return guest?.mirrorStep === "brush" && guest.furnitureId === "f_mr" && !guest.walk;
+    });
+    let mirror = await mirrorState();
+    assert.ok(!mirror.sitting && mirror.prop === true && mirror.armRaise < -2 && mirror.facingError < 0.2, JSON.stringify(mirror));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest").mirror_step = "turn";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.mirrorStep === "turn");
+    mirror = await mirrorState();
+    assert.ok(mirror.prop === null && mirror.armRaise > -1, JSON.stringify(mirror));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest").mirror_step = "straighten";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.mirrorStep === "straighten");
+    mirror = await mirrorState();
+    assert.ok(mirror.prop === null && !mirror.sitting && mirror.furnitureId === "f_mr", JSON.stringify(mirror));
     await page.evaluate(() => {
       Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), { activity: "rest", furniture_id: null, furniture_kind: null });
       window.fixture.publish();

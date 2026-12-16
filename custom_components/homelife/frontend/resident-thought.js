@@ -8,6 +8,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
   if (member?.activity === "nap" && member.furniture_kind === "armchair") return "act_doze";
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
+  if (member?.activity === "mirror" && member.mirror_step) return `act_mirror_${member.mirror_step}`;
   return `act_${member?.activity}`;
 }
 
@@ -75,6 +76,7 @@ export function residentThought(member) {
   if (member.activity === "tv") return "tv";
   if (member.activity === "computer") return member.computer_mode ? `computer_${member.computer_mode}` : "computer_type";
   if (member.activity === "coffee") return member.coffee_stage === "sip" ? "coffee_sip" : "coffee_brew";
+  if (member.activity === "mirror") return member.mirror_step ? `mirror_${member.mirror_step}` : "mirror_brush";
   if (member.activity === "music") return "music";
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";
