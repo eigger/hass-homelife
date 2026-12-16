@@ -8,7 +8,7 @@ const paths = {
   mori: '<path d="M12 9V5m0 2C9 7 8 5 8 3c3 0 4 1 4 4Zm0 0c3 0 4-2 4-4-3 0-4 1-4 4Z"/><circle cx="12" cy="15" r="6"/><path d="M9.5 14h.1m4.8 0h.1M11 17h2"/>',
   zoomIn: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M10 7v6M7 10h6"/>',
   zoomOut: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6"/>',
-  camera: '<path d="M4 7h4l1.5-2h5L16 7h4v12H4z"/><circle cx="12" cy="13" r="3"/>',
+  viewSettings: '<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   panForward: '<path d="M12 19V5m-5 5 5-5 5 5"/>',
   panBack: '<path d="M12 5v14m-5-5 5 5 5-5"/>',
   panLeft: '<path d="M19 12H5m5-5-5 5 5 5"/>',

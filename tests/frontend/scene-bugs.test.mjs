@@ -363,6 +363,40 @@ test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, ha
   assert.equal(ctx.puddleGroup, null);
 });
 
+test("wall cutaway follows the camera in the whole-home view and when panning between rooms", () => {
+  const ctx = makeRoomRenderer();
+  ctx.setRoom({
+    id: "home", lamp: null, onboarding: { state: "done" },
+    apartment: {
+      spaces: [
+        { id: "home", kind: "bedroom", x: 0, y: 0, width: 2, height: 2 },
+        { id: "hall", kind: "hallway", x: 6, y: 0, width: 2, height: 2 },
+      ],
+      doors: [], furniture: [], furniture_sizes: {}, lights: [], bindings: {},
+      openings: [{ id: "op_window", room_id: "home", kind: "window", side: "north", offset: 0 }],
+    },
+  });
+  ctx.focusedRoomId = null;
+  ctx.autoCutaway = true;
+  ctx.editMode = false;
+  const window = ctx.openingGroups.get("op_window").group;
+  const home = ctx.interactiveFloors.find((f) => f.userData.roomId === "home");
+  const hall = ctx.interactiveFloors.find((f) => f.userData.roomId === "hall");
+  ctx.lookTarget = new THREE.Vector3(home.position.x, 0.28, home.position.z);
+  assert.equal(ctx._cutawayFloor(), home);
+  // Camera behind the north wall: the wall between camera and room is lowered.
+  ctx.camera = { position: new THREE.Vector3(home.position.x + 0.5, 6, home.position.z - 8) };
+  ctx.updateWallCutaways();
+  assert.equal(window.scale.y, 0.15);
+  // Rotating to the other side raises it again.
+  ctx.camera.position.set(home.position.x + 0.5, 6, home.position.z + 8);
+  ctx.updateWallCutaways();
+  assert.equal(window.scale.y, 1);
+  // Panning the look target to another room switches the room being cut.
+  ctx.lookTarget.set(hall.position.x, 0.28, hall.position.z);
+  assert.equal(ctx._cutawayFloor(), hall);
+});
+
 test("floor_lamp uses #ffbe6f as defaultColor and ghost plant omits shadow blob", () => {
   const ctx = makeRoomRenderer();
   const group = new THREE.Group();

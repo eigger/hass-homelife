@@ -257,6 +257,7 @@ export class DioramaView {
     this.find(".object-requestable input").addEventListener("change", (event) => void this.toggleRequestable(event.target));
     this.find(".request-settings-form").addEventListener("submit", (event) => void this.saveRequestSettings(event));
     root.addEventListener("click", (event) => void this.clicked(event));
+    this.bindCameraPad();
     root.addEventListener("keydown", (event) => {
       const tab = event.target.closest?.('[role="tab"]');
       if (tab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
@@ -432,6 +433,7 @@ export class DioramaView {
     this.requestCandidates = undefined;
     this.needsEnvRebuild = false;
     this.resetGesture?.();
+    this.stopCameraPad?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
     ambientButton?.setAttribute("aria-pressed", "false");
@@ -871,7 +873,7 @@ export class DioramaView {
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
-      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-book-reason, .diorama-entity-badge, .diorama-journal-drawer, .diorama-sensor-pill")]
         .filter((el) => !el.hidden && el.getClientRects().length)
         .map((el) => {
           const rect = el.getBoundingClientRect();

@@ -56,8 +56,25 @@ export class SceneInteractionMethods {
     this.autoCutaway = Boolean(enabled);
   }
 
+  // The focused room, or while viewing the whole home the room under the look target.
+  _cutawayFloor() {
+    const floors = this.interactiveFloors ?? [];
+    const focused = floors.find((item) => item.userData.roomId === this.focusedRoomId);
+    if (focused || !this.lookTarget) return focused;
+    let nearest = null;
+    let best = Infinity;
+    for (const item of floors) {
+      const { width, height } = item.userData.space;
+      const dx = Math.max(Math.abs(this.lookTarget.x - item.position.x) - width / 2, 0);
+      const dz = Math.max(Math.abs(this.lookTarget.z - item.position.z) - height / 2, 0);
+      const distance = dx * dx + dz * dz;
+      if (distance < best) { best = distance; nearest = item; }
+    }
+    return nearest;
+  }
+
   updateWallCutaways(dt = 0, animateMotion = false) {
-    const floor = this.interactiveFloors.find((item) => item.userData.roomId === this.focusedRoomId);
+    const floor = this._cutawayFloor();
     const space = floor?.userData.space;
     let changed = false;
     let animating = false;

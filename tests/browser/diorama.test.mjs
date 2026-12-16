@@ -793,9 +793,14 @@ test("camera directions and resident thought markers stay separate on mobile", a
     assert.match(marker.text, /^[?!]$/);
     assert.equal(marker.pointer, "none");
     await panel.getByRole("button", { name: "Close resident details" }).click();
-    await panel.locator(".camera-settings summary").click();
     const pad = panel.getByRole("group", { name: "Move and rotate the camera" });
     assert.equal(await pad.getByRole("button").count(), 6);
+    assert.equal(await panel.locator(".camera-menu .camera-direction-pad").count(), 0);
+    const [padBox, toggleBox] = await Promise.all([pad.boundingBox(), panel.locator(".viewing-toggle").boundingBox()]);
+    assert.ok(padBox.y >= toggleBox.y + toggleBox.height, "pad sits below the viewing toggle");
+    for (const box of await pad.getByRole("button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()))) {
+      assert.ok(box.width >= 40 && box.height >= 40);
+    }
     const camera = () => page.evaluate(() => {
       const { targetLookTarget, targetTheta } = document.querySelector("homelife-panel").diorama.renderer;
       return { x: targetLookTarget.x, z: targetLookTarget.z, theta: targetTheta };

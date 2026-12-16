@@ -88,15 +88,15 @@ export const dioramaLayout = `
           <div class="album-photos"></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
+        <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
         <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
           <button type="button" data-diorama-action="zoom-in" data-diorama-label="zoomIn" data-diorama-title="zoomIn">${hudIcon("zoomIn")}</button>
           <button type="button" data-diorama-action="zoom-out" data-diorama-label="zoomOut" data-diorama-title="zoomOut">${hudIcon("zoomOut")}</button>
           <button type="button" data-diorama-action="show-sensors" data-diorama-label="showSensors" data-diorama-title="showSensors" aria-pressed="false">${hudIcon("sensors")}</button>
           <button type="button" data-diorama-action="journal" data-diorama-label="journalButton" data-diorama-title="journalButton" aria-pressed="false">${hudIcon("journal")}</button>
           <details class="camera-settings">
-            <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("camera")}</summary>
+            <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("viewSettings")}</summary>
             <div class="camera-menu">
-              <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
               <button type="button" data-diorama-action="ambient-sound" data-diorama-text="ambientEnable" aria-pressed="false"></button>
               <span class="ambient-status" role="status"></span>
               <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>
