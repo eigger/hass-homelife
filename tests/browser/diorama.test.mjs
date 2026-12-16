@@ -940,11 +940,39 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     coffee = await coffeeState();
     assert.deepEqual(coffee.fx, [false, false], JSON.stringify(coffee));
     assert.ok(coffee.sitting && coffee.prop === true && coffee.propParts === 1, JSON.stringify(coffee));
+    // Armchair: a dozing sitter stays upright under a blanket; a reader leans back without one.
     await page.evaluate(() => {
-      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), { activity: "rest", furniture_id: null, furniture_kind: null, coffee_stage: null });
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_ac", kind: "armchair", room_id: "home", x: 30, y: 80 });
+      state.furniture_sizes.armchair = [26, 24];
+      Object.assign(state.residents.find(({ id }) => id === "p_guest"), {
+        activity: "nap", furniture_id: "f_ac", furniture_kind: "armchair", x: 30, y: 80, seat_index: null,
+      });
       window.fixture.publish();
     });
-    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.coffeeStage === null);
+    const armchairState = () => page.evaluate(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      const blanket = guest?.group.userData.rig.blanket;
+      return { furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, sleeping: guest?.sleeping, reclined: guest?.reclined, blanket: blanket ? blanket.visible : null, tilt: guest?.group.rotation.x };
+    });
+    await page.waitForFunction(() => {
+      const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      return guest?.furnitureId === "f_ac" && !guest.walk;
+    });
+    let armchair = await armchairState();
+    assert.ok(armchair.sitting && !armchair.sleeping && armchair.reclined && armchair.blanket === true && armchair.tilt === 0, JSON.stringify(armchair));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest").activity = "read";
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.activity === "read");
+    armchair = await armchairState();
+    assert.ok(armchair.sitting && armchair.reclined && armchair.blanket === null, JSON.stringify(armchair));
+    await page.evaluate(() => {
+      Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest"), { activity: "rest", furniture_id: null, furniture_kind: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest")?.activity === "rest");
     // A reader keeps the book and pose until the viewer ends the interaction.
     const panel = page.locator("homelife-panel");
     await panel.locator('.resident-portrait[data-resident-id="p_cozy"]').click();

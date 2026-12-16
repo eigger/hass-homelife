@@ -10,7 +10,7 @@ import { buildCup } from "./cup.js";
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
-const SEAT_KINDS = new Set(["chair", "sofa", "dining_table"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "dining_table"]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 const DEFAULT_ACCENTS = {
   mori: "#98bd5e",
@@ -73,6 +73,27 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage }) {
   } else return;
   group.add(prop);
   rig.prop = prop;
+}
+
+// A throw over the lap of a sitter who is dozing or warming up. It belongs to
+// the disposable resident tree and shows only while the resident stays seated.
+export function addBlanket(group) {
+  const rig = group.userData.rig;
+  if (!rig || rig.pet || rig.blanket) return;
+  const blanket = new THREE.Group();
+  const hip = rig.legs[0]?.position.y ?? 0.1;
+  const part = (w, h, d, color, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    blanket.add(mesh);
+  };
+  part(0.3, 0.04, 0.24, "#c4694f", 0, hip + 0.045, 0.12);
+  part(0.3, 0.13, 0.034, "#c4694f", 0, hip - 0.02, 0.25);
+  part(0.3, 0.012, 0.05, "#f0d9b5", 0, hip + 0.069, 0.13);
+  part(0.3, 0.03, 0.012, "#f0d9b5", 0, hip - 0.02, 0.272);
+  group.add(blanket);
+  rig.blanket = blanket;
 }
 
 export class SceneCharacterMethods {
@@ -202,8 +223,10 @@ export class SceneCharacterMethods {
         continue;
       }
       const furniture = (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id);
-      const sitting = ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
-      const sleeping = ["sleep", "nap"].includes(member.activity);
+      // Dozing in an armchair is sitting up with eyes closed, not lying down.
+      const dozing = member.activity === "nap" && furniture?.kind === "armchair";
+      const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing;
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
@@ -271,6 +294,7 @@ export class SceneCharacterMethods {
       }
       if (existing && built !== existing) this._disposeResident(existing);
       addChoreProp(built.group, member);
+      if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       // Reuse a short collision-checked path for repeated cleaning passes.
       // Constrain it to this room even if a shortcut through a door exists.
       built.cleaning = null;
@@ -294,6 +318,7 @@ export class SceneCharacterMethods {
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
+      built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
       built.baseY = target.y + (built.poseBaseY ?? built.baseY);
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
@@ -303,7 +328,7 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
@@ -371,7 +396,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, reclined: info.reclined, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }

@@ -6,6 +6,7 @@ function activeDiscomfort(member, axis) {
 export function residentActivityKey(member) {
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
+  if (member?.activity === "nap" && member.furniture_kind === "armchair") return "act_doze";
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
   return `act_${member?.activity}`;
 }

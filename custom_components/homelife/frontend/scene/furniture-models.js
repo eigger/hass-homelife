@@ -4,6 +4,7 @@ import { buildCup } from "./cup.js";
 export const PROCEDURAL_FURNITURE_KINDS = [
   "sofa",
   "chair",
+  "armchair",
   "bed",
   "desk",
   "computer",
@@ -245,6 +246,47 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
   lumbar.rotation.x = -0.22;
 
   return { liveTarget: null, height, residentAnchor: { x: 0, y: seatY + 0.085 / 2, z: seatZ, yaw: 0 } };
+}
+
+// A deep, softly reclined armchair: thicker than the plain chair, with a tall
+// back, rolled arms and a seat cushion. One seat, used from the front.
+function buildArmchair(ctx, g, targetW, targetD, ghost) {
+  const w = Math.max(0.55, targetW);
+  const d = Math.max(0.5, targetD);
+  const legH = 0.08;
+  const armW = Math.min(0.14, w * 0.2);
+  const backD = Math.min(0.17, d * 0.26);
+  const innerW = Math.max(0.28, w - armW * 2 + 0.01);
+  const fabric = ctx._stdMat("#6f8f78", 0.9);
+  const cushion = ctx._stdMat("#86a68e", 0.92);
+
+  if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.58);
+  ctx._addRoundedBox(g, w - 0.02, 0.14, d - 0.03, 0, legH + 0.07, 0.01, fabric, 0.045);
+  const seatY = legH + 0.17;
+  const seatZ = 0.05;
+  ctx._addRoundedBox(g, innerW, 0.1, d - backD * 0.8, 0, seatY, seatZ, cushion, 0.035);
+  const back = ctx._addRoundedBox(g, w - 0.02, 0.5, backD, 0, legH + 0.38, -d / 2 + backD / 2 + 0.05, fabric, 0.05);
+  back.rotation.x = -0.22;
+  for (const side of [-1, 1]) {
+    ctx._addRoundedBox(g, armW, 0.27, d - 0.05, side * (w / 2 - armW / 2), legH + 0.235, 0.015, fabric, 0.05);
+  }
+  ctx._addRoundedBox(g, innerW * 0.7, 0.16, 0.09, 0, legH + 0.38, -d / 2 + backD + 0.05, cushion, 0.04).rotation.x = -0.3;
+  addTaperedLegs(
+    g,
+    [
+      [-w / 2 + 0.08, -d / 2 + 0.08],
+      [w / 2 - 0.08, -d / 2 + 0.08],
+      [-w / 2 + 0.08, d / 2 - 0.08],
+      [w / 2 - 0.08, d / 2 - 0.08],
+    ],
+    0.02,
+    0.013,
+    legH + 0.01,
+    ctx.kit.matWoodMid,
+    0.1
+  );
+
+  return { liveTarget: null, height: 0.7, residentAnchor: { x: 0, y: seatY + 0.05, z: seatZ, yaw: 0 } };
 }
 
 function buildBed(ctx, g, targetW, targetD, ghost) {
@@ -932,6 +974,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (!FURNITURE_KIND_SET.has(kind)) return null;
   if (kind === "sofa") return buildSofa(ctx, g, targetW, targetD, ghost);
   if (kind === "chair") return buildChair(ctx, g, targetW, targetD, ghost);
+  if (kind === "armchair") return buildArmchair(ctx, g, targetW, targetD, ghost);
   if (kind === "bed") return buildBed(ctx, g, targetW, targetD, ghost);
   if (kind === "desk") return buildDesk(ctx, g, targetW, targetD, ghost);
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
