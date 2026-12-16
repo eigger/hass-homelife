@@ -27,6 +27,8 @@ const DEFAULT_DOMAIN_BY_KIND = {
   thermometer: "sensor",
   humidifier: "humidifier",
   fan: "fan",
+  dryer: "sensor",
+  dishwasher: "sensor",
   tv: "media_player",
   plant: "sensor",
 };

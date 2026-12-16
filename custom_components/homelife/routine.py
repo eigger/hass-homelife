@@ -9,7 +9,17 @@ STEP = 900
 MAX_OFFLINE = 7 * 86400
 # Activities that are not a routine and so never build a habit. Hunger needs no
 # entry: only "cook" and "snack" restore it, a drink decays like any other activity.
-NON_HABIT_ACTIVITIES = frozenset({DRINK_ACTIVITY})
+# What a resident does because an appliance in the room is running, finished or open is a
+# reaction to the home's state, not a routine of theirs.
+NON_HABIT_ACTIVITIES = frozenset(
+    {
+        DRINK_ACTIVITY,
+        "watch_machine",
+        "peek_fridge",
+        "unload_laundry",
+        "unload_dishes",
+    }
+)
 
 
 def habit_slot(day_ordinal: int, resident_id: str) -> int:

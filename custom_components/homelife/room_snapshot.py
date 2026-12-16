@@ -24,6 +24,14 @@ from .apartment import (
     OPENING_KINDS,
     ROOM_SIZES,
 )
+from .appliances import (
+    DONE,
+    FRIDGE_PEEK_WINDOW,
+    RUNNING,
+    UNLOAD_WINDOW,
+    appliance_phase,
+    door_open,
+)
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
 from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
@@ -189,7 +197,7 @@ NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
 # offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
 AMBIENT_PERIOD = 8
-AMBIENT_TURNS = {"warm_floor": 2, "fresh_air": 1}
+AMBIENT_TURNS = {"warm_floor": 2, "fresh_air": 1, "watch_machine": 1}
 
 
 def _ambient_due(item_id: str, now: float, activity: str) -> bool:
@@ -199,6 +207,27 @@ def _ambient_due(item_id: str, now: float, activity: str) -> bool:
         return True
     turn = int(now // 55) // 2 + zlib.crc32(item_id.encode())
     return turn % AMBIENT_PERIOD < turns
+
+
+# Household appliances (O-11b). A washer, dryer or dishwasher bound to its status (or power
+# switch) is only ever read. While a cycle runs a resident glances at it now and then
+# ("watch_machine", an ambient reaction: 1 turn in AMBIENT_PERIOD, so a two-hour cycle never
+# pins anyone). While the state is "end" - and only for UNLOAD_WINDOW after it became so - one
+# person (never a pet) takes the load out; a fridge whose door state is open gets one person
+# peeking in for FRIDGE_PEEK_WINDOW. Both are read from the state's ``last_changed``, so
+# nothing is saved. Unavailable, unknown or unbound appliances never react.
+WATCH_MACHINE = "watch_machine"
+PEEK_FRIDGE = "peek_fridge"
+UNLOAD_ACTIVITIES = {
+    "washer": "unload_laundry",
+    "dryer": "fold_laundry",
+    "dishwasher": "unload_dishes",
+}
+# Chore activities that take a whole furniture piece (one person at a time).
+CHORE_ACTIVITIES = frozenset(UNLOAD_ACTIVITIES.values()) | {PEEK_FRIDGE}
+WATER_PURIFIER = "water_purifier"
+# Where a drink to cope with the weather is poured, the purifier before the counter.
+DRINK_KINDS = frozenset({WATER_PURIFIER, "kitchen_counter"})
 
 
 def _tank_due(unit_id: str, turn: int) -> bool:
@@ -293,6 +322,8 @@ def _pet_spot(items, seats, member, own_bed=None):
 CHORES = {
     "plant": "water_plant",
     "washer": "laundry",
+    "dryer": "fold_laundry",
+    "dishwasher": "load_dishwasher",
     "kitchen_counter": "wash_dishes",
     "bathtub": "bathe",
     "shower_booth": "bathe",
@@ -455,7 +486,14 @@ def _leisure_target(
             )
             if reader:
                 return "read", reader
-        chores = [item for item in free if item.kind in CHORES]
+        # A dishwasher in the room stands in for washing up at the counter.
+        dishwasher = any(item.kind == "dishwasher" for item in items)
+        chores = [
+            item
+            for item in free
+            if item.kind in CHORES
+            and not (dishwasher and item.kind == "kitchen_counter")
+        ]
         if not pet and chores and turn % (4 if choices else 2) == 0:
             target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
             return CHORES[target.kind], target
@@ -661,6 +699,51 @@ class SnapshotMixin:
                     return "warm_floor"
             return "airflow"
         return None
+
+    def _appliance_reaction(self, member, room_items, seats, now: float):
+        """The read-only reaction of a resident to a bound appliance in this room, if any.
+
+        Returns (activity, item) or None. Unloading a finished machine and peeking into an
+        open fridge are single-person chores of people only: the item is reserved here, and
+        a second person (or a pet) just carries on. A running cycle is an ambient glance
+        (``_ambient_due``) that several residents may share.
+        """
+        pet = member.kind in PET_KINDS
+        watch = None
+        for item in room_items:
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state is None or state.state in NO_REAL_STATE:
+                continue
+            age = now - state.last_changed.timestamp()
+            if item.kind == "fridge":
+                if (
+                    not pet
+                    and door_open(state.domain, state.state)
+                    and age <= FRIDGE_PEEK_WINDOW
+                    and not seats.full(item, member.id)
+                ):
+                    seats.take(item, member.id, whole=True)
+                    return PEEK_FRIDGE, item
+                continue
+            if item.kind not in UNLOAD_ACTIVITIES:
+                continue
+            phase = appliance_phase(state.domain, state.state)
+            if (
+                phase == DONE
+                and not pet
+                and age <= UNLOAD_WINDOW
+                and not seats.full(item, member.id)
+            ):
+                seats.take(item, member.id, whole=True)
+                return UNLOAD_ACTIVITIES[item.kind], item
+            if (
+                phase == RUNNING
+                and watch is None
+                and _ambient_due(item.id, now, WATCH_MACHINE)
+            ):
+                watch = item
+        return (WATCH_MACHINE, watch) if watch else None
 
     def _resident_device_reaction(self, room_items, room_windows, now: float):
         """Read active devices bound in this room without controlling them."""
@@ -1612,6 +1695,15 @@ class SnapshotMixin:
                     # nothing can replace it unjudged.
                     activity, target_item = "mirror", mirror
                     seats.take(mirror, member.id)
+                elif appliance := self._appliance_reaction(
+                    member, room_items, seats, now
+                ):
+                    # Placed after every flow of a person's own (onboarding and explicit
+                    # reactions, urgent sleep, hunger and fun, climate coping, TV, the
+                    # existing device reactions, the sleep/cook routine, coffee, toilet,
+                    # washbasin, mirror) so none of them is overridden; only the idle
+                    # picks below give way. Chores are single-person, pets only watch.
+                    activity, target_item = appliance
                 elif (
                     routine == "rest"
                     and room_windows
@@ -1796,7 +1888,9 @@ class SnapshotMixin:
                 )
                 seat_index = seats.take(target_item, member.id)
             elif target_item and (
-                activity in CHORES.values() or (activity == "nap" and not human)
+                activity in CHORES.values()
+                or activity in CHORE_ACTIVITIES
+                or (activity == "nap" and not human)
             ):
                 if activity == "nap" and (
                     seats.full(target_item, member.id)
@@ -1989,7 +2083,12 @@ class SnapshotMixin:
                 "read": ("desk", "bookcase", "armchair"),
                 "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
-                feelings.DRINK_ACTIVITY: ("kitchen_counter", "fridge", "dining_table"),
+                feelings.DRINK_ACTIVITY: (
+                    WATER_PURIFIER,
+                    "kitchen_counter",
+                    "fridge",
+                    "dining_table",
+                ),
             }
             # The three home ticks can take a hungry resident from fridge to
             # counter to table. A missing or occupied station falls back to
@@ -2269,6 +2368,9 @@ class SnapshotMixin:
                     "plant",
                     "fridge",
                     "washer",
+                    "dryer",
+                    "dishwasher",
+                    WATER_PURIFIER,
                     "bathtub",
                     "coffee_machine",
                     "full_length_mirror",
@@ -2617,7 +2719,7 @@ class SnapshotMixin:
             options["cold_rest"] = None
             if kinds & {"sofa", "chair", "armchair"}:
                 options["blanket"] = None
-            if "kitchen_counter" in kinds and member.kind not in PET_KINDS:
+            if kinds & DRINK_KINDS and member.kind not in PET_KINDS:
                 options["warm_drink"] = None
             if "bed" in kinds:
                 options["bed_rest"] = None
@@ -2629,7 +2731,7 @@ class SnapshotMixin:
                 options["move_warmer"] = other
         elif axis == "hot":
             options["hot_rest"] = None
-            if "kitchen_counter" in kinds:
+            if kinds & DRINK_KINDS:
                 options["cool_drink"] = None
             if "air_conditioner" in kinds:
                 options["air_conditioner"] = None
@@ -2659,7 +2761,7 @@ class SnapshotMixin:
                 options["move_drier"] = other
         else:
             options["dry_rest"] = None
-            if "kitchen_counter" in kinds:
+            if kinds & DRINK_KINDS:
                 options["water_drink"] = None
             if any(
                 self._humidifier_role(item) == "humidifier"
@@ -2768,7 +2870,7 @@ class SnapshotMixin:
             gauge = first(THERMOMETER)
             return ("rest", gauge) if gauge else None
         if kind == "water_drink":
-            counter = first("kitchen_counter")
+            counter = first(WATER_PURIFIER, "kitchen_counter")
             return (feelings.DRINK_ACTIVITY, counter) if counter else None
         if kind in ("blanket", "move_warmer", "move_cooler"):
             seat = first("armchair", "sofa", "chair")
@@ -2776,7 +2878,7 @@ class SnapshotMixin:
                 return ("sit", seat) if seat else ("rest", None)
             return None
         if kind in ("warm_drink", "cool_drink"):
-            counter = first("kitchen_counter")
+            counter = first(WATER_PURIFIER, "kitchen_counter")
             return (feelings.DRINK_ACTIVITY, counter) if counter else None
         if kind == "bed_rest":
             bed = first("bed")
