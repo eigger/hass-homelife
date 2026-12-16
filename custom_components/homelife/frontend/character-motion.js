@@ -15,7 +15,7 @@ function mirrorArm(index, step, moving, time, phase) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, catTreeStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, motion = true, time = 0, phase = 0 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
@@ -75,6 +75,14 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const climbing = treeStep === "climb";
   const perching = treeStep === "perch";
   const descending = treeStep === "descend";
+  // Playing with a toy ball: a dog chases it and brings it back in its mouth, a pet alone nudges it
+  // along with its nose; a person throws it with a raised arm and then waits with a hand out.
+  const ballPlay = !walking && !sleeping && !focused ? ballStep : null;
+  const chasing = rig.pet && ballPlay === "chase";
+  const fetching = rig.pet && ballPlay === "fetch";
+  const rolling = rig.pet && ballPlay === "roll";
+  const throwing = !rig.pet && ballPlay === "throw";
+  const waiting = !rig.pet && ballPlay === "wait";
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
     leg.rotation.x = walking ? swing * 0.55 * direction
@@ -83,6 +91,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : climbing ? (index < 2 ? -1.3 + (motion ? Math.sin(time * 5 + phase) * 0.2 * direction : 0) : 0.3)
       : perching ? (index < 2 ? 0 : -0.9)
       : descending ? (index < 2 ? -0.55 : 0.3)
+      : chasing ? (index < 2 ? -0.9 : 0.9) * (motion ? Math.sin(time * 11 + phase) : 1)
+      : fetching ? (motion ? Math.sin(time * 8 + phase) * 0.35 * direction : (index % 2 ? 0.2 : -0.2))
+      : rolling ? (index < 2 ? -0.35 : 0.1)
       : circling ? (motion ? Math.sin(time * 7 + phase) * 0.4 * direction : (index % 2 ? 0.3 : -0.3))
       : sitting && !rig.pet ? -Math.PI / 2 : 0;
     if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068;
@@ -93,7 +104,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     // The body twists as the pet turns round; a stretch tips it nose down, back up.
     body.rotation.set(
       stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0)
-        : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : 0,
+        : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : chasing ? -0.12 : rolling ? 0.22 : 0,
       circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55) : 0,
       0,
     );
@@ -104,6 +115,17 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       else if (stretching) {
         head.position.set(0, 0.165, 0.105);
         head.rotation.set(0.55, 0, 0);
+      } else if (chasing) {
+        head.position.set(0, 0.21, 0.09);
+        head.rotation.set(0.2, 0, 0);
+      } else if (fetching) {
+        // Head high with the ball held in the mouth.
+        head.position.set(0, 0.24, 0.08);
+        head.rotation.set(-0.18, 0, 0);
+      } else if (rolling) {
+        // The nose pushes the ball along the floor, bobbing with each shove.
+        head.position.set(0, 0.17, 0.115);
+        head.rotation.set(0.62 + (motion ? Math.sin(time * 4 + phase) * 0.12 : 0), 0, 0);
       } else if (climbing) {
         head.position.set(0, 0.235, 0.075);
         head.rotation.set(-0.5, 0, 0);
@@ -130,6 +152,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : throwing ? (index === 1 ? (motion ? -2.3 + Math.sin(time * 4 + phase) * 0.55 : -2.2) : -0.3)
+      : waiting ? (index === 1 ? -1.15 : -0.35)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)

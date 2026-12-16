@@ -6,6 +6,7 @@ import { applyCharacterMotion } from "../character-motion.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree } from "./shared.js";
 import { buildCup } from "./cup.js";
+import { updateBallEffects } from "./pet-ball.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 const HUMAN_SCALE = 1.55;
@@ -240,6 +241,9 @@ export class SceneCharacterMethods {
       const onPetBed = furniture?.kind === "pet_bed" && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
       const onCatTree = furniture?.kind === "cat_tree" && member.kind === "cat" && Boolean(member.cat_tree_step);
+      // A pet and a person at a toy ball stand at their own spot beside it (seats 0 and 1).
+      let onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
+      let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       const sleeping = ["sleep", "nap"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
@@ -248,16 +252,32 @@ export class SceneCharacterMethods {
         : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
+      if (onBall && model && !PET_KINDS.has(member.kind)) {
+        // A person's spot may be blocked (a wall, a sofa): try the pet's spot, and if that is blocked
+        // too the person simply plays near the ball without the throwing pose.
+        const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+        const spot = [1, 0].find((seat) => {
+          const place = residentSeatAnchor(model.userData, seat, false);
+          const point = new THREE.Vector3(place.x, 0, place.z).multiply(model.scale).applyEuler(model.rotation).add(model.position);
+          const goalPoint = { x: point.x + cx, y: point.z + cz, roomId: space.id };
+          // Already standing there (the step changed): nothing to route.
+          if (from?.furnitureId === furniture.id && Math.hypot(from.x - goalPoint.x, from.y - goalPoint.y) < 0.02) return true;
+          return residentRoute(world, from, goalPoint, { radius: 0.22, goalFurnitureId: furniture.id, lamp: room.lamp });
+        });
+        if (spot === undefined) onBall = false;
+        else ballSeat = spot;
+      }
       const usesFurniturePose = (sleeping && ["bed", "sofa"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
+        || onBall
         || (member.activity === "bathe" && furniture?.kind === "bathtub")
         || (sitting && SEAT_KINDS.has(furniture?.kind))
         || (member.activity === "computer" && furniture?.kind === "computer")
         || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
-      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, onCatTree ? treeSeat : member.seat_index, sleeping) : null;
+      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, onCatTree ? treeSeat : onBall ? ballSeat : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
@@ -338,6 +358,8 @@ export class SceneCharacterMethods {
       built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
       built.petBedStep = onPetBed ? member.pet_bed_step ?? null : null;
       built.catTreeStep = onCatTree ? member.cat_tree_step : null;
+      built.ballStep = onBall ? member.ball_step : null;
+      built.ballId = onBall ? furniture.id : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
@@ -350,10 +372,12 @@ export class SceneCharacterMethods {
       built.finalRotation = yaw;
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, reclined: built.reclined, motion: false });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: member.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false });
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
+    // A ball in a mouth or a hand goes there (or back home) as soon as the step changes.
+    updateBallEffects(this, 0, false);
     // A monitor shows what its user does; a free one is dark.
     const screens = new Map();
     for (const member of world.residents ?? []) {
@@ -418,7 +442,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     info.group.rotation.y = info.finalRotation;
     info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
-    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, reclined: info.reclined, motion: false });
+    applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false });
     this.renderer.shadowMap.needsUpdate = true;
     return false;
   }
