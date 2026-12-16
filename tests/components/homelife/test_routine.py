@@ -5,6 +5,47 @@ from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.routine import STEP, advance_needs, choose_activity
 
 
+def test_leisure_routine_is_stable_rotates_and_survives_storage():
+    """Two plan slots share a choice; later turns rotate through linked activities."""
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room_snapshot import (
+        _leisure_target,
+        _routine_leisure,
+        _Seats,
+    )
+
+    apartment = Apartment.starter()
+    member = ResidentMember("alice", "Alice", "person_casual", "home")
+    apartment.residents[member.id] = member
+    items = [
+        Furniture("counter", "home", "kitchen_counter", 20, 20),
+        Furniture("chair", "home", "chair", 40, 40),
+        Furniture("book", "home", "bookcase", 60, 60),
+    ]
+
+    def pick(resident, furniture, slot):
+        return _leisure_target(furniture, _Seats(), resident, slot, hour=10)[0]
+
+    first = [pick(member, items, slot) for slot in range(12)]
+    assert all(first[i] == first[i + 1] for i in range(0, 12, 2))
+    assert all(first[i] != first[i + 2] for i in range(0, 10, 2))
+    assert first == [pick(member, list(reversed(items)), slot) for slot in range(12)]
+    restored = Apartment.restore(apartment.dump()).residents[member.id]
+    assert first == [pick(restored, items, slot) for slot in range(12)]
+    sequence = [_routine_leisure(items, member, turn, 10)[0] for turn in range(3)]
+    assert sequence[(sequence.index("cook") + 1) % 3] == "sit"
+    assert _routine_leisure(items, member, 0, 10) != _routine_leisure(
+        items, member, 0, 14
+    )
+    four = items + [Furniture("rug", "home", "rug", 80, 80)]
+    # A chore every fourth turn must not permanently hide one choice.
+    assert {
+        _routine_leisure(four, member, turn, 10)[0] for turn in range(32) if turn % 4
+    } == {"cook", "sit", "read", "play"}
+    assert choose_activity(5, 5, 5, 10) == "sleep"
+    assert choose_activity(90, 5, 90, 10) == "cook"
+
+
 def _set_temps(monkeypatch, runtime, source):
     """Make the residents perceive room temperatures from a callable (real, fresh)."""
     monkeypatch.setattr(
