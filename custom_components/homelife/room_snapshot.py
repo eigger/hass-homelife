@@ -1448,26 +1448,15 @@ class SnapshotMixin:
                     activity == "bathe"
                     and target_item
                     and target_item.kind == "shower_booth"
-                ):
-                    # Do not immediately repeat the completed turn.
-                    if not record or (
-                        not (record["step"] == "dry" and record["day"] == local_day)
-                        and slot_base - record["slot"] >= 16
-                    ):
-                        shower_candidate = (target_item.id, "shower")
-                    elif record["step"] == "dry" and record["day"] == local_day:
-                        activity, target_item = "rest", None
-                    else:
-                        target_item = next(
-                            (
-                                i
-                                for i in room_items
-                                if i.kind == "bathtub" and not seats.full(i, member.id)
-                            ),
-                            None,
+                    and (
+                        not record
+                        or (
+                            not (record["step"] == "dry" and record["day"] == local_day)
+                            and slot_base - record["slot"] >= 16
                         )
-                        if target_item is None:
-                            activity = "rest"
+                    )
+                ):
+                    shower_candidate = (target_item.id, "shower")
             if shower_candidate:
                 booth = next(
                     (
@@ -1486,19 +1475,27 @@ class SnapshotMixin:
                         shower_candidate[1],
                     )
                     seats.take(booth, member.id)
-            # A frozen empty slot cannot start a fresh booth turn on a re-plan.
+            # A completed turn stays complete on reads and replans too. Check
+            # only after resolving a recorded stage so the towel remains visible.
             if (
                 activity == "bathe"
                 and target_item
                 and target_item.kind == "shower_booth"
             ):
-                target_item = next(
-                    (
-                        i
-                        for i in room_items
-                        if i.kind == "bathtub" and not seats.full(i, member.id)
-                    ),
-                    None,
+                completed_today = bool(
+                    record and record["step"] == "dry" and record["day"] == local_day
+                )
+                target_item = (
+                    None
+                    if completed_today
+                    else next(
+                        (
+                            i
+                            for i in room_items
+                            if i.kind == "bathtub" and not seats.full(i, member.id)
+                        ),
+                        None,
+                    )
                 )
                 if target_item is None:
                     activity = "rest"
@@ -2068,7 +2065,10 @@ class SnapshotMixin:
                 entry = shower_log[who]
                 if (
                     who not in self.apartment.residents
-                    or entry["booth"] not in self.apartment.furniture
+                    or (
+                        entry["booth"] not in self.apartment.furniture
+                        and not (entry["step"] == "dry" and entry["day"] == local_day)
+                    )
                     or (
                         entry["slot"] < slot_base - 16
                         and (entry["step"] != "dry" or entry["day"] != local_day)

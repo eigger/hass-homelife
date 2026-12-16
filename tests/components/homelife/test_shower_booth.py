@@ -4,6 +4,7 @@ from datetime import datetime
 
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife import room_snapshot
 from custom_components.homelife.apartment import (
     Apartment,
     Furniture,
@@ -196,3 +197,56 @@ def test_completed_shower_is_not_repeated_on_the_same_day(hass):
         for tick in range(40)
     ]
     assert "shower" in next_day
+
+
+def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch):
+    runtime, start = home(hass, ("shower_booth", "bathtub"))
+    for tick in range(100):
+        now = start + tick * TICK
+        if plan(runtime, now)["a"]["shower_step"] == "dry":
+            assert plan(runtime, now, False)["a"]["shower_step"] == "dry"
+            assert plan(runtime, now)["a"]["shower_step"] == "dry"
+            break
+    else:
+        raise AssertionError("no completed shower")
+    booth = runtime.apartment.furniture["shower_booth0"]
+    monkeypatch.setattr(
+        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", booth)
+    )
+    for view in (
+        plan(runtime, now + TICK)["a"],
+        plan(runtime, now + TICK, False)["a"],
+        plan(runtime, now + TICK)["a"],
+    ):
+        assert (view["activity"], view["furniture_id"], view["shower_step"]) == (
+            "rest",
+            None,
+            None,
+        )
+
+
+def test_completed_day_survives_booth_replacement(hass, monkeypatch):
+    runtime, start = home(hass, ("shower_booth", "bathtub"))
+    for tick in range(100):
+        now = start + tick * TICK
+        if plan(runtime, now)["a"]["shower_step"] == "dry":
+            break
+    else:
+        raise AssertionError("no completed shower")
+    del runtime.apartment.furniture["shower_booth0"]
+    plan(runtime, now + TICK)
+    replacement = Furniture("replacement", "bath", "shower_booth", 30, 40)
+    runtime.apartment.furniture[replacement.id] = replacement
+    monkeypatch.setattr(
+        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", replacement)
+    )
+    for view in (
+        plan(runtime, now + 2 * TICK)["a"],
+        plan(runtime, now + 2 * TICK, False)["a"],
+        plan(runtime, now + 2 * TICK)["a"],
+    ):
+        assert (view["activity"], view["furniture_id"], view["shower_step"]) == (
+            "rest",
+            None,
+            None,
+        )
