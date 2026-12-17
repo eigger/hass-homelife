@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { OBJECT_CATEGORIES } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
+import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
+
+test("human leisure objects and steps have localized catalog and thoughts", () => {
+  for (const kind of ["dumbbells", "exercise_mat", "shoe_cabinet", "trash_bin", "turntable"]) {
+    assert.ok(OBJECT_CATEGORIES.props.includes(kind));
+    for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
+  }
+  for (const [field, steps] of [["exercise", ["lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music"]]]) {
+    for (const step of steps) {
+      const member = { [`${field}_step`]: step };
+      assert.equal(residentActivityKey(member), `act_${field}_${step}`);
+      assert.equal(residentThought(member), `${field}_${step}`);
+      for (const lang of ["en", "ko"]) for (const prefix of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${prefix}_${field}_${step}`]);
+    }
+  }
+});
+
+test("equipment restores at rest and record turns only while occupied", () => {
+  const weights = new THREE.Group(), disc = new THREE.Group();
+  const renderer = { furnitureGroups: new Map([["w", { group: { userData: { floorWeights: weights } } }], ["r", { group: { userData: { turntableDisc: disc } } }]]), residentGroups: new Map([["a", { exerciseId: "w", walk: null }], ["b", { householdId: "r", householdStep: "music", walk: null }]]) };
+  updateLeisureEffects(renderer, 2);
+  assert.equal(weights.visible, false);
+  assert.equal(disc.rotation.y, 6);
+  updateLeisureEffects(renderer, 0, false);
+  assert.equal(disc.rotation.y, 6, "reduced motion retains the record position");
+  renderer.residentGroups.clear();
+  updateLeisureEffects(renderer, 3);
+  assert.equal(weights.visible, true);
+  assert.equal(disc.rotation.y, 6);
+});
+
+test("music sways only while active and lifting moves both arms", () => {
+  const root = new THREE.Group();
+  const rig = { root, arms: [new THREE.Group(), new THREE.Group()], legs: [], eyes: [] };
+  applyCharacterMotion(rig, { activity: "household_music", motion: true, time: 1 });
+  assert.notEqual(root.rotation.z, 0);
+  applyCharacterMotion(rig, { activity: "household_music", motion: false });
+  assert.equal(root.rotation.z, 0);
+  applyCharacterMotion(rig, { activity: "exercise_lift", motion: true, time: 1 });
+  assert.ok(rig.arms.every((arm) => arm.rotation.x < -0.4));
+});
+
+test("shoe returns to its model position and unrelated furniture skips resident lookup", () => {
+  const shoe = new THREE.Group();
+  shoe.position.x = -0.13;
+  const residents = new Map([["a", { householdId: "shoe", householdStep: "shoes", walk: null }]]);
+  const renderer = { furnitureGroups: new Map([["shoe", { group: { userData: { organizedShoe: shoe, shoeRestX: -0.13 } } }]]), residentGroups: residents };
+  updateLeisureEffects(renderer, 1);
+  assert.notEqual(shoe.position.x, -0.13);
+  residents.clear();
+  updateLeisureEffects(renderer, 2);
+  assert.equal(shoe.position.x, -0.13);
+  renderer.furnitureGroups = new Map([["other", { group: { userData: {} } }]]);
+  renderer.residentGroups = { values() { throw new Error("unrelated furniture should not inspect residents"); } };
+  updateLeisureEffects(renderer, 2);
+});

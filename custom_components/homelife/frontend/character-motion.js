@@ -78,10 +78,14 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const washPitch = wash === "hands" ? 0.3 : wash === "face" ? 0.62 : wash === "teeth" ? 0.04 : -0.1;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
   if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
+  if (rig.root) rig.root.rotation.z = activity === "household_music" && motion && !walking && !focused ? Math.sin(time * 2.8 + phase) * 0.09 : 0;
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = !walking || Boolean(cleaning) || coffee;
-    if (activity === "sweep") {
+    if (activity === "household_bag" || activity === "household_shoes") {
+      const shift = motion && !focused ? (1 + Math.sin(time * 2 + phase)) / 2 : 0.5;
+      rig.prop.position.set(0, 0.13 + shift * 0.09, 0.09 + shift * 0.09);
+    } else if (activity === "sweep") {
       rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
     } else if (activity === "refill_bowl" || activity === "refill_water") {
@@ -197,6 +201,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : activity === "household_music" && !sleeping ? -0.5 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.35 : 0)
+      : ["household_shoes", "household_bag"].includes(activity) && !sleeping ? -0.9 + (motion && !focused ? Math.sin(time * 3 + phase + index) * 0.2 : 0)
       : activity === "exercise_lift" && !sleeping ? -0.4 - (motion && !focused ? (1 + Math.sin(time * 3 + phase)) * 0.65 : 0.65)
       : activity === "exercise_stretch" && !sleeping ? -2.5
       : activity === "exercise_yoga" && !sleeping ? -1.8 + (index ? 0.3 : -0.3)

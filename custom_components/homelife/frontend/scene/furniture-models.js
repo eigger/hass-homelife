@@ -39,6 +39,9 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "cardboard_box",
   "dumbbells",
   "exercise_mat",
+  "shoe_cabinet",
+  "trash_bin",
+  "turntable",
   "cat_tree",
   "pet_ball",
   "table",
@@ -1974,6 +1977,42 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
+  if (kind === "turntable") {
+    const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);
+    const cabinet = ctx._stdMat("#a47752", 0.9), black = ctx._stdMat("#263138", 0.7);
+    ctx._addRoundedBox(g, w, 0.3, d, 0, 0.15, 0, cabinet, 0.01);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.012, 32), black);
+    disc.position.set(-w * 0.12, 0.31, 0); g.add(disc); g.userData.turntableDisc = disc;
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.014, 16), ctx._stdMat("#dc9571", 0.8));
+    disc.add(label);
+    const mark = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), ctx._stdMat("#eee3c8", 0.8));
+    mark.position.set(0.075, 0.008, 0); disc.add(mark);
+    ctx._addRoundedBox(g, 0.015, 0.012, 0.17, w * 0.3, 0.32, 0, ctx._stdMat("#c7c4b7", 0.7), 0.003);
+    return { liveTarget: null, height: 0.33, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.24, yaw: Math.PI } };
+  }
+  if (kind === "shoe_cabinet") {
+    const w = Math.max(0.3, targetW), d = Math.max(0.2, targetD), h = 0.55;
+    const wood = ctx._stdMat("#b59b7d", 0.9), door = ctx._stdMat("#e5d4ba", 0.9);
+    ctx._addRoundedBox(g, w, h, d, 0, h / 2, 0, wood, 0.01);
+    for (const x of [-w * 0.25, w * 0.25]) {
+      ctx._addRoundedBox(g, w * 0.47, h * 0.9, 0.015, x, h * 0.5, d / 2 + 0.008, door, 0.006);
+      ctx._addRoundedBox(g, 0.015, 0.045, 0.015, x * 0.25, h * 0.52, d / 2 + 0.02, wood, 0.004);
+    }
+    const shoe = ctx._addRoundedBox(g, 0.055, 0.03, 0.09, -w * 0.2, 0.04, d / 2 + 0.07, ctx._stdMat("#805c46", 0.9), 0.008);
+    g.userData.organizedShoe = shoe; g.userData.shoeRestX = shoe.position.x;
+    ctx._addRoundedBox(g, 0.055, 0.03, 0.09, w * 0.2, 0.04, d / 2 + 0.07, ctx._stdMat("#805c46", 0.9), 0.008);
+    return { liveTarget: null, height: h, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.28, yaw: Math.PI } };
+  }
+  if (kind === "trash_bin") {
+    const mat = ctx._stdMat("#9aa8a4", 0.85);
+    const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.3, 16), mat);
+    bin.position.y = 0.15; g.add(bin);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.025, 16), ctx._stdMat("#657b78", 0.85));
+    lid.position.y = 0.31; g.add(lid); g.userData.trashLid = lid;
+    const liner = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.009, 6, 20), ctx._stdMat("#e7e5d9", 0.9));
+    liner.rotation.x = Math.PI / 2; liner.position.y = 0.295; g.add(liner); g.userData.trashLiner = liner;
+    return { liveTarget: null, height: 0.325, residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI } };
+  }
   if (kind === "exercise_mat") {
     const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);
     ctx._addRoundedBox(g, w, 0.055, d, 0, 0.028, 0, ctx._stdMat("#6ca9a1", 0.95), 0.025);

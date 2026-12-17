@@ -382,9 +382,12 @@ def _cat_tree_step(slot: int) -> str | None:
     return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
 
 
-EXERCISE_SCHEDULE = {
+HUMAN_LEISURE_SCHEDULE = {
     "dumbbells": {8: "lift", 9: "lift", 10: "rest"},
     "exercise_mat": {17: "stretch", 18: "yoga", 19: "rest"},
+    "shoe_cabinet": {25: "shoes", 26: "shoes"},
+    "trash_bin": {34: "bag", 35: "bag"},
+    "turntable": {43: "music", 44: "music", 45: "music"},
 }
 
 
@@ -616,6 +619,9 @@ def _leisure_target(
             "cardboard_box",
             "dumbbells",
             "exercise_mat",
+            "shoe_cabinet",
+            "trash_bin",
+            "turntable",
             CAT_TREE,
             PET_BALL,
             ROBOT_VACUUM,
@@ -2162,7 +2168,7 @@ class SnapshotMixin:
                             slot // 2,
                         )
                     leisure_pick = True
-            exercise_step = None
+            leisure_step = None
             if (
                 member.kind.startswith("person_")
                 and leisure_pick
@@ -2170,17 +2176,19 @@ class SnapshotMixin:
                 and not (pinned or reaction or coping or climate_axis)
                 and not (urgent_sleep or urgent_food or urgent_fun)
             ):
-                exercise, exercise_step = _occasional_leisure(
+                leisure_item, leisure_step = _occasional_leisure(
                     room_items,
                     seats,
                     member,
                     slot_base,
-                    EXERCISE_SCHEDULE,
+                    HUMAN_LEISURE_SCHEDULE,
                 )
-                if exercise is not None:
-                    activity = "rest" if exercise_step == "rest" else "play"
-                    target_item = exercise
-                    seats.take(exercise, member.id)
+                if leisure_item is not None:
+                    activity = (
+                        "rest" if leisure_step in ("rest", "shoes", "bag") else "play"
+                    )
+                    target_item = leisure_item
+                    seats.take(leisure_item, member.id)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
             # perch or a descent follows a climb (or a perch) taken on the tick before
             # in place of whatever idle choice was made. Nothing else is replaced, so
@@ -2991,8 +2999,12 @@ class SnapshotMixin:
                     else None,
                     "cat_tree_step": cat_tree_step,
                     "cat_prop_step": cat_prop_step,
-                    "exercise_step": exercise_step
+                    "exercise_step": leisure_step
                     if target_item and target_item.kind in ("dumbbells", "exercise_mat")
+                    else None,
+                    "household_step": leisure_step
+                    if target_item
+                    and target_item.kind in ("shoe_cabinet", "trash_bin", "turntable")
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,
@@ -3032,7 +3044,7 @@ class SnapshotMixin:
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
                 and cat_prop_step is None
-                and exercise_step is None
+                and leisure_step is None
                 and ball_role is None
             ):
                 awake.append((member, result[-1]))
@@ -3042,7 +3054,7 @@ class SnapshotMixin:
                 balls
                 and leisure_pick
                 and activity == "play"
-                and exercise_step is None
+                and leisure_step is None
                 and member.kind.startswith("person_")
                 and not (pinned or reaction or coping)
             ):

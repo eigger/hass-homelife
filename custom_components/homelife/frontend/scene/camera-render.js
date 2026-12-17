@@ -318,7 +318,7 @@ export class SceneCameraRenderMethods {
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
-    updateLeisureEffects(this);
+      updateLeisureEffects(this, 0, false);
       updateRobotVacuumEffects(this, 0, false);
     }
     if (animateMotion) {
@@ -355,7 +355,7 @@ export class SceneCameraRenderMethods {
         }
       }
       updateBallEffects(this, t, true);
-      updateLeisureEffects(this);
+      updateLeisureEffects(this, t);
       updateRobotVacuumEffects(this, t, true);
       for (const tail of this.animatedTails) {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);

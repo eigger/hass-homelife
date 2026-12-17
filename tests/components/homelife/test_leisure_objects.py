@@ -32,3 +32,24 @@ def test_equipment_only_and_shared_occupancy(hass):
         assert len({view["furniture_id"] for view in exercises}) == len(exercises)
         used.update(view["furniture_kind"] for view in exercises)
     assert used == {"dumbbells", "exercise_mat"}
+
+
+def test_household_objects_and_turntable_are_person_only(hass):
+    residents = [_person("person", energy=90), _pet("pet", "dog", 90)]
+    runtime = _runtime(
+        hass,
+        residents,
+        kinds=("shoe_cabinet", "trash_bin", "turntable", "chair", "rug"),
+    )
+    seen = set()
+    for tick in range(530):
+        views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
+        for view in views.values():
+            if view["household_step"]:
+                assert view["kind"].startswith("person_")
+                seen.add((view["furniture_kind"], view["household_step"]))
+    assert {
+        ("shoe_cabinet", "shoes"),
+        ("trash_bin", "bag"),
+        ("turntable", "music"),
+    } <= seen

@@ -43,7 +43,13 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     prop.add(mesh);
   };
   // A resident keeps the same tool across snapshots, even if the route changes.
-  if (activity === "sweep" && id.charCodeAt(id.length - 1) % 2) {
+  if (activity === "household_bag") {
+    part(new THREE.SphereGeometry(0.06, 12, 10), "#56636a", 0, 0, 0);
+    part(new THREE.CylinderGeometry(0.012, 0.025, 0.035, 8), "#56636a", 0, 0.062, 0);
+  } else if (activity === "household_shoes") {
+    part(new THREE.BoxGeometry(0.045, 0.025, 0.11), "#8b654d", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.047, 0.007, 0.112), "#e6d7ba", 0, -0.015, 0);
+  } else if (activity === "sweep" && id.charCodeAt(id.length - 1) % 2) {
     part(new THREE.BoxGeometry(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0.18);
     part(new THREE.BoxGeometry(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.215);
     part(new THREE.CylinderGeometry(0.012, 0.012, 0.205, 10), "#a3b6c4", 0, 0.108, 0.123, -0.54);
@@ -133,6 +139,7 @@ export class SceneCharacterMethods {
     const baseScale = isPet || kind === "mori" ? COMPANION_SCALE : HUMAN_SCALE;
     g.scale.setScalar(baseScale);
     g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: isPet };
+    g.userData.rig.root = g;
     g.rotation.order = "YXZ";
     g.rotation.x = sleepTilt;
     if (!sitting && !sleeping) {
@@ -289,7 +296,7 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || (member.exercise_step && ["dumbbells", "exercise_mat"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "shoe_cabinet", "trash_bin", "turntable"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -384,8 +391,13 @@ export class SceneCharacterMethods {
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
       if (existing && built !== existing) this._disposeResident(existing);
-      addChoreProp(built.group, member);
-      if (member.exercise_step === "lift" && anchor && furnitureId) {
+      const validLeisure = Boolean(anchor && furnitureId);
+      const householdStep = validLeisure ? member.household_step : null;
+      const exerciseStep = validLeisure ? member.exercise_step : null;
+      const choreMember = householdStep && householdStep !== "music"
+        ? { ...member, activity: `household_${householdStep}` } : member;
+      addChoreProp(built.group, choreMember);
+      if (exerciseStep === "lift") {
         const rig = built.group.userData.rig;
         if (!rig.weights) {
           rig.weights = rig.arms.map((arm) => {
@@ -420,7 +432,8 @@ export class SceneCharacterMethods {
           }
         }
       }
-      built.activity = member.exercise_step && anchor && furnitureId ? `exercise_${member.exercise_step}` : toiletVisible ? member.activity : "rest";
+      const leisureActivity = householdStep ? `household_${householdStep}` : exerciseStep ? `exercise_${exerciseStep}` : null;
+      built.activity = leisureActivity ?? (toiletVisible ? member.activity : "rest");
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -444,7 +457,9 @@ export class SceneCharacterMethods {
       built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step) : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
-      built.exerciseId = member.exercise_step === "lift" && anchor && furnitureId ? furniture.id : null;
+      built.exerciseId = exerciseStep === "lift" ? furniture.id : null;
+      built.householdId = householdStep ? furniture.id : null;
+      built.householdStep = householdStep;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";

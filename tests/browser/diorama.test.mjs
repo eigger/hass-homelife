@@ -1720,6 +1720,11 @@ test("the panel and card place residents at their leisure objects and release th
         ["dumbbells", [12, 12], "person_active", "play", {"exercise_step":"lift"}],
         ["exercise_mat", [18, 12], "person_casual", "play", {"exercise_step":"yoga"}],
       ],
+      [
+        ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
+        ["trash_bin", [8, 8], "person_active", "play", {"household_step":"bag"}],
+        ["turntable", [12, 10], "person_relaxed", "play", {"household_step":"music"}],
+      ],
     ];
     for (const batch of scenes) {
       await page.evaluate((batch) => {
@@ -1749,16 +1754,35 @@ test("the panel and card place residents at their leisure objects and release th
             && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
         });
       }
+      if (batch.some(([kind]) => kind === "turntable")) {
+        const motion = await page.evaluate(() => {
+          const renderer = document.querySelector("homelife-panel").diorama.renderer;
+          const record = renderer.furnitureGroups.get("turntable").group.userData.turntableDisc;
+          const props = ["shoe_cabinet", "trash_bin"].map((kind) =>
+            renderer.residentGroups.get("user_" + kind).group.userData.rig.prop);
+          function frame(time, animate) {
+            renderer.render(time, 0.016, animate);
+            return { angle: record.rotation.y, held: props.every((prop) => prop?.visible) };
+          }
+          return [frame(1000, true), frame(1600, true), frame(2000, false), frame(2500, false)];
+        });
+        assert.notEqual(motion[0].angle, motion[1].angle);
+        assert.equal(motion[2].angle, motion[3].angle);
+        assert.ok(motion.some((frame) => frame.held));
+      }
       const poses = await page.evaluate((batch) => {
         const renderer = document.querySelector("homelife-panel").diorama.renderer;
         return batch.map(([kind]) => {
           const info = renderer.residentGroups.get("user_" + kind);
           const { x, y, z } = info.group.position;
-          return [kind, [x, y, z, info.finalRotation].every(Number.isFinite), info.sleeping, info.catTreeStep];
+          return [kind, [x, y, z, info.finalRotation].every(Number.isFinite), info.sleeping, info.catTreeStep, info.activity];
         });
       }, batch);
-      for (const [kind, finite, sleeping, step] of poses) {
+      for (const [kind, finite, sleeping, step, activity] of poses) {
         assert.ok(finite, kind);
+        if (kind === "shoe_cabinet") assert.equal(activity, "household_shoes");
+        if (kind === "trash_bin") assert.equal(activity, "household_bag");
+        if (kind === "exercise_mat") assert.equal(activity, "exercise_yoga");
         if (kind === "dog_cushion") assert.equal(sleeping, true);
         if (kind === "scratching_post") assert.equal(step, "scratch");
         if (kind === "cardboard_box") assert.equal(step, "peek");
@@ -1766,7 +1790,7 @@ test("the panel and card place residents at their leisure objects and release th
       await page.evaluate(() => {
         const world = window.fixture.state.apartment;
         world.furniture = [];
-        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null });
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null, household_step: null });
         window.fixture.publish();
       });
       await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
