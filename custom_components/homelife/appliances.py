@@ -109,12 +109,15 @@ def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
             )
             if named and state.state == STATE_ON:
                 return True
-        elif other.domain == "select" and (
-            "mop_intensity" in other.entity_id.lower()
-            or other.translation_key == "mop_intensity"
+        elif (
+            other.domain == "select"
+            and (
+                "mop_intensity" in other.entity_id.lower()
+                or other.translation_key == "mop_intensity"
+            )
+            and state.state.strip().lower() not in ("off", "none")
         ):
-            if state.state.strip().lower() not in ("off", "none"):
-                return True
+            return True
     return False
 
 
