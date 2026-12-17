@@ -6,7 +6,7 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 import { disposeObjectTree, furnitureRect } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
 import {
-  ROBOT_RADIUS, ROBOT_SPEED, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey,
+  ROBOT_RADIUS, ROBOT_SPEED, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planProgressNear, planReturn, poseAt, restingPose, robotLayoutKey,
 } from "../../custom_components/homelife/frontend/scene/robot-vacuum-path.js";
 import { robotBodyPose, sideSpots, syncRobotVacuums, trailStyle, updateRobotVacuumEffects } from "../../custom_components/homelife/frontend/scene/robot-vacuum.js";
 import { vacuumPhase } from "../../custom_components/homelife/frontend/appliance-state.js";
@@ -208,6 +208,7 @@ function scene(w, binding) {
   return { ctx, group, room, ctl: group.userData.robotVacuum };
 }
 const world2 = () => world([SOFA]);
+const bodyYaw = (group, ctl) => { group.updateWorldMatrix(true, true); const f = new THREE.Vector3(0, 0, 1).transformDirection(ctl.body.matrixWorld); return Math.atan2(f.x, f.z); };
 const bodyWorld = (group, ctl) => { group.updateWorldMatrix(true, false); return ctl.body.getWorldPosition(new THREE.Vector3()); };
 
 test("docked shows the body on the dock with a pulsing dock light, and the dock never moves", () => {
@@ -276,7 +277,7 @@ test("pausing stops where it is; error jiggles and blinks; the way home ends on 
   w.bindings["furniture:dock"] = { domain: "vacuum", state: "error", last_changed: 3, changed_age: 0 };
   syncRobotVacuums(ctx, w, {}, 30_000);
   const yaws = new Set();
-  for (let t = 31; t < 32; t += 0.05) { updateRobotVacuumEffects(ctx, t, true, t * 1000); yaws.add(ctx.furnitureGroups.get("dock").group.userData.robotVacuum.body.rotation.y.toFixed(3)); }
+  for (let t = 31; t < 32; t += 0.05) { updateRobotVacuumEffects(ctx, t, true, t * 1000); yaws.add(bodyYaw(ctx.furnitureGroups.get("dock").group, ctx.furnitureGroups.get("dock").group.userData.robotVacuum).toFixed(3)); }
   assert.ok(yaws.size > 5, "jiggles");
   assert.equal(ctx.robotVacuumMoving, true);
   w.bindings["furniture:dock"] = { domain: "vacuum", state: "returning", last_changed: 4, changed_age: 0 };
@@ -440,4 +441,85 @@ test("the vacuum reaction poses differ from standing, even without motion", () =
   assert.ok(flee.petPose.head.rotation.x > rest.petPose.head.rotation.x);
   assert.equal(chase.legs[0].rotation.x, ball.legs[0].rotation.x, "a dog follows the robot as it chases a ball");
   assert.notEqual(chase.legs[0].rotation.x, rest.legs[0].rotation.x);
+});
+
+test("it backs out of the dock nose first and drives in forward", () => {
+  const w = world([SOFA]);
+  const dock = dockedPose(w, "dock");
+  const plan = planCleaning(w, "dock");
+  const out = {};
+  poseAt(plan, 0.8, out);
+  assert.ok(Math.hypot(out.x - dock.x, out.y - dock.y) > 0.1);
+  const forward = [Math.sin(out.yaw), Math.cos(out.yaw)];
+  const travelled = [out.x - dock.x, out.y - dock.y];
+  assert.ok(forward[0] * travelled[0] + forward[1] * travelled[1] < 0, "moving opposite to where the nose points");
+  const home = planReturn(w, "dock", { from: { x: 3, y: 2, yaw: 0 } });
+  const last = home.segments.filter((seg) => seg.x0 !== seg.x1 || seg.y0 !== seg.y1).at(-1);
+  const heading = [last.x1 - last.x0, last.y1 - last.y0];
+  assert.ok(Math.sin(last.yaw0) * heading[0] + Math.cos(last.yaw0) * heading[1] > 0, "drives in forward");
+});
+
+test("resuming after a pause carries on along the same rows", () => {
+  const w = world([SOFA]);
+  const full = planCleaning(w, "dock");
+  const spot = poseAt(full, 40, {});
+  const t = planProgressNear(full, spot);
+  assert.ok(t !== null);
+  const again = poseAt(full, t, {});
+  assert.ok(Math.hypot(again.x - spot.x, again.y - spot.y) < 0.03);
+  assert.equal(planProgressNear(full, { x: -5, y: -5 }), null);
+  const { ctx, group, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  syncRobotVacuums(ctx, w, {}, 0);
+  updateRobotVacuumEffects(ctx, 40, true, 40_000);
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "paused", last_changed: 2, changed_age: 0 };
+  syncRobotVacuums(ctx, w, {}, 40_000);
+  updateRobotVacuumEffects(ctx, 41, true, 41_000);
+  const stopped = bodyWorld(group, ctl);
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "cleaning", last_changed: 3, changed_age: 0 };
+  syncRobotVacuums(ctx, w, {}, 60_000);
+  updateRobotVacuumEffects(ctx, 60, true, 60_000);
+  assert.ok(bodyWorld(group, ctl).distanceTo(stopped) < 0.05, "no jump");
+  assert.equal(ctl.plan.preamble, full.preamble, "the same plan, not a new one from here");
+});
+
+test("an unbound or docked entity while away drives home instead of appearing there", () => {
+  const w = world([SOFA]);
+  const { ctx, group, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  syncRobotVacuums(ctx, w, {}, 0);
+  updateRobotVacuumEffects(ctx, 40, true, 40_000);
+  const away = bodyWorld(group, ctl);
+  w.bindings = {};
+  syncRobotVacuums(ctx, w, {}, 40_000);
+  updateRobotVacuumEffects(ctx, 41, true, 41_000);
+  assert.equal(ctl.mode, "returning");
+  assert.ok(bodyWorld(group, ctl).distanceTo(away) < 0.5, "starts from where it was");
+  updateRobotVacuumEffects(ctx, 500, true, 500_000);
+  assert.ok(Math.hypot(bodyWorld(group, ctl).x - group.position.x, bodyWorld(group, ctl).z - group.position.z) < 0.02);
+});
+
+test("the body stays a true disc at the right place under a rotated, squeezed dock group", () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const w = world([SOFA], { rotation });
+    const { ctx, group, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+    group.scale.set(0.6, 1, 0.8);
+    syncRobotVacuums(ctx, w, {}, 0);
+    const pose = {};
+    for (const t of [3, 20, 55]) {
+      updateRobotVacuumEffects(ctx, t, true, t * 1000);
+      poseAt(ctl.plan, t, pose);
+      const at = bodyWorld(group, ctl);
+      assert.ok(Math.hypot(at.x - pose.x, at.z - pose.y) < 1e-4, `rotation ${rotation} t ${t}`);
+      const m = ctl.body.matrixWorld;
+      const ax = new THREE.Vector3().setFromMatrixColumn(m, 0), az = new THREE.Vector3().setFromMatrixColumn(m, 2);
+      assert.ok(Math.abs(ax.length() - 1) < 1e-4 && Math.abs(az.length() - 1) < 1e-4 && Math.abs(ax.dot(az)) < 1e-4, "no squeeze or shear");
+    }
+  }
+});
+
+test("memory of a removed dock is dropped", () => {
+  const w = world([SOFA]);
+  const { ctx } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  ctx.robotVacuumMemory = new Map([["gone", { x: 0, y: 0 }]]);
+  syncRobotVacuums(ctx, w, {}, 0);
+  assert.ok(!ctx.robotVacuumMemory.has("gone") && ctx.robotVacuumMemory.has("dock"));
 });

@@ -232,12 +232,12 @@ function finish(tl) {
   return { segments: tl.segments, duration: tl.t, end: { x: tl.x, y: tl.y, yaw: tl.yaw } };
 }
 
-// Docked: the body sits on the dock facing out, as if it had reversed in.
+// Docked: the body sits on the dock nose in (it drove in forward and backs out when it leaves).
 export function dockedPose(world, dockId) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return null;
   const front = dockFront(buildContext(world, dock), dock);
-  return { x: dock.x, y: dock.y, yaw: front.yaw };
+  return { x: dock.x, y: dock.y, yaw: wrap(front.yaw + Math.PI) };
 }
 
 // The cleaning plan. ``from`` is where the robot is when it starts: null for the dock (back out,
@@ -252,12 +252,11 @@ export function planCleaning(world, dockId, { lamp, from = null } = {}) {
   const seed = hash(dockId);
   const alongX = (seed >> 1 & 1) === 0;
   const flip = (seed >> 2 & 1) === 1;
-  const tl = new Timeline(from?.x ?? dock.x, from?.y ?? dock.y, from?.yaw ?? front.yaw);
+  const tl = new Timeline(from?.x ?? dock.x, from?.y ?? dock.y, from?.yaw ?? wrap(front.yaw + Math.PI));
   if (!from) {
-    // Pull out of the dock (it sits there facing out, as if it had reversed in), then turn in
-    // place and start.
+    // Back out of the dock (it sits there nose in), then turn in place and start.
     const t0 = tl.t;
-    tl.moveTo(front.x, front.y);
+    tl.moveTo(front.x, front.y, { reverse: true });
     const out = tl.t - t0;
     if (out < UNDOCK_SECONDS) tl.hold(UNDOCK_SECONDS - out);
     edgePass(tl, ctx, seed);
@@ -274,7 +273,7 @@ export function planCleaning(world, dockId, { lamp, from = null } = {}) {
   return plan;
 }
 
-// The way home: route to the front of the dock, turn so the tail points at it and reverse in.
+// The way home: route to the front of the dock, turn to face it and drive in nose first.
 export function planReturn(world, dockId, { lamp, from = null } = {}) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return null;
@@ -291,10 +290,26 @@ export function planReturn(world, dockId, { lamp, from = null } = {}) {
   }
   const tl = new Timeline(start.x, start.y, start.yaw ?? front.yaw);
   goTo(tl, ctx, front.x, front.y, false);
-  tl.turnTo(front.yaw);
-  tl.moveTo(dock.x, dock.y, { reverse: true });
+  tl.moveTo(dock.x, dock.y);
   tl.hold(0.4);
   return { segments: tl.segments, duration: tl.t, preamble: tl.t, loopLength: 0, dock, front };
+}
+
+// Where on a cleaning plan (the one from the dock) the robot at ``from`` is, as seconds into the
+// plan; null when it is not on a cleaning stretch of it. Used to resume a paused clean along the
+// same rows instead of starting new ones.
+export function planProgressNear(plan, from, tolerance = 0.03) {
+  let best = null;
+  let bestDistance = tolerance;
+  for (const seg of plan?.segments ?? []) {
+    if (seg.kind !== MOVE || !seg.clean) continue;
+    const dx = seg.x1 - seg.x0, dy = seg.y1 - seg.y0;
+    const length2 = dx * dx + dy * dy;
+    const u = length2 > 0 ? Math.min(1, Math.max(0, ((from.x - seg.x0) * dx + (from.y - seg.y0) * dy) / length2)) : 0;
+    const distance = Math.hypot(seg.x0 + dx * u - from.x, seg.y0 + dy * u - from.y);
+    if (distance < bestDistance) { bestDistance = distance; best = seg.t0 + (seg.t1 - seg.t0) * u; }
+  }
+  return best;
 }
 
 function findSegment(segments, t) {

@@ -1691,7 +1691,12 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
       window.fixture.state.apartment.bindings["furniture:f_vac"] = { entity_id: "vacuum.robot", domain: "vacuum", name: "Robot", state: "docked", last_changed: 200, changed_age: 0 };
       window.fixture.publish();
     });
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const group = renderer.furnitureGroups.get("f_vac").group;
+      const body = group.userData.robotVacuum.body.getWorldPosition(group.position.clone());
+      return Math.hypot(body.x - group.position.x, body.z - group.position.z) < 0.02 && !renderer.robotVacuumMoving;
+    }, null, { timeout: 30000 });
     const docked = await away();
     assert.ok(docked.distance < 0.02 && !docked.moving, JSON.stringify(docked));
   } finally {

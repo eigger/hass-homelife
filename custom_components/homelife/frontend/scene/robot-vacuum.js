@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { vacuumPhase } from "../appliance-state.js";
-import { dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey } from "./robot-vacuum-path.js";
+import { dockedPose, planCleaning, planProgressNear, planReturn, poseAt, restingPose, robotLayoutKey } from "./robot-vacuum-path.js";
 
 // The robot vacuum object: the placed furniture group is the dock (it never moves, nor do its anchors);
 // the round body is a child mesh that is moved in world space each frame, like the toy ball. Which way
@@ -26,7 +26,15 @@ const LEDS = {
   off: ["#89949e", "#000000", 0],
 };
 const POSE = { x: 0, y: 0, yaw: 0, moving: false, cleaning: false, turning: false, finished: false };
-const LOCAL = new THREE.Vector3();
+// Scratch for placing the body: the dock group may be rotated and squeezed (non-uniformly, to fit a
+// small room), but the body is a true disc in world space, so its matrix is the inverse of the group's
+// world matrix times the wanted world transform instead of a position, a rotation and a scale.
+const INVERSE = new THREE.Matrix4();
+const WANTED = new THREE.Matrix4();
+const SPIN = new THREE.Matrix4();
+const TILT = new THREE.Matrix4();
+const UP = new THREE.Vector3(0, 1, 0);
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 export function buildRobotVacuum(ctx, g, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.45);
@@ -75,6 +83,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
     body.add(brush);
     return brush;
   });
+  body.matrixAutoUpdate = false;
   g.add(body);
 
   // A "cleaned" sheen: a fixed pool of flat discs that fade out behind the robot.
@@ -86,7 +95,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
       const mat = new THREE.MeshBasicMaterial({ color: "#d9f4ff", transparent: true, opacity: 0, depthWrite: false });
       const mesh = new THREE.Mesh(disc, mat);
       mesh.visible = false;
-      mesh.position.y = 0.02;
+      mesh.matrixAutoUpdate = false;
       mesh.renderOrder = 1;
       g.add(mesh);
       trail.push({ mesh, mat, born: -1e9, fade: TRAIL_STYLES.dry.fade, peak: TRAIL_STYLES.dry.opacity });
@@ -137,6 +146,8 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   ctl.synced = true;
   ctl.dock = dockPose;
   const store = memories ?? new Map();
+  // A removed dock's memory goes with it.
+  for (const id of store.keys()) if (!(world.furniture ?? []).some((entry) => entry.id === id)) store.delete(id);
   if (!store.has(item.id)) store.set(item.id, { x: dockPose.x, y: dockPose.y, yaw: dockPose.yaw, has: false, dockX: dockPose.x, dockY: dockPose.y });
   const mem = store.get(item.id);
   // A dock that was moved starts over on it.
@@ -152,9 +163,18 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   ctl.hold = null;
   ctl.mode = "docked";
   if (phase === "cleaning") {
-    ctl.plan = planCleaning(world, item.id, { lamp, from: away });
+    // Resuming from a stop on the cleaning path carries on along the same rows; from anywhere else
+    // (carried, or a changed layout) it starts a fresh set of rows from there.
+    const full = away ? planCleaning(world, item.id, { lamp }) : null;
+    const progress = full ? planProgressNear(full, away) : null;
+    if (progress !== null) {
+      ctl.plan = full;
+      ctl.startMs = nowMs - progress * 1000;
+    } else ctl.plan = planCleaning(world, item.id, { lamp, from: away });
     if (ctl.plan) ctl.mode = "cleaning";
-  } else if (phase === "returning") {
+  } else if (phase === "returning" || (away && (phase === "docked" || !binding))) {
+    // Also when the dock is reached some other way (the entity says docked, or it was unbound):
+    // it drives home rather than appearing there.
     ctl.plan = planReturn(world, item.id, { lamp, from: away });
     if (ctl.plan) ctl.mode = "returning";
   } else if (binding && phase !== "docked") {
@@ -190,26 +210,27 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
   const group = ctl.group;
   const { cx, cz } = renderer.worldOrigin;
   group.updateWorldMatrix(true, false);
-  LOCAL.set(pose.x - cx, 0, pose.y - cz);
-  group.worldToLocal(LOCAL);
+  INVERSE.copy(group.matrixWorld).invert();
   const body = ctl.body;
   const driving = motion && ctl.mode === "cleaning" && pose.moving;
   const erroring = motion && ctl.mode === "hold" && ctl.phase === "error";
-  body.position.set(LOCAL.x, BODY_Y, LOCAL.z);
-  let yaw = pose.yaw - group.rotation.y;
-  body.rotation.z = 0;
+  let wx = pose.x - cx, wz = pose.y - cz, wy = BODY_Y, yaw = pose.yaw, tilt = 0;
   if (driving) {
-    body.position.y = BODY_Y + Math.sin(time * 60) * 0.0012;
-    body.rotation.z = Math.sin(time * 43) * 0.005;
+    wy += Math.sin(time * 60) * 0.0012;
+    tilt = Math.sin(time * 43) * 0.005;
   }
   if (erroring) {
     // A small back-and-forth jiggle on the spot.
     yaw += Math.sin(time * 16) * 0.1;
     const shake = Math.sin(time * 9) * 0.01;
-    body.position.x += Math.sin(pose.yaw - group.rotation.y) * shake;
-    body.position.z += Math.cos(pose.yaw - group.rotation.y) * shake;
+    wx += Math.sin(pose.yaw) * shake;
+    wz += Math.cos(pose.yaw) * shake;
   }
-  body.rotation.y = yaw;
+  WANTED.makeRotationAxis(UP, yaw);
+  if (tilt) WANTED.multiply(TILT.makeRotationAxis(AXIS_Z, tilt));
+  WANTED.setPosition(wx, wy, wz);
+  body.matrix.multiplyMatrices(INVERSE, WANTED);
+  body.matrixWorldNeedsUpdate = true;
   const spin = driving || (motion && ctl.mode === "cleaning" && pose.turning);
   ctl.brushes[0].rotation.y = spin ? time * 14 : 0.35;
   ctl.brushes[1].rotation.y = spin ? -time * 14 : 0.9;
@@ -232,8 +253,8 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
     if (driving && pose.cleaning && time >= ctl.nextTrail) {
       const slot = trail[ctl.trailIndex];
       ctl.trailIndex = (ctl.trailIndex + 1) % trail.length;
-      slot.mesh.position.x = LOCAL.x;
-      slot.mesh.position.z = LOCAL.z;
+      slot.mesh.matrix.multiplyMatrices(INVERSE, SPIN.makeTranslation(pose.x - cx, 0.02, pose.y - cz));
+      slot.mesh.matrixWorldNeedsUpdate = true;
       const style = trailStyle(ctl.mopping);
       slot.born = time;
       slot.fade = style.fade;
@@ -284,7 +305,7 @@ export function syncRobotVacuums(renderer, world, room, nowMs = Date.now()) {
 // robot, or the dock. False before the robot has been synced.
 export function robotBodyPose(ctl, nowMs, out) {
   if (!ctl?.synced) return false;
-  const pose = { ...POSE_SCRATCH };
+  const pose = POSE_SCRATCH;
   if ((ctl.mode === "cleaning" || ctl.mode === "returning") && ctl.plan) {
     poseAt(ctl.plan, (nowMs - ctl.startMs) / 1000, pose);
     if (pose.finished && ctl.mode === "returning") Object.assign(pose, ctl.dock);
