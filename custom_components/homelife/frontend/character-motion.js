@@ -84,7 +84,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = !walking || Boolean(cleaning) || coffee;
-    if (activity === "household_bag" || activity === "household_shoes") {
+    if (activity === "household_guitar") {
+      rig.prop.position.set(0, 0.19, 0.122);
+      rig.prop.rotation.z = 0.38;
+    } else if (activity === "household_paint" || activity === "household_clean_tank") {
+      rig.prop.position.set(chore * 0.04, 0.23 + chore * 0.035, 0.15);
+    } else if (activity === "household_bag" || activity === "household_shoes") {
       const shift = motion && !focused ? (1 + Math.sin(time * 2 + phase)) / 2 : 0.5;
       rig.prop.position.set(0, 0.13 + shift * 0.09, 0.09 + shift * 0.09);
     } else if (activity === "sweep") {
@@ -110,7 +115,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     } else {
       const sip = activity === "drink" || coffee ? (chore + 1) * 0.045 : 0;
       rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
-      rig.prop.rotation.x = activity === "water_plant" ? 0.48 + chore * 0.25 : chore * 0.16;
+      rig.prop.rotation.x = activity === "water_plant" || activity === "household_water" ? 0.48 + chore * 0.25 : chore * 0.16;
     }
   }
   const treadmill = !walking && !focused && !sleeping && (activity === "exercise_walk" || activity === "exercise_run");
@@ -217,6 +222,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : activity === "household_piano" ? -1.48 + (motion && !focused ? Math.sin(time * 8 + index * 3) * 0.13 : 0)
+      : activity === "household_guitar" ? (index ? -1.42 : -0.9 + chore * 0.42)
+      : ["household_paint", "household_clean_tank", "household_feed_fish", "household_sow", "household_water", "household_harvest"].includes(activity) ? -1.12 + chore * 0.24
       : activity === "household_music" && !sleeping ? -0.5 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.35 : 0)
       : ["household_shoes", "household_bag"].includes(activity) && !sleeping ? -0.9 + (motion && !focused ? Math.sin(time * 3 + phase + index) * 0.2 : 0)
       : activity === "exercise_lift" && !sleeping ? -0.4 - (motion && !focused ? (1 + Math.sin(time * 3 + phase)) * 0.65 : 0.65)

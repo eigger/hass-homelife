@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "cat_tree", "pet_ball"],
+  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -41,6 +41,11 @@ const OBJECT_SVG = {
   pet_bowl: '<path d="M4 11h16l-2 7a2 2 0 0 1-2 1.5H8A2 2 0 0 1 6 18z"/><path d="M7 11c0-2 2-3.5 5-3.5s5 1.5 5 3.5M9.5 14.5h.01M12.5 15.5h.01M14.5 13.5h.01"/>',
   scratching_post: '<path d="M6 21h12M9 20V5h6v15M8 5h8M10 8l4 2M10 12l4 2M10 16l4 2"/>',
   cardboard_box: '<path d="M3 9l3-4h12l3 4-3 3v8H6v-8zM3 9h18M6 12l6 3 6-3M12 15v5"/>',
+  piano: '<path d="M2 5h20v13H2zM6 10v8m4-8v8m4-8v8m4-8v8M2 10h20"/>',
+  guitar: '<path d="M12 10l8-8 2 2-8 8q2 5-3 8t-8-1 3-8z"/><circle cx="9" cy="15" r="2"/>',
+  easel: '<path d="M4 5h16v12H4zM12 2v3M8 17l-3 5m11-5 3 5M5 15l5-6 4 4 2-2 4 4"/>',
+  aquarium: '<path d="M2 5h20v15H2zM2 8h20M6 14q5-6 9-1l3-2v6l-3-2q-5 5-9-1z"/>',
+  planter_box: '<path d="M2 13h20l-2 7H4zM12 13V6m0 4Q5 10 5 4q7 0 7 6Zm0-2q7 0 7-6-7 0-7 6Z"/>',
   turntable: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="11" cy="12" r="5"/><circle cx="11" cy="12" r="1"/><path d="M17 8v5l-2 2"/>',
   shoe_cabinet: '<rect x="4" y="4" width="16" height="17" rx="1"/><path d="M12 4v17M9 11h1M14 11h1M6 21v2M18 21v2"/>',
   trash_bin: '<path d="M5 7h14M8 4h8M6 7l1 14h10l1-14M10 10v8M14 10v8"/>',

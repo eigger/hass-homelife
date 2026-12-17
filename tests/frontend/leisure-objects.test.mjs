@@ -3,16 +3,18 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { applyResidentGesture, resetGestureAxes } from "../../custom_components/homelife/frontend/scene/resident-gestures.js";
+import { animateHobby } from "../../custom_components/homelife/frontend/scene/hobby.js";
 import { OBJECT_CATEGORIES } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music"]]]) {
+  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
@@ -33,6 +35,43 @@ test("treadmill steps alternate legs and stop on focus or reduced motion", () =>
       assert.ok(rig.legs.every((leg) => leg.rotation.x === 0));
     }
   }
+});
+
+test("only a playing instrument prompts idle listeners and restores after release", () => {
+  const hobby = { kind: "guitar", note: new THREE.Group(), instrument: new THREE.Group() };
+  const player = { currentRoomId: "den", householdId: "g", householdStep: "guitar" };
+  const renderer = { furnitureGroups: new Map([["g", { group: { userData: { hobby } } }]]), residentGroups: new Map([["p", player]]) };
+  const rig = { arms: [new THREE.Group(), new THREE.Group()] };
+  const listener = { group: { userData: { rig } }, activity: "sit", residentKind: "person_active" };
+  updateLeisureEffects(renderer, 1);
+  assert.deepEqual([...renderer.musicRooms], ["den"]);
+  assert.equal(hobby.note.visible, true);
+  assert.equal(hobby.instrument.visible, false);
+  assert.equal(applyResidentGesture(listener, 1, false, true), "applause");
+  resetGestureAxes(rig);
+  assert.equal(rig.arms[0].rotation.z, 0);
+  assert.equal(applyResidentGesture(listener, 1, true, true), null);
+  updateLeisureEffects(renderer, 1, false);
+  assert.equal(renderer.musicRooms, undefined);
+  player.walk = {};
+  updateLeisureEffects(renderer, 2);
+  assert.equal(hobby.instrument.visible, true);
+  assert.equal(hobby.note.visible, false);
+  assert.equal(renderer.musicRooms, undefined);
+});
+
+test("painting and garden props show progress and reset without saved state", () => {
+  const data = { sun: new THREE.Group(), landscape: new THREE.Group(), plants: new THREE.Group() };
+  animateHobby(data, "paint", 0, false);
+  assert.equal(data.sun.visible, false);
+  animateHobby(data, "admire", 1, false);
+  assert.equal(data.sun.visible, true);
+  animateHobby(data, "sow", 0, false);
+  const seedling = data.plants.scale.y;
+  animateHobby(data, "water", 1, false);
+  assert.ok(data.plants.scale.y > seedling && data.plants.scale.y < 1);
+  animateHobby(data, "harvest", 2, false);
+  assert.equal(data.plants.scale.y, 1);
 });
 
 test("equipment restores at rest and record turns only while occupied", () => {

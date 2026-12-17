@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { buildHobby } from "./hobby.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
 
@@ -42,7 +43,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "treadmill",
   "shoe_cabinet",
   "trash_bin",
-  "turntable",
+  "turntable", "piano", "guitar", "easel", "aquarium", "planter_box",
   "cat_tree",
   "pet_ball",
   "table",
@@ -1978,6 +1979,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
+  if (["piano", "guitar", "easel", "aquarium", "planter_box"].includes(kind)) return buildHobby(ctx, g, kind, targetW, targetD);
   if (kind === "turntable") {
     const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);
     const cabinet = ctx._stdMat("#a47752", 0.9), black = ctx._stdMat("#263138", 0.7);

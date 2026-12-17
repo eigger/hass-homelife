@@ -1,4 +1,5 @@
 import { updateLeisureEffects } from "./leisure-effects.js";
+import { addGuitar } from "./hobby.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
@@ -44,7 +45,19 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     prop.add(mesh);
   };
   // A resident keeps the same tool across snapshots, even if the route changes.
-  if (activity === "household_bag") {
+  if (activity === "household_guitar") {
+    addGuitar(prop);
+  } else if (activity === "household_paint") {
+    part(new THREE.CylinderGeometry(0.006, 0.006, 0.18, 8), "#75462b", 0.08, 0.044, 0.09, 0.98);
+    part(new THREE.SphereGeometry(0.012, 8, 6), "#75b5ce", 0.08, 0.098, 0.17);
+    part(new THREE.CylinderGeometry(0.057, 0.057, 0.01, 12), "#e3c695", -0.08, 0, 0);
+  } else if (activity === "household_clean_tank") {
+    part(new THREE.BoxGeometry(0.075, 0.05, 0.035), "#f6d865", 0.06, 0.04, 0.085);
+  } else if (activity === "household_feed_fish" || activity === "household_sow") {
+    part(new THREE.BoxGeometry(0.06, 0.085, 0.026), "#ffb463", 0, 0.04, 0.04, 0.8);
+  } else if (activity === "household_harvest") {
+    part(new THREE.SphereGeometry(0.043, 12, 8), "#eb6446", 0, 0.02, 0);
+  } else if (activity === "household_bag") {
     part(new THREE.SphereGeometry(0.06, 12, 10), "#56636a", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.025, 0.035, 8), "#56636a", 0, 0.062, 0);
   } else if (activity === "household_shoes") {
@@ -95,7 +108,7 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
         side * 0.03, 0.051, 0.012);
       if (cooking) part(new THREE.BoxGeometry(0.04, 0.012, 0.023), "#544843", side * 0.08, 0.01, 0);
     }
-  } else if (activity === "water_plant" || activity === "refill_water") {
+  } else if (activity === "household_water" || activity === "water_plant" || activity === "refill_water") {
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
@@ -297,7 +310,7 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall

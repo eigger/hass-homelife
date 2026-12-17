@@ -410,6 +410,11 @@ HUMAN_LEISURE_SCHEDULE = {
     "exercise_mat": {17: "stretch", 18: "yoga", 19: "rest"},
     "shoe_cabinet": {25: "shoes", 26: "shoes"},
     "trash_bin": {34: "bag", 35: "bag"},
+    "piano": {12: "piano", 13: "piano"},
+    "guitar": {21: "guitar", 22: "guitar"},
+    "easel": {28: "paint", 29: "paint", 30: "admire"},
+    "aquarium": {37: "fish", 38: "feed_fish", 39: "clean_tank"},
+    "planter_box": {48: "sow", 49: "water", 50: "harvest"},
     "turntable": {43: "music", 44: "music", 45: "music"},
 }
 
@@ -640,12 +645,7 @@ def _leisure_target(
             "dog_cushion",
             "scratching_post",
             "cardboard_box",
-            "dumbbells",
-            "exercise_mat",
-            "treadmill",
-            "shoe_cabinet",
-            "trash_bin",
-            "turntable",
+            *HUMAN_LEISURE_SCHEDULE,
             CAT_TREE,
             PET_BALL,
             ROBOT_VACUUM,
@@ -3168,7 +3168,17 @@ class SnapshotMixin:
                     else None,
                     "household_step": leisure_step
                     if target_item
-                    and target_item.kind in ("shoe_cabinet", "trash_bin", "turntable")
+                    and target_item.kind
+                    in (
+                        "shoe_cabinet",
+                        "trash_bin",
+                        "turntable",
+                        "piano",
+                        "guitar",
+                        "easel",
+                        "aquarium",
+                        "planter_box",
+                    )
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,

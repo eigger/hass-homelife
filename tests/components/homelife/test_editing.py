@@ -2017,6 +2017,11 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "shoe_cabinet",
         "trash_bin",
         "turntable",
+        "piano",
+        "guitar",
+        "easel",
+        "aquarium",
+        "planter_box",
     ],
 )
 async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
