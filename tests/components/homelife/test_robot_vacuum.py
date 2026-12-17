@@ -318,6 +318,7 @@ def _vacuum_device(hass, *others):
         ([("select", "s7_mop_intensity", "off")], False),
         ([("select", "s7_mop_intensity", "none")], False),
         ([("select", "s7_cleaning_mode", "mop")], False),
+        ([("select", "s7_mop_mode", "standard")], False),
         ([], False),
     ],
 )

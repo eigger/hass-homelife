@@ -88,8 +88,9 @@ def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
     """Whether the robot behind a bound ``vacuum.*`` is mopping, read from its own device.
 
     A ``binary_sensor`` of the same device whose entity ID or translation key says "mop" and
-    that is on (a Roborock's attached mop), or a ``select`` of it with "mop" in its entity ID
-    whose state is anything but off or none. Nothing found, no device, or no registry entry
+    that is on (a Roborock's attached mop), or its mop intensity ``select`` (entity ID or
+    translation key ``mop_intensity``) whose state is anything but off or none. A mop *mode*
+    select (standard, deep) is never off, so it says nothing. Nothing found, no device, or no registry entry
     means False. Only ever read.
     """
     registry = er.async_get(hass)
@@ -108,7 +109,10 @@ def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
             )
             if named and state.state == STATE_ON:
                 return True
-        elif other.domain == "select" and "mop" in other.entity_id.lower():
+        elif other.domain == "select" and (
+            "mop_intensity" in other.entity_id.lower()
+            or other.translation_key == "mop_intensity"
+        ):
             if state.state.strip().lower() not in ("off", "none"):
                 return True
     return False
