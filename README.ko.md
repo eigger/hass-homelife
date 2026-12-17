@@ -16,6 +16,12 @@ Home Assistant 기기, 날씨, 현지 시간을 반영하는 3D 집 디오라마
 <!-- hass-standards:badges:end -->
 <!-- hass-standards:header:end -->
 
+<p align="center">
+  <img src="docs/images/hero.png" width="720" alt="HomeLife diorama in Live mode">
+  <br>
+  <img src="docs/images/demo.gif" width="720" alt="Rotating the HomeLife diorama">
+</p>
+
 ## 설치
 
 <!-- hass-standards:installation:start -->

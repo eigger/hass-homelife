@@ -16,6 +16,12 @@ A 3D home diorama and life simulation powered by your Home Assistant devices, we
 <!-- hass-standards:badges:end -->
 <!-- hass-standards:header:end -->
 
+<p align="center">
+  <img src="docs/images/hero.png" width="720" alt="HomeLife diorama in Live mode">
+  <br>
+  <img src="docs/images/demo.gif" width="720" alt="Rotating the HomeLife diorama">
+</p>
+
 ## Installation
 
 <!-- hass-standards:installation:start -->
