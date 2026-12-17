@@ -39,6 +39,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "cardboard_box",
   "dumbbells",
   "exercise_mat",
+  "treadmill",
   "shoe_cabinet",
   "trash_bin",
   "turntable",
@@ -2012,6 +2013,20 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
     const liner = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.009, 6, 20), ctx._stdMat("#e7e5d9", 0.9));
     liner.rotation.x = Math.PI / 2; liner.position.y = 0.295; g.add(liner); g.userData.trashLiner = liner;
     return { liveTarget: null, height: 0.325, residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI } };
+  }
+  if (kind === "treadmill") {
+    const w = targetW, d = targetD;
+    const frame = ctx._stdMat("#46546a", 0.55);
+    const trim = ctx._stdMat("#94beba", 0.65);
+    ctx._addRoundedBox(g, w, 0.08, d, 0, 0.04, 0, frame, 0.035);
+    ctx._addRoundedBox(g, w * 0.78, 0.02, d * 0.94, 0, 0.09, 0, ctx._stdMat("#242f40", 0.9), 0.009);
+    for (const x of [-w * 0.44, w * 0.44]) {
+      ctx._addRoundedBox(g, 0.045, 0.48, 0.05, x, 0.32, d * 0.37, frame, 0.018);
+      ctx._addRoundedBox(g, 0.055, 0.05, d * 0.34, x, 0.54, d * 0.22, trim, 0.02);
+    }
+    ctx._addRoundedBox(g, w * 0.98, 0.085, 0.13, 0, 0.56, d * 0.37, frame, 0.03);
+    ctx._addRoundedBox(g, w * 0.44, 0.012, 0.08, 0, 0.606, d * 0.37, trim, 0.005);
+    return { liveTarget: null, height: 0.61, residentAnchor: { x: 0, y: 0.1, z: -d * 0.08, yaw: 0 } };
   }
   if (kind === "exercise_mat") {
     const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);

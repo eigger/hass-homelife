@@ -5,7 +5,9 @@ from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 
 def test_exercise_objects_are_used_by_people_not_pets(hass):
     residents = [_person("person", energy=90), _pet("cat", "cat", 90)]
-    runtime = _runtime(hass, residents, kinds=("dumbbells", "exercise_mat", "rug"))
+    runtime = _runtime(
+        hass, residents, kinds=("dumbbells", "exercise_mat", "treadmill", "rug")
+    )
     seen = set()
     for tick in range(480):
         views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
@@ -19,19 +21,24 @@ def test_exercise_objects_are_used_by_people_not_pets(hass):
         ("exercise_mat", "stretch"),
         ("exercise_mat", "yoga"),
         ("exercise_mat", "rest"),
+        ("treadmill", "walk"),
+        ("treadmill", "run"),
+        ("treadmill", "rest"),
     } <= seen
 
 
 def test_equipment_only_and_shared_occupancy(hass):
     residents = [_person("a", energy=90), _person("b", energy=90)]
-    runtime = _runtime(hass, residents, kinds=("dumbbells", "exercise_mat"))
+    runtime = _runtime(
+        hass, residents, kinds=("dumbbells", "exercise_mat", "treadmill")
+    )
     used = set()
     for tick in range(480):
         views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
         exercises = [view for view in views.values() if view["exercise_step"]]
         assert len({view["furniture_id"] for view in exercises}) == len(exercises)
         used.update(view["furniture_kind"] for view in exercises)
-    assert used == {"dumbbells", "exercise_mat"}
+    assert used == {"dumbbells", "exercise_mat", "treadmill"}
 
 
 def test_household_objects_and_turntable_are_person_only(hass):

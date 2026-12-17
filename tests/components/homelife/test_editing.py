@@ -2013,6 +2013,7 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "cardboard_box",
         "dumbbells",
         "exercise_mat",
+        "treadmill",
         "shoe_cabinet",
         "trash_bin",
         "turntable",

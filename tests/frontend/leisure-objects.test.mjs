@@ -8,16 +8,29 @@ import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "shoe_cabinet", "trash_bin", "turntable"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["exercise", ["lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music"]]]) {
+  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
       assert.equal(residentThought(member), `${field}_${step}`);
       for (const lang of ["en", "ko"]) for (const prefix of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${prefix}_${field}_${step}`]);
+    }
+  }
+});
+
+test("treadmill steps alternate legs and stop on focus or reduced motion", () => {
+  const rig = { root: new THREE.Group(), legs: [new THREE.Group(), new THREE.Group()] };
+  for (const activity of ["exercise_walk", "exercise_run"]) {
+    applyCharacterMotion(rig, { activity, time: 1, motion: true });
+    assert.ok(Math.abs(rig.legs[0].rotation.x) > 0.01);
+    assert.equal(rig.legs[0].rotation.x, -rig.legs[1].rotation.x);
+    for (const options of [{ motion: false }, { motion: true, focused: true }]) {
+      applyCharacterMotion(rig, { activity, time: 1, ...options });
+      assert.ok(rig.legs.every((leg) => leg.rotation.x === 0));
     }
   }
 });

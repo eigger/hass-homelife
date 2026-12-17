@@ -297,7 +297,7 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "shoe_cabinet", "trash_bin", "turntable"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall

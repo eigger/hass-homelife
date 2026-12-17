@@ -64,6 +64,7 @@ FURNITURE_SIZES = {
     "scratching_post": (12, 12),
     "cardboard_box": (14, 14),
     "dumbbells": (12, 12),
+    "treadmill": (14, 20),
     "exercise_mat": (18, 12),
     "shoe_cabinet": (14, 8),
     "trash_bin": (8, 8),
