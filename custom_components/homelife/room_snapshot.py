@@ -25,12 +25,15 @@ from .apartment import (
     ROOM_SIZES,
 )
 from .appliances import (
+    CLEANING,
     DONE,
+    ERROR,
     FRIDGE_PEEK_WINDOW,
     RUNNING,
     UNLOAD_WINDOW,
     appliance_phase,
     door_open,
+    vacuum_mopping,
     vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
@@ -212,6 +215,23 @@ NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # It is never a seat or a leisure destination, and a bound ``vacuum.*`` that is cleaning makes
 # residents watch it ("vacuum", an ordinary device reaction). Only ever read, never controlled.
 ROBOT_VACUUM = "robot_vacuum"
+# Stage 2: while the bound vacuum cleans, cats and foxes of the same room keep away from it
+# ("flee_vacuum": a cat tree, a pet bed, else the room corner farthest from the dock) and dogs
+# sometimes follow it for a while ("chase_vacuum"); both are ambient (``_ambient_due``) so they
+# never last all day, and neither reacts while asleep or in need. When it reports an error one
+# person (the lowest ID of those who are free) goes to it and crouches beside it
+# ("vacuum_help") from VACUUM_HELP_DELAY until VACUUM_HELP_WINDOW seconds after the error began:
+# an episode is the state's ``last_changed``, so help happens at most once per error and nothing
+# is saved. The backend cannot know where the body is (the scene draws the path), so these
+# activities target the dock and the scene stands the resident next to the body.
+FLEE_VACUUM = "flee_vacuum"
+CHASE_VACUUM = "chase_vacuum"
+VACUUM_HELP = "vacuum_help"
+VACUUM_FLEE_KINDS = ("cat", "fox")
+VACUUM_CHASE_KINDS = ("dog", "dog_shiba", "dog_husky")
+VACUUM_HELP_DELAY = 5.0
+VACUUM_HELP_WINDOW = 120.0
+VACUUM_CORNERS = ((15, 15), (85, 15), (15, 85), (85, 85))
 
 
 # Ambient devices (an air purifier that is always on, floor heating that runs for hours)
@@ -228,6 +248,8 @@ AMBIENT_TURNS = {
     "look_calendar": 1,
     "take_umbrella": 1,
     "check_batteries": 1,
+    "flee_vacuum": 4,
+    "chase_vacuum": 1,
 }
 
 
@@ -1090,7 +1112,92 @@ class SnapshotMixin:
             return activity, item, step
         return None
 
-    def _resident_device_reaction(self, room_items, room_windows, now: float):
+    def _robot_in_phase(self, room_items, phase: str):
+        """The first robot vacuum (by ID) of this room whose bound vacuum is in ``phase``,
+        as (item, state), or None."""
+        for item in sorted(room_items, key=lambda item: item.id):
+            if item.kind != ROBOT_VACUUM:
+                continue
+            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state and vacuum_phase(state.domain, state.state) == phase:
+                return item, state
+        return None
+
+    def _pet_vacuum_reaction(self, member, room_items, seats, now: float):
+        """What a pet does while a robot vacuum of its room cleans, as
+        (activity, item, spot, tree) or None: cats and foxes keep away (a cat tree for a
+        cat, a free pet bed, else the farthest corner as a spot in percent), dogs follow."""
+        found = self._robot_in_phase(room_items, CLEANING)
+        if found is None:
+            return None
+        robot = found[0]
+        if member.kind in VACUUM_CHASE_KINDS:
+            if _ambient_due(robot.id, now, CHASE_VACUUM):
+                return CHASE_VACUUM, robot, None, False
+            return None
+        if member.kind not in VACUUM_FLEE_KINDS or not _ambient_due(
+            robot.id, now, FLEE_VACUUM
+        ):
+            return None
+        places = (
+            sorted(
+                (item for item in room_items if item.kind == CAT_TREE),
+                key=lambda item: item.id,
+            )
+            if member.kind == "cat"
+            else []
+        )
+        for item in places:
+            if not seats.full(item, member.id):
+                seats.take(item, member.id)
+                return FLEE_VACUUM, item, None, True
+        for item in sorted(
+            (item for item in room_items if item.kind == PET_BED),
+            key=lambda item: item.id,
+        ):
+            if not seats.full(item, member.id):
+                seats.take(item, member.id)
+                return FLEE_VACUUM, item, None, False
+        corner = max(
+            VACUUM_CORNERS,
+            key=lambda c: (c[0] - robot.x) ** 2 + (c[1] - robot.y) ** 2,
+        )
+        return FLEE_VACUUM, None, corner, False
+
+    def _error_robot(self, room_items, now: float):
+        """The robot vacuum of this room that is in an error that wants a hand now, or None."""
+        found = self._robot_in_phase(room_items, ERROR)
+        if found is None:
+            return None
+        age = now - found[1].last_changed.timestamp()
+        return found[0] if VACUUM_HELP_DELAY <= age <= VACUUM_HELP_WINDOW else None
+
+    def _member_device_reaction(
+        self, member, items, windows, now: float, seats, resting
+    ):
+        """The device reaction of one resident as (activity, item, window, spot, tree).
+
+        A pet never just watches a cleaning vacuum: it flees or chases (or, asleep, ignores it).
+        """
+        # Only a robot vacuum object makes a pet flee or chase; any other bound vacuum is
+        # watched as before.
+        pet = member.kind in PET_KINDS and self._robot_in_phase(items, CLEANING)
+        if (
+            pet
+            and not resting
+            and (reaction := self._pet_vacuum_reaction(member, items, seats, now))
+        ):
+            activity, item, spot, tree = reaction
+            return activity, item, None, spot, tree
+        reaction = self._resident_device_reaction(
+            items, windows, now, skip_vacuum=bool(pet)
+        )
+        return (*reaction, None, False) if reaction else None
+
+    def _resident_device_reaction(
+        self, room_items, room_windows, now: float, *, skip_vacuum: bool = False
+    ):
         """Read active devices bound in this room without controlling them."""
         found: dict[str, Any] = {}
         for item in room_items:
@@ -1099,6 +1206,7 @@ class SnapshotMixin:
             if (
                 state
                 and (activity := self._device_activity(item, state))
+                and not (skip_vacuum and activity == "vacuum")
                 and _ambient_due(
                     item.id,
                     now,
@@ -1472,6 +1580,27 @@ class SnapshotMixin:
             if refuge in self.apartment.spaces:
                 return refuge, False
             return room_id, bool(res.refuge)
+
+        error_helpers: dict[str, str | None] = {}
+
+        def error_helper(room_id: str) -> str | None:
+            """The person who helps a robot vacuum in error in this room: the lowest ID of
+            those who are in the room, awake and in no urgent need."""
+            if room_id not in error_helpers:
+                error_helpers[room_id] = min(
+                    (
+                        res.id
+                        for res in self.apartment.residents.values()
+                        if res.kind.startswith("person_")
+                        and res.planned_activity not in ("sleep", "nap", "charge")
+                        and res.energy >= 25
+                        and res.hunger >= 30
+                        and res.fun >= 20
+                        and base_room(res)[0] == room_id
+                    ),
+                    default=None,
+                )
+            return error_helpers[room_id]
 
         awake = []
 
@@ -1920,6 +2049,10 @@ class SnapshotMixin:
 
             target_item = None
             target_window = None
+            # Where a pet that keeps away from a vacuum goes when no furniture is free
+            # (percent of the room), and whether it is on a cat tree.
+            vacuum_spot = None
+            vacuum_tree = False
             activity = "rest"
             # Whether the activity is a leisure pick (a cat tree may take its place).
             leisure_pick = False
@@ -2035,13 +2168,32 @@ class SnapshotMixin:
                 activity = "sleep"
             else:
                 tvs = active_tvs(room_items)
-                if tvs:
+                help_robot = (
+                    self._error_robot(room_items, now) if human and not pinned else None
+                )
+                if (
+                    help_robot is not None
+                    and error_helper(current_room_id) == member.id
+                ):
+                    activity, target_item = VACUUM_HELP, help_robot
+                elif tvs:
                     target_item = tvs[0]
                     activity = "tv"
-                elif device_reaction := self._resident_device_reaction(
-                    room_items, room_windows, now
+                elif device_reaction := self._member_device_reaction(
+                    member,
+                    room_items,
+                    room_windows,
+                    now,
+                    seats,
+                    own_run is not None or routine == "sleep",
                 ):
-                    activity, target_item, target_window = device_reaction
+                    (
+                        activity,
+                        target_item,
+                        target_window,
+                        vacuum_spot,
+                        vacuum_tree,
+                    ) = device_reaction
                 elif routine in ("sleep", "cook"):
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
@@ -2691,6 +2843,9 @@ class SnapshotMixin:
                     )
                 bed_updates[member.id] = new_record
             cat_tree_step = None
+            if vacuum_tree and activity == FLEE_VACUUM:
+                # A cat that keeps away from the vacuum sits on top of its tree.
+                cat_tree_step = "perch"
             if (
                 tree_turn is not None
                 and activity == "play"
@@ -2810,6 +2965,8 @@ class SnapshotMixin:
                 ) or activity in (
                     "music",
                     "vacuum",
+                    CHASE_VACUUM,
+                    VACUUM_HELP,
                     "airflow",
                     "fresh_air",
                     "warm_hands",
@@ -2830,6 +2987,10 @@ class SnapshotMixin:
                     depth = 100 * WINDOW_STAND_BACK / space.width
                     x = depth if win.side == "west" else 100 - depth
                 opening_id = win.id
+                furniture_id = None
+                furniture_kind = None
+            elif vacuum_spot is not None:
+                x, y = vacuum_spot
                 furniture_id = None
                 furniture_kind = None
             elif beside_machine is not None:
@@ -3542,6 +3703,10 @@ class SnapshotMixin:
                 # robot along its path by it, so a reload shows about the same spot).
                 enriched_bindings[key]["vacuum_phase"] = (
                     vacuum_phase(domain, entity.state) if entity else None
+                )
+                # Whether it is mopping (a mop attached on its own device).
+                enriched_bindings[key]["mopping"] = (
+                    vacuum_mopping(self.hass, entity_id) if entity else False
                 )
                 if entity:
                     changed = entity.last_changed.timestamp()

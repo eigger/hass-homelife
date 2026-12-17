@@ -8,7 +8,9 @@ cycle is in progress" is ``running`` and only ``end`` is ``done``; anything else
 ``power_fail``, unavailable, unknown or a word nobody has heard of) is ``None``.
 """
 
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 RUNNING = "running"
 DONE = "done"
@@ -82,6 +84,36 @@ def vacuum_phase(domain: str, value: str) -> str | None:
     return VACUUM_PHASES.get(value.strip().lower())
 
 
+def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether the robot behind a bound ``vacuum.*`` is mopping, read from its own device.
+
+    A ``binary_sensor`` of the same device whose entity ID or translation key says "mop" and
+    that is on (a Roborock's attached mop), or a ``select`` of it with "mop" in its entity ID
+    whose state is anything but off or none. Nothing found, no device, or no registry entry
+    means False. Only ever read.
+    """
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    if entry is None or not entry.device_id:
+        return False
+    for other in er.async_entries_for_device(registry, entry.device_id):
+        if other.entity_id == entity_id:
+            continue
+        state = hass.states.get(other.entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            continue
+        if other.domain == "binary_sensor":
+            named = "mop" in other.entity_id.lower() or "mop" in (
+                other.translation_key or ""
+            )
+            if named and state.state == STATE_ON:
+                return True
+        elif other.domain == "select" and "mop" in other.entity_id.lower():
+            if state.state.strip().lower() not in ("off", "none"):
+                return True
+    return False
+
+
 def door_open(domain: str, value: str) -> bool:
     """Whether a bound door sensor says the door is open.
 
@@ -99,6 +131,7 @@ __all__ = [
     "IDLE",
     "RETURNING",
     "VACUUM_PHASES",
+    "vacuum_mopping",
     "vacuum_phase",
     "DOOR_OPEN_STATES",
     "FRIDGE_PEEK_WINDOW",
