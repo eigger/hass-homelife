@@ -82,6 +82,7 @@ FURNITURE_SIZES = {
     "heater": (14, 12),
     "electric_blanket": (26, 30),
     "charging_station": (12, 12),
+    "robot_vacuum": (14, 14),
     "washer": (22, 22),
     "dryer": (22, 22),
     "dishwasher": (20, 20),

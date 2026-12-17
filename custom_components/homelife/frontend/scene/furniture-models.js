@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { buildCup } from "./cup.js";
+import { buildRobotVacuum } from "./robot-vacuum.js";
 
 export const PROCEDURAL_FURNITURE_KINDS = [
   "sofa",
@@ -18,6 +19,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "heater",
   "electric_blanket",
   "charging_station",
+  "robot_vacuum",
   "dryer",
   "dishwasher",
   "water_purifier",
@@ -1249,11 +1251,12 @@ function buildChargingStation(ctx, g, targetW, targetD, ghost) {
 export function addDoorLoad(ctx, parent, y, z, radius) {
   const load = new THREE.Group();
   load.visible = false;
+  load.position.y = y;
   const colors = ["#e9a0a6", "#8fbfe3", "#f4d98f"];
   for (const [index, color] of colors.entries()) {
     const blob = new THREE.Mesh(new THREE.SphereGeometry(radius * (0.42 - index * 0.05), 10, 8), ctx._stdMat(color, 0.9));
     const angle = index * 2.1 + 0.4;
-    blob.position.set(Math.cos(angle) * radius * 0.42, y + Math.sin(angle) * radius * 0.42, z);
+    blob.position.set(Math.cos(angle) * radius * 0.42, Math.sin(angle) * radius * 0.42, z);
     blob.castShadow = false;
     load.add(blob);
   }
@@ -1285,7 +1288,7 @@ function buildDryer(ctx, g, targetW, targetD, ghost) {
   for (let i = -2; i <= 2; i++) ctx._addBox(g, 0.05, 0.008, 0.006, i * 0.07, 0.07, 0.262, ctx.kit.matMetalDark, false, false);
   const load = addDoorLoad(ctx, g, 0.3, 0.294, 0.12);
   return {
-    liveTarget: { kind: "appliance", ledMat, glassMat, load },
+    liveTarget: { kind: "appliance", ledMat, glassMat, load, rotatingLoad: true },
     height: 0.68,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
   };
@@ -1526,8 +1529,29 @@ function buildSmartPanel(ctx, g, targetW, targetD, ghost) {
     ctx._addBox(tablet, 0.058, 0.058, 0.004, -0.095 + index * 0.0635, 0.045, 0.0185, tile, false, false);
   });
   ctx._addBox(tablet, 0.26, 0.05, 0.004, 0, -0.05, 0.0185, ctx._stdMat("#5b7a99", 0.4), false, false);
+  if (typeof document === "undefined") return { liveTarget: null, height: 0.54, residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI } };
+  const canvas = document.createElement("canvas");
+  canvas.width = 256; canvas.height = 64;
+  const context = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+  material.addEventListener("dispose", () => texture.dispose());
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.05), material);
+  label.position.set(0, -0.05, 0.021);
+  tablet.add(label);
+  let lastTemperature;
+  const setTemperature = (value) => {
+    const display = typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)}°C` : "-- °C";
+    if (display === lastTemperature) return;
+    lastTemperature = display;
+    context.clearRect(0, 0, 256, 64);
+    context.fillStyle = "#ffffff"; context.font = "bold 42px sans-serif"; context.textAlign = "center";
+    context.fillText(display, 128, 47);
+    texture.needsUpdate = true;
+  };
+  setTemperature(null);
   return {
-    liveTarget: null,
+    liveTarget: { kind: "smart_panel", setTemperature },
     height: 0.54,
     residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
   };
@@ -1932,6 +1956,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "heater") return buildHeater(ctx, g, targetW, targetD, ghost);
   if (kind === "electric_blanket") return buildElectricBlanket(ctx, g, targetW, targetD, ghost);
   if (kind === "charging_station") return buildChargingStation(ctx, g, targetW, targetD, ghost);
+  if (kind === "robot_vacuum") return buildRobotVacuum(ctx, g, ghost);
   if (kind === "dryer") return buildDryer(ctx, g, targetW, targetD, ghost);
   if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
   if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);

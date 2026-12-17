@@ -316,3 +316,19 @@ async def test_authority_boundary_no_service_calls_from_resident_code(
             runtime._tick(dt_util.utcnow())
         await hass.async_block_till_done()
     call.assert_not_called()
+
+
+def test_binary_battery_signal():
+    from homeassistant.core import State
+
+    from custom_components.homelife.signals import low_battery
+
+    assert low_battery(
+        State("binary_sensor.battery", "on", {"device_class": "battery"})
+    )
+    assert not low_battery(
+        State("binary_sensor.battery", "off", {"device_class": "battery"})
+    )
+    assert not low_battery(
+        State("binary_sensor.other", "on", {"device_class": "motion"})
+    )

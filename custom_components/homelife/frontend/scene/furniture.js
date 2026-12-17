@@ -227,7 +227,7 @@ export class SceneFurnitureMethods {
         const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
         this._addBox(g, 0.05, 0.016, 0.01, 0.17, 0.59, 0.277, ledMat, false, false);
         const load = addDoorLoad(this, g, 0.31, 0.294, 0.11);
-        liveTarget = { kind: "appliance", ledMat, glassMat, load };
+        liveTarget = { kind: "appliance", ledMat, glassMat, load, rotatingLoad: true };
         g.scale.set(targetW / 0.58, 1, targetD / 0.56);
       }
       parent.add(g);

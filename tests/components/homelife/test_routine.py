@@ -291,7 +291,6 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
         ("media_player.music", "playing", "music"),
         ("vacuum.robot", "cleaning", "vacuum"),
         ("fan.fan", "on", "airflow"),
-        ("climate.ac", "cool", "airflow"),
     ):
         runtime.apartment.bindings = {"furniture:object": entity}
         hass.states.async_set(entity, active)
@@ -938,3 +937,20 @@ def test_meal_uses_free_kitchen_stations_in_order(hass):
         ("cook", "kitchen_counter"),
         ("snack", "dining_table"),
     ]
+
+
+def test_climate_airflow_is_intermittent_but_fan_is_not(hass):
+    from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    item = Furniture("ac", "home", "chair", 50, 50)
+    runtime.apartment.bindings = {"furniture:ac": "climate.ac"}
+    hass.states.async_set("climate.ac", "cool")
+    reactions = [
+        runtime._resident_device_reaction([item], [], t * 110) for t in range(8)
+    ]
+    assert 0 < sum(r is not None for r in reactions) < 8
+    runtime.apartment.bindings = {"furniture:ac": "fan.fan"}
+    hass.states.async_set("fan.fan", "on")
+    assert all(runtime._resident_device_reaction([item], [], t * 110) for t in range(8))

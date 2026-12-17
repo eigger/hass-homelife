@@ -6,7 +6,7 @@ export const OBJECT_CATEGORIES = {
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "air_conditioner",
-    "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
+    "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
   props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
@@ -29,6 +29,7 @@ const OBJECT_SVG = {
   circulator: '<circle cx="12" cy="9" r="6.5" transform="rotate(-18 12 9)"/><path d="M12 9c0-2 .8-3.2 2-3.4M12 9c1.7 1 2.1 2.2 1.6 3.2M12 9c-1.7 1-3 .8-3.8-.2M12 15.5V19M8.5 19.5h7"/>',
   heater: '<rect x="6" y="3.5" width="12" height="15" rx="2.5"/><path d="M9 7.5h6M9 10.5h6M9 13.5h6M8 18.5v2M16 18.5v2"/>',
   electric_blanket: '<rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 7v11M11 7v11M15 7v11M18.5 4.5c0 1.3 1.5 1.3 1.5 2.5"/>',
+  robot_vacuum: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="11" r="2.2"/><path d="M7 7.5l1.5 1.5M17 7.5L15.5 9M9 17h6"/>',
   charging_station: '<ellipse cx="12" cy="17" rx="8" ry="3"/><path d="M12 14V6M9.5 6h5M13 8.5l-2 3h2.5l-2 3"/>',
   doorbell: '<rect x="8" y="3" width="8" height="12" rx="2"/><circle cx="12" cy="10.5" r="1.8"/><circle cx="12" cy="6" r=".8"/><path d="M12 15v5M9 20h6"/>',
   mailbox: '<path d="M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6H4z"/><path d="M4 15h16M12 15v6M9 21h6M18 9V4h3"/>',
