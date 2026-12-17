@@ -1965,3 +1965,41 @@ async def test_an_electric_blanket_may_lie_on_a_bed_but_not_on_another_blanket(
     )
     assert not second["success"]
     assert second["error"]["message"] == "furniture_overlaps"
+
+
+async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
+    hass, entry, hass_ws_client
+):
+    """The robot vacuum dock follows the catalogue and can be bound to a vacuum."""
+    hass.states.async_set("vacuum.robot", "docked")
+    client = await hass_ws_client()
+    added = await _command(
+        client,
+        "add_furniture",
+        room_id="home",
+        kind="robot_vacuum",
+        x=30,
+        y=75,
+    )
+    assert added["success"]
+    item_id = added["result"]["item_id"]
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id=item_id,
+            entity_id="vacuum.robot",
+        )
+    )["success"]
+    assert (await _command(client, "rotate_furniture", item_id=item_id, rotation=90))[
+        "success"
+    ]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert apartment["furniture_sizes"]["robot_vacuum"] == [14, 14]
+    assert apartment["bindings"][f"furniture:{item_id}"]["vacuum_phase"] == "docked"
+    assert apartment["rotations"][item_id] == 90
+    assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    assert all(item["id"] != item_id for item in apartment["furniture"])
+    assert f"furniture:{item_id}" not in apartment["bindings"]

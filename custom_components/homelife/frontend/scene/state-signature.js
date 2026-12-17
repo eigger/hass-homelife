@@ -34,12 +34,15 @@ export function structureSignature(room) {
 export function liveStateSignature(room) {
   const world = room?.apartment;
   if (!world) return "";
+  // ``changed_age`` (seconds since a vacuum changed) grows every snapshot; ``last_changed`` says when.
   return JSON.stringify([
     (world.spaces ?? []).map((s) => [s.id, Boolean(s.lit)]),
     (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null]),
     world.bindings ?? null,
     world.bowls ?? null,
     room.lamp?.state ?? null,
+    room.environment?.room_temperatures ?? null,
+    room.environment?.low_batteries ?? null,
     (room.traces ?? []).map((trace) => [trace.resident_id, trace.at]),
-  ]);
+  ], (key, value) => (key === "changed_age" ? undefined : value));
 }

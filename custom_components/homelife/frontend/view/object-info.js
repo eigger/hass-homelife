@@ -34,6 +34,7 @@ const DEFAULT_DOMAIN_BY_KIND = {
   heater: "climate",
   electric_blanket: "switch",
   charging_station: "sensor",
+  robot_vacuum: "vacuum",
   dryer: "sensor",
   dishwasher: "sensor",
   doorbell: "event",

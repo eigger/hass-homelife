@@ -383,6 +383,7 @@ export class ViewInputMethods {
         if (hit.roomId) this.selectRoom(hit.roomId);
         this.selectedResidentId = hit.id;
         this.attendResident();
+        this.renderer?.greetResident?.(hit.id);
         this.residentCardOpen = true;
         this.refreshLiveResident();
         this.liveEntityTarget = { type: "resident", id: hit.id };

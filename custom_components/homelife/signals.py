@@ -100,7 +100,9 @@ def alarm_ringing(state: Any, now: float) -> bool:
 
 
 def low_battery(state: Any) -> bool:
-    """Whether a battery sensor reads a valid percentage at or below LOW_BATTERY."""
+    """Whether a battery sensor reports a low charge."""
+    if state is not None and state.domain == "binary_sensor":
+        return state.attributes.get("device_class") == "battery" and state.state == "on"
     if (
         state is None
         or state.domain != "sensor"

@@ -240,3 +240,29 @@ def test_saves_without_seats_still_restore():
     assert restored.furniture["sofa1"].kind == "sofa"
     dumped = str(restored.dump())
     assert "seat" not in dumped
+
+
+def test_leisure_nap_prefers_sofa_to_armchair_in_any_order():
+    member = _person("a")
+    member.energy = 40
+    sofa = Furniture("sofa", "home", "sofa", 50, 60)
+    chair = Furniture("armchair", "home", "armchair", 30, 30)
+    assert _leisure_target([chair, sofa], _Seats(), member, 8) == ("nap", sofa)
+
+
+def test_comfortable_leisure_spot_is_occasional_and_quiet():
+    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+
+    person = _person("a")
+    chair = Furniture("chair", "home", "armchair", 10, 10)
+    desk = Furniture("desk", "home", "desk", 60, 60)
+    tv = Furniture("tv", "home", "tv", 65, 60)
+    seats = _Seats()
+
+    def pick(items, lit, turn):
+        return _comfortable_leisure_spot(items, seats, person, "read", chair, lit, turn)
+
+    assert pick([chair, desk], True, 5) == desk
+    assert pick([chair, desk], False, 5) == chair
+    assert pick([chair, desk], True, 6) == chair
+    assert pick([chair, desk, tv], True, 5) == chair

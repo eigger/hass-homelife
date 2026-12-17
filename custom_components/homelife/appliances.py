@@ -35,6 +35,22 @@ RUNNING_STATES = frozenset(
 )
 DONE_STATES = frozenset({"end"})
 
+# A robot vacuum's ``vacuum.*`` state. Read-only: only a state that clearly says what the robot is
+# doing is classified; anything else (unavailable, unknown, a word nobody has heard of) is ``None``.
+CLEANING = "cleaning"
+RETURNING = "returning"
+DOCKED = "docked"
+IDLE = "idle"
+ERROR = "error"
+VACUUM_PHASES = {
+    "cleaning": CLEANING,
+    "returning": RETURNING,
+    "docked": DOCKED,
+    "idle": IDLE,
+    "paused": IDLE,
+    "error": ERROR,
+}
+
 # A fridge door: a door sensor says "on" (open) or, for some integrations, "open".
 DOOR_OPEN_STATES = frozenset({STATE_ON, "open"})
 
@@ -59,6 +75,13 @@ def appliance_phase(domain: str, value: str) -> str | None:
     return None
 
 
+def vacuum_phase(domain: str, value: str) -> str | None:
+    """``cleaning``, ``returning``, ``docked``, ``idle``, ``error`` or ``None`` for a bound vacuum."""
+    if domain != "vacuum":
+        return None
+    return VACUUM_PHASES.get(value.strip().lower())
+
+
 def door_open(domain: str, value: str) -> bool:
     """Whether a bound door sensor says the door is open.
 
@@ -69,7 +92,14 @@ def door_open(domain: str, value: str) -> bool:
 
 
 __all__ = [
+    "CLEANING",
+    "DOCKED",
     "DONE",
+    "ERROR",
+    "IDLE",
+    "RETURNING",
+    "VACUUM_PHASES",
+    "vacuum_phase",
     "DOOR_OPEN_STATES",
     "FRIDGE_PEEK_WINDOW",
     "RUNNING",

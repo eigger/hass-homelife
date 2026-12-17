@@ -17,6 +17,13 @@ export function appliancePhase(domain, state) {
   return null;
 }
 
+// What a bound vacuum is doing; mirrors vacuum_phase in appliances.py. Anything else is null.
+const VACUUM_PHASES = { cleaning: "cleaning", returning: "returning", docked: "docked", idle: "idle", paused: "idle", error: "error" };
+export function vacuumPhase(domain, state) {
+  if (domain !== "vacuum") return null;
+  return VACUUM_PHASES[String(state ?? "").trim().toLowerCase()] ?? null;
+}
+
 // Only a door sensor says the door is open; another entity of the fridge (an express-mode switch) does not.
 export function doorOpen(domain, state) {
   return domain === "binary_sensor" && DOOR_OPEN_STATES.has(String(state ?? "").trim().toLowerCase());

@@ -31,6 +31,7 @@ from .appliances import (
     UNLOAD_WINDOW,
     appliance_phase,
     door_open,
+    vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
 from .room_perception import normalize_temperature, normalize_weather
@@ -207,6 +208,10 @@ ELECTRIC_BLANKET = "electric_blanket"
 CHARGING_STATION = "charging_station"
 WARM_KINDS = (HEATER, ELECTRIC_BLANKET, CHARGING_STATION)
 NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
+# A robot vacuum's dock is where the placed object stands; the robot body is drawn by the scene.
+# It is never a seat or a leisure destination, and a bound ``vacuum.*`` that is cleaning makes
+# residents watch it ("vacuum", an ordinary device reaction). Only ever read, never controlled.
+ROBOT_VACUUM = "robot_vacuum"
 
 
 # Ambient devices (an air purifier that is always on, floor heating that runs for hours)
@@ -215,6 +220,7 @@ NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
 AMBIENT_PERIOD = 8
 AMBIENT_TURNS = {
+    "climate_airflow": 2,
     "warm_floor": 2,
     "warm_hands": 2,
     "fresh_air": 1,
@@ -497,6 +503,43 @@ def _armchair_activity(item, member) -> str:
     return LEISURE_ACTIVITIES[item.kind]
 
 
+def _comfortable_leisure_spot(items, seats, member, activity, target, lit, turn):
+    """Occasionally favor a quiet desk or sofa near a rug within the same activity.
+
+    A nearby TV is a simple proxy for a potentially noisy reading corner.
+    """
+    if activity not in ("read", "sit") or target is None or turn % 5:
+        return target
+    candidates = [
+        i
+        for i in items
+        if i.kind in LEISURE_ACTIVITIES
+        and not seats.full(i, member.id)
+        and _armchair_activity(i, member) == activity
+    ]
+
+    def near(a, b):
+        return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= 1600
+
+    if activity == "read" and lit:
+        spots = [
+            i
+            for i in candidates
+            if i.kind == "desk"
+            and not any(near(i, other) for other in items if other.kind == "tv")
+        ]
+    elif activity == "sit":
+        spots = [
+            i
+            for i in candidates
+            if i.kind == "sofa"
+            and any(near(i, other) for other in items if other.kind in RUG_KINDS)
+        ]
+    else:
+        spots = []
+    return sorted(spots, key=lambda i: i.id)[turn % len(spots)] if spots else target
+
+
 def _routine_leisure(choices, member, turn, hour):
     """Pick a stable two-slot activity, rotating distinct activities in daily order.
 
@@ -550,6 +593,7 @@ def _leisure_target(
             PET_BED,
             CAT_TREE,
             PET_BALL,
+            ROBOT_VACUUM,
             WASHBASIN,
             "toilet",
             *AIR_KINDS,
@@ -625,7 +669,9 @@ def _leisure_target(
                 or (i.kind == "sofa" and seats.empty(i, member.id))
                 or (i.kind == "armchair" and not pet)
             ]
-            bed = next((i for i in beds if i.kind == "bed"), beds[0] if beds else None)
+            bed = min(
+                beds, key=lambda i: HUMAN_SLEEP_FURNITURE.index(i.kind), default=None
+            )
             # A pet naps in a pet bed (or on a rug) when its room has one.
             spot = _pet_spot(items, seats, member, own_bed, blankets) if pet else None
             quiet_break = not choices and member.energy < 75 and turn % 3 == 1
@@ -793,7 +839,10 @@ class SnapshotMixin:
 
     def _low_battery_count(self) -> int:
         return sum(
-            1 for state in self.hass.states.async_all("sensor") if low_battery(state)
+            1
+            for domain in ("sensor", "binary_sensor")
+            for state in self.hass.states.async_all(domain)
+            if low_battery(state)
         )
 
     @staticmethod
@@ -819,7 +868,7 @@ class SnapshotMixin:
             ):
                 return "warm_hands"
             return None
-        if domain == "vacuum" and value == "cleaning":
+        if domain == "vacuum" and vacuum_phase(domain, value) == "cleaning":
             return "vacuum"
         if domain == "media_player" and value == "playing":
             # The existing TV reaction has its own priority.
@@ -1050,7 +1099,13 @@ class SnapshotMixin:
             if (
                 state
                 and (activity := self._device_activity(item, state))
-                and _ambient_due(item.id, now, activity)
+                and _ambient_due(
+                    item.id,
+                    now,
+                    "climate_airflow"
+                    if activity == "airflow" and state.domain == "climate"
+                    else activity,
+                )
             ):
                 found.setdefault(activity, item)
         for activity in (
@@ -2070,6 +2125,16 @@ class SnapshotMixin:
                             tanks=tanks,
                             blankets=warm_blankets,
                             **leisure,
+                        )
+                    if member.kind not in PET_KINDS and not leisure["fun_only"]:
+                        target_item = _comfortable_leisure_spot(
+                            room_items,
+                            seats,
+                            member,
+                            activity,
+                            target_item,
+                            room_lit,
+                            slot // 2,
                         )
                     leisure_pick = True
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
@@ -3470,6 +3535,20 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            if domain == "climate":
+                enriched_bindings[key]["hvac_action"] = attributes.get("hvac_action")
+            if domain == "vacuum":
+                # What the robot is doing, and how long ago that began (the scene places the
+                # robot along its path by it, so a reload shows about the same spot).
+                enriched_bindings[key]["vacuum_phase"] = (
+                    vacuum_phase(domain, entity.state) if entity else None
+                )
+                if entity:
+                    changed = entity.last_changed.timestamp()
+                    enriched_bindings[key]["last_changed"] = round(changed, 3)
+                    enriched_bindings[key]["changed_age"] = round(
+                        max(0.0, now - changed), 1
+                    )
             furniture_id = key.removeprefix("furniture:")
             if (
                 key.startswith("furniture:")

@@ -3,6 +3,7 @@ import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials 
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
 import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
+import { syncRobotVacuums } from "./robot-vacuum.js";
 import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
 
 const CURB_H = 0.14;
@@ -606,6 +607,8 @@ export class SceneRoomMethods {
       }
     }
 
+    syncRobotVacuums(this, world, room);
+
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
     this._buildBedroomSimProps(world, room, byId.get(room.id), byId, cx, cz);
 
@@ -711,6 +714,7 @@ export class SceneRoomMethods {
       this.fixtureGroups.set(light.id, fg);
     }
 
+    this._syncFurnitureLiveEffects(world, room);
     this.setResidents(room, previousResidents);
     this._syncBowls(world);
 
@@ -798,48 +802,7 @@ export class SceneRoomMethods {
     this.dirLight.shadow.camera.updateProjectionMatrix();
   }
 
-  updateLiveState(room) {
-    this._lastRoom = room;
-    const world = room?.apartment;
-    if (!world || !this.worldOrigin) return;
-    const { cx, cz } = this.worldOrigin;
-    const byId = this.spacesById;
-    let geometryChanged = false;
-
-    // 1. Ceiling lights
-    const litFixturesByRoom = new Map();
-    for (const light of world.lights ?? []) {
-      if (light.state === "on") {
-        litFixturesByRoom.set(light.room_id, (litFixturesByRoom.get(light.room_id) ?? 0) + 1);
-      }
-    }
-    for (const light of world.lights ?? []) {
-      const st = this.fixtureStates?.get(light.id);
-      if (!st) continue;
-      const on = light.state === "on";
-      const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
-      const col = rgbToHex(light.rgb_color, "#ffd396");
-      const litInRoom = Math.max(1, litFixturesByRoom.get(st.space.id) ?? 1);
-      st.diffuserMat.color.set(on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab");
-      st.diffuserMat.emissive.set(col);
-      st.diffuserMat.emissiveIntensity = on ? 1.8 : 0;
-      st.wash.visible = on;
-      st.washMat.color.set(col);
-      st.washMat.opacity = Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom));
-      st.guide.visible = !on;
-      st.lightRequest.active = on;
-      st.lightRequest.color = col;
-      st.lightRequest.baseIntensity = 3.6 * strength;
-    }
-
-    // 2. Bedroom simulation lamp
-    if (this.lampLiveTarget) {
-      const lampOn = room.lamp?.state === "on";
-      this.lampLiveTarget.shadeMat.color.set(lampOn ? "#fff4df" : "#d8d1c5");
-      this.lampLiveTarget.shadeMat.emissiveIntensity = lampOn ? 1.45 : 0;
-      if (this.lampLiveTarget.request) this.lampLiveTarget.request.active = lampOn;
-    }
-
+  _syncFurnitureLiveEffects(world, room) {
     // 3. Furniture live effects (TV, AC, Purifier, Lamps)
     for (const [itemId, entry] of this.furnitureLiveTargets ?? []) {
       const { item, space, target } = entry;
@@ -887,7 +850,7 @@ export class SceneRoomMethods {
         }
       } else if (target.kind === "heater") {
         // A switch that is on or a climate that is heating glows; anything else is a cold heater.
-        target.setOn(Boolean(binding && ((binding.domain === "switch" && binding.state === "on") || (binding.domain === "climate" && binding.state === "heat"))));
+        target.setOn(Boolean(binding && ((binding.domain === "switch" && binding.state === "on") || (binding.domain === "climate" && binding.state === "heat" && !["idle", "off"].includes(binding.hvac_action)))));
       } else if (target.kind === "electric_blanket") {
         target.setOn(Boolean(binding && binding.domain === "switch" && binding.state === "on"));
       } else if (target.kind === "doorbell") {
@@ -901,6 +864,8 @@ export class SceneRoomMethods {
       } else if (target.kind === "battery_box") {
         // Only that some battery in the home is low, never which one.
         target.setLow(Number(room?.environment?.low_batteries) > 0);
+      } else if (target.kind === "smart_panel") {
+        target.setTemperature(room?.environment?.room_temperatures?.[space.id]);
       } else if (target.kind === "appliance") {
         // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
         applyAppliancePhase(target, binding ? appliancePhase(binding.domain, binding.state) : null);
@@ -923,6 +888,55 @@ export class SceneRoomMethods {
         }
       }
     }
+
+  }
+
+  updateLiveState(room) {
+    this._lastRoom = room;
+    const world = room?.apartment;
+    if (!world || !this.worldOrigin) return;
+    const { cx, cz } = this.worldOrigin;
+    const byId = this.spacesById;
+    let geometryChanged = false;
+
+    // 1. Ceiling lights
+    const litFixturesByRoom = new Map();
+    for (const light of world.lights ?? []) {
+      if (light.state === "on") {
+        litFixturesByRoom.set(light.room_id, (litFixturesByRoom.get(light.room_id) ?? 0) + 1);
+      }
+    }
+    for (const light of world.lights ?? []) {
+      const st = this.fixtureStates?.get(light.id);
+      if (!st) continue;
+      const on = light.state === "on";
+      const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
+      const col = rgbToHex(light.rgb_color, "#ffd396");
+      const litInRoom = Math.max(1, litFixturesByRoom.get(st.space.id) ?? 1);
+      st.diffuserMat.color.set(on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab");
+      st.diffuserMat.emissive.set(col);
+      st.diffuserMat.emissiveIntensity = on ? 1.8 : 0;
+      st.wash.visible = on;
+      st.washMat.color.set(col);
+      st.washMat.opacity = Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom));
+      st.guide.visible = !on;
+      st.lightRequest.active = on;
+      st.lightRequest.color = col;
+      st.lightRequest.baseIntensity = 3.6 * strength;
+    }
+
+    // 2. Bedroom simulation lamp
+    if (this.lampLiveTarget) {
+      const lampOn = room.lamp?.state === "on";
+      this.lampLiveTarget.shadeMat.color.set(lampOn ? "#fff4df" : "#d8d1c5");
+      this.lampLiveTarget.shadeMat.emissiveIntensity = lampOn ? 1.45 : 0;
+      if (this.lampLiveTarget.request) this.lampLiveTarget.request.active = lampOn;
+    }
+
+    this._syncFurnitureLiveEffects(world, room);
+
+    // 3b. Robot vacuums: what the bound vacuum is doing decides how the body moves.
+    syncRobotVacuums(this, world, room);
 
     // 4. Binding indicator orbs
     const seenIndicators = new Set();

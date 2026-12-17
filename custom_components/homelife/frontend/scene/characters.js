@@ -197,7 +197,7 @@ export class SceneCharacterMethods {
     if (!world || !this.worldOrigin) return;
     for (const member of world.residents ?? []) {
       const existing = this.residentGroups.get(member.id);
-      if (existing) { existing.reaction = member.player?.reaction ?? null; existing.personality = member.personality ?? ""; }
+      if (existing) { existing.reaction = member.player?.reaction ?? null; existing.personality = member.personality ?? ""; existing.needs = member.needs; existing.comfort = member.comfort; existing.coping = member.coping; }
     }
     if (this.residentFocus) {
       if ((world.residents ?? []).some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
@@ -420,6 +420,9 @@ export class SceneCharacterMethods {
       built.idlePhase = residentPhase(member.id);
       built.personality = member.personality ?? "";
       built.residentKind = member.kind;
+      built.needs = member.needs;
+      built.comfort = member.comfort;
+      built.coping = member.coping;
       built.catTreeStep = onCatTree ? member.cat_tree_step : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;

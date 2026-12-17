@@ -1660,3 +1660,42 @@ test("object add catalog and placement exclude editing controls", async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("a robot vacuum leaves its dock while the bound vacuum cleans and returns when it docks", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_vac", kind: "robot_vacuum", room_id: "home", x: 20, y: 20 });
+      state.furniture_sizes.robot_vacuum = [14, 14];
+      state.bindings["furniture:f_vac"] = { entity_id: "vacuum.robot", domain: "vacuum", name: "Robot", state: "cleaning", last_changed: 100, changed_age: 4 };
+      window.fixture.publish();
+    });
+    const away = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const ctl = renderer.furnitureGroups.get("f_vac")?.group.userData.robotVacuum;
+      if (!ctl) return null;
+      const dock = renderer.furnitureGroups.get("f_vac").group.position;
+      const body = ctl.body.getWorldPosition(new ctl.body.position.constructor());
+      return { distance: Math.hypot(body.x - dock.x, body.z - dock.z), moving: renderer.robotVacuumMoving };
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_vac")?.group.userData.robotVacuum?.mode === "cleaning");
+    await page.waitForTimeout(4500);
+    const cleaning = await away();
+    assert.ok(cleaning.distance > 0.3 && cleaning.moving, JSON.stringify(cleaning));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.bindings["furniture:f_vac"] = { entity_id: "vacuum.robot", domain: "vacuum", name: "Robot", state: "docked", last_changed: 200, changed_age: 0 };
+      window.fixture.publish();
+    });
+    await page.waitForTimeout(500);
+    const docked = await away();
+    assert.ok(docked.distance < 0.02 && !docked.moving, JSON.stringify(docked));
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

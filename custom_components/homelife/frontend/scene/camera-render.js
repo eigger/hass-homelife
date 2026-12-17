@@ -1,8 +1,10 @@
+import { applyResidentGesture } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
 import { updateBallEffects } from "./pet-ball.js";
+import { updateRobotVacuumEffects } from "./robot-vacuum.js";
 import { smoothProgress } from "./resident-animation.js";
 
 export class SceneCameraRenderMethods {
@@ -208,6 +210,11 @@ export class SceneCameraRenderMethods {
     return results;
   }
 
+  greetResident(id) {
+    const info = this.residentGroups.get(id);
+    if (info) info.greetingUntil = performance.now() / 1000 + 1.5;
+  }
+
   focusResident(id, wake) {
     clearTimeout(this.focusTimer);
     if (this.residentFocus?.id !== id) {
@@ -277,7 +284,7 @@ export class SceneCameraRenderMethods {
       if (animateMotion && info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && (info.bedCircleTime ?? 0) >= 3.7) info.group.rotation.y = info.finalRotation;
       if (info.walk || info.arrivalTurning || info.arrivalPose || (info.petBedStep === "circle" && animateMotion && (info.bedCircleTime ?? 0) < 3.7)) residentWalking = true;
     }
-    const shadowMoving = residentWalking;
+    const shadowMoving = residentWalking || Boolean(this.robotVacuumMoving);
     if (shadowRefreshDue({
       moving: shadowMoving,
       wasMoving: Boolean(this._shadowWasMoving),
@@ -290,6 +297,11 @@ export class SceneCameraRenderMethods {
       this._lastShadowRefresh = now;
     }
     this._shadowWasMoving = shadowMoving;
+    for (const { target } of this.furnitureLiveTargets.values()) {
+      if (target.kind === "appliance" && target.load && target.rotatingLoad) {
+        target.load.rotation.z = animateMotion && target.load.visible ? now / 1500 : 0;
+      }
+    }
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         info.group.position.y = info.walk ? 0.02 : info.baseY;
@@ -302,6 +314,7 @@ export class SceneCameraRenderMethods {
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
+      updateRobotVacuumEffects(this, 0, false);
     }
     if (animateMotion) {
       const t = now / 1000;
@@ -323,6 +336,7 @@ export class SceneCameraRenderMethods {
         }
         const rig = info.group.userData.rig;
         applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
+        applyResidentGesture(info, t);
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           pose.elapsed += dt;
@@ -335,6 +349,7 @@ export class SceneCameraRenderMethods {
         }
       }
       updateBallEffects(this, t, true);
+      updateRobotVacuumEffects(this, t, true);
       for (const tail of this.animatedTails) {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
         tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
