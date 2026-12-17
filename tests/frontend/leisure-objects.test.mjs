@@ -8,11 +8,11 @@ import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music"]]]) {
+  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);

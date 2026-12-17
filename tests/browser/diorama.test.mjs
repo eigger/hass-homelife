@@ -1729,6 +1729,15 @@ test("the panel and card place residents at their leisure objects and release th
         ["exercise_mat", [18, 12], "person_casual", "play", {"exercise_step":"yoga"}],
       ],
       [
+        ["piano", [20, 10], "person_active", "play", {"household_step":"piano"}],
+        ["guitar", [10, 10], "person_casual", "play", {"household_step":"guitar"}],
+        ["easel", [14, 10], "person_relaxed", "play", {"household_step":"paint"}],
+      ],
+      [
+        ["aquarium", [18, 10], "person_active", "play", {"household_step":"feed_fish"}],
+        ["planter_box", [18, 12], "person_casual", "play", {"household_step":"water"}],
+      ],
+      [
         ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
         ["trash_bin", [8, 8], "person_active", "play", {"household_step":"bag"}],
         ["turntable", [12, 10], "person_relaxed", "play", {"household_step":"music"}],
@@ -1788,6 +1797,8 @@ test("the panel and card place residents at their leisure objects and release th
       }, batch);
       for (const [kind, finite, sleeping, step, activity] of poses) {
         assert.ok(finite, kind);
+        const expected = batch.find(([id]) => id === kind)[4]?.household_step;
+        if (expected) assert.equal(activity, "household_" + expected);
         if (kind === "shoe_cabinet") assert.equal(activity, "household_shoes");
         if (kind === "trash_bin") assert.equal(activity, "household_bag");
         if (kind === "treadmill") assert.equal(activity, "exercise_run");

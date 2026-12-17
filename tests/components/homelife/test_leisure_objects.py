@@ -60,3 +60,33 @@ def test_household_objects_and_turntable_are_person_only(hass):
         ("trash_bin", "bag"),
         ("turntable", "music"),
     } <= seen
+
+
+def test_hobby_steps_are_available_to_people_only(hass):
+    runtime = _runtime(
+        hass,
+        [_person("a", energy=90), _person("b", energy=90), _pet("cat", "cat", 90)],
+        kinds=("piano", "guitar", "easel", "aquarium", "planter_box"),
+    )
+    seen = set()
+    for tick in range(530):
+        views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
+        busy = set()
+        for view in views.values():
+            if step := view["household_step"]:
+                assert view["kind"].startswith("person_")
+                assert view["furniture_id"] not in busy
+                busy.add(view["furniture_id"])
+                seen.add(step)
+    assert seen == {
+        "piano",
+        "water",
+        "harvest",
+        "fish",
+        "paint",
+        "sow",
+        "guitar",
+        "admire",
+        "clean_tank",
+        "feed_fish",
+    }
