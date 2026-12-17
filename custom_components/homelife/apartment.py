@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import feelings, memory_rules, safety
+from . import creativity, feelings, memory_rules, safety
 from .const import (
     MAX_RESIDENTS,
     RESIDENT_ID,
@@ -246,6 +246,7 @@ class ResidentMember:
     refuge: dict | None = None
     # When each wish that is not a discomfort (softer light, sunlight, music) began.
     desire_since: dict = field(default_factory=dict)
+    creative: creativity.Creative | None = None
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality and feelings."""
@@ -257,6 +258,8 @@ class ResidentMember:
         from .growth import clean_growth
 
         self.growth = clean_growth(self.growth, self.preferences)
+        if not isinstance(self.creative, creativity.Creative):
+            self.creative = creativity.restore(self, self.creative)
         self.comfort = feelings.clean_number(self.comfort, 80.0, 0.0, 100.0)
         self.discomfort = feelings.clean_discomfort(self.discomfort)
         self.mood = feelings.clean_mood(self.mood)
@@ -300,6 +303,7 @@ class Apartment:
     # Food left in each pet bowl (furniture ID -> 0..BOWL_FULL); a bowl without an
     # entry is full, so old saves and new bowls need no migration.
     bowls: dict[str, int] = field(default_factory=dict)
+    works: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
@@ -428,6 +432,7 @@ class Apartment:
         )
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
+        creativity.restore_works(apartment, data.get("works"))
         return apartment
 
     @staticmethod
@@ -512,6 +517,7 @@ class Apartment:
             traits=item.get("traits"),
             preferences=item.get("preferences"),
             growth=item.get("growth"),
+            creative=item.get("creative"),
             comfort=item.get("comfort", 80.0),
             discomfort=item.get("discomfort"),
             mood=item.get("mood"),
@@ -563,6 +569,7 @@ class Apartment:
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
             "bowls": dict(self.bowls),
+            "works": {key: dict(work) for key, work in self.works.items()},
             "labels": dict(self.labels),
             "residents": [asdict(member) for member in self.residents.values()],
             "requestable": {

@@ -1,6 +1,6 @@
 # 주민 성장 구현 에이전트 지시서
 
-2026-12-17 · 착수 전 · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
+2026-12-17 · P1 완료 · 다음 P2 · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
 
 향후 구현 작업을 맡은 에이전트에게 전달하는 지시서다. 아래 작업 ID의 P1~P5는 주민 성장 설계안의 단계에만 대응한다.
 
@@ -56,6 +56,8 @@
 **통과 조건** — 고정 시계로 같은 입력을 여러 번 평가하거나 저장 후 복원해도 목표와 진도가 같다. 한 구간을 여러 번 나눠 정산한 결과도 같다. 새 집과 기존 저장에서 첫 목표를 선택할 수 있다.
 
 ## 4. P2 · 일과와 장면 연결
+
+**P1 인계** — [creativity.py](../custom_components/homelife/creativity.py)의 `candidates`는 읽기 전용이다. 여가가 확정될 때만 `choose`로 한 목표를 고른다. [room_snapshot.py](../custom_components/homelife/room_snapshot.py)의 확정 계획 교체 지점에서 `commit`을 한 번 호출한다. P1에서는 기존 작업을 중단하는 경로만 연결했다. P2에서는 작업을 시작하거나 유지할 때도 같은 호출에 목표 ID와 확보한 책상 ID를 넘긴다. 복원 후에는 새 확정 계획부터 시간을 센다. [고정 시계 검증 결과](RESIDENT-GROWTH-DESIGN.md#p1-results)를 참고한다.
 
 **선행 조건**은 P1의 목표 ID, 경과 시간, 저장 계약이다.
 
