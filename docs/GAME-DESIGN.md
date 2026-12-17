@@ -4,6 +4,14 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 주민이 사용할 신규 가구와 소품, 구현 순서와 검증 방법은 [주민 상호작용 오브제 로드맵](OBJECT-INTERACTION-ROADMAP.md)에 정리했다.
 
+주민이 스스로 목표를 정하고 작품을 남기는 기능은 [주민 성장 설계안](RESIDENT-GROWTH-DESIGN.md)과 [구현 에이전트 지시서](RESIDENT-GROWTH-AGENT.md)에서 다룬다.
+
+집에서 벌어지는 작은 사건과 화면을 열거나 주민을 눌렀을 때의 반응은 [월드 이벤트와 방문 인사 설계안](WORLD-EVENTS-DESIGN.md)과 [구현 에이전트 지시서](WORLD-EVENTS-AGENT.md)에서 다룬다.
+
+두 기능을 함께 개발할 때는 [병렬 개발과 통합 기준](#parallel-development)을 먼저 읽는다.
+
+성장과 사건을 주민의 표정·대화·자동 카메라로 보여 주는 방법과 후속 8개 기능의 우선순위는 [생활 연출 종합 설계안](LIFE-DIRECTION-DESIGN.md)과 [통합 구현 지시서](LIFE-DIRECTION-AGENT.md)에 정리했다.
+
 ## 공간과 기기
 
 - 한 통합 인스턴스가 집 하나를 관리한다. 집에는 방, 연결 통로, 창문, 조명, 가구, 주민이 있으며 오브제 배치는 방을 기준으로 저장한다. 새 집은 가구가 놓인 기본 평면도로 시작한다.
@@ -76,3 +84,40 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 | 세계와 시뮬레이션 | [`apartment.py`](../custom_components/homelife/apartment.py)가 공간과 주민 데이터를 정의한다. [`room.py`](../custom_components/homelife/room.py)가 타이머를 관리하고 [`room_residents.py`](../custom_components/homelife/room_residents.py), [`room_snapshot.py`](../custom_components/homelife/room_snapshot.py), [`feelings.py`](../custom_components/homelife/feelings.py), [`routine.py`](../custom_components/homelife/routine.py)의 규칙을 적용한다. |
 | 저장과 복원 | [`room_storage.py`](../custom_components/homelife/room_storage.py)가 `homelife.world` 저장소를 읽고 쓴다. 마이그레이션과 백업은 없다(개발 단계, 단일 사용자). 저장 데이터가 없거나 이전 `homelife.room` 데이터만 있으면 이전 파일을 읽지 않고 새 집과 모리로 시작한다. 저장소 읽기 오류는 재시도하며, 지원하지 않는 버전이나 복원할 수 없는 월드가 감지되면 원본을 덮어쓰지 않고 설정을 중단한다. JSON 자체가 손상된 경우 Home Assistant가 파일을 별도로 보존하고 새로 시작할 수 있다. 새 필드가 없는 주민은 기본값으로 채운다. 안내 진행 상태(`onboarding`)와 책 흔적(`traces`)도 함께 저장한다. 튜토리얼 상태 기계는 [`room_onboarding.py`](../custom_components/homelife/room_onboarding.py)가 맡는다. |
 | 화면과 렌더링 | [`panel.js`](../custom_components/homelife/frontend/panel.js)가 HA 사이드바 패널을 호스팅하고 [`diorama.js`](../custom_components/homelife/frontend/diorama.js), [`view/`](../custom_components/homelife/frontend/view), [`loading-progress.js`](../custom_components/homelife/frontend/loading-progress.js)가 라이브·편집 UI와 로딩 진행 표시를 제공한다. [`diorama-scene.js`](../custom_components/homelife/frontend/diorama-scene.js), [`diorama-materials.js`](../custom_components/homelife/frontend/diorama-materials.js), [`scene/`](../custom_components/homelife/frontend/scene)가 Three.js 장면을 구성하며, 가구([`furniture-models.js`](../custom_components/homelife/frontend/scene/furniture-models.js))와 주민([`character-models.js`](../custom_components/homelife/frontend/scene/character-models.js)) 모델은 모두 Three.js 기반 프로시저럴 방식으로 자체 제작된다. 관리자 전용 [대시보드 카드](../custom_components/homelife/frontend/lovelace-card.js)도 같은 렌더러와 읽기 전용 구독을 사용한다. |
+
+<a id="parallel-development"></a>
+
+## 병렬 개발과 통합 기준
+
+주민 성장과 월드 이벤트를 함께 개발할 때 적용할 제안이다. 단독 작업에서는 해당 작업자가 필요한 공통 연결도 맡는다.
+
+### 메인 에이전트에게 전달할 요청
+
+> 성장과 월드 이벤트를 함께 구현할 때 이 절을 기준으로 공통 연결을 맡고, [성장 지시서의 A](RESIDENT-GROWTH-AGENT.md)와 [이벤트 지시서의 B·C](WORLD-EVENTS-AGENT.md)를 병렬로 진행하세요. 같은 기준 커밋에서 시작하고 각 작업 공간에 최신 설계와 지시서가 들어 있는지 확인하세요. 공통 파일의 담당 구간과 데이터 예시를 먼저 공유하고, 기능별 결과를 순서대로 통합해 아래 장면을 검증하세요.
+
+| 담당 | 독립적으로 진행할 범위 | 통합 시 넘길 결과 |
+|---|---|---|
+| A · 성장 | P1~P3 목표·숙련·작품 | 작업 후보, 진도 정산, 손·자리 사용, 작품 표시 |
+| B · 사건 | WE-00~05 발생·진행·흔적 | 참여 후보, 실제 목격 결과, 임시 소품과 만료 |
+| C · 화면 | VIEW-01 눈맞춤·선택 반응 | 시점에 따른 동작, 자세 제약, 선택 해제 |
+| 메인 · 통합 | 공통 경로와 WE-06 | 행동 확정, 자리 충돌 해결, 저장·발행, 통합 검증 |
+
+독립 worktree를 사용하면 브랜치를 분리한다. 같은 파일을 여러 작업자가 수정해야 할 때는 공통 호출부를 메인이 맡고 기능별 구현과 테스트를 각각 연결한다. 특히 `room_residents.py`, `room_snapshot.py`, `room_storage.py`, `character-motion.js`, `strings.js`의 변경 구간을 먼저 공유한다. 번역은 각 담당자가 한국어·영어 문구를 함께 제공한다.
+
+### 공통으로 주고받는 정보
+
+| 정보 | 전달 방향 | 최소 내용과 규칙 |
+|---|---|---|
+| 행동 후보와 결과 | A·B → 메인 → A·B | 주민 ID, 목표 또는 사건 ID, 행동, 대상, 자리, 필요 시간. 확정된 계획과 실제 수행 구간만 정산 |
+| 자리와 소품 | A·B → 메인 | 소유 종류와 ID, 기준 오브제, 상대 위치, 점유 여부, 해제 조건. 사용 중인 자리와 기존 소등 흔적·전시작을 보호 |
+| 자세와 화면 반응 | 메인 → C | 현재 활동, 수면, 손 점유, 목격한 사건의 상태와 대상. 누락된 정보에는 기본 동작 적용 |
+| 목격 경험 | B → 메인 → A | 사건 ID, 주민 ID, 소재, 목격 시각. 사건과 주민 ID 쌍으로 한 번만 반영. 입력이 없으면 빈 목록 |
+
+예를 들어 모리만 새를 봤다면 `(bird-17, mori, bird, 관찰 시각)` 한 건을 전달한다. 모리가 창가로 다시 가거나 화면을 다시 열어도 같은 경험이다. 새를 본 다른 주민은 별도 한 건이다. 첫 통합 예시는 새 스케치 후보까지로 한정하고 다른 분야 확장은 성장 P4~P5에서 다룬다.
+
+### 확정 순서와 검증
+
+1. **착수** — 메인이 위 정보의 실제 필드와 빈 입력 예시를 공유한다. A의 P1, B의 WE-00, C의 VIEW-01은 고정 입력으로 병렬 진행한다.
+2. **서버 연결** — 직전 확정 계획을 먼저 정산한다. 튜토리얼·급한 욕구·기기 반응·기존 공동 행동을 보호하고, 남은 여가에서 작업과 사건 참여를 함께 판정한다. 시선만 바뀌면 작업을 유지한다. 창가로 이동하면 작업을 보류하고 자리를 해제한다. 같은 구간에 두 활동의 시간을 적립하지 않는다.
+3. **화면 연결** — A의 작업 자세와 B의 사건 상태를 기본 장면에 적용한 뒤 C의 로컬 반응을 겹친다. 선택이 끝나면 최신 계획으로 복귀한다. 각 기능의 저장·복원은 독립적으로 처리하고 화면별 인사는 집에 저장하지 않는다.
+4. **통합 완료** — 성장 단독, 사건과 인사 단독, 세 기능을 합친 상태를 검증한다. 그림을 그리던 모리가 새를 보고 창가로 이동한 뒤 한 화면에서만 모리를 선택한다. 다른 화면과 사건 진행이 일치하고, 책상 복귀 후 같은 목표가 이어지며, 중간에 재시작해도 목격 한 건과 완성작 한 점만 남아야 한다. 실제 검증 결과와 미확인 부분을 담당별로 기록한다.
