@@ -113,7 +113,11 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.prop.rotation.x = activity === "water_plant" ? 0.48 + chore * 0.25 : chore * 0.16;
     }
   }
-  const swing = motion && walking ? Math.sin(gaitPhase ?? (time * 9 + phase)) * gaitStrength : 0;
+  const treadmill = !walking && !focused && !sleeping && (activity === "exercise_walk" || activity === "exercise_run");
+  const running = activity === "exercise_run";
+  const swing = !motion ? 0
+    : walking ? Math.sin(gaitPhase ?? (time * 9 + phase)) * gaitStrength
+    : treadmill ? Math.sin(time * (running ? 11 : 6) + phase) * (running ? 1 : 0.55) : 0;
   const curled = rig.pet && sleeping && !walking;
   // At a pet bed a pet circles before lying down (awake, turning on the spot) and stretches after
   // waking (front legs reaching forward, back raised); curling up is the usual sleeping pose.
@@ -139,7 +143,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const waiting = !rig.pet && ballPlay === "wait";
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
-    leg.rotation.x = walking ? swing * 0.55 * direction
+    leg.rotation.x = walking || treadmill ? swing * 0.55 * direction
       : curled ? (index < 2 ? 1.35 : -1.25)
       : stretching ? (index < 2 ? -1.15 : 0.12)
       : climbing ? (index < 2 ? -1.3 + (motion ? Math.sin(time * 5 + phase) * 0.2 * direction : 0) : 0.3)
@@ -212,7 +216,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
-    arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+    arm.rotation.x = (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : activity === "household_music" && !sleeping ? -0.5 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.35 : 0)
       : ["household_shoes", "household_bag"].includes(activity) && !sleeping ? -0.9 + (motion && !focused ? Math.sin(time * 3 + phase + index) * 0.2 : 0)
       : activity === "exercise_lift" && !sleeping ? -0.4 - (motion && !focused ? (1 + Math.sin(time * 3 + phase)) * 0.65 : 0.65)

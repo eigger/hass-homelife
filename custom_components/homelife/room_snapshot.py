@@ -406,6 +406,7 @@ def _cat_tree_step(slot: int) -> str | None:
 
 HUMAN_LEISURE_SCHEDULE = {
     "dumbbells": {8: "lift", 9: "lift", 10: "rest"},
+    "treadmill": {1: "walk", 2: "run", 3: "walk", 4: "rest"},
     "exercise_mat": {17: "stretch", 18: "yoga", 19: "rest"},
     "shoe_cabinet": {25: "shoes", 26: "shoes"},
     "trash_bin": {34: "bag", 35: "bag"},
@@ -641,6 +642,7 @@ def _leisure_target(
             "cardboard_box",
             "dumbbells",
             "exercise_mat",
+            "treadmill",
             "shoe_cabinet",
             "trash_bin",
             "turntable",
@@ -3161,7 +3163,8 @@ class SnapshotMixin:
                     "cat_tree_step": cat_tree_step,
                     "cat_prop_step": cat_prop_step,
                     "exercise_step": leisure_step
-                    if target_item and target_item.kind in ("dumbbells", "exercise_mat")
+                    if target_item
+                    and target_item.kind in ("dumbbells", "exercise_mat", "treadmill")
                     else None,
                     "household_step": leisure_step
                     if target_item

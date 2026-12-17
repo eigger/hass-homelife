@@ -1725,6 +1725,7 @@ test("the panel and card place residents at their leisure objects and release th
       ],
       [
         ["dumbbells", [12, 12], "person_active", "play", {"exercise_step":"lift"}],
+        ["treadmill", [14, 20], "person_active", "play", {"exercise_step":"run"}],
         ["exercise_mat", [18, 12], "person_casual", "play", {"exercise_step":"yoga"}],
       ],
       [
@@ -1789,6 +1790,7 @@ test("the panel and card place residents at their leisure objects and release th
         assert.ok(finite, kind);
         if (kind === "shoe_cabinet") assert.equal(activity, "household_shoes");
         if (kind === "trash_bin") assert.equal(activity, "household_bag");
+        if (kind === "treadmill") assert.equal(activity, "exercise_run");
         if (kind === "exercise_mat") assert.equal(activity, "exercise_yoga");
         if (kind === "dog_cushion") assert.equal(sleeping, true);
         if (kind === "scratching_post") assert.equal(step, "scratch");
