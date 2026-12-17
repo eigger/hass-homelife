@@ -292,8 +292,14 @@ export class SceneRoomMethods {
         doorGroup.rotation.y = rotY;
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const entryOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        this._addBox(doorGroup, 0.96, 0.96, WALL_T, 0, 0.48, 0, wallMaterial);
-        this._addRoundedBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, 0.98, 0, this.kit.matWallCap, 0.014);
+        // The door is a normal-height opening; fill the wall above it up to the wall top.
+        const entryWallH = occluded ? MID_H : WALL_H;
+        const entryHeaderY = 0.96;
+        this._addBox(doorGroup, 0.96, entryWallH, WALL_T, 0, entryWallH / 2, 0, wallMaterial);
+        this._addRoundedBox(doorGroup, 0.98, CAP_H, WALL_T + 0.01, 0, entryWallH + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+        if (entryWallH > entryHeaderY + 0.04) {
+          this._addRoundedBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, entryHeaderY + 0.02, 0, this.kit.matWallCap, 0.014);
+        }
         // Outer wooden entry door frame surround
         const entryColor = OPENING_COLORS[opening.color] ?? null;
         const entryFrameMat = entryColor ? this._stdMat(entryColor, 0.72, 0.05) : this.kit.matWoodMid;
