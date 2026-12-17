@@ -9,6 +9,7 @@ import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
+import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 const HUMAN_SCALE = 1.55;
@@ -309,6 +310,18 @@ export class SceneCharacterMethods {
         || (member.activity === "wash" && furniture?.kind === "washbasin")
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
+      // A dog following the robot and a person helping it stand next to the body where it is now
+      // (the backend only knows the dock): the first free spot beside it, looking at it.
+      let bodySpot = null;
+      if ((member.activity === "chase_vacuum" || member.activity === "vacuum_help") && furniture?.kind === "robot_vacuum") {
+        const body = { x: 0, y: 0, yaw: 0 };
+        if (robotBodyPose(model?.userData.robotVacuum, Date.now(), body)) {
+          const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+          const radius = PET_KINDS.has(member.kind) ? 0.24 : 0.22;
+          const distance = 0.2 + radius + 0.06;
+          bodySpot = sideSpots(body, from, distance).find((spot) => residentRoute(world, from, { x: spot.x, y: spot.y, roomId: space.id }, { radius, lamp: room.lamp })) ?? null;
+        }
+      }
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
@@ -320,6 +333,9 @@ export class SceneCharacterMethods {
         else if (sleeping) target.z += built.centeredSleepZ;
         target.applyEuler(model.rotation).add(model.position);
         yaw = furnitureYaw + anchor.yaw + (sofaNap ? Math.PI / 2 : 0);
+      } else if (bodySpot) {
+        target.set(bodySpot.x - cx, 0, bodySpot.y - cz);
+        yaw = bodySpot.yaw;
       } else if (furniture) {
         const dx = space.x + (space.width * furniture.x) / 100 - cx - rx;
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;

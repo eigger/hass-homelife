@@ -29,6 +29,10 @@ NON_HABIT_ACTIVITIES = frozenset(
         "take_umbrella",
         "check_batteries",
         "check_panel",
+        # Keeping away from, chasing or helping a robot vacuum is a reaction to the home.
+        "flee_vacuum",
+        "chase_vacuum",
+        "vacuum_help",
     }
 )
 
