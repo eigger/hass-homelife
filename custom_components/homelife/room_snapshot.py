@@ -404,6 +404,29 @@ def _cat_tree_step(slot: int) -> str | None:
     return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
 
 
+HUMAN_LEISURE_SCHEDULE = {
+    "dumbbells": {8: "lift", 9: "lift", 10: "rest"},
+    "exercise_mat": {17: "stretch", 18: "yoga", 19: "rest"},
+    "shoe_cabinet": {25: "shoes", 26: "shoes"},
+    "trash_bin": {34: "bag", 35: "bag"},
+    "turntable": {43: "music", 44: "music", 45: "music"},
+}
+
+
+def _occasional_leisure(items, seats, member, slot, schedule):
+    """Choose an available object and its scheduled leisure step."""
+    phase = (slot + sum(ord(ch) for ch in member.id)) % 53
+    for kind, phases in schedule.items():
+        if phase in phases:
+            item = next(
+                (i for i in items if i.kind == kind and not seats.full(i, member.id)),
+                None,
+            )
+            if item is not None:
+                return item, phases[phase]
+    return None, None
+
+
 def _pet_spot(items, seats, member, own_bed=None, blankets=frozenset()):
     """Where a pet curls up in a room with a pet bed: a free bed (its own one first),
     else a free electric blanket that is on (or not connected to anything; ``blankets``
@@ -613,6 +636,14 @@ def _leisure_target(
         not in (
             "pet_bowl",
             PET_BED,
+            "dog_cushion",
+            "scratching_post",
+            "cardboard_box",
+            "dumbbells",
+            "exercise_mat",
+            "shoe_cabinet",
+            "trash_bin",
+            "turntable",
             CAT_TREE,
             PET_BALL,
             ROBOT_VACUUM,
@@ -2289,6 +2320,27 @@ class SnapshotMixin:
                             slot // 2,
                         )
                     leisure_pick = True
+            leisure_step = None
+            if (
+                member.kind.startswith("person_")
+                and leisure_pick
+                and activity in ("play", "rest", "sit", "sweep")
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                leisure_item, leisure_step = _occasional_leisure(
+                    room_items,
+                    seats,
+                    member,
+                    slot_base,
+                    HUMAN_LEISURE_SCHEDULE,
+                )
+                if leisure_item is not None:
+                    activity = (
+                        "rest" if leisure_step in ("rest", "shoes", "bag") else "play"
+                    )
+                    target_item = leisure_item
+                    seats.take(leisure_item, member.id)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
             # perch or a descent follows a climb (or a perch) taken on the tick before
             # in place of whatever idle choice was made. Nothing else is replaced, so
@@ -2319,6 +2371,41 @@ class SnapshotMixin:
                     tree_turn = None
             else:
                 tree_turn = None
+            cat_prop_step = None
+            cat_phase = (slot_base + sum(ord(ch) for ch in member.id)) % 23
+            cat_kind = (
+                "scratching_post"
+                if cat_phase in (6, 7)
+                else "cardboard_box"
+                if cat_phase in (14, 15)
+                else None
+            )
+            if (
+                member.kind == "cat"
+                and leisure_pick
+                and cat_kind
+                and activity in ("play", "groom", "rest")
+                and (target_item is None or target_item.kind in RUG_KINDS)
+                and tree_turn is None
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                prop = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == cat_kind and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if prop is not None:
+                    target_item = prop
+                    seats.take(prop, member.id)
+                    cat_prop_step = (
+                        ("scratch", "stretch")
+                        if cat_kind == "scratching_post"
+                        else ("hide", "peek")
+                    )[cat_phase % 2]
             # A toy ball: only a play is replaced (by a pet's step; a person's follows).
             ball_role = None
             if (
@@ -2326,6 +2413,7 @@ class SnapshotMixin:
                 and member.kind in PET_KINDS
                 and leisure_pick
                 and tree_turn is None
+                and cat_prop_step is None
                 and not (target_item is not None and target_item.kind == CAT_TREE)
                 and activity == "play"
             ):
@@ -2784,6 +2872,28 @@ class SnapshotMixin:
                         and not coping
                     ):
                         activity = "snack"
+            # An idle dog can curl up on a free cushion without changing its activity.
+            if (
+                member.kind in BALL_FETCHERS
+                and activity in ("rest", "play", "groom")
+                and (slot_base + sum(ord(ch) for ch in member.id)) % 5 == 0
+                and target_item is None
+                and seat_index is None
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                cushion = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == "dog_cushion"
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if cushion is not None:
+                    target_item = cushion
+                    seat_index = seats.take(cushion, member.id)
             pet_bed_step = None
             if member.kind in PET_KINDS:
                 run = sleeping_run(member)
@@ -2867,6 +2977,8 @@ class SnapshotMixin:
                             if before
                             else None,
                         }
+            if target_item is None or target_item.kind != cat_kind:
+                cat_prop_step = None
             wash_step = None
             if (
                 wash is not None
@@ -3047,6 +3159,14 @@ class SnapshotMixin:
                     if activity == LOOK_CALENDAR
                     else None,
                     "cat_tree_step": cat_tree_step,
+                    "cat_prop_step": cat_prop_step,
+                    "exercise_step": leisure_step
+                    if target_item and target_item.kind in ("dumbbells", "exercise_mat")
+                    else None,
+                    "household_step": leisure_step
+                    if target_item
+                    and target_item.kind in ("shoe_cabinet", "trash_bin", "turntable")
+                    else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,
                     "comfort": comfort,
@@ -3081,8 +3201,11 @@ class SnapshotMixin:
                 and not coping
                 and activity
                 not in ("sleep", "nap", "bathe", "shower", "toilet", "warm_floor")
+                and furniture_kind != "dog_cushion"
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
+                and cat_prop_step is None
+                and leisure_step is None
                 and ball_role is None
             ):
                 awake.append((member, result[-1]))
@@ -3092,6 +3215,7 @@ class SnapshotMixin:
                 balls
                 and leisure_pick
                 and activity == "play"
+                and leisure_step is None
                 and member.kind.startswith("person_")
                 and not (pinned or reaction or coping)
             ):

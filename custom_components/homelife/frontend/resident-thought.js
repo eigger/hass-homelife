@@ -16,7 +16,11 @@ export function residentActivityKey(member) {
   if (member?.activity === "mirror" && member.mirror_step) return `act_mirror_${member.mirror_step}`;
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
   if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
+  if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
+  if (member?.household_step) return `act_household_${member.household_step}`;
+  if (member?.exercise_step) return `act_exercise_${member.exercise_step}`;
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
+  if (["scratching_post", "cardboard_box"].includes(member?.furniture_kind) && member.cat_prop_step) return `act_cat_prop_${member.cat_prop_step}`;
   if (member?.cat_tree_step) return `act_cat_tree_${member.cat_tree_step}`;
   if (member?.ball_step) return `act_ball_${member.ball_step}`;
   return `act_${member?.activity}`;
@@ -81,8 +85,12 @@ export function residentThought(member) {
   // Keeping away from the vacuum on a cat tree is still keeping away, not looking out from the top.
   if (VACUUM_ACTIVITIES.includes(member.activity)) return member.activity;
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
+  if (member.furniture_kind === "dog_cushion") return "dog_cushion";
+  if (member.household_step) return `household_${member.household_step}`;
+  if (member.exercise_step) return `exercise_${member.exercise_step}`;
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;
   // Climbing, looking out from the top and coming down are what the cat is doing right now.
+  if (["scratching_post", "cardboard_box"].includes(member.furniture_kind) && member.cat_prop_step) return `cat_prop_${member.cat_prop_step}`;
   if (member.cat_tree_step) return `cat_tree_${member.cat_tree_step}`;
   // Throwing, chasing and fetching the ball are what they are doing right now.
   if (member.ball_step) return `ball_${member.ball_step}`;

@@ -1699,3 +1699,106 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("the panel and card place residents at their leisure objects and release them on removal", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    const scenes = [
+      [
+        ["dog_cushion", [14, 14], "dog_shiba", "play"],
+        ["scratching_post", [12, 12], "cat", "play", {"cat_prop_step":"scratch"}],
+        ["cardboard_box", [14, 14], "cat", "play", {"cat_prop_step":"peek"}],
+      ],
+      [
+        ["dumbbells", [12, 12], "person_active", "play", {"exercise_step":"lift"}],
+        ["exercise_mat", [18, 12], "person_casual", "play", {"exercise_step":"yoga"}],
+      ],
+      [
+        ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
+        ["trash_bin", [8, 8], "person_active", "play", {"household_step":"bag"}],
+        ["turntable", [12, 10], "person_relaxed", "play", {"household_step":"music"}],
+      ],
+    ];
+    for (const batch of scenes) {
+      await page.evaluate((batch) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [];
+        world.residents = [];
+        world.spaces[0].lit = true;
+        for (const [index, [kind, size, species, activity, extra]] of batch.entries()) {
+          const x = index % 2 ? 73 : 25;
+          const y = index < 2 ? 23 : 69;
+          world.furniture.push({ id: kind, room_id: "home", kind, x, y });
+          world.furniture_sizes[kind] = size;
+          world.rotations[kind] = index % 2 ? 90 : 0;
+          world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
+            activity, furniture_id: kind, furniture_kind: kind, x, y, color: "#99cbe4",
+            player: { bond: 0, can_interact: true }, ...extra });
+        }
+        window.fixture.publish();
+      }, batch);
+      await page.waitForFunction((batch) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        batch.every(([kind]) => renderer.furnitureGroups.has(kind) && renderer.residentGroups.get("user_" + kind)?.furnitureId === kind)), batch);
+      if (batch.some(([kind]) => kind === "dumbbells")) {
+        await page.waitForFunction(() => {
+          const renderer = document.querySelector("homelife-panel").diorama.renderer;
+          const rig = renderer.residentGroups.get("user_dumbbells").group.userData.rig;
+          return rig.weights?.length === 2 && rig.weights.every((weight, i) => weight.visible && weight.parent === rig.arms[i])
+            && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
+        });
+      }
+      if (batch.some(([kind]) => kind === "turntable")) {
+        const motion = await page.evaluate(() => {
+          const renderer = document.querySelector("homelife-panel").diorama.renderer;
+          const record = renderer.furnitureGroups.get("turntable").group.userData.turntableDisc;
+          const props = ["shoe_cabinet", "trash_bin"].map((kind) =>
+            renderer.residentGroups.get("user_" + kind).group.userData.rig.prop);
+          function frame(time, animate) {
+            renderer.render(time, 0.016, animate);
+            return { angle: record.rotation.y, held: props.every((prop) => prop?.visible) };
+          }
+          return [frame(1000, true), frame(1600, true), frame(2000, false), frame(2500, false)];
+        });
+        assert.notEqual(motion[0].angle, motion[1].angle);
+        assert.equal(motion[2].angle, motion[3].angle);
+        assert.ok(motion.some((frame) => frame.held));
+      }
+      const poses = await page.evaluate((batch) => {
+        const renderer = document.querySelector("homelife-panel").diorama.renderer;
+        return batch.map(([kind]) => {
+          const info = renderer.residentGroups.get("user_" + kind);
+          const { x, y, z } = info.group.position;
+          return [kind, [x, y, z, info.finalRotation].every(Number.isFinite), info.sleeping, info.catTreeStep, info.activity];
+        });
+      }, batch);
+      for (const [kind, finite, sleeping, step, activity] of poses) {
+        assert.ok(finite, kind);
+        if (kind === "shoe_cabinet") assert.equal(activity, "household_shoes");
+        if (kind === "trash_bin") assert.equal(activity, "household_bag");
+        if (kind === "exercise_mat") assert.equal(activity, "exercise_yoga");
+        if (kind === "dog_cushion") assert.equal(sleeping, true);
+        if (kind === "scratching_post") assert.equal(step, "scratch");
+        if (kind === "cardboard_box") assert.equal(step, "peek");
+      }
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [];
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null, household_step: null });
+        window.fixture.publish();
+      });
+      await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        !renderer.furnitureGroups.size && [...renderer.residentGroups.values()].every((entry) => !entry.furnitureId && !entry.group.userData.rig.weights)));
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

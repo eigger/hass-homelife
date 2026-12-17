@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "cat_tree", "pet_ball"],
+  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "shoe_cabinet", "trash_bin", "turntable", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -39,6 +39,14 @@ const OBJECT_SVG = {
   battery_box: '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 11h16M10 3.5h4"/><rect x="8" y="13.5" width="7" height="3.5" rx=".8"/><path d="M16 14.5v1.5"/>',
   smart_panel: '<rect x="4" y="3.5" width="16" height="12" rx="2"/><path d="M8 7.5h2M12 7.5h2M8 11h8M12 15.5V20M8.5 20h7"/>',
   pet_bowl: '<path d="M4 11h16l-2 7a2 2 0 0 1-2 1.5H8A2 2 0 0 1 6 18z"/><path d="M7 11c0-2 2-3.5 5-3.5s5 1.5 5 3.5M9.5 14.5h.01M12.5 15.5h.01M14.5 13.5h.01"/>',
+  scratching_post: '<path d="M6 21h12M9 20V5h6v15M8 5h8M10 8l4 2M10 12l4 2M10 16l4 2"/>',
+  cardboard_box: '<path d="M3 9l3-4h12l3 4-3 3v8H6v-8zM3 9h18M6 12l6 3 6-3M12 15v5"/>',
+  turntable: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="11" cy="12" r="5"/><circle cx="11" cy="12" r="1"/><path d="M17 8v5l-2 2"/>',
+  shoe_cabinet: '<rect x="4" y="4" width="16" height="17" rx="1"/><path d="M12 4v17M9 11h1M14 11h1M6 21v2M18 21v2"/>',
+  trash_bin: '<path d="M5 7h14M8 4h8M6 7l1 14h10l1-14M10 10v8M14 10v8"/>',
+  dumbbells: '<path d="M4 9v6M7 7v10M7 12h10M17 7v10M20 9v6"/>',
+  exercise_mat: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M6 10h12"/>',
+  dog_cushion: '<ellipse cx="12" cy="15" rx="9" ry="4"/><path d="M4 14c2-4 14-4 16 0M8 15h8"/>',
   pet_bed: '<ellipse cx="12" cy="15" rx="9" ry="4.5"/><path d="M5 14c0-3 3-5 7-5s7 2 7 5M9 15.5c1.5 1 4.5 1 6 0"/>',
   pet_ball: '<circle cx="12" cy="12" r="7"/><path d="M5.5 9.5c4 1.5 9 1.5 13 0M5.5 14.5c4-1.5 9-1.5 13 0M12 5v14"/>',
   cat_tree: '<path d="M12 3v18M6 21h12M7 8h10M8.5 14.5h7"/><path d="M5 6.5h14M10 6.5l-1-3M14 6.5l1-3"/>',
