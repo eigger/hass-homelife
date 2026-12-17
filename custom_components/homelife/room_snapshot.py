@@ -838,6 +838,7 @@ class SnapshotMixin:
             "id": ROOM_ID,
             "world_id": self.world_id,
             "season": season,
+            "events": self.events.view(now),
             "weather_entity_id": self.weather_entity_id,
             "apartment": self._apartment_snapshot(now),
             "lamp": {

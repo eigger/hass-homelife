@@ -1,0 +1,310 @@
+"""WE-00 fixed-clock tests. No real signal sources or user-facing triggers."""
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+from homeassistant.util import dt as dt_util
+
+from custom_components.homelife import room
+from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.world_events import (
+    DAY,
+    HALF_HOUR,
+    Opportunity,
+    WorldEvents,
+)
+
+WINDOW = "starter_win_bed_n"
+BIRD = Opportunity("bird", "home", WINDOW, (0.1, 0.2))
+
+
+def local(hour=10):
+    return datetime(
+        2026, 5, 1, hour, tzinfo=dt_util.get_default_time_zone()
+    ).timestamp()
+
+
+def paper(now):
+    return Opportunity(
+        "paper", "home", "starter_desk", signal="sensor.private", observed=now
+    )
+
+
+def bird_home(home, now):
+    for i in range(1000):
+        state = WorldEvents()
+        state.offer(home, str(i), now, [BIRD])
+        if state.active and not state.active[0].seed % 3:
+            return str(i), state
+    pytest.fail("no feather")
+
+
+def test_slot_and_signal_priority():
+    home = Apartment.starter()
+    now = local()
+    key, expected = bird_home(home, now)
+    state = WorldEvents()
+    state.offer(home, key, now, [BIRD, BIRD])
+    assert state == expected
+    state.offer(home, key, now + 1, [BIRD])
+    assert state == expected
+    for sites in ([BIRD, paper(now)], [paper(now), BIRD]):
+        state = WorldEvents()
+        state.offer(home, key, now, sites)
+        assert [s.kind for s in state.active] == ["paper"]
+        assert "sensor.private" not in json.dumps(state.dump())
+        state.advance(home, now + 601)
+        assert not state.active
+        state.offer(home, key, now + 602, sites)
+        assert not state.active
+    restored = WorldEvents.restore({}, home, now)
+    restored.offer(home, key, now + 1, [BIRD])
+    assert not restored.active
+
+
+def test_failed_draw_consumed_and_background_independent():
+    home = Apartment.starter()
+    now = local()
+    state = WorldEvents()
+    state.offer(home, "world", now, [paper(now)])
+    for i in range(100):
+        site = Opportunity("rainbow", "home", "home", signal=str(i), observed=now)
+        sample = WorldEvents()
+        sample.offer(home, "world", now, [site])
+        if not sample.active:
+            assert sample.consumed
+            again = WorldEvents.restore(sample.dump(), home, now)
+            again.offer(home, "world", now + 1, [site])
+            assert again == sample
+            break
+    else:
+        pytest.fail("expected a failed draw")
+    state.offer(
+        home,
+        "world",
+        now,
+        [
+            Opportunity("rainbow", "home", "home", signal=str(i), observed=now)
+            for i in range(25)
+        ],
+    )
+    assert [s.kind for s in state.active] == ["paper", "rainbow"]
+    assert state.count == 1
+    state.advance(home, now + 800)
+    assert not state.active and not state.consumed
+    assert state.rainbow
+
+
+def test_local_limits_and_cooldown():
+    home = Apartment.starter()
+    state = WorldEvents()
+    for hour in (6, 7, 13, 19, 22):
+        now = local(hour)
+        state.advance(home, now)
+        state.offer(home, "w", now, [paper(now)])
+        assert bool(state.active) == (hour in (7, 13, 19))
+    assert state.count == 3
+    now = local(7) + DAY
+    state.advance(home, now)
+    state.offer(home, "w", now, [paper(now)])
+    assert state.count == 1 and state.next_response == now + HALF_HOUR
+    state.advance(home, now + 700)
+    state.offer(home, "w", now + 700, [paper(now + 700)])
+    assert not state.active
+
+
+def test_roles_journal_and_trace(hass):
+    runtime = RoomRuntime(hass)
+    now = local()
+    _, runtime.events = bird_home(runtime.apartment, now)
+    state = runtime.events
+    scene = state.active[0]
+    plan = dict(id="mori", current_room_id="home", event_id=scene.id, event_role="lead")
+    state.confirm(now, [plan])
+    assert not scene.witnesses
+    runtime._advance_events(now + 5)
+    state.confirm(now + 5, [dict(plan, event_id="other")])
+    assert not scene.witnesses
+    state.confirm(now + 6, [plan, dict(plan, event_role="companion")])
+    assert scene.roles == {"lead": "mori"}
+    state.confirm(now + 7, [plan])
+    state.confirm(now + 8, [])
+    assert not scene.roles and scene.witnesses == {"mori": now + 6}
+    runtime._advance_events(scene.ends)
+    runtime._advance_events(scene.ends)
+    assert [e["detail"] for e in runtime.journal] == [scene.id]
+    assert len(state.traces) == 1
+    assert list(state.sightings()) == [(scene.id, "mori", "bird", now + 6)]
+    saved = json.loads(json.dumps(runtime._storage_data()))
+    again = RoomRuntime(hass)
+    again._restore_world(saved, scene.ends + 10)
+    assert again.events.traces == state.traces
+    again._advance_events(scene.ends + 6 * 3600)
+    assert not again.events.traces
+    assert len(again.journal) == 1
+
+
+def test_snapshot_and_recovery(hass):
+    runtime = RoomRuntime(hass)
+    now = local()
+    _, runtime.events = bird_home(runtime.apartment, now)
+    before = runtime.events.dump()
+    for offset in (0, 0, 10, 500):
+        view = runtime.snapshot(now + offset)["events"]
+        assert "consumed" not in view
+        if offset < 500:
+            view["active"][0]["roles"]["lead"] = "invented"
+        else:
+            assert not view["active"]
+    assert runtime.events.dump() == before
+    saved = json.loads(json.dumps(runtime._storage_data()))
+    again = RoomRuntime(hass)
+    again._restore_world(saved, now + 10)
+    assert again.events.active[0].phase == "active"
+    assert again.events.active[0].ends == runtime.events.active[0].ends
+    again._restore_world(saved, now + DAY)
+    assert not again.events.active and not again.events.traces
+    assert not again.events.cooldowns
+    del runtime.apartment.openings[WINDOW]
+    runtime._advance_events(now + 15)
+    assert not runtime.events.active and not runtime.events.cooldowns
+    assert not runtime.events.traces
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        [],
+        {
+            "active": [None, {}, {"kind": []}],
+            "traces": [2],
+            "cooldowns": {"bird:a": True},
+        },
+    ],
+)
+def test_legacy_and_bad_state(hass, raw):
+    runtime = RoomRuntime(hass)
+    saved = runtime._storage_data()
+    if raw is None:
+        del saved["events"]
+    else:
+        saved["events"] = raw
+    runtime._restore_world(saved, local())
+    assert runtime.events.view(local()) == {"active": [], "traces": []}
+    assert WINDOW in runtime.apartment.openings
+
+
+def test_server_timer_without_subscribers(hass, monkeypatch):
+    runtime = RoomRuntime(hass)
+    now = local()
+    calls = []
+    monkeypatch.setattr(
+        room,
+        "async_track_point_in_utc_time",
+        lambda hass, fn, at: calls.append(at.timestamp()),
+    )
+    monkeypatch.setattr(runtime, "_event_opportunities", lambda ts: [paper(now)])
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    runtime._tick(dt_util.utcnow())
+    scene = runtime.events.active[0]
+    assert calls[-1] <= scene.transition
+    runtime._tick(datetime.fromtimestamp(scene.transition, UTC))
+    assert scene.phase == "active"
+    runtime._tick(datetime.fromtimestamp(scene.ends, UTC))
+    assert not runtime.events.active and not runtime.events.traces
+    assert runtime.events.count == 1
+
+
+def test_empty_house_wakes_for_daytime_slots_and_active_events(hass, monkeypatch):
+    runtime = RoomRuntime(hass)
+    runtime.apartment.residents.clear()
+    wakes = []
+    monkeypatch.setattr(
+        room,
+        "async_track_point_in_utc_time",
+        lambda hass, fn, at: wakes.append(at.timestamp()),
+    )
+    runtime._schedule_and_publish(local(6))
+    assert wakes[-1] == local(8)
+    now = local()
+    runtime._schedule_and_publish(now)
+    assert wakes[-1] == now + HALF_HOUR
+    _, runtime.events = bird_home(runtime.apartment, now)
+    scene = runtime.events.active[0]
+    runtime._schedule_and_publish(now)
+    assert wakes[-1] == scene.transition
+    runtime._advance_events(scene.transition)
+    runtime._schedule_and_publish(scene.transition)
+    assert wakes[-1] == scene.ends
+
+
+def test_cancel_after_confirmed_sighting(hass):
+    runtime = RoomRuntime(hass)
+    now = local()
+    _, runtime.events = bird_home(runtime.apartment, now)
+    scene = runtime.events.active[0]
+    runtime._advance_events(now + 5)
+    plan = dict(id="mori", current_room_id="home", event_id=scene.id, event_role="lead")
+    runtime.events.confirm(now + 5, [dict(plan, activity="sleep")])
+    assert not scene.witnesses
+    runtime.events.confirm(now + 6, [plan])
+    del runtime.apartment.openings[WINDOW]
+    runtime._advance_events(now + 7)
+    runtime._advance_events(now + 8)
+    assert not runtime.events.active and not runtime.events.traces and not scene.roles
+    assert [(row["at"], row["detail"]) for row in runtime.journal] == [
+        (now + 7, scene.id)
+    ]
+
+
+def test_one_week_replay_with_extra_views():
+    home = Apartment.starter()
+    results = []
+    for viewers in (0, 1, 2):
+        state = WorldEvents()
+        seen = []
+        for step in range(7 * 48):
+            now = local(0) + step * HALF_HOUR
+            state.advance(home, now)
+            state.offer(
+                home, "weekly", now, [BIRD, Opportunity("parcel", "home", "home")]
+            )
+            for _ in range(viewers):
+                state.view(now + 10)
+            if state.active:
+                scene = state.active[0]
+                seen.append((scene.id, scene.kind, scene.started))
+            assert state.count <= 3
+        results.append(seen)
+    assert results[0] == results[1] == results[2]
+    for kind, interval in (("bird", DAY), ("parcel", 3 * DAY)):
+        starts = [at for _, k, at in results[0] if k == kind]
+        assert starts and all(
+            b - a >= interval for a, b in zip(starts, starts[1:], strict=False)
+        )
+
+
+def test_malformed_scene_and_duplicate_restore():
+    home = Apartment.starter()
+    now = local()
+    _, state = bird_home(home, now)
+    raw = state.dump()
+    scene = raw["active"][0]
+    raw["active"] = [
+        dict(scene, ends=float("nan")),
+        dict(scene, kind=["bird"]),
+        dict(scene, offset=[None, []]),
+        dict(scene, target="sensor.missing"),
+        dict(
+            scene,
+            witnesses={"mori": now + 6, "missing": now + 6},
+            roles={"lead": "missing"},
+        ),
+        scene,
+    ]
+    again = WorldEvents.restore(raw, home, now + 10)
+    assert len(again.active) == 1
+    assert not again.active[0].roles and again.active[0].witnesses == {"mori": now + 6}

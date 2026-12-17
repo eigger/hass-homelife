@@ -189,11 +189,11 @@ class ResidentsMixin:
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
 
-    def _advance_world(self, now: float, *, schedule_save: bool = True) -> None:
+    def _advance_world(self, now: float, *, schedule_save: bool = True) -> list[dict]:
         """Advance social ties, needs, activity plans, seasons and memories to now."""
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
-            return
+            return []
         living = {
             member_id: member
             for member_id, member in self.apartment.residents.items()
@@ -224,6 +224,7 @@ class ResidentsMixin:
         self._collect_memories(now, schedule_save=schedule_save)
         if self._world_dirty and schedule_save:
             self.store.async_delay_save(self._storage_data, 1)
+        return plans
 
     def _collect_memories(self, now: float, *, schedule_save: bool = True) -> None:
         """Record each habit and friendship milestone once per resident or pair."""

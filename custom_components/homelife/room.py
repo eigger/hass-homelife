@@ -197,6 +197,34 @@ class RoomRuntime(
             self._watch_light()
             self._throttle_publish()
 
+    def _event_opportunities(self, now: float):
+        """Scene rules supply eligible sites here, starting with WE-01."""
+        return ()
+
+    def _advance_events(self, now: float) -> None:
+        """Settle expired scenes without inventing actions during downtime."""
+        for scene in self.events.advance(self.apartment, now):
+            witness = next(
+                (
+                    self.apartment.residents[who]
+                    for who in scene.witnesses
+                    if who in self.apartment.residents
+                ),
+                None,
+            )
+            if witness is None or any(
+                row.get("detail") == scene.id for row in self.journal
+            ):
+                continue
+            self._log_journal(
+                min(now, scene.ends),
+                resident_id=witness.id,
+                resident_name=witness.name,
+                room_id=scene.room,
+                event=f"resident_saw_{scene.kind}",
+                detail=scene.id,
+            )
+
     @callback
     def _tick(self, when: datetime) -> None:
         self._timer = None
@@ -209,12 +237,28 @@ class RoomRuntime(
             member.id: member.needs_updated_at
             for member in self.apartment.residents.values()
         }
-        self._advance_world(now)
+        # Publishing a snapshot also evaluates routines. Only the server tick
+        # admits opportunities and confirms reactions.
+        before = self.events.dump()
+        self._advance_events(now)
+        sites = self._event_opportunities(now)
+        if sites:
+            self.events.offer(self.apartment, self.world_id, now, sites)
+        plans = self._advance_world(now)
+        if self.events.active:
+            self.events.confirm(
+                now,
+                [
+                    plan
+                    for plan in plans
+                    if not self._onboarding_pinned(self.apartment.residents[plan["id"]])
+                ],
+            )
         self._update_requests(now)
         if _subscribers(self.hass):
             self.request_forecast_check(now)
         self._schedule_and_publish(now)
-        if any(
+        if before != self.events.dump() or any(
             previous_needs.get(member.id) is None
             or int(member.needs_updated_at // STEP)
             > int(previous_needs[member.id] // STEP)
@@ -256,7 +300,7 @@ class RoomRuntime(
                     if wake_at is not None
                     else member.reaction["until"]
                 )
-        for deadline in self._request_wake_times(now):
+        for deadline in (*self._request_wake_times(now), *self.events.deadlines(now)):
             wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         # Refresh the local date even in homes without additional residents.
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
@@ -301,5 +345,6 @@ class RoomRuntime(
     def _changed(self, now: float) -> None:
         if self._stopped:
             return
+        self._advance_events(now)
         self.store.async_delay_save(self._storage_data, 1)
         self._schedule_and_publish(now)
