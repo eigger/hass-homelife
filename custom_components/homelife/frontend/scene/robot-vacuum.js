@@ -8,10 +8,13 @@ import { dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutK
 // docked, cleaning (a deterministic path, positioned by the time since the entity last changed),
 // returning, or stopped where it is. Nothing is allocated per frame and nothing is saved.
 export const BODY_Y = 0.012;
-const TRAIL_SLOTS = 10;
-const TRAIL_EVERY = 0.22;
-const TRAIL_FADE = 3.5;
-const TRAIL_OPACITY = 0.3;
+const TRAIL_SLOTS = 24;
+// The sheen a dry robot leaves and the darker, slower-fading wet trail of a mopping one.
+const TRAIL_STYLES = {
+  dry: { color: "#d9f4ff", opacity: 0.3, fade: 3.5, every: 0.22 },
+  mop: { color: "#6f9db8", opacity: 0.38, fade: 7, every: 0.3 },
+};
+export const trailStyle = (mopping) => (mopping ? TRAIL_STYLES.mop : TRAIL_STYLES.dry);
 const DOCK_DISTANCE = 0.06;
 
 const LEDS = {
@@ -86,13 +89,13 @@ export function buildRobotVacuum(ctx, g, ghost) {
       mesh.position.y = 0.02;
       mesh.renderOrder = 1;
       g.add(mesh);
-      trail.push({ mesh, mat, born: -1e9 });
+      trail.push({ mesh, mat, born: -1e9, fade: TRAIL_STYLES.dry.fade, peak: TRAIL_STYLES.dry.opacity });
     }
   }
 
   const ctl = {
     body, brushes, turret, led, fx, trail, group: g,
-    phase: null, mode: "docked", plan: null, startMs: 0, key: null, stamp: null,
+    phase: null, mopping: false, mode: "docked", plan: null, startMs: 0, key: null, stamp: null,
     dock: null, hold: null, synced: false, memory: null, moving: false, nextTrail: 0, trailIndex: 0,
     sync(world, binding, item, lamp, nowMs, memories) {
       return syncRobot(ctl, world, binding, item, lamp, nowMs, memories);
@@ -125,10 +128,12 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   if (!dockPose) { ctl.synced = false; return; }
   const phase = binding ? vacuumPhase(binding.domain, binding.state) : null;
   const stamp = binding?.last_changed ?? null;
-  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${robotLayoutKey(world, item.id, lamp)}`;
+  const mopping = Boolean(binding?.mopping);
+  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${mopping}|${robotLayoutKey(world, item.id, lamp)}`;
   if (ctl.synced && key === ctl.key) return;
   ctl.key = key;
   ctl.phase = phase;
+  ctl.mopping = mopping;
   ctl.synced = true;
   ctl.dock = dockPose;
   const store = memories ?? new Map();
@@ -229,12 +234,16 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
       ctl.trailIndex = (ctl.trailIndex + 1) % trail.length;
       slot.mesh.position.x = LOCAL.x;
       slot.mesh.position.z = LOCAL.z;
+      const style = trailStyle(ctl.mopping);
       slot.born = time;
-      ctl.nextTrail = time + TRAIL_EVERY;
+      slot.fade = style.fade;
+      slot.peak = style.opacity;
+      slot.mat.color.set(style.color);
+      ctl.nextTrail = time + style.every;
     }
     for (const slot of trail) {
       const age = motion ? time - slot.born : Infinity;
-      const opacity = age < TRAIL_FADE ? TRAIL_OPACITY * (1 - age / TRAIL_FADE) : 0;
+      const opacity = age < slot.fade ? slot.peak * (1 - age / slot.fade) : 0;
       if (opacity > 0) { slot.mat.opacity = opacity; slot.mesh.visible = true; }
       else if (slot.mesh.visible) { slot.mesh.visible = false; slot.mat.opacity = 0; }
     }
@@ -267,4 +276,35 @@ export function syncRobotVacuums(renderer, world, room, nowMs = Date.now()) {
     const item = ctl && (world.furniture ?? []).find((candidate) => candidate.id === id);
     if (item) ctl.sync(world, world.bindings?.[`furniture:${id}`] ?? null, item, room?.lamp, nowMs, renderer.robotVacuumMemory);
   }
+}
+
+// Where the robot body is right now in world metres, written into ``out`` ({x, y, yaw}), for
+// residents that go to it (a dog following, a person helping). It is the same path pose the
+// body is drawn at (``poseAt`` at the time since the state began), the held spot of a stopped
+// robot, or the dock. False before the robot has been synced.
+export function robotBodyPose(ctl, nowMs, out) {
+  if (!ctl?.synced) return false;
+  const pose = { ...POSE_SCRATCH };
+  if ((ctl.mode === "cleaning" || ctl.mode === "returning") && ctl.plan) {
+    poseAt(ctl.plan, (nowMs - ctl.startMs) / 1000, pose);
+    if (pose.finished && ctl.mode === "returning") Object.assign(pose, ctl.dock);
+  } else if (ctl.mode === "hold" && ctl.hold) Object.assign(pose, ctl.hold);
+  else Object.assign(pose, ctl.dock);
+  out.x = pose.x; out.y = pose.y; out.yaw = pose.yaw;
+  return true;
+}
+const POSE_SCRATCH = { x: 0, y: 0, yaw: 0, moving: false, cleaning: false, turning: false, finished: false };
+
+// Spots for a resident next to the body, nearest the way they come from first (``from`` is where
+// they are). Each is ``distance`` metres from the body and looks at it (yaw: forward = (sin, cos)).
+export function sideSpots(body, from, distance) {
+  const spots = [];
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    const x = body.x + Math.sin(angle) * distance;
+    const y = body.y + Math.cos(angle) * distance;
+    spots.push({ x, y, yaw: Math.atan2(body.x - x, body.y - y) });
+  }
+  const near = from ? (spot) => Math.hypot(spot.x - from.x, spot.y - from.y) : () => 0;
+  return spots.sort((a, b) => near(a) - near(b));
 }

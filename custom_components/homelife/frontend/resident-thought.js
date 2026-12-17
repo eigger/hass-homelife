@@ -2,9 +2,14 @@ function activeDiscomfort(member, axis) {
   return member.discomfort?.[axis]?.active === true;
 }
 
+// Reactions to a robot vacuum object: a cat or fox keeping away while it cleans, a dog following
+// it, and a person helping when it reports an error. Each is its own thought (act_/emotion_/thought_).
+export const VACUUM_ACTIVITIES = ["flee_vacuum", "chase_vacuum", "vacuum_help"];
+
 // The label for what a resident is doing: the way they cope, else the activity.
 export function residentActivityKey(member) {
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
+  if (VACUUM_ACTIVITIES.includes(member?.activity)) return `act_${member.activity}`;
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
   if (member?.activity === "nap" && member.furniture_kind === "armchair") return "act_doze";
   if (member?.activity === "coffee" && member.coffee_stage) return `act_coffee_${member.coffee_stage}`;
@@ -73,6 +78,8 @@ export function residentThought(member) {
   if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
   // A meal at the bowl and a refill are what they are doing; hunger is being dealt with.
   if (member.activity === "eat_bowl" || member.activity === "refill_bowl") return member.activity;
+  // Keeping away from the vacuum on a cat tree is still keeping away, not looking out from the top.
+  if (VACUUM_ACTIVITIES.includes(member.activity)) return member.activity;
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;
   // Climbing, looking out from the top and coming down are what the cat is doing right now.

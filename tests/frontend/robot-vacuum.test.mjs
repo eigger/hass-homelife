@@ -8,12 +8,14 @@ import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_co
 import {
   ROBOT_RADIUS, ROBOT_SPEED, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey,
 } from "../../custom_components/homelife/frontend/scene/robot-vacuum-path.js";
-import { syncRobotVacuums, updateRobotVacuumEffects } from "../../custom_components/homelife/frontend/scene/robot-vacuum.js";
+import { robotBodyPose, sideSpots, syncRobotVacuums, trailStyle, updateRobotVacuumEffects } from "../../custom_components/homelife/frontend/scene/robot-vacuum.js";
 import { vacuumPhase } from "../../custom_components/homelife/frontend/appliance-state.js";
 import { shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
 import { liveStateSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { VACUUM_ACTIVITIES, residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 const SIZES = { robot_vacuum: [14, 14], sofa: [42, 24], table: [31, 26], rug: [40, 33], plant: [16, 16] };
 
@@ -237,7 +239,7 @@ test("cleaning moves the body, spins the brushes, reports moving and leaves a fa
   assert.ok(moving);
   assert.notEqual(ctl.brushes[0].rotation.y, 0.35);
   assert.ok(ctl.trail.some((slot) => slot.mesh.visible && slot.mat.opacity > 0));
-  assert.equal(ctl.trail.length, 10, "a fixed pool");
+  assert.equal(ctl.trail.length, 24, "a fixed pool");
   const old = ctl.trail.map((slot) => slot.mesh);
   w.bindings["furniture:dock"] = { domain: "vacuum", state: "paused", last_changed: 2, changed_age: 0 };
   syncRobotVacuums(ctx, w, {}, 40_000);
@@ -334,4 +336,108 @@ test("removing the object disposes every mesh and material it built", () => {
   const trailMats = group.userData.robotVacuum.trail.map((slot) => slot.mat);
   for (const mat of trailMats) assert.ok(disposed.has(mat));
   assert.ok(disposed.has(group.userData.robotVacuum.led));
+});
+
+test("a mopping robot leaves a darker wet trail that fades more slowly", () => {
+  const dry = trailStyle(false), wet = trailStyle(true);
+  assert.ok(wet.fade > dry.fade);
+  assert.notEqual(wet.color, dry.color);
+  assert.ok(new THREE.Color(wet.color).getHSL({}).l < new THREE.Color(dry.color).getHSL({}).l);
+  const run = (mopping) => {
+    const w = world2();
+    const { ctx, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0, mopping });
+    syncRobotVacuums(ctx, w, {}, 0);
+    assert.equal(ctl.mopping, mopping);
+    for (let t = 3; t < 30; t += 0.05) updateRobotVacuumEffects(ctx, t, true, t * 1000);
+    // It stops; 5 seconds after the last drop the trail still shows only when it is wet.
+    w.bindings["furniture:dock"] = { domain: "vacuum", state: "paused", last_changed: 2, changed_age: 0, mopping };
+    syncRobotVacuums(ctx, w, {}, 30_000);
+    updateRobotVacuumEffects(ctx, 35, true, 35_000);
+    return ctl.trail.filter((slot) => slot.mesh.visible).length;
+  };
+  assert.equal(run(false), 0);
+  assert.ok(run(true) > 0);
+  // A change of mopping alone re-syncs the robot, and it shows in the live signature.
+  const room = (mopping) => ({ apartment: { bindings: { "furniture:dock": { state: "cleaning", last_changed: 5, mopping } } } });
+  assert.notEqual(liveStateSignature(room(true)), liveStateSignature(room(false)));
+});
+
+test("a dog and a helper go to where the body is now, beside it and facing it", () => {
+  const w = world2();
+  const { ctx, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  assert.equal(robotBodyPose(ctl, 0, {}), false, "not synced yet");
+  syncRobotVacuums(ctx, w, {}, 0);
+  const a = {}, b = {};
+  assert.ok(robotBodyPose(ctl, 20_000, a));
+  assert.ok(robotBodyPose(ctl, 20_000, b));
+  assert.deepEqual(a, b);
+  const plan = planCleaning(w, "dock");
+  const expected = poseAt(plan, 20, {});
+  assert.ok(Math.hypot(a.x - expected.x, a.y - expected.y) < 1e-6);
+  const later = {};
+  robotBodyPose(ctl, 35_000, later);
+  assert.ok(Math.hypot(later.x - a.x, later.y - a.y) > 0.1, "it moves along its path");
+  const spots = sideSpots(a, { x: a.x + 3, y: a.y }, 0.45);
+  assert.equal(spots.length, 8);
+  for (const spot of spots) {
+    assert.ok(Math.abs(Math.hypot(spot.x - a.x, spot.y - a.y) - 0.45) < 1e-9);
+    assert.ok(Math.abs(Math.sin(spot.yaw) * 0.45 - (a.x - spot.x)) < 1e-9, "looking at the body");
+  }
+  assert.ok(spots[0].x > a.x, "the nearest side to where they come from first");
+  // A robot that stopped in an error is where it stopped; a docked one is on the dock.
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "error", last_changed: 2, changed_age: 10 };
+  syncRobotVacuums(ctx, w, {}, 40_000);
+  const held = {};
+  robotBodyPose(ctl, 50_000, held);
+  const again = {};
+  robotBodyPose(ctl, 90_000, again);
+  assert.deepEqual(held, again);
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "docked", last_changed: 3, changed_age: 0 };
+  syncRobotVacuums(ctx, w, {}, 100_000);
+  const home = {};
+  robotBodyPose(ctl, 100_000, home);
+  assert.ok(Math.hypot(home.x - dockedPose(w, "dock").x, home.y - dockedPose(w, "dock").y) < 1e-9);
+});
+
+test("the vacuum reactions have thoughts, labels and strings in both languages", () => {
+  assert.deepEqual([...VACUUM_ACTIVITIES].sort(), ["chase_vacuum", "flee_vacuum", "vacuum_help"]);
+  for (const lang of ["en", "ko"]) {
+    for (const key of VACUUM_ACTIVITIES) {
+      for (const prefix of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${prefix}_${key}`]?.trim(), `${lang}.${prefix}_${key}`);
+    }
+  }
+  for (const activity of VACUUM_ACTIVITIES) {
+    assert.equal(residentThought({ activity }), activity);
+    assert.equal(residentActivityKey({ activity }), `act_${activity}`);
+  }
+  // Keeping away on a cat tree is not "looking out from the top".
+  assert.equal(residentThought({ activity: "flee_vacuum", cat_tree_step: "perch" }), "flee_vacuum");
+});
+
+test("the vacuum reaction poses differ from standing, even without motion", () => {
+  const person = () => ({ legs: [new THREE.Group(), new THREE.Group()], arms: [new THREE.Group(), new THREE.Group()], head: new THREE.Group(), eyes: [] });
+  const stand = person();
+  applyCharacterMotion(stand, { activity: "rest", motion: false });
+  const help = person();
+  applyCharacterMotion(help, { activity: "vacuum_help", motion: false });
+  assert.ok(help.head.rotation.x > stand.head.rotation.x);
+  assert.notEqual(help.legs[0].rotation.x, stand.legs[0].rotation.x);
+  assert.notEqual(help.arms[1].rotation.x, stand.arms[1].rotation.x);
+  const pet = () => {
+    const head = new THREE.Group();
+    return {
+      pet: true, arms: [], eyes: [], head: null,
+      legs: [0, 1, 2, 3].map(() => new THREE.Group()),
+      petPose: { body: new THREE.Group(), head, tailPivot: new THREE.Group(), tuckedTail: new THREE.Group(), fox: false },
+    };
+  };
+  const rest = pet(), flee = pet(), chase = pet(), ball = pet();
+  applyCharacterMotion(rest, { activity: "rest", motion: false });
+  applyCharacterMotion(flee, { activity: "flee_vacuum", motion: false });
+  applyCharacterMotion(chase, { activity: "chase_vacuum", motion: false });
+  applyCharacterMotion(ball, { activity: "play", ballStep: "chase", motion: false });
+  assert.ok(flee.petPose.body.position.y < rest.petPose.body.position.y);
+  assert.ok(flee.petPose.head.rotation.x > rest.petPose.head.rotation.x);
+  assert.equal(chase.legs[0].rotation.x, ball.legs[0].rotation.x, "a dog follows the robot as it chases a ball");
+  assert.notEqual(chase.legs[0].rotation.x, rest.legs[0].rotation.x);
 });
