@@ -342,7 +342,7 @@ export class SceneCameraRenderMethods {
         const rig = info.group.userData.rig;
         resetGestureAxes(rig);
         applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
-        applyResidentGesture(info, t, Boolean(attention));
+        applyResidentGesture(info, t, Boolean(attention), this.musicRooms?.has(info.currentRoomId));
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           pose.elapsed += dt;

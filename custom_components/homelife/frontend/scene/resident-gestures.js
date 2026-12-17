@@ -1,11 +1,12 @@
 // Small, staggered gestures layered over the ordinary pose, without changing its activity.
-export function gestureKind(info, time, focused = false) {
+export function gestureKind(info, time, focused = false, listening = false) {
   const rig = info.group?.userData?.rig;
   if (info.walk || info.sleeping || rig?.pet) return null;
   const greeting = info.greetingUntil && time < info.greetingUntil;
   if (greeting) return !rig.head || rig.prop || ["read", "computer", "cook", "coffee", "wash", "sweep"].includes(info.activity) ? "eye_greeting" : "bow";
   if (!String(info.residentKind ?? "").startsWith("person_") || focused || info.reaction || info.arrivalPose || rig?.talking) return null;
   const phase = info.idlePhase ?? 0;
+  if (listening && !rig?.prop && ["sit", "rest"].includes(info.activity) && (time + phase) % 9 < 1.8) return "applause";
   const period = 45 + Math.abs(Math.floor(phase * 31)) % 76;
   const elapsed = (time + phase * 17) % period;
   if (elapsed >= 2.4) return null;
@@ -17,11 +18,19 @@ export function gestureKind(info, time, focused = false) {
   return null;
 }
 
-export function applyResidentGesture(info, time, focused = false) {
-  const kind = gestureKind(info, time, focused);
+export function applyResidentGesture(info, time, focused = false, listening = false) {
+  const kind = gestureKind(info, time, focused, listening);
   if (!kind) return null;
   const rig = info.group.userData.rig;
   const wave = Math.sin(time * 8);
+  if (kind === "applause") {
+    for (const [index, arm] of (rig.arms ?? []).entries()) {
+      arm.userData ??= {};
+      arm.userData.gestureBaseZ = arm.rotation.z;
+      arm.rotation.x = -1.3;
+      arm.rotation.z = (index ? -1 : 1) * (0.4 + 0.32 * Math.sin(time * 14));
+    }
+  }
   if (["tired_read", "restful", "eye_greeting"].includes(kind)) {
     const envelope = kind === "eye_greeting" ? Math.sin(Math.PI * Math.max(0, Math.min(1, (info.greetingUntil - time) / 1.5))) : 1;
     for (const eye of rig.eyes ?? []) eye.mesh.scale.y *= 1 - envelope * (kind === "tired_read" ? 0.55 : 0.8);

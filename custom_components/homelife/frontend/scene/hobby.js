@@ -94,10 +94,26 @@ export function buildHobby(ctx, group, kind, w, d) {
       data.plants.add(fruit);
     }
   }
+  if (kind === "piano" || kind === "guitar") {
+    const note = data.note = new THREE.Group();
+    const gold = ctx._stdMat("#ffbd42", 0.65);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), gold);
+    dot.scale.y = 0.72;
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.1, 0.012), gold);
+    stem.position.set(0.023, 0.047, 0);
+    note.add(dot, stem);
+    note.position.set(w * 0.27, 0.65, 0);
+    note.visible = false;
+    group.add(note);
+  }
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + (kind === "guitar" ? 0.32 : 0.18), yaw: Math.PI } };
 }
 
 export function animateHobby(data, step, time, motion) {
+  if (data.note) {
+    data.note.visible = step === data.kind;
+    data.note.position.y = 0.65 + (motion ? Math.sin(time * 3) * 0.045 : 0);
+  }
   if (data.instrument) data.instrument.visible = step !== "guitar";
   if (data.sun) {
     data.sun.visible = step !== "paint";
