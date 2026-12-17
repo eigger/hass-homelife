@@ -1,4 +1,4 @@
-import { applyResidentGesture } from "./resident-gestures.js";
+import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
 import { applyCharacterMotion } from "../character-motion.js";
@@ -218,6 +218,8 @@ export class SceneCameraRenderMethods {
   focusResident(id, wake) {
     clearTimeout(this.focusTimer);
     if (this.residentFocus?.id !== id) {
+      const previous = this.residentGroups?.get(this.residentFocus?.id);
+      if (previous) previous.greetingUntil = null;
       this.residentFocus = null;
       const room = this.deferredResidentRoom;
       this.deferredResidentRoom = null;
@@ -304,6 +306,7 @@ export class SceneCameraRenderMethods {
     }
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
+        resetGestureAxes(info.group.userData.rig);
         info.group.position.y = info.walk ? 0.02 : info.baseY;
         info.arrivalPose = null;
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
@@ -335,8 +338,9 @@ export class SceneCameraRenderMethods {
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
         const rig = info.group.userData.rig;
+        resetGestureAxes(rig);
         applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
-        applyResidentGesture(info, t);
+        applyResidentGesture(info, t, Boolean(attention));
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           pose.elapsed += dt;

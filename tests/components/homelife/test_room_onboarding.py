@@ -395,3 +395,27 @@ async def test_removing_the_lamp_mid_onboarding_unpins_mori(hass, entry, freezer
     freezer.tick(timedelta(hours=1))
     runtime._advance_world(dt_util.utcnow().timestamp())
     assert (mori.hunger, mori.energy) != held
+
+
+def test_armchair_readers_are_detected_before_lights_out(hass, monkeypatch):
+    from custom_components.homelife.room import RoomRuntime
+
+    runtime = RoomRuntime(hass)
+    monkeypatch.setattr(runtime, "_advance_world", lambda now: None)
+    monkeypatch.setattr(
+        runtime,
+        "_evaluate_residents",
+        lambda *args, **kwargs: [
+            {
+                "activity": "read",
+                "furniture_kind": "armchair",
+                "current_room_id": "home",
+            },
+            {
+                "activity": "sit",
+                "furniture_kind": "armchair",
+                "current_room_id": "home",
+            },
+        ],
+    )
+    assert len(runtime._readers(1, {"home"})) == 1

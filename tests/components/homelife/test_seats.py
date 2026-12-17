@@ -266,3 +266,30 @@ def test_comfortable_leisure_spot_is_occasional_and_quiet():
     assert pick([chair, desk], False, 5) == chair
     assert pick([chair, desk], True, 6) == chair
     assert pick([chair, desk, tv], True, 5) == chair
+
+
+def test_comfortable_sofa_requires_nearby_rug_and_free_seat():
+    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+
+    member = _person("a")
+    chair = Furniture("chair", "home", "chair", 10, 10)
+    sofa = Furniture("sofa", "home", "sofa", 60, 60)
+    rug = Furniture("rug", "home", "rug", 65, 60)
+    seats = _Seats()
+    assert (
+        _comfortable_leisure_spot(
+            [chair, sofa, rug], seats, member, "sit", chair, True, 5
+        )
+        == sofa
+    )
+    assert (
+        _comfortable_leisure_spot([chair, sofa], seats, member, "sit", chair, True, 5)
+        == chair
+    )
+    seats.take(sofa, "other", whole=True)
+    assert (
+        _comfortable_leisure_spot(
+            [chair, sofa, rug], seats, member, "sit", chair, True, 5
+        )
+        == chair
+    )

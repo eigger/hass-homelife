@@ -186,7 +186,10 @@ export class ViewActionMethods {
       const id = button.dataset.residentId;
       this.residentCardOpen = id !== this.selectedResidentId || !this.residentCardOpen;
       this.selectedResidentId = id;
-      if (this.residentCardOpen) this.attendResident();
+      if (this.residentCardOpen) {
+        this.attendResident();
+        this.renderer?.greetResident?.(id);
+      }
       this.refreshLiveResident();
       this.overlayCache = null;
       this.wake();
