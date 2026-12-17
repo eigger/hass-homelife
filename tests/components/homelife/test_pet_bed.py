@@ -604,3 +604,51 @@ def test_runs_are_repeatable(hass):
             k: (v["activity"], v["furniture_id"], v["pet_bed_step"])
             for k, v in two.items()
         }
+
+
+def test_dog_cushion_is_used_only_by_one_dog_at_a_time(hass):
+    dogs = [
+        _pet("a", "dog", 90),
+        _pet("b", "dog_shiba", 90),
+        _pet("c", "dog_husky", 90),
+    ]
+    cat = _pet("d", "cat", 90)
+    runtime = _runtime(hass, [*dogs, cat], kinds=("dog_cushion",))
+    seen = set()
+    for tick in range(200):
+        views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
+        users = [
+            view for view in views.values() if view["furniture_kind"] == "dog_cushion"
+        ]
+        assert len(users) <= 1
+        assert all(view["kind"] in ("dog", "dog_shiba", "dog_husky") for view in users)
+        seen.update(view["kind"] for view in users)
+    assert seen
+
+
+def test_cat_props_are_used_without_dogs_or_shared_seats(hass):
+    residents = [
+        _pet("cat1", "cat", 90),
+        _pet("cat2", "cat", 90),
+        _pet("dog", "dog", 90),
+    ]
+    runtime = _runtime(
+        hass, residents, kinds=("scratching_post", "cardboard_box", "rug")
+    )
+    seen = set()
+    for tick in range(480):
+        views = _evaluate(runtime, _at(12) + TICK * tick, update_plan=True)
+        used = [
+            view
+            for view in views.values()
+            if view["furniture_kind"] in ("scratching_post", "cardboard_box")
+        ]
+        assert all(view["kind"] == "cat" for view in used)
+        assert len({view["furniture_id"] for view in used}) == len(used)
+        seen.update((view["furniture_kind"], view["cat_prop_step"]) for view in used)
+    assert {
+        ("scratching_post", "scratch"),
+        ("scratching_post", "stretch"),
+        ("cardboard_box", "hide"),
+        ("cardboard_box", "peek"),
+    } <= seen

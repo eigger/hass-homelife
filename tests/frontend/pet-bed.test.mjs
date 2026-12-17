@@ -162,3 +162,36 @@ test("labels and thoughts name each step, and steps change the pose key so the p
   const second = planResidentUpdates(new Map(), [{ ...cat, pet_bed_step: "curl" }]);
   assert.equal(planResidentUpdates(second.next, [{ ...cat, activity: "rest", pet_bed_step: "stretch" }]).changes[0].kind, "rebuild");
 });
+
+
+test("dog cushion has a model, catalog entry, and localized resting thoughts", () => {
+  assert.ok(OBJECT_CATEGORIES.props.includes("dog_cushion"));
+  assert.ok(PROCEDURAL_FURNITURE_KINDS.includes("dog_cushion"));
+  for (const lang of ["en", "ko"]) {
+    for (const key of ["furniture_dog_cushion", "act_dog_cushion", "emotion_dog_cushion", "thought_dog_cushion"]) assert.ok(messages[lang][key]);
+  }
+  const member = { activity: "play", furniture_kind: "dog_cushion" };
+  assert.equal(residentActivityKey(member), "act_dog_cushion");
+  assert.equal(residentThought(member), "dog_cushion");
+  const first = planResidentUpdates(new Map(), [{ ...member, id: "dog" }]);
+  assert.equal(planResidentUpdates(first.next, [{ id: "dog", activity: "play" }]).changes[0].kind, "rebuild");
+});
+
+test("cat props have models, localized steps and distinct poses", () => {
+  for (const kind of ["scratching_post", "cardboard_box"]) {
+    assert.ok(OBJECT_CATEGORIES.props.includes(kind));
+    assert.ok(PROCEDURAL_FURNITURE_KINDS.includes(kind));
+    const model = buildFurnitureModel(context(), new THREE.Group(), kind, 0.42, 0.42, {});
+    assert.ok(model.residentAnchor);
+    for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
+  }
+  for (const [kind, steps] of [["scratching_post", ["scratch", "stretch"]], ["cardboard_box", ["hide", "peek"]]]) {
+    for (const step of steps) {
+      const member = { furniture_kind: kind, cat_prop_step: step };
+      assert.equal(residentActivityKey(member), `act_cat_prop_${step}`);
+      assert.equal(residentThought(member), `cat_prop_${step}`);
+      for (const lang of ["en", "ko"]) for (const field of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${field}_cat_prop_${step}`]);
+    }
+  }
+  assert.notEqual(key(pose({ catTreeStep: "scratch" })), key(pose({ catTreeStep: "stretch" })));
+});

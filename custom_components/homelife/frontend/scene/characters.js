@@ -256,15 +256,15 @@ export class SceneCharacterMethods {
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
       const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
-      const onPetBed = furniture?.kind === "pet_bed" && PET_KINDS.has(member.kind);
+      const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
-      const onCatTree = furniture?.kind === "cat_tree" && member.kind === "cat" && Boolean(member.cat_tree_step);
+      const onCatTree = ["cat_tree", "scratching_post", "cardboard_box"].includes(furniture?.kind) && member.kind === "cat" && Boolean(member.cat_tree_step || member.cat_prop_step);
       // A pet and a person at a toy ball stand at their own spot beside it (seats 0 and 1).
       let onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       // Lying on a warm floor (a person stretched out, a pet curled up) is the resting pose on the floor.
-      const sleeping = ["sleep", "nap", "warm_floor", "charge"].includes(member.activity) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      const sleeping = (["sleep", "nap", "warm_floor", "charge"].includes(member.activity) || furniture?.kind === "dog_cushion" || (furniture?.kind === "cardboard_box" && member.cat_prop_step === "hide")) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
@@ -305,7 +305,7 @@ export class SceneCharacterMethods {
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
       if (anchor) {
-        target.set(anchor.x, anchor.y, anchor.z).multiply(model.scale);
+        target.set(anchor.x, anchor.y + (furniture?.kind === "cardboard_box" && member.cat_prop_step === "peek" ? 0.13 : 0), anchor.z).multiply(model.scale);
         const sofaNap = sleeping && furniture.kind === "sofa";
         if (sofaNap) target.x = built.centeredSleepZ;
         else if (sleeping) target.z += built.centeredSleepZ;
@@ -423,7 +423,7 @@ export class SceneCharacterMethods {
       built.needs = member.needs;
       built.comfort = member.comfort;
       built.coping = member.coping;
-      built.catTreeStep = onCatTree ? member.cat_tree_step : null;
+      built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step) : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
       built.reaction = member.player?.reaction ?? null;

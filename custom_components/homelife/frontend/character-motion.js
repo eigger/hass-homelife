@@ -113,12 +113,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   // waking (front legs reaching forward, back raised); curling up is the usual sleeping pose.
   const bedStep = rig.pet && !walking && !sleeping && !focused ? petBedStep : null;
   const circling = bedStep === "circle";
-  const stretching = bedStep === "stretch";
+  const stretching = bedStep === "stretch" || (rig.pet && !walking && !sleeping && !focused && catTreeStep === "stretch");
   // On a cat tree a cat climbs up (stretched upward, nose up), sits upright on the top platform
   // and looks round, and comes down head first with its front paws lower than its back.
   const treeStep = rig.pet && !walking && !sleeping && !focused ? catTreeStep : null;
-  const climbing = treeStep === "climb";
-  const perching = treeStep === "perch";
+  const climbing = treeStep === "climb" || treeStep === "scratch";
+  const perching = treeStep === "perch" || treeStep === "peek";
   const descending = treeStep === "descend";
   // Playing with a toy ball: a dog chases it and brings it back in its mouth, a pet alone nudges it
   // along with its nose; a person throws it with a raised arm and then waits with a hand out.

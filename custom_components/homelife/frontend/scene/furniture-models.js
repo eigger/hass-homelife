@@ -34,6 +34,9 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "toilet",
   "pet_bowl",
   "pet_bed",
+  "dog_cushion",
+  "scratching_post",
+  "cardboard_box",
   "cat_tree",
   "pet_ball",
   "table",
@@ -1969,6 +1972,45 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
+  if (kind === "scratching_post") {
+    const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);
+    const rope = ctx._stdMat("#c8ad78", 0.95), base = ctx._stdMat("#a18b73", 0.95);
+    ctx._addRoundedBox(g, w, 0.04, d, 0, 0.02, 0, base, 0.01);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 16), rope);
+    post.position.set(0, 0.29, -d * 0.26); g.add(post);
+    for (let y = 0.1; y < 0.52; y += 0.08) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.004, 6, 16), base);
+      ring.rotation.x = Math.PI / 2; ring.position.set(0, y, -d * 0.26); g.add(ring);
+    }
+    return { liveTarget: null, height: 0.54, residentAnchor: { x: 0, y: 0.04, z: d * 0.22, yaw: Math.PI } };
+  }
+  if (kind === "cardboard_box") {
+    const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD), h = 0.28;
+    const mat = ctx._stdMat("#b98e5d", 0.95);
+    ctx._addRoundedBox(g, w, 0.02, d, 0, 0.01, 0, mat, 0.005);
+    ctx._addRoundedBox(g, w, h, 0.02, 0, h / 2, -d / 2, mat, 0.005);
+    ctx._addRoundedBox(g, w, h, 0.02, 0, h / 2, d / 2, mat, 0.005);
+    for (const x of [-w / 2, w / 2]) ctx._addRoundedBox(g, 0.02, h, d, x, h / 2, 0, mat, 0.005);
+    const tape = ctx._stdMat("#ddbd85", 0.95);
+    ctx._addRoundedBox(g, w * 0.16, h * 0.35, 0.004, 0, h * 0.8, d / 2 + 0.012, tape, 0.002);
+    return { liveTarget: null, height: h, residentAnchor: { x: 0, y: 0.02, z: 0, yaw: 0 } };
+  }
+  if (kind === "dog_cushion") {
+    const radius = Math.max(0.15, Math.min(targetW, targetD) * 0.46);
+    if (!ghost) ctx._addShadowBlob(g, radius * 2.4, radius * 2.4, 0, 0, 0.5);
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 12), ctx._stdMat("#8b9eae", 0.95));
+    pad.scale.set(1, 0.22, 0.85);
+    pad.position.y = radius * 0.2;
+    pad.castShadow = true;
+    pad.receiveShadow = true;
+    g.add(pad);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.82, 0.006, 6, 32), ctx._stdMat("#637b8d", 0.95));
+    seam.rotation.x = Math.PI / 2;
+    seam.scale.y = 0.85;
+    seam.position.y = radius * 0.32;
+    g.add(seam);
+    return { liveTarget: null, height: radius * 0.42, residentAnchor: { x: 0, y: radius * 0.4, z: 0, yaw: 0 } };
+  }
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);

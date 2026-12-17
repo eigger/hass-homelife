@@ -591,6 +591,9 @@ def _leisure_target(
         not in (
             "pet_bowl",
             PET_BED,
+            "dog_cushion",
+            "scratching_post",
+            "cardboard_box",
             CAT_TREE,
             PET_BALL,
             ROBOT_VACUUM,
@@ -2167,6 +2170,41 @@ class SnapshotMixin:
                     tree_turn = None
             else:
                 tree_turn = None
+            cat_prop_step = None
+            cat_phase = (slot_base + sum(ord(ch) for ch in member.id)) % 23
+            cat_kind = (
+                "scratching_post"
+                if cat_phase in (6, 7)
+                else "cardboard_box"
+                if cat_phase in (14, 15)
+                else None
+            )
+            if (
+                member.kind == "cat"
+                and leisure_pick
+                and cat_kind
+                and activity in ("play", "groom", "rest")
+                and (target_item is None or target_item.kind in RUG_KINDS)
+                and tree_turn is None
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                prop = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == cat_kind and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if prop is not None:
+                    target_item = prop
+                    seats.take(prop, member.id)
+                    cat_prop_step = (
+                        ("scratch", "stretch")
+                        if cat_kind == "scratching_post"
+                        else ("hide", "peek")
+                    )[cat_phase % 2]
             # A toy ball: only a play is replaced (by a pet's step; a person's follows).
             ball_role = None
             if (
@@ -2174,6 +2212,7 @@ class SnapshotMixin:
                 and member.kind in PET_KINDS
                 and leisure_pick
                 and tree_turn is None
+                and cat_prop_step is None
                 and not (target_item is not None and target_item.kind == CAT_TREE)
                 and activity == "play"
             ):
@@ -2632,6 +2671,28 @@ class SnapshotMixin:
                         and not coping
                     ):
                         activity = "snack"
+            # An idle dog can curl up on a free cushion without changing its activity.
+            if (
+                member.kind in BALL_FETCHERS
+                and activity in ("rest", "play", "groom")
+                and (slot_base + sum(ord(ch) for ch in member.id)) % 5 == 0
+                and target_item is None
+                and seat_index is None
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                cushion = next(
+                    (
+                        item
+                        for item in room_items
+                        if item.kind == "dog_cushion"
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if cushion is not None:
+                    target_item = cushion
+                    seat_index = seats.take(cushion, member.id)
             pet_bed_step = None
             if member.kind in PET_KINDS:
                 run = sleeping_run(member)
@@ -2712,6 +2773,8 @@ class SnapshotMixin:
                             if before
                             else None,
                         }
+            if target_item is None or target_item.kind != cat_kind:
+                cat_prop_step = None
             wash_step = None
             if (
                 wash is not None
@@ -2886,6 +2949,7 @@ class SnapshotMixin:
                     if activity == LOOK_CALENDAR
                     else None,
                     "cat_tree_step": cat_tree_step,
+                    "cat_prop_step": cat_prop_step,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,
                     "comfort": comfort,
@@ -2920,8 +2984,10 @@ class SnapshotMixin:
                 and not coping
                 and activity
                 not in ("sleep", "nap", "bathe", "shower", "toilet", "warm_floor")
+                and furniture_kind != "dog_cushion"
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
+                and cat_prop_step is None
                 and ball_role is None
             ):
                 awake.append((member, result[-1]))

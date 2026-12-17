@@ -1699,3 +1699,70 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("the panel and card place residents at their leisure objects and release them on removal", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    const scenes = [
+      [
+        ["dog_cushion", [14, 14], "dog_shiba", "play"],
+        ["scratching_post", [12, 12], "cat", "play", {"cat_prop_step":"scratch"}],
+        ["cardboard_box", [14, 14], "cat", "play", {"cat_prop_step":"peek"}],
+      ],
+    ];
+    for (const batch of scenes) {
+      await page.evaluate((batch) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [];
+        world.residents = [];
+        world.spaces[0].lit = true;
+        for (const [index, [kind, size, species, activity, extra]] of batch.entries()) {
+          const x = index % 2 ? 73 : 25;
+          const y = index < 2 ? 23 : 69;
+          world.furniture.push({ id: kind, room_id: "home", kind, x, y });
+          world.furniture_sizes[kind] = size;
+          world.rotations[kind] = index % 2 ? 90 : 0;
+          world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
+            activity, furniture_id: kind, furniture_kind: kind, x, y, color: "#99cbe4",
+            player: { bond: 0, can_interact: true }, ...extra });
+        }
+        window.fixture.publish();
+      }, batch);
+      await page.waitForFunction((batch) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        batch.every(([kind]) => renderer.furnitureGroups.has(kind) && renderer.residentGroups.get("user_" + kind)?.furnitureId === kind)), batch);
+      const poses = await page.evaluate((batch) => {
+        const renderer = document.querySelector("homelife-panel").diorama.renderer;
+        return batch.map(([kind]) => {
+          const info = renderer.residentGroups.get("user_" + kind);
+          const { x, y, z } = info.group.position;
+          return [kind, [x, y, z, info.finalRotation].every(Number.isFinite), info.sleeping, info.catTreeStep];
+        });
+      }, batch);
+      for (const [kind, finite, sleeping, step] of poses) {
+        assert.ok(finite, kind);
+        if (kind === "dog_cushion") assert.equal(sleeping, true);
+        if (kind === "scratching_post") assert.equal(step, "scratch");
+        if (kind === "cardboard_box") assert.equal(step, "peek");
+      }
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [];
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null });
+        window.fixture.publish();
+      });
+      await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        !renderer.furnitureGroups.size && [...renderer.residentGroups.values()].every((entry) => !entry.furnitureId)));
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

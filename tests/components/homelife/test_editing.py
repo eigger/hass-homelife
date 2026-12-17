@@ -2003,3 +2003,46 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
     apartment = (await _room(await hass_ws_client()))["apartment"]
     assert all(item["id"] != item_id for item in apartment["furniture"])
     assert f"furniture:{item_id}" not in apartment["bindings"]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "dog_cushion",
+        "scratching_post",
+        "cardboard_box",
+    ],
+)
+async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
+    """Move and rotate each object, reload the entry, then remove it."""
+    client = await hass_ws_client()
+    added = await _command(
+        client, "add_furniture", room_id="home", kind=kind, x=25, y=75
+    )
+    assert added["success"], added
+    item_id = added["result"]["item_id"]
+    moved = await _command(
+        client,
+        "move_furniture",
+        item_id=item_id,
+        expected_x=25,
+        expected_y=75,
+        x=50,
+        y=80,
+    )
+    assert moved["success"], moved
+    rotated = await _command(client, "rotate_furniture", item_id=item_id, rotation=90)
+    assert rotated["success"], rotated
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    apartment = (await _room(await hass_ws_client()))["apartment"]
+    piece = next(item for item in apartment["furniture"] if item["id"] == item_id)
+    assert (piece["kind"], piece["x"], piece["y"]) == (kind, 50, 80)
+    assert apartment["rotations"][item_id] == 90
+    assert kind in apartment["furniture_sizes"]
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_furniture", item_id=item_id))["success"]
+    after = (await _room(await hass_ws_client()))["apartment"]
+    assert all(item["id"] != item_id for item in after["furniture"])
+    assert item_id not in after["rotations"]
