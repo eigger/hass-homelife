@@ -221,6 +221,7 @@ export class SceneCharacterMethods {
       const existing = this.residentGroups.get(member.id);
       if (existing) { existing.reaction = member.player?.reaction ?? null; existing.personality = member.personality ?? ""; existing.needs = member.needs; existing.comfort = member.comfort; existing.coping = member.coping; }
     }
+    if (this.viewerGreeting && !world.residents?.some((m) => m.id === this.viewerGreeting.id)) this.viewerGreeting = null;
     if (this.residentFocus) {
       if ((world.residents ?? []).some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
       else {

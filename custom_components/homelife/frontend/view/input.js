@@ -5,6 +5,7 @@ import { TOGGLEABLE_DOMAINS } from "./catalog.js";
 export class ViewInputMethods {
   _initCanvasInput() {
     const pointers = new Map();
+    this.cameraPointers = pointers;
     let pinchDist = 0;
     let hadPinch = false;
     let draggingDraft = false;
@@ -88,6 +89,7 @@ export class ViewInputMethods {
         draggingDraft = false;
         dragCandidate = null;
       }
+      this.visit?.reset();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 2) {
         pinchDist = pointerDistance();
@@ -206,6 +208,7 @@ export class ViewInputMethods {
 
     const endDrag = (event, cancelled = false) => {
       const existed = pointers.delete(event.pointerId);
+      if (existed) this.wake();
       const held = pointers.size === 0 ? press.finish() : false;
       if (cancelled) press.cancel();
       if (pointers.size === 2) pinchDist = pointerDistance();
@@ -243,6 +246,7 @@ export class ViewInputMethods {
       (event) => {
         if (!this.renderer) return;
         event.preventDefault();
+        this.visit?.reset();
         this.renderer.zoom(event.deltaY);
         this.wake();
       },
@@ -383,7 +387,7 @@ export class ViewInputMethods {
         if (hit.roomId) this.selectRoom(hit.roomId);
         this.selectedResidentId = hit.id;
         this.attendResident();
-        this.renderer?.greetResident?.(hit.id);
+        this.renderer?.greetResident?.(hit.id, this.reducedMotion?.matches);
         this.residentCardOpen = true;
         this.refreshLiveResident();
         this.liveEntityTarget = { type: "resident", id: hit.id };

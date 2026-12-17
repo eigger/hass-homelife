@@ -1,3 +1,4 @@
+import { chooseViewerResident, viewerGreeting, applyViewerGreeting } from "./viewer-greeting.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -211,16 +212,29 @@ export class SceneCameraRenderMethods {
     return results;
   }
 
-  greetResident(id) {
+  noticeViewer(card, reduced) {
+    if (this.residentFocus) return false;
+    const candidate = chooseViewerResident(this);
+    if (!candidate) return false;
+    const { id, info } = candidate;
+    this.lastViewerId = id;
+    this.viewerGreeting = viewerGreeting(id, info, performance.now(), { automatic: true, card, reduced });
+    return true;
+  }
+
+  greetResident(id, reduced = false) {
     const info = this.residentGroups.get(id);
-    if (info) info.greetingUntil = performance.now() / 1000 + 1.5;
+    if (!info || info.reaction) return;
+    const now = performance.now();
+    const repeat = now - (info.selectedAt ?? -Infinity) < 3000;
+    if (!repeat) info.selectedAt = now;
+    this.viewerGreeting = viewerGreeting(id, info, now, { repeat, reduced });
   }
 
   focusResident(id, wake) {
     clearTimeout(this.focusTimer);
     if (this.residentFocus?.id !== id) {
-      const previous = this.residentGroups?.get(this.residentFocus?.id);
-      if (previous) previous.greetingUntil = null;
+      this.viewerGreeting = null;
       this.residentFocus = null;
       const room = this.deferredResidentRoom;
       this.deferredResidentRoom = null;
@@ -235,14 +249,12 @@ export class SceneCameraRenderMethods {
     }, 15000);
   }
 
-  _residentAttention(id, info) {
-    if (this.residentFocus?.id !== id) return null;
-    const { position, rotation } = info.group;
-    const yaw = Math.atan2(this.camera.position.x - position.x, this.camera.position.z - position.z);
-    return { focused: true, focusYaw: yaw - rotation.y };
-  }
-
   render(now, dt, animateMotion) {
+    const greeting = this.viewerGreeting;
+    if (greeting && (now >= greeting.start + greeting.duration ||
+        !this.residentGroups.has(greeting.id) || this.residentGroups.get(greeting.id).reaction)) {
+      this.viewerGreeting = null;
+    }
     const ease = 1 - Math.exp(-9 * Math.max(dt, 0));
     const previousTheta = this.theta;
     this.theta += (this.targetTheta - this.theta) * ease;
@@ -314,7 +326,8 @@ export class SceneCameraRenderMethods {
         info.group.scale.setScalar(info.baseScale);
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
-        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, ...this._residentAttention(id, info) });
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false });
+        if (this.viewerGreeting?.id === id) applyViewerGreeting(info, this.viewerGreeting, this.camera, now, false);
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
@@ -325,9 +338,9 @@ export class SceneCameraRenderMethods {
       const t = now / 1000;
       for (const [id, info] of this.residentGroups) {
         const idx = info.idlePhase ?? 0;
-        const attention = this._residentAttention(id, info);
+        const selected = this.residentFocus?.id === id;
         const curledAfterCircle = info.petBedStep === "circle" && (info.bedCircleTime ?? 0) >= 3.7;
-        if (info.walk && attention) {
+        if (info.walk && selected) {
           info.group.position.y = 0.02;
         } else if (info.walk) {
           info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * 0.035 * (info.gaitStrength ?? 0);
@@ -341,8 +354,9 @@ export class SceneCameraRenderMethods {
         }
         const rig = info.group.userData.rig;
         resetGestureAxes(rig);
-        applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(attention && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, ...attention });
-        applyResidentGesture(info, t, Boolean(attention), this.musicRooms?.has(info.currentRoomId));
+        applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength });
+        if (this.viewerGreeting?.id === id) applyViewerGreeting(info, this.viewerGreeting, this.camera, now, true);
+        else applyResidentGesture(info, t, selected, this.musicRooms?.has(info.currentRoomId));
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           pose.elapsed += dt;
@@ -358,7 +372,12 @@ export class SceneCameraRenderMethods {
       updateLeisureEffects(this, t);
       updateRobotVacuumEffects(this, t, true);
       for (const tail of this.animatedTails) {
-        const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
+        const ownerId = tail.owner?.userData?.pick?.id;
+        const owner = this.residentGroups.get(ownerId);
+        const greeting = this.viewerGreeting;
+        const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(owner?.reaction)
+          || (owner && greeting?.id === ownerId && !greeting.automatic && !greeting.repeat &&
+            !owner.sleeping && !owner.walk && owner.activity !== "nap");
         tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
       }
       for (const fx of this.breezeFX) {

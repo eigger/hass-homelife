@@ -1822,3 +1822,56 @@ test("the panel and card place residents at their leisure objects and release th
     await new Promise((done) => server.close(done));
   }
 });
+
+test("Mori notices the viewer on the sofa before a separate local selection", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.furniture_sizes = { sofa: [42, 24] };
+      state.apartment.furniture = [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }];
+      state.apartment.residents = [{
+        id: "mori", name: "Mori", kind: "mori", current_room_id: "home", activity: "sit",
+        furniture_id: "sofa", furniture_kind: "sofa", seat_index: 0, x: 50, y: 50,
+      }];
+      publish();
+    });
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      return renderer?.viewerGreeting?.automatic && !renderer.residentFocus && renderer.residentGroups.get("mori").sitting;
+    }, null, { timeout: 12000 });
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-diorama-action="select-live-resident"][data-resident-id="mori"]').click();
+    assert.ok(await page.evaluate(() => {
+      const { renderer } = document.querySelector("homelife-panel").diorama;
+      return renderer.residentFocus?.id === "mori" && renderer.viewerGreeting?.automatic === false;
+    }));
+    await panel.locator('[data-diorama-action="close-resident"]').click();
+    assert.ok(await page.evaluate(() => {
+      const { renderer } = document.querySelector("homelife-panel").diorama;
+      return !renderer.residentFocus && !renderer.viewerGreeting && !JSON.stringify(window.fixture.calls).includes("interact_resident");
+    }));
+    await page.evaluate(() => {
+      const card = document.querySelector("homelife-card");
+      card.focus = "home";
+      card.scrollIntoView();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-card").subscription);
+    await page.evaluate(() => {
+      window.fixture.publish();
+      document.querySelector("homelife-card").applyFocus();
+    });
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-card").renderer;
+      const greeting = renderer?.viewerGreeting;
+      return greeting?.card && greeting.automatic && !greeting.wave && !renderer.residentFocus;
+    }, null, { timeout: 12000 });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

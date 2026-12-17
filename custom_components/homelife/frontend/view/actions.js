@@ -90,6 +90,7 @@ export class ViewActionMethods {
     const stop = () => {
       clearTimeout(this.cameraPadTimer);
       clearInterval(this.cameraPadRepeat);
+      if (this.cameraPadTimer) this.wake();
       this.cameraPadTimer = this.cameraPadRepeat = undefined;
     };
     this.stopCameraPad = stop;
@@ -97,6 +98,7 @@ export class ViewActionMethods {
       const button = event.target.closest("button[data-direction]");
       if (!button || event.button !== 0) return;
       stop();
+      this.visit?.reset();
       const direction = button.dataset.direction;
       this.stepCamera(direction);
       this.cameraPadTimer = setTimeout(() => {
@@ -188,7 +190,7 @@ export class ViewActionMethods {
       this.selectedResidentId = id;
       if (this.residentCardOpen) {
         this.attendResident();
-        this.renderer?.greetResident?.(id);
+        this.renderer?.greetResident?.(id, this.reducedMotion?.matches);
       }
       this.refreshLiveResident();
       this.overlayCache = null;
@@ -233,6 +235,8 @@ export class ViewActionMethods {
     }
     if (action === "viewing-mode") {
       this.viewingMode = !this.viewingMode;
+      this.cancelViewerGreeting?.();
+      this.wake();
       this.refresh();
       return;
     }
