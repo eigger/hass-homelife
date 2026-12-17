@@ -2011,6 +2011,8 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "dog_cushion",
         "scratching_post",
         "cardboard_box",
+        "dumbbells",
+        "exercise_mat",
     ],
 )
 async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):

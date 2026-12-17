@@ -1,3 +1,4 @@
+import { updateLeisureEffects } from "./leisure-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
@@ -254,7 +255,7 @@ export class SceneCharacterMethods {
       const furniture = toiletVisible ? (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id) : null;
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
-      const sitting = dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sitting = member.exercise_step === "rest" || dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
@@ -288,6 +289,7 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
+        || (member.exercise_step && ["dumbbells", "exercise_mat"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -383,6 +385,22 @@ export class SceneCharacterMethods {
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
       if (existing && built !== existing) this._disposeResident(existing);
       addChoreProp(built.group, member);
+      if (member.exercise_step === "lift" && anchor && furnitureId) {
+        const rig = built.group.userData.rig;
+        if (!rig.weights) {
+          rig.weights = rig.arms.map((arm) => {
+            const weight = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color: "#43536b", roughness: 0.8 });
+            const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8), mat);
+            bar.rotation.z = Math.PI / 2; weight.add(bar);
+            for (const x of [-0.045, 0.045]) {
+              const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.018, 10), mat);
+              plate.rotation.z = Math.PI / 2; plate.position.x = x; weight.add(plate);
+            }
+            weight.position.set(0, -0.084, 0.003); arm.add(weight); return weight;
+          });
+        }
+      }
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       // Reuse a short collision-checked path for repeated cleaning passes.
       // Constrain it to this room even if a shortcut through a door exists.
@@ -402,7 +420,7 @@ export class SceneCharacterMethods {
           }
         }
       }
-      built.activity = toiletVisible ? member.activity : "rest";
+      built.activity = member.exercise_step && anchor && furnitureId ? `exercise_${member.exercise_step}` : toiletVisible ? member.activity : "rest";
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -426,6 +444,7 @@ export class SceneCharacterMethods {
       built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step) : null;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
+      built.exerciseId = member.exercise_step === "lift" && anchor && furnitureId ? furniture.id : null;
       built.reaction = member.player?.reaction ?? null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
@@ -446,6 +465,7 @@ export class SceneCharacterMethods {
     }
     // A ball in a mouth or a hand goes there (or back home) as soon as the step changes.
     updateBallEffects(this, 0, false);
+    updateLeisureEffects(this);
     // A monitor shows what its user does; a free one is dark.
     const screens = new Map();
     for (const member of world.residents ?? []) {

@@ -1716,6 +1716,10 @@ test("the panel and card place residents at their leisure objects and release th
         ["scratching_post", [12, 12], "cat", "play", {"cat_prop_step":"scratch"}],
         ["cardboard_box", [14, 14], "cat", "play", {"cat_prop_step":"peek"}],
       ],
+      [
+        ["dumbbells", [12, 12], "person_active", "play", {"exercise_step":"lift"}],
+        ["exercise_mat", [18, 12], "person_casual", "play", {"exercise_step":"yoga"}],
+      ],
     ];
     for (const batch of scenes) {
       await page.evaluate((batch) => {
@@ -1737,6 +1741,14 @@ test("the panel and card place residents at their leisure objects and release th
       }, batch);
       await page.waitForFunction((batch) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
         batch.every(([kind]) => renderer.furnitureGroups.has(kind) && renderer.residentGroups.get("user_" + kind)?.furnitureId === kind)), batch);
+      if (batch.some(([kind]) => kind === "dumbbells")) {
+        await page.waitForFunction(() => {
+          const renderer = document.querySelector("homelife-panel").diorama.renderer;
+          const rig = renderer.residentGroups.get("user_dumbbells").group.userData.rig;
+          return rig.weights?.length === 2 && rig.weights.every((weight, i) => weight.visible && weight.parent === rig.arms[i])
+            && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
+        });
+      }
       const poses = await page.evaluate((batch) => {
         const renderer = document.querySelector("homelife-panel").diorama.renderer;
         return batch.map(([kind]) => {
@@ -1754,11 +1766,11 @@ test("the panel and card place residents at their leisure objects and release th
       await page.evaluate(() => {
         const world = window.fixture.state.apartment;
         world.furniture = [];
-        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null });
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null });
         window.fixture.publish();
       });
       await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
-        !renderer.furnitureGroups.size && [...renderer.residentGroups.values()].every((entry) => !entry.furnitureId)));
+        !renderer.furnitureGroups.size && [...renderer.residentGroups.values()].every((entry) => !entry.furnitureId && !entry.group.userData.rig.weights)));
     }
     assert.deepEqual(errors, []);
   } finally {

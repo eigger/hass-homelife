@@ -197,6 +197,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = walking && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : activity === "exercise_lift" && !sleeping ? -0.4 - (motion && !focused ? (1 + Math.sin(time * 3 + phase)) * 0.65 : 0.65)
+      : activity === "exercise_stretch" && !sleeping ? -2.5
+      : activity === "exercise_yoga" && !sleeping ? -1.8 + (index ? 0.3 : -0.3)
       : throwing ? (index === 1 ? (motion ? -2.3 + Math.sin(time * 4 + phase) * 0.55 : -2.2) : -0.3)
       : waiting ? (index === 1 ? -1.15 : -0.35)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
@@ -222,6 +225,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       ? leaf.baseRotZ + Math.sin(time * 2.2 + index * 0.8 + phase) * 0.08
       : leaf.baseRotZ;
   }
+  for (const weight of rig.weights ?? []) weight.visible = !walking && activity === "exercise_lift";
   if (rig.book) rig.book.visible = !walking;
   if (rig.blanket) rig.blanket.visible = !walking;
   const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);

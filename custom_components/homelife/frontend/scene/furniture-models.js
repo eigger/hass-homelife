@@ -37,6 +37,8 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "dog_cushion",
   "scratching_post",
   "cardboard_box",
+  "dumbbells",
+  "exercise_mat",
   "cat_tree",
   "pet_ball",
   "table",
@@ -1972,6 +1974,26 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
+  if (kind === "exercise_mat") {
+    const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);
+    ctx._addRoundedBox(g, w, 0.055, d, 0, 0.028, 0, ctx._stdMat("#6ca9a1", 0.95), 0.025);
+    const stripe = ctx._stdMat("#badad0", 0.95);
+    for (const x of [-w * 0.35, w * 0.35]) ctx._addRoundedBox(g, 0.012, 0.003, d * 0.8, x, 0.057, 0, stripe, 0.002);
+    return { liveTarget: null, height: 0.055, residentAnchor: { x: 0, y: 0.055, z: 0, yaw: 0 } };
+  }
+  if (kind === "dumbbells") {
+    const mat = ctx._stdMat("#43536b", 0.8);
+    const weights = new THREE.Group(); g.add(weights); g.userData.floorWeights = weights;
+    for (const z of [-0.09, 0.09]) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 10), mat);
+      bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.06, z); weights.add(bar);
+      for (const x of [-0.1, 0.1]) {
+        const weight = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12), mat);
+        weight.rotation.z = Math.PI / 2; weight.position.set(x, 0.06, z); weights.add(weight);
+      }
+    }
+    return { liveTarget: null, height: 0.12, residentAnchor: { x: 0, y: 0, z: 0.22, yaw: 0 } };
+  }
   if (kind === "scratching_post") {
     const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);
     const rope = ctx._stdMat("#c8ad78", 0.95), base = ctx._stdMat("#a18b73", 0.95);

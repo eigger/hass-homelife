@@ -1,3 +1,4 @@
+import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
@@ -317,6 +318,7 @@ export class SceneCameraRenderMethods {
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
+    updateLeisureEffects(this);
       updateRobotVacuumEffects(this, 0, false);
     }
     if (animateMotion) {
@@ -353,6 +355,7 @@ export class SceneCameraRenderMethods {
         }
       }
       updateBallEffects(this, t, true);
+      updateLeisureEffects(this);
       updateRobotVacuumEffects(this, t, true);
       for (const tail of this.animatedTails) {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(tail.owner?.userData?.pick && this.residentGroups.get(tail.owner.userData.pick.id)?.reaction);
