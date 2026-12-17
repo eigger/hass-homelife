@@ -1,3 +1,4 @@
+import { ViewerVisit } from "./viewer-visit.js";
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
@@ -315,15 +316,17 @@ export class DioramaView {
       this.overlayCache = null;
       this.wake();
     });
+    this.visit = new ViewerVisit("panel", () => this.wake());
     this.stageObserver = typeof IntersectionObserver === "function"
       ? new IntersectionObserver((entries) => {
-          this.stageVisible = entries[0]?.isIntersecting ?? false;
+          for (const entry of entries) this.visit.observe(entry);
+          this.stageVisible = entries.at(-1)?.isIntersecting ?? false;
           void this.ambient.setVisible(this.stageVisible && !document.hidden && !this.root.hidden).catch(() => {});
           if (this.stageVisible) {
             if (!document.hidden && !this.root.hidden) this.recoverWebGLContext();
             this.wake();
           } else this.stop();
-        })
+        }, { threshold: [0, 0.5] })
       : null;
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this.onMotionChange = () => this.wake();
@@ -462,7 +465,17 @@ export class DioramaView {
     this.season = undefined;
   }
 
+  cancelViewerGreeting() {
+    this.visit?.reset();
+    if (this.renderer) {
+      this.renderer.viewerGreeting = null;
+      if (this.renderer.residentFocus) this.renderer.focusResident(null);
+    }
+  }
+
   stop() {
+    this.cancelViewerGreeting?.();
+    this.visit?.hide();
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.frame = undefined;
     this.prevTime = undefined;
@@ -539,6 +552,7 @@ export class DioramaView {
   }
 
   setEditing(editing) {
+    if (this.editing !== Boolean(editing)) this.cancelViewerGreeting?.();
     this.editing = Boolean(editing);
     if (this.editing) void this.loadAreas();
     if (this.editing) this.viewingMode = false;
@@ -715,6 +729,7 @@ export class DioramaView {
   update(room, hass, copy, live, pending, prepareNow = false) {
     const reconnected = Boolean(live) && !this.live;
     this.copy = copy;
+    if (!live) this.cancelViewerGreeting?.();
     this.live = live;
     this.pending = pending || !live;
     if (reconnected) this.requestSettingsFailed = false;
@@ -998,8 +1013,10 @@ export class DioramaView {
       this.firstFrameRendered = true;
       this.updateLoadingProgress();
     }
+    this.visit?.frame(this.renderer, this.firstFrameRendered && this.live && !this.editing && !this.viewingMode &&
+      !this.cameraPointers?.size && !this.cameraPadTimer && !this.residentCardOpen, this.reducedMotion.matches);
     this.updateFloatingOverlays(time);
-    if (!this.reducedMotion.matches || this.renderer.isSettling()) {
+    if (!this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);
     } else {
       this.prevTime = undefined;

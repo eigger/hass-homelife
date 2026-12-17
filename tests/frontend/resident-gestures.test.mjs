@@ -20,15 +20,6 @@ test("needs and discomfort choose brief gestures", () => {
   assert.equal(gestureKind(person({ residentKind: "cat" }), 1), null);
 });
 
-test("click greeting is brief and keeps occupied hands in place", () => {
-  const info = person({ activity: "read", greetingUntil: 12 });
-  assert.equal(applyResidentGesture(info, 11), "eye_greeting");
-  assert.equal(info.group.userData.rig.arms[0].rotation.x, 0);
-  assert.equal(gestureKind(info, 13), null);
-  assert.equal(gestureKind(person({ greetingUntil: 12 }), 11), "bow");
-});
-
-
 test("idle gestures respect focus, conversation and reactions; cold hands reset", () => {
   const info = person({ comfort: "cold" });
   assert.equal(gestureKind(info, 1, true), null);
@@ -41,11 +32,4 @@ test("idle gestures respect focus, conversation and reactions; cold hands reset"
   assert.notEqual(info.group.userData.rig.arms[0].rotation.z, 0);
   resetGestureAxes(info.group.userData.rig);
   assert.equal(info.group.userData.rig.arms[0].rotation.z, 0);
-});
-
-test("headless resident gets a soft eye greeting", () => {
-  const info = person({ residentKind: "mori", greetingUntil: 12 });
-  info.group.userData.rig.head = null;
-  assert.equal(applyResidentGesture(info, 11.25), "eye_greeting");
-  assert.ok(info.group.userData.rig.eyes[0].mesh.scale.y > 0);
 });

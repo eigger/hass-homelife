@@ -23,6 +23,7 @@ const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 
 export class ViewResidentMethods {
   attendResident() {
+    this.visit?.consume();
     this.renderer?.focusResident?.(this.selectedResidentId, () => this.wake());
     this.wake();
   }
