@@ -16,6 +16,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import CONF_WORLD_PRESET, DOMAIN, SIGNAL_ROOM, TITLE, WorldPreset
+from .llm_api import async_setup_llm_api
 from .room import RoomRuntime
 from .room_storage import STORAGE_KEY, STORAGE_VERSION
 from .websocket import async_register_commands
@@ -48,6 +49,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         "subscribers": 0,
     }
     async_register_commands(hass)
+    async_setup_llm_api(hass)
     return True
 
 
