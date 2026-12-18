@@ -46,7 +46,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   // Notice reactions: a hand out toward the door, the mailbox flap or the umbrellas, a head turned up
   // toward the calendar or the panel, a stretch on waking, a lean over the battery box.
   const reachOut = activity === "answer_door" || activity === "check_mail" || activity === "take_umbrella";
-  const lookUp = activity === "look_calendar" || activity === "check_panel";
+  const watchingBird = active && rig.watchingBird;
+  for (const ear of rig.ears ?? []) {
+    ear.rotation.z = -Math.sign(ear.position.x) * (watchingBird ? .06 : .26);
+    ear.scale.y = watchingBird ? 1.25 : 1;
+  }
+  const lookUp = watchingBird || activity === "look_calendar" || activity === "check_panel";
   const waking = activity === "wake_alarm";
   const batteryLook = activity === "check_batteries";
   // A robot vacuum in error: a person crouches beside it, bent over and reaching down to it.

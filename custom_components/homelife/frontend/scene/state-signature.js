@@ -38,6 +38,7 @@ export function liveStateSignature(room) {
   return JSON.stringify([
     (world.spaces ?? []).map((s) => [s.id, Boolean(s.lit)]),
     (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null]),
+    room.events ?? null,
     world.bindings ?? null,
     world.bowls ?? null,
     room.lamp?.state ?? null,

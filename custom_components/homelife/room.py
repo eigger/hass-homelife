@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import feelings
 from .const import (
     DOMAIN,
     SIGNAL_ROOM,
@@ -39,6 +40,7 @@ from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP
+from .world_events import Opportunity
 
 PUBLISH_DEBOUNCE = 1.0
 
@@ -197,9 +199,23 @@ class RoomRuntime(
             self._watch_light()
             self._throttle_publish()
 
-    def _event_opportunities(self, now: float):
-        """Scene rules supply eligible sites here, starting with WE-01."""
-        return ()
+    def _event_opportunities(self, now: float) -> list[Opportunity] | None:
+        """Apartment validation reserves shared wall cells for doors only."""
+        if not self.events.timed_due(now):
+            return None
+        if self._weather_condition() in (
+            *feelings.WET_WEATHER,
+            "lightning",
+            "windy",
+            "windy-variant",
+            "exceptional",
+        ):
+            return []
+        return [
+            Opportunity("bird", op.room_id, op.id)
+            for op in self.apartment.openings.values()
+            if op.kind == "window"
+        ]
 
     def _advance_events(self, now: float) -> None:
         """Settle expired scenes without inventing actions during downtime."""
@@ -242,7 +258,7 @@ class RoomRuntime(
         before = self.events.dump()
         self._advance_events(now)
         sites = self._event_opportunities(now)
-        if sites:
+        if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
         plans = self._advance_world(now)
         if self.events.active:

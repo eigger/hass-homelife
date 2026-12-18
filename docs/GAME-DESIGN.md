@@ -95,14 +95,14 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 |---|---|---|
 | 1 | [VIEW-01](WORLD-EVENTS-AGENT.md#3-view-01--보고-있다는-느낌부터-검증) | 완료. 방문별 자동 눈맞춤과 직접 선택 반응을 분리했다. 사건 목격 연결은 WE-06에서 진행 |
 | 2 | [주민 성장 P1 → P2 → P3](RESIDENT-GROWTH-AGENT.md) | P1 목표·숙련 규칙과 저장 완료. 다음은 P2 창작 일과와 장면, 이후 P3 전시·보관 |
-| 3 | [WE-00 → WE-01](WORLD-EVENTS-AGENT.md) | 사건 엔진, 창가의 새, 목격과 흔적 |
+| 3 | [WE-00 → WE-01](WORLD-EVENTS-AGENT.md) | 완료. 사건 엔진과 창가의 새, 주민 목격과 깃털 회상 |
 | 4 | [LIFE-01 → LIFE-02 → LIFE-03](LIFE-DIRECTION-AGENT.md) | 성취·발견 반응, 자동 카메라, 주민 간 이야기 |
 | 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | 공동생활, 가사, 조리, 반려동물과의 놀이 등 미완료 범위 |
 | 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 나머지 사건과 통합 검증 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | 하이라이트, 의상, 공간 선호 확장, 직접 놀이 |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
 
-**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)을 완료했다. 사건 쪽 다음 작업은 WE-01 창가의 새 발생 조건과 장면, 주민 목격·깃털 선택이다.
+**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 사건 쪽 다음 작업은 WE-02 가상 소포와 빈 상자다. 방문 인사와 목격 연결은 WE-06에서 진행한다.
 
 ## 병렬 개발과 통합 기준
 

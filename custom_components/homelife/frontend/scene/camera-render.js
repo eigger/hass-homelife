@@ -3,6 +3,7 @@ import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
+import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
 import { updateBallEffects } from "./pet-ball.js";
@@ -177,6 +178,13 @@ export class SceneCameraRenderMethods {
     if (target.type === "furniture") {
       return this._projectWorldPoint(this.furnitureGroups.get(target.id)?.worldPos);
     }
+    if (target.type === "feather") {
+      const item = this.windowEvents?.get("feather" + target.id);
+      if (!item?.group.visible) return null;
+      item.group.getWorldPosition(this._scratchWorldVec);
+      this._scratchWorldVec.y += .16;
+      return this._projectWorldPoint(this._scratchWorldVec);
+    }
     if (target.type === "opening") {
       const opening = this.openingGroups.get(target.id);
       if (!opening) return null;
@@ -317,6 +325,7 @@ export class SceneCameraRenderMethods {
         target.load.rotation.z = animateMotion && target.load.visible ? now / 1500 : 0;
       }
     }
+    animateWindowEvents(this, now, animateMotion);
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig);

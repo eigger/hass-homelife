@@ -438,10 +438,11 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   });
 
   if (isCat) {
+    rig.ears = [];
     for (const sx of [-0.042, 0.042]) {
       addPart(head, new THREE.SphereGeometry(0.036, 12, 10), creamMat, sx * 0.56, -0.026, 0.064, { sx: 1.05, sy: 0.82, sz: 0.75 });
-      addPart(head, new THREE.ConeGeometry(0.03, 0.058, 12), furMat, sx * 1.15, 0.088, -0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 });
-      addPart(head, new THREE.ConeGeometry(0.017, 0.036, 10), stdMat("#f4a6b0", 0.78), sx * 1.15, 0.083, 0.007, { sz: 0.4, rz: sx < 0 ? 0.26 : -0.26, cast: false });
+      rig.ears.push(addPart(head, new THREE.ConeGeometry(0.03, 0.058, 12), furMat, sx * 1.15, 0.088, -0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 }));
+      rig.ears.push(addPart(head, new THREE.ConeGeometry(0.017, 0.036, 10), stdMat("#f4a6b0", 0.78), sx * 1.15, 0.083, 0.007, { sz: 0.4, rz: sx < 0 ? 0.26 : -0.26, cast: false }));
       for (const wy of [-0.016, -0.028]) {
         addPart(head, new THREE.CapsuleGeometry(0.0022, 0.042, 4, 6), darkMat, sx * 1.85, wy, 0.058, {
           rz: Math.PI / 2 + (sx < 0 ? -0.15 : 0.15),

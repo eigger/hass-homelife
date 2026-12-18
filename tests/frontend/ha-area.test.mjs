@@ -63,3 +63,20 @@ test("long press opens more-info once and suppresses tap; short tap and drag rem
     assert.equal(taps, 1); assert.equal(events.length, 1);
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; }
 });
+
+test("an event disappearing during a tap does not activate its window", () => {
+  const handlers = {};
+  const view = Object.create(DioramaView.prototype);
+  view.canvas = { addEventListener: (name, fn) => { handlers[name] = fn; }, classList: { add() {}, remove() {} }, setPointerCapture() {} };
+  view.world = { bindings: { "opening:w": { domain: "switch", state: "on" } } };
+  view.wake = view.selectRoom = view.updateEntityBadge = () => {};
+  view.request = () => assert.fail("device command");
+  view._initCanvasInput();
+  const pointer = { button: 0, pointerId: 1, clientX: 20, clientY: 20 };
+  for (const type of ["bird", "feather"]) {
+    view.renderer = { pickAt: () => ({ type, id: "visit" }) };
+    handlers.pointerdown(pointer);
+    view.renderer.pickAt = () => ({ type: "opening", id: "w" });
+    handlers.pointerup(pointer);
+  }
+});

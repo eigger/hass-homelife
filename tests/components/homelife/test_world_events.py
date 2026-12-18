@@ -1,4 +1,4 @@
-"""WE-00 fixed-clock tests. No real signal sources or user-facing triggers."""
+"""Fixed-clock tests for the event engine and window visits."""
 
 import json
 from datetime import UTC, datetime
@@ -7,8 +7,9 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import room
-from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.apartment import Apartment, Furniture, ResidentMember
 from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_onboarding import OnboardingStep
 from custom_components.homelife.world_events import (
     DAY,
     HALF_HOUR,
@@ -308,3 +309,116 @@ def test_malformed_scene_and_duplicate_restore():
     again = WorldEvents.restore(raw, home, now + 10)
     assert len(again.active) == 1
     assert not again.active[0].roles and again.active[0].witnesses == {"mori": now + 6}
+
+
+@pytest.mark.parametrize(
+    "weather", ["rainy", "lightning", "windy", "exceptional", "snowy"]
+)
+def test_bird_needs_a_fair_weather_window(hass, monkeypatch, weather):
+    runtime = RoomRuntime(hass)
+    now = local()
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: weather)
+    assert not runtime._event_opportunities(now)
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: None)
+    sites = runtime._event_opportunities(now)
+    assert {site.target for site in sites} == {
+        op.id for op in runtime.apartment.openings.values() if op.kind == "window"
+    }
+    runtime.apartment.openings.clear()
+    assert not runtime._event_opportunities(now)
+
+
+@pytest.mark.parametrize("present", [("cat", "mori"), ("cat",), ("mori",), ()])
+def test_bird_watchers_and_feather(hass, monkeypatch, present):
+    runtime = RoomRuntime(hass)
+    runtime.onboarding.state = OnboardingStep.DONE
+    home = runtime.apartment
+    home.furniture.clear()
+    home.openings = {WINDOW: home.openings[WINDOW]}
+    home.residents["cat"] = ResidentMember("cat", "Cat", "cat", "home")
+    if present == ("cat",):
+        del home.residents["mori"]
+    if present == ("mori",):
+        home.residents["cat"].energy = 5
+    if not present:
+        for member in home.residents.values():
+            member.energy = 5
+    now = local() + 1080
+    runtime.world_id, _ = bird_home(home, now)
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    runtime._tick(dt_util.utcnow())
+    scene = runtime.events.active[0]
+    assert not scene.witnesses
+    now = scene.transition
+    runtime._tick(dt_util.utcnow())
+    assert set(scene.witnesses) == set(present)
+    plans = runtime._resident_members_snapshot(now, set())
+    watching = [p for p in plans if p.get("event_id") == scene.id]
+    assert {p["id"] for p in watching} == set(present)
+    assert all(p["opening_id"] == WINDOW for p in watching)
+    assert len({(p["x"], p["y"]) for p in watching}) == len(present)
+    now = scene.ends
+    runtime._tick(dt_util.utcnow())
+    (trace,) = runtime.events.view(now)["traces"]
+    assert set(trace["witnesses"]) == set(present)
+    assert trace["expires"] == now + 6 * 3600
+    del home.openings[WINDOW]
+    runtime._advance_events(now + 1)
+    assert not runtime.events.traces
+
+
+def test_storm_consumes_slot_even_when_sky_clears(hass, monkeypatch):
+    runtime = RoomRuntime(hass)
+    now = local()
+    runtime.world_id, _ = bird_home(runtime.apartment, now)
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "pouring")
+    runtime._tick(dt_util.utcnow())
+    now += 60
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "sunny")
+    runtime._tick(dt_util.utcnow())
+    assert runtime.events.slot == local()
+    assert not runtime.events.active
+
+
+def test_bird_requires_a_free_spot_and_an_available_nearby_cat(hass):
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment
+    home.furniture.clear()
+    cat = ResidentMember("cat", "Cat", "cat", "home")
+    home.residents[cat.id] = cat
+    now = local()
+    _, runtime.events = bird_home(home, now)
+    runtime._advance_events(now + 5)
+    scene = runtime.events.active[0]
+    plan = dict(
+        id="cat",
+        current_room_id="home",
+        x=50,
+        y=95,
+        activity="play",
+        social_peer_id=None,
+        player={"reaction": None},
+        furniture_id=None,
+    )
+
+    def watch(urgent=False, commit=True):
+        runtime._watch_bird(
+            scene, [(cat, plan)], {"cat"} if urgent else set(), [plan], commit
+        )
+        return plan.get("event_role")
+
+    assert not watch()
+    plan["y"] = 35
+    assert not watch(urgent=True)
+    assert not watch(commit=False)
+    plan["social_peer_id"] = "mori"
+    assert not watch()
+    plan["social_peer_id"] = None
+    home.furniture["sofa"] = Furniture("sofa", "home", "sofa", 50, 22)
+    assert not watch()
+    home.furniture.clear()
+    assert watch() == "lead"
+    assert not scene.witnesses
