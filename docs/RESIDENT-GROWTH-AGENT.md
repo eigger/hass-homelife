@@ -1,6 +1,6 @@
 # 주민 성장 구현 에이전트 지시서
 
-2026-12-17 · P1 완료 · 다음 P2 · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
+2026-12-17 · P1~P2 완료 · 다음 P3 · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
 
 향후 구현 작업을 맡은 에이전트에게 전달하는 지시서다. 아래 작업 ID의 P1~P5는 주민 성장 설계안의 단계에만 대응한다.
 
@@ -70,6 +70,8 @@
 **통과 조건** — 사람이 한 명인 집에서 두 분야를 각각 시작·중단·재개·완성할 수 있다. 같은 책상을 두 명이 함께 점유하지 않는다. 숙련 경계를 넘으면 새 행동이 실제 계획 후보에 들어가고 화면에서 구분된다.
 
 ## 5. P3 · 전시·보관과 기록
+
+**P2 인계** — [일과와 장면 검증 결과](RESIDENT-GROWTH-DESIGN.md#p2-results)를 확인한다. 서버의 `apartment.works`와 스냅샷의 `project`를 구분한다. `activity == "create"`와 `furniture_id`가 실제 점유를 나타내며, 중단된 `project.goal.desk`는 미완성 소품 위치다. [projects.js](../custom_components/homelife/frontend/scene/projects.js)의 책상 소품과 소등 흔적을 고려해 전시 자리를 정한다.
 
 **선행 조건**은 P2에서 실제로 생성된 작품과 작업대 점유 정보다.
 

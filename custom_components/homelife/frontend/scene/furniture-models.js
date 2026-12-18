@@ -453,6 +453,7 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
   ctx._addBox(g, w - 0.12, 0.02, 0.02, 0, 0.14, -d / 2 + 0.06, ctx.kit.matMetalDark);
 
   // Laptop + notebook + ceramic mug
+  const firstItem = g.children.length;
   const lapX = Math.min(0.12, w * 0.14);
   ctx._addRoundedBox(g, 0.23, 0.014, 0.17, lapX, height + 0.007, 0.02, ctx.kit.matStainless, 0.004);
   const lid = ctx._addRoundedBox(g, 0.23, 0.155, 0.012, lapX, height + 0.076, -0.068, ctx.kit.matMetalDark, 0.004);
@@ -464,6 +465,8 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
   addMesh(g, new THREE.CylinderGeometry(0.026, 0.022, 0.055, 12), ctx._stdMat("#d68b72", 0.7), -w * 0.28, height + 0.028, -0.09);
   addMesh(g, new THREE.CylinderGeometry(0.021, 0.021, 0.008, 10), ctx._stdMat("#382b24", 0.4), -w * 0.28, height + 0.053, -0.09, { cast: false });
 
+  g.userData.deskItems = g.children.slice(firstItem);
+  g.userData.paperZ = d / 2 - 0.12;
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI } };
 }
 

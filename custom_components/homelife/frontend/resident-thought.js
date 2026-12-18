@@ -132,6 +132,28 @@ export function residentThought(member) {
   return "resting";
 }
 
+export function projectText(copy, project) {
+  if (!project) return "";
+  const label = key => copy[`project_${key}`];
+  const { interest, goal, unlocked, last } = project;
+  const lines = [];
+  if (interest) {
+    const fields = [["writing", copy.projectWriting], ["art", copy.projectArt]]
+      .filter(([key]) => Number.isFinite(interest[key]))
+      .sort(([a], [b]) => interest[b] - interest[a])
+      .map(([key, name]) => `${name} ${interest[key]}`);
+    if (fields.length) lines.push(`${copy.projectInterest} ${fields.join(", ")}`);
+  }
+  if (goal && label(goal.kind)) {
+    lines.push([label(goal.topic), label(goal.kind), label(goal.stage)].filter(Boolean).join(" · "));
+    if (goal.reason) lines.push(`${copy.projectPaused} (${label(goal.reason) ?? copy[`act_${goal.reason}`] ?? copy.project_break})`);
+  }
+  const learned = Array.isArray(unlocked) && unlocked.map(label).filter(Boolean);
+  if (learned?.length) lines.push(`${copy.projectLearned} ${learned.join(", ")}`);
+  if (label(last)) lines.push(`${copy.projectLast} ${label(last)}`);
+  return lines.join("\n");
+}
+
 export function localizedHabit(copy, activity) {
   return copy[`habit_${activity}`] ?? copy[`act_${activity}`] ?? copy.liveResidentUnknown;
 }

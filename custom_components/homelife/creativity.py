@@ -258,6 +258,44 @@ def choose(
     return state.goal
 
 
+def project_view(member):
+    """Expose only card and scene data, keeping clocks and history private."""
+    if not _eligible(member):
+        return None
+    state = member.creative
+    goal = state.goal
+    return {
+        "interest": dict(state.interest),
+        "unlocked": [
+            kind
+            for kind, task in TASKS.items()
+            if task.minimum and state.skill[task.field] >= task.minimum
+        ],
+        "last": state.recent[-1]["kind"] if state.recent else None,
+        "goal": {
+            "kind": goal.kind,
+            "topic": goal.topic,
+            "stage": goal.stage,
+            "desk": goal.desk,
+            "reason": goal.reason,
+        }
+        if goal
+        else None,
+    }
+
+
+def work_turn(home, member, now, turn, turn_start):
+    """One deterministic offer per leisure turn, including after completion."""
+    if not _eligible(member) or _seed(f"leisure:{member.id}:{turn}") % 100 >= 45:
+        return False
+    state = member.creative
+    goal = state.goal
+    if goal and goal.since_us is not None:
+        return goal.progress_us + round(now * SECOND) - goal.since_us < goal.required_us
+    last = home.works.get(f"{member.id}:{state.completed}")
+    return not last or last["created_at"] < turn_start
+
+
 def _record(state, work):
     """Replay the absolute post-completion value, never an additive reward."""
     if work["sequence"] <= state.completed:

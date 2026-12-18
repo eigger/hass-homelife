@@ -1,6 +1,7 @@
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { addGuitar } from "./hobby.js";
 import * as THREE from "../vendor/three.module.min.js";
+import { equipArtist, syncProjects } from "./projects.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
@@ -229,6 +230,7 @@ export class SceneCharacterMethods {
         this.residentFocus = this.deferredResidentRoom = null;
       }
     }
+    syncProjects(this, world.residents ?? []);
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     // Conversation can start or stop without invalidating a seat or walking route.
     const updateGaze = () => {
@@ -323,6 +325,7 @@ export class SceneCharacterMethods {
         || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
         || (member.activity === "wash" && furniture?.kind === "washbasin")
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
+        || (member.activity === "create" && furniture?.kind === "desk")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // A dog following the robot and a person helping it stand next to the body where it is now
       // (the backend only knows the dock): the first free spot beside it, looking at it.
@@ -426,6 +429,9 @@ export class SceneCharacterMethods {
       const exerciseStep = validLeisure ? member.exercise_step : null;
       const choreMember = householdStep && householdStep !== "music"
         ? { ...member, activity: `household_${householdStep}` } : member;
+      if (member.activity === "create" && validLeisure) {
+        equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
+      }
       addChoreProp(built.group, choreMember);
       if (exerciseStep === "lift") {
         const rig = built.group.userData.rig;
@@ -494,7 +500,7 @@ export class SceneCharacterMethods {
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
-      built.baseY = target.y + (built.poseBaseY ?? built.baseY);
+      built.baseY = target.y + (built.poseBaseY ?? built.baseY) + (built.group.userData.rig?.lift ?? 0);
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
       built.arrivalTurning = false;
       built.arrivalPose = null;

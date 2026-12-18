@@ -345,6 +345,7 @@ export class SceneFurnitureMethods {
       }
       this._addBox(bookGroup, 0.32, 0.26, 0.28, 0, 0.08, 0, this._hitMat(), false, false);
       this.houseRoot.add(bookGroup);
+      this.furnitureGroups?.get(piece.id)?.group.userData.deskItems?.push(bookGroup);
       this.pickPropTargets.push(this._tagPick(bookGroup, { type: "book", residentId: trace?.resident_id ?? null, roomId: space.id }));
       if (trace) this.bookWorldPos.set(trace.resident_id, new THREE.Vector3(bx, by + 0.16, bz));
     }

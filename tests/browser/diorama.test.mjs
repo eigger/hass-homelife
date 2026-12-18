@@ -56,6 +56,93 @@ test("panel keeps startup progress visible until the first home frame", async ()
   }
 });
 
+test("Mori's projects follow the desk and clear on handover and completion", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes = { desk: [32, 19] };
+      world.furniture = [{ id: "desk", kind: "desk", room_id: "home", x: 50, y: 45 }];
+      const mori = world.residents[1];
+      world.residents = [mori];
+      Object.assign(mori, {
+        activity: "create", x: 50, y: 45, furniture_kind: "desk", furniture_id: "desk",
+        project: { interest: { writing: 70, art: 30 }, unlocked: ["diary"], goal: { desk: "desk", kind: "memo", stage: "notes", topic: "home" } },
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("mori"));
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-diorama-action="select-live-resident"][data-resident-id="mori"]').click();
+    assert.match(await panel.locator(".live-resident-project").textContent(), /Writing 70.*Memo.*Taking notes.*Diary/s);
+    const result = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const world = state.apartment;
+      const mori = world.residents[0];
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const desk = () => renderer.furnitureGroups.get("desk")?.group;
+      const paper = () => desk()?.userData.paper;
+      const rows = [];
+      for (const [kind, stages] of [["memo", ["notes", "draft", "proofread"]], ["watercolor", ["outline", "shade", "detail"]]]) {
+        for (const stage of stages) {
+          Object.assign(mori.project.goal, { kind, stage });
+          publish();
+          rows.push([paper()?.name, paper()?.children.length, !!renderer.residentGroups.get("mori").group.userData.rig.instrument]);
+        }
+        Object.assign(mori, { activity: "rest", furniture_id: null, furniture_kind: null });
+        mori.project.goal.reason = "busy";
+        publish();
+        rows.push(Boolean(paper()));
+        world.residents.push({ ...mori, id: "visitor", activity: "read", furniture_id: "desk", furniture_kind: "desk", project: null });
+        publish();
+        rows.push(!paper());
+        world.residents.pop();
+        Object.assign(mori, { activity: "create", furniture_id: "desk", furniture_kind: "desk" });
+        mori.project.goal.reason = null;
+        publish();
+        rows.push(Boolean(paper()));
+      }
+      const panel = document.querySelector("homelife-panel");
+      const d = panel.diorama;
+      d.setEditing(true);
+      d.selectRoom("home", undefined, "desk");
+      panel.shadowRoot.querySelector('[data-diorama-action="move-object"]').click();
+      const editing = Boolean(d.draft);
+      panel.shadowRoot.querySelector('.plan-placement [data-diorama-action="cancel"]').click();
+      d.setEditing(false);
+      const cancelled = editing && !d.draft && paper()?.parent === desk();
+      const oldX = desk().position.x;
+      world.furniture[0].x = mori.x = 60;
+      world.rotations.desk = 90;
+      publish();
+      const moved = desk().position.x !== oldX && Math.abs(desk().rotation.y) > 1 && paper()?.parent === desk();
+      mori.project.goal = null;
+      mori.project.last = "watercolor";
+      mori.activity = "read";
+      publish();
+      const cleared = !paper() && desk().userData.deskItems.every(item => item.visible);
+      world.furniture = [];
+      publish();
+      return { rows, moved, cleared, cancelled, deleted: !desk() };
+    });
+    for (const [i, prefix] of [[0, "memo"], [6, "watercolor"]]) {
+      assert.ok(result.rows[i][0].startsWith(prefix));
+      assert.ok(result.rows[i][1] < result.rows[i+1][1] && result.rows[i+1][1] < result.rows[i+2][1]);
+      assert.ok(result.rows.slice(i, i+3).every(row => row[2]));
+      assert.deepEqual(result.rows.slice(i+3, i+6), [true, true, true]);
+    }
+    assert.ok(result.moved && result.cleared && result.deleted && result.cancelled, JSON.stringify(result));
+    assert.match(await panel.locator(".live-resident-project").textContent(), /Last completed Watercolor/);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a resident walks to an off-center window and faces it", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

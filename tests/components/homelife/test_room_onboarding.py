@@ -203,7 +203,7 @@ async def test_ceiling_light_lights_out_during_onboarding_leaves_no_book(
     assert _mori(entry.runtime_data)["activity"] == "read"
 
 
-async def _lit_reader(hass, entry, hass_ws_client, freezer, energy):
+async def _lit_reader(hass, entry, hass_ws_client, freezer, energy, monkeypatch):
     """Finish onboarding and seat a calm resident reading under a ceiling light."""
     client = await hass_ws_client()
     freezer.move_to(_noon())
@@ -213,7 +213,10 @@ async def _lit_reader(hass, entry, hass_ws_client, freezer, energy):
     member_id = runtime.async_add_resident("Ann", "person_casual", "home")
     member = runtime.apartment.residents[member_id]
     member.personality = "calm"
-    # Isolate the reading corner so the random resident ID cannot schedule play.
+    # Exercise the reading turn independently of the random resident ID.
+    monkeypatch.setattr(
+        "custom_components.homelife.creativity.work_turn", lambda *args: False
+    )
     runtime.async_remove_furniture("starter_rug")
     member.energy = energy
     created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
@@ -250,10 +253,11 @@ async def test_any_reader_reacts_when_the_room_goes_dark(
     location,
     reason,
     furniture_id,
+    monkeypatch,
 ):
     """Tired sleeps, rested moves to a chair, and without a chair the book is left."""
     runtime, member, client, request = await _lit_reader(
-        hass, entry, hass_ws_client, freezer, energy
+        hass, entry, hass_ws_client, freezer, energy, monkeypatch
     )
     if remove_chair:
         runtime.async_remove_furniture("starter_chair")
@@ -292,11 +296,11 @@ async def test_any_reader_reacts_when_the_room_goes_dark(
 
 
 async def test_trace_is_cleared_when_the_resident_reads_in_a_lit_room(
-    hass, entry, hass_ws_client, freezer
+    hass, entry, hass_ws_client, freezer, monkeypatch
 ):
     """One book per resident, put away once she reads under a light again."""
     runtime, member, client, request = await _lit_reader(
-        hass, entry, hass_ws_client, freezer, 80
+        hass, entry, hass_ws_client, freezer, 80, monkeypatch
     )
     assert (await _command(client, "set_fixture", on=False, **request))["success"]
     first = runtime.traces[0]["at"]
@@ -312,11 +316,11 @@ async def test_trace_is_cleared_when_the_resident_reads_in_a_lit_room(
 
 
 async def test_removing_the_chair_returns_the_book_to_the_desk(
-    hass, entry, hass_ws_client, freezer
+    hass, entry, hass_ws_client, freezer, monkeypatch
 ):
     """A book left beside a chair follows the chair, or the desk if it is removed."""
     runtime, member, client, request = await _lit_reader(
-        hass, entry, hass_ws_client, freezer, 80
+        hass, entry, hass_ws_client, freezer, 80, monkeypatch
     )
     assert (await _command(client, "set_fixture", on=False, **request))["success"]
     assert runtime.traces[0]["location"] == "chair"

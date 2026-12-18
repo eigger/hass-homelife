@@ -119,6 +119,7 @@ def advance_needs(
         fun_activities = (
             "play",
             "read",
+            "create",
             "computer",
             "tv",
             "music",
