@@ -2019,3 +2019,51 @@ test("bird visit follows the window and a feather consumes the bound window tap"
     await new Promise((done) => server.close(done));
   }
 });
+
+test("virtual parcel opens, a cat settles in and expiry removes only the parcel", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const { state, publish, calls } = window.fixture;
+      const view = document.querySelector("homelife-panel").diorama;
+      const scene = view.renderer;
+      const [cat, mori] = state.apartment.residents;
+      state.apartment.spaces[1].kind = "living";
+      const parcel = { kind: "parcel", id: "p", room: "kitchen", offset: [1.5, .4], seed: 7,
+        phase: "opened", opened: 120, transition: 128, ends: 218 };
+      Object.assign(mori, { activity: "rest", current_room_id: "kitchen", x: 75, y: 31, event_id: "p", event_role: "lead" });
+      state.events = { active: [parcel], traces: [] };
+      const frame = (time) => {
+        state.event_time = time;
+        publish();
+        scene.render(performance.now(), 0, false);
+      };
+      frame(125);
+      const { gift } = scene.parcel;
+      const opened = gift.visible && scene.residentGroups.get("mori").group.userData.rig.parcelPose === "open";
+      const pos = scene._projectWorldPoint(scene.parcel.hinges[1].hinge.children[0].getWorldPosition(scene._scratchWorldVec));
+      const rect = view.canvas.getBoundingClientRect();
+      const picked = scene.pickAt(rect.left + pos.x, rect.top + pos.y)?.type;
+      view.handleCanvasTap(rect.left + pos.x, rect.top + pos.y);
+      Object.assign(mori, { event_id: null, event_role: null, x: 35, y: 70 });
+      Object.assign(cat, { activity: "rest", event_id: "p", event_role: "companion", x: 75, y: 100 * .4 / 3 });
+      parcel.phase = "playing";
+      frame(148);
+      const { group } = scene.parcel;
+      const curled = !scene.parcel.gift.visible && scene.residentGroups.get("cat1").group.userData.rig.parcelPose === "curl";
+      state.events.active = [];
+      cat.event_id = null;
+      frame(218);
+      return { opened, picked, curled, cleaned: !group.parent && !scene.parcel && scene.residentGroups.size === 2,
+        commands: calls.filter(({ type }) => /toggle|interact|notify/.test(type)) };
+    });
+    assert.deepEqual(result, { opened: true, picked: "parcel", curled: true, cleaned: true, commands: [] });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

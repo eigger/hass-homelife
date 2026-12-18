@@ -203,6 +203,15 @@ class RoomRuntime(
         """Apartment validation reserves shared wall cells for doors only."""
         if not self.events.timed_due(now):
             return None
+        sites = []
+        if (
+            10 <= dt_util.as_local(datetime.fromtimestamp(now, UTC)).hour < 18
+            and self.events.cooldowns.get("parcel", 0) <= now
+            and not any(s.kind != "rainbow" for s in self.events.active)
+        ):
+            self._evaluate_residents(
+                now, self._lit_rooms(), update_plan=False, parcel_candidates=sites
+            )
         if self._weather_condition() in (
             *feelings.WET_WEATHER,
             "lightning",
@@ -210,8 +219,8 @@ class RoomRuntime(
             "windy-variant",
             "exceptional",
         ):
-            return []
-        return [
+            return sites
+        return sites + [
             Opportunity("bird", op.room_id, op.id)
             for op in self.apartment.openings.values()
             if op.kind == "window"
@@ -219,7 +228,7 @@ class RoomRuntime(
 
     def _advance_events(self, now: float) -> None:
         """Settle expired scenes without inventing actions during downtime."""
-        for scene in self.events.advance(self.apartment, now):
+        for scene in self.events.advance(self.apartment, now, lamp=self._placed_lamp()):
             witness = next(
                 (
                     self.apartment.residents[who]
@@ -257,10 +266,10 @@ class RoomRuntime(
         # admits opportunities and confirms reactions.
         before = self.events.dump()
         self._advance_events(now)
+        plans = self._advance_world(now)
         sites = self._event_opportunities(now)
         if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
-        plans = self._advance_world(now)
         if self.events.active:
             self.events.confirm(
                 now,

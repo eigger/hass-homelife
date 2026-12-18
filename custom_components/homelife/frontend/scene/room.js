@@ -3,6 +3,7 @@ import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials 
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { bindingIndicatorColor } from "./furniture.js";
 import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
+import { syncParcel } from "./parcel.js";
 import { syncWindowEvents } from "./window-events.js";
 import { syncRobotVacuums } from "./robot-vacuum.js";
 import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
@@ -66,6 +67,7 @@ export class SceneRoomMethods {
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
     this.windowEvents?.clear();
+    this.parcel = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
     disposeObjectTree(this.residentRoot, this.sharedMaterials, this.sharedGeometries);
@@ -617,6 +619,7 @@ export class SceneRoomMethods {
     }
 
     syncWindowEvents(this, room);
+    syncParcel(this, room);
     syncRobotVacuums(this, world, room);
 
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
@@ -906,6 +909,7 @@ export class SceneRoomMethods {
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
     syncWindowEvents(this, room);
+    syncParcel(this, room);
     const { cx, cz } = this.worldOrigin;
     const byId = this.spacesById;
     let geometryChanged = false;

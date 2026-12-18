@@ -6,6 +6,12 @@ from hashlib import sha256
 
 from homeassistant.util import dt as dt_util
 
+from .parcel import parcel_sites
+
+PARCEL_APPROACH = 15
+PARCEL_UNPACK = 8
+PARCEL_FOLD = 6
+PARCEL_PLAY = 90
 HALF_HOUR = 1800
 DAY = 86400
 TIMED = ("bird", "parcel")
@@ -100,6 +106,8 @@ class Scene:
     roles: dict[str, str] = field(default_factory=dict)
     witnesses: dict[str, float] = field(default_factory=dict)
     phase: str = "arrival"
+    approaching: float | None = None
+    opened: float | None = None
 
     @property
     def cause(self):
@@ -113,21 +121,51 @@ class Scene:
 
     @property
     def transition(self):
+        if self.opened is not None:
+            return self.opened + PARCEL_UNPACK
+        if self.approaching is not None:
+            return self.approaching + PARCEL_APPROACH
         return self.started + 5
 
     def valid(self, home, now):
         if not Opportunity(self.kind, self.room, self.target, self.offset).valid(home):
             return False
         shortest, longest, _, _ = RULES[self.kind]
+        if not _number(self.started):
+            return False
+        phases = ("arrival", "active")
+        if self.opened is not None:
+            if not (
+                self.kind == "parcel"
+                and _number(self.opened)
+                and self.started + 5 + PARCEL_APPROACH <= self.opened <= now
+                and self.opened < self.started + longest
+                and self.approaching is None
+            ):
+                return False
+            phases = ("opened", "folding", "playing")
+            if self.phase != "opened" and now < self.transition:
+                return False
+            shortest = longest = (
+                self.opened - self.started + PARCEL_UNPACK + PARCEL_PLAY
+            )
+            if self.phase == "folding":
+                shortest = self.opened - self.started + PARCEL_UNPACK + PARCEL_FOLD
+        elif self.approaching is not None and not (
+            self.kind == "parcel"
+            and self.phase == "active"
+            and _number(self.approaching)
+            and self.started + 5 <= self.approaching <= now
+        ):
+            return False
         return (
             _hex(self.id)
-            and _number(self.started)
             and self.started <= now
             and _number(self.ends)
             and self.started + shortest <= self.ends <= self.started + longest
             and type(self.seed) is int
             and 0 <= self.seed < 2**32
-            and self.phase in ("arrival", "active")
+            and self.phase in phases
             and isinstance(self.roles, dict)
             and isinstance(self.witnesses, dict)
         )
@@ -285,8 +323,9 @@ class WorldEvents:
         for scene in self.active:
             if now < scene.started:
                 continue
+            previous = scene.roles.copy()
             scene.roles.clear()
-            if scene.phase != "active" or not scene.transition <= now < scene.ends:
+            if scene.phase == "arrival" or not scene.started + 5 <= now < scene.ends:
                 continue
             for plan in plans:
                 role = plan.get("event_role")
@@ -308,6 +347,28 @@ class WorldEvents:
                 taken.add(who)
                 scene.roles[role] = who
                 scene.witnesses.setdefault(who, now)
+            if scene.kind == "parcel":
+                self._confirm_parcel(scene, previous, now)
+
+    @staticmethod
+    def _confirm_parcel(scene, previous, now):
+        if scene.phase == "active":
+            lead = scene.roles.get("lead")
+            if not lead:
+                scene.approaching = None
+            elif previous.get("lead") != lead or scene.approaching is None:
+                scene.approaching = now
+            elif now >= scene.transition:
+                scene.phase = "opened"
+                scene.approaching = None
+                scene.opened = now
+                scene.ends = now + PARCEL_UNPACK + PARCEL_PLAY
+        elif scene.phase == "opened" and now >= scene.transition:
+            if "lead" in scene.roles:
+                scene.phase = "folding"
+                scene.ends = min(scene.ends, now + PARCEL_FOLD)
+            else:
+                scene.phase = "playing"
 
     def _trace(self, scene):
         if scene.kind != "bird" or scene.seed % 3:
@@ -332,13 +393,19 @@ class WorldEvents:
         self.traces.sort(key=lambda t: t["expires"])
         self.traces = self.traces[-8:]
 
-    def advance(self, home, now):
+    def advance(self, home, now, *, lamp=None):
         """Close each scene once. A cancellation preserves only actual witnesses."""
         finished = []
         for scene in self.active.copy():
             if now < scene.started:
                 continue
-            if not scene.valid(home, now):
+            if not scene.valid(home, now) or (
+                scene.kind == "parcel"
+                and not any(
+                    box == tuple(scene.offset)
+                    for box, _ in parcel_sites(home, home.spaces[scene.room], lamp)
+                )
+            ):
                 self.active.remove(scene)
                 scene.roles.clear()
                 finished.append(scene)
@@ -351,7 +418,7 @@ class WorldEvents:
                 scene.roles.clear()
                 self._trace(scene)
                 finished.append(scene)
-            elif now >= scene.transition:
+            elif scene.phase == "arrival" and now >= scene.transition:
                 scene.phase = "active"
         self.traces = [
             t
@@ -375,7 +442,7 @@ class WorldEvents:
         return finished
 
     @classmethod
-    def restore(cls, raw, home, now):
+    def restore(cls, raw, home, now, *, lamp=None):
         """Skip offline opportunities and stale actions. Preserve absolute expiry."""
         raw = raw if isinstance(raw, dict) else {}
         local = _local(now)
@@ -443,12 +510,24 @@ class WorldEvents:
                 for s in state.active
             ):
                 continue
-            scene.roles = {}
-            scene.offset = tuple(scene.offset)
-            scene.phase = "active" if now >= scene.transition else "arrival"
             _clean_witnesses(scene, home, now)
+            # Only previously confirmed parcel actors can resume. The live plan
+            # rechecks availability and placement before displaying the role.
+            role = "companion" if scene.phase == "playing" else "lead"
+            actor = scene.roles.get(role)
+            scene.roles = (
+                {role: actor}
+                if scene.kind == "parcel"
+                and isinstance(actor, str)
+                and actor in scene.witnesses
+                else {}
+            )
+            scene.offset = tuple(scene.offset)
+            scene.approaching = None
+            if scene.opened is None:
+                scene.phase = "active" if now >= scene.transition else "arrival"
             state.active.append(scene)
-        state.advance(home, now)
+        state.advance(home, now, lamp=lamp)
         return state
 
 
@@ -458,6 +537,6 @@ def _clean_witnesses(scene, home, now):
         for who, at in scene.witnesses.items()
         if who in home.residents
         and _number(at)
-        and scene.transition <= at <= now
+        and scene.started + 5 <= at <= now
         and at < scene.ends
     }

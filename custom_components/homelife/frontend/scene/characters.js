@@ -238,6 +238,8 @@ export class SceneCharacterMethods {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
         if (!rig) continue;
+        const parcel = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && event.kind === "parcel");
+        rig.parcelPose = parcel ? member.event_role === "lead" ? "open" : member.kind === "cat" ? "curl" : "sniff" : null;
         rig.watchingBird = Boolean(info.activity === "window" && member.event_id && member.opening_id &&
           room.events?.active?.some((event) => event.id === member.event_id && event.kind === "bird"));
         const peer = this.residentGroups.get(member.social_peer_id);
@@ -414,7 +416,10 @@ export class SceneCharacterMethods {
       } else if (!anchor) {
         goal = route.at(-1);
         const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);
-        if (opening) {
+        const parcel = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && event.kind === "parcel");
+        if (parcel) {
+          yaw = Math.atan2(space.x + parcel.offset[0] - goal.x, space.y + parcel.offset[1] - goal.y);
+        } else if (opening) {
           const cell = wallCellOf(space, opening.side, opening.offset);
           const horizontal = cell.axis === "horizontal";
           const windowX = horizontal ? cell.along + 0.5 : cell.fixed;

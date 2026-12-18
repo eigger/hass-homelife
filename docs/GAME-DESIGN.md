@@ -98,11 +98,11 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 | 3 | [WE-00 → WE-01](WORLD-EVENTS-AGENT.md) | 완료. 사건 엔진과 창가의 새, 주민 목격과 깃털 회상 |
 | 4 | [LIFE-01 → LIFE-02 → LIFE-03](LIFE-DIRECTION-AGENT.md) | 성취·발견 반응, 자동 카메라, 주민 간 이야기 |
 | 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | 공동생활, 가사, 조리, 반려동물과의 놀이 등 미완료 범위 |
-| 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 나머지 사건과 통합 검증 |
+| 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | WE-02 가상 소포와 빈 상자 완료. WE-03~05와 통합 검증이 남음 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | 하이라이트, 의상, 공간 선호 확장, 직접 놀이 |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
 
-**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 사건 쪽 다음 작업은 WE-02 가상 소포와 빈 상자다. 방문 인사와 목격 연결은 WE-06에서 진행한다.
+**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)까지 완료했다. 사건 쪽 다음 작업은 WE-03 바람에 날아간 종이다. 방문 인사와 목격 연결은 WE-06에서 진행한다.
 
 ## 병렬 개발과 통합 기준
 
