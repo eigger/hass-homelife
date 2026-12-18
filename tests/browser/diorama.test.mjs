@@ -623,7 +623,11 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       sr.querySelector('[data-diorama-action="edit-tab"][data-edit-tab="residents"]').click();
       sr.querySelector('[data-diorama-action="edit-resident"][data-resident-id="cat1"]').click();
       const resForm = sr.querySelector(".plan-resident-form");
-      const residentSelects = { kind: resForm.elements.resKind.value, room: resForm.elements.resRoom.value };
+      resForm.querySelector('[data-color="#ffffff"]').click();
+      const residentSelects = {
+        kind: resForm.elements.resKind.value, room: resForm.elements.resRoom.value,
+        color: d.residentColor, label: resForm.querySelector('.color-swatch-btn[aria-pressed="true"]').getAttribute("aria-label"),
+      };
       sr.querySelector('[data-diorama-action="cancel-resident"]').click();
 
       // 2. Opening move preserves room ("kitchen"), side ("east"), offset ("1") on first open.
@@ -690,7 +694,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
 
     assert.deepEqual(checks, {
       filteredCatalog: [["opening-kind", "window"], ["opening-kind", "door"]],
-      residentSelects: { kind: "cat", room: "kitchen" },
+      residentSelects: { kind: "cat", room: "kitchen", color: "#ffffff", label: "White" },
       openingSelects: { room: "kitchen", side: "east", offset: "1" },
       openingMoveHasDelete: false,
       cancelledByEsc: true,

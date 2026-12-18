@@ -30,7 +30,7 @@ test("human outfits keep the posed limbs and props and restore each model's own 
     _addShadowBlob() {}, _hitMat: () => new THREE.MeshBasicMaterial({ visible: false }),
   });
   for (const kind of PROCEDURAL_CHARACTER_KINDS.filter((name) => name.startsWith("person_"))) {
-    const member = { id: "a", kind, current_room_id: "home", x: 50, y: 50, color: "#ac7351" };
+    const member = { id: "a", kind, current_room_id: "home", x: 50, y: 50, color: kind === "person_formal" ? "#ffffff" : "#ac7351" };
     const show = (activity, comfort = "cold") => {
       renderer.setResidents({ id: space.id, apartment: {
         residents: [{ ...member, activity, comfort }], spaces: [space], furniture: [], furniture_sizes: {}, rotations: {},
@@ -39,7 +39,7 @@ test("human outfits keep the posed limbs and props and restore each model's own 
     };
     const materials = (group) => group.children.filter((part) => part.isMesh).map((part) => part.material.color.getHex());
     const original = materials(show("rest", "cozy"));
-    assert.ok(original.includes(0xac7351));
+    assert.ok(original.includes(new THREE.Color(member.color).getHex()));
     for (const [activity, outfit] of [["cook", "apron"], ["sleep", "pajamas"], ["read", "coat"]]) {
       const group = show(activity);
       const rig = group.userData.rig;
@@ -70,5 +70,6 @@ test("human outfits keep the posed limbs and props and restore each model's own 
     const restored = show("rest", "cozy");
     assert.equal(restored.userData.rig.outfit, null);
     assert.deepEqual(materials(restored), original);
+    assert.equal(restored.children.find((part) => part.geometry?.type === "LatheGeometry").material.color.getHexString(), member.color.slice(1));
   }
 });
