@@ -2519,3 +2519,79 @@ test("resident conversation joins mid-reply and yields to the card", async () =>
     await new Promise(done => server.close(done));
   }
 });
+
+test("two screens share sightings and feathers but keep selection local", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const a = await browser.newPage();
+    const b = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await b.addInitScript(() => localStorage.setItem("homelife.quality", "low"));
+    const screens = [a, b];
+    await Promise.all(screens.map(async page => {
+      await page.goto(`http://127.0.0.1:${server.address().port}/${page === a ? "?ko" : ""}`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    }));
+    const state = await a.evaluate(() => window.fixture.state);
+    const bird = { kind: "bird", id: "v", room: "home", target: "w", started: 100, transition: 105,
+      ends: 400, seed: 12, witnesses: { mori: 140 } };
+    state.apartment.openings = [{ id: "w", room_id: "home", side: "north", offset: 0, kind: "window" }];
+    state.apartment.residents[0].activity = "sleep";
+    state.apartment.residents[1].activity = "rest";
+    state.event_time = 150;
+    state.events = { active: [bird], traces: [], recent: { mori: { id: "v", kind: "bird", at: 140 } } };
+    const publish = () => Promise.all(screens.map(page => page.evaluate(snapshot => {
+      window.fixture.publish(snapshot);
+      const view = document.querySelector("homelife-panel").diorama;
+      return [...view.renderer.windowEvents.keys()];
+    }, state)));
+    assert.deepEqual(await publish(), [["birdv"], ["birdv"]]);
+    const select = (page, id) => page.locator(`homelife-panel [data-resident-id="${id}"].resident-portrait`).click();
+    const thought = page => page.locator("homelife-panel .live-resident-thought").textContent();
+    await select(a, "mori");
+    assert.match(await thought(a), /새가 왔어요/);
+    assert.ok(await a.evaluate(() => !!document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("mori").greetingBird));
+    assert.ok(await b.evaluate(() => {
+      const scene = document.querySelector("homelife-panel").diorama.renderer;
+      return !scene.residentFocus && scene.quality === "low" && scene.residentGroups.get("mori").activity === "rest";
+    }));
+    await select(b, "cat1");
+    assert.doesNotMatch(await thought(b), /bird/i);
+    state.event_time = 401;
+    state.events.active = [];
+    state.events.traces = [{ ...bird, kind: "feather", expires: 22000 }];
+    state.apartment.residents[1].activity = "read";
+    assert.deepEqual(await publish(), [["featherv"], ["featherv"]]);
+    assert.match(await thought(a), /아까.*새를 봤어요/);
+    await a.locator('homelife-panel [data-diorama-action="close-resident"]').click();
+    await select(b, "mori");
+    assert.match(await thought(b), /saw a bird/);
+    for (const page of screens) {
+      assert.ok(await page.evaluate(() => {
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        const info = scene.residentGroups.get("mori");
+        return info.activity === "read" && !info.greetingBird && !JSON.stringify(window.fixture.calls).includes("interact_resident");
+      }));
+    }
+    assert.ok(await a.evaluate(snapshot => {
+      const view = document.querySelector("homelife-panel").diorama;
+      const count = () => { let n = 0; view.renderer.scene.traverse(() => n++); return n; };
+      snapshot.events.traces = [];
+      window.fixture.publish(snapshot);
+      const before = count();
+      for (let i = 0; i < 10; i++) {
+        snapshot.events.active = [{ kind: "bird", id: String(i), room: "home", target: "w", started: 400, ends: 700, seed: i }];
+        window.fixture.publish(snapshot);
+        snapshot.events.active = [];
+        window.fixture.publish(snapshot);
+      }
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      view.wake();
+      return !view.frame && !view.renderer.windowEvents.size && count() === before;
+    }, state));
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

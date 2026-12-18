@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { witnessedEvent } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { ViewerVisit } from "../../custom_components/homelife/frontend/viewer-visit.js";
 import { chooseViewerResident, viewerGreeting, applyViewerGreeting } from "../../custom_components/homelife/frontend/scene/viewer-greeting.js";
 import { resetGestureAxes } from "../../custom_components/homelife/frontend/scene/resident-gestures.js";
@@ -165,4 +167,44 @@ test("Mori uses leaves and eyes without a head pivot or arms", () => {
   applyViewerGreeting(info, greeting, { position: new THREE.Vector3(1, 2, 3) }, 625, true);
   assert.ok(rig.eyes[0].mesh.scale.y < 1);
   assert.ok(Math.abs(rig.leaves[0].mesh.rotation.z) > 0.4);
+});
+
+test("only confirmed witnesses describe the current scene or remember it after departure", () => {
+  for (const kind of ["bird", "parcel", "paper", "rainbow", "ball"]) {
+    const member = { id: "a", activity: "rest" };
+    const scene = { id: "s", kind, started: 5, ends: 20, witnesses: { a: 10, b: 18 } };
+    const room = { event_time: 15, events: { active: [scene], recent: { a: { id: "s", kind, at: 10 } } } };
+    for (const copy of [messages.ko, messages.en]) {
+      assert.ok(copy["seeing_" + kind] && copy["saw_" + kind]);
+      assert.notEqual(copy["seeing_" + kind], copy["saw_" + kind]);
+    }
+    assert.equal(witnessedEvent(member, room).live, true);
+    assert.equal(witnessedEvent({ id: "b" }, room), null);
+    assert.equal(witnessedEvent({ id: "c", event_id: "s" }, room), null);
+    assert.equal(witnessedEvent({ ...member, activity: "sleep" }, room), null);
+    assert.equal(witnessedEvent({ ...member, player: { reaction: "greet" } }, room), null);
+    room.events.active = [];
+    assert.deepEqual(witnessedEvent(member, room), room.events.recent.a);
+    room.events.recent = {};
+    assert.equal(witnessedEvent(member, room), null);
+  }
+});
+
+test("a direct greeting shifts from camera to visible bird only with free hands", () => {
+  const bird = new THREE.Group();
+  new THREE.Group().add(bird);
+  bird.position.set(-2, 0, 1);
+  function look(progress, options = {}, busy = false) {
+    const info = resident();
+    info.greetingBird = bird;
+    const rig = info.group.userData.rig;
+    rig.book = busy;
+    const greeting = viewerGreeting("a", info, 0, options);
+    applyViewerGreeting(info, greeting, { position: new THREE.Vector3(2, 1, 1) }, greeting.duration * progress, true);
+    return rig.head.rotation.y;
+  }
+  assert.ok(look(.25) > 0 && look(.72) < 0);
+  assert.ok(look(.72, { automatic: true }) > 0 && look(.72, {}, true) > 0);
+  bird.visible = false;
+  assert.ok(look(.72) > 0);
 });

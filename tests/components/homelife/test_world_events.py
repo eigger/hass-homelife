@@ -21,6 +21,8 @@ from custom_components.homelife.world_events import (
     WorldEvents,
 )
 
+from .helpers import _command, _room
+
 WINDOW = "starter_win_bed_n"
 BIRD = Opportunity("bird", "home", WINDOW, (0.1, 0.2))
 
@@ -146,9 +148,80 @@ def test_roles_journal_and_trace(hass):
     again = RoomRuntime(hass)
     again._restore_world(saved, scene.ends + 10)
     assert again.events.traces == state.traces
+    legacy = state.dump()
+    del legacy["recent"]
+    restored = WorldEvents.restore(legacy, runtime.apartment, scene.ends + 10)
+    assert restored.recent == state.recent
     again._advance_events(scene.ends + 6 * 3600)
     assert not again.events.traces
     assert len(again.journal) == 1
+
+
+async def test_two_subscribers_share_recall_until_reset(entry, hass_ws_client, freezer):
+    clients = [await hass_ws_client(), await hass_ws_client()]
+    admin = await hass_ws_client()
+    runtime = entry.runtime_data
+    now = local()
+    freezer.move_to(datetime.fromtimestamp(now + 6, UTC))
+    runtime.onboarding.state = OnboardingStep.DONE
+    _, runtime.events = bird_home(runtime.apartment, now)
+    scene = runtime.events.active[0]
+    runtime._advance_events(now + 5)
+    plan = dict(id="mori", current_room_id="home", event_id=scene.id, event_role="lead")
+    runtime.events.confirm(now + 6, [plan])
+    before = runtime.events.dump()
+    expected = json.loads(json.dumps(runtime.events.view(now + 6)))
+    for client in clients:
+        assert (await _room(client))["events"] == expected
+    assert runtime.events.dump() == before
+    freezer.move_to(datetime.fromtimestamp(scene.ends, UTC))
+    runtime._changed(scene.ends)
+    for client in clients:
+        snapshot = (await client.receive_json())["event"]
+        events = snapshot["events"]
+        assert not events["active"]
+        assert events["recent"]["mori"]["id"] == events["traces"][0]["id"] == scene.id
+        assert sum(row.get("detail") == scene.id for row in snapshot["journal"]) == 1
+    result = await _command(admin, "reset_world", preset="minimal")
+    assert result["success"]
+    for client in clients:
+        assert (await client.receive_json())["event"]["events"] == {
+            "active": [],
+            "recent": {},
+            "traces": [],
+        }
+
+
+def test_recall_without_feather_survives_restart_and_expires(hass):
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment
+    now = local()
+    _, state = bird_home(home, now)
+    scene = state.active[0]
+    scene.seed += 1
+    state.advance(home, now + 5)
+    plan = dict(id="mori", current_room_id="home", event_id=scene.id, event_role="lead")
+    state.confirm(now + 6, [plan])
+    state.confirm(now + 9, [plan])
+    saved = json.loads(json.dumps(state.dump()))
+    legacy = state.dump()
+    del legacy["recent"]
+    assert WorldEvents.restore(legacy, home, now + 10).recent == state.recent
+    assert WorldEvents.restore(legacy, home, scene.ends + 1).recent == state.recent
+    saved["recent"]["unknown"] = saved["recent"]["mori"]
+    restored = WorldEvents.restore(saved, home, scene.ends + 1)
+    view = restored.view(scene.ends + 1)
+    assert not view["active"] and not view["traces"]
+    assert view["recent"] == {"mori": {"id": scene.id, "kind": "bird", "at": now + 6}}
+    view["recent"]["mori"].clear()
+    expiry = now + 6 + 6 * 3600
+    assert expiry in restored.deadlines(scene.ends + 1)
+    assert not restored.view(expiry)["recent"]
+    restored.advance(home, expiry)
+    assert not restored.recent
+    saved["active"] = []
+    saved["recent"]["mori"]["kind"] = []
+    assert not WorldEvents.restore(saved, home, scene.ends + 1).recent
 
 
 def test_snapshot_and_recovery(hass):
@@ -198,7 +271,7 @@ def test_legacy_and_bad_state(hass, raw):
     else:
         saved["events"] = raw
     runtime._restore_world(saved, local())
-    assert runtime.events.view(local()) == {"active": [], "traces": []}
+    assert runtime.events.view(local()) == {"active": [], "traces": [], "recent": {}}
     assert WINDOW in runtime.apartment.openings
 
 
@@ -261,8 +334,10 @@ def test_cancel_after_confirmed_sighting(hass):
     runtime.events.confirm(now + 5, [dict(plan, activity="sleep")])
     assert not scene.witnesses
     runtime.events.confirm(now + 6, [plan])
-    del runtime.apartment.openings[WINDOW]
+    opening = runtime.apartment.openings.pop(WINDOW)
     runtime._advance_events(now + 7)
+    runtime.apartment.openings[WINDOW] = opening
+    assert runtime.events.view(now + 7)["recent"]["mori"]["id"] == scene.id
     runtime._advance_events(now + 8)
     assert not runtime.events.active and not runtime.events.traces and not scene.roles
     assert [(row["at"], row["detail"]) for row in runtime.journal] == [
@@ -295,6 +370,72 @@ def test_one_week_replay_with_extra_views():
         assert starts and all(
             b - a >= interval for a, b in zip(starts, starts[1:], strict=False)
         )
+
+
+@pytest.mark.parametrize("population", [0, 1, 3])
+def test_weekly_house_profiles(hass, population):
+    runtime = RoomRuntime(hass)
+    runtime.onboarding.state = OnboardingStep.DONE
+    home = runtime.apartment
+    home.furniture.clear()
+    home.openings = {WINDOW: home.openings[WINDOW]} if population else {}
+    if not population:
+        home.residents.clear()
+    home.spaces["home"].kind = "living"
+    if population == 3:
+        home.residents["cat"] = ResidentMember("cat", "Cat", "cat", "home")
+        home.residents["amy"] = ResidentMember("amy", "Amy", "mori", "home")
+    events = runtime.events
+    kinds = []
+    shared = empty = cooldown = missed = 0
+    for step in range(7 * 48):
+        now = local(0) + step * HALF_HOUR
+        runtime._advance_events(now)
+        sites = runtime._event_opportunities(now)
+        if sites is None:
+            continue
+        if not sites:
+            empty += 1
+        elif all(events.cooldowns.get(site.key, 0) > now for site in sites):
+            cooldown += 1
+        events.offer(home, "weekly", now, sites)
+        if not events.active:
+            continue
+        scene = events.active[0]
+        kinds.append(scene.kind)
+        runtime._advance_events(now + 5)
+        plans = runtime._plan_residents(now + 5)
+        events.confirm(now + 5, plans)
+        shared += len(scene.witnesses) > 1
+        missed += not scene.witnesses
+        assert set(scene.witnesses) <= home.residents.keys()
+    repeats = sum(a == b for a, b in zip(kinds, kinds[1:], strict=False))
+    # Fixed half-hour draws. Count first responses, not later arrivals.
+    assert (len(kinds), shared, missed, empty, cooldown, repeats) == {
+        0: (0, 0, 0, 168, 0, 0),
+        1: (7, 0, 5, 0, 99, 4),
+        3: (8, 2, 0, 0, 108, 3),
+    }[population]
+
+
+def test_weekly_separate_window_and_weather_edges():
+    home = Apartment.starter()
+    events = WorldEvents()
+    kinds = []
+    for day in range(7):
+        now = local() + day * DAY
+        events.advance(home, now)
+        edges = [
+            paper(now),
+            Opportunity("rainbow", "home", "home", signal=str(day), observed=now),
+        ]
+        events.offer(home, "weekly", now, edges)
+        before = events.dump()
+        events.offer(home, "weekly", now + 1, edges)
+        assert events.dump() == before
+        kinds.extend(scene.kind for scene in events.active)
+    assert kinds.count("paper") == 7
+    assert 0 < kinds.count("rainbow") < 7
 
 
 def test_malformed_scene_and_duplicate_restore():

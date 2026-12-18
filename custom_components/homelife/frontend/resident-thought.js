@@ -80,6 +80,30 @@ export function conversationText(line, copy, now) {
   return text && cells <= 36 && !/[{}\r\n]/.test(text) ? text : null;
 }
 
+// Only confirmed witnesses can describe a scene. A role or proximity is insufficient.
+export function witnessedEvent(member, room) {
+  if (!member || member.player?.reaction || ["sleep", "nap"].includes(member.activity)) return null;
+  const { events, event_time: now } = room;
+  let current = null;
+  for (const scene of events?.active ?? []) {
+    const at = scene.witnesses?.[member.id];
+    if (Number.isFinite(at) && scene.started <= at && at <= now && now < scene.ends &&
+        (!current || at > current.at)) current = { id: scene.id, kind: scene.kind, room: scene.room, at, live: true };
+  }
+  if (current) return current;
+  const recent = events?.recent?.[member.id];
+  if (recent?.at <= now && !events.active?.some(scene => scene.id === recent.id)) return recent;
+  if (events?.recent) return null;
+  // Older snapshots may only carry the feather.
+  let last = null;
+  for (const trace of events?.traces ?? []) {
+    const at = trace.witnesses?.[member.id];
+    if (trace.kind === "feather" && Number.isFinite(at) && trace.started <= at && at <= now &&
+        now < trace.expires && (!last || at > last.at)) last = { kind: "bird", at };
+  }
+  return last;
+}
+
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;

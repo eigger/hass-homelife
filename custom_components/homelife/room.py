@@ -431,7 +431,7 @@ class RoomRuntime(
                         event="resident_saw_rainbow",
                         detail=scene.id,
                     )
-                scene.witnesses[who] = now
+                self.events.witness(scene, who, now)
 
     @callback
     def _tick(self, when: datetime) -> None:

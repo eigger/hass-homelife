@@ -1,3 +1,4 @@
+import { witnessedEvent } from "../resident-thought.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { addGuitar } from "./hobby.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -258,6 +259,10 @@ export class SceneCharacterMethods {
           : prop.kind === "ball" ? (prop.phase === "returning" ? "cheer" : "paw")
           : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
         info.mood = member.mood;
+        const sighting = witnessedEvent(member, room);
+        info.greetingBird = sighting?.live && sighting.kind === "bird" &&
+          sighting.room === member.current_room_id && sighting.room === info.currentRoomId
+          ? this.windowEvents?.get("bird" + sighting.id)?.group : null;
         const bird = info.activity === "window" && member.activity === "window" && member.event_id &&
           this.windowEvents?.get("bird" + member.event_id);
         info.bird = bird && bird.data.target === member.opening_id && bird.data.room === member.current_room_id ? bird : null;
