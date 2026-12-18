@@ -817,6 +817,17 @@
   max-width: min(50%, 230px);
 }
 
+.diorama-thought.speech {
+  width: 156px;
+  height: 46px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .diorama-thought {
   position: absolute;
   top: 0;

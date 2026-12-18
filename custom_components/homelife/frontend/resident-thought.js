@@ -69,6 +69,16 @@ export const APPLIANCE_ACTIVITIES = ["watch_machine", "unload_laundry", "fold_la
 export const NOTICE_ACTIVITIES = ["answer_door", "pet_alert", "check_mail", "look_calendar", "wake_alarm", "take_umbrella", "check_batteries", "check_panel"];
 const NOTICE_EVENTS = ["answer_door", "pet_alert", "wake_alarm"];
 
+// Dialogue uses complete sentences so an unavailable name never leaves a blank.
+export function conversationText(line, copy, now) {
+  if (!line?.id || !line.speaker || !line.listener || line.speaker === line.listener ||
+      !(line.started <= now && now < line.ends) || !/^talk_(bird|shared_bird|shared|picture|text)(_reply)?$/.test(line.key)) return null;
+  const text = copy?.[line.key]?.trim();
+  // Two 138px lines at 13px, allowing for wide glyphs and word wrapping.
+  const cells = text?.replace(/[^\x00-\x7F]/g, "xx").length;
+  return text && cells <= 36 && !/[{}\r\n]/.test(text) ? text : null;
+}
+
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;

@@ -259,6 +259,7 @@ export class SceneCharacterMethods {
         }
         const peer = this.residentGroups.get(member.social_peer_id);
         rig.talking = Boolean(peer);
+        rig.lineSpeaker = member.conversation ? member.conversation.speaker === member.id : null;
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
         const target = peer?.group ?? this.furnitureGroups?.get(member.tv_id)?.group;
         const destination = info.walk?.goal;
@@ -344,7 +345,7 @@ export class SceneCharacterMethods {
         || (member.activity === "mirror" && furniture?.kind === "full_length_mirror")
         || (member.activity === "wash" && furniture?.kind === "washbasin")
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
-        || (member.activity === "create" && furniture?.kind === "desk")
+        || (["create", "admire"].includes(member.activity) && furniture?.kind === "desk")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // A dog following the robot and a person helping it stand next to the body where it is now
       // (the backend only knows the dock): the first free spot beside it, looking at it.
