@@ -46,9 +46,47 @@ function makeFeather(group) {
   group.add(hit);
 }
 
+// One translucent mesh with a radial spectrum and soft edges.
+function makeRainbow() {
+  const colors = ["#a579ef", "#8175ea", "#70afff", "#6cdca1", "#ffeb70", "#ffb563", "#ff757c"];
+  const segments = 80;
+  const geometry = new THREE.RingGeometry(.84, 1, segments, colors.length - 1, .13, Math.PI - .26);
+  const rgba = [];
+  for (const [index, hex] of colors.entries()) {
+    const color = new THREE.Color(hex);
+    for (let i = 0; i <= segments; i++) {
+      const edge = Math.min(1, i / 12, (segments - i) / 12, index, colors.length - 1 - index);
+      rgba.push(color.r, color.g, color.b, edge);
+    }
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(rgba, 4));
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, toneMapped: false,
+  }));
+}
+
+function syncRainbow(scene, data) {
+  if (!data) {
+    if (scene.rainbow) {
+      scene.rainbow.removeFromParent();
+      disposeObjectTree(scene.rainbow, scene.sharedMaterials);
+      scene.rainbow = null;
+    }
+    return;
+  }
+  const arc = scene.rainbow ??= makeRainbow();
+  if (!arc.parent) scene.skyFxGroup.add(arc);
+  arc.userData.event = data;
+  const { width, depth, baseZ } = scene.bounds;
+  const radius = Math.max(2, Math.min(3.5, width * .39));
+  arc.position.set(0, 0, baseZ - depth / 2 - 1.15);
+  arc.scale.set(radius, radius * .58, 1);
+}
+
 // Each model lives in the window's local coordinates, including its cutaway.
 export function syncWindowEvents(scene, room) {
   const events = room.events;
+  syncRainbow(scene, events?.active?.find(event => event.kind === "rainbow"));
   scene.windowEvents ??= new Map();
   scene.eventClock = (room.event_time ?? Date.now() / 1000) - performance.now() / 1000;
   const keep = new Set();
@@ -82,6 +120,14 @@ export function syncWindowEvents(scene, room) {
 }
 
 export function animateWindowEvents(scene, now, motion) {
+  if (scene.rainbow) {
+    const arc = scene.rainbow;
+    const { started, ends } = arc.userData.event;
+    const time = scene.eventClock + now / 1000;
+    const fade = Math.min(1, (time - started) / 5, (ends - time) / 5);
+    arc.visible = time >= started && time < ends && Math.cos(scene.theta) > .35;
+    arc.material.opacity = .43 * (motion ? Math.max(0, fade) : 1);
+  }
   for (const { data, group, sign, sillH, head, wings } of scene.windowEvents?.values() ?? []) {
     const time = scene.eventClock + now / 1000;
     group.visible = group.parent.scale.y > .95 && time < (head ? data.ends : data.expires);

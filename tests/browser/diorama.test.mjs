@@ -2176,3 +2176,44 @@ test("works survive storage and redisplay with the same print on panel and card"
     await new Promise(done => server.close(done));
   }
 });
+
+test("rainbow keeps its server deadline through rotation and reconnect", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const time of [150, 398]) {
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+      const result = await page.evaluate(time => {
+        const { state, publish } = window.fixture;
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        state.event_time = time;
+        state.events = { active: [{ kind: "rainbow", id: "arc", started: 100, ends: 400 }], traces: [] };
+        publish();
+        const arc = scene.rainbow;
+        const frame = (angle, at, motion = false) => {
+          scene.theta = scene.targetTheta = angle;
+          scene.render((at - scene.eventClock) * 1000, 0, motion);
+          return arc.visible;
+        };
+        const front = frame(0, time) && arc.parent === scene.skyFxGroup && arc.material.opacity > 0;
+        const crest = arc.position.clone().set(0, 1, 0).applyMatrix4(arc.matrixWorld).project(scene.camera);
+        const inFrame = Math.abs(crest.y) < 1;
+        const back = frame(Math.PI, time);
+        frame(0, 398, true);
+        const fading = arc.material.opacity > 0 && arc.material.opacity < .25;
+        const expired = !frame(0, 400);
+        state.events.active = [];
+        state.event_time = 401;
+        publish();
+        return { front, inFrame, back, fading, expired, cleared: !arc.parent && !scene.rainbow };
+      }, time);
+      assert.deepEqual(result, { front: true, inFrame: true, back: false, fading: true, expired: true, cleared: true });
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
