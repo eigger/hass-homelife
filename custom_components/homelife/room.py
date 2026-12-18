@@ -32,6 +32,7 @@ from .const import (
     WorldPreset,
 )
 from .conversations import ConversationTurn
+from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
 from .paper import paper_candidate
 from .room_editing import EditingMixin
@@ -108,6 +109,7 @@ class RoomRuntime(
         """Set up the room's storage and runtime handles."""
         self.hass = hass
         self.diagnostics_enabled = False
+        self.debug_clones = DebugClones()
         self.observation: Observation | None = None
         self.initial_preset = preset
         self._observed_at = None
@@ -177,6 +179,7 @@ class RoomRuntime(
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
         self.diagnostics_enabled = False
+        self.debug_clones.clear()
         self.decision_history.clear()
         self.observation = None
         if self._forecast_task is not None:
@@ -508,6 +511,7 @@ class RoomRuntime(
         )
         self._update_requests(now)
         if self.diagnostics_enabled:
+            self.debug_clones.prune(when)
             try:
                 self.observation = observe(self, now, plans, decisions)
             except KeyError, TypeError, ValueError, OverflowError:

@@ -6,6 +6,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_DIAGNOSTICS, DOMAIN, TITLE
 from .diagnostic_world import query
@@ -68,6 +69,12 @@ _PAGE = {
 }
 _ROOM = {**_PAGE, vol.Optional("room_id"): _TEXT}
 _RESIDENT = {vol.Required("resident_id"): _TEXT}
+_CLONE = {**_REVISION, vol.Required("clone_id"): _TEXT}
+_NEEDS = {
+    vol.Optional(key): vol.All(int, vol.Range(min=0, max=100))
+    for key in ("energy", "hunger", "fun", "comfort")
+}
+_WRITES = {"create_clone", "set_needs", "trigger_event"}
 _TOOLS = (
     (
         "get_diagnostics",
@@ -119,25 +126,60 @@ _TOOLS = (
         "List bound object IDs, domains and availability by optional room ID. Staleness is null where freshness is not tracked.",
         _ROOM,
     ),
+    (
+        "create_clone",
+        "Replace your private five-minute test copy from the latest tick. Returns clone_id and UTC expiry.",
+        _REVISION,
+    ),
+    (
+        "inspect_clone",
+        "Read active test events and optionally needs for a resident ID from get_world.",
+        {**_CLONE, vol.Optional("resident_id"): _TEXT},
+    ),
+    (
+        "set_needs",
+        "Set one or more needs (integers 0-100) for a resident ID from get_world in your test copy.",
+        {**_CLONE, **_RESIDENT, vol.Required("needs"): _NEEDS},
+    ),
+    (
+        "trigger_event",
+        "Force a rainbow or parcel arrival at a room ID from get_world in your test copy. Requires a free background or foreground slot respectively.",
+        {
+            **_CLONE,
+            vol.Required("room_id"): _TEXT,
+            vol.Required("kind"): vol.In(["rainbow", "parcel"]),
+        },
+    ),
 )
 
 
 class DiagnosticTool(llm.Tool):
-    """Apply one access and validation policy to every diagnostic read."""
+    """Apply one access and validation policy to all diagnostics."""
 
     integration = DOMAIN
 
     def __init__(self, name, description, parameters):
         self.name = name
-        self.description = description + " Read-only. Uses the last normal tick (UTC)."
+        self.description = description
+        if name in _WRITES or "clone_id" in parameters:
+            self.description += " Only affects detached data. No time progression or replanning. Revision and observation time refer to the source tick."
+            if "clone_id" in parameters:
+                self.description += (
+                    " Use clone_id from create_clone before its UTC expiry."
+                )
+        else:
+            self.description += " Read-only. Uses the last normal tick (UTC)."
         if "limit" in parameters:
             self.description += " Pass next_cursor as cursor with the same filters (default 10, max 50)."
         self.parameters = vol.Schema(parameters)
 
-    if hasattr(llm, "ToolAnnotations"):
-        annotations = llm.ToolAnnotations(
-            read_only=True, destructive=False, idempotent=True, open_world=False
-        )
+        if hasattr(llm, "ToolAnnotations"):
+            self.annotations = llm.ToolAnnotations(
+                read_only=name not in _WRITES,
+                destructive=name == "create_clone",
+                idempotent=name not in _WRITES,
+                open_world=False,
+            )
 
     async def async_call(
         self,
@@ -155,8 +197,27 @@ class DiagnosticTool(llm.Tool):
         if isinstance(args.get("limit"), bool):
             raise HomeAssistantError("invalid_arguments")
 
-        sample = hass.data[DOMAIN]["room"].observation
-        if self.name == "get_diagnostics":
+        if "needs" in args and (
+            not args["needs"]
+            or any(isinstance(v, bool) for v in args["needs"].values())
+        ):
+            raise HomeAssistantError("invalid_arguments")
+
+        room = hass.data[DOMAIN]["room"]
+        sample = room.observation
+        if self.name == "create_clone" or "clone_id" in args:
+            owner = llm_context.context.user_id
+            now = dt_util.utcnow()
+            if self.name == "create_clone":
+                if sample is None:
+                    raise HomeAssistantError("not_ready")
+                if args.get("revision", sample.revision) != sample.revision:
+                    raise HomeAssistantError("revision_changed")
+                sample = room.debug_clones.create(owner, sample, now)
+            else:
+                sample = room.debug_clones.get(owner, args["clone_id"], now)
+            data = sample.apply(self.name, args)
+        elif self.name == "get_diagnostics":
             data = {
                 "features": [spec[0] for spec in _TOOLS],
                 "ready": sample is not None,

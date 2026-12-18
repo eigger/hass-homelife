@@ -20,7 +20,7 @@
           "diagnostics": "Allow LLM and MCP diagnostics for administrators"
         },
         "data_description": {
-          "diagnostics": "Agents connected as active administrators can check whether diagnostics are ready."
+          "diagnostics": "Active administrators can inspect the world and edit needs and events in temporary test copies."
         }
       }
     }

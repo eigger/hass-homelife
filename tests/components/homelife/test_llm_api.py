@@ -130,6 +130,7 @@ def _block_updates(hass, entry):
         monkeypatch.setattr(
             "custom_components.homelife.room.async_dispatcher_send", forbidden
         )
+        monkeypatch.setattr(room.store, "async_save", forbidden)
         monkeypatch.setattr(room.store, "async_delay_save", forbidden)
         monkeypatch.setattr(type(hass.services), "async_call", forbidden)
         yield
@@ -236,7 +237,7 @@ async def test_world(api, entry, hass):
     info = await _read(api, "get_diagnostics")
     revision = info["revision"]
     assert info["data"]["ready"]
-    assert len(info["data"]["features"]) == 10
+    assert len(info["data"]["features"]) == 14
     for tool in api.tools:
         schema = to_openapi(
             tool.parameters,
@@ -367,16 +368,26 @@ async def test_reads_leave_next_tick_unchanged(api, hass, entry, freezer):
     with _block_updates(hass, entry):
         for _ in range(2):
             instance = await llm.async_get_api(hass, DOMAIN, api.llm_context)
+            arguments = {
+                name: {"resident_id": who}
+                for name in ("get_resident", "get_relationships", "explain_behavior")
+            }
             for tool in instance.tools:
-                args = (
-                    {"resident_id": who}
-                    if tool.name
-                    in ("get_resident", "get_relationships", "explain_behavior")
-                    else {}
+                result = await _read(
+                    instance, tool.name, **arguments.get(tool.name, {})
                 )
-                assert (await _read(instance, tool.name, **args))[
-                    "revision"
-                ] == room.observation.revision
+                assert result["revision"] == room.observation.revision
+                if tool.name == "create_clone":
+                    clone_id = result["data"]["clone_id"]
+                    arguments.update(
+                        inspect_clone=dict(clone_id=clone_id),
+                        set_needs=dict(
+                            clone_id=clone_id, resident_id=who, needs={"energy": 0}
+                        ),
+                        trigger_event=dict(
+                            clone_id=clone_id, room_id="home", kind="rainbow"
+                        ),
+                    )
     assert state() == before and timer is room._timer
     freezer.tick(timedelta(seconds=55))
     _tick(room)
@@ -714,3 +725,139 @@ def test_check_limit_preserves_final_plan():
     decision.checkpoint("paper_event", {"activity": "rest", "event_id": "e1"})
     assert decision.truncated and len(decision.checks) == 16
     assert decision.plan["event_id"] == "e1"
+
+
+async def test_clone_edits(api, entry, hass, freezer):
+    room = entry.runtime_data
+    with pytest.raises(HomeAssistantError, match="not_ready"):
+        await _read(api, "create_clone")
+    who = room.async_add_resident("Buddy", "dog", "home")
+    room.events.next_response = dt_util.utcnow().timestamp() + 60
+    _tick(room)
+    original = room.observation
+    for tool in api.tools:
+        if hasattr(llm, "ToolAnnotations"):
+            assert tool.annotations.read_only == (
+                tool.name not in {"create_clone", "set_needs", "trigger_event"}
+            )
+    with _block_updates(hass, entry):
+        clone = await _read(api, "create_clone", revision=original.revision)
+        key = {"clone_id": clone["data"]["clone_id"]}
+        target = {**key, "resident_id": who}
+        initial = (await _read(api, "get_resident", resident_id=who))["data"]["needs"]
+        assert (await _read(api, "inspect_clone", **target))["data"]["needs"] == initial
+        for needs in (
+            {},
+            {"bad": 1},
+            {"energy": True},
+            {"energy": -1},
+            {"fun": 101},
+            {"hunger": 1.2},
+            {"comfort": "0"},
+        ):
+            with pytest.raises(HomeAssistantError, match="invalid_arguments"):
+                await _read(api, "set_needs", **target, needs=needs)
+        with pytest.raises(HomeAssistantError, match="not_found"):
+            await _read(
+                api, "set_needs", **key, resident_id="missing", needs={"energy": 1}
+            )
+        with pytest.raises(HomeAssistantError, match="revision_changed"):
+            await _read(api, "create_clone", revision="old")
+        with pytest.raises(HomeAssistantError, match="revision_changed"):
+            await _read(api, "set_needs", **target, revision="old", needs={"energy": 1})
+        await _read(api, "set_needs", **target, needs={"energy": 0, "fun": 100})
+        for kind, place, error in (
+            ("service", "home", "invalid_arguments"),
+            ("parcel", "missing", "not_found"),
+        ):
+            with pytest.raises(HomeAssistantError, match=error):
+                await _read(api, "trigger_event", **key, kind=kind, room_id=place)
+        for kind in ("rainbow", "parcel"):
+            await _read(api, "trigger_event", **key, kind=kind, room_id="home")
+            with pytest.raises(HomeAssistantError, match="event_conflict"):
+                await _read(api, "trigger_event", **key, kind=kind, room_id="home")
+        assert room.observation is original
+        assert (await _read(api, "get_resident", resident_id=who))["data"][
+            "needs"
+        ] == initial
+        assert not room.events.active
+    freezer.tick(timedelta(seconds=10))
+    _tick(room)
+    assert room.observation.revision != original.revision
+    result = await _read(api, "inspect_clone", **target, revision=original.revision)
+    assert result["observed_at"] == original.observed_at
+    assert result["data"]["needs"] == {**initial, "energy": 0, "fun": 100}
+    assert [e["kind"] for e in result["data"]["events"]] == ["rainbow", "parcel"]
+
+
+async def test_clone_owner_and_expiry(api, hass, entry, freezer):
+    _tick(entry.runtime_data)
+    user = await hass.auth.async_create_user("Other", group_ids=["system-admin"])
+    other = await llm.async_get_api(hass, DOMAIN, _context(Context(user_id=user.id)))
+    old = (await _read(api, "create_clone"))["data"]
+    current = (await _read(api, "create_clone"))["data"]
+    assert (
+        current["expires_at"] == (dt_util.utcnow() + timedelta(minutes=5)).isoformat()
+    )
+    key = {"clone_id": current["clone_id"]}
+    for caller, token in (
+        (api, old["clone_id"]),
+        (other, current["clone_id"]),
+        (api, "unknown"),
+    ):
+        with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+            await _read(caller, "inspect_clone", clone_id=token)
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(other, "trigger_event", **key, kind="parcel", room_id="home")
+    await hass.auth.async_update_user(user, group_ids=["system-users"])
+    with pytest.raises(HomeAssistantError, match="access_denied"):
+        await _read(other, "create_clone")
+    freezer.tick(timedelta(seconds=299))
+    assert (await _read(api, "inspect_clone", **key))["data"] == current
+    freezer.tick(timedelta(seconds=1))
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(api, "inspect_clone", **key)
+
+
+@pytest.mark.parametrize("action", ["reset", "disable", "reload"])
+async def test_clone_discard(api, hass, entry, action):
+    room = entry.runtime_data
+    _tick(room)
+    token = (await _read(api, "create_clone"))["data"]["clone_id"]
+    if action == "reset":
+        await room.async_reset_world(WorldPreset.MINIMAL)
+    elif action == "disable":
+        await _configure(hass, entry, False)
+        await hass.async_block_till_done()
+        await _configure(hass, entry, True)
+    else:
+        await hass.config_entries.async_reload(entry.entry_id)
+    assert not room.debug_clones._copies
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(api, "inspect_clone", clone_id=token)
+
+
+async def test_clone_capacity_and_detachment(api, entry):
+    from custom_components.homelife.diagnostic_clone import MAX_CLONES, TTL
+
+    room = entry.runtime_data
+    _tick(room)
+    copies = room.debug_clones
+    now = dt_util.utcnow()
+    for i in range(MAX_CLONES):
+        clone = copies.create(str(i), room.observation, now)
+        json.dumps(
+            [
+                clone.revision,
+                clone.observed_at,
+                list(clone.rooms),
+                clone.needs,
+                clone.events,
+            ],
+            allow_nan=False,
+        )
+    with pytest.raises(HomeAssistantError, match="clone_limit"):
+        await _read(api, "create_clone")
+    copies.create("0", room.observation, now)
+    copies.prune(now + TTL)
+    assert not copies._copies
