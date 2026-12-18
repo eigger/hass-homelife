@@ -97,8 +97,32 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = activity === "household_return_tool" ? walking
-      : !walking || Boolean(cleaning) || coffee || carrying;
-    if (activity === "shared_clear") {
+      : !walking || Boolean(cleaning) || coffee || carrying || Boolean(rig.prop.userData?.served);
+    const dish = rig.prop.userData?.dish;
+    if (dish) {
+      const served = rig.prop.userData.served;
+      const simmer = !served && dish === "induction" && (!motion || Math.sin(time * 1.3) < 0);
+      const flip = !served && dish === "induction" && !simmer;
+      const scoop = !served && dish === "rice_cooker";
+      const cloth = rig.prop.userData.cloth;
+      const wiping = Boolean(cloth && active && ((!motion && dish === "toaster") || (motion && Math.sin(time * 2) < 0)));
+      if (cloth) {
+        for (const child of rig.prop.children) child.visible = child === cloth ? wiping : !wiping;
+      }
+      const takingOut = !served && (dish === "oven" || dish === "microwave");
+      const lift = served && !walking ? 0.045 * (1 + chore)
+        : takingOut ? 0.03 * (1 - chore)
+        : flip ? Math.max(0, chore) * 0.08 : scoop ? 0.045 + chore * 0.04 : 0;
+      rig.prop.position.set(wiping ? chore * 0.09 : 0, 0.18 + lift, served ? 0.118 : 0.17 + chore * (takingOut ? 0.055 : 0.024));
+      rig.prop.rotation.x = flip ? chore * 0.68 : scoop ? chore * 0.32 : 0;
+      if (dish === "induction" && !served) {
+        const { food, bubbles } = rig.prop.userData;
+        food.position.y = flip ? Math.max(0, chore) * 0.075 : 0;
+        bubbles.visible = simmer;
+        bubbles.position.y = 0.018 * chore;
+      }
+      if (scoop) rig.prop.userData.paddle.rotation.z = 0.38 + chore * 0.45;
+    } else if (activity === "shared_clear") {
       rig.prop.position.set(0, 0.23, 0.145 + chore * 0.035);
     } else if (activity === "shared_console") {
       rig.prop.position.set(0, 0.16 + chore * 0.006, 0.12);
@@ -251,7 +275,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
-    arm.rotation.x = carrying && walking ? -1.1
+    arm.rotation.x = (carrying || rig.prop?.userData?.served) && walking ? -1.1
       : (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : creating ? (index ? -1.32 + (motion ? Math.sin(time * creating.rate + phase) * creating.range : 0) : -1.06)
       : activity === "shared_console" ? -1.12 + chore * (index ? 0.09 : -0.09)

@@ -1,5 +1,6 @@
 import { witnessedEvent } from "../resident-thought.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
+import { addDish } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -38,7 +39,7 @@ const DEFAULT_ACCENTS = {
 };
 
 // Props belong to the disposable resident tree and only appear at the destination.
-function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }) {
+function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -49,7 +50,11 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     prop.add(mesh);
   };
   // A resident keeps the same tool across snapshots, even if the route changes.
-  if (activity === "shared_clear") {
+  if (mealKind) {
+    addDish(prop, part, mealKind, activity === "cook");
+    prop.userData.dish = mealKind;
+    prop.userData.served = activity === "snack";
+  } else if (activity === "shared_clear") {
     part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
     prop.add(buildCup({ lid: false }));
   } else if (activity === "shared_console") {
@@ -356,7 +361,9 @@ export class SceneCharacterMethods {
         else ballSeat = spot;
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
-      const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
+      const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
+      const usesFurniturePose = filling || (member.meal_kind && furniture?.kind === member.meal_kind)
+        || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
         || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
@@ -435,7 +442,7 @@ export class SceneCharacterMethods {
       let seated = sitting;
       if (!route) {
         if (built !== existing) this._disposeResident(built);
-        if (existing && !existing.sharedStep && !existing.householdStep) {
+        if (existing && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
@@ -488,7 +495,10 @@ export class SceneCharacterMethods {
       }
       const sharedStep = validLeisure ? member.shared_step : null;
       const sharedPose = sharedStep && !["meal", "tea"].includes(sharedStep) ? `shared_${sharedStep}` : null;
-      if (!member.shared_step || sharedStep) {
+      const validMeal = member.meal_kind && (validLeisure || (route && !member.furniture_id && member.activity === "snack"));
+      built.mealKind = validMeal ? member.meal_kind : null;
+      built.filling = filling && validLeisure;
+      if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember);
       }
       if (exerciseStep === "lift") {

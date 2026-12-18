@@ -7,6 +7,8 @@ import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS, addDoorLoad } from "..
 import { applyAppliancePhase, appliancePhase, doorOpen } from "../../custom_components/homelife/frontend/appliance-state.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
+import { FOOD_KINDS, addDish } from "../../custom_components/homelife/frontend/scene/kitchen.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { APPLIANCE_ACTIVITIES, residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
@@ -87,11 +89,12 @@ test("the water purifier has no live state and ghosts register no animation", ()
 });
 
 test("the new objects are in the editor catalog with distinct icons and both languages", () => {
-  for (const kind of KINDS) assert.ok(OBJECT_CATEGORIES.appliances.includes(kind), kind);
+  const kinds = [...KINDS, ...FOOD_KINDS];
+  for (const kind of kinds) assert.ok(OBJECT_CATEGORIES[kind === "fruit_basket" ? "props" : "appliances"].includes(kind), kind);
   globalThis.document = { createElementNS: () => ({ setAttribute() {}, classList: { add() {} }, innerHTML: "" }) };
   try {
-    const icons = KINDS.map((kind) => furnitureIcon(kind).innerHTML);
-    assert.equal(new Set(icons).size, KINDS.length);
+    const icons = kinds.map((kind) => furnitureIcon(kind).innerHTML);
+    assert.equal(new Set(icons).size, kinds.length);
     for (const other of ["washer", "fridge", "air_purifier", "humidifier"]) {
       for (const icon of icons) assert.notEqual(icon, furnitureIcon(other).innerHTML, other);
     }
@@ -100,7 +103,10 @@ test("the new objects are in the editor catalog with distinct icons and both lan
   }
   for (const lang of ["en", "ko"]) {
     const copy = messages[lang];
-    for (const kind of KINDS) assert.ok(copy[`furniture_${kind}`]?.trim(), `${lang} ${kind}`);
+    for (const meal_kind of FOOD_KINDS) {
+      for (const activity of ["cook", "snack"]) assert.ok(copy[residentActivityKey({ activity, meal_kind })]);
+    }
+    for (const kind of kinds) assert.ok(copy[`furniture_${kind}`]?.trim(), `${lang} ${kind}`);
     for (const key of APPLIANCE_ACTIVITIES) {
       for (const prefix of ["act", "emotion", "thought"]) assert.ok(copy[`${prefix}_${key}`]?.trim(), `${lang}.${prefix}_${key}`);
     }
@@ -126,4 +132,38 @@ test("leaning toward a machine or reaching into the fridge differs from standing
   assert.ok(peek.head.rotation.x > stand.head.rotation.x);
   assert.notEqual(peek.arms[1].rotation.x, stand.arms[1].rotation.x);
   assert.equal(watch.arms[1].rotation.x, stand.arms[1].rotation.x);
+});
+
+test("dishes stay in both hands on the way to the table and toast appears only once", () => {
+  const chef = rig();
+  const prop = chef.prop = new THREE.Group();
+  const part = (geometry) => prop.add(new THREE.Mesh(geometry));
+  const group = new THREE.Group();
+  group.userData.rig = chef;
+  const toaster = new THREE.Group();
+  buildFurnitureModel(context(), toaster, "toaster", 0.3, 0.25, {});
+  const renderer = {
+    furnitureGroups: new Map([["t", { group: toaster }]]),
+    residentGroups: new Map([["a", { group, furnitureId: "t", mealKind: "toaster" }]]),
+  };
+  addDish(prop, part, "toaster", true);
+  prop.userData.dish = "toaster";
+  for (const [time, motion, popping] of [[2, true, true], [1, true, false], [1, false, true]]) {
+    applyCharacterMotion(chef, { activity: "cook", time, motion });
+    updateLeisureEffects(renderer, time, motion);
+    assert.equal(toaster.userData.toast.visible, popping);
+    assert.equal(prop.children[0].visible, !popping);
+    assert.equal(prop.userData.cloth.visible, popping);
+  }
+  renderer.residentGroups.clear();
+  updateLeisureEffects(renderer);
+  assert.equal(toaster.userData.toast.visible, false);
+  prop.clear();
+  prop.userData = { dish: "toaster", served: true };
+  addDish(prop, part, "toaster", false);
+  for (const time of [0.2, 0.8]) {
+    applyCharacterMotion(chef, { activity: "snack", walking: true, time });
+    assert.ok(prop.visible);
+    assert.deepEqual(chef.arms.map(arm => arm.rotation.x), [-1.1, -1.1]);
+  }
 });

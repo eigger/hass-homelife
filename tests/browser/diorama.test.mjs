@@ -2625,3 +2625,52 @@ test("two screens share sightings and feathers but keep selection local", async 
     await new Promise(done => server.close(done));
   }
 });
+
+test("kitchen stations, carried meals and water on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    for (const kind of ["induction", "rice_cooker", "microwave", "fruit_basket", "oven", "toaster", "dining_table", "water_purifier", null]) {
+      await page.evaluate((kind) => {
+        const world = window.fixture.state.apartment;
+        const table = kind === "dining_table", drink = kind === "water_purifier";
+        if (kind) {
+          world.furniture_sizes[kind] = table ? [34, 26] : [16, 12];
+          world.rotations[kind] = table ? 0 : 270;
+        }
+        const chef = table || drink || !kind ? "toaster" : kind;
+        if (!table) world.furniture = kind ? [{ id: kind, kind, room_id: "home", x: 25, y: 35 }] : [];
+        else world.furniture.push({ id: kind, kind, room_id: "home", x: 67, y: 57 });
+        world.residents = [{
+          id: chef, name: "Chef", kind: "person_casual", color: "#99cbe4",
+          activity: !kind ? "rest" : drink ? "drink" : table ? "snack" : "cook",
+          meal_kind: drink ? null : table ? "toaster" : kind,
+          x: 50, y: 55, current_room_id: "home", furniture_id: kind, furniture_kind: kind,
+          seat_index: kind ? 0 : null, player: { bond: 0, can_interact: true },
+        }];
+        window.fixture.publish();
+      }, kind);
+      await page.waitForFunction((kind) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const chef = renderer.residentGroups.get(["water_purifier", "dining_table", null].includes(kind) ? "toaster" : kind);
+        if (!chef || chef.walk) return false;
+        const prop = chef.group.userData.rig.prop;
+        if (!kind) return !prop && !chef.filling && !chef.mealKind;
+        if (chef.furnitureId !== kind) return false;
+        const data = renderer.furnitureGroups.get(kind).group.userData;
+        if (kind === "water_purifier") return data.fillCup.visible && !prop.visible;
+        if (kind === "dining_table") return chef.sitting && prop?.visible && prop.userData.served && prop.userData.dish === "toaster";
+        return prop?.visible && prop.userData.dish === kind && (kind !== "toaster" || data.toast.visible);
+      }), kind, { timeout: 8000 });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

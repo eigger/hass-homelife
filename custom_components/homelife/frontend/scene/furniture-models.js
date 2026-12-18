@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
 import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
 import { buildHobby } from "./hobby.js";
 import { buildCup } from "./cup.js";
@@ -24,6 +25,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "robot_vacuum",
   "dryer",
   "dishwasher",
+  ...FOOD_KINDS,
   "water_purifier",
   "doorbell",
   "mailbox",
@@ -1347,9 +1349,19 @@ function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
     ctx._addBox(g, 0.028, 0.022, 0.04, side * 0.04, 0.17, 0.115, ctx._stdMat(color, 0.5), false, false);
   }
   ctx._addBox(g, 0.19, 0.012, 0.07, 0, 0.08, 0.12, ctx.kit.matMetalDark, false, false);
+  const fill = new THREE.Group();
+  const cup = buildCup({ lid: false, liquid: "#7ac7f2" });
+  cup.scale.setScalar(0.64);
+  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.035, 8), ctx._stdMat("#7ac7f2", 0.2));
+  stream.position.y = 0.036;
+  fill.add(cup, stream);
+  fill.position.set(-0.04, 0.112, 0.134);
+  fill.visible = false;
+  g.add(fill);
+  g.userData.fillCup = fill;
   return {
     height: 0.34,
-    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+    residentAnchor: { x: 0, y: 0, z: 0.36, yaw: Math.PI },
   };
 }
 
@@ -2000,6 +2012,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "robot_vacuum") return buildRobotVacuum(ctx, g, ghost);
   if (kind === "dryer") return buildDryer(ctx, g, targetW, targetD, ghost);
   if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
+  if (FOOD_KINDS.includes(kind)) return buildKitchen(ctx, g, kind, targetW, targetD);
   if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);
   if (kind === "doorbell") return buildDoorbell(ctx, g, targetW, targetD, ghost);
   if (kind === "mailbox") return buildMailbox(ctx, g, targetW, targetD, ghost);

@@ -17,6 +17,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
   if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
+  if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_shared_${member.shared_step}`;
   if (member?.household_step) return `act_household_${member.household_step}`;
   if (member?.exercise_step) return `act_exercise_${member.exercise_step}`;
