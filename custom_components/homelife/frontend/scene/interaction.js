@@ -420,6 +420,7 @@ export class SceneInteractionMethods {
       [
         ...this.pickFixtureTargets,
         ...this.pickPropTargets,
+        ...(this.paper && !this.editMode ? [this.paper.group] : []),
         ...(this.parcel && !this.editMode ? [this.parcel.group] : []),
         ...this.pickResidentTargets,
         ...this.pickOpeningTargets,

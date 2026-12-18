@@ -37,6 +37,7 @@ from .appliances import (
     vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
+from .paper import plan_paper
 from .parcel import plan_parcel
 from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
@@ -3522,6 +3523,21 @@ class SnapshotMixin:
                 room, box = site
                 parcel_candidates.append(Opportunity("parcel", room, room, box))
         for scene in self.events.active:
+            if (
+                scene.kind == "paper"
+                and scene.phase in ("active", "collecting", "returning")
+                and scene.started + 5 <= now < scene.ends
+            ):
+                plan_paper(
+                    self.apartment,
+                    self._placed_lamp(),
+                    awake,
+                    urgent,
+                    result,
+                    scene,
+                    update_plan,
+                    now,
+                )
             if (
                 scene.kind == "parcel"
                 and scene.phase != "arrival"

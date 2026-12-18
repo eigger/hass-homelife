@@ -14,8 +14,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    TrackStates,
     async_call_later,
     async_track_point_in_utc_time,
+    async_track_state_change_filtered,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -23,24 +25,26 @@ from homeassistant.util import dt as dt_util
 from . import feelings
 from .const import (
     DOMAIN,
+    ROOM_ID,
     SIGNAL_ROOM,
     WorldPreset,
 )
+from .paper import paper_candidate
 from .room_editing import EditingMixin
-from .room_environment import EnvironmentMixin, SensorSources
+from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
 from .room_growth import GrowthMixin
 from .room_lighting import LightingMixin
 from .room_memories import MemoryMixin
 from .room_notices import NoticesMixin
 from .room_onboarding import OnboardingMixin
-from .room_perception import PerceptionMixin
+from .room_perception import SUN_ENTITY_ID, PerceptionMixin
 from .room_relationship import RelationshipMixin
 from .room_requests import RequestsMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP
-from .world_events import Opportunity
+from .world_events import HALF_HOUR, Opportunity
 
 PUBLISH_DEBOUNCE = 1.0
 
@@ -143,6 +147,13 @@ class RoomRuntime(
         now = dt_util.utcnow().timestamp()
         if _subscribers(self.hass):
             self._observed_at = now
+        sky = async_track_state_change_filtered(
+            self.hass,
+            TrackStates(False, {SUN_ENTITY_ID}, {"weather"}),
+            self._sky_changed,
+        )
+        self._registry_listeners.append(sky.async_remove)
+        self._observe_sky(now, self._weather_state())
         self._advance_world(now)
         # Settle what changed while HomeLife was down, without asking anything new.
         self._update_requests(now, create=False)
@@ -226,9 +237,90 @@ class RoomRuntime(
             if op.kind == "window"
         ]
 
+    @callback
+    def _sky_changed(self, event):
+        """Only live reports from the selected source can complete a rain edge."""
+        entity = event.data["entity_id"]
+        state = self._weather_state()
+        source = state.entity_id if state else None
+        if self._rain_observation and self._rain_observation[0] != source:
+            self._rain_observation = None
+        if entity != source:
+            # The automatic selection can fall back to an already rainy source.
+            self._observe_sky(event.time_fired.timestamp(), state, check_only=True)
+        else:
+            self._observe_sky(event.time_fired.timestamp(), event.data["new_state"])
+
+    def _observe_sky(self, now, state, *, check_only=False):
+        sun = self.hass.states.get(SUN_ENTITY_ID)
+        daylight = sun is not None and sun.state == "above_horizon"
+        condition = state.state if state else None
+        wet = condition in RAIN_CONDITIONS
+        if (wet or not daylight) and self.events.fade_rainbow(now):
+            self._changed(now)
+        if check_only:
+            return
+        previous = self._rain_observation
+        self._rain_observation = None
+        if not state:
+            return
+        observed = state.last_updated.timestamp()
+        if wet:
+            self._rain_observation = (state.entity_id, observed)
+            return
+        if not (
+            previous
+            and previous[0] == state.entity_id
+            and 0 < observed - previous[1] <= HALF_HOUR
+            and daylight
+            and condition in ("sunny", "partlycloudy")
+            and self.apartment.spaces
+        ):
+            return
+        self._advance_events(now)
+        sites = self._event_opportunities(now) or []
+        sites.append(
+            Opportunity(
+                "rainbow",
+                ROOM_ID,
+                ROOM_ID,
+                signal=f"{state.entity_id}:{observed}",
+                observed=observed,
+            )
+        )
+        self.events.offer(self.apartment, self.world_id, now, sites)
+        self._changed(now)
+
+    def _window_opened(self, entity_id, observed, signal):
+        now = max(observed, dt_util.utcnow().timestamp())
+        if now - observed >= 300 or self._stopped:
+            return
+        rooms = sorted(
+            room
+            for room, items in self._bound_by_room().items()
+            if ("opening", "window", entity_id) in items
+        )
+        if not rooms:
+            return
+        self._advance_events(now)
+        plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+        sites = self._event_opportunities(now) or []
+        for room in rooms:
+            site = paper_candidate(self.apartment, room, self._placed_lamp(), plans)
+            if site:
+                desk, note = site
+                break
+        else:
+            desk, note = "", (0, 0)
+        sites.append(Opportunity("paper", room, desk, note, signal, observed))
+        self.events.offer(self.apartment, self.world_id, now, sites)
+        self._changed(now)
+
     def _advance_events(self, now: float) -> None:
         """Settle expired scenes without inventing actions during downtime."""
         for scene in self.events.advance(self.apartment, now, lamp=self._placed_lamp()):
+            if scene.kind in ("paper", "rainbow"):
+                continue
             witness = next(
                 (
                     self.apartment.residents[who]
@@ -249,6 +341,43 @@ class RoomRuntime(
                 event=f"resident_saw_{scene.kind}",
                 detail=scene.id,
             )
+
+    def _confirm_rainbow(self, now, plans):
+        """Observe existing window plans without assigning a role or moving anyone."""
+        for scene in self.events.active:
+            if not (
+                scene.kind == "rainbow"
+                and scene.phase == "active"
+                and scene.transition <= now < scene.ends
+            ):
+                continue
+            for plan in plans:
+                who = plan["id"]
+                window = self.apartment.openings.get(plan.get("opening_id"))
+                if (
+                    who in scene.witnesses
+                    or plan.get("activity") != "window"
+                    or not window
+                    or window.room_id != plan["current_room_id"]
+                    or plan.get("event_id")
+                    or plan.get("coping")
+                    or plan.get("player", {}).get("reaction")
+                    or plan.get("social_peer_id")
+                    or plan.get("ball_partner_id")
+                ):
+                    continue
+                if not scene.witnesses and not any(
+                    row.get("detail") == scene.id for row in self.journal
+                ):
+                    self._log_journal(
+                        now,
+                        resident_id=who,
+                        resident_name=self.apartment.residents[who].name,
+                        room_id=window.room_id,
+                        event="resident_saw_rainbow",
+                        detail=scene.id,
+                    )
+                scene.witnesses[who] = now
 
     @callback
     def _tick(self, when: datetime) -> None:
@@ -271,14 +400,23 @@ class RoomRuntime(
         if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
         if self.events.active:
-            self.events.confirm(
-                now,
-                [
-                    plan
-                    for plan in plans
-                    if not self._onboarding_pinned(self.apartment.residents[plan["id"]])
-                ],
-            )
+            eligible = [
+                plan
+                for plan in plans
+                if not self._onboarding_pinned(self.apartment.residents[plan["id"]])
+            ]
+            self._confirm_rainbow(now, eligible)
+            pickups = self.events.confirm(now, eligible)
+            for scene in pickups:
+                actor = self.apartment.residents[scene.roles["lead"]]
+                self._log_journal(
+                    now,
+                    resident_id=actor.id,
+                    resident_name=actor.name,
+                    room_id=scene.room,
+                    event="resident_picked_paper",
+                    detail=scene.id,
+                )
         self._update_requests(now)
         if _subscribers(self.hass):
             self.request_forecast_check(now)

@@ -6,8 +6,11 @@ from hashlib import sha256
 
 from homeassistant.util import dt as dt_util
 
+from .paper import paper_sites
 from .parcel import parcel_sites
 
+PAPER_VISIT = 15
+PAPER_RETURN = 3
 PARCEL_APPROACH = 15
 PARCEL_UNPACK = 8
 PARCEL_FOLD = 6
@@ -121,6 +124,8 @@ class Scene:
 
     @property
     def transition(self):
+        if self.kind == "paper" and self.approaching is not None:
+            return self.approaching + PAPER_VISIT
         if self.opened is not None:
             return self.opened + PARCEL_UNPACK
         if self.approaching is not None:
@@ -134,6 +139,19 @@ class Scene:
         if not _number(self.started):
             return False
         phases = ("arrival", "active")
+        if self.kind == "rainbow" and self.phase == "fading":
+            phases = ("fading",)
+            shortest = 5
+        if self.kind == "paper":
+            phases = ("arrival", "active", "collecting", "returning")
+            if self.phase == "returning":
+                shortest = 5 + PAPER_VISIT + PAPER_RETURN
+                if (
+                    self.approaching is not None
+                    or not _number(self.ends)
+                    or self.ends > now + PAPER_RETURN
+                ):
+                    return False
         if self.opened is not None:
             if not (
                 self.kind == "parcel"
@@ -152,8 +170,9 @@ class Scene:
             if self.phase == "folding":
                 shortest = self.opened - self.started + PARCEL_UNPACK + PARCEL_FOLD
         elif self.approaching is not None and not (
-            self.kind == "parcel"
-            and self.phase == "active"
+            self.kind in ("parcel", "paper")
+            and self.phase
+            in (("active", "collecting") if self.kind == "paper" else ("active",))
             and _number(self.approaching)
             and self.started + 5 <= self.approaching <= now
         ):
@@ -288,7 +307,7 @@ class WorldEvents:
         for site in sorted(
             sites, key=lambda s: (s.observed, s.kind, s.target, s.signal)
         ):
-            if not site.valid(home):
+            if site.kind != "paper" and not site.valid(home):
                 continue
             if site.kind in TIMED:
                 if (
@@ -302,11 +321,18 @@ class WorldEvents:
                 or not 0 <= now - site.observed < 300
             ):
                 continue
-            token = _digest(world_id, site.kind, site.key, site.signal)
+            # A single window edge may reach multiple rooms. Consume failed
+            # landings too, before checking whether a desk was available.
+            token = (
+                _digest(world_id, site.kind, site.signal)
+                if site.kind == "paper"
+                else _digest(world_id, site.kind, site.key, site.signal)
+            )
             if token in self.consumed or len(self.consumed) >= 256:
                 continue
             self.consumed[token] = site.observed + 300
-            self._start(site, now, local, token)
+            if site.kind != "paper" or site.valid(home):
+                self._start(site, now, local, token)
         # One draw across both kinds, independent of furniture iteration order.
         slot = _slot(local)
         if slot <= self.slot or not 8 <= local.hour < 20:
@@ -317,11 +343,23 @@ class WorldEvents:
             site = Opportunity(*sorted(timed)[int(draw[8:], 16) % len(timed)])
             self._start(site, now, local, _digest(world_id, slot, site.key))
 
+    def fade_rainbow(self, now):
+        """Shorten the shared deadline once, including during arrival."""
+        for scene in self.active:
+            if scene.kind == "rainbow" and scene.started <= now < scene.ends - 5:
+                scene.phase = "fading"
+                scene.ends = now + 5
+                return True
+        return False
+
     def confirm(self, now, plans):
         """Replace roles from confirmed event actions only. Never infer from proximity."""
+        pickups = []
         taken = set()
         for scene in self.active:
-            if now < scene.started:
+            if now < scene.started or scene.phase == "returning":
+                continue
+            if scene.kind == "rainbow":
                 continue
             previous = scene.roles.copy()
             scene.roles.clear()
@@ -349,6 +387,20 @@ class WorldEvents:
                 scene.witnesses.setdefault(who, now)
             if scene.kind == "parcel":
                 self._confirm_parcel(scene, previous, now)
+            elif scene.kind == "paper":
+                if "companion" not in scene.roles:
+                    scene.phase = "collecting"
+                if not scene.roles:
+                    scene.approaching = None
+                elif scene.roles != previous or scene.approaching is None:
+                    scene.approaching = now
+                elif now >= scene.transition:
+                    scene.approaching = None
+                    if "lead" in scene.roles and now + PAPER_RETURN <= scene.ends:
+                        scene.phase = "returning"
+                        scene.ends = now + PAPER_RETURN
+                        pickups.append(scene)
+        return pickups
 
     @staticmethod
     def _confirm_parcel(scene, previous, now):
@@ -399,11 +451,23 @@ class WorldEvents:
         for scene in self.active.copy():
             if now < scene.started:
                 continue
-            if not scene.valid(home, now) or (
-                scene.kind == "parcel"
-                and not any(
-                    box == tuple(scene.offset)
-                    for box, _ in parcel_sites(home, home.spaces[scene.room], lamp)
+            if (
+                not scene.valid(home, now)
+                or (
+                    scene.kind == "paper"
+                    and not any(
+                        note == tuple(scene.offset)
+                        for note, _ in paper_sites(
+                            home, home.furniture[scene.target], lamp
+                        )
+                    )
+                )
+                or (
+                    scene.kind == "parcel"
+                    and not any(
+                        box == tuple(scene.offset)
+                        for box, _ in parcel_sites(home, home.spaces[scene.room], lamp)
+                    )
                 )
             ):
                 self.active.remove(scene)
@@ -511,20 +575,30 @@ class WorldEvents:
             ):
                 continue
             _clean_witnesses(scene, home, now)
-            # Only previously confirmed parcel actors can resume. The live plan
+            # Only previously confirmed floor event actors can resume. The live plan
             # rechecks availability and placement before displaying the role.
-            role = "companion" if scene.phase == "playing" else "lead"
+            role = (
+                "companion"
+                if scene.phase == "playing"
+                or (scene.kind == "paper" and scene.phase == "active")
+                else "lead"
+            )
             actor = scene.roles.get(role)
             scene.roles = (
                 {role: actor}
-                if scene.kind == "parcel"
+                if scene.kind in ("parcel", "paper")
+                and scene.phase != "returning"
                 and isinstance(actor, str)
                 and actor in scene.witnesses
                 else {}
             )
             scene.offset = tuple(scene.offset)
             scene.approaching = None
-            if scene.opened is None:
+            if scene.opened is None and scene.phase not in (
+                "collecting",
+                "returning",
+                "fading",
+            ):
                 scene.phase = "active" if now >= scene.transition else "arrival"
             state.active.append(scene)
         state.advance(home, now, lamp=lamp)

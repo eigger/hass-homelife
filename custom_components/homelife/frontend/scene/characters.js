@@ -238,8 +238,9 @@ export class SceneCharacterMethods {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
         if (!rig) continue;
-        const parcel = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && event.kind === "parcel");
-        rig.parcelPose = parcel ? member.event_role === "lead" ? "open" : member.kind === "cat" ? "curl" : "sniff" : null;
+        const prop = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && ["parcel", "paper"].includes(event.kind));
+        rig.parcelPose = !prop ? null : member.event_role === "lead" ? "open"
+          : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
         rig.watchingBird = Boolean(info.activity === "window" && member.event_id && member.opening_id &&
           room.events?.active?.some((event) => event.id === member.event_id && event.kind === "bird"));
         const peer = this.residentGroups.get(member.social_peer_id);
@@ -416,9 +417,9 @@ export class SceneCharacterMethods {
       } else if (!anchor) {
         goal = route.at(-1);
         const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);
-        const parcel = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && event.kind === "parcel");
-        if (parcel) {
-          yaw = Math.atan2(space.x + parcel.offset[0] - goal.x, space.y + parcel.offset[1] - goal.y);
+        const prop = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && ["parcel", "paper"].includes(event.kind));
+        if (prop) {
+          yaw = Math.atan2(space.x + prop.offset[0] - goal.x, space.y + prop.offset[1] - goal.y);
         } else if (opening) {
           const cell = wallCellOf(space, opening.side, opening.offset);
           const horizontal = cell.axis === "horizontal";

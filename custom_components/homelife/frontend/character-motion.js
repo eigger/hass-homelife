@@ -157,6 +157,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
     leg.rotation.x = walking || treadmill ? swing * 0.55 * direction
+      : active && rig.parcelPose === "paw" && index === 0 ? -.85 + (motion ? Math.sin(time * 7) * .44 : 0)
       : curled ? (index < 2 ? 1.35 : -1.25)
       : stretching ? (index < 2 ? -1.15 : 0.12)
       : climbing ? (index < 2 ? -1.3 + (motion ? Math.sin(time * 5 + phase) * 0.2 * direction : 0) : 0.3)
@@ -185,7 +186,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
     head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
     if (!curled) {
-      if (active && rig.parcelPose === "sniff") {
+      if (active && (rig.parcelPose === "sniff" || rig.parcelPose === "paw")) {
         head.position.set(0, .157, .12);
         head.rotation.set(.52 + (motion ? Math.sin(time * 8) * .09 : 0), 0, 0);
       } else if (active && activity === "groom") head.rotation.set(0.72 + chore * 0.22, -0.55, 0.22);

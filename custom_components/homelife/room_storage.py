@@ -81,6 +81,7 @@ class StorageMixin:
         self.events = WorldEvents()
         self._completed_turns: dict[str, int] = {}
         self.traces = []
+        self._rain_observation: tuple[str, float] | None = None
         self.weather_entity_id: str | None = None
         self.lamp_room_id: str | None = None
         self.lamp_position: tuple[int, int] | None = None
