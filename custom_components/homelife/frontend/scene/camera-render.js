@@ -106,16 +106,7 @@ export class SceneCameraRenderMethods {
   enterPlacementCamera(roomId) {
     const floor = this.interactiveFloors.find((f) => f.userData.roomId === roomId);
     if (!floor) return;
-    if (!this.savedCamera) {
-      this.savedCamera = {
-        lookTarget: this.targetLookTarget.clone(),
-        theta: this.targetTheta,
-        phi: this.targetPhi,
-        radius: this.targetRadius,
-        focusedRoomId: this.focusedRoomId,
-        isTopView: this.isTopView,
-      };
-    }
+    this.savedCamera ??= this.cameraPose();
     const s = floor.userData.space;
     this.isTopView = true;
     this.targetLookTarget.set(floor.position.x, 0.1, floor.position.z);
@@ -128,12 +119,63 @@ export class SceneCameraRenderMethods {
     if (!this.savedCamera) return;
     const saved = this.savedCamera;
     this.savedCamera = null;
+    this.restorePose(saved);
+  }
+
+  cameraPose() {
+    return {
+      lookTarget: this.targetLookTarget.clone(),
+      theta: this.targetTheta,
+      phi: this.targetPhi,
+      radius: this.targetRadius,
+      focusedRoomId: this.focusedRoomId,
+      isTopView: this.isTopView,
+    };
+  }
+
+  restorePose(saved) {
+    if (saved.focusedRoomId && !this.spacesById.has(saved.focusedRoomId)) {
+      this.showWholeHome();
+      return;
+    }
     this.targetLookTarget.copy(saved.lookTarget);
     this.targetTheta = saved.theta;
     this.targetPhi = saved.phi;
     this.targetRadius = saved.radius;
     this.focusedRoomId = saved.focusedRoomId;
     this.isTopView = saved.isTopView;
+  }
+
+  freezeCamera() {
+    this.snapCamera = false;
+    this.cameraMove = null;
+    this.targetLookTarget.copy(this.lookTarget);
+    this.targetTheta = this.theta;
+    this.targetPhi = this.phi;
+    this.targetRadius = this.radius;
+  }
+
+  _cameraEase(now, dt) {
+    if (this.snapCamera) {
+      this.snapCamera = false;
+      return 1;
+    }
+    const move = this.cameraMove;
+    if (!move) return 1 - Math.exp(-9 * Math.max(dt, 0));
+    if (!move.visible()) {
+      this.freezeCamera();
+      return 0;
+    }
+    const t = Math.max(0, (now - move.start) / move.duration);
+    if (t >= 1) {
+      this.cameraMove = null;
+      return 1;
+    }
+    // Apply the remaining fraction of the smoothstep, independent of render cadence.
+    const progress = t * t * (3 - 2 * t);
+    const ease = (progress - move.progress) / (1 - move.progress);
+    move.progress = progress;
+    return ease;
   }
 
   resetCamera() {
@@ -277,7 +319,7 @@ export class SceneCameraRenderMethods {
         !this.residentGroups.has(greeting.id) || this.residentGroups.get(greeting.id).reaction)) {
       this.viewerGreeting = null;
     }
-    const ease = 1 - Math.exp(-9 * Math.max(dt, 0));
+    const ease = this._cameraEase(now, dt);
     const previousTheta = this.theta;
     this.theta += (this.targetTheta - this.theta) * ease;
     if (this.theta !== previousTheta) this._updateSkyBackdropVisibility();

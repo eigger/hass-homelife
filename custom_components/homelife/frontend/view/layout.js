@@ -58,6 +58,7 @@ export const dioramaLayout = `
             <div class="resident-card-actions"><button type="button" data-diorama-action="toggle-thought" data-diorama-text="showThoughts" aria-pressed="true"></button><button type="button" data-diorama-action="focus-resident" data-diorama-text="focusResident"></button></div>
           </div>
         </section>
+        <button type="button" class="auto-camera" data-diorama-action="auto-camera" data-diorama-text="autoCamera" aria-pressed="false" hidden></button>
         <button type="button" class="viewing-toggle" data-diorama-action="viewing-mode" aria-pressed="false"></button>
         <div class="diorama-weather" role="status" data-diorama-title="lightingWeatherHint">
           <span class="weather-indicator" aria-hidden="true"></span>

@@ -233,7 +233,13 @@ export class ViewActionMethods {
       this.refresh();
       return;
     }
+    if (action === "auto-camera") {
+      if (this.director) this.endDirection();
+      else this.startDirection();
+      return;
+    }
     if (action === "viewing-mode") {
+      this.endDirection();
       this.viewingMode = !this.viewingMode;
       this.cancelViewerGreeting?.();
       this.wake();

@@ -763,6 +763,7 @@
   min-width: 0;
 }
 .mobile-editor-toggle { display: none; }
+.auto-camera,
 .viewing-toggle {
   position: absolute;
   z-index: 2;
@@ -776,10 +777,12 @@
   color: #f3f7fb;
   font: inherit;
 }
+.auto-camera { right: auto; left: 12px; }
+.auto-camera[aria-pressed="true"] { background: #145d50; border-color: #9ee5cc; }
 .diorama-hint { top: 112px; }
 .diorama-workspace:not([data-editing]) .diorama-hint { top: 164px; }
 .diorama-workspace[data-viewing] .live-residents,
-.diorama-workspace[data-viewing] .diorama-stage > :not(canvas):not(.viewing-toggle):not(.diorama-fallback) {
+.diorama-workspace[data-viewing] .diorama-stage > :not(canvas):not(.viewing-toggle):not(.auto-camera):not(.diorama-fallback) {
   display: none;
 }
 .diorama-workspace[data-viewing] .diorama-stage {
