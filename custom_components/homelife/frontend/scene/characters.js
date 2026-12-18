@@ -1,7 +1,7 @@
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { addGuitar } from "./hobby.js";
 import * as THREE from "../vendor/three.module.min.js";
-import { equipArtist, syncProjects } from "./projects.js";
+import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
@@ -230,6 +230,11 @@ export class SceneCharacterMethods {
         this.residentFocus = this.deferredResidentRoom = null;
       }
     }
+    // Re-reading a cached snapshot must never rewind a reaction.
+    if (Number.isFinite(room.event_time)) {
+      this.expressionClock = Math.max(this.expressionClock ?? -Infinity, room.event_time - performance.now() / 1000);
+    }
+    syncDisplays(this, world.works);
     syncProjects(this, world.residents ?? []);
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     // Conversation can start or stop without invalidating a seat or walking route.
@@ -241,8 +246,17 @@ export class SceneCharacterMethods {
         const prop = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && ["parcel", "paper"].includes(event.kind));
         rig.parcelPose = !prop ? null : member.event_role === "lead" ? "open"
           : member.kind !== "cat" ? "sniff" : prop.kind === "paper" ? "paw" : "curl";
-        rig.watchingBird = Boolean(info.activity === "window" && member.event_id && member.opening_id &&
-          room.events?.active?.some((event) => event.id === member.event_id && event.kind === "bird"));
+        info.mood = member.mood;
+        const bird = info.activity === "window" && member.activity === "window" && member.event_id &&
+          this.windowEvents?.get("bird" + member.event_id);
+        info.bird = bird && bird.data.target === member.opening_id && bird.data.room === member.current_room_id ? bird : null;
+        const witnessed = info.bird?.data.witnesses?.[member.id];
+        info.discovery = witnessed >= info.bird?.data.started && witnessed <= room.event_time ? witnessed : null;
+        info.work = null;
+        for (const work of world.works ?? []) {
+          if (work.id && work.author === member.id && Number.isFinite(work.created_at) &&
+              work.created_at <= room.event_time && (!info.work || work.created_at > info.work.created_at)) info.work = work;
+        }
         const peer = this.residentGroups.get(member.social_peer_id);
         rig.talking = Boolean(peer);
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;

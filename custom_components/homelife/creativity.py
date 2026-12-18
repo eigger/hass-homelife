@@ -9,6 +9,7 @@ if TYPE_CHECKING:
 
 SECOND = 1_000_000
 HISTORY = 6
+STORAGE_LIMIT = 48
 FIELDS = ("writing", "art")
 TOPICS = ("home", "morning", "evening")
 
@@ -312,6 +313,29 @@ def _record(state, work):
     state.sequence = max(state.sequence, state.completed)
 
 
+def display_slots(home):
+    occupied = {work["display"] for work in home.works.values()}
+    return [
+        item.id
+        for item in home.furniture.values()
+        if item.kind == "desk" and item.id not in occupied
+    ]
+
+
+def tidy_works(home):
+    """Release lost displays and return evicted works for the household journal."""
+    ordinary = []
+    for work in home.works.values():
+        if not _available(home, work["display"], TASKS[work["kind"]]):
+            work["display"] = None
+        if not work["display"] and not (
+            work["first"] and work["author"] in home.residents
+        ):
+            ordinary.append(work)
+    ordinary.sort(key=lambda work: (work["created_at"], work["id"]))
+    return [home.works.pop(work["id"]) for work in ordinary[:-STORAGE_LIMIT]]
+
+
 def _finish(home, member, goal, at):
     state = member.creative
     reward = 2 if goal.kind in state.learned else 4
@@ -329,7 +353,10 @@ def _finish(home, member, goal, at):
             "cause": goal.cause,
             "version": 1,
             "seed": _seed("work:" + goal.id),
-            "display": None,
+            "first": state.completed == 0,
+            "display": next(iter(display_slots(home)), None)
+            if home.auto_display
+            else None,
             "skill_after": min(100, state.skill[goal.field] + reward),
         },
     )
@@ -420,11 +447,17 @@ def restore_works(home: Apartment, raw) -> None:
             "cause": work["cause"][:128],
             "display": desk,
             "result": TASKS[kind].result,
-            "version": _number(work.get("version"), 1) or 1,
+            "version": _number(work.get("version"), 0, 2**31 - 1),
             "seed": _number(work.get("seed"), _seed("work:" + key), 2**48 - 1),
             "skill_after": _number(work.get("skill_after")),
         }
+    protected = set()
     for work in sorted(home.works.values(), key=lambda row: row["sequence"]):
+        author = work["author"]
+        work["first"] = author not in protected and (
+            work["sequence"] == 1 or raw[work["id"]].get("first") is True
+        )
+        protected.add(author)
         if member := home.residents.get(work["author"]):
             _record(member.creative, work)
     for member in home.residents.values():

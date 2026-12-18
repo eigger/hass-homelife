@@ -433,6 +433,11 @@ export class SceneInteractionMethods {
       for (const { object } of hits) {
         const pick = object.userData.pick;
         if (!pick || !isObjectVisible(object)) continue;
+        // An enlarged device target can enclose the whole desk frame.
+        if (!this.editMode && ["lamp", "fixture", "furniture", "opening"].includes(pick.type)) {
+          const frame = hits.find(hit => hit.object.userData.pick?.type === "work" && isObjectVisible(hit.object));
+          if (frame) return frame.object.userData.pick;
+        }
         // Only look through the hit pad of the event's own window.
         if (opening) {
           if (pick.type === "opening" && pick.id === opening.id) continue;
@@ -440,7 +445,7 @@ export class SceneInteractionMethods {
         }
         if (pick.type === "opening" && this.windowEvents?.size && !this.editMode) {
           opening = pick;
-        } else if (this.editMode && (pick.type === "bird" || pick.type === "feather")) {
+        } else if (this.editMode && ["bird", "feather", "work"].includes(pick.type)) {
           continue;
         } else return pick;
       }

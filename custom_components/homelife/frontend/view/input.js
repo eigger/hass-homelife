@@ -74,7 +74,7 @@ export class ViewInputMethods {
         press.start(null);
         if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
-          if (hit?.type === "paper" || hit?.type === "parcel" || hit?.type === "bird" || hit?.type === "feather") pressedEvent = hit;
+          if (["paper", "parcel", "bird", "feather", "work"].includes(hit?.type)) pressedEvent = hit;
           if (!this.mode && this.editing && this.editTab === "rooms") {
             const roomId = this.renderer.roomAt(event.clientX, event.clientY);
             if (this.movableRoomDoor(roomId)) roomMoveCandidate = roomId;
@@ -324,7 +324,7 @@ export class ViewInputMethods {
       return;
     }
     const hit = this.renderer.pickAt(clientX, clientY);
-    // A moving bird or expiring trace must never release onto a linked device.
+    // A moving or removed prop must never release onto a linked device.
     if (pressedEvent && (hit?.type !== pressedEvent.type || hit.id !== pressedEvent.id)) return;
     if (this.editing && hit && hit.type !== "book") this.objectCatalogOpen = false;
     if (!this.editing && this.residentCardOpen && hit?.type !== "resident") {
@@ -345,6 +345,10 @@ export class ViewInputMethods {
         this.updateEntityBadge();
         this.wake();
       }
+      return;
+    }
+    if (hit.type === "work") {
+      if (!this.editing && !this.viewingMode) this.openWork(hit.id);
       return;
     }
     if (hit.type === "book") {

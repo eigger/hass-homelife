@@ -180,6 +180,7 @@ class StorageMixin:
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
+        self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
         self._memory_observations = {}
         marker = saved.get("season_marker")

@@ -310,7 +310,7 @@ function buildHuman(g, kind, accentColor) {
       receive: false,
     });
   }
-  addSmile(g, eyeY - 0.028, 0.092, 0.013, "#a86157", 0.0021);
+  rig.smile = addSmile(g, eyeY - 0.028, 0.092, 0.013, "#a86157", 0.0021);
 
   // Smooth continuous vertex-sculpted hairstyle
   const hairStyle = kind === "person_cozy"
@@ -608,6 +608,8 @@ function buildMori(g, accentColor, readingBook) {
     addEye(g, rig.eyes, ex, 0.16, 0.132, { radius: 0.015, eyeMat: darkMat, sx: 0.95, sy: 1.1, sz: 0.7 });
     addCheek(g, ex * 1.6, 0.13, 0.128, ex < 0 ? -0.25 : 0.25, 0.02, "#f39d89");
   }
+  rig.smile = addSmile(g, 0.127, 0.138, 0.018, "#594636", 0.003);
+  rig.smile.visible = false;
   addPart(g, new THREE.CylinderGeometry(0.01, 0.013, 0.085, 10), stdMat("#5e8744", 0.7), 0, 0.31, 0);
   for (const [lx, rot] of [[-0.042, 0.45], [0.042, -0.45]]) {
     const leaf = addPart(g, new THREE.SphereGeometry(0.04, 12, 10), moriMat, lx, 0.35, 0, { sx: 1.3, sy: 0.38, sz: 0.75, rz: rot });

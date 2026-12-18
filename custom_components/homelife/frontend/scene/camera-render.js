@@ -259,7 +259,19 @@ export class SceneCameraRenderMethods {
     }, 15000);
   }
 
+  _express(id, info, now, motion) {
+    if (this.viewerGreeting?.id === id) {
+      applyViewerGreeting(info, this.viewerGreeting, this.camera, now, motion);
+      return;
+    }
+    const time = now / 1000;
+    const gesture = applyResidentGesture(info, time, this.residentFocus?.id === id,
+      this.musicRooms?.has(info.currentRoomId), motion, this.expressionClock + time);
+    if (!motion && gesture) this.expressionActive = true;
+  }
+
   render(now, dt, animateMotion) {
+    this.expressionActive = false;
     const greeting = this.viewerGreeting;
     if (greeting && (now >= greeting.start + greeting.duration ||
         !this.residentGroups.has(greeting.id) || this.residentGroups.get(greeting.id).reaction)) {
@@ -332,7 +344,7 @@ export class SceneCameraRenderMethods {
     animatePaper(this, now, animateMotion);
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
-        resetGestureAxes(info.group.userData.rig);
+        resetGestureAxes(info.group.userData.rig, info);
         info.group.position.y = info.walk ? 0.02 : info.baseY;
         info.arrivalPose = null;
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
@@ -340,7 +352,7 @@ export class SceneCameraRenderMethods {
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false });
-        if (this.viewerGreeting?.id === id) applyViewerGreeting(info, this.viewerGreeting, this.camera, now, false);
+        this._express(id, info, now, false);
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
@@ -366,10 +378,9 @@ export class SceneCameraRenderMethods {
           info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
         }
         const rig = info.group.userData.rig;
-        resetGestureAxes(rig);
+        resetGestureAxes(rig, info);
         applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength });
-        if (this.viewerGreeting?.id === id) applyViewerGreeting(info, this.viewerGreeting, this.camera, now, true);
-        else applyResidentGesture(info, t, selected, this.musicRooms?.has(info.currentRoomId));
+        this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           pose.elapsed += dt;

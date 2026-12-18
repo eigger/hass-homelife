@@ -361,6 +361,8 @@ class WorldEvents:
                 continue
             if scene.kind == "rainbow":
                 continue
+            if scene.kind == "rainbow":
+                continue
             previous = scene.roles.copy()
             scene.roles.clear()
             if scene.phase == "arrival" or not scene.started + 5 <= now < scene.ends:
