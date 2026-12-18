@@ -2251,6 +2251,43 @@ test("panel auto camera frames a bird, hands off mid-flight and respects reduced
       return { key, zoomed, stopped: !v.director && !s.cameraMove, selected: !!s.residentFocus || !!s.viewerGreeting };
     });
     assert.deepEqual(handoff, { key: "event/v", zoomed: true, stopped: true, selected: false });
+    const manual = await page.evaluate(() => {
+      const v = document.querySelector("homelife-panel").diorama;
+      const s = v.renderer;
+      const pointer = (type, pointerId, clientX) => v.canvas.dispatchEvent(
+        new PointerEvent(type, { pointerId, clientX, clientY: 130, button: 0, pointerType: "touch" }));
+      v.startDirection();
+      pointer("pointerdown", 1, 100);
+      pointer("pointermove", 1, 125);
+      const drag = !v.director && !s.cameraMove;
+      pointer("pointerup", 1, 125);
+      v.startDirection();
+      pointer("pointerdown", 2, 100);
+      pointer("pointerdown", 3, 200);
+      pointer("pointermove", 3, 220);
+      pointer("pointerup", 2, 100);
+      pointer("pointerup", 3, 220);
+      const pinch = !v.director && !s.cameraMove;
+      const { state, publish } = window.fixture;
+      state.events.active[0].witnesses = {};
+      publish();
+      s.showWholeHome();
+      v.startDirection();
+      const bird = s.windowEvents.get("birdv").group;
+      if (!s.cameraMove) return { drag, pinch };
+      s.render(s.cameraMove.start + 2100, .1, true);
+      s.render(performance.now(), .1, false);
+      const visible = bird.visible && bird.parent.scale.y > .95;
+      v.endDirection();
+      v.startDirection();
+      const moving = !!s.cameraMove;
+      state.events.active = [];
+      publish();
+      const cancelled = !s.cameraMove && !s.isSettling();
+      v.endDirection();
+      return { drag, pinch, visible, moving, cancelled };
+    });
+    assert.deepEqual(manual, { drag: true, pinch: true, visible: true, moving: true, cancelled: true });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => {
       const v = document.querySelector("homelife-panel").diorama;
@@ -2272,6 +2309,13 @@ test("panel auto camera frames a bird, hands off mid-flight and respects reduced
     await panel.locator(".viewing-toggle").click();
     assert.equal(await auto.isVisible(), false);
     assert.equal(await auto.getAttribute("aria-pressed"), "false");
+    await panel.locator(".viewing-toggle").click();
+    await auto.click();
+    assert.equal(await page.evaluate(() => {
+      const v = document.querySelector("homelife-panel").diorama;
+      v.setEditing(true);
+      return !v.director && !v.viewingMode && !v.renderer.cameraMove;
+    }), true);
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

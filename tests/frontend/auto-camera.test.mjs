@@ -99,3 +99,26 @@ test("timed interpolation freezes at the actual pose and deleted rooms restore t
   assert.equal(s.focusedRoomId, null);
   assert.equal(s.targetRadius, 15);
 });
+
+test("a parcel and rainbow require corresponding visible models, including in an empty house", () => {
+  const { room, scene, shots } = fixture();
+  room.apartment.residents = [];
+  const parcel = { id: "box", kind: "parcel", room: "A", started: 90, ends: 180 };
+  const rainbow = { ...parcel, id: "arc", kind: "rainbow" };
+  room.events.active = [parcel, rainbow];
+  assert.deepEqual(shots(), []);
+  scene.parcel = { data: parcel, group: new THREE.Group() };
+  scene.rainbow = new THREE.Group();
+  scene.rainbow.userData.event = rainbow;
+  assert.deepEqual(shots().map(s => s.key), ["event/box", "event/arc"]);
+  scene.rainbow.visible = false;
+  scene.parcel.group.visible = false;
+  assert.deepEqual(shots(), []);
+});
+
+test("a visible priority scene does not send the camera to an unrelated quiet room", () => {
+  const shots = [{ key: "event/v", rank: 2 }, { key: "room/B", rank: 4 }];
+  assert.equal(chooseShot([], shots, 0, s => s.key === "event/v"), undefined);
+  const history = [{ key: "event/v", at: 0, until: 14000 }];
+  assert.equal(chooseShot(history, shots, 15000), undefined);
+});

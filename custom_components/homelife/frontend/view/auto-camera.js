@@ -83,7 +83,8 @@ export function chooseShot(history, shots, now, alreadyFramed = () => false) {
   const last = history.at(-1);
   if (now < nextTransition(history)) return;
   // Keep a quiet room stable instead of touring the house on every timer tick.
-  return shots.find(shot => !(last && shot.rank === 4) && !history.some(h => h.key === shot.key) && !alreadyFramed(shot));
+  const eligible = shots.filter(shot => !(last && shot.rank === 4) && !history.some(h => h.key === shot.key));
+  return eligible.find(shot => shot.rank === eligible[0].rank && !alreadyFramed(shot));
 }
 
 function frameShot(scene, shot) {
@@ -150,17 +151,16 @@ export class AutoCameraMethods {
     const duration = this.reducedMotion.matches ? 0 : MOVE;
     if (!duration && !explicit) return;
     const move = scene.cameraMove;
+    const wait = nextTransition(d.history) - now;
+    if (resumed && wait > 0) d.timer = setTimeout(() => this.directCamera(), wait + 1);
+    if (!move && wait > 0) return;
     const shots = cameraShots(scene, this.room, now, move ? Math.max(0, move.start + MOVE - now) : duration);
     if (move) {
       const current = shots.find(s => s.key === move.key && s.roomId === move.roomId);
       if (!current) scene.freezeCamera();
       else move.visible = () => current.groups.every(shown);
     }
-    const wait = nextTransition(d.history) - now;
-    if (wait > 0) {
-      if (resumed) d.timer = setTimeout(() => this.directCamera(), wait + 1);
-      return;
-    }
+    if (wait > 0) return;
     const shot = chooseShot(d.history, shots, now, candidate =>
       scene.focusedRoomId === candidate.roomId && !scene.isTopView &&
       candidate.groups.every(group => scene._projectWorldPoint(group.getWorldPosition(new THREE.Vector3()))?.visible));
