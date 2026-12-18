@@ -427,12 +427,16 @@ class RoomRuntime(
         if _subscribers(self.hass):
             self.request_forecast_check(now)
         self._schedule_and_publish(now)
-        if previous_talk != self.conversations.dump() or before != self.events.dump() or any(
-            previous_needs.get(member.id) is None
-            or int(member.needs_updated_at // STEP)
-            > int(previous_needs[member.id] // STEP)
-            for member in self.apartment.residents.values()
-            if member.needs_updated_at is not None
+        if (
+            previous_talk != self.conversations.dump()
+            or before != self.events.dump()
+            or any(
+                previous_needs.get(member.id) is None
+                or int(member.needs_updated_at // STEP)
+                > int(previous_needs[member.id] // STEP)
+                for member in self.apartment.residents.values()
+                if member.needs_updated_at is not None
+            )
         ):
             self.store.async_delay_save(self._storage_data, 1)
 

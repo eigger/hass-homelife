@@ -181,7 +181,9 @@ class StorageMixin:
         self.events = WorldEvents.restore(
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )
-        self.conversations = Conversations.restore(saved.get("conversations"), apartment, now)
+        self.conversations = Conversations.restore(
+            saved.get("conversations"), apartment, now
+        )
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]

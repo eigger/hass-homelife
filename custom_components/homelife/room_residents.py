@@ -261,7 +261,10 @@ class ResidentsMixin:
             plans = self._plan_residents(now)
         else:
             plans = self._evaluate_residents(
-                now, self._lit_rooms(), update_plan=True, conversation_turn=conversation_turn
+                now,
+                self._lit_rooms(),
+                update_plan=True,
+                conversation_turn=conversation_turn,
             )
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
