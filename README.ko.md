@@ -91,7 +91,8 @@ quality: balanced       # 선택 사항. 그래픽 품질 (low, balanced, high)
 
 1. **설정 → 기기 및 서비스 → HomeLife → 구성**에서 **관리자용 LLM 및 MCP 진단 허용**을 켭니다. 기본값은 꺼짐입니다.
 2. HA의 [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) 통합을 추가하고 MCP 클라이언트에서 `https://<HA 호스트>/api/mcp/homelife`에 활성 관리자 계정으로 로그인합니다.
-3. 도구 목록에서 `get_diagnostics`를 인자 없이 호출합니다. 현재는 연결과 권한만 확인하므로 `data.ready`가 `false`이고 `revision`과 `observed_at`이 `null`이면 정상입니다. 집을 조회하거나 시간을 진행하지 않습니다.
+3. `get_diagnostics`를 인자 없이 호출합니다. 첫 정상 틱 전에는 `data.ready`가 `false`입니다. 조회로 시간이 진행되지는 않습니다.
+4. 준비되면 `get_world`에서 ID를 찾아 `get_resident`, `get_relationships`, `get_events`, `get_memories`, `get_bindings`로 조회합니다. 같은 시점의 정보를 보려면 응답의 `revision`을 다음 호출에 전달합니다. `revision_changed`가 나오면 첫 페이지부터 다시 조회합니다. [도구와 인자](docs/MCP-DESIGN.md#4-도구-계약)
 
 HA 2026.9.3에서는 읽기 전용 주석이 표시되지 않습니다. 2026.10.4에서는 주석을 제공합니다. 공용 `/api/mcp`에서는 선택한 API에 따라 도구 이름에 접두어가 붙거나 다른 도구가 함께 표시될 수 있습니다. 진단을 끄면 기존 연결의 호출도 거부됩니다.
 

@@ -91,7 +91,8 @@ The administrator-only card is read-only. It shows the live diorama and resident
 
 1. In **Settings → Devices & services → HomeLife → Configure**, turn on **Allow LLM and MCP diagnostics for administrators**. It is off by default.
 2. Add the [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) integration in Home Assistant. Connect your MCP client to `https://<HA host>/api/mcp/homelife` and sign in with an active administrator account.
-3. List the tools and call `get_diagnostics` with no arguments. This release checks connectivity and access only. Expect `data.ready` to be `false` and both `revision` and `observed_at` to be `null`. The call neither samples nor advances the home.
+3. Call `get_diagnostics` without arguments. Until the first normal tick, `data.ready` is `false`. Calls never advance the home.
+4. Once ready, find IDs with `get_world` and inspect them with `get_resident`, `get_relationships`, `get_events`, `get_memories` or `get_bindings`. Pass the returned `revision` to keep reads on the same tick. On `revision_changed`, start again from the first page. [Tools and arguments](docs/MCP-DESIGN.md#4-도구-계약)
 
 HA 2026.9.3 omits read-only annotations. HA 2026.10.4 includes them. The shared `/api/mcp` endpoint may prefix tool names and include other tools depending on the selected APIs. Turning diagnostics off also blocks calls from existing connections.
 

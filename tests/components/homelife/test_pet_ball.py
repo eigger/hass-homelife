@@ -644,7 +644,9 @@ def test_direct_throw(hass, monkeypatch):
     for x, y in [(0, 0), (30, 40), (plans[0]["x"], plans[0]["y"])]:
         with pytest.raises(HomeAssistantError, match="ball_unavailable"):
             runtime.async_throw_ball("home", x, y)
+    runtime.observation = object()
     runtime.async_throw_ball("home", 85, 85)
+    assert runtime.observation is None
     with pytest.raises(HomeAssistantError, match="ball_unavailable"):
         runtime.async_throw_ball("home", 80, 80)
     assert published == [now]

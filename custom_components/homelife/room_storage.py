@@ -128,6 +128,7 @@ class StorageMixin:
             self._match_unlinked_room_areas()
             self._watch_light()
             self._advance_world(now)
+            self.observation = None
             self._schedule_and_publish(now)
             await self.store.async_save(self._storage_data())
         finally:
