@@ -91,7 +91,12 @@ test("Mori's projects follow the desk and clear on handover and completion", asy
         for (const stage of stages) {
           Object.assign(mori.project.goal, { kind, stage });
           publish();
-          rows.push([paper()?.name, paper()?.children.length, !!renderer.residentGroups.get("mori").group.userData.rig.instrument]);
+          const artist = renderer.residentGroups.get("mori");
+          const rig = artist.group.userData.rig;
+          renderer.greetResident("mori");
+          renderer.render(performance.now() + 350, 0, true);
+          rows.push([paper()?.name, paper()?.children.length, rig.instrument?.parent === rig.arms[1] &&
+            rig.instrument.visible && rig.arms[1].rotation.x < -1 && rig.arms[1].rotation.z === 0]);
         }
         Object.assign(mori, { activity: "rest", furniture_id: null, furniture_kind: null });
         mori.project.goal.reason = "busy";
@@ -1975,7 +1980,7 @@ test("bird visit follows the window and a feather consumes the bound window tap"
       const view = document.querySelector("homelife-panel").diorama;
       const scene = view.renderer;
       const { apartment } = state;
-      const visit = { kind: "bird", id: "v", room: "kitchen", target: "w", started: 100, transition: 105, ends: 400, seed: 12 };
+      const visit = { kind: "bird", id: "v", room: "kitchen", target: "w", witnesses: { cat1: 149 }, started: 100, transition: 105, ends: 400, seed: 12 };
       apartment.openings = [{ id: "w", room_id: "kitchen", side: "north", offset: 0, kind: "window" }];
       apartment.bindings["opening:w"] = { domain: "switch", entity_id: "switch.test", state: "off" };
       Object.assign(apartment.residents[0], { activity: "window", opening_id: "w", event_id: "v", x: 25, y: 18 });
@@ -1986,7 +1991,13 @@ test("bird visit follows the window and a feather consumes the bound window tap"
       frame();
       const bird = scene.windowEvents.get("birdv").group;
       const outside = bird.position.z < 0 && bird.visible;
-      const watching = scene.residentGroups.get("cat1").group.userData.rig.watchingBird;
+      const cat = scene.residentGroups.get("cat1").group.userData.rig;
+      const watching = cat.watchingBird;
+      const alert = cat.eyes[0].mesh.scale.y;
+      scene.render(performance.now() + 4000, 0, false);
+      const noticed = alert > cat.eyes[0].mesh.scale.y;
+      scene.render(performance.now() + 260000, 0, false);
+      const expired = !cat.watchingBird && cat.ears[0].scale.y === 1;
       state.event_time = 410;
       state.events = { active: [], traces: [{ id: "v", room: "kitchen", target: "w", started: 100, kind: "feather", witnesses: { cat1: 110 }, expires: 22000 }] };
       publish();
@@ -2008,11 +2019,11 @@ test("bird visit follows the window and a feather consumes the bound window tap"
       apartment.openings = [];
       state.events.traces = [];
       publish();
-      return { outside, watching, selected, badge, rotated, hidden, cleaned: !bird.parent && !scene.windowEvents.size,
+      return { outside, watching, noticed, expired, selected, badge, rotated, hidden, cleaned: !bird.parent && !scene.windowEvents.size,
         toggled: calls.some(({ type }) => type === "homelife/toggle_object") };
     });
     assert.match(result.badge, /Bird at the window.*Nabi/);
-    assert.deepEqual(result, { outside: true, watching: true, selected: "feather", badge: result.badge,
+    assert.deepEqual(result, { outside: true, watching: true, noticed: true, expired: true, selected: "feather", badge: result.badge,
       rotated: true, hidden: true, cleaned: true, toggled: false });
   } finally {
     await browser.close();
@@ -2079,6 +2090,7 @@ test("works survive storage and redisplay with the same print on panel and card"
       await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
       await page.evaluate(() => {
         const { state, publish } = window.fixture;
+        state.event_time = 45001;
         // First completion from creative_home / find_work at t=45000.
         const work = { id: "mori:1", author: "mori", name: "Mori", created_at: 45000, kind: "memo",
           result: "text", topic: "evening", cause: "daily", version: 1, seed: 158494477751416,
@@ -2093,6 +2105,22 @@ test("works survive storage and redisplay with the same print on panel and card"
       const panel = page.locator("homelife-panel");
       await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.furnitureGroups?.get("starter_desk"));
       await page.waitForFunction(() => document.querySelector("homelife-card").renderer?.furnitureGroups?.get("starter_desk"));
+      const reactions = await page.evaluate(() => {
+        const before = JSON.stringify(window.fixture.state.apartment.residents);
+        const scenes = [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+        const smiles = scenes.map(scene => {
+          scene.viewerGreeting = null;
+          const rig = scene.residentGroups.get("mori").group.userData.rig;
+          const now = (45001 - scene.expressionClock) * 1000;
+          scene.render(now, 0, false);
+          const happy = rig.smile.visible && scene.expressionActive;
+          scene.setResidents(window.fixture.state);
+          scene.render(now + 60000, 0, false);
+          return happy && !rig.smile.visible;
+        });
+        return [...smiles, before === JSON.stringify(window.fixture.state.apartment.residents)];
+      });
+      assert.deepEqual(reactions, [true, true, true]);
       const hit = await page.evaluate(() => {
         const d = document.querySelector("homelife-panel").diorama;
         const scene = d.renderer;
