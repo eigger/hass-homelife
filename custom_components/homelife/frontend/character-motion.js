@@ -27,6 +27,9 @@ function washArm(index, step, moving, time, phase) {
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
   if (!rig) return;
+  const tool = ["household_take_tool", "household_clean_floor", "household_return_tool"].includes(activity);
+  const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
+  const laundry = carrying || ["household_collect", "household_fold", "household_choose_outfit"].includes(activity);
   const active = !walking && !sleeping && !focused;
   const creating = active && activity === "create" && rig.stroke;
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
@@ -93,7 +96,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.root) rig.root.rotation.z = activity === "household_music" && motion && !walking && !focused ? Math.sin(time * 2.8 + phase) * 0.09 : 0;
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
-    rig.prop.visible = !walking || Boolean(cleaning) || coffee;
+    rig.prop.visible = activity === "household_return_tool" ? walking
+      : !walking || Boolean(cleaning) || coffee || carrying;
     if (activity === "shared_clear") {
       rig.prop.position.set(0, 0.23, 0.145 + chore * 0.035);
     } else if (activity === "shared_console") {
@@ -107,7 +111,11 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     } else if (activity === "household_bag" || activity === "household_shoes") {
       const shift = motion && !focused ? (1 + Math.sin(time * 2 + phase)) / 2 : 0.5;
       rig.prop.position.set(0, 0.13 + shift * 0.09, 0.09 + shift * 0.09);
-    } else if (activity === "sweep") {
+    } else if (laundry) {
+      const lift = activity === "household_hang" || activity === "household_choose_outfit";
+      rig.prop.position.set(0, (lift && !walking ? 0.31 : 0.17) + chore * 0.04, 0.145);
+      rig.prop.rotation.x = activity === "household_fold" ? chore * 0.7 : 0;
+    } else if (tool || activity === "sweep") {
       rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
       rig.prop.rotation.y = chore * 0.36;
     } else if (activity === "refill_bowl" || activity === "refill_water") {
@@ -243,7 +251,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
-    arm.rotation.x = (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+    arm.rotation.x = carrying && walking ? -1.1
+      : (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : creating ? (index ? -1.32 + (motion ? Math.sin(time * creating.rate + phase) * creating.range : 0) : -1.06)
       : activity === "shared_console" ? -1.12 + chore * (index ? 0.09 : -0.09)
       : activity === "shared_move" ? (index ? -1.52 + chore * 0.23 : -0.72)
@@ -263,7 +272,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : waiting ? (index === 1 ? -1.15 : -0.35)
       : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
       : cooling && index === 1 ? -1.9 + chore * 0.22
-      : activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
+      : activity === "household_open_shade" || activity === "household_close_shade" ? -2 + chore * 0.32
+      : laundry ? (activity === "household_hang" || activity === "household_choose_outfit" ? -1.85 : -1.05) + chore * 0.28
+      : tool || activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
       : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
       : mirror && !sleeping ? mirrorArm(index, step, motion && !focused, time, phase)
       : washing && !sleeping ? washArm(index, wash, motion && !focused, time, phase)

@@ -218,6 +218,7 @@ export class SceneFurnitureMethods {
         liveTarget = { kind: "air_purifier", topRingMat, breezeGroup };
         g.scale.set(targetW / 0.38, 1, targetD / 0.38);
       } else if (kind === "washer") {
+        g.userData.residentAnchor = { x: 0, y: 0, z: 0.54, yaw: Math.PI };
         if (!ghost) this._addShadowBlob(g, 0.62, 0.58, 0, 0, 0.62);
         this._addRoundedBox(g, 0.54, 0.68, 0.52, 0, 0.34, 0, this._stdMat("#f2f4f5", 0.45), 0.045);
         const rim = new THREE.Mesh(
