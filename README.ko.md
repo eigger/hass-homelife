@@ -94,6 +94,7 @@ quality: balanced       # 선택 사항. 그래픽 품질 (low, balanced, high)
 3. `get_diagnostics`를 인자 없이 호출합니다. 첫 정상 틱 전에는 `data.ready`가 `false`입니다. 조회로 시간이 진행되지는 않습니다.
 4. 준비되면 `get_world`에서 ID를 찾아 `get_resident`, `get_relationships`, `get_events`, `get_memories`, `get_bindings`로 조회합니다. 같은 시점의 정보를 보려면 응답의 `revision`을 다음 호출에 전달합니다. `revision_changed`가 나오면 첫 페이지부터 다시 조회합니다. [도구와 인자](docs/MCP-DESIGN.md#4-도구-계약)
 5. `explain_behavior`에 `resident_id`를 전달하면 최근 결정 근거를 확인할 수 있습니다. 이전 결정을 다시 보려면 응답에서 받은 `decision_id`도 전달합니다. 주민별 최근 8회만 보관합니다.
+6. `get_occupancy`로 좌석과 공 예약을 확인하고 `validate_world`로 사라진 목표, 점유 충돌, 만료된 예약을 찾습니다. 두 도구 모두 `room_id`로 방을 지정할 수 있습니다.
 
 HA 2026.9.3에서는 읽기 전용 주석이 표시되지 않습니다. 2026.10.4에서는 주석을 제공합니다. 공용 `/api/mcp`에서는 선택한 API에 따라 도구 이름에 접두어가 붙거나 다른 도구가 함께 표시될 수 있습니다. 진단을 끄면 기존 연결의 호출도 거부됩니다.
 

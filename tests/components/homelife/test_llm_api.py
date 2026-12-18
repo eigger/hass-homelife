@@ -3,6 +3,7 @@
 import json
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -13,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from probatio import to_openapi
 
 from custom_components.homelife.const import CONF_DIAGNOSTICS, DOMAIN, WorldPreset
+from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.world_events import Scene
 
@@ -234,7 +236,7 @@ async def test_world(api, entry, hass):
     info = await _read(api, "get_diagnostics")
     revision = info["revision"]
     assert info["data"]["ready"]
-    assert len(info["data"]["features"]) == 8
+    assert len(info["data"]["features"]) == 10
     for tool in api.tools:
         schema = to_openapi(
             tool.parameters,
@@ -502,6 +504,73 @@ async def test_seat_evidence(api, entry, hass, freezer):
     assert last["evaluation_order"] == 3
     assert {"reason": "seats_full", "target_id": "sofa"} in last["checks"]
     assert last["plan"]["furniture_id"] != "sofa"
+    params = dict(room_id="home", furniture_id="sofa", limit=1)
+    first = (await _read(api, "get_occupancy", **params))["data"]
+    second = (await _read(api, "get_occupancy", **params, cursor=first["next_cursor"]))[
+        "data"
+    ]
+    places = first["items"] + second["items"]
+    assert [r["seat_index"] for r in places] == [0, 1]
+    assert {r["occupants"][0]["resident_id"] for r in places} == {"a", "b"}
+    assert not (await _read(api, "validate_world"))["data"]["items"]
+    with pytest.raises(HomeAssistantError, match="not_found"):
+        await _read(api, "get_occupancy", furniture_id="unknown")
+    with pytest.raises(HomeAssistantError, match="invalid_arguments"):
+        await _read(api, "validate_world", cursor=first["next_cursor"])
+
+    original = room.observation
+    views = json.loads(original.payload)
+    steps = views["occupancy"]["steps"]
+    steps["b"]["seat_index"] = steps["a"]["seat_index"]
+    views["get_resident"]["c"]["furniture_id"] = "deleted"
+    room.observation = replace(original, payload=json.dumps(views))
+    issues = (await _read(api, "validate_world", room_id="home"))["data"]["items"]
+    conflict, missing = issues
+    assert conflict["code"] == "duplicate_occupancy"
+    assert conflict["furniture_id"] == "sofa"
+    assert {r["resident_id"] for r in conflict["occupants"]} == {"a", "b"}
+    assert missing["code"] == "invalid_reference"
+    assert missing["target_id"] == "deleted" and missing["resident_id"] == "c"
+    assert json.loads(room.observation.payload) == views
+    steps["a"]["seat_index"] = 2
+    views["get_resident"]["c"]["furniture_id"] = None
+    room.observation = replace(original, payload=json.dumps(views))
+    (invalid,) = (await _read(api, "validate_world"))["data"]["items"]
+    assert invalid["code"] == "invalid_seat" and invalid["seat_index"] == 2
+    steps["a"]["seat_index"] = None
+    views["get_resident"]["a"]["activity"] = "nap"
+    views["get_resident"]["b"]["furniture_id"] = None
+    room.observation = replace(original, payload=json.dumps(views))
+    sofa = await _read(api, "get_occupancy", furniture_id="sofa")
+    assert [p["occupants"][0]["resident_id"] for p in sofa["data"]["items"]] == [
+        "a",
+        "a",
+    ]
+
+
+def test_alarm_is_a_shared_signal(hass, monkeypatch):
+    from . import test_notice_objects as notices
+
+    room = notices._sleepers(
+        hass,
+        monkeypatch,
+        {
+            "clock": (
+                "sensor.next_alarm",
+                notices._stamp(notices.NOON),
+                0,
+                notices.TIMESTAMP,
+            )
+        },
+        extra_furniture=[notices.Furniture("second", "home", "bed", 20, 80)],
+        residents=[notices._person(who, notices.HOMEBODY) for who in "ab"],
+    )
+    plans = list(notices._asleep(room).values())
+    assert [p["activity"] for p in plans] == ["wake_alarm", "wake_alarm"]
+    sample = observe(room, notices.NOON, plans, {})
+    assert not query(sample, "validate_world", {})["items"]
+    (clock,) = query(sample, "get_occupancy", {"furniture_id": "clock"})["items"]
+    assert not clock["occupants"]
 
 
 async def test_sofa_and_direct_ball_evidence(api, entry, hass, freezer):
@@ -514,7 +583,41 @@ async def test_sofa_and_direct_ball_evidence(api, entry, hass, freezer):
     scene = ball._start_sofa_game(room, now)
     room.apartment.residents["d"].fun = 10
     _tick(room)
-    data = (await _read(api, "explain_behavior", resident_id="d"))["data"]
+    world = await _read(api, "get_world")
+    revision = world["revision"]
+    ids = {r["kind"]: r["id"] for r in world["data"]["items"]}
+    resident = await _read(
+        api, "get_resident", resident_id=ids["dog"], revision=revision
+    )
+    seat = await _read(
+        api, "get_occupancy", furniture_id=ids["pet_ball"], revision=revision
+    )
+    (reservation,) = seat["data"]["items"][0]["reservations"]
+    assert reservation["source"] == "sofa_event"
+    assert reservation["resident_id"] == resident["data"]["resident_id"]
+    data = (
+        await _read(api, "explain_behavior", resident_id=ids["dog"], revision=revision)
+    )["data"]
+    events = await _read(api, "get_events", kind="ball", revision=revision)
+    assert (
+        reservation["event_id"]
+        == scene.id
+        == next(e["id"] for e in events["data"]["items"] if e["phase"] != "cooldown")
+    )
+    assert not (await _read(api, "validate_world"))["data"]["items"]
+    original = room.observation
+    views = json.loads(original.payload)
+    views["get_resident"]["d"]["furniture_id"] = ids["pet_ball"]
+    room.observation = replace(original, payload=json.dumps(views))
+    (conflict,) = (await _read(api, "validate_world"))["data"]["items"]
+    assert conflict["code"] == "duplicate_occupancy"
+    assert conflict["reservations"] == [reservation]
+    views = json.loads(original.payload)
+    views["explain_behavior"].clear()
+    room.observation = replace(original, payload=json.dumps(views))
+    with pytest.raises(HomeAssistantError, match="trace_unavailable"):
+        await _read(api, "explain_behavior", resident_id=ids["dog"])
+    room.observation = original
     assert {
         "reason": "reserved_by_sofa_event",
         "target_id": ball.BALL,
@@ -533,6 +636,21 @@ async def test_sofa_and_direct_ball_evidence(api, entry, hass, freezer):
     room.apartment.residents["d"].energy = 10
     _tick(room)
     data = (await _read(api, "explain_behavior", resident_id="d"))["data"]
+    original = room.observation
+    views = json.loads(original.payload)
+    before = deepcopy(room._throw)
+    for delta in (0.01, 0, -0.01):
+        views["occupancy"]["reservations"][0]["ends"] = now + delta
+        room.observation = replace(original, payload=json.dumps(views))
+        seat = await _read(api, "get_occupancy", furniture_id=ball.BALL)
+        reservations = seat["data"]["items"][0]["reservations"]
+        issues = (await _read(api, "validate_world"))["data"]["items"]
+        if delta > 0:
+            assert reservations[0]["source"] == "direct_throw" and not issues
+        else:
+            assert not reservations and issues[0]["code"] == "expired_reservation"
+            assert issues[0]["furniture_id"] == ball.BALL
+        assert room._throw == before
     assert data["display_override"] == {
         "activity": "play",
         "target_id": ball.BALL,
@@ -563,6 +681,19 @@ async def test_fetch_evidence_matches_untraced_plans(hass, freezer):
             assert any(c["reason"] == "continue_fetch" for c in dog.checks)
             assert decisions["p"].plan["ball_step"] == "wait"
             assert decisions["p"].checks[-1]["reason"] == "ball_pairing"
+            sample = observe(traced, now, plans, decisions)
+            assert not query(sample, "validate_world", {})["items"]
+            (seat,) = query(sample, "get_occupancy", {"furniture_id": ball.BALL})[
+                "items"
+            ]
+            assert {c["step"] for c in seat["occupants"]} == {"fetch", "wait"}
+            views = json.loads(sample.payload)
+            views["get_resident"]["p"]["ball_partner_id"] = None
+            damaged = replace(sample, payload=json.dumps(views))
+            assert (
+                query(damaged, "validate_world", {})["items"][0]["code"]
+                == "duplicate_occupancy"
+            )
             replay = {}
             traced._evaluate_residents(
                 now, {"home"}, update_plan=True, decisions=replay

@@ -94,6 +94,7 @@ The administrator-only card is read-only. It shows the live diorama and resident
 3. Call `get_diagnostics` without arguments. Until the first normal tick, `data.ready` is `false`. Calls never advance the home.
 4. Once ready, find IDs with `get_world` and inspect them with `get_resident`, `get_relationships`, `get_events`, `get_memories` or `get_bindings`. Pass the returned `revision` to keep reads on the same tick. On `revision_changed`, start again from the first page. [Tools and arguments](docs/MCP-DESIGN.md#4-도구-계약)
 5. Call `explain_behavior` with a `resident_id` to inspect the latest decision. Include a previously returned `decision_id` to revisit one of the last eight decisions for that resident.
+6. Use `get_occupancy` to inspect seats and ball reservations. Use `validate_world` to check for missing targets, conflicting claims and expired reservations. Both accept an optional `room_id`.
 
 HA 2026.9.3 omits read-only annotations. HA 2026.10.4 includes them. The shared `/api/mcp` endpoint may prefix tool names and include other tools depending on the selected APIs. Turning diagnostics off also blocks calls from existing connections.
 

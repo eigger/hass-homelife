@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .const import ROOM_ID
 from .diagnostic_behavior import MAX_DECISIONS
+from .diagnostic_occupancy import inspect_occupancy, occupancy_inputs
 from .room_perception import normalize_temperature
 
 if TYPE_CHECKING:
@@ -221,6 +222,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
         json.dumps(
             {
                 "get_world": world,
+                "occupancy": occupancy_inputs(room, plans, now),
                 "get_resident": residents,
                 "explain_behavior": history_by_resident,
                 "get_relationships": relationships,
@@ -272,7 +274,14 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
     who = args.get("resident_id")
     if who and who not in views["get_resident"]:
         raise HomeAssistantError("not_found")
-    rows = views[name]
+    if name in ("get_occupancy", "validate_world"):
+        rows = inspect_occupancy(views)[name]
+        if fid := args.get("furniture_id"):
+            rows = [r for r in rows if r["furniture_id"] == fid]
+            if not rows:
+                raise HomeAssistantError("not_found")
+    else:
+        rows = views[name]
     if name == "explain_behavior":
         for record in rows.get(who, []):
             if (
