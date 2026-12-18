@@ -11,7 +11,7 @@ export const TOGGLEABLE_DOMAINS = new Set([
   "lock",
 ]);
 
-export const RESIDENT_COLORS = ["#6c92b8", "#d57a62", "#98bd5e", "#e5a365", "#8a72a8", "#5ea49c"];
+export const RESIDENT_COLORS = ["#6c92b8", "#d57a62", "#98bd5e", "#e5a365", "#8a72a8", "#5ea49c", "#ffffff"];
 
 export function roomNameKind(space) {
   return space.id === "home" ? "living" : space.kind;
