@@ -1,7 +1,7 @@
 export const OBJECT_CATEGORIES = {
   lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
-    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table",
+    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table", "tea_table", "board_game", "game_console",
     "bookcase", "dresser", "console", "side_table", "full_length_mirror",
   ],
   appliances: [
@@ -56,6 +56,9 @@ const OBJECT_SVG = {
   pet_bed: '<ellipse cx="12" cy="15" rx="9" ry="4.5"/><path d="M5 14c0-3 3-5 7-5s7 2 7 5M9 15.5c1.5 1 4.5 1 6 0"/>',
   pet_ball: '<circle cx="12" cy="12" r="7"/><path d="M5.5 9.5c4 1.5 9 1.5 13 0M5.5 14.5c4-1.5 9-1.5 13 0M12 5v14"/>',
   cat_tree: '<path d="M12 3v18M6 21h12M7 8h10M8.5 14.5h7"/><path d="M5 6.5h14M10 6.5l-1-3M14 6.5l1-3"/>',
+  tea_table: '<path d="M4 9h13v3a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h2a3 3 0 0 1 0 6h-3M3 20h18M8 3v3m5-3v3"/>',
+  board_game: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/><circle cx="12" cy="12" r="1"/>',
+  game_console: '<path d="M8 6h8q4 0 5 6l1 5q-1 4-5 0l-2-2H9l-2 2q-4 4-5 0l1-5q1-6 5-6zM6 11h4M8 9v4M16 12h1M18 10h1"/>',
   dining_table: '<ellipse cx="12" cy="11" rx="7" ry="4"/><path d="M12 15v5M8 20h8M3 9v5M21 9v5"/>',
   console: '<rect x="4" y="8" width="16" height="9" rx="1"/><path d="M4 12h16M7 17v3M17 17v3"/>',
   sofa: '<rect x="3" y="7" width="18" height="5" rx="2"/><rect x="2" y="10" width="20" height="7" rx="2"/><path d="M5 17v2M19 17v2"/>',

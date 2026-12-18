@@ -14,7 +14,11 @@ test("human leisure objects and steps have localized catalog and thoughts", () =
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest"]]]) {
+  for (const kind of ["tea_table", "board_game", "game_console"]) {
+    assert.ok(OBJECT_CATEGORIES.furniture.includes(kind));
+    for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
+  }
+  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
@@ -22,6 +26,23 @@ test("human leisure objects and steps have localized catalog and thoughts", () =
       for (const lang of ["en", "ko"]) for (const prefix of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${prefix}_${field}_${step}`]);
     }
   }
+});
+
+test("board turns move opposite pieces, stop with reduced motion and reset on departure", () => {
+  const pawns = [1, -1].map(z => ({ position: { x: 0, z } }));
+  const players = [{ seatIndex: 0, sharedStep: "move", furnitureId: "board" }, { seatIndex: 1, sharedStep: "think", furnitureId: "board" }];
+  const renderer = { furnitureGroups: new Map([["board", { group: { userData: { pawns } } }]]), residentGroups: players };
+  updateLeisureEffects(renderer, 0, false);
+  assert.deepEqual(pawns.map(p => p.position.x), [0, -2]);
+  players.reverse();
+  players[0].sharedStep = "move";
+  players[1].sharedStep = "think";
+  updateLeisureEffects(renderer, Math.PI / 4, true);
+  assert.equal(pawns[0].position.x, 0);
+  assert.ok(Math.abs(pawns[1].position.x + 1) < 0.001);
+  players.pop();
+  updateLeisureEffects(renderer);
+  assert.deepEqual(pawns.map(p => p.position.x), [2, -2]);
 });
 
 test("treadmill steps alternate legs and stop on focus or reduced motion", () => {

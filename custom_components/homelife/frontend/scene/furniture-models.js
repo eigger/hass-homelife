@@ -47,7 +47,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "cat_tree",
   "pet_ball",
   "table",
-  "dining_table",
+  "dining_table", "tea_table", "board_game", "game_console",
   "side_table",
   "bookcase",
   "dresser",
@@ -1608,7 +1608,7 @@ function buildLowTable(ctx, g, targetW, targetD, ghost) {
   return { liveTarget: null, height };
 }
 
-function buildDiningTable(ctx, g, targetW, targetD, ghost) {
+function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
   const w = Math.max(0.7, targetW);
   const d = Math.max(0.5, targetD);
   const height = 0.48;
@@ -1662,10 +1662,36 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost) {
     }
   }
 
-  // Ceramic centerpiece bowl
-  addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ctx._stdMat("#f3ede2", 0.65), 0, height + 0.022, 0);
-
-  return { liveTarget: null, height, residentAnchor: { x: chairOffset, y: chairSeatH + 0.02, z: 0, yaw: -Math.PI / 2 } };
+  if (kind === "board_game") {
+    const tile = Math.min(tableW, tableD) * 0.19;
+    const colors = ["#437979", "#f6dbad"].map(c => ctx._stdMat(c, 0.8));
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+      ctx._addBox(g, tile, 0.013, tile, x * tile, height + 0.007, z * tile, colors[(x + z + 4) % 2]);
+    }
+    g.userData.pawns = ["#ff815d", "#5274d7"].map((color, index) => {
+      const pawn = new THREE.Group();
+      const mat = ctx._stdMat(color, 0.48);
+      addMesh(pawn, new THREE.CylinderGeometry(0.012, 0.027, 0.046, 12), mat, 0, 0.023, 0);
+      addMesh(pawn, new THREE.SphereGeometry(0.022, 12, 8), mat, 0, 0.055, 0);
+      const lane = (index ? -1 : 1) * tile;
+      pawn.position.set(2 * lane, height + 0.014, lane);
+      g.add(pawn);
+      return pawn;
+    });
+  } else {
+    addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ctx._stdMat("#f3ede2", 0.65), 0, height + 0.022, 0);
+    if (kind === "tea_table") {
+      for (const x of [-0.04, 0, 0.04]) {
+        addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 0.014, 12), ctx._stdMat("#d69450", 0.8), x, height + 0.05, 0).rotation.z = 0.6;
+      }
+      const pot = addMesh(g, new THREE.SphereGeometry(0.066, 16, 12), ctx._stdMat("#84d2d7", 0.4), 0, height + 0.052, -0.17);
+      pot.scale.y = 0.82;
+      addMesh(g, new THREE.CylinderGeometry(0.013, 0.024, 0.08, 12), pot.material, 0.067, height + 0.077, -0.17).rotation.z = -0.95;
+      addMesh(g, new THREE.TorusGeometry(0.033, 0.008, 6, 16), pot.material, -0.064, height + 0.065, -0.17);
+    }
+  }
+  const residentSeats = [1, -1].map(side => ({ x: side * chairOffset, y: chairSeatH + 0.02, z: 0, yaw: -side * Math.PI / 2 }));
+  return { liveTarget: null, height, residentAnchor: residentSeats[0], residentSeats };
 }
 
 function buildSideTable(ctx, g, targetW, targetD, lit, ghost) {
@@ -2095,7 +2121,13 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
-  if (kind === "dining_table") return buildDiningTable(ctx, g, targetW, targetD, ghost);
+  if (["dining_table", "tea_table", "board_game"].includes(kind)) return buildDiningTable(ctx, g, targetW, targetD, ghost, kind);
+  if (kind === "game_console") {
+    ctx._addRoundedBox(g, targetW, 0.14, targetD, 0, 0.07, 0, ctx.kit.matMetalDark, 0.023);
+    ctx._addRoundedBox(g, targetW, 0.034, targetD, 0, 0.15, 0, ctx._stdMat("#ece5df", 0.6), 0.012);
+    ctx._addBox(g, targetW * 0.5, 0.012, 0.01, 0, 0.09, targetD / 2, ctx._stdMat("#64dee5", 0.4));
+    return { liveTarget: null, height: 0.17 };
+  }
   if (kind === "side_table") return buildSideTable(ctx, g, targetW, targetD, lit, ghost);
   if (kind === "bookcase") return buildBookcase(ctx, g, targetW, targetD, ghost);
   if (kind === "dresser") return buildDresser(ctx, g, targetW, targetD, ghost);
