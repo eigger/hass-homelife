@@ -9,7 +9,9 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_DIAGNOSTICS, DOMAIN, TITLE
+from .diagnostic_simulation import DAY_STEPS
 from .diagnostic_world import query
+from .routine import WATCH_WEATHER
 
 
 @callback
@@ -74,7 +76,7 @@ _NEEDS = {
     vol.Optional(key): vol.All(int, vol.Range(min=0, max=100))
     for key in ("energy", "hunger", "fun", "comfort")
 }
-_WRITES = {"create_clone", "set_needs", "trigger_event"}
+_WRITES = {"create_clone", "set_needs", "trigger_event", "simulate"}
 _TOOLS = (
     (
         "get_diagnostics",
@@ -150,6 +152,20 @@ _TOOLS = (
             vol.Required("kind"): vol.In(["rainbow", "parcel"]),
         },
     ),
+    (
+        "simulate",
+        "Replay one resident's basic routine with fixed weather and seed. UTC start_hour (default 0), 1-96 quarter-hour steps (default 96). Returns activity counts. Excludes events, devices and full planning. Limits or cancellation discard the clone.",
+        {
+            **_CLONE,
+            **_RESIDENT,
+            vol.Required("seed"): vol.All(int, vol.Range(min=0, max=2147483647)),
+            vol.Required("weather"): vol.In(["sunny", "cloudy", *WATCH_WEATHER]),
+            vol.Optional("start_hour", default=0): vol.All(
+                int, vol.Range(min=0, max=23)
+            ),
+            vol.Optional("steps", default=DAY_STEPS): vol.All(int, vol.Range(min=1)),
+        },
+    ),
 )
 
 
@@ -162,7 +178,7 @@ class DiagnosticTool(llm.Tool):
         self.name = name
         self.description = description
         if name in _WRITES or "clone_id" in parameters:
-            self.description += " Only affects detached data. No time progression or replanning. Revision and observation time refer to the source tick."
+            self.description += " Only affects detached data. Revision and observation time refer to the source tick."
             if "clone_id" in parameters:
                 self.description += (
                     " Use clone_id from create_clone before its UTC expiry."
@@ -176,7 +192,7 @@ class DiagnosticTool(llm.Tool):
         if hasattr(llm, "ToolAnnotations"):
             self.annotations = llm.ToolAnnotations(
                 read_only=name not in _WRITES,
-                destructive=name == "create_clone",
+                destructive=name in {"create_clone", "simulate"},
                 idempotent=name not in _WRITES,
                 open_world=False,
             )
@@ -194,7 +210,10 @@ class DiagnosticTool(llm.Tool):
             args = self.parameters(tool_input.tool_args)
         except vol.Invalid:
             raise HomeAssistantError("invalid_arguments") from None
-        if isinstance(args.get("limit"), bool):
+        if any(
+            isinstance(args.get(k), bool)
+            for k in ("limit", "seed", "steps", "start_hour")
+        ):
             raise HomeAssistantError("invalid_arguments")
 
         if "needs" in args and (
@@ -217,6 +236,9 @@ class DiagnosticTool(llm.Tool):
             else:
                 sample = room.debug_clones.get(owner, args["clone_id"], now)
             data = sample.apply(self.name, args)
+            if self.name == "simulate":
+                data.update(await room.debug_clones.simulate(owner, sample, args))
+                room.debug_clones.get(owner, sample.id, dt_util.utcnow())
         elif self.name == "get_diagnostics":
             data = {
                 "features": [spec[0] for spec in _TOOLS],

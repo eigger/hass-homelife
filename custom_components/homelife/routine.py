@@ -37,6 +37,14 @@ NON_HABIT_ACTIVITIES = frozenset(
 )
 
 
+WATCH_WEATHER = ("rainy", "pouring", "snowy", "snowy-rainy")
+
+
+def watch_weather(slot: int, weather: str | None) -> bool:
+    """Watch from a window for two 55-second slots every eleven minutes."""
+    return slot % 12 >= 10 and weather in WATCH_WEATHER
+
+
 def habit_slot(day_ordinal: int, resident_id: str) -> int:
     """Give one resident a stable slot for a local calendar day."""
     return day_ordinal + sum(map(ord, resident_id))

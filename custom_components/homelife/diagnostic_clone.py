@@ -1,14 +1,17 @@
 """Short-lived debug state projected exclusively from detached JSON."""
 
+import asyncio
 import json
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .diagnostic_simulation import DAY_STEPS, replay
 from .world_events import RULES
 
 if TYPE_CHECKING:
@@ -16,6 +19,7 @@ if TYPE_CHECKING:
 
 TTL = timedelta(minutes=5)
 MAX_CLONES = 8
+MAX_SECONDS = 1.0
 
 
 @dataclass(slots=True)
@@ -29,6 +33,7 @@ class Clone:
     rooms: set[str]
     needs: dict[str, dict[str, int]]
     events: list[dict]
+    routines: dict[str, dict]
 
     def apply(self, name: str, args: dict) -> dict:
         """Return only detached values, never a reference into this copy."""
@@ -38,6 +43,8 @@ class Clone:
         if who := args.get("resident_id"):
             if who not in self.needs:
                 raise HomeAssistantError("not_found")
+            if name == "simulate":
+                return data
             if name == "set_needs":
                 self.needs[who].update(args["needs"])
             data.update(resident_id=who, needs=self.needs[who].copy())
@@ -71,6 +78,7 @@ class DebugClones:
     """One copy per administrator within one loaded world, bounded across users."""
 
     def __init__(self):
+        self._running = False
         self._copies: dict[str, Clone] = {}
 
     def clear(self):
@@ -94,6 +102,7 @@ class DebugClones:
             {r["id"] for r in views["get_world"] if r["type"] == "room"},
             {who: r["needs"] for who, r in views["get_resident"].items()},
             [e for e in views["get_events"] if e["phase"] != "cooldown"],
+            views["routines"],
         )
         self._copies[owner] = clone
         return clone
@@ -104,3 +113,29 @@ class DebugClones:
         if clone is None or clone.id != clone_id:
             raise HomeAssistantError("clone_unavailable")
         return clone
+
+    async def simulate(self, owner: str, clone: Clone, args: dict) -> dict:
+        """Admit one run per world. Never discard a replacement on late cleanup."""
+        who = args["resident_id"]
+        completed = False
+        admitted = False
+        try:
+            if self._running or args["steps"] > DAY_STEPS:
+                raise HomeAssistantError("simulation_limit")
+            self._running = admitted = True
+            deadline = monotonic() + MAX_SECONDS
+            async with asyncio.timeout(MAX_SECONDS):
+                result = await replay(
+                    clone.observed_at, clone.needs[who], clone.routines[who], args
+                )
+            if monotonic() >= deadline:
+                raise HomeAssistantError("simulation_limit")
+            completed = True
+            return result
+        except TimeoutError:
+            raise HomeAssistantError("simulation_limit") from None
+        finally:
+            if admitted:
+                self._running = False
+            if not completed and self._copies.get(owner) is clone:
+                del self._copies[owner]

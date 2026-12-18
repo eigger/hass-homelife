@@ -161,6 +161,12 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
         }
         for f in home.furniture.values()
     )
+    window_rooms = {
+        op.room_id
+        for op in home.openings.values()
+        if op.kind in ("window", "patio_door")
+    }
+    routines = {}
     residents = {}
     relationships = {}
     history = sorted(_history(room), key=lambda row: row["at"])
@@ -184,6 +190,11 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
                 "y": plan["y"],
             }
         )
+        routines[member.id] = {
+            "personality": member.personality,
+            "habits": {k: member.habits.get(k, 0) for k in ("play", "cook")},
+            "window": plan["current_room_id"] in window_rooms,
+        }
         residents[member.id] = {
             "resident_id": member.id,
             "assigned_room_id": member.room_id,
@@ -224,6 +235,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
                 "get_world": world,
                 "occupancy": occupancy_inputs(room, plans, now),
                 "get_resident": residents,
+                "routines": routines,
                 "explain_behavior": history_by_resident,
                 "get_relationships": relationships,
                 "get_events": list(_events(room)),

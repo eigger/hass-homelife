@@ -96,6 +96,7 @@ quality: balanced       # 선택 사항. 그래픽 품질 (low, balanced, high)
 5. `explain_behavior`에 `resident_id`를 전달하면 최근 결정 근거를 확인할 수 있습니다. 이전 결정을 다시 보려면 응답에서 받은 `decision_id`도 전달합니다. 주민별 최근 8회만 보관합니다.
 6. `get_occupancy`로 좌석과 공 예약을 확인하고 `validate_world`로 사라진 목표, 점유 충돌, 만료된 예약을 찾습니다. 두 도구 모두 `room_id`로 방을 지정할 수 있습니다.
 7. `create_clone`으로 본인 전용 테스트 복제본을 만듭니다. 기존 복제본은 교체되고 새 복제본은 5분 후 만료됩니다. 반환된 `clone_id`와 함께 `set_needs`에 주민 ID와 `needs`(예시 `{"energy":10}`)를 전달하거나 `trigger_event`에 방 ID와 `kind`(`rainbow` 또는 `parcel`)를 전달합니다. `inspect_clone`으로 변경을 확인합니다. 복제본은 원본 틱에 고정되며 실제 집에 영향을 주지 않습니다.
+8. 같은 복제본에서 `simulate`에 `clone_id`, `resident_id`, `seed`(예시 `7`), `weather`(예시 `rainy`)를 전달합니다. 날씨만 `sunny`로 바꿔 하루 96회 기본 일과의 `activity_counts`를 비교합니다. 실행 한도를 초과하거나 취소하면 해당 복제본이 폐기됩니다.
 
 HA 2026.9.3에서는 읽기 전용 주석이 표시되지 않습니다. 2026.10.4에서는 주석을 제공합니다. 공용 `/api/mcp`에서는 선택한 API에 따라 도구 이름에 접두어가 붙거나 다른 도구가 함께 표시될 수 있습니다. 진단을 끄면 기존 연결의 호출도 거부됩니다.
 
