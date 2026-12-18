@@ -234,6 +234,10 @@ class WorldEvents:
             self.count += 1
             self.next_response = now + HALF_HOUR
 
+    def timed_due(self, now):
+        local = _local(now)
+        return 8 <= local.hour < 20 and self.slot < _slot(local)
+
     def offer(self, home, world_id, now, sites):
         """Consume a batch of simultaneous candidates, expiring signals first."""
         local = _local(now)
