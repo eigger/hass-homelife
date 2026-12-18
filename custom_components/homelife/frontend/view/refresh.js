@@ -168,6 +168,9 @@ export class ViewRefreshMethods {
     this.find(".diorama-summary-bar").hidden = !showChrome;
     this.root.toggleAttribute("data-editing", this.editing);
     this.root.toggleAttribute("data-viewing", this.viewingMode);
+    const autoCamera = this.find(".auto-camera");
+    autoCamera.hidden = !this.viewingMode || this.editing || this.rendererFailed;
+    autoCamera.setAttribute("aria-pressed", String(Boolean(this.director)));
     const viewingToggle = this.find(".viewing-toggle");
     viewingToggle.hidden = this.editing || this.rendererFailed;
     viewingToggle.textContent = copy[this.viewingMode ? "exitViewingMode" : "viewingMode"];

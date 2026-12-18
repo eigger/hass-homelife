@@ -1,3 +1,4 @@
+import { AutoCameraMethods } from "./view/auto-camera.js";
 import { ViewerVisit } from "./viewer-visit.js";
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
@@ -329,7 +330,10 @@ export class DioramaView {
         }, { threshold: [0, 0.5] })
       : null;
     this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-    this.onMotionChange = () => this.wake();
+    this.onMotionChange = () => {
+      if (this.reducedMotion.matches) this.endDirection(false);
+      this.wake();
+    };
     this.renderFrame = this.renderFrame.bind(this);
     this.onVisibilityChange = () => {
       void this.ambient.setVisible(!document.hidden && this.stageVisible && !this.root.hidden).catch(() => {});
@@ -426,6 +430,7 @@ export class DioramaView {
   }
 
   disconnect() {
+    this.endDirection?.();
     this.cancelScenePreparation();
     this.stopResidentForecast();
     clearTimeout(this.requestNoticeTimer);
@@ -474,6 +479,7 @@ export class DioramaView {
   }
 
   stop() {
+    this.pauseDirection?.();
     this.cancelViewerGreeting?.();
     this.visit?.hide();
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
@@ -488,6 +494,7 @@ export class DioramaView {
       || !this.renderer || this.frame !== undefined
     ) return;
     this.frame = requestAnimationFrame(this.renderFrame);
+    if (this.director?.paused) this.directCamera();
   }
 
   get opening() {
@@ -555,7 +562,10 @@ export class DioramaView {
     if (this.editing !== Boolean(editing)) this.cancelViewerGreeting?.();
     this.editing = Boolean(editing);
     if (this.editing) void this.loadAreas();
-    if (this.editing) this.viewingMode = false;
+    if (this.editing) {
+      this.endDirection?.();
+      this.viewingMode = false;
+    }
     this.renderer?.setEditMode(this.editing);
     this.liveEntityTarget = null;
     if (this.editing) this.journalOpen = false;
@@ -665,6 +675,7 @@ export class DioramaView {
     this.awayItems = [];
     this.selectedResidentId = null;
     this.residentCardOpen = false;
+    this.endDirection?.();
     this.viewingMode = false;
     this.journalOpen = false;
     this.journalFilter = "all";
@@ -793,6 +804,10 @@ export class DioramaView {
       }
     }
 
+    if (this.director && roomChanged) {
+      if (world) this.directCamera();
+      else this.endDirection();
+    }
     const preference = room?.weather_entity_id;
     const { entities, id, state } = chooseWeather(hass?.states, preference);
     const condition = live && hasWeather(state) ? state.state : undefined;
@@ -1026,6 +1041,7 @@ export class DioramaView {
   }
 }
 
+installMixin(DioramaView.prototype, AutoCameraMethods);
 installMixin(DioramaView.prototype, ViewInputMethods);
 installMixin(DioramaView.prototype, ViewRefreshMethods);
 installMixin(DioramaView.prototype, ViewPlacementMethods);

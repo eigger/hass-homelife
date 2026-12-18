@@ -95,6 +95,7 @@ export class ViewInputMethods {
       this.visit?.reset();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.size === 2) {
+        this.endDirection?.(false);
         pinchDist = pointerDistance();
         hadPinch = true;
       }
@@ -192,6 +193,7 @@ export class ViewInputMethods {
           }
           return;
         }
+        if (dx || dy) this.endDirection?.(false);
         this.renderer.orbit(dx, dy);
         this.syncCameraFlags();
         this.wake();
@@ -236,7 +238,7 @@ export class ViewInputMethods {
 
     this.canvas.addEventListener("contextmenu", (event) => { if (!this.editing) event.preventDefault(); });
     this.canvas.addEventListener("dblclick", (event) => {
-      if (this.draft || this.openingDraftKind || this.isPlacingRoom() || this.pending) return;
+      if (this.viewingMode || this.draft || this.openingDraftKind || this.isPlacingRoom() || this.pending) return;
       const id = this.renderer?.roomAt(event.clientX, event.clientY);
       if (id) {
         this.selectRoom(id);
@@ -250,6 +252,7 @@ export class ViewInputMethods {
         if (!this.renderer) return;
         event.preventDefault();
         this.visit?.reset();
+        this.endDirection?.(false);
         this.renderer.zoom(event.deltaY);
         this.wake();
       },

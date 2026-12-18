@@ -2217,3 +2217,63 @@ test("rainbow keeps its server deadline through rotation and reconnect", async (
     await new Promise(done => server.close(done));
   }
 });
+
+test("panel auto camera frames a bird, hands off mid-flight and respects reduced motion", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    const auto = panel.locator(".auto-camera");
+    assert.equal(await auto.isVisible(), false);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.openings = [{ id: "w", room_id: "kitchen", side: "north", offset: 0, kind: "window" }];
+      state.event_time = 150;
+      state.events = { active: [{ kind: "bird", id: "v", room: "kitchen", target: "w", witnesses: { cat1: 149 }, started: 100, transition: 105, ends: 400, seed: 12 }], traces: [] };
+      publish();
+    });
+    await panel.locator(".viewing-toggle").click();
+    assert.equal(await auto.getAttribute("aria-pressed"), "false");
+    await auto.click();
+    const handoff = await page.evaluate(() => {
+      const v = document.querySelector("homelife-panel").diorama;
+      const s = v.renderer;
+      const key = v.director.history[0]?.key;
+      const start = s.cameraMove?.start;
+      if (!start) return { key };
+      s.render(start + 1000, .016, true);
+      const radius = s.radius;
+      v.canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 50 }));
+      const zoomed = Math.abs(s.targetRadius - radius - .3) < .001;
+      return { key, zoomed, stopped: !v.director && !s.cameraMove, selected: !!s.residentFocus || !!s.viewerGreeting };
+    });
+    assert.deepEqual(handoff, { key: "event/v", zoomed: true, stopped: true, selected: false });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => {
+      const v = document.querySelector("homelife-panel").diorama;
+      v.renderer.focusRoom("home");
+      v.renderer.setAutoCutaway(false);
+      v.renderer.setTopView(true);
+    });
+    await auto.click();
+    await page.waitForFunction(() => {
+      const s = document.querySelector("homelife-panel").diorama.renderer;
+      return s.focusedRoomId === "kitchen" && !s.isSettling() && !s.cameraMove;
+    });
+    await auto.click();
+    await page.waitForFunction(() => {
+      const s = document.querySelector("homelife-panel").diorama.renderer;
+      return s.focusedRoomId === "home" && s.isTopView && !s.autoCutaway && !s.isSettling();
+    });
+    await auto.click();
+    await panel.locator(".viewing-toggle").click();
+    assert.equal(await auto.isVisible(), false);
+    assert.equal(await auto.getAttribute("aria-pressed"), "false");
+  } finally {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
