@@ -125,6 +125,7 @@ class StorageMixin:
             now = dt_util.utcnow().timestamp()
             if self._observed_at is not None:
                 self._observed_at = now
+            self.proposal = None
             self.debug_clones.clear()
             self._initialize_world(preset)
             self._match_unlinked_room_areas()

@@ -14,7 +14,12 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 from probatio import to_openapi
 
-from custom_components.homelife.const import CONF_DIAGNOSTICS, DOMAIN, WorldPreset
+from custom_components.homelife.const import (
+    CONF_DIAGNOSTICS,
+    CONF_INTERACTIONS,
+    DOMAIN,
+    WorldPreset,
+)
 from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.world_events import Scene
@@ -43,9 +48,12 @@ def _call(instance):
 async def _configure(hass, entry, enabled):
     options = hass.config_entries.options
     flow = await options.async_init(entry.entry_id)
-    assert flow["data_schema"]({}) == {CONF_DIAGNOSTICS: not enabled}
+    assert flow["data_schema"]({}) == {
+        CONF_DIAGNOSTICS: not enabled,
+        CONF_INTERACTIONS: False,
+    }
     await options.async_configure(flow["flow_id"], {CONF_DIAGNOSTICS: enabled})
-    assert entry.options == {CONF_DIAGNOSTICS: enabled}
+    assert entry.options == {CONF_DIAGNOSTICS: enabled, CONF_INTERACTIONS: False}
 
 
 async def test_lifecycle(hass, entry, hass_admin_user):
@@ -238,7 +246,7 @@ async def test_world(api, entry, hass):
     info = await _read(api, "get_diagnostics")
     revision = info["revision"]
     assert info["data"]["ready"]
-    assert len(info["data"]["features"]) == 15
+    assert len(info["data"]["features"]) == 16
     for tool in api.tools:
         schema = to_openapi(
             tool.parameters,
@@ -978,3 +986,171 @@ async def test_simulation_cleanup(api, scenario, action, monkeypatch, freezer, h
     if action != "replace":
         replacement = (await _read(api, "create_clone"))["data"]["clone_id"]
     await _read(api, "simulate", **(scenario | {"clone_id": replacement}))
+
+
+async def test_daily_summary(api, entry, hass, freezer):
+    freezer.move_to("2026-01-05 12:00:00")
+    room = entry.runtime_data
+    who = room.async_add_resident("Buddy", "dog", "home")
+    now = dt_util.utcnow().timestamp()
+    for age in (86401, 86400, 1):
+        room._log_journal(
+            now - age,
+            resident_id=who,
+            resident_name="Buddy",
+            room_id="home",
+            event="interaction",
+            detail="light.secret",
+        )
+    _tick(room)
+    with _block_updates(hass, entry):
+        summary = (await _read(api, "get_daily_summary", resident_id=who))["data"]
+        assert summary["retained"]["journal"]["interaction"] == 2
+        assert summary["truncated"] and "secret" not in str(summary)
+        assert sum(summary["activities"].values()) == 1
+        with pytest.raises(HomeAssistantError, match="revision_changed"):
+            await _read(api, "get_daily_summary", revision="stale")
+
+
+_LIVE = {CONF_DIAGNOSTICS: True, CONF_INTERACTIONS: True}
+
+
+@pytest.fixture
+async def live(api, hass, entry):
+    assert not any(t.name.startswith("preview_") for t in api.tools)
+    options = hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    await options.async_configure(flow["flow_id"], dict(_LIVE))
+    await hass.async_block_till_done()
+    instance = await llm.async_get_api(hass, DOMAIN, api.llm_context)
+    assert len(instance.tools) == 18
+    for t in instance.tools[-2:]:
+        to_openapi(
+            t.parameters,
+            custom_serializer=instance.custom_serializer,
+            openapi_version="3.1.0",
+        )
+        if hasattr(llm, "ToolAnnotations"):
+            assert not t.annotations.read_only and not t.annotations.idempotent
+    return instance
+
+
+async def _approval(hass, entry):
+    options = hass.config_entries.options
+    flow = await options.async_init(entry.entry_id)
+    selector = flow["data_schema"].schema["approve_interaction"]
+    key = selector.config["options"][0]["value"]
+    return options.async_configure(
+        flow["flow_id"], {**_LIVE, "approve_interaction": key}
+    )
+
+
+async def test_greeting(live, entry, hass, monkeypatch):
+    room = entry.runtime_data
+    _tick(room)
+    who = next(iter(room.apartment.residents))
+    args = dict(resident_id=who, revision=room.observation.revision)
+    before = deepcopy(room._storage_data())
+    with _block_updates(hass, entry):
+        for extra in (
+            {"approved": True},
+            {"service": "light.turn_on"},
+            {"action": "approve_request"},
+        ):
+            with pytest.raises(HomeAssistantError, match="invalid_arguments"):
+                await _read(live, "preview_greeting", **args, **extra)
+        result = await _read(live, "preview_greeting", **args)
+        assert result["data"]["status"] == "pending_approval"
+        assert room.proposal.key not in str(result)
+        with pytest.raises(HomeAssistantError, match="rate_limited"):
+            await _read(live, "preview_greeting", **args)
+        assert before == room._storage_data()
+    monkeypatch.setattr(
+        type(hass.services), "async_call", lambda *a, **kw: pytest.fail("service")
+    )
+    options = hass.config_entries.options
+    skip = await options.async_init(entry.entry_id)
+    await options.async_configure(skip["flow_id"], dict(_LIVE))
+    assert room.apartment.residents[who].player_last_at is None
+    first = await _approval(hass, entry)
+    second = await _approval(hass, entry)
+    assert (await first)["type"] == "create_entry"
+    assert room.apartment.residents[who].player_last_at is not None
+    assert room.proposal is None and entry.options == _LIVE
+    assert (await second)["reason"] == "interaction_unavailable"
+
+
+@pytest.mark.parametrize(
+    "change", ["tick", "expire", "revoke", "disable", "replace", "removed"]
+)
+async def test_recheck(live, hass, entry, freezer, monkeypatch, change):
+    room = entry.runtime_data
+    _tick(room)
+    who = next(iter(room.apartment.residents))
+    member = room.apartment.residents[who]
+    args = dict(resident_id=who, revision=room.observation.revision)
+    await _read(live, "preview_greeting", **args)
+    approval = await _approval(hass, entry)
+    if change == "tick":
+        _tick(room)
+    elif change == "expire":
+        freezer.tick(60)
+    elif change == "revoke":
+
+        async def revoked(user_id):
+            return None
+
+        monkeypatch.setattr(hass.auth, "async_get_user", revoked)
+    elif change == "disable":
+        hass.config_entries.async_update_entry(entry, options={CONF_DIAGNOSTICS: True})
+        await hass.async_block_till_done()
+        assert room.proposal is None
+        with pytest.raises(HomeAssistantError, match="access_denied"):
+            await _read(live, "preview_greeting", **args)
+    elif change == "replace":
+        freezer.tick(5)
+        await _read(live, "preview_greeting", **args)
+    else:
+        del room.apartment.residents[who]
+    assert (await approval)["reason"] == "interaction_unavailable"
+    assert member.player_last_at is None
+
+
+@pytest.mark.parametrize("swap", [False, True])
+async def test_ball_preview(live, hass, entry, freezer, monkeypatch, swap):
+    from . import test_pet_ball as ball
+
+    freezer.move_to(dt_util.utc_from_timestamp(ball._at(12)))
+    room = entry.runtime_data
+    room.apartment = ball._runtime(hass, [ball._pet("d", fun=85)]).apartment
+    _tick(room)
+    with _block_updates(hass, entry):
+        result = await _read(
+            live,
+            "preview_ball_throw",
+            room_id="home",
+            x=85,
+            y=85,
+            revision=room.observation.revision,
+        )
+        assert result["data"]["resident_id"] == "d" and not room._throw
+    if swap:
+        other = ball._pet("other", fun=85)
+        other.planned_activity = "rest"
+        room.apartment = ball._runtime(hass, [other]).apartment
+        before = deepcopy(room._storage_data())
+        monkeypatch.setattr(
+            room, "_advance_world", lambda *a, **kw: pytest.fail("world advanced")
+        )
+    monkeypatch.setattr(
+        type(hass.services), "async_call", lambda *a, **kw: pytest.fail("service")
+    )
+    approval = await _approval(hass, entry)
+    result = await approval
+    if swap:
+        assert result["reason"] == "interaction_unavailable" and not room._throw
+        assert before == room._storage_data()
+        monkeypatch.undo()
+    else:
+        assert room._throw["pet"] == "d" and room._throw["target"] == "pet_ball0"
+    _tick(room)

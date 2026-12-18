@@ -17,12 +17,19 @@
     "step": {
       "init": {
         "data": {
-          "diagnostics": "Allow LLM and MCP diagnostics for administrators"
+          "diagnostics": "Allow LLM and MCP diagnostics for administrators",
+          "interactions": "Allow virtual interactions for administrators",
+          "approve_interaction": "Approve this virtual interaction"
         },
         "data_description": {
-          "diagnostics": "Active administrators can inspect the world and edit needs and events in temporary test copies."
+          "diagnostics": "Active administrators can inspect the world and edit needs and events in temporary test copies.",
+          "interactions": "Requires diagnostics. Review and approve each proposed greeting or ball throw here.",
+          "approve_interaction": "Select and save to execute immediately. Leave empty to skip."
         }
       }
+    },
+    "abort": {
+      "interaction_unavailable": "The proposal expired or is unavailable. Request a new preview."
     }
   },
   "selector": {

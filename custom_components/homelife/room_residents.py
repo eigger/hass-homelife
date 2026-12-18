@@ -36,13 +36,29 @@ class ResidentsMixin:
         }
 
     @callback
-    def async_throw_ball(self, room_id: str, x: int, y: int) -> None:
+    def async_throw_ball(
+        self, room_id: str, x: int, y: int, *, expected: tuple[str, str] | None = None
+    ) -> None:
         """Acquire only on release, synchronously across all subscribers."""
         now = dt_util.utcnow().timestamp()
-        plans = self._resident_members_snapshot(now, self._lit_rooms())
+        if expected is None:
+            plans = self._resident_members_snapshot(now, self._lit_rooms())
+        else:
+            # A rejected approval must not advance routines or expire another throw.
+            if (
+                self._throw
+                or expected[0] not in self.apartment.residents
+                or expected[1] not in self.apartment.furniture
+                or any(
+                    member.planned_activity is None
+                    for member in self.apartment.residents.values()
+                )
+            ):
+                raise HomeAssistantError("ball_unavailable")
+            plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
         if self._throw:
             raise HomeAssistantError("ball_unavailable")
-        self._throw = direct_play.throw_site(
+        site = direct_play.throw_site(
             self.apartment,
             self._placed_lamp(),
             self.events.active,
@@ -52,8 +68,9 @@ class ResidentsMixin:
             y,
             now,
         )
-        if not self._throw:
+        if not site or (expected and (site["pet"], site["target"]) != expected):
             raise HomeAssistantError("ball_unavailable")
+        self._throw = site
         self.observation = None
         self._schedule_and_publish(now)
 

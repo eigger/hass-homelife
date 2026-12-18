@@ -14,8 +14,17 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
 )
+from homeassistant.util import dt as dt_util
 
-from .const import CONF_DIAGNOSTICS, CONF_WORLD_PRESET, DOMAIN, TITLE, WorldPreset
+from .const import (
+    CONF_DIAGNOSTICS,
+    CONF_INTERACTIONS,
+    CONF_WORLD_PRESET,
+    DOMAIN,
+    TITLE,
+    WorldPreset,
+)
+from .diagnostic_interaction import approve
 
 
 class HomeLifeConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -57,19 +66,38 @@ class HomeLifeOptionsFlow(OptionsFlow):
     """Manage optional diagnostics independently of world storage."""
 
     async def async_step_init(
-        self, user_input: dict[str, bool] | None = None
+        self, user_input: dict[str, bool | str] | None = None
     ) -> ConfigFlowResult:
-        """Allow administrators to opt in to read-only diagnostics."""
+        """Offer a single explicit approval only when a preview is current."""
+        entry = self.config_entry
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_DIAGNOSTICS,
-                        default=self.config_entry.options.get(CONF_DIAGNOSTICS, False),
-                    ): cv.boolean
-                }
-            ),
-        )
+            data = dict(user_input)
+            key = data.pop("approve_interaction", None)
+            if not data.get(CONF_DIAGNOSTICS):
+                data[CONF_INTERACTIONS] = False
+            if (
+                key
+                and data.get(CONF_INTERACTIONS)
+                and not await approve(self.hass, entry, key)
+            ):
+                return self.async_abort(reason="interaction_unavailable")
+            return self.async_create_entry(title="", data=data)
+        fields = {
+            vol.Required(option, default=entry.options.get(option, False)): cv.boolean
+            for option in (CONF_DIAGNOSTICS, CONF_INTERACTIONS)
+        }
+        room = self.hass.data.get(DOMAIN, {}).get("room")
+        proposal = room.proposal if room else None
+        if proposal and proposal.valid(room, dt_util.utcnow()):
+            target = proposal.target
+            member = room.apartment.residents.get(target["resident_id"])
+            label = " · ".join(str(v) for v in target.values())
+            if member:
+                label = f"{label} · {member.name}"
+            fields[vol.Optional("approve_interaction")] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[{"value": proposal.key, "label": label}],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
