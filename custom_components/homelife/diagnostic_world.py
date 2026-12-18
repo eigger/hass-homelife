@@ -1,8 +1,9 @@
 """Detached, allow-listed observations from the normal server tick."""
 
 import json
+from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -233,6 +234,36 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
         json.dumps(
             {
                 "get_world": world,
+                "play_plans": [
+                    {
+                        **{
+                            k: p[k]
+                            for k in (
+                                "id",
+                                "kind",
+                                "current_room_id",
+                                "x",
+                                "y",
+                                "activity",
+                                "furniture_id",
+                            )
+                        },
+                        "player": {"reaction": p["player"]["reaction"]},
+                        **{
+                            k: bool(p.get(k))
+                            for k in (
+                                "ball_step",
+                                "event_id",
+                                "social_peer_id",
+                                "coping",
+                                "reaction",
+                                "pet_step",
+                                "shared_step",
+                            )
+                        },
+                    }
+                    for p in plans
+                ],
                 "occupancy": occupancy_inputs(room, plans, now),
                 "get_resident": residents,
                 "routines": routines,
@@ -286,6 +317,41 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
     who = args.get("resident_id")
     if who and who not in views["get_resident"]:
         raise HomeAssistantError("not_found")
+    if name == "get_daily_summary":
+        since = (
+            datetime.fromisoformat(sample.observed_at) - timedelta(days=1)
+        ).isoformat()
+        history = [
+            r for r in views["get_memories"] if not who or who in r["resident_ids"]
+        ]
+        # Journal timestamps are stored rounded to tenths, including this tick.
+        end = max(
+            sample.observed_at,
+            _utc(round(datetime.fromisoformat(sample.observed_at).timestamp(), 1)),
+        )
+        recent = [r for r in history if since <= r["at"] <= end]
+        return {
+            "since": since,
+            "activities": dict(
+                Counter(
+                    r["activity"]
+                    for r in views["get_resident"].values()
+                    if not who or who == r["resident_id"]
+                )
+            ),
+            "retained": {
+                source: dict(
+                    Counter(r["kind"] for r in recent if r["source"] == source)
+                )
+                for source in ("journal", "memory")
+            },
+            "start": recent[0]["at"] if recent else None,
+            "end": recent[-1]["at"] if recent else None,
+            "truncated": any(
+                not any(r["source"] == source and r["at"] <= since for r in history)
+                for source in ("journal", "memory")
+            ),
+        }
     if name in ("get_occupancy", "validate_world"):
         rows = inspect_occupancy(views)[name]
         if fid := args.get("furniture_id"):

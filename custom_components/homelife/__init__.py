@@ -17,6 +17,7 @@ from homeassistant.loader import async_get_integration
 
 from .const import (
     CONF_DIAGNOSTICS,
+    CONF_INTERACTIONS,
     CONF_WORLD_PRESET,
     DOMAIN,
     SIGNAL_ROOM,
@@ -124,6 +125,11 @@ async def _update_diagnostics(hass: HomeAssistant, entry: HomeLifeConfigEntry) -
     """Discard the last observation when permission is withdrawn."""
     runtime = entry.runtime_data
     runtime.diagnostics_enabled = entry.options.get(CONF_DIAGNOSTICS) is True
+    if (
+        not runtime.diagnostics_enabled
+        or entry.options.get(CONF_INTERACTIONS) is not True
+    ):
+        runtime.proposal = None
     if not runtime.diagnostics_enabled:
         runtime.debug_clones.clear()
         runtime.observation = None

@@ -8,7 +8,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_DIAGNOSTICS, DOMAIN, TITLE
+from .const import CONF_DIAGNOSTICS, CONF_INTERACTIONS, DOMAIN, TITLE
+from .diagnostic_interaction import preview
 from .diagnostic_simulation import DAY_STEPS
 from .diagnostic_world import query
 from .routine import WATCH_WEATHER
@@ -20,19 +21,27 @@ def async_setup_llm_api(hass: HomeAssistant) -> None:
     llm.async_register_api(hass, HomeLifeAPI(hass=hass, id=DOMAIN, name=TITLE))
 
 
-async def _can_diagnose(hass: HomeAssistant, context: llm.LLMContext) -> bool:
+async def _allowed_tools(hass: HomeAssistant, context: llm.LLMContext) -> tuple:
     """Check the current user and the live room after the auth lookup."""
     if not context.context or not context.context.user_id:
-        return False
+        return ()
     user = await hass.auth.async_get_user(context.context.user_id)
     if not user or not user.is_active or not user.is_admin:
-        return False
+        return ()
 
     room = hass.data[DOMAIN]["room"]
-    return room is not None and any(
-        entry.runtime_data is room and entry.options.get(CONF_DIAGNOSTICS) is True
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
-    )
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        if (
+            room is not None
+            and entry.runtime_data is room
+            and entry.options.get(CONF_DIAGNOSTICS) is True
+        ):
+            return (
+                _TOOLS + _PREVIEWS
+                if entry.options.get(CONF_INTERACTIONS) is True
+                else _TOOLS
+            )
+    return ()
 
 
 def _tool_result(data: dict[str, Any]) -> Any:
@@ -48,7 +57,7 @@ class HomeLifeAPI(llm.API):
         self, llm_context: llm.LLMContext
     ) -> llm.APIInstance:
         """Build a fresh tool list for this context."""
-        allowed = await _can_diagnose(self.hass, llm_context)
+        allowed = await _allowed_tools(self.hass, llm_context)
         return llm.APIInstance(
             api=self,
             llm_context=llm_context,
@@ -58,7 +67,7 @@ class HomeLifeAPI(llm.API):
             )
             if allowed
             else "",
-            tools=[DiagnosticTool(*spec) for spec in _TOOLS] if allowed else [],
+            tools=[DiagnosticTool(*spec) for spec in allowed],
         )
 
 
@@ -77,11 +86,35 @@ _NEEDS = {
     for key in ("energy", "hunger", "fun", "comfort")
 }
 _WRITES = {"create_clone", "set_needs", "trigger_event", "simulate"}
+_COORD = vol.All(int, vol.Range(min=0, max=100))
+_PREVIEWS = (
+    (
+        "preview_greeting",
+        "Propose a live virtual greeting for an exact resident ID from get_world.",
+        {vol.Required("revision"): _TEXT, **_RESIDENT},
+    ),
+    (
+        "preview_ball_throw",
+        "Propose a live virtual throw in a room ID from get_world at integer x,y percentages (0-100). Returns the selected pet and ball.",
+        {
+            vol.Required("revision"): _TEXT,
+            vol.Required("room_id"): _TEXT,
+            vol.Required("x"): _COORD,
+            vol.Required("y"): _COORD,
+        },
+    ),
+)
+_PREVIEW_NAMES = frozenset(spec[0] for spec in _PREVIEWS)
 _TOOLS = (
     (
         "get_diagnostics",
         "Check HomeLife readiness and features. No arguments. Revision and UTC time are null before collection.",
         {},
+    ),
+    (
+        "get_daily_summary",
+        "Summarize current activities and retained journal and memory counts over the preceding 24 hours, optionally for one resident ID. Incomplete records do not imply inactivity.",
+        {**_REVISION, vol.Optional("resident_id"): _TEXT},
     ),
     (
         "get_world",
@@ -177,7 +210,10 @@ class DiagnosticTool(llm.Tool):
     def __init__(self, name, description, parameters):
         self.name = name
         self.description = description
-        if name in _WRITES or "clone_id" in parameters:
+        proposal = name in _PREVIEW_NAMES
+        if proposal:
+            self.description += " Requires latest revision. Replaces the pending proposal. Only an administrator in HomeLife Configure can approve before the next tick or UTC expiry. Never report as executed."
+        elif name in _WRITES or "clone_id" in parameters:
             self.description += " Only affects detached data. Revision and observation time refer to the source tick."
             if "clone_id" in parameters:
                 self.description += (
@@ -191,9 +227,9 @@ class DiagnosticTool(llm.Tool):
 
         if hasattr(llm, "ToolAnnotations"):
             self.annotations = llm.ToolAnnotations(
-                read_only=name not in _WRITES,
+                read_only=not proposal and name not in _WRITES,
                 destructive=name in {"create_clone", "simulate"},
-                idempotent=name not in _WRITES,
+                idempotent=not proposal and name not in _WRITES,
                 open_world=False,
             )
 
@@ -204,7 +240,8 @@ class DiagnosticTool(llm.Tool):
         llm_context: llm.LLMContext,
     ) -> Any:
         """Recheck access even for a previously issued tool."""
-        if not await _can_diagnose(hass, llm_context):
+        allowed = await _allowed_tools(hass, llm_context)
+        if not any(self.name == spec[0] for spec in allowed):
             raise HomeAssistantError("access_denied")
         try:
             args = self.parameters(tool_input.tool_args)
@@ -212,7 +249,7 @@ class DiagnosticTool(llm.Tool):
             raise HomeAssistantError("invalid_arguments") from None
         if any(
             isinstance(args.get(k), bool)
-            for k in ("limit", "seed", "steps", "start_hour")
+            for k in ("limit", "seed", "steps", "start_hour", "x", "y")
         ):
             raise HomeAssistantError("invalid_arguments")
 
@@ -241,11 +278,13 @@ class DiagnosticTool(llm.Tool):
                 room.debug_clones.get(owner, sample.id, dt_util.utcnow())
         elif self.name == "get_diagnostics":
             data = {
-                "features": [spec[0] for spec in _TOOLS],
+                "features": [spec[0] for spec in allowed],
                 "ready": sample is not None,
             }
         elif sample is None:
             raise HomeAssistantError("not_ready")
+        elif self.name in _PREVIEW_NAMES:
+            data = preview(room, llm_context.context.user_id, args, dt_util.utcnow())
         else:
             data = query(sample, self.name, args)
         return _tool_result(

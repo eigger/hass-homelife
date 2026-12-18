@@ -5,6 +5,7 @@ from enum import StrEnum
 DOMAIN = "homelife"
 TITLE = "HomeLife"
 SIGNAL_ROOM = f"{DOMAIN}_room"
+CONF_INTERACTIONS = "interactions"
 CONF_DIAGNOSTICS = "diagnostics"
 CONF_WORLD_PRESET = "world_preset"
 

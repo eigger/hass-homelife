@@ -17,12 +17,19 @@
     "step": {
       "init": {
         "data": {
-          "diagnostics": "관리자용 LLM 및 MCP 진단 허용"
+          "diagnostics": "관리자용 LLM 및 MCP 진단 허용",
+          "interactions": "관리자용 가상 상호작용 허용",
+          "approve_interaction": "이번 가상 상호작용 승인"
         },
         "data_description": {
-          "diagnostics": "활성 관리자가 월드를 조회하고 임시 테스트 복제본에서 욕구와 사건을 변경할 수 있습니다."
+          "diagnostics": "활성 관리자가 월드를 조회하고 임시 테스트 복제본에서 욕구와 사건을 변경할 수 있습니다.",
+          "interactions": "진단이 켜져 있어야 합니다. 인사와 공놀이 미리보기 후 이 화면에서 개별 승인합니다.",
+          "approve_interaction": "선택 후 저장하면 즉시 실행됩니다. 비워 두면 실행하지 않습니다."
         }
       }
+    },
+    "abort": {
+      "interaction_unavailable": "요청이 만료되었거나 실행할 수 없습니다. 다시 미리보기 하세요."
     }
   },
   "selector": {
