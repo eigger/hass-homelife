@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -47,6 +47,12 @@ const OBJECT_SVG = {
   aquarium: '<path d="M2 5h20v15H2zM2 8h20M6 14q5-6 9-1l3-2v6l-3-2q-5 5-9-1z"/>',
   planter_box: '<path d="M2 13h20l-2 7H4zM12 13V6m0 4Q5 10 5 4q7 0 7 6Zm0-2q7 0 7-6-7 0-7 6Z"/>',
   turntable: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="11" cy="12" r="5"/><circle cx="11" cy="12" r="1"/><path d="M17 8v5l-2 2"/>',
+  vacuum_stand: '<path d="M4 21h16M7 18h10v3H7zM12 18V3h4v5h-4M5 21V5"/>',
+  laundry_basket: '<path d="M3 8h18l-3 13H6zM7 8a5 5 0 0 1 10 0M9 12v5M15 12v5"/>',
+  drying_rack: '<path d="M2 5h20M5 5v16M19 5v16M8 5v10h8V5M8 12h8"/>',
+  wardrobe: '<rect x="4" y="2" width="16" height="20" rx="1"/><path d="M12 2v15M4 17h16M9 9v3M15 9v3"/>',
+  curtain: '<path d="M2 3h20M4 3v18h5L6 14Q11 10 11 3M20 3v18h-5l3-7Q13 10 13 3"/>',
+  blinds: '<path d="M3 4h18M4 8h16M4 12h16M4 16h16M4 20h16M18 4v16"/>',
   shoe_cabinet: '<rect x="4" y="4" width="16" height="17" rx="1"/><path d="M12 4v17M9 11h1M14 11h1M6 21v2M18 21v2"/>',
   trash_bin: '<path d="M5 7h14M8 4h8M6 7l1 14h10l1-14M10 10v8M14 10v8"/>',
   dumbbells: '<path d="M4 9v6M7 7v10M7 12h10M17 7v10M20 9v6"/>',

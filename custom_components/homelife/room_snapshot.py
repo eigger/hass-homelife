@@ -17,7 +17,7 @@ from homeassistant.core import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import creativity, feelings
+from . import creativity, feelings, housework
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -659,6 +659,7 @@ def _leisure_target(
             "scratching_post",
             "cardboard_box",
             *HUMAN_LEISURE_SCHEDULE,
+            *housework.OBJECTS,
             CAT_TREE,
             PET_BALL,
             ROBOT_VACUUM,
@@ -1570,6 +1571,9 @@ class SnapshotMixin:
         space_ids = self._visit_rooms()
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
+        runs = {}
+        previous_runs = getattr(self, "_housework", {})
+        shades = dict(getattr(self, "_shades", {}))
         occupied: dict[str, set[tuple[int, int]]] = {}
         # Replay the same seat inputs during a shared turn. A freed sofa seat
         # can otherwise turn an armchair reader into an invitee on a panel read.
@@ -2596,24 +2600,55 @@ class SnapshotMixin:
                         )
                     leisure_pick = True
             leisure_step = None
+            chore = None
             if (
                 member.kind.startswith("person_")
                 and leisure_pick
-                and activity in ("play", "rest", "sit", "sweep")
+                and activity in ("play", "rest", "sit", "sweep", "laundry")
                 and not (pinned or reaction or coping or climate_axis)
                 and not (urgent_sleep or urgent_food or urgent_fun)
             ):
-                leisure_item, leisure_step = _occasional_leisure(
+                chore = housework.choose(
+                    self.apartment,
                     room_items,
                     seats,
-                    member,
+                    member.id,
                     slot_base,
-                    HUMAN_LEISURE_SCHEDULE,
+                    previous_runs.get(member.id),
                 )
+                leisure_item = None
+                if chore:
+                    leisure_item, leisure_step, run = chore
+                elif hour in (7, 19):
+                    for shade in room_items:
+                        if shade.kind not in housework.SHADES or seats.full(
+                            shade, member.id
+                        ):
+                            continue
+                        stamp = shades.get(shade.id)
+                        if (
+                            stamp
+                            and stamp[:2] == (local_day, hour)
+                            and stamp[2:] != (slot_base, member.id)
+                        ):
+                            continue
+                        leisure_item = shade
+                        leisure_step = "open_shade" if hour == 7 else "close_shade"
+                        break
+                if leisure_item is None and activity != "laundry":
+                    leisure_item, leisure_step = _occasional_leisure(
+                        room_items,
+                        seats,
+                        member,
+                        slot_base,
+                        HUMAN_LEISURE_SCHEDULE,
+                    )
                 if leisure_item is not None:
                     activity = (
                         "rest" if leisure_step in ("rest", "shoes", "bag") else "play"
                     )
+                    if chore or leisure_item.kind in housework.SHADES:
+                        activity = "rest"
                     target_item = leisure_item
                     seats.take(leisure_item, member.id)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
@@ -3441,6 +3476,16 @@ class SnapshotMixin:
                     self._record_work(
                         self.apartment.works[goal.id], current_room_id, old_skill, now
                     )
+            if chore:
+                if target_item is chore[0]:
+                    runs[member.id] = run
+                else:
+                    leisure_step = None
+            elif leisure_step in ("open_shade", "close_shade"):
+                if target_item is leisure_item:
+                    shades[target_item.id] = (local_day, hour, slot_base, member.id)
+                else:
+                    leisure_step = None
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -3566,6 +3611,8 @@ class SnapshotMixin:
                     if target_item
                     and target_item.kind
                     in (
+                        *housework.OBJECTS,
+                        "washer",
                         "shoe_cabinet",
                         "trash_bin",
                         "turntable",
@@ -3662,6 +3709,12 @@ class SnapshotMixin:
             else:
                 ball_views[pet_id]["ball_partner_id"] = entry["person"]
         if update_plan:
+            self._housework = runs
+            self._shades = {
+                key: stamp
+                for key, stamp in shades.items()
+                if key in self.apartment.furniture
+            }
             self._toilet_slot = slot_base
             for who in list(toilet_log):
                 record = toilet_log[who]
@@ -4249,6 +4302,15 @@ class SnapshotMixin:
     @callback
     def _apartment_snapshot(self, now: float) -> dict:
         data = self.apartment.dump()
+        clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        for piece in data["furniture"]:
+            if piece["kind"] in housework.SHADES:
+                stamp = getattr(self, "_shades", {}).get(piece["id"])
+                piece["shade_open"] = (
+                    stamp[1] == 7
+                    if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour)
+                    else 8 <= clock.hour <= 19
+                )
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)

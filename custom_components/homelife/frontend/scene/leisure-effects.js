@@ -24,10 +24,10 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         });
       }
     }
-    if (!data || !(data.hobby || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
+    if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
     let resident = null;
     for (const candidate of renderer.residentGroups.values()) {
-      if (!candidate.walk && (candidate.householdId === id || candidate.exerciseId === id)) {
+      if ((!candidate.walk || (data.tool && candidate.householdStep !== "take_tool")) && (candidate.householdId === id || candidate.exerciseId === id)) {
         resident = candidate;
         break;
       }
@@ -36,6 +36,9 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     if (motion && (active === "piano" || active === "guitar") && resident.currentRoomId) {
       (musicRooms ??= new Set()).add(resident.currentRoomId);
     }
+    if (data.tool) for (const part of data.tool) part.visible = !active || (active === "return_tool" && !resident.walk);
+    if (data.linen) for (const part of data.linen) part.visible = active !== "collect";
+    if (data.towels) for (const towel of data.towels) towel.visible = active === "hang";
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.trashLid) data.trashLid.rotation.z = active === "bag" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;
