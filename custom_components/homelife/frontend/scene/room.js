@@ -623,6 +623,7 @@ export class SceneRoomMethods {
     syncWindowEvents(this, room);
     syncParcel(this, room);
     syncPaper(this, room);
+    this.directThrow = room.apartment?.throw;
     this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     syncRobotVacuums(this, world, room);
 
@@ -915,6 +916,7 @@ export class SceneRoomMethods {
     syncWindowEvents(this, room);
     syncParcel(this, room);
     syncPaper(this, room);
+    this.directThrow = room.apartment?.throw;
     this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     const { cx, cz } = this.worldOrigin;
     const byId = this.spacesById;

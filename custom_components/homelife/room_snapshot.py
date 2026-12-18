@@ -37,6 +37,7 @@ from .appliances import (
     vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
+from .direct_play import throw_site
 from .paper import plan_paper
 from .parcel import plan_parcel
 from .room_perception import normalize_temperature, normalize_weather
@@ -1622,10 +1623,36 @@ class SnapshotMixin:
         self, now: float, lit_rooms: set[str]
     ) -> list[dict[str, Any]]:
         """Compute live room, furniture target and activity for added residents."""
+        throw = self._throw
+        if throw and not throw["started"] <= now < throw["ends"]:
+            self._throw = throw = None
         if not self.apartment.residents:
+            self._throw = None
             return []
         self._advance_world(now)
-        return self._evaluate_residents(now, lit_rooms, update_plan=False)
+        plans = self._evaluate_residents(now, lit_rooms, update_plan=False)
+        if throw:
+            self._throw = throw_site(
+                self.apartment,
+                self._placed_lamp(),
+                self.events.active,
+                plans,
+                throw["room"],
+                throw["x"],
+                throw["y"],
+                now,
+                throw,
+            )
+            if self._throw:
+                pet = next(p for p in plans if p["id"] == throw["pet"])
+                space = self.apartment.spaces[throw["room"]]
+                pet.update(
+                    activity="play",
+                    opening_id=None,
+                    x=throw["x"],
+                    y=throw["y"] - 25 / space.height,
+                )
+        return plans
 
     def _evaluate_residents(
         self,
@@ -1894,6 +1921,11 @@ class SnapshotMixin:
             for s in self.events.active
             if s.kind == "ball" and s.started <= now < s.ends
         }
+        throw = self._throw
+        if throw and throw["started"] <= now < throw["ends"]:
+            hidden_balls.add(throw["target"])
+        else:
+            throw = None
         balls = {
             item.id: item
             for item in self.apartment.furniture.values()
@@ -2831,6 +2863,7 @@ class SnapshotMixin:
             if (
                 balls
                 and member.kind in PET_KINDS
+                and (not throw or member.id != throw["pet"])
                 and leisure_pick
                 and tree_turn is None
                 and cat_prop_step is None
@@ -4569,6 +4602,7 @@ class SnapshotMixin:
                 }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        data["throw"] = self._throw
         # The plan may have finished a work or changed a bowl on this tick.
         data["works"] = [
             {k: v for k, v in work.items() if k not in ("sequence", "skill_after")}

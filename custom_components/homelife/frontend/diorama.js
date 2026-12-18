@@ -279,6 +279,7 @@ export class DioramaView {
         }
       }
       if (event.key !== "Escape" || event.target.closest?.(".confirm-dialog")) return;
+      if (this.throwing) { this.cancelThrow(); return; }
       const camera = this.find(".camera-settings");
       if (camera.open && camera.contains(event.target)) {
         camera.open = false;
@@ -311,6 +312,7 @@ export class DioramaView {
     });
 
     this._initCanvasInput();
+    this._initThrow();
 
     this.resize = new ResizeObserver(() => {
       this.renderer?.resize();

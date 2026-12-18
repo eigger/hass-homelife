@@ -375,6 +375,11 @@ class RoomRuntime(
             pet = current.get(who)
             if (
                 target in playing
+                or (
+                    self._throw
+                    and now < self._throw["ends"]
+                    and (target == self._throw["target"] or who == self._throw["pet"])
+                )
                 or step == "chase"
                 or not 0 <= slot - before <= 1
                 or not ball
@@ -519,6 +524,9 @@ class RoomRuntime(
             routine_wake = (int(now // STEP) + 1) * STEP
             movement_wake = (int(now // 55) + 1) * 55
             wake_at = min(routine_wake, movement_wake)
+        if self._throw and self._throw["ends"] > now:
+            deadline = self._throw["ends"]
+            wake_at = min(wake_at, deadline) if wake_at else deadline
         interaction_times = [
             (member.player_last_at, member.player_reaction_until)
             for member in self.apartment.residents.values()

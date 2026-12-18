@@ -9,7 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity
+from . import creativity, direct_play
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social
@@ -34,6 +34,27 @@ class ResidentsMixin:
             "can_interact": last_at is None or now >= last_at + INTERACTION_COOLDOWN,
             "reaction": reaction if until is not None and now < until else None,
         }
+
+    @callback
+    def async_throw_ball(self, room_id: str, x: int, y: int) -> None:
+        """Acquire only on release, synchronously across all subscribers."""
+        now = dt_util.utcnow().timestamp()
+        plans = self._resident_members_snapshot(now, self._lit_rooms())
+        if self._throw:
+            raise HomeAssistantError("ball_unavailable")
+        self._throw = direct_play.throw_site(
+            self.apartment,
+            self._placed_lamp(),
+            self.events.active,
+            plans,
+            room_id,
+            x,
+            y,
+            now,
+        )
+        if not self._throw:
+            raise HomeAssistantError("ball_unavailable")
+        self._schedule_and_publish(now)
 
     @callback
     def async_interact_resident(self, resident_id: str, action: str) -> dict[str, Any]:

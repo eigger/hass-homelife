@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+import pytest
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.apartment import (
@@ -627,3 +629,56 @@ def test_sofa_ball_queries_interruption_and_departure(hass):
     runtime.apartment.residents["d"].room_id = "other"
     runtime._advance_events(now + 16)
     assert not runtime.events.active
+
+
+def test_direct_throw(hass, monkeypatch):
+    now = _at(12)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: dt_util.utc_from_timestamp(now))
+    runtime = _runtime(hass, [_pet("d", fun=85), _pet("c", "cat", fun=85)])
+    runtime.apartment.bindings[f"furniture:{BALL}"] = "light.hall"
+    calls = []
+    hass.bus.async_listen("call_service", calls.append)
+    published = []
+    monkeypatch.setattr(runtime, "_schedule_and_publish", published.append)
+    plans = runtime._resident_members_snapshot(now, set())
+    for x, y in [(0, 0), (30, 40), (plans[0]["x"], plans[0]["y"])]:
+        with pytest.raises(HomeAssistantError, match="ball_unavailable"):
+            runtime.async_throw_ball("home", x, y)
+    runtime.async_throw_ball("home", 85, 85)
+    with pytest.raises(HomeAssistantError, match="ball_unavailable"):
+        runtime.async_throw_ball("home", 80, 80)
+    assert published == [now]
+    state = runtime.snapshot(now + 1)["apartment"]
+    assert state["throw"]["target"] == BALL
+    assert [
+        p["id"] for p in state["residents"] if p["x"] == 85 and p["activity"] == "play"
+    ] == [state["throw"]["pet"]]
+    assert runtime.snapshot(now + 10)["apartment"]["throw"] is None
+    now += 11
+    runtime.async_throw_ball("home", 85, 85)
+    runtime.apartment.spaces["home"].width = 4
+    assert runtime.snapshot(now + 1)["apartment"]["throw"] is None
+    assert runtime.apartment.furniture[BALL].x == 30
+    assert calls == []
+
+
+def test_direct_throw_respects_sofa_and_fetch(hass, monkeypatch):
+    now = _at(12)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: dt_util.utc_from_timestamp(now))
+    runtime = _sofa_game(hass)
+    _start_sofa_game(runtime, now)
+    with pytest.raises(HomeAssistantError, match="ball_unavailable"):
+        runtime.async_throw_ball("home", 85, 85)
+    runtime = _runtime(hass, [_pet("d"), _person("p"), _pet("c", "cat", fun=95)])
+    seen = set()
+    for _ in range(100):
+        plans = runtime._resident_members_snapshot(now, set())
+        step = next(p["ball_step"] for p in plans if p["id"] == "d")
+        if step in ("chase", "fetch"):
+            with pytest.raises(HomeAssistantError, match="ball_unavailable"):
+                runtime.async_throw_ball("home", 85, 85)
+            seen.add(step)
+        if len(seen) == 2:
+            break
+        now += TICK
+    assert seen == {"chase", "fetch"}

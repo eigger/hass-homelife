@@ -94,7 +94,8 @@ export function updateBallEffects(renderer, time, motion) {
     }
     const mesh = group?.userData?.ballMesh;
     if (!mesh) continue;
-    const event = renderer.sofaBall;
+    const direct = renderer.directThrow?.target === id;
+    const event = direct ? renderer.directThrow : renderer.sofaBall;
     if (event?.target === id) {
       const now = renderer.eventClock + performance.now() / 1000;
       const space = renderer.spacesById.get(event.room);
@@ -104,6 +105,13 @@ export function updateBallEffects(renderer, time, motion) {
         OUT.set(space.x + event.offset[0] - renderer.worldOrigin.cx, BALL_REST,
           space.y + event.offset[1] - renderer.worldOrigin.cz);
         group.worldToLocal(OUT);
+        if (direct) {
+          const flight = motion ? THREE.MathUtils.smoothstep(now, event.started, event.started + .7) : 1;
+          const back = motion ? THREE.MathUtils.smoothstep(now, event.ends - .7, event.ends) : 0;
+          mesh.position.set(0, BALL_REST, 0).lerp(OUT, flight * (1 - back));
+          mesh.position.y += Math.sin(flight * Math.PI) * .55 / group.scale.y;
+          continue;
+        }
         const progress = motion ? THREE.MathUtils.smoothstep(now, event.started, event.started + 5)
           * (1 - THREE.MathUtils.smoothstep(now, event.ends - 3, event.ends))
           : event.phase === "returning" ? 0 : 1;
