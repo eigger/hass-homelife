@@ -566,6 +566,7 @@ def test_sofa_ball_help(hass, monkeypatch):
     runtime._tick(dt_util.utcnow())
     assert scene.phase == "returning"
     (memory,) = runtime.memories
+    assert memory["detail"] == scene.id
     assert memory["kind"] == "ball_help" and memory["resident_ids"] == ["p", "d"]
     for member in runtime.apartment.residents.values():
         assert memory["id"] in member.relationship["shared"]

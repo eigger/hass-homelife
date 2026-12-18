@@ -181,7 +181,11 @@ class ResidentsMixin:
         for kind, task in creativity.TASKS.items():
             if task.field == field and old_skill < task.minimum <= work["skill_after"]:
                 self._log_journal(
-                    now, **author, event="resident_work_learned", detail=kind
+                    now,
+                    **author,
+                    event="resident_work_learned",
+                    detail=kind,
+                    work_id=work["id"],
                 )
         self._tidy_works(now)
 

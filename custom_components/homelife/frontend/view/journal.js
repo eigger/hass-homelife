@@ -1,5 +1,6 @@
 import { ALBUM_LIMIT, readAlbum, savePhoto } from "../memory-album.js";
-import { journalParticipants, matchesParticipant } from "../journal-filter.js";
+import { journalParticipants, matchesParticipant, todayHighlights } from "../journal-filter.js";
+import { frameFeather } from "./auto-camera.js";
 import { refreshWorks } from "./works.js";
 import { options } from "./catalog.js";
 
@@ -8,6 +9,7 @@ export class ViewJournalMethods {
     if (!this.world?.works?.some(w => w.id === id)) return;
     this.workId = id;
     this.journalOpen = true;
+    this.find(".highlights").open = false;
     this.find(".works").open = true;
     this.refresh();
     this.journalDrawerEl.scrollTop = 0;
@@ -55,10 +57,28 @@ export class ViewJournalMethods {
     emptyEl.textContent = this.journalDate || this.journalResident || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
     refreshWorks(this);
     const ids = new Set(this.world?.works?.map(w => w.id));
-    const sig = JSON.stringify([this.copy.journalTitle, entries, [...ids]]);
+    this.renderJournalList(listEl, entries, ids);
+    const highlights = todayHighlights(this.room, this.homeTimeZone);
+    this.find(".highlights-empty").hidden = highlights.length > 0;
+    this.renderJournalList(this.find(".highlight-list"), highlights, ids, true);
+    this.refreshAlbum();
+  }
+
+  highlightFeather(entry) {
+    if (entry.event !== "resident_saw_bird") return;
+    const now = this.renderer?.eventClock != null
+      ? this.renderer.eventClock + performance.now() / 1000 : this.room.event_time;
+    return this.room.events?.traces?.find(trace => trace.kind === "feather" &&
+      trace.id === entry.detail && trace.expires > now &&
+      this.world?.openings?.some(o => o.id === trace.target && o.room_id === trace.room && o.kind === "window"));
+  }
+
+  renderJournalList(listEl, entries, ids, highlights = false) {
+    const feathers = highlights ? entries.map(entry => this.highlightFeather(entry)?.id) : [];
+    const sig = JSON.stringify([this.copy.journalTitle, entries, [...ids], feathers, this.homeTimeZone]);
     if (listEl.dataset.sig !== sig) {
       listEl.dataset.sig = sig;
-      listEl.replaceChildren(...entries.map((entry) => {
+      listEl.replaceChildren(...entries.map((entry, index) => {
         const li = document.createElement("li");
         const timeEl = document.createElement("time");
         timeEl.className = "journal-time";
@@ -66,7 +86,7 @@ export class ViewJournalMethods {
         if (Number.isFinite(dt.getTime())) {
           timeEl.dateTime = dt.toISOString();
           const locale = this.language === "ko" ? "ko-KR" : "en-US";
-          timeEl.textContent = dt.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+          timeEl.textContent = dt.toLocaleString(locale, { dateStyle: highlights ? undefined : "medium", timeStyle: "short", timeZone: highlights ? this.homeTimeZone : undefined });
         }
         const textEl = document.createElement("span");
         const who = entry.resident_id === "mori" && (!entry.resident_name || entry.resident_name === "Mori")
@@ -86,10 +106,25 @@ export class ViewJournalMethods {
           button.onclick = () => this.openWork(entry.work_id);
           li.append(button);
         }
+        if (feathers[index]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = this.copy.highlightsFeather;
+          button.onclick = () => {
+            const trace = this.highlightFeather(entry);
+            if (!trace) return this.refreshJournalDrawer();
+            this.journalOpen = false;
+            this.selectRoom(trace.room);
+            this.focusRoomView(trace.room);
+            frameFeather(this.renderer, trace);
+            this.liveEntityTarget = { type: "feather", id: trace.id, roomId: trace.room, openingId: trace.target };
+            this.updateEntityBadge();
+          };
+          li.append(button);
+        }
         return li;
       }));
     }
-    this.refreshAlbum();
   }
 
   refreshAlbum() {

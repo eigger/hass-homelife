@@ -62,7 +62,7 @@ connection.subscribeMessage = async (fn, message) => {
 };
 const starterState = structuredClone(state);
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
-const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
+const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {time_zone:"UTC",unit_system:{temperature:"°C"}}, connection,
   async callWS(data) {
     window.fixture.calls.push(data);
     if (data.type === "homelife/place_work" || data.type === "homelife/set_auto_display") {

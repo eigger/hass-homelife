@@ -747,6 +747,7 @@ export class DioramaView {
     if (reconnected) this.requestSettingsFailed = false;
     if (hass) {
       this.language = (hass.locale?.language ?? hass.language ?? "en").startsWith("ko") ? "ko" : "en";
+      this.homeTimeZone = hass.config?.time_zone;
       this.tempUnit = hass.config?.unit_system?.temperature === "°F" ? "°F" : "°C";
     }
 

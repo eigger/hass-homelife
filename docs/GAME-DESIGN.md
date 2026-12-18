@@ -89,7 +89,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 ## 전체 개발 순서
 
-다음 작업은 **LIFE-04 · 하이라이트**다. [생활 방향 설계](LIFE-DIRECTION-DESIGN.md)에 따라 일지에서 오늘의 장면을 최대 세 건까지 보여 준다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
+다음 작업은 **LIFE-05 · 의상**이다. [생활 연출 설계](LIFE-DIRECTION-DESIGN.md)에 따라 잠옷·앞치마·겉옷을 활동 전환에 맞춰 적용한다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
 
 | 순서 | 작업 | 남은 범위 |
 |---|---|---|
@@ -99,7 +99,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 | 4 | [LIFE-01 → LIFE-02 → LIFE-03](LIFE-DIRECTION-AGENT.md) | 완료. 감정 표현, 자동 연출 카메라, 직접 목격과 완성작에 기반한 주민 대화 |
 | 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | O-04 공동생활 완료. O-05 취미 6종과 O-08 운동 장면 구현. O-06 가사와 [O-07 조리](OBJECT-INTERACTION-ROADMAP.md#o07-cooking) 완료. O-09 고양이 낚싯대와 강아지 쓰다듬기까지 완료 |
 | 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 완료. 다섯 사건의 목격과 인사를 연결하고 두 화면과 저장 복원을 검증 |
-| 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | 하이라이트, 의상, 공간 선호 확장, 직접 놀이 |
+| 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | LIFE-04 오늘의 장면 완료. 의상, 공간 선호 확장, 직접 놀이가 남았다. |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
