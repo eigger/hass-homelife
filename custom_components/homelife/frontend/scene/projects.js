@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { workArt } from "../work-art.js";
 import { disposeObjectTree } from "./shared.js";
 
 const tools = {
@@ -114,5 +115,32 @@ export function syncProjects(scene, residents) {
       paper.position.set(0, 0.501, data.paperZ);
       group.add(paper);
     }
+  }
+}
+
+export function syncDisplays(scene, works = []) {
+  const displays = new Map(works.filter(w => w.display).map(w => [w.display, w]));
+  for (const [id, { group, roomId }] of scene.furnitureGroups ?? []) {
+    const data = group.userData;
+    if (!data.deskItems) continue;
+    const work = displays.get(id);
+    const key = work && JSON.stringify([work.id, work.seed, work.topic, work.kind, work.version]);
+    if (data.display?.name === key) continue;
+    if (data.display) {
+      group.remove(data.display);
+      disposeObjectTree(data.display);
+      data.display = null;
+    }
+    if (!work) continue;
+    const map = new THREE.CanvasTexture(workArt(work));
+    map.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide });
+    material.addEventListener("dispose", () => map.dispose());
+    const frame = data.display = new THREE.Mesh(new THREE.PlaneGeometry(0.224, 0.168), material);
+    frame.name = key;
+    frame.rotation.x = -0.38;
+    frame.position.set(-0.12, 0.579, -0.155);
+    scene._tagPick(frame, { type: "work", id: work.id, roomId });
+    group.add(frame);
   }
 }

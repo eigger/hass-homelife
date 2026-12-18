@@ -1,7 +1,7 @@
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { addGuitar } from "./hobby.js";
 import * as THREE from "../vendor/three.module.min.js";
-import { equipArtist, syncProjects } from "./projects.js";
+import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { planResidentUpdates } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
@@ -230,6 +230,7 @@ export class SceneCharacterMethods {
         this.residentFocus = this.deferredResidentRoom = null;
       }
     }
+    syncDisplays(this, world.works);
     syncProjects(this, world.residents ?? []);
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     // Conversation can start or stop without invalidating a seat or walking route.

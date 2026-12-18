@@ -303,6 +303,7 @@ class Apartment:
     # Food left in each pet bowl (furniture ID -> 0..BOWL_FULL); a bowl without an
     # entry is full, so old saves and new bowls need no migration.
     bowls: dict[str, int] = field(default_factory=dict)
+    auto_display: bool = True
     works: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
@@ -432,6 +433,7 @@ class Apartment:
         )
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
+        apartment.auto_display = data.get("auto_display") is not False
         creativity.restore_works(apartment, data.get("works"))
         return apartment
 
@@ -569,6 +571,7 @@ class Apartment:
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
             "bowls": dict(self.bowls),
+            "auto_display": self.auto_display,
             "works": {key: dict(work) for key, work in self.works.items()},
             "labels": dict(self.labels),
             "residents": [asdict(member) for member in self.residents.values()],

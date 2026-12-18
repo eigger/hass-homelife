@@ -24,6 +24,7 @@ def start(home):
 def test_legacy_and_deterministic_choice():
     data = Apartment.starter().dump()
     data.pop("works")
+    data.pop("auto_display")
     raw = data["residents"][0]
     raw.pop("creative")
     raw["habits"] = {"read": 10000}
@@ -250,6 +251,13 @@ def test_planned_projects(hass, kind):
     assert list(home.works) == [goal.id]
     assert home.works[goal.id]["kind"] == kind
     assert state.skill[task.field] == task.minimum + 4
+    assert home.works[goal.id]["display"] == DESK
+    events = [row["event"] for row in runtime.journal]
+    assert events.count("resident_project_started") == 1
+    assert events.count("resident_work_finished") == 1
+    assert [row.get("work_id") for row in runtime.memories if "work_id" in row] == [
+        goal.id
+    ]
 
 
 def test_shared_project_desk_and_removal(hass):
@@ -328,3 +336,119 @@ def test_work_stops_at_lights_out_and_unlocks_on_completion(hass):
     assert unlocked in {
         row[0] for row in art.candidates(runtime.apartment, member, resumed + 1800)
     }
+
+
+def complete(home, member, now):
+    goal = art.choose(home, member, now)
+    art.commit(home, member, now, goal.id, DESK)
+    art.commit(home, member, now + goal.required_us / art.SECOND)
+    return home.works[goal.id]
+
+
+async def test_display_commands_and_reload(hass, entry, hass_ws_client):
+    from .helpers import _command, _room
+
+    client = await hass_ws_client()
+    home = entry.runtime_data.apartment
+    member = home.residents["mori"]
+    first = complete(home, member, 100)
+    other = complete(home, member, 50000)
+    assert first["display"] == DESK and not other["display"]
+
+    async def place(work, expected, desk):
+        return (
+            await _command(
+                client, "place_work", work_id=work["id"], expected=expected, desk=desk
+            )
+        )["success"]
+
+    assert not await place(other, None, DESK)
+    assert not await place(first, DESK, "starter_chair")
+    assert not await place(first, None, None)
+    assert first["display"] == DESK
+    assert await place(first, DESK, None)
+    assert (await _command(client, "set_auto_display", enabled=False))["success"]
+    third = complete(home, member, 100000)
+    assert not third["display"]
+    assert await place(first, None, DESK)
+    assert not await place(other, None, DESK)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client()
+    view = (await _room(client))["apartment"]
+    assert not view["auto_display"] and not view["display_slots"]
+    assert entry.runtime_data.apartment.works[first["id"]] == first
+    assert view["works"][0]["seed"] == first["seed"]
+    client = await hass_ws_client()
+    assert (await _command(client, "remove_furniture", item_id=DESK))["success"]
+    assert not entry.runtime_data.apartment.works[first["id"]]["display"]
+    assert not await place(other, None, DESK)
+    assert (await _command(client, "reset_world", preset="minimal"))["success"]
+    assert (
+        not entry.runtime_data.apartment.works
+        and entry.runtime_data.apartment.auto_display
+    )
+
+
+def test_storage_limit_and_departed_artist(hass):
+    runtime, member = creative_home(hass)
+    home = runtime.apartment
+    other = home.add_resident("Ada", "person_maker", "home")
+    display = complete(home, member, 100)
+    preserved = complete(home, other, 50000)
+    for i in range(50):
+        complete(home, member, 100000 + i * 50000)
+    runtime._tidy_works(3000000)
+    assert len(home.works) == 50
+    assert preserved["id"] in home.works and "mori:2" not in home.works
+    assert len(runtime.journal) == 2
+    assert all(row["event"] == "resident_work_archived" for row in runtime.journal)
+    display["display"] = None
+    newest = home.works["mori:51"]
+    newest["display"] = DESK
+    art.choose(home, other, 3000000)
+    home.remove_resident(other.id)
+    runtime._prune_traces(3000000)
+    restored = Apartment.restore(home.dump())
+    assert restored.works[preserved["id"]]["name"] == "Ada"
+    assert other.id not in restored.residents
+    complete(home, member, 3100000)
+    runtime._tidy_works(3200000)
+    assert preserved["id"] not in home.works
+    assert display["id"] in home.works and newest["id"] in home.works
+    assert len(home.works) == 50
+
+
+def test_unlock_journal_once(hass):
+    runtime, member = creative_home(hass)
+    member.creative.skill.update(writing=8, art=8)
+    start_at = find_work(runtime)
+    goal = member.creative.goal
+    for _ in range(2):
+        runtime._plan_residents(start_at + goal.required_us / art.SECOND)
+    learned = [
+        e["detail"] for e in runtime.journal if e["event"] == "resident_work_learned"
+    ]
+    assert learned == ["diary" if goal.field == "writing" else "colored_pencil"]
+
+
+def test_first_completion_snapshot_and_desk_replacement(hass, monkeypatch):
+    runtime, member = creative_home(hass)
+    now = find_work(runtime)
+    goal = member.creative.goal
+    finish = now + goal.required_us / art.SECOND
+    snapshot = runtime.snapshot(finish)
+    assert snapshot["apartment"]["works"][0]["display"] == DESK
+    assert not snapshot["apartment"]["display_slots"]
+    legacy = runtime.apartment.dump()
+    legacy.pop("auto_display")
+    legacy["works"][goal.id].pop("first")
+    legacy["works"][goal.id]["version"] = 500
+    restored = Apartment.restore(legacy)
+    assert restored.auto_display and restored.works[goal.id]["first"]
+    assert restored.works[goal.id]["version"] == 500
+    assert any(row.get("work_id") == goal.id for row in snapshot["journal"])
+    monkeypatch.setattr(runtime, "_changed", lambda now: None)
+    desk = runtime._furniture_history_state(DESK)
+    runtime.async_apply_furniture_history(DESK, desk, dict(desk, kind="chair"))
+    assert runtime.apartment.works[goal.id]["display"] is None

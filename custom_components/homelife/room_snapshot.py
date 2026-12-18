@@ -3227,8 +3227,18 @@ class SnapshotMixin:
 
             # Account for this chosen plan until the next state change or schedule tick.
             if update_plan:
+                old_skill = member.creative.skill[goal.field] if goal else None
                 if activity == "create":
-                    goal = goal or creativity.choose(self.apartment, member, now)
+                    if not goal:
+                        goal = creativity.choose(self.apartment, member, now)
+                        self._log_journal(
+                            now,
+                            resident_id=member.id,
+                            resident_name=member.name,
+                            room_id=current_room_id,
+                            event="resident_project_started",
+                            detail=goal.kind,
+                        )
                     before_work = (goal.since_us, goal.desk)
                     creativity.commit(
                         self.apartment, member, now, goal.id, target_item.id
@@ -3248,6 +3258,9 @@ class SnapshotMixin:
                     # The final tick may settle work completed in an earlier turn.
                     # Repeated panel reads must not start another goal this turn.
                     self._completed_turns[member.id] = slot // 2
+                    self._record_work(
+                        self.apartment.works[goal.id], current_room_id, old_skill, now
+                    )
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -4006,7 +4019,6 @@ class SnapshotMixin:
     @callback
     def _apartment_snapshot(self, now: float) -> dict:
         data = self.apartment.dump()
-        data.pop("works", None)
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)
@@ -4110,7 +4122,12 @@ class SnapshotMixin:
                 }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
-        # The residents' plan may just have changed what is in a bowl.
+        # The plan may have finished a work or changed a bowl on this tick.
+        data["works"] = [
+            {k: v for k, v in work.items() if k not in ("sequence", "skill_after")}
+            for work in self.apartment.works.values()
+        ]
+        data["display_slots"] = creativity.display_slots(self.apartment)
         data["bowls"] = dict(self.apartment.bowls)
         eligible = self._request_eligible()
         data["request_eligible"] = eligible

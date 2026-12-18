@@ -62,9 +62,19 @@ connection.subscribeMessage = async (fn, message) => {
 };
 const starterState = structuredClone(state);
 window.fixture = { state, callbacks, calls: [], publish(data = state) { for (const cb of callbacks) cb(structuredClone(data)); } };
-const hass = { locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
+const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(location.search).has("ko") ? "ko" : "en"}, states: hasHomeConditions ? { "weather.home": { state: "sunny" } } : {}, config: {unit_system:{temperature:"°C"}}, connection,
   async callWS(data) {
     window.fixture.calls.push(data);
+    if (data.type === "homelife/place_work" || data.type === "homelife/set_auto_display") {
+      const world = state.apartment;
+      if (data.type === "homelife/place_work") {
+        const work = world.works.find(w => w.id === data.work_id && w.display === data.expected);
+        work.display = data.desk;
+        world.display_slots = data.desk ? [] : [data.expected];
+      } else world.auto_display = data.enabled;
+      window.fixture.publish();
+      return true;
+    }
     if (data.type === "homelife/reset_world") {
       Object.assign(state, structuredClone(starterState), { world_id: crypto.randomUUID() });
       const minimal = data.preset === "minimal";

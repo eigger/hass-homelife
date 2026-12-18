@@ -9,6 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from . import creativity
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social
@@ -163,6 +164,39 @@ class ResidentsMixin:
         self._changed(now)
 
     @callback
+    def _record_work(self, work, room_id, old_skill, now):
+        author = dict(
+            resident_id=work["author"], resident_name=work["name"], room_id=room_id
+        )
+        self._log_journal(
+            work["created_at"],
+            **author,
+            event="resident_work_finished",
+            detail=work["kind"],
+            work_id=work["id"],
+        )
+        if work["first"]:
+            self._retain_milestone(self.journal[-1], "first_work", now)
+        field = creativity.TASKS[work["kind"]].field
+        for kind, task in creativity.TASKS.items():
+            if task.field == field and old_skill < task.minimum <= work["skill_after"]:
+                self._log_journal(
+                    now, **author, event="resident_work_learned", detail=kind
+                )
+        self._tidy_works(now)
+
+    def _tidy_works(self, now):
+        for work in creativity.tidy_works(self.apartment):
+            self._log_journal(
+                now,
+                resident_id=work["author"],
+                resident_name=work["name"],
+                room_id=ROOM_ID,
+                event="resident_work_archived",
+                detail=work["kind"],
+            )
+
+    @callback
     def _log_journal(
         self,
         now: float,
@@ -174,6 +208,7 @@ class ResidentsMixin:
         detail: str | None = None,
         peer_id: str | None = None,
         peer_name: str | None = None,
+        work_id: str | None = None,
     ) -> None:
         self.journal.append(
             {
@@ -183,6 +218,7 @@ class ResidentsMixin:
                 "room_id": room_id,
                 "event": event,
                 "detail": detail,
+                **({"work_id": work_id} if work_id else {}),
                 **({"peer_id": peer_id, "peer_name": peer_name} if peer_id else {}),
             }
         )

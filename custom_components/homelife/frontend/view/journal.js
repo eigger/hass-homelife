@@ -1,13 +1,24 @@
 import { ALBUM_LIMIT, readAlbum, savePhoto } from "../memory-album.js";
 import { journalParticipants, matchesParticipant } from "../journal-filter.js";
+import { refreshWorks } from "./works.js";
 import { options } from "./catalog.js";
 
 export class ViewJournalMethods {
+  openWork(id) {
+    if (!this.world?.works?.some(w => w.id === id)) return;
+    this.workId = id;
+    this.journalOpen = true;
+    this.find(".works").open = true;
+    this.refresh();
+    this.journalDrawerEl.scrollTop = 0;
+  }
+
   formatJournalEvent(entry, { fallbackToEvent = true } = {}) {
     if (!entry || !this.copy) return null;
     const template = this.copy[`journal_${entry.event}`];
     if (!template) return fallbackToEvent ? entry.event : null;
     let text = template;
+    if (text.includes("{work}")) text = text.replace("{work}", this.copy["project_" + entry.detail] ?? entry.detail);
     if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
     if (entry.event === "friend_memory") {
       const peer = entry.peer_id === "mori" && (!entry.peer_name || entry.peer_name === "Mori")
@@ -42,7 +53,9 @@ export class ViewJournalMethods {
     const listEl = this.find(".journal-list");
     emptyEl.hidden = entries.length > 0;
     emptyEl.textContent = this.journalDate || this.journalResident || this.journalFilter !== "all" ? this.copy.journalNoMatches : this.copy.journalEmpty;
-    const sig = JSON.stringify([this.copy.journalTitle, entries]);
+    refreshWorks(this);
+    const ids = new Set(this.world?.works?.map(w => w.id));
+    const sig = JSON.stringify([this.copy.journalTitle, entries, [...ids]]);
     if (listEl.dataset.sig !== sig) {
       listEl.dataset.sig = sig;
       listEl.replaceChildren(...entries.map((entry) => {
@@ -66,6 +79,13 @@ export class ViewJournalMethods {
           if (entry.count > 1) textEl.textContent += ` · ${this.copy.memoryTimes.replace("{count}", String(entry.count))}`;
         }
         li.append(timeEl, textEl);
+        if (ids.has(entry.work_id)) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = this.copy.worksOpen;
+          button.onclick = () => this.openWork(entry.work_id);
+          li.append(button);
+        }
         return li;
       }));
     }
