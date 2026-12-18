@@ -111,6 +111,11 @@ test("a parcel and rainbow require corresponding visible models, including in an
   scene.rainbow = new THREE.Group();
   scene.rainbow.userData.event = rainbow;
   assert.deepEqual(shots().map(s => s.key), ["event/box", "event/arc"]);
+  const paper = { ...parcel, id: "note", kind: "paper" };
+  room.events.active.push(paper);
+  scene.paper = { data: paper, group: new THREE.Group(), floorX: 1, floorZ: -2 };
+  assert.deepEqual(shots().at(-1).anchor.toArray(), [1, .16, -2]);
+  scene.paper.group.visible = false;
   scene.rainbow.visible = false;
   scene.parcel.group.visible = false;
   assert.deepEqual(shots(), []);

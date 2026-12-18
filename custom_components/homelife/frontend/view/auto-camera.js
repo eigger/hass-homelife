@@ -39,8 +39,10 @@ export function cameraShots(scene, room, now, remaining) {
       // Aim inside the sill. A target outside would cut away the window and its bird.
       const anchor = win.group.localToWorld(new THREE.Vector3(bird.group.position.x, win.sillH + .18, win.interiorSign * .32));
       add(key, roomId, 2, [bird.group, ...actors], angle, anchor);
-    } else if (kind === "parcel" && scene.parcel?.data.id === id) {
-      add(key, roomId, 2, [scene.parcel.group, ...actors]);
+    } else if ((kind === "parcel" || kind === "paper") && scene[kind]?.data.id === id) {
+      const item = scene[kind];
+      const anchor = kind === "paper" ? new THREE.Vector3(item.floorX, .16, item.floorZ) : undefined;
+      add(key, roomId, 2, [item.group, ...actors], undefined, anchor);
     } else if (kind === "rainbow" && scene.rainbow?.userData.event?.id === id) {
       add(key, roomId, 2, [scene.rainbow], 0);
     } else if (kind === "ball" && actors.length) {
