@@ -261,6 +261,8 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             "update_resident",
             {"resident_id": "missing", "name": "Mimi"},
         ),
+        ("place_work", {"work_id": "mori:1", "expected": None, "desk": None}),
+        ("set_auto_display", {"enabled": False}),
         ("remove_resident", {"resident_id": "missing"}),
         ("remove_space", {"room_id": "kitchen"}),
         ("reset_world", {"preset": "minimal"}),

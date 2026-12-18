@@ -47,6 +47,8 @@ Testing a pre-release? See the [beta installation and smoke checks](docs/TESTING
 2. To connect a real light, switch to **Edit**, select the living room lamp or a ceiling light, and link a Home Assistant light or switch. Return to **Live** and tap the fixture to test it. Changes made at the physical switch also appear in the diorama.
 3. To try the reading routine, turn the living room light back on and wait for Mori to start reading at the desk. Then leave the panel and turn off the linked light. When you return, look for the book at the desk or reading chair and select it to see what happened.
 
+Open **HomeLife Journal → Works** to see writing and pictures completed at a desk. Administrators can store works, display them on available desks, or turn off automatic display for new works. Storage keeps 48 works plus displayed pieces and each current resident’s first work.
+
 Residents gradually adapt their preferred temperature to fresh, real room readings, within monthly and long-term limits. Other environmental preferences keep their initial values.
 
 ## Build and connect your home

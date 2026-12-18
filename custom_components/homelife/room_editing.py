@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.util import dt as dt_util
 
+from . import creativity
 from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
@@ -165,6 +166,30 @@ class EditingMixin:
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
+    def async_set_auto_display(self, enabled: bool) -> None:
+        """Apply to future completions only."""
+        self.apartment.auto_display = enabled
+        self._changed(dt_util.utcnow().timestamp())
+
+    @callback
+    def async_place_work(
+        self, work_id: str, expected: str | None, desk: str | None
+    ) -> None:
+        """Check both ends of the move before releasing the original slot."""
+        home = self.apartment
+        work = home.works.get(work_id)
+        if (
+            not work
+            or work["display"] != expected
+            or (desk is not None and desk not in creativity.display_slots(home))
+        ):
+            raise HomeAssistantError("Work or display slot unavailable")
+        work["display"] = desk
+        now = dt_util.utcnow().timestamp()
+        self._tidy_works(now)
+        self._changed(now)
+
+    @callback
     def async_remove_furniture(self, item_id: str) -> None:
         """Remove the item; a book left beside it goes back to the reader's desk."""
         self.apartment.get_furniture(item_id)
@@ -182,6 +207,7 @@ class EditingMixin:
     @callback
     def _prune_traces(self, now: float) -> None:
         """Drop books of residents who left; send others' books to a surviving desk."""
+        self._tidy_works(now)
         self.traces = [
             trace
             for trace in self.traces
@@ -307,6 +333,8 @@ class EditingMixin:
         now = dt_util.utcnow().timestamp()
         if not desired:
             self._prune_traces(now)
+        elif expected and expected["kind"] == "desk" and desired["kind"] != "desk":
+            self._tidy_works(now)
         self._watch_light()
         self._changed(now)
 

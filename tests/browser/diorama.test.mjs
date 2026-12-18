@@ -2067,3 +2067,84 @@ test("virtual parcel opens, a cat settles in and expiry removes only the parcel"
     await new Promise((done) => server.close(done));
   }
 });
+
+test("works survive storage and redisplay with the same print on panel and card", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const ko of [false, true]) {
+      const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: ko ? 390 : 1100, height: 800 } });
+      page.setDefaultTimeout(8000);
+      await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state${ko ? "&ko" : ""}`);
+      await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+      await page.evaluate(() => {
+        const { state, publish } = window.fixture;
+        // First completion from creative_home / find_work at t=45000.
+        const work = { id: "mori:1", author: "mori", name: "Mori", created_at: 45000, kind: "memo",
+          result: "text", topic: "evening", cause: "daily", version: 1, seed: 158494477751416,
+          first: true, display: "starter_desk" };
+        Object.assign(state.apartment, { works: [work], auto_display: true, display_slots: [],
+          furniture_sizes: { desk: [30, 18] },
+          furniture: [{ id: work.display, kind: "desk", room_id: "home", x: 50, y: 45 }] });
+        state.journal = [{ at: work.created_at, event: "resident_work_finished", resident_id: "mori",
+          resident_name: work.name, work_id: work.id, detail: work.kind }];
+        publish();
+      });
+      const panel = page.locator("homelife-panel");
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.furnitureGroups?.get("starter_desk"));
+      await page.waitForFunction(() => document.querySelector("homelife-card").renderer?.furnitureGroups?.get("starter_desk"));
+      const hit = await page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const scene = d.renderer;
+        const frame = scene.furnitureGroups.get("starter_desk").group.userData.display;
+        const point = frame.getWorldPosition(frame.position.clone()).project(scene.camera);
+        const rect = scene.canvas.getBoundingClientRect();
+        const x = rect.left + (1 + point.x) * rect.width / 2;
+        const y = rect.top + (1 - point.y) * rect.height / 2;
+        const pick = scene.pickAt(x, y);
+        if (pick?.type === "work") d.handleCanvasTap(x, y);
+        return pick?.type;
+      });
+      assert.equal(hit, "work");
+      await panel.locator(".work-gallery canvas").waitFor();
+      await panel.locator(".journal-list button").click();
+      const gallery = panel.locator(".work-gallery");
+      assert.match(await gallery.textContent(), ko ? /첫 작품/ : /First work/);
+      const print = () => page.evaluate(() => {
+        const d = document.querySelector("homelife-panel").diorama;
+        const mesh = d.renderer.furnitureGroups.get("starter_desk").group.userData.display;
+        if (!mesh) return null;
+        const pick = mesh.userData.pick;
+        if (pick.type !== "work" || pick.id !== "mori:1") throw Error("wrong target");
+        const card = document.querySelector("homelife-card").renderer.furnitureGroups.get("starter_desk");
+        const preview = d.find(".work-gallery canvas").toDataURL();
+        return [mesh, card.group.userData.display].every(frame => frame.material.map.image.toDataURL() === preview);
+      });
+      assert.equal(await print(), true);
+      await gallery.locator("button").click();
+      await gallery.locator("select").nth(1).waitFor();
+      assert.equal(await print(), null);
+      await gallery.locator("button").click();
+      assert.equal(await print(), true);
+      await gallery.locator("input").uncheck();
+      assert.deepEqual(await page.evaluate(() => window.fixture.calls.map(c => c.type)
+        .filter(t => /place_work|auto_display|toggle_object/.test(t))),
+        ["homelife/place_work", "homelife/place_work", "homelife/set_auto_display"]);
+      assert.equal(await page.locator("homelife-card .work-gallery").count(), 0);
+      await page.evaluate(() => {
+        window.fixture.state.apartment.works = [];
+        window.fixture.publish();
+      });
+      assert.equal(await panel.locator(".journal-list button").count(), 0);
+      assert.equal(await page.evaluate(async () => {
+        const { workArt } = await import("/work-art.js");
+        return workArt({version: 99}).toDataURL() === workArt({version: 42}).toDataURL();
+      }), true);
+      assert.equal(await gallery.locator("canvas").count(), 0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

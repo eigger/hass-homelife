@@ -629,6 +629,36 @@ def websocket_remove_furniture(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/place_work",
+        vol.Required("work_id"): str,
+        vol.Required("expected"): vol.Any(str, None),
+        vol.Required("desk"): vol.Any(str, None),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_place_work(hass, connection, msg) -> None:
+    """Move a completed work to an empty desk slot or storage."""
+    _runtime(hass).async_place_work(msg["work_id"], msg["expected"], msg["desk"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_auto_display",
+        vol.Required("enabled"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_auto_display(hass, connection, msg) -> None:
+    """Set the household preference for future works."""
+    _runtime(hass).async_set_auto_display(msg["enabled"])
+    connection.send_result(msg["id"])
+
+
 _ROOM_DIM = vol.All(strict_int, vol.Range(min=1, max=10))
 
 
@@ -1030,6 +1060,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_move_furniture,
         websocket_apply_furniture_history,
         websocket_remove_furniture,
+        websocket_place_work,
+        websocket_set_auto_display,
         websocket_add_opening,
         websocket_move_opening,
         websocket_remove_opening,

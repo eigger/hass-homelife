@@ -77,6 +77,7 @@ export const dioramaLayout = `
             <strong data-diorama-text="journalTitle"></strong>
             <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
           </div>
+          <details class="works"><summary></summary><div class="work-gallery"></div></details>
           <label class="journal-filter"><span data-diorama-text="journalFilter"></span><select class="journal-filter-select"></select></label>
           <label class="journal-filter"><span data-diorama-text="journalResident"></span><select class="journal-resident-select"></select></label>
           <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>

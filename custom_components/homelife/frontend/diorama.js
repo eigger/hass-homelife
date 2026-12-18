@@ -732,6 +732,7 @@ export class DioramaView {
     if (!live) this.cancelViewerGreeting?.();
     this.live = live;
     this.pending = pending || !live;
+    this.manageWorks = hass?.user?.is_admin === true;
     if (reconnected) this.requestSettingsFailed = false;
     if (hass) {
       this.language = (hass.locale?.language ?? hass.language ?? "en").startsWith("ko") ? "ko" : "en";

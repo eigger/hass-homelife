@@ -1,6 +1,6 @@
 # 주민 성장 구현 에이전트 지시서
 
-2026-12-17 · P1~P2 완료 · 다음 P3 · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
+2026-12-18 · P1~P3 완료 · [P3 검증 결과](RESIDENT-GROWTH-DESIGN.md#p3-results) · [설계안](RESIDENT-GROWTH-DESIGN.md) · [게임 설계](GAME-DESIGN.md)
 
 향후 구현 작업을 맡은 에이전트에게 전달하는 지시서다. 아래 작업 ID의 P1~P5는 주민 성장 설계안의 단계에만 대응한다.
 

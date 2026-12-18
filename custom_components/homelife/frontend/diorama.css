@@ -1258,3 +1258,16 @@
   font-size: 12px;
   pointer-events: none;
 }
+
+.works { min-width: 0; font-size: 13px; }
+.works summary { cursor: pointer; color: var(--lime, #d3dfad); padding: 8px 0; }
+.work-gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.work-gallery canvas { touch-action: auto; cursor: default; position: static; width: min(100%, 224px); height: auto; justify-self: center; }
+.work-gallery small { color: var(--muted, #c4c4ae); }
+.work-gallery select, .work-gallery button, .journal-list button {
+  max-width: 100%; min-width: 0; min-height: 36px; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--line, #505743); color: inherit; background: #2c3329;
+}
+.work-gallery label { display: flex; align-items: center; gap: 6px; }
+.work-gallery input { width: auto; }
+.work-gallery div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
