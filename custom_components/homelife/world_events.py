@@ -18,6 +18,7 @@ PARCEL_FOLD = 6
 PARCEL_PLAY = 90
 HALF_HOUR = 1800
 DAY = 86400
+RECALL = 6 * 3600
 TIMED = ("bird", "parcel")
 # Duration limits (seconds), target cooldown, signal probability.
 RULES = {
@@ -218,6 +219,14 @@ class WorldEvents:
     consumed: dict[str, float] = field(default_factory=dict)
     active: list[Scene] = field(default_factory=list)
     traces: list[dict] = field(default_factory=list)
+    recent: dict[str, dict] = field(default_factory=dict)
+
+    def witness(self, scene, who, now):
+        """Keep one confirmed sighting per resident, independent of props and roles."""
+        if who in scene.witnesses:
+            return
+        scene.witnesses[who] = now
+        self.recent[who] = {"id": scene.id, "kind": scene.kind, "at": now}
 
     def dump(self):
         return asdict(self)
@@ -225,6 +234,11 @@ class WorldEvents:
     def view(self, now):
         """Detach nested collections and exclude opportunity history and sources."""
         return {
+            "recent": {
+                who: row.copy()
+                for who, row in self.recent.items()
+                if row["at"] <= now < row["at"] + RECALL
+            },
             "active": [
                 dict(asdict(scene), transition=scene.transition, cause=scene.cause)
                 for scene in self.active
@@ -260,6 +274,9 @@ class WorldEvents:
                 yield scene.transition
             if scene.ends > now:
                 yield scene.ends
+        for row in self.recent.values():
+            if row["at"] + RECALL > now:
+                yield row["at"] + RECALL
         for trace in self.traces:
             if trace["expires"] > now:
                 yield trace["expires"]
@@ -394,7 +411,7 @@ class WorldEvents:
                     continue
                 taken.add(who)
                 scene.roles[role] = who
-                scene.witnesses.setdefault(who, now)
+                self.witness(scene, who, now)
             if scene.kind == "parcel":
                 self._confirm_parcel(scene, previous, now)
             elif scene.kind in ("paper", "ball"):
@@ -510,6 +527,11 @@ class WorldEvents:
             if t["expires"] > now
             and Opportunity("bird", t["room"], t["target"]).valid(home)
         ]
+        self.recent = {
+            who: row
+            for who, row in self.recent.items()
+            if who in home.residents and now < row["at"] + RECALL
+        }
         self.consumed = {k: v for k, v in self.consumed.items() if v > now}
         for key, until in list(self.cooldowns.items()):
             kind, _, target = key.partition(":")
@@ -551,6 +573,26 @@ class WorldEvents:
         state.consumed = dict(
             sorted(state.consumed.items(), key=lambda pair: pair[1])[-256:]
         )
+        for who, row in _items(raw.get("recent")):
+            if who not in home.residents or not isinstance(row, dict):
+                continue
+            kind, at = row.get("kind"), row.get("at")
+            if (
+                _hex(row.get("id"))
+                and isinstance(kind, str)
+                and kind in RULES
+                and _number(at)
+                and at <= now < at + RECALL
+            ):
+                state.recent[who] = {"id": row["id"], "kind": kind, "at": at}
+
+        def restore_witnesses(scene):
+            # Older saves only carry witnesses on scenes and feathers.
+            _clean_witnesses(scene, home, now)
+            for who, at in scene.witnesses.items():
+                if at > state.recent.get(who, {}).get("at", -1):
+                    state.recent[who] = {"id": scene.id, "kind": scene.kind, "at": at}
+
         for row in _rows(raw.get("traces")):
             if not isinstance(row, dict) or row.get("kind") != "feather":
                 continue
@@ -574,7 +616,7 @@ class WorldEvents:
                 witnesses=row.get("witnesses"),
             )
             if scene.valid(home, now):
-                _clean_witnesses(scene, home, now)
+                restore_witnesses(scene)
                 state._trace(scene)
         for row in _rows(raw.get("active")):
             if not isinstance(row, dict):
@@ -583,10 +625,8 @@ class WorldEvents:
                 scene = Scene(**row)
             except TypeError:
                 continue
-            if (
-                not scene.valid(home, now)
-                or scene.ends <= now
-                or any(t["id"] == scene.id for t in state.traces)
+            if not scene.valid(home, now) or any(
+                t["id"] == scene.id for t in state.traces
             ):
                 continue
             if any(
@@ -594,7 +634,9 @@ class WorldEvents:
                 for s in state.active
             ):
                 continue
-            _clean_witnesses(scene, home, now)
+            restore_witnesses(scene)
+            if scene.ends <= now:
+                continue
             # Only previously confirmed floor event actors can resume. The live plan
             # rechecks availability and placement before displaying the role.
             role = (

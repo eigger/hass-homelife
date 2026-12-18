@@ -1,4 +1,4 @@
-import { projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText } from "../resident-thought.js";
+import { witnessedEvent, projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
@@ -102,8 +102,10 @@ export class ViewResidentMethods {
     const thoughtText = thoughtStory ? toldStory : null;
     const fallbackKey = thoughtStory && !thoughtText ? residentThought({ ...member, daily_story: null }) : thoughtKey;
     const thought = this.find(".live-resident-thought");
-    const thoughtLine = thoughtText ?? copy[`thought_${fallbackKey}`];
-    thought.hidden = !thoughtLine || thoughtLine === dialog || fallbackKey === "resting";
+    const event = cardOpen && witnessedEvent(member, room);
+    const sighting = event ? copy[`${event.live ? "seeing" : "saw"}_${event.kind}`] : null;
+    const thoughtLine = sighting ?? thoughtText ?? copy[`thought_${fallbackKey}`];
+    thought.hidden = !thoughtLine || thoughtLine === dialog || (!sighting && fallbackKey === "resting");
     this.setText(".live-resident-thought", thought.hidden ? "" : thoughtLine);
     for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
       button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);

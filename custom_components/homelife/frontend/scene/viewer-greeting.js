@@ -1,6 +1,7 @@
 import { handsFree } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 
+const birdPosition = new THREE.Vector3();
 const resting = new Set(["sit", "rest", "idle", "stand", "tv", "hot_rest", "cold_rest", "relax"]);
 
 function asleep(info) {
@@ -73,10 +74,18 @@ export function applyViewerGreeting(info, greeting, camera, now, motion) {
   const large = !greeting.automatic && !greeting.repeat;
   const sleepy = asleep(info);
   const eyesOnly = !motion || sleepy || greeting.repeat;
+  // Turn back toward the actual window in the second half of a direct greeting.
+  const bird = info.greetingBird;
+  const turn = large && !eyesOnly && !info.walk && !info.arrivalPose && handsFree(rig) &&
+    (resting.has(info.activity) || info.activity === "window") && bird?.visible && bird.parent
+    ? THREE.MathUtils.smoothstep(progress, 0.42, 0.68) : 0;
   const dx = camera.position.x - group.position.x;
   const dz = camera.position.z - group.position.z;
   const angle = Math.atan2(dx, dz) - group.rotation.y;
-  const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -0.72, 0.72);
+  const cameraYaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)), -0.72, 0.72);
+  const local = turn && group.worldToLocal(bird.getWorldPosition(birdPosition));
+  const yaw = turn ? THREE.MathUtils.lerp(cameraYaw,
+    THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -0.72, 0.72), turn) : cameraYaw;
   for (const eye of rig.eyes) {
     const squint = eyesOnly ? 0.65 : info.residentKind === "cat" ? 0.7 : large ? 0.4 : 0.15;
     if (sleepy) eye.mesh.scale.y += blend * 0.32 * (eye.baseScaleY ?? 1);
@@ -87,7 +96,9 @@ export function applyViewerGreeting(info, greeting, camera, now, motion) {
   const head = rig.head ?? rig.petPose?.head;
   const sway = Math.sin(progress * Math.PI * (info.personality === "calm" ? 2 : 6));
   if (head) {
-    const pitch = -Math.min(0.42, Math.atan2(camera.position.y - group.position.y, Math.hypot(dx, dz)));
+    const cameraPitch = -Math.min(0.42, Math.atan2(camera.position.y - group.position.y, Math.hypot(dx, dz)));
+    const pitch = turn ? THREE.MathUtils.lerp(cameraPitch, THREE.MathUtils.clamp(
+      -Math.atan2(local.y - head.position.y, Math.hypot(local.x, local.z)), -0.3, 0.3), turn) : cameraPitch;
     head.rotation.x += (pitch - head.rotation.x + (large ? sway * 0.1 : 0)) * blend;
     head.rotation.y += (yaw - head.rotation.y) * blend;
     head.rotation.z += blend * (info.personality === "playful" ? 0.22 : 0.06);

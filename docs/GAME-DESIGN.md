@@ -93,16 +93,16 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 | 순서 | 작업 | 남은 범위 |
 |---|---|---|
-| 1 | [VIEW-01](WORLD-EVENTS-AGENT.md#3-view-01--보고-있다는-느낌부터-검증) | 완료. 방문별 자동 눈맞춤과 직접 선택 반응을 분리했다. 사건 목격 연결은 WE-06에서 진행 |
+| 1 | [VIEW-01](WORLD-EVENTS-AGENT.md#3-view-01--보고-있다는-느낌부터-검증) | 완료. 방문별 자동 눈맞춤과 직접 선택 반응을 분리했다. WE-06에서 목격자 반응 연결 완료 |
 | 2 | [주민 성장 P1 → P2 → P3](RESIDENT-GROWTH-AGENT.md) | 완료. 목표·숙련, 창작 일과와 장면, 전시·보관과 기록 |
 | 3 | [WE-00 → WE-01](WORLD-EVENTS-AGENT.md) | 완료. 사건 엔진과 창가의 새, 주민 목격과 깃털 회상 |
 | 4 | [LIFE-01 → LIFE-02 → LIFE-03](LIFE-DIRECTION-AGENT.md) | 완료. 감정 표현, 자동 연출 카메라, 직접 목격과 완성작에 기반한 주민 대화 |
 | 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | O-04 공동생활 완료. O-05 취미 6종과 O-08 운동 장면 구현. O-06 가사 완료. 다음은 O-07 조리이며 O-09 반려동물 놀이가 남음 |
-| 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | WE-05 소파 아래로 굴러간 공까지 완료. WE-06 방문 인사와 목격 연결, 통합 검증이 남음 |
+| 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 완료. 다섯 사건의 목격과 인사를 연결하고 두 화면과 저장 복원을 검증 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | 하이라이트, 의상, 공간 선호 확장, 직접 놀이 |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
 
-**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. 사건 쪽 다음 작업은 WE-06 방문 인사와 목격 연결, 통합 검증이다.
+**3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 
 ## 병렬 개발과 통합 기준
 
