@@ -602,7 +602,9 @@ def _armchair_activity(item, member) -> str:
     return LEISURE_ACTIVITIES[item.kind]
 
 
-def _comfortable_leisure_spot(items, seats, member, activity, target, lit, turn):
+def _comfortable_leisure_spot(
+    items, seats, member, activity, target, lit, turn, *, lights=(), lux=None
+):
     """Occasionally favor a quiet desk or sofa near a rug within the same activity.
 
     A nearby TV is a simple proxy for a potentially noisy reading corner.
@@ -620,13 +622,17 @@ def _comfortable_leisure_spot(items, seats, member, activity, target, lit, turn)
     def near(a, b):
         return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= 1600
 
-    if activity == "read" and lit:
+    if activity == "read" and (lit or not feelings.darkness(lux)):
         spots = [
             i
             for i in candidates
             if i.kind == "desk"
             and not any(near(i, other) for other in items if other.kind == "tv")
         ]
+        if lit and len(spots) > 1:
+            sources = tuple(lights)
+            nearby = [i for i in spots if any(near(i, light) for light in sources)]
+            spots = nearby or spots
     elif activity == "sit":
         spots = [
             i
@@ -2699,6 +2705,8 @@ class SnapshotMixin:
                             target_item,
                             room_lit,
                             slot // 2,
+                            lights=self._reading_lights(current_room_id, room_items),
+                            lux=lux_readings.get(current_room_id),
                         )
                     leisure_pick = True
             leisure_step = None

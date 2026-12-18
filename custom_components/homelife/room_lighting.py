@@ -219,25 +219,40 @@ class LightingMixin:
         self, room_id: str | None = None
     ) -> list[tuple[str, str, str]]:
         """Return (room_id, entity_id, light_state) for furniture-bound lighting."""
-        sources: list[tuple[str, str, str]] = []
+        sources = []
         for piece in self.apartment.furniture.values():
             if room_id is not None and piece.room_id != room_id:
                 continue
-            entity_id = self.apartment.bindings.get(f"furniture:{piece.id}")
-            if not entity_id:
-                continue
-            domain = entity_id.partition(".")[0]
-            if domain == "light" or (
-                domain == "switch" and piece.kind in safety.LAMP_FURNITURE
-            ):
-                sources.append(
-                    (
-                        piece.room_id,
-                        entity_id,
-                        _light_value(self.hass.states.get(entity_id)),
-                    )
-                )
+            if source := self._furniture_light(piece):
+                sources.append((piece.room_id, *source))
         return sources
+
+    def _furniture_light(self, piece) -> tuple[str, str] | None:
+        """Resolve a light binding, including switches on lamp furniture."""
+        entity_id = self.apartment.bindings.get(f"furniture:{piece.id}")
+        if not entity_id:
+            return None
+        domain = entity_id.partition(".")[0]
+        if domain == "light" or (
+            domain == "switch" and piece.kind in safety.LAMP_FURNITURE
+        ):
+            return entity_id, _light_value(self.hass.states.get(entity_id))
+        return None
+
+    def _reading_lights(self, room_id, items):
+        """Yield only switched-on lights with a position in this room."""
+        if (
+            self.light == STATE_ON
+            and (lamp := self._placed_lamp())
+            and lamp.room_id == room_id
+        ):
+            yield lamp
+        for fixture in self.apartment.lights.values():
+            if fixture.room_id == room_id and self._fixture_state(fixture) == STATE_ON:
+                yield fixture
+        for piece in items:
+            if (source := self._furniture_light(piece)) and source[1] == STATE_ON:
+                yield piece
 
     def _lit_rooms(self) -> set[str]:
         lit_rooms = set()
