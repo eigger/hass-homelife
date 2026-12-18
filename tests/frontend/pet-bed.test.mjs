@@ -178,7 +178,7 @@ test("dog cushion has a model, catalog entry, and localized resting thoughts", (
 });
 
 test("cat props have models, localized steps and distinct poses", () => {
-  for (const kind of ["scratching_post", "cardboard_box"]) {
+  for (const kind of ["cat_wand", "scratching_post", "cardboard_box"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     assert.ok(PROCEDURAL_FURNITURE_KINDS.includes(kind));
     const model = buildFurnitureModel(context(), new THREE.Group(), kind, 0.42, 0.42, {});
@@ -194,4 +194,16 @@ test("cat props have models, localized steps and distinct poses", () => {
     }
   }
   assert.notEqual(key(pose({ catTreeStep: "scratch" })), key(pose({ catTreeStep: "stretch" })));
+});
+
+test("paired pet poses override cushion rest and refresh on partner changes", () => {
+  for (const step of ["wave", "pounce", "stroke", "nuzzle"]) {
+    const member = { id: "a", activity: "play", pet_step: step, pet_partner_id: "b",
+      furniture_kind: ["wave", "pounce"].includes(step) ? "cat_wand" : "dog_cushion" };
+    assert.equal(residentActivityKey(member), `act_pet_${step}`);
+    assert.equal(residentThought(member), `pet_${step}`);
+    for (const lang of ["en", "ko"]) for (const field of ["act", "emotion", "thought"]) assert.ok(messages[lang][`${field}_pet_${step}`]);
+    const first = planResidentUpdates(new Map(), [member]);
+    assert.equal(planResidentUpdates(first.next, [{ ...member, pet_partner_id: "c" }]).changes[0].kind, "rebuild");
+  }
 });

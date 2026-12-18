@@ -691,6 +691,7 @@ def _leisure_target(
             "pet_bowl",
             PET_BED,
             "dog_cushion",
+            "cat_wand",
             "scratching_post",
             "cardboard_box",
             *HUMAN_LEISURE_SCHEDULE,
@@ -982,6 +983,66 @@ def _pair_friends(awake):
                 view["social_peer_id"] = peer.id
                 other["social_peer_id"] = member.id
                 break
+
+
+def _pet_play_candidate(member, activity, furniture_kind, cat_phase) -> bool:
+    """Only interrupt unoccupied floor time, rug play or a dog's cushion rest."""
+    if member.kind in BALL_FETCHERS:
+        return furniture_kind == "dog_cushion"
+    if furniture_kind is not None and furniture_kind not in RUG_KINDS:
+        return False
+    if member.kind == "cat":
+        return cat_phase in (2, 3, 10, 18) and activity in ("play", "rest", "groom")
+    return member.kind.startswith("person_") and activity in ("play", "rest", "sweep")
+
+
+def _pair_pet_play(apartment, candidates, update_plan) -> None:
+    """Match an idle person to one cushion dog or cat, after shared activities."""
+    if len(candidates) < 2:
+        return
+    people = {}
+    wands = {}
+    for item in sorted(apartment.furniture.values(), key=lambda item: item.id):
+        if item.kind == "cat_wand":
+            wands.setdefault(item.room_id, []).append(item)
+    pets = []
+    for member, view in sorted(candidates, key=lambda pair: pair[0].id):
+        if view["ball_step"] or view.get("shared_step"):
+            continue
+        if member.kind.startswith("person_"):
+            people.setdefault(view["current_room_id"], []).append(view)
+        else:
+            pets.append(view)
+    for pet in pets:
+        room = pet["current_room_id"]
+        if not people.get(room):
+            continue
+        if pet["kind"] == "cat":
+            if not wands.get(room):
+                continue
+            item = wands[room].pop(0)
+            person_step, pet_step = "wave", "pounce"
+        else:
+            item = apartment.furniture[pet["furniture_id"]]
+            person_step, pet_step = "stroke", "nuzzle"
+        person = people[room].pop(0)
+        for view, partner, step in (
+            (person, pet, person_step),
+            (pet, person, pet_step),
+        ):
+            view.update(
+                furniture_id=item.id,
+                furniture_kind=item.kind,
+                x=item.x,
+                y=item.y,
+                seat_index=0 if view is pet else None,
+                pet_step=step,
+                activity="play",
+                pet_partner_id=partner["id"],
+            )
+            if update_plan:
+                # Count voluntary play without starting urgent fun recovery.
+                apartment.residents[view["id"]].planned_activity = "shared_game"
 
 
 def _claim_ball_pets(pets, people, balls, views) -> None:
@@ -1952,6 +2013,7 @@ class SnapshotMixin:
 
         awake = []
         shared_candidates = []
+        pet_candidates = []
         urgent = set()
 
         def continuing_turn(res) -> bool:
@@ -3753,6 +3815,16 @@ class SnapshotMixin:
                     shared_candidates.append((member, result[-1]))
                 if urgent_sleep or urgent_food or urgent_fun:
                     urgent.add(member.id)
+            if (
+                leisure_pick
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun or leisure_step)
+                and ball_role is None
+                and pet_bed_step is None
+                and opening_id is None
+                and _pet_play_candidate(member, activity, furniture_kind, cat_phase)
+            ):
+                pet_candidates.append((member, result[-1]))
             if ball_role is not None:
                 ball_views[member.id] = result[-1]
             elif (
@@ -3850,7 +3922,10 @@ class SnapshotMixin:
                 if cooking or any(v.get("shared_step") for v in result)
                 else None
             )
-        awake = [(m, v) for m, v in awake if not v.get("shared_step")]
+        _pair_pet_play(self.apartment, pet_candidates, update_plan)
+        awake = [
+            (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
+        ]
         if slot_base % 3 != 1:
             _pair_friends(awake)
         if parcel_candidates is not None:

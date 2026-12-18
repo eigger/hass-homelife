@@ -1809,6 +1809,40 @@ test("the panel and card place residents at their leisure objects and release th
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
       && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture = [];
+      world.residents = [];
+      for (const [kind, x, species, action, response] of [
+        ["cat_wand", 30, "cat", "wave", "pounce"],
+        ["dog_cushion", 70, "dog_husky", "stroke", "nuzzle"],
+      ]) {
+        world.furniture.push({ id: kind, room_id: "home", kind, x, y: 50 });
+        world.furniture_sizes[kind] = kind === "cat_wand" ? [12, 12] : [14, 14];
+        world.rotations[kind] = 90;
+        const base = { current_room_id: "home", activity: "play", furniture_id: kind, furniture_kind: kind,
+          x, y: 50, color: "#99cbe4", player: { bond: 0, can_interact: true } };
+        world.residents.push(
+          { ...base, id: action, name: action, kind: "person_casual", pet_step: action, pet_partner_id: response },
+          { ...base, id: response, name: response, kind: species, pet_step: response, pet_partner_id: action });
+      }
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+      const group = renderer.residentGroups;
+      const cat = group.get("pounce");
+      const dog = group.get("nuzzle");
+      return cat && dog && cat.group.position.y > cat.baseY + .1 && !dog.sleeping
+        && dog.group.userData.rig.petPose.head.rotation.z > .1
+        && group.get("stroke").group.userData.rig.arms[1].rotation.x < -1.5
+        && renderer.furnitureGroups.get("cat_wand").group.userData.wand.position.y > .2;
+    }));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents = [];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+      renderer.furnitureGroups.get("cat_wand").group.userData.wand.position.y === .035));
     const scenes = [
       [
         ["dog_cushion", [14, 14], "dog_shiba", "play"],

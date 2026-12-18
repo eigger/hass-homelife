@@ -208,3 +208,28 @@ test("the sofa visit follows server time through arrival and timeout on a rotate
     assert.ok(location.distanceTo(new THREE.Vector3(2, BALL_REST, z)) < .0001);
   }
 });
+
+test("wand waits for both partners, follows the hand, then returns on interruption", () => {
+  const group = new THREE.Group();
+  buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+  const wand = group.userData.wand;
+  const arm = new THREE.Group();
+  arm.position.y = .4;
+  const owner = { group: new THREE.Group(), petStep: "wave", petPartner: "cat", furnitureId: "toy" };
+  owner.group.userData.rig = { arms: [new THREE.Group(), arm] };
+  const cat = { group: new THREE.Group(), baseY: .02, petStep: "pounce", petPartner: "owner", furnitureId: "toy", walk: true };
+  cat.group.userData.rig = pet();
+  const renderer = { furnitureGroups: new Map([["toy", { group }]]), residentGroups: new Map([["owner", owner], ["cat", cat]]) };
+  updateBallEffects(renderer, 0, true);
+  assert.equal(wand.position.y, .035);
+  cat.walk = false;
+  updateBallEffects(renderer, 0, true);
+  assert.ok(cat.group.position.y > cat.baseY && wand.position.y > .4);
+  const raised = wand.position.y;
+  updateBallEffects(renderer, Math.PI / 8, true);
+  assert.equal(cat.group.position.y, cat.baseY);
+  assert.notEqual(wand.position.y, raised);
+  cat.petPartner = "other";
+  updateBallEffects(renderer, 0, true);
+  assert.equal(wand.position.y, .035);
+});

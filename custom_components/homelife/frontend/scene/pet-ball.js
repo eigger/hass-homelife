@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 
-// The toy ball is the one piece of furniture whose mesh moves on its own: in the thrower's hand,
+// The toy ball moves independently of its anchor: in the thrower's hand,
 // flying to where it lands, in a dog's mouth on the way back, or nudged along by a pet's nose.
 // Only the mesh inside the furniture group moves, so the furniture's own position (and the anchors
 // that residents were placed by) never change. Nothing is allocated per frame.
@@ -52,10 +52,46 @@ export function ballWorldPosition(out, { thrower = null, fetcher = null, chaser 
   return null;
 }
 
+// Both partners must actually reach the same object. Walking, interruption or
+// a blocked approach leaves the wand in its stand and the residents at rest.
+function updatePetPairs(renderer, time, motion) {
+  for (const [id, person] of renderer.residentGroups) {
+    if (person.petStep !== "wave" && person.petStep !== "stroke") continue;
+    const pet = renderer.residentGroups.get(person.petPartner);
+    if (person.walk || !pet || pet.walk || pet.petPartner !== id ||
+        pet.furnitureId !== person.furnitureId || !pet.petStep) continue;
+    const arm = person.group.userData.rig.arms[1];
+    const rig = pet.group.userData.rig;
+    const beat = motion ? Math.sin(time * 4) : -.45;
+    if (person.petStep === "stroke") {
+      arm.rotation.x = -1.65 + .24 * beat;
+      rig.petPose.head.rotation.set(-.18, .12 * beat, .18 + .12 * beat);
+      continue;
+    }
+    const model = renderer.furnitureGroups.get(person.furnitureId)?.group;
+    const wand = model?.userData.wand;
+    if (!wand) continue;
+    arm.rotation.x = -2 + .28 * beat;
+    arm.localToWorld(HAND.set(0, -.084, .003));
+    wand.position.copy(model.worldToLocal(HAND));
+    wand.rotation.set(-.24 + .16 * beat, motion ? .24 * Math.cos(time * 4) : .08, 0);
+    const jump = Math.max(0, 1 - Math.pow((beat + .45) * 1.2, 2));
+    pet.group.position.y = pet.baseY + .15 * jump;
+    rig.petPose.body.rotation.x = -.22 - .48 * jump;
+    rig.petPose.head.rotation.x = -.42;
+    for (let i = 0; i < 2; i++) rig.legs[i].rotation.x = -.7 - .95 * jump;
+  }
+}
+
 export function updateBallEffects(renderer, time, motion) {
   if (!renderer.furnitureGroups) return;
   for (const [id, entry] of renderer.furnitureGroups) {
     const group = entry.group;
+    const wand = group?.userData?.wand;
+    if (wand) {
+      wand.position.set(0, .035, -.08);
+      wand.rotation.set(-1.25, 0, 0);
+    }
     const mesh = group?.userData?.ballMesh;
     if (!mesh) continue;
     const event = renderer.sofaBall;
@@ -88,4 +124,5 @@ export function updateBallEffects(renderer, time, motion) {
     if (world) mesh.position.copy(group.worldToLocal(world));
     else mesh.position.set(0, BALL_REST, 0);
   }
+  updatePetPairs(renderer, time, motion);
 }

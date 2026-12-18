@@ -39,6 +39,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "pet_bowl",
   "pet_bed",
   "dog_cushion",
+  "cat_wand",
   "scratching_post",
   "cardboard_box",
   "dumbbells",
@@ -2095,6 +2096,26 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
     }
     return { liveTarget: null, height: 0.12, residentAnchor: { x: 0, y: 0, z: 0.22, yaw: 0 } };
   }
+  if (kind === "cat_wand") {
+    const wand = new THREE.Group();
+    g.add(wand);
+    g.userData.wand = wand;
+    const wood = ctx._stdMat("#975f42", .8), cord = ctx._stdMat("#51405a", .9);
+    ctx._addRoundedBox(wand, .018, .018, .48, 0, 0, .22, wood, .006);
+    ctx._addRoundedBox(wand, .034, .034, .13, 0, 0, .035, cord, .01);
+    ctx._addRoundedBox(wand, .006, .18, .006, 0, -.09, .46, cord, .002);
+    for (const side of [-1, 1]) {
+      const feather = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), ctx._stdMat(side < 0 ? "#eb6379" : "#39b9bb", .7));
+      feather.scale.set(.025, .066, .016);
+      feather.position.set(side * .021, -.215, .46);
+      feather.rotation.z = side * .42;
+      wand.add(feather);
+    }
+    wand.rotation.x = -1.25;
+    wand.position.set(0, .035, -.08);
+    const cat = { x: 0, y: 0, z: .36, yaw: Math.PI };
+    return { liveTarget: null, height: .5, residentAnchor: cat, residentSeats: [cat, { x: -.11, y: 0, z: -.36, yaw: 0 }] };
+  }
   if (kind === "scratching_post") {
     const w = Math.max(0.3, targetW), d = Math.max(0.3, targetD);
     const rope = ctx._stdMat("#c8ad78", 0.95), base = ctx._stdMat("#a18b73", 0.95);
@@ -2132,7 +2153,9 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
     seam.scale.y = 0.85;
     seam.position.y = radius * 0.32;
     g.add(seam);
-    return { liveTarget: null, height: radius * 0.42, residentAnchor: { x: 0, y: radius * 0.4, z: 0, yaw: 0 } };
+    const dog = { x: 0, y: radius * 0.4, z: 0, yaw: 0 };
+    return { liveTarget: null, height: radius * 0.42, residentAnchor: dog,
+      residentSeats: [dog, { x: .11, y: 0, z: .28, yaw: Math.PI }] };
   }
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);

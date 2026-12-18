@@ -89,7 +89,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 ## 전체 개발 순서
 
-다음 작업은 **O-09 · 반려동물 놀이**다. [오브제 로드맵](OBJECT-INTERACTION-ROADMAP.md)에 따라 기존 방석·스크래처·상자에 이어 고양이 낚싯대와 사람이 쓰다듬는 동작을 구현한다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
+다음 작업은 **LIFE-04 · 하이라이트**다. [생활 방향 설계](LIFE-DIRECTION-DESIGN.md)에 따라 일지에서 오늘의 장면을 최대 세 건까지 보여 준다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
 
 | 순서 | 작업 | 남은 범위 |
 |---|---|---|
@@ -97,7 +97,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 | 2 | [주민 성장 P1 → P2 → P3](RESIDENT-GROWTH-AGENT.md) | 완료. 목표·숙련, 창작 일과와 장면, 전시·보관과 기록 |
 | 3 | [WE-00 → WE-01](WORLD-EVENTS-AGENT.md) | 완료. 사건 엔진과 창가의 새, 주민 목격과 깃털 회상 |
 | 4 | [LIFE-01 → LIFE-02 → LIFE-03](LIFE-DIRECTION-AGENT.md) | 완료. 감정 표현, 자동 연출 카메라, 직접 목격과 완성작에 기반한 주민 대화 |
-| 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | O-04 공동생활 완료. O-05 취미 6종과 O-08 운동 장면 구현. O-06 가사와 [O-07 조리](OBJECT-INTERACTION-ROADMAP.md#o07-cooking) 완료. 다음은 O-09 반려동물 놀이의 남은 동작 |
+| 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | O-04 공동생활 완료. O-05 취미 6종과 O-08 운동 장면 구현. O-06 가사와 [O-07 조리](OBJECT-INTERACTION-ROADMAP.md#o07-cooking) 완료. O-09 고양이 낚싯대와 강아지 쓰다듬기까지 완료 |
 | 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 완료. 다섯 사건의 목격과 인사를 연결하고 두 화면과 저장 복원을 검증 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | 하이라이트, 의상, 공간 선호 확장, 직접 놀이 |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |

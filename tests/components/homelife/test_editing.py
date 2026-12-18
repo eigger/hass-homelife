@@ -2009,6 +2009,7 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
     "kind",
     [
         "dog_cushion",
+        "cat_wand",
         "scratching_post",
         "cardboard_box",
         "dumbbells",
