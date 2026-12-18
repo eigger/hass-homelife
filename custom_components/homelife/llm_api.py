@@ -85,6 +85,11 @@ _TOOLS = (
         {**_REVISION, **_RESIDENT},
     ),
     (
+        "explain_behavior",
+        "Explain the latest recorded plan for a resident ID from get_world, or a retained decision_id. Checks are ordered and may be truncated. A display override is temporary. Missing evidence is not a rejection.",
+        {**_REVISION, **_RESIDENT, vol.Optional("decision_id"): _TEXT},
+    ),
+    (
         "get_events",
         "List active scenes and cooldowns with UTC expiry, optionally by room ID and event kind.",
         {**_ROOM, vol.Optional("kind"): _TEXT},

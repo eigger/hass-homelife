@@ -37,6 +37,7 @@ from .appliances import (
     vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
+from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
 from .paper import plan_paper
 from .parcel import plan_parcel
@@ -547,6 +548,7 @@ class _Seats:
     def __init__(self, memory: dict[str, tuple[str, int]] | None = None) -> None:
         self._used: dict[str, set[int]] = {}
         self._memory = dict(memory or {})
+        self.decision: Decision | None = None
 
     @staticmethod
     def count(item) -> int:
@@ -566,10 +568,16 @@ class _Seats:
 
     def full(self, item, who: str | None = None) -> bool:
         taken = self._used.get(item.id, set()) | self._held(item, who)
-        return len(taken) >= self.count(item)
+        full = len(taken) >= self.count(item)
+        if full and self.decision:
+            self.decision.record("seats_full", target_id=item.id)
+        return full
 
     def empty(self, item, who: str | None = None) -> bool:
-        return not self._used.get(item.id) and not self._held(item, who)
+        empty = not self._used.get(item.id) and not self._held(item, who)
+        if not empty and self.decision:
+            self.decision.record("not_empty", target_id=item.id)
+        return empty
 
     def take(self, item, who: str | None = None, *, whole: bool = False) -> int | None:
         """Reserve one seat (its index is returned) or, with whole, every seat."""
@@ -1662,6 +1670,7 @@ class SnapshotMixin:
         update_plan: bool,
         parcel_candidates=None,
         event_tick=False,
+        decisions=None,
         conversation_turn=None,
     ) -> list[dict[str, Any]]:
         """Evaluate live room, furniture target and activity for added residents."""
@@ -1676,6 +1685,7 @@ class SnapshotMixin:
                 update_plan=update_plan,
                 parcel_candidates=parcel_candidates,
                 event_tick=event_tick,
+                decisions=decisions,
                 conversation_turn=conversation_turn,
             )
         finally:
@@ -1689,6 +1699,7 @@ class SnapshotMixin:
         update_plan: bool,
         parcel_candidates=None,
         event_tick=False,
+        decisions=None,
         conversation_turn=None,
     ) -> list[dict[str, Any]]:
         """Evaluate every resident (the bindings are grouped by the caller)."""
@@ -1916,11 +1927,12 @@ class SnapshotMixin:
         # just before. Pets give their step as they are
         # evaluated and the persons who were playing claim them afterwards, so nobody is
         # evaluated in a different order for the ball.
-        hidden_balls = {
-            s.target
+        sofa_balls = {
+            s.target: s.id
             for s in self.events.active
             if s.kind == "ball" and s.started <= now < s.ends
         }
+        hidden_balls = set(sofa_balls)
         throw = self._throw
         if throw and throw["started"] <= now < throw["ends"]:
             hidden_balls.add(throw["target"])
@@ -2103,6 +2115,17 @@ class SnapshotMixin:
                 item.id,
             ),
         ):
+            decision = None
+            if decisions is not None:
+                decision = Decision(len(decisions) + 1)
+                decisions[member.id] = seats.decision = decision
+                if throw and member.id == throw["pet"]:
+                    decision.display_override = {
+                        "activity": "play",
+                        "reason": "direct_throw",
+                        "applied": "not_observed",
+                        "target_id": throw["target"],
+                    }
             human = member.kind.startswith("person_")
             pinned = self._onboarding_pinned(member)
             reaction = (
@@ -2559,26 +2582,32 @@ class SnapshotMixin:
                         None,
                     )
             if pinned:
+                reason = "onboarding"
                 target_item = next(
                     (i for i in room_items if i.kind in READING_KINDS), None
                 )
                 activity = "read" if target_item else "rest"
             elif reaction:
+                reason = "reaction"
                 activity = reaction["activity"]
                 target_item = next(
                     (i for i in room_items if i.id == reaction.get("furniture_id")),
                     None,
                 )
             elif urgent_sleep:
+                reason = "urgent_sleep"
                 activity = "sleep"
             elif urgent_food:
+                reason = "urgent_food"
                 activity = "cook"
             elif urgent_fun:
+                reason = "urgent_fun"
                 activity, target_item = _leisure_target(
                     room_items, seats, member, slot, fun_only=True
                 )
                 leisure_pick = True
             elif climate_axis:
+                reason = "climate"
                 fallback = f"{climate_axis}_rest"
                 kind = member.discomfort[climate_axis].get("coping") or fallback
                 if kind == "check_thermometer" and (
@@ -2612,6 +2641,7 @@ class SnapshotMixin:
                 and member.energy < 90
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
+                reason = "dark_bedtime"
                 # Only a human bed starts this (a pet bed changes where a pet
                 # sleeps, never when); a pet is moved to a pet bed below.
                 target_item = beds[0]
@@ -2625,8 +2655,10 @@ class SnapshotMixin:
                     help_robot is not None
                     and error_helper(current_room_id) == member.id
                 ):
+                    reason = "vacuum_help"
                     activity, target_item = VACUUM_HELP, help_robot
                 elif tvs:
+                    reason = "active_tv"
                     target_item = tvs[0]
                     activity = "tv"
                 elif device_reaction := self._member_device_reaction(
@@ -2637,6 +2669,7 @@ class SnapshotMixin:
                     seats,
                     own_run is not None or routine == "sleep",
                 ):
+                    reason = "device_reaction"
                     (
                         activity,
                         target_item,
@@ -2645,16 +2678,20 @@ class SnapshotMixin:
                         vacuum_tree,
                     ) = device_reaction
                 elif routine in ("sleep", "cook"):
+                    reason = "routine"
                     # The reservation pass below finds a free bed or cooking spot.
                     activity = routine
                 elif continuing_coffee(room_items):
+                    reason = "continue_coffee"
                     # The sip continues the brew of the previous tick: it is not a
                     # fresh pick, and does not need the machine to be free.
                     activity = "coffee"
                 elif toilet_target is not None:
+                    reason = "toilet"
                     activity, target_item = "toilet", toilet_target
                     seats.take(target_item, member.id)
                 elif basin is not None:
+                    reason = "wash"
                     # Washing up at a free basin. With none (or taken) this is
                     # skipped, the resident goes on with the normal pick without
                     # waiting, and the next try is a retry interval later. Taken
@@ -2662,6 +2699,7 @@ class SnapshotMixin:
                     activity, target_item = WASH_ACTIVITY, basin
                     seats.take(basin, member.id)
                 elif mirror is not None:
+                    reason = "mirror"
                     # Getting ready at a free mirror. With none (or taken) this
                     # is skipped and the resident goes on with the normal pick,
                     # without waiting. Taken here, before darkness coping, so
@@ -2677,6 +2715,7 @@ class SnapshotMixin:
                     # washbasin, mirror) so none of them is overridden; only the idle
                     # picks below give way. Chores are single-person, pets only watch.
                     activity, target_item = appliance
+                    reason = "appliance"
                 elif notice := self._notice_reaction(
                     member, room_items, seats, notices
                 ):
@@ -2684,6 +2723,7 @@ class SnapshotMixin:
                     # reason: a bounded reaction to a state of the home that no personal
                     # flow gives way to, and that only the idle picks below give way to.
                     activity, target_item, calendar_step = notice
+                    reason = "notice"
                 elif (
                     routine == "rest"
                     and room_windows
@@ -2691,7 +2731,9 @@ class SnapshotMixin:
                     and weather in ("rainy", "pouring", "snowy", "snowy-rainy")
                 ):
                     activity = "window"
+                    reason = "weather"
                 else:
+                    reason = "leisure"
                     leisure = dict(
                         windows=bool(room_windows),
                         fun_only=routine == "play",
@@ -2741,6 +2783,8 @@ class SnapshotMixin:
                             lux=lux_readings.get(current_room_id),
                         )
                     leisure_pick = True
+            if decision:
+                decision.choice(reason, activity, target_item)
             leisure_step = None
             chore = None
             if (
@@ -2793,6 +2837,8 @@ class SnapshotMixin:
                         activity = "rest"
                     target_item = leisure_item
                     seats.take(leisure_item, member.id)
+            if decision:
+                decision.choice("housework", activity, target_item)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
             # perch or a descent follows a climb (or a perch) taken on the tick before
             # in place of whatever idle choice was made. Nothing else is replaced, so
@@ -2858,10 +2904,12 @@ class SnapshotMixin:
                         if cat_kind == "scratching_post"
                         else ("hide", "peek")
                     )[cat_phase % 2]
+            if decision:
+                decision.choice("cat_play", activity, target_item)
             # A toy ball: only a play is replaced (by a pet's step; a person's follows).
             ball_role = None
-            if (
-                balls
+            can_offer_ball = (
+                (balls or hidden_balls)
                 and member.kind in PET_KINDS
                 and (not throw or member.id != throw["pet"])
                 and leisure_pick
@@ -2869,7 +2917,18 @@ class SnapshotMixin:
                 and cat_prop_step is None
                 and not (target_item is not None and target_item.kind == CAT_TREE)
                 and activity == "play"
-            ):
+            )
+            if can_offer_ball and decision and hidden_balls:
+                for item in room_items:
+                    if item.id in sofa_balls:
+                        decision.record(
+                            "reserved_by_sofa_event",
+                            target_id=item.id,
+                            event_id=sofa_balls[item.id],
+                        )
+                    elif item.id in hidden_balls:
+                        decision.record("reserved_by_direct_throw", target_id=item.id)
+            if can_offer_ball and balls:
                 ball_role = self._ball_offer(
                     member,
                     (item for item in room_items if item.id in balls),
@@ -2882,6 +2941,8 @@ class SnapshotMixin:
                 )
                 if ball_role is not None:
                     activity, target_item = "play", ball_role[0]
+            if decision:
+                decision.choice("ball_target", activity, target_item)
             # The booth takes an ordinary bath choice, without adding another daily
             # clock. A towel follows only a shower planned on the previous tick.
             # The first plan of a slot freezes its stage, including no stage.
@@ -2958,6 +3019,8 @@ class SnapshotMixin:
                 )
                 if target_item is None:
                     activity = "rest"
+            if decision:
+                decision.choice("bath", activity, target_item)
             # Only ordinary leisure can yield to a project. A view replays the
             # committed desk without drawing a goal or calculating a new turn.
             goal = member.creative.goal
@@ -3009,6 +3072,8 @@ class SnapshotMixin:
                 elif update_plan or desk:
                     activity, target_item = "create", desk or free[0]
 
+            if decision:
+                decision.choice("creative_project", activity, target_item)
             if (
                 leisure_pick
                 and leisure_step is None
@@ -3230,6 +3295,8 @@ class SnapshotMixin:
                     if activity == "nap":
                         seats.take(spot, member.id, whole=True)
 
+            if decision:
+                decision.choice("furniture_selection", activity, target_item)
             if not pinned and reaction is None and coping is None:
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
                     self._cope_with_darkness(
@@ -3246,6 +3313,8 @@ class SnapshotMixin:
                     )
                 )
 
+            if decision:
+                decision.choice("darkness", activity, target_item)
             if (
                 member.kind == "robot"
                 and not pinned
@@ -3367,6 +3436,8 @@ class SnapshotMixin:
                     "done": toilet_step != "use",
                 }
             planned = activity
+            if decision:
+                decision.choice("meal_or_charge", activity, target_item)
             if human and activity in ("sleep", "nap"):
                 if target_item is None or not seats.empty(target_item, member.id):
                     # The apartment keeps its rooms connected by shared doors.
@@ -3410,6 +3481,8 @@ class SnapshotMixin:
                 # window and is a plan of the moment only: nothing is saved, and afterwards
                 # the usual routine decides again.
                 activity, target_item = WAKE_ALARM, clock
+            if decision:
+                decision.choice("sleep_or_alarm", activity, target_item)
             reservation = (
                 "sit"
                 if activity in ("hot_rest", "tired_rest") and target_item is None
@@ -3442,6 +3515,8 @@ class SnapshotMixin:
                         and not coping
                     ):
                         activity = "snack"
+            if decision:
+                decision.choice("reservation", activity, target_item)
             # An idle dog can curl up on a free cushion without changing its activity.
             if (
                 member.kind in BALL_FETCHERS
@@ -3881,6 +3956,7 @@ class SnapshotMixin:
                 feelings.update_wellbeing(
                     member, now, (member.energy + member.hunger + member.fun) / 3
                 )
+        checkpoint(decisions, "individual_plan", result)
         _claim_ball_pets(ball_pets, ball_people, balls, ball_views)
         awake = [(who, view) for who, view in awake if view["ball_step"] is None]
         # A chase or fetch nobody claimed is the dog rolling the ball alone; a person's
@@ -3950,6 +4026,7 @@ class SnapshotMixin:
                 }
             elif not balls:
                 self._ball_log = None
+        checkpoint(decisions, "ball_pairing", result)
         _shared_leisure(
             self.apartment,
             slot_base,
@@ -3963,12 +4040,15 @@ class SnapshotMixin:
                 if cooking or any(v.get("shared_step") for v in result)
                 else None
             )
+        checkpoint(decisions, "shared_leisure", result)
         _pair_pet_play(self.apartment, pet_candidates, update_plan)
         awake = [
             (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
         ]
+        checkpoint(decisions, "pet_play", result)
         if slot_base % 3 != 1:
             _pair_friends(awake)
+            checkpoint(decisions, "friends", result)
         if parcel_candidates is not None:
             site = plan_parcel(
                 self.apartment, self._placed_lamp(), awake, urgent, result, now
@@ -4024,6 +4104,7 @@ class SnapshotMixin:
                 and scene.transition <= now < scene.ends
             ):
                 self._watch_bird(scene, awake, urgent, result, update_plan)
+            checkpoint(decisions, scene.kind + "_event", result)
         if update_plan:
             for bowl_id in meals.keys() | pours.keys():
                 entry = logged(bowl_id)
@@ -4108,6 +4189,8 @@ class SnapshotMixin:
             step, person = "roll", None
             tick = clock(ball) if ball is not None else None
             if tick is not None and member.kind not in BALL_FETCHERS:
+                if seats.decision:
+                    seats.decision.record("fetchers_only", target_id=ball.id)
                 # The ball is kept free for the dogs' round: cats and foxes roll it
                 # (alone) on the other ticks only.
                 return None
@@ -4123,7 +4206,20 @@ class SnapshotMixin:
                 elif tick == "throw":
                     step = "chase"
         if ball is None or step is None:
+            if frozen and seats.decision:
+                seats.decision.record("no_frozen_ball_match")
             return None
+        if seats.decision:
+            reason = (
+                "keep_ball_step"
+                if frozen
+                else "continue_fetch"
+                if step == "fetch"
+                else "ball_offer"
+            )
+            seats.decision.record(
+                reason, target_id=ball.id, ball_step=step, partner_id=person
+            )
         seats.take(ball, member.id)
         pets[member.id] = {
             "step": step,

@@ -10,6 +10,7 @@ from uuid import uuid4
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import ROOM_ID
+from .diagnostic_behavior import MAX_DECISIONS
 from .room_perception import normalize_temperature
 
 if TYPE_CHECKING:
@@ -119,7 +120,7 @@ class Observation:
     payload: str
 
 
-def observe(room: RoomRuntime, now: float, plans: list[dict]) -> Observation:
+def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Observation:
     """Project the committed plan without evaluating residents or advancing time."""
     home = room.apartment
     world = [
@@ -205,13 +206,23 @@ def observe(room: RoomRuntime, now: float, plans: list[dict]) -> Observation:
             if peer != member.id
             and (peer in member.affinity or frozenset((member.id, peer)) in latest)
         ]
-    return Observation(
-        uuid4().hex,
-        _utc(now),
+    revision = uuid4().hex
+    at = _utc(now)
+    history_by_resident = {}
+    for who, decision in decisions.items():
+        previous = room.decision_history.get(who, [])
+        history_by_resident[who] = [
+            decision.export(who, revision, at),
+            *previous[: MAX_DECISIONS - 1],
+        ]
+    sample = Observation(
+        revision,
+        at,
         json.dumps(
             {
                 "get_world": world,
                 "get_resident": residents,
+                "explain_behavior": history_by_resident,
                 "get_relationships": relationships,
                 "get_events": list(_events(room)),
                 "get_memories": history,
@@ -220,6 +231,8 @@ def observe(room: RoomRuntime, now: float, plans: list[dict]) -> Observation:
             allow_nan=False,
         ),
     )
+    room.decision_history = history_by_resident
+    return sample
 
 
 def _page(rows, revision, name, args):
@@ -260,6 +273,14 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
     if who and who not in views["get_resident"]:
         raise HomeAssistantError("not_found")
     rows = views[name]
+    if name == "explain_behavior":
+        for record in rows.get(who, []):
+            if (
+                "decision_id" not in args
+                or args["decision_id"] == record["decision_id"]
+            ):
+                return record
+        raise HomeAssistantError("trace_unavailable")
     if name == "get_resident":
         return rows[who]
     if name == "get_relationships":

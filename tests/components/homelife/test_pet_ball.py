@@ -555,8 +555,12 @@ def test_sofa_ball_help(hass, monkeypatch):
     runtime = _sofa_game(hass)
     scene = _start_sofa_game(runtime, now)
     now += 5
+    runtime.diagnostics_enabled = True
     runtime._tick(dt_util.utcnow())
     assert scene.roles == {"lead": "p", "companion": "d"}
+    helper = runtime.decision_history["p"][0]
+    assert helper["plan"]["event_id"] == scene.id
+    assert helper["checks"][-1]["reason"] == "ball_event"
     assert not runtime.memories
     restored = type(runtime.events).restore(
         runtime.events.dump(), runtime.apartment, now + 1

@@ -1,6 +1,6 @@
 # HomeLife LLM API와 MCP 설계
 
-2026-12-18 · MCP-01~02 구현 완료 · MCP-03~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
+2026-12-18 · MCP-01~03 구현 완료 · MCP-04~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
 
 ## 1. 목표와 첫 검증 장면
 
@@ -50,9 +50,9 @@ HA에서 HomeLife 진단을 켜고 공식 MCP 통합을 추가한다. 관리자 
 
 ## 4. 도구 계약
 
-MCP-01~02의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. 이름은 검색에만 쓰며 최종 대상은 HomeLife 내부 ID로 선택한다.
+MCP-01~03의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. 이름은 검색에만 쓰며 최종 대상은 HomeLife 내부 ID로 선택한다.
 
-- 월드 조회 6개는 선택 인자 `revision`을 받는다. 목록은 `limit`(1~50)과 `cursor`를 받는다. `data.items` 다음 페이지는 같은 필터에 `data.next_cursor`를 `cursor`로 전달한다. 마지막 페이지에서는 null이다.
+- 월드 조회 6개와 `explain_behavior`는 선택 인자 `revision`을 받는다. 목록은 `limit`(1~50)과 `cursor`를 받는다. `data.items` 다음 페이지는 같은 필터에 `data.next_cursor`를 `cursor`로 전달한다. 마지막 페이지에서는 null이다.
 - `get_world`의 방 좌표는 평면도 단위, 가구와 주민 좌표는 방 안의 백분율이다. 주민의 방 필터는 현재 방 기준이다. 별도 이름이 없는 가구는 종류를 표시한다.
 - `get_memories`의 `since`는 시간대가 있는 ISO 8601 시각을 포함해 조회한다. `start`와 `end`는 페이지 분할 전 해당 기록의 양 끝 시각이다. 보존 기록이 없거나 요청이 가장 오래된 기록보다 앞서면 `truncated=true`다. 반복해서 요약된 기억은 마지막 발생 시각을 쓴다. 기록 사이의 연속성은 보장하지 않는다.
 - `get_events`는 재발 제한을 `phase=cooldown`으로 구분한다. `get_relationships`의 `affinity_seconds`는 함께 보낸 누적 초, `last_interaction`은 보존된 두 주민의 최근 공동 기록이다. `get_bindings`의 `stale`은 온도계에 적용하며 판정 대상이 아니면 null이다.
@@ -72,7 +72,11 @@ MCP-01~02의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 
 ### 행동 설명 예시
 
-아래는 제안 형식의 예시다. 실제로 거절 분기를 거친 경우에만 해당 코드를 기록한다.
+`explain_behavior`는 정상 틱마다 주민별로 한 번 기록한다. `decision_id`를 생략하면 최신 결정이 나온다. 과거 결정을 조회할 때 응답의 `revision`과 `observed_at`은 조회한 사본 기준이며 `decided_at`은 결정 당시 시각이다. 진단 해제·초기화·언로드 시 이력을 지운다.
+
+- `evaluation_order`는 해당 틱의 주민 평가 순서(1부터)다. `checks`는 실제로 거친 선택, 자원 제약, 짝짓기와 사건 배정에 따른 변경을 순서대로 담는다. 예를 들어 `urgent_sleep`은 수면 우선, `seats_full`은 빈 좌석 없음, `continue_fetch`는 이전 추격에 이은 물어오기다. `keep_ball_step`은 같은 슬롯에서 기존 단계를 유지한 경우다.
+- `selected`와 `plan`은 최종 계획의 활동과 대상·짝·사건을 보여 준다. LIFE-07 투척 중인 반려동물의 `display_override`에는 임시 놀이 표시 후보를 담는다. 화면용 재검증을 실행하지 않으므로 `applied`는 `not_observed`다. 다른 경우에는 null이다.
+- 아래는 WE-05 예약으로 공이 제외된 결정에서 일부 필드만 발췌한 예다.
 
 ```json
 {
@@ -83,7 +87,7 @@ MCP-01~02의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
     "resident_id": "dog1",
     "decision_id": "run7-d19",
     "decided_at": "2026-12-18T09:00:00Z",
-    "selected": "rest",
+    "selected": "play",
     "checks": [{"target_id": "ball1", "reason": "reserved_by_sofa_event", "event_id": "e4"}]
   },
   "warnings": []
