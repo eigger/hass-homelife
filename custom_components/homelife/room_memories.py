@@ -14,7 +14,16 @@ MAX_GAP = 5 * 60
 
 class MemoryMixin:
     def _remember(
-        self, member, kind, now, room_id, *, activity=None, request_id=None, detail=None
+        self,
+        member,
+        kind,
+        now,
+        room_id,
+        *,
+        activity=None,
+        request_id=None,
+        detail=None,
+        partner=None,
     ):
         _, season_key = self._season(now)
         local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
@@ -37,6 +46,7 @@ class MemoryMixin:
             mood=member.mood.get("valence"),
             request_id=request_id,
             detail=detail,
+            partner=partner,
             time_of_day="night" if local.hour >= 22 or local.hour < 6 else "day",
             date=local.date().isoformat(),
         )
@@ -55,9 +65,10 @@ class MemoryMixin:
         if retained is not None:
             if episode["pinned"] and marker not in member.memory_marks:
                 member.memory_marks.append(marker)
-            refs = member.relationship["shared"]
-            if retained["id"] not in refs:
-                refs.append(retained["id"])
+            for who in episode["resident_ids"]:
+                refs = self.apartment.residents[who].relationship["shared"]
+                if retained["id"] not in refs:
+                    refs.append(retained["id"])
             self._prune_shared()
             self._world_dirty = True
 

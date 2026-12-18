@@ -58,6 +58,23 @@ export function updateBallEffects(renderer, time, motion) {
     const group = entry.group;
     const mesh = group?.userData?.ballMesh;
     if (!mesh) continue;
+    const event = renderer.sofaBall;
+    if (event?.target === id) {
+      const now = renderer.eventClock + performance.now() / 1000;
+      const space = renderer.spacesById.get(event.room);
+      if (space && now >= event.started && now < event.ends) {
+        // Interpolate in the original mesh's local frame, including rotated rooms and furniture.
+        group.updateWorldMatrix(true, false);
+        OUT.set(space.x + event.offset[0] - renderer.worldOrigin.cx, BALL_REST,
+          space.y + event.offset[1] - renderer.worldOrigin.cz);
+        group.worldToLocal(OUT);
+        const progress = motion ? THREE.MathUtils.smoothstep(now, event.started, event.started + 5)
+          * (1 - THREE.MathUtils.smoothstep(now, event.ends - 3, event.ends))
+          : event.phase === "returning" ? 0 : 1;
+        mesh.position.set(0, BALL_REST, 0).lerp(OUT, progress);
+        continue;
+      }
+    }
     const roles = {};
     for (const info of renderer.residentGroups.values()) {
       if (info.ballId !== id || !info.ballStep || info.walk) continue;

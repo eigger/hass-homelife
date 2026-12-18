@@ -8,7 +8,7 @@
 
 ### 구현 현황
 
-- **월드 이벤트** — WE-00 서버 시계와 WE-01 창가의 새, [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)를 구현했다. 다음 사건은 WE-05 소파 아래로 굴러간 공이다.
+- **월드 이벤트** — WE-00 서버 시계와 WE-01 창가의 새, [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 구현했다. 다음은 WE-06 방문 인사와 목격 연결, 통합 검증이다.
 
 [후속 구현 15건](OBJECT-INTERACTION-ROADMAP.md#현재-구현과-경계) 중 직접 선택 인사 2건이 [#127](https://github.com/eigger/hass-homelife/pull/127)로 `main`에 병합됐다.
 

@@ -623,6 +623,7 @@ export class SceneRoomMethods {
     syncWindowEvents(this, room);
     syncParcel(this, room);
     syncPaper(this, room);
+    this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     syncRobotVacuums(this, world, room);
 
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
@@ -914,6 +915,7 @@ export class SceneRoomMethods {
     syncWindowEvents(this, room);
     syncParcel(this, room);
     syncPaper(this, room);
+    this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     const { cx, cz } = this.worldOrigin;
     const byId = this.spacesById;
     let geometryChanged = false;

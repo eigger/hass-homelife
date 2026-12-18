@@ -188,3 +188,23 @@ test("labels and thoughts name each step and steps rebuild the resident", () => 
   assert.equal(planResidentUpdates(first.next, [dog]).changes.length, 0);
   assert.equal(planResidentUpdates(first.next, [{ ...dog, ball_step: "fetch" }]).changes[0].kind, "rebuild");
 });
+
+test("the sofa visit follows server time through arrival and timeout on a rotated ball", (t) => {
+  const g = new THREE.Group();
+  g.position.set(2, 0, 3);
+  g.rotation.y = Math.PI / 2;
+  buildFurnitureModel(context(), g, "pet_ball", .18, .18, {});
+  const renderer = {
+    eventClock: 100, furnitureGroups: new Map([["b", { group: g }]]), residentGroups: new Map(),
+    worldOrigin: { cx: 2, cz: 1 }, spacesById: new Map([["den", { x: 3, y: 1 }]]),
+    sofaBall: { room: "den", target: "b", offset: [1, 1], started: 100, ends: 400 },
+  };
+  let seconds = 0;
+  t.mock.method(performance, "now", () => seconds * 1000);
+  for (const [elapsed, z] of [[0, 3], [2.5, 2], [5, 1], [200, 1], [298.5, 2], [300, 3]]) {
+    seconds = elapsed;
+    updateBallEffects(renderer, seconds, true);
+    const location = g.userData.ballMesh.getWorldPosition(new THREE.Vector3());
+    assert.ok(location.distanceTo(new THREE.Vector3(2, BALL_REST, z)) < .0001);
+  }
+});

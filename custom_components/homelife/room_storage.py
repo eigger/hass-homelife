@@ -90,6 +90,7 @@ class StorageMixin:
         self.lamp_hidden = minimal
         self.journal = []
         self.memories = []
+        self._last_ball_plays = {}
         self._memory_observations = {}
         self._story_tried: set[tuple[str, str]] = set()
         self.season_marker: str | None = None
@@ -187,6 +188,7 @@ class StorageMixin:
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
+        self._last_ball_plays = {}
         self._memory_observations = {}
         marker = saved.get("season_marker")
         self.season_marker = marker if isinstance(marker, str) else None

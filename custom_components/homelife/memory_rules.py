@@ -27,6 +27,7 @@ def candidate(
     detail=None,
     time_of_day=None,
     date=None,
+    partner=None,
 ):
     """Create a compact episode; raw sensor history is deliberately excluded."""
     first = kind in FIRST_KINDS
@@ -34,11 +35,13 @@ def candidate(
         season if kind in {"first_snow", "rain_window", "tropical_night"} else "first"
     )
     key = f"{kind}:{resident_id}:{period}"
+    if partner:
+        key += f":{partner}"
     return {
         "id": sha256(key.encode()).hexdigest()[:20],
         "dedupe_key": key,
         "resident_id": resident_id,
-        "resident_ids": [resident_id],
+        "resident_ids": [resident_id, partner] if partner else [resident_id],
         "kind": kind,
         "event": f"memory_{kind}",
         "at": round(at, 1),

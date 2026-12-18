@@ -6,11 +6,12 @@ from hashlib import sha256
 
 from homeassistant.util import dt as dt_util
 
+from . import sofa_ball
 from .paper import paper_sites
 from .parcel import parcel_sites
 
-PAPER_VISIT = 15
-PAPER_RETURN = 3
+PICKUP_VISIT = 15
+PICKUP_RETURN = 3
 PARCEL_APPROACH = 15
 PARCEL_UNPACK = 8
 PARCEL_FOLD = 6
@@ -64,6 +65,7 @@ class Opportunity:
     offset: tuple[float, float] = (0, 0)
     signal: str = ""
     observed: float = 0
+    ball: dict | None = None
 
     def valid(self, home):
         if not (
@@ -83,6 +85,8 @@ class Opportunity:
             item = home.openings.get(self.target)
             return bool(item and item.kind == "window" and item.room_id == self.room)
         item = home.furniture.get(self.target)
+        if self.kind == "ball" and not sofa_ball.valid_anchor(home, self):
+            return False
         return bool(
             item
             and item.room_id == self.room
@@ -111,6 +115,7 @@ class Scene:
     phase: str = "arrival"
     approaching: float | None = None
     opened: float | None = None
+    ball: dict | None = None
 
     @property
     def cause(self):
@@ -124,8 +129,8 @@ class Scene:
 
     @property
     def transition(self):
-        if self.kind == "paper" and self.approaching is not None:
-            return self.approaching + PAPER_VISIT
+        if self.kind in ("ball", "paper") and self.approaching is not None:
+            return self.approaching + PICKUP_VISIT
         if self.opened is not None:
             return self.opened + PARCEL_UNPACK
         if self.approaching is not None:
@@ -133,7 +138,9 @@ class Scene:
         return self.started + 5
 
     def valid(self, home, now):
-        if not Opportunity(self.kind, self.room, self.target, self.offset).valid(home):
+        if not Opportunity(
+            self.kind, self.room, self.target, self.offset, ball=self.ball
+        ).valid(home):
             return False
         shortest, longest, _, _ = RULES[self.kind]
         if not _number(self.started):
@@ -142,14 +149,16 @@ class Scene:
         if self.kind == "rainbow" and self.phase == "fading":
             phases = ("fading",)
             shortest = 5
-        if self.kind == "paper":
-            phases = ("arrival", "active", "collecting", "returning")
+        if self.kind in ("paper", "ball"):
+            phases = ("arrival", "active", "returning")
+            if self.kind == "paper":
+                phases += ("collecting",)
             if self.phase == "returning":
-                shortest = 5 + PAPER_VISIT + PAPER_RETURN
+                shortest = 5 + PICKUP_VISIT + PICKUP_RETURN
                 if (
                     self.approaching is not None
                     or not _number(self.ends)
-                    or self.ends > now + PAPER_RETURN
+                    or self.ends > now + PICKUP_RETURN
                 ):
                     return False
         if self.opened is not None:
@@ -170,7 +179,7 @@ class Scene:
             if self.phase == "folding":
                 shortest = self.opened - self.started + PARCEL_UNPACK + PARCEL_FOLD
         elif self.approaching is not None and not (
-            self.kind in ("parcel", "paper")
+            self.kind in ("parcel", "paper", "ball")
             and self.phase
             in (("active", "collecting") if self.kind == "paper" else ("active",))
             and _number(self.approaching)
@@ -281,6 +290,7 @@ class WorldEvents:
                 now,
                 now + duration,
                 seed,
+                ball=site.ball,
             )
         )
         if delay:
@@ -387,18 +397,24 @@ class WorldEvents:
                 scene.witnesses.setdefault(who, now)
             if scene.kind == "parcel":
                 self._confirm_parcel(scene, previous, now)
-            elif scene.kind == "paper":
-                if "companion" not in scene.roles:
+            elif scene.kind in ("paper", "ball"):
+                if scene.kind == "paper" and "companion" not in scene.roles:
                     scene.phase = "collecting"
-                if not scene.roles:
+                if not scene.roles or (
+                    scene.kind == "ball" and "lead" not in scene.roles
+                ):
                     scene.approaching = None
-                elif scene.roles != previous or scene.approaching is None:
+                elif (
+                    (scene.kind == "paper" and scene.roles != previous)
+                    or scene.roles.get("lead") != previous.get("lead")
+                    or scene.approaching is None
+                ):
                     scene.approaching = now
                 elif now >= scene.transition:
                     scene.approaching = None
-                    if "lead" in scene.roles and now + PAPER_RETURN <= scene.ends:
+                    if "lead" in scene.roles and now + PICKUP_RETURN <= scene.ends:
                         scene.phase = "returning"
-                        scene.ends = now + PAPER_RETURN
+                        scene.ends = now + PICKUP_RETURN
                         pickups.append(scene)
         return pickups
 
@@ -453,6 +469,10 @@ class WorldEvents:
                 continue
             if (
                 not scene.valid(home, now)
+                or (
+                    scene.kind == "ball"
+                    and not sofa_ball.current_edge(home, scene, lamp)
+                )
                 or (
                     scene.kind == "paper"
                     and not any(
@@ -592,6 +612,15 @@ class WorldEvents:
                 and actor in scene.witnesses
                 else {}
             )
+            if scene.kind == "ball" and scene.phase == "active":
+                scene.roles = {
+                    role: who
+                    for role, who in row.get("roles", {}).items()
+                    if role in ("lead", "companion")
+                    and isinstance(who, str)
+                    and who in scene.witnesses
+                    and (who == scene.ball["pet"]) == (role == "companion")
+                }
             scene.offset = tuple(scene.offset)
             scene.approaching = None
             if scene.opened is None and scene.phase not in (
