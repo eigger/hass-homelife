@@ -102,7 +102,7 @@ export class HomeLifeCard extends HTMLElement {
       try { this.renderer.render(time, dt, !this.motion.matches); } catch (error) { if (gl.isContextLost()) return; throw error; }
       if (!this.firstFrameRendered) { this.firstFrameRendered = true; this.updateLoadingProgress(); }
       this.visit.frame(this.renderer, this.room?.apartment && !this.pointers.size, this.motion.matches);
-      if (!this.motion.matches || this.renderer.viewerGreeting || this.renderer.isSettling()) this.wake();
+      if (!this.motion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) this.wake();
       else { this.lastFrame = undefined; this.lastRenderTime = undefined; }
     };
   }
