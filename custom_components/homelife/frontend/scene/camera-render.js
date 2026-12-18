@@ -3,6 +3,7 @@ import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
+import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
@@ -326,6 +327,7 @@ export class SceneCameraRenderMethods {
       }
     }
     animateWindowEvents(this, now, animateMotion);
+    animateParcel(this, now, animateMotion);
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig);

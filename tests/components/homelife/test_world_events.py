@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import room
 from custom_components.homelife.apartment import Apartment, Furniture, ResidentMember
+from custom_components.homelife.parcel import parcel_sites
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 from custom_components.homelife.world_events import (
@@ -422,3 +423,117 @@ def test_bird_requires_a_free_spot_and_an_available_nearby_cat(hass):
     home.furniture.clear()
     assert watch() == "lead"
     assert not scene.witnesses
+
+
+@pytest.mark.parametrize("pet", ["cat", "dog_shiba", None])
+def test_parcel_lifecycle(hass, monkeypatch, pet):
+    runtime = RoomRuntime(hass)
+    runtime.onboarding.state = OnboardingStep.DONE
+    home = runtime.apartment
+    home.furniture.clear()
+    home.spaces["home"].kind = "living"
+    if pet:
+        home.residents[pet] = ResidentMember(pet, "Pet", pet, "home")
+    now = local() + 1080
+    runtime.world_id, _ = bird_home(home, now)
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "pouring")
+    runtime._tick(dt_util.utcnow())
+    (scene,) = runtime.events.active
+    assert scene.kind == "parcel" and not scene.roles
+    assert runtime.events.cooldowns["parcel"] == now + DAY * 3
+    now = scene.transition
+    runtime._tick(dt_util.utcnow())
+    assert scene.roles == {"lead": "mori"}
+    before = runtime.events.dump()
+    runtime._resident_members_snapshot(now + 16, set())
+    assert before == runtime.events.dump()
+    now = scene.transition
+    runtime._tick(dt_util.utcnow())
+    assert scene.opened == now
+    restored = WorldEvents.restore(runtime.events.dump(), home, now + 1)
+    assert restored.active[0].opened == now
+    assert restored.active[0].witnesses == scene.witnesses
+    now = scene.transition
+    runtime._tick(dt_util.utcnow())
+    assert scene.phase == ("playing" if pet else "folding")
+    assert scene.roles == ({"companion": pet} if pet else {"lead": "mori"})
+    resumed = WorldEvents.restore(runtime.events.dump(), home, now + 1)
+    assert resumed.active[0].roles == scene.roles
+    assert resumed.active[0].ends == scene.ends
+    plans = runtime._resident_members_snapshot(now, set())
+    (actor,) = [p for p in plans if p.get("event_id") == scene.id]
+    assert actor["id"] == (pet or "mori")
+    assert (tuple(round(actor[k] * 0.03, 3) for k in ("x", "y")) == scene.offset) == (
+        pet == "cat"
+    )
+    now = scene.ends
+    runtime._tick(dt_util.utcnow())
+    assert not runtime.events.active and not runtime.events.traces
+    assert [r["event"] for r in runtime.journal if r.get("detail") == scene.id] == [
+        "resident_saw_parcel"
+    ]
+
+
+def test_parcel_opener_leaves_and_site_blocked(hass, monkeypatch):
+    runtime = RoomRuntime(hass)
+    runtime.onboarding.state = OnboardingStep.DONE
+    home = runtime.apartment
+    home.furniture.clear()
+    monkeypatch.setattr(runtime, "_weather_condition", lambda: "pouring")
+    now = local() + 1080
+    assert not runtime._event_opportunities(now)
+    space = home.spaces["home"]
+    space.kind = "living"
+    space.width = 1
+    assert not runtime._event_opportunities(now)
+    space.width = 3
+    runtime.world_id, _ = bird_home(home, now)
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    runtime._tick(dt_util.utcnow())
+    (scene,) = runtime.events.active
+    now += 5
+    runtime._tick(dt_util.utcnow())
+    assert scene.approaching == now
+    mori = home.residents["mori"]
+    mori.player_reaction = "greet"
+    mori.player_reaction_until = now + 30
+    now += 15
+    runtime._tick(dt_util.utcnow())
+    assert not scene.roles and scene.approaching is None and scene.opened is None
+    home.residents.clear()
+    now += 15
+    runtime._tick(dt_util.utcnow())
+    assert not scene.roles and scene.opened is None and scene.approaching is None
+    now = scene.started + 1200
+    runtime._tick(dt_util.utcnow())
+    assert not runtime.events.active and not runtime.events.traces
+
+
+def test_parcel_avoids_entrances_blocked_routes_and_new_furniture(hass):
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment
+    space = home.spaces["home"]
+    home.furniture.clear()
+    entry = home.openings["starter_entry_hall"]
+    entry.room_id = space.id
+    assert list(parcel_sites(home, space, None))
+    assert all(box != (0.5, 2.6) for box, _ in parcel_sites(home, space, None))
+    for x in (25, 75):
+        home.furniture[str(x)] = Furniture(str(x), space.id, "sofa", x, 55)
+    assert not any(
+        box[1] == 0.4 for box, _ in parcel_sites(home, space, None, (1.5, 2.5))
+    )
+    home.furniture.clear()
+    now = local()
+    key, _ = bird_home(home, now)
+    runtime.events.offer(
+        home, key, now, [Opportunity("parcel", space.id, space.id, (0.5, 0.4))]
+    )
+    assert runtime.events.active
+    home.furniture["chair"] = Furniture("chair", space.id, "chair", 17, 14)
+    runtime._advance_events(now + 3)
+    assert not runtime.events.active
+    assert "chair" in home.furniture

@@ -140,7 +140,6 @@ class StorageMixin:
         self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
-        self.events = WorldEvents.restore(saved.get("events"), apartment, now)
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
                 advance_needs(
@@ -176,6 +175,9 @@ class StorageMixin:
         except _UNREADABLE:
             self.lamp_position = None
         self.lamp_hidden = bool(saved.get("lamp_hidden", False))
+        self.events = WorldEvents.restore(
+            saved.get("events"), apartment, now, lamp=self._placed_lamp()
+        )
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
         self._memory_observations = {}

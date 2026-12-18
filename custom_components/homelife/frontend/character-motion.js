@@ -48,7 +48,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const warmHands = activity === "warm_hands";
   // Notice reactions: a hand out toward the door, the mailbox flap or the umbrellas, a head turned up
   // toward the calendar or the panel, a stretch on waking, a lean over the battery box.
-  const reachOut = activity === "answer_door" || activity === "check_mail" || activity === "take_umbrella";
+  const reachOut = (active && rig.parcelPose === "open") || activity === "answer_door" || activity === "check_mail" || activity === "take_umbrella";
   const watchingBird = active && rig.watchingBird;
   for (const ear of rig.ears ?? []) {
     ear.rotation.z = -Math.sign(ear.position.x) * (watchingBird ? .06 : .26);
@@ -131,7 +131,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const swing = !motion ? 0
     : walking ? Math.sin(gaitPhase ?? (time * 9 + phase)) * gaitStrength
     : treadmill ? Math.sin(time * (running ? 11 : 6) + phase) * (running ? 1 : 0.55) : 0;
-  const curled = rig.pet && sleeping && !walking;
+  const curled = rig.pet && !walking && (sleeping || (active && rig.parcelPose === "curl"));
   // At a pet bed a pet circles before lying down (awake, turning on the spot) and stretches after
   // waking (front legs reaching forward, back raised); curling up is the usual sleeping pose.
   const bedStep = rig.pet && !walking && !sleeping && !focused ? petBedStep : null;
@@ -185,7 +185,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
     head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
     if (!curled) {
-      if (active && activity === "groom") head.rotation.set(0.72 + chore * 0.22, -0.55, 0.22);
+      if (active && rig.parcelPose === "sniff") {
+        head.position.set(0, .157, .12);
+        head.rotation.set(.52 + (motion ? Math.sin(time * 8) * .09 : 0), 0, 0);
+      } else if (active && activity === "groom") head.rotation.set(0.72 + chore * 0.22, -0.55, 0.22);
       else if (stretching) {
         head.position.set(0, 0.165, 0.105);
         head.rotation.set(0.55, 0, 0);

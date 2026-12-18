@@ -37,6 +37,7 @@ from .appliances import (
     vacuum_phase,
 )
 from .const import PET_KINDS, READING_KINDS, ROOM_ID
+from .parcel import plan_parcel
 from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room
 from .signals import (
@@ -48,6 +49,7 @@ from .signals import (
     mail_waiting,
     mailbox_usable,
 )
+from .world_events import Opportunity
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase", "computer", "coffee_machine", "armchair"},
@@ -1401,7 +1403,12 @@ class SnapshotMixin:
         return self._evaluate_residents(now, lit_rooms, update_plan=False)
 
     def _evaluate_residents(
-        self, now: float, lit_rooms: set[str], *, update_plan: bool
+        self,
+        now: float,
+        lit_rooms: set[str],
+        *,
+        update_plan: bool,
+        parcel_candidates=None,
     ) -> list[dict[str, Any]]:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
@@ -1409,12 +1416,22 @@ class SnapshotMixin:
         # The sensors of every room are grouped from the bindings once per evaluation.
         self._bound_cache = self._bound_by_room()
         try:
-            return self._evaluate_all(now, lit_rooms, update_plan=update_plan)
+            return self._evaluate_all(
+                now,
+                lit_rooms,
+                update_plan=update_plan,
+                parcel_candidates=parcel_candidates,
+            )
         finally:
             self._bound_cache = None
 
     def _evaluate_all(
-        self, now: float, lit_rooms: set[str], *, update_plan: bool
+        self,
+        now: float,
+        lit_rooms: set[str],
+        *,
+        update_plan: bool,
+        parcel_candidates=None,
     ) -> list[dict[str, Any]]:
         """Evaluate every resident (the bindings are grouped by the caller)."""
         temp_readings = self._room_temperature_readings(now)
@@ -3497,7 +3514,29 @@ class SnapshotMixin:
                 self._ball_log = None
         if slot_base % 3 != 1:
             _pair_friends(awake)
+        if parcel_candidates is not None:
+            site = plan_parcel(
+                self.apartment, self._placed_lamp(), awake, urgent, result, now
+            )
+            if site:
+                room, box = site
+                parcel_candidates.append(Opportunity("parcel", room, room, box))
         for scene in self.events.active:
+            if (
+                scene.kind == "parcel"
+                and scene.phase != "arrival"
+                and scene.started + 5 <= now < scene.ends
+            ):
+                plan_parcel(
+                    self.apartment,
+                    self._placed_lamp(),
+                    awake,
+                    urgent,
+                    result,
+                    now,
+                    scene=scene,
+                    commit=update_plan,
+                )
             if (
                 scene.kind == "bird"
                 and scene.phase == "active"
