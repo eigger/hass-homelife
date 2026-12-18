@@ -20,6 +20,7 @@ from .const import (
     DOMAIN,
     WorldPreset,
 )
+from .conversations import Conversations
 from .household import clean_household
 from .requests_rules import clean_settings, default_settings
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
@@ -79,6 +80,7 @@ class StorageMixin:
             OnboardingStep.DONE if minimal else OnboardingStep.CONNECT
         )
         self.events = WorldEvents()
+        self.conversations = Conversations()
         self._completed_turns: dict[str, int] = {}
         self.traces = []
         self._rain_observation: tuple[str, float] | None = None
@@ -180,6 +182,9 @@ class StorageMixin:
         self.events = WorldEvents.restore(
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )
+        self.conversations = Conversations.restore(
+            saved.get("conversations"), apartment, now
+        )
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
@@ -258,6 +263,7 @@ class StorageMixin:
             "lamp_position": list(self.lamp_position) if self.lamp_position else None,
             "lamp_hidden": self.lamp_hidden,
             "events": self.events.dump(),
+            "conversations": self.conversations.dump(),
             "journal": list(self.journal),
             "memories": list(self.memories),
             "season_marker": self.season_marker,

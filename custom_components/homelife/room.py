@@ -30,6 +30,7 @@ from .const import (
     SIGNAL_ROOM,
     WorldPreset,
 )
+from .conversations import ConversationTurn
 from .paper import paper_candidate
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
@@ -447,8 +448,10 @@ class RoomRuntime(
         # Publishing a snapshot also evaluates routines. Only the server tick
         # admits opportunities and confirms reactions.
         before = self.events.dump()
+        previous_talk = self.conversations.dump()
         self._advance_events(now)
-        plans = self._advance_world(now, event_tick=True)
+        turn = ConversationTurn()
+        plans = self._advance_world(now, conversation_turn=turn, event_tick=True)
         balls = self._ball_opportunities(now, plans)
         sites = self._event_opportunities(now)
         if balls:
@@ -478,16 +481,23 @@ class RoomRuntime(
                     event="resident_picked_paper",
                     detail=scene.id,
                 )
+        self.conversations.tick(
+            self.apartment, self.events, plans, turn.urgent, now, turn.offered
+        )
         self._update_requests(now)
         if _subscribers(self.hass):
             self.request_forecast_check(now)
         self._schedule_and_publish(now)
-        if before != self.events.dump() or any(
-            previous_needs.get(member.id) is None
-            or int(member.needs_updated_at // STEP)
-            > int(previous_needs[member.id] // STEP)
-            for member in self.apartment.residents.values()
-            if member.needs_updated_at is not None
+        if (
+            previous_talk != self.conversations.dump()
+            or before != self.events.dump()
+            or any(
+                previous_needs.get(member.id) is None
+                or int(member.needs_updated_at // STEP)
+                > int(previous_needs[member.id] // STEP)
+                for member in self.apartment.residents.values()
+                if member.needs_updated_at is not None
+            )
         ):
             self.store.async_delay_save(self._storage_data, 1)
 
@@ -524,6 +534,10 @@ class RoomRuntime(
                     if wake_at is not None
                     else member.reaction["until"]
                 )
+        talk = self.conversations.active
+        if talk:
+            deadline = max(now, talk.deadline)
+            wake_at = min(wake_at, deadline) if wake_at else deadline
         for deadline in (*self._request_wake_times(now), *self.events.deadlines(now)):
             wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         # Refresh the local date even in homes without additional residents.
@@ -570,5 +584,13 @@ class RoomRuntime(
         if self._stopped:
             return
         self._advance_events(now)
+        self.conversations.clean(self.apartment, now)
+        if self.conversations.active:
+            turn = ConversationTurn()
+            plans = self._evaluate_residents(
+                now, self._lit_rooms(), update_plan=False, conversation_turn=turn
+            )
+            if not self.conversations.valid(plans, turn.urgent, now):
+                self.conversations.active = None
         self.store.async_delay_save(self._storage_data, 1)
         self._schedule_and_publish(now)

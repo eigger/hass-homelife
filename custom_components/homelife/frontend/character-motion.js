@@ -32,7 +32,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
   if (rig.stool) rig.stool.visible = !walking;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
-  const speaking = active && rig.talking && motion && Math.sin(time * 1.7 + rig.speakerOffset) > 0;
+  const speaking = active && rig.talking && motion && (rig.lineSpeaker ?? Math.sin(time * 1.7 + rig.speakerOffset) > 0);
   const idleTime = ((time + phase * 2.7) % 19 + 19) % 19;
   const idle = motion && active && !sitting && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
     ? Math.sin(idleTime * Math.PI / 3) : 0;

@@ -3,7 +3,7 @@ import { ViewerVisit } from "./viewer-visit.js";
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
-import { residentThought } from "./resident-thought.js";
+import { conversationText, residentThought } from "./resident-thought.js";
 import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
 import { ViewInputMethods } from "./view/input.js";
@@ -904,7 +904,7 @@ export class DioramaView {
   updateFloatingOverlays(time) {
     if (!this.overlayCache || time - this.overlayCache.at > 1000) {
       const stage = this.find(".diorama-stage").getBoundingClientRect();
-      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .diorama-journal-drawer")]
+      const obstacles = [...this.root.querySelectorAll(".diorama-weather, .diorama-hint, .viewing-toggle, .camera-direction-pad, .live-residents, .diorama-camera-bar, .diorama-live-status, .resident-requests, .diorama-journal-drawer")]
         .filter((el) => !el.hidden && el.getClientRects().length)
         .map((el) => {
           const rect = el.getBoundingClientRect();
@@ -982,10 +982,14 @@ export class DioramaView {
     const thought = this.thoughtEl;
     if (thought && this.renderer && this.copy) {
       const member = this.world?.residents?.find((r) => r.id === this.selectedResidentId);
-      const speaking = !this.residentCardOpen && this.world?.residents?.find((resident) => {
+      const residents = this.world?.residents;
+      const line = residents?.find(r => r.conversation)?.conversation;
+      const sentence = conversationText(line, this.copy, this.renderer.expressionClock + time / 1000);
+      const speaking = !this.residentCardOpen && residents?.find((resident) => {
         const peer = resident.social_peer_id;
         if (!peer || this.renderer.residentGroups?.get(resident.id)?.walk ||
           this.renderer.residentGroups?.get(peer)?.walk) return false;
+        if (sentence) return resident.id === line.speaker && peer === line.listener;
         // Match the alternating nods. Reduced motion uses a stable speaker.
         const first = this.reducedMotion.matches || Math.sin(time * 0.0017) > 0;
         return first === (resident.id < peer);
@@ -998,9 +1002,12 @@ export class DioramaView {
       } else {
         const attention = /^(story_|recall_|interaction_|coping_)/.test(key)
           || ["cold", "hot", "humid", "dry", "hungry", "unsettled"].includes(key);
-        const marker = speaking ? "···" : attention ? "!" : "?";
+        const speech = Boolean(speaking && sentence);
+        thought.classList.toggle("speech", speech);
+        const marker = speaking ? sentence || "···" : attention ? "!" : "?";
         if (thought.textContent !== marker) thought.textContent = marker;
-        const placed = thoughtPosition(pos.x, pos.y, cache.width, cache.height, obstacles);
+        const placed = thoughtPosition(pos.x, pos.y, cache.width, cache.height, obstacles,
+          speech ? 156 : 22, speech ? 46 : 22);
         thought.hidden = !placed;
         if (placed) this._setOverlayTransform(thought, placed.x, placed.y);
       }

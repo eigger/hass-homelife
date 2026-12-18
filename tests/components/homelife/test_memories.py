@@ -136,9 +136,7 @@ def test_advance_records_snow_without_subscribers(hass, monkeypatch):
     monkeypatch.setattr(
         runtime,
         "_plan_residents",
-        lambda now, **kwargs: [
-            {"id": "mori", "current_room_id": "home", "activity": "rest"}
-        ],
+        lambda now: [{"id": "mori", "current_room_id": "home", "activity": "rest"}],
     )
     runtime._advance_world(now, schedule_save=False)
     assert any(m.get("kind") == "first_snow" for m in runtime.memories)
