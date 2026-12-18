@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.5-beta.1` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.5-beta.2` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.5-beta.1`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.5-beta.2`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -14,14 +14,17 @@
 8. Watch a resident walk around a corner, sit and go to bed. Check that the resident stops at the destination and a pet circles its bed only once before settling. Try reduced motion and check that poses update without a walk. On mobile, pan the camera with sensors visible and check for overlapping labels and thought bubbles.
 9. Place a cat wand or dog cushion in a room with a person and the matching pet. Leave both sides clear. When both are free, look for the cat jumping for the feather or the dog leaning into a stroke. Check the panel and card again when play ends.
 10. When a resident finishes a creative project, display the work and restart Home Assistant. Check that the work and its placement are preserved. Compare a household event on the panel and card, and try turning the panel’s automatic camera on and off.
+11. Open today's scenes in the journal. Check that up to three entries appear for the Home Assistant local date. Try the artwork or feather shortcut when available. Remove the artwork or wait for the feather to expire and check that the shortcut disappears.
+12. Watch a human resident cook, go to bed and wake up. Check that the apron and pajamas clear when appropriate. Try white in the resident editor. With two free desks away from the TV, move a lit lamp between them. Observe several reading turns and record which desk is chosen.
+13. Place a ball in a room with an available pet. Select ⚾ in Live and drag onto empty floor. Check that only one pet approaches and the ball returns after 10 seconds. Try Escape, a cancelled touch, a 15-second pause and simultaneous throws from two clients. During fetch or the sofa event, check that the same ball cannot be thrown again. Confirm that no linked device changes state.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.5-beta.1`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.5-beta.2`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.5-beta.1` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.5-beta.2` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -31,5 +34,8 @@ Reactions depend on residents being in the same room at the right time, so some 
 8. 주민이 모퉁이를 돌아 걷고 의자에 앉거나 잠자리에 드는 모습을 관찰합니다. 목적지에서 걸음을 멈추고 반려동물은 침대에서 한 바퀴만 돈 뒤 웅크리는지 확인합니다. 동작 줄이기를 켜면 걷지 않고 바로 자세가 바뀌는지 확인합니다. 모바일에서 센서 표시를 켜고 카메라를 움직여 센서 이름과 말풍선이 겹치는지 확인합니다.
 9. 사람과 고양이가 있는 방에 낚싯대를, 사람과 강아지가 있는 방에 방석을 놓고 양쪽 통로를 비웁니다. 여가 시간이 겹칠 때 고양이가 깃털을 향해 뛰거나 사람이 쓰다듬는 강아지가 고개를 기울이는지 관찰합니다. 놀이가 끝난 뒤 패널과 카드에서 동작이 해제되는지 확인합니다.
 10. 주민이 창작을 마치면 작품을 전시하고 Home Assistant를 재시작합니다. 작품과 전시 위치가 유지되는지 확인합니다. 패널과 카드에서 같은 집안 사건을 비교하고 패널에서 자동 카메라를 켰다가 꺼 봅니다.
+11. 생활 일지의 ‘오늘의 장면’에서 Home Assistant 현지 날짜 기준으로 최대 세 건이 표시되는지 확인합니다. 작품이나 깃털 바로가기를 눌러 보고 작품을 삭제하거나 깃털이 만료되면 바로가기가 사라지는지 확인합니다.
+12. 사람형 주민이 요리하고 잠들고 일어날 때 앞치마와 잠옷이 활동에 맞게 해제되는지 살펴봅니다. 주민 편집에서 흰색을 선택해 봅니다. TV에서 떨어진 빈 책상 두 곳 사이로 켜진 램프를 옮기고 여러 번의 독서에서 어떤 책상을 고르는지 기록합니다.
+13. 놀 수 있는 반려동물이 있는 방에 공을 놓습니다. 라이브에서 ⚾를 선택해 빈 바닥으로 끌어 놓고 한 마리만 다가오는지, 10초 뒤 공이 돌아오는지 확인합니다. Esc, 터치 취소, 15초 대기, 두 기기 동시 투척을 시험합니다. 물어오기나 소파 밑 공 사건 중 같은 공을 다시 던질 수 없는지, 연결된 기기가 동작하지 않는지 확인합니다.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
