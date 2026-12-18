@@ -29,6 +29,7 @@ from .const import (
     SIGNAL_ROOM,
     WorldPreset,
 )
+from .paper import paper_candidate
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
 from .room_growth import GrowthMixin
@@ -290,10 +291,35 @@ class RoomRuntime(
         self.events.offer(self.apartment, self.world_id, now, sites)
         self._changed(now)
 
+    def _window_opened(self, entity_id, observed, signal):
+        now = max(observed, dt_util.utcnow().timestamp())
+        if now - observed >= 300 or self._stopped:
+            return
+        rooms = sorted(
+            room
+            for room, items in self._bound_by_room().items()
+            if ("opening", "window", entity_id) in items
+        )
+        if not rooms:
+            return
+        self._advance_events(now)
+        plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+        sites = self._event_opportunities(now) or []
+        for room in rooms:
+            site = paper_candidate(self.apartment, room, self._placed_lamp(), plans)
+            if site:
+                desk, note = site
+                break
+        else:
+            desk, note = "", (0, 0)
+        sites.append(Opportunity("paper", room, desk, note, signal, observed))
+        self.events.offer(self.apartment, self.world_id, now, sites)
+        self._changed(now)
+
     def _advance_events(self, now: float) -> None:
         """Settle expired scenes without inventing actions during downtime."""
         for scene in self.events.advance(self.apartment, now, lamp=self._placed_lamp()):
-            if scene.kind == "rainbow":
+            if scene.kind in ("paper", "rainbow"):
                 continue
             witness = next(
                 (
@@ -380,7 +406,17 @@ class RoomRuntime(
                 if not self._onboarding_pinned(self.apartment.residents[plan["id"]])
             ]
             self._confirm_rainbow(now, eligible)
-            self.events.confirm(now, eligible)
+            pickups = self.events.confirm(now, eligible)
+            for scene in pickups:
+                actor = self.apartment.residents[scene.roles["lead"]]
+                self._log_journal(
+                    now,
+                    resident_id=actor.id,
+                    resident_name=actor.name,
+                    room_id=scene.room,
+                    event="resident_picked_paper",
+                    detail=scene.id,
+                )
         self._update_requests(now)
         if _subscribers(self.hass):
             self.request_forecast_check(now)

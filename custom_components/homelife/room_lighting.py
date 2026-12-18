@@ -33,6 +33,7 @@ from .const import (
 )
 from .feelings import LIGHTS_OUT_SECONDS, lights_out_reaction
 from .room_onboarding import OnboardingStep
+from .room_perception import opening_is_open
 
 
 def _light_value(state: State | None) -> str:
@@ -380,6 +381,19 @@ class LightingMixin:
                     event.data["old_state"], event.data["new_state"]
                 )
             ):
+                old, new = event.data["old_state"], event.data["new_state"]
+                if (
+                    old
+                    and new
+                    and old.state in ("closed", STATE_OFF)
+                    and (
+                        new.domain != "cover"
+                        or new.attributes.get("device_class") in (None, "window")
+                    )
+                    and opening_is_open(old) is False
+                    and opening_is_open(new) is True
+                ):
+                    self._window_opened(entity_id, now, f"{entity_id}:{now}")
                 self._observe_household_setpoint(event)
                 self._refresh_notices(event.time_fired.timestamp())
                 self._requests_state_changed(event.time_fired.timestamp())

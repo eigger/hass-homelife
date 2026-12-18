@@ -2079,6 +2079,52 @@ test("virtual parcel opens, a cat settles in and expiry removes only the parcel"
   }
 });
 
+test("a windblown note leaves the manuscript and lights-out book intact", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const { state, publish, calls } = window.fixture;
+      const view = document.querySelector("homelife-panel").diorama;
+      const scene = view.renderer;
+      const initialCalls = calls.length;
+      const world = state.apartment;
+      world.furniture_sizes = { desk: [30, 18] };
+      world.furniture = [{ id: "desk", kind: "desk", room_id: "home", x: 50, y: 45 }];
+      const [cat, mori] = world.residents;
+      Object.assign(mori, { activity: "create", current_room_id: "home", furniture_kind: "desk", furniture_id: "desk",
+        project: { goal: { desk: "desk", kind: "memo", stage: "notes", topic: "home" } } });
+      Object.assign(cat, { activity: "rest", current_room_id: "home", event_id: "note", event_role: "companion" });
+      state.traces = [{ furniture_id: "desk", resident_id: "mori", room_id: "home" }];
+      const note = { id: "note", kind: "paper", room: "home", target: "desk", seed: 4,
+        phase: "active", started: 100, ends: 700, offset: [2.27, 1.35] };
+      state.events = { active: [note], traces: [] };
+      state.event_time = 110;
+      publish();
+      scene.render(performance.now(), 0, false);
+      const group = scene.paper.group;
+      const pos = scene._projectWorldPoint(group.getWorldPosition(scene._scratchWorldVec));
+      const rect = view.canvas.getBoundingClientRect();
+      const picked = scene.pickAt(rect.left + pos.x, rect.top + pos.y)?.type;
+      view.handleCanvasTap(rect.left + pos.x, rect.top + pos.y);
+      const intact = () => !!scene.furnitureGroups.get("desk").group.userData.paper && scene.bookWorldPos.has("mori");
+      const during = intact() && group.visible && group.position.y < .03;
+      const paw = scene.residentGroups.get("cat1").group.userData.rig.parcelPose;
+      state.events.active = [];
+      cat.event_id = cat.event_role = null;
+      publish();
+      return { during, picked, paw, after: intact() && !scene.paper && !group.parent, commands: calls.slice(initialCalls).map(call => call.type) };
+    });
+    assert.deepEqual(result, { during: true, picked: "paper", paw: "paw", after: true, commands: [] });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("works survive storage and redisplay with the same print on panel and card", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

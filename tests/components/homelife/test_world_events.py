@@ -2,12 +2,15 @@
 
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from homeassistant.core import Context, State
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import room
 from custom_components.homelife.apartment import Apartment, Furniture, ResidentMember
+from custom_components.homelife.paper import paper_sites
 from custom_components.homelife.parcel import parcel_sites
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
@@ -208,13 +211,18 @@ def test_server_timer_without_subscribers(hass, monkeypatch):
         "async_track_point_in_utc_time",
         lambda hass, fn, at: calls.append(at.timestamp()),
     )
-    monkeypatch.setattr(runtime, "_event_opportunities", lambda ts: [paper(now)])
+    home = runtime.apartment
+    desk = home.furniture["starter_desk"]
+    home.furniture = {desk.id: desk}
+    note, _ = next(paper_sites(home, desk, None))
+    site = Opportunity("paper", "home", desk.id, note, "signal", now)
+    monkeypatch.setattr(runtime, "_event_opportunities", lambda ts: [site])
     monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
     runtime._tick(dt_util.utcnow())
     scene = runtime.events.active[0]
     assert calls[-1] <= scene.transition
     runtime._tick(datetime.fromtimestamp(scene.transition, UTC))
-    assert scene.phase == "active"
+    assert scene.phase in ("active", "collecting")
     runtime._tick(datetime.fromtimestamp(scene.ends, UTC))
     assert not runtime.events.active and not runtime.events.traces
     assert runtime.events.count == 1
@@ -537,3 +545,148 @@ def test_parcel_avoids_entrances_blocked_routes_and_new_furniture(hass):
     runtime._advance_events(now + 3)
     assert not runtime.events.active
     assert "chair" in home.furniture
+
+
+@pytest.mark.parametrize("pet", [None, "cat", "dog_shiba"])
+def test_window_note(hass, monkeypatch, pet):
+    runtime = RoomRuntime(hass)
+    runtime.onboarding.state = OnboardingStep.DONE
+    home = runtime.apartment
+    desk = home.furniture["starter_desk"]
+    home.furniture = {desk.id: desk}
+    home.spaces["home"].kind = "living"
+    home.residents["amy"] = ResidentMember("amy", "Amy", "mori", "home")
+    monkeypatch.setattr(runtime, "_lit_rooms", lambda: {"home"})
+    desk.x = 20
+    desk.y = 75
+    if pet:
+        home.residents[pet] = ResidentMember(pet, "Pet", pet, "home")
+    now = local() + 1080
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    entity = "binary_sensor.window"
+    home.bindings[f"opening:{WINDOW}"] = entity
+    runtime._bound_entities = {entity}
+
+    def change(old, new):
+        def state(value):
+            return State(entity, value, {"device_class": "window"}) if value else None
+
+        runtime._light_changed(
+            SimpleNamespace(
+                context=Context(),
+                time_fired=dt_util.utcnow(),
+                data={
+                    "entity_id": entity,
+                    "old_state": state(old),
+                    "new_state": state(new),
+                },
+            )
+        )
+
+    for old in (None, "unknown", "unavailable", "on"):
+        change(old, "on")
+    assert not runtime.events.active
+    change("off", "on")
+    change("off", "on")
+    (scene,) = runtime.events.active
+    assert scene.kind == "paper" and len(runtime.events.consumed) == 1
+    assert runtime.events.cooldowns["paper:home"] == now + 21600
+    assert entity not in json.dumps(runtime.events.dump())
+    now += 5
+    runtime._tick(dt_util.utcnow())
+    if pet:
+        assert scene.roles == {"companion": pet}
+        now += 15
+        runtime._tick(dt_util.utcnow())
+    assert "lead" in scene.roles
+    saved = runtime.events.dump()
+    restored = WorldEvents.restore(saved, home, now + 1)
+    assert restored.active[0].approaching is None
+    assert restored.consumed == runtime.events.consumed
+    now += 15
+    runtime._tick(dt_util.utcnow())
+    assert scene.phase == "returning"
+    runtime._tick(dt_util.utcnow())
+    saved = runtime.events.dump()
+    saved["active"][0]["roles"] = {"lead": next(iter(scene.witnesses))}
+    assert not WorldEvents.restore(saved, home, now).active[0].roles
+    saved["active"][0]["ends"] += 30
+    assert not WorldEvents.restore(saved, home, now).active
+    now += 3
+    runtime._tick(dt_util.utcnow())
+    assert not runtime.events.active
+    assert [
+        row["event"] for row in runtime.journal if row.get("detail") == scene.id
+    ] == ["resident_picked_paper"]
+
+
+def test_failed_landing_and_blocked_note(hass, monkeypatch):
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment
+    desk = home.furniture["starter_desk"]
+    home.furniture.clear()
+    home.residents.clear()
+    entity = "binary_sensor.window"
+    home.bindings[f"opening:{WINDOW}"] = entity
+    now = local(7)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    runtime._window_opened(entity, now, "edge")
+    home.furniture[desk.id] = desk
+    runtime.events = WorldEvents.restore(runtime.events.dump(), home, now)
+    runtime._window_opened(entity, now, "edge")
+    runtime._window_opened(entity, now - 300, "stale")
+    assert not runtime.events.active and len(runtime.events.consumed) == 1
+    runtime._window_opened(entity, now, "next")
+    (scene,) = runtime.events.active
+    space = home.spaces["home"]
+    x, y = scene.offset
+    # The desk itself blocks a straight approach from the other side.
+    assert scene.offset not in {
+        note for note, _ in paper_sites(home, desk, None, (x, 0.03))
+    }
+    assert scene.offset in {note for note, _ in paper_sites(home, desk, None, (x, 2.5))}
+    home.furniture["chair"] = Furniture(
+        "chair", "home", "chair", x * 100 / space.width, y * 100 / space.height
+    )
+    runtime._advance_events(now + 5)
+    assert not runtime.events.active and not runtime.journal
+    del home.furniture["chair"]
+    home.rotations[desk.id] = 90
+    assert all(note != scene.offset for note, _ in paper_sites(home, desk, None))
+
+
+async def test_open_cover_at_startup_and_restart(hass, freezer):
+    freezer.move_to(datetime.fromtimestamp(local(7), UTC))
+    entity = "cover.study_window"
+    hass.states.async_set(entity, "open", {"device_class": "window"})
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment
+    home.furniture = {"starter_desk": home.furniture["starter_desk"]}
+    home.residents.clear()
+    home.bindings[f"opening:{WINDOW}"] = entity
+    runtime.async_start()
+    try:
+        assert not runtime.events.consumed
+        for kind in ("curtain", "window"):
+            for value in ("closed", "opening", "open"):
+                hass.states.async_set(entity, value, {"device_class": kind})
+                await hass.async_block_till_done()
+            assert len(runtime.events.consumed) == int(kind == "window")
+        (scene,) = runtime.events.active
+        assert scene.ends == scene.started + 600
+        saved = runtime._storage_data()
+    finally:
+        await runtime.async_stop()
+    again = RoomRuntime(hass)
+    again._restore_world(saved, local(7))
+    again.async_start()
+    try:
+        assert [item.id for item in again.events.active] == [scene.id]
+        assert len(again.events.consumed) == 1
+        again._advance_events(scene.ends)
+        assert not again.events.active
+        assert not any(row.get("detail") == scene.id for row in again.journal)
+    finally:
+        await again.async_stop()
