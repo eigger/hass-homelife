@@ -15,7 +15,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_WORLD_PRESET, DOMAIN, SIGNAL_ROOM, TITLE, WorldPreset
+from .const import (
+    CONF_DIAGNOSTICS,
+    CONF_WORLD_PRESET,
+    DOMAIN,
+    SIGNAL_ROOM,
+    TITLE,
+    WorldPreset,
+)
 from .llm_api import async_setup_llm_api
 from .room import RoomRuntime
 from .room_storage import STORAGE_KEY, STORAGE_VERSION
@@ -107,8 +114,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> 
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, runtime.async_save)
     )
+    entry.async_on_unload(entry.add_update_listener(_update_diagnostics))
+    await _update_diagnostics(hass, entry)
     runtime.async_start()
     return True
+
+
+async def _update_diagnostics(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> None:
+    """Discard the last observation when permission is withdrawn."""
+    runtime = entry.runtime_data
+    runtime.diagnostics_enabled = entry.options.get(CONF_DIAGNOSTICS) is True
+    if not runtime.diagnostics_enabled:
+        runtime.observation = None
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> bool:

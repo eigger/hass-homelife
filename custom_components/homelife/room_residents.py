@@ -54,6 +54,7 @@ class ResidentsMixin:
         )
         if not self._throw:
             raise HomeAssistantError("ball_unavailable")
+        self.observation = None
         self._schedule_and_publish(now)
 
     @callback

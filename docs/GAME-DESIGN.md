@@ -12,7 +12,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 성장과 사건을 주민의 표정·대화·자동 카메라로 보여 주는 방법과 후속 8개 기능의 우선순위는 [생활 연출 종합 설계안](LIFE-DIRECTION-DESIGN.md)과 [통합 구현 지시서](LIFE-DIRECTION-AGENT.md)에 정리했다.
 
-기본 구현 이후의 선택적 진단·연동은 [HomeLife LLM API와 MCP 설계](MCP-DESIGN.md)와 [구현 에이전트 지침서](MCP-AGENT.md)를 참고한다. MCP-01(관리자용 연결 진단)을 완료했다. 다음 선택 작업은 MCP-02(월드 조회)다.
+기본 구현 이후의 선택적 진단·연동은 [HomeLife LLM API와 MCP 설계](MCP-DESIGN.md)와 [구현 에이전트 지침서](MCP-AGENT.md)를 참고한다. MCP-01(관리자용 연결 진단)과 MCP-02(월드 조회)를 완료했다. 다음 선택 작업은 MCP-03(결정 근거)이다.
 
 ## 공간과 기기
 

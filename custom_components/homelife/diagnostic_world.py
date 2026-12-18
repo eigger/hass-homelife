@@ -1,0 +1,301 @@
+"""Detached, allow-listed observations from the normal server tick."""
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from homeassistant.exceptions import HomeAssistantError
+
+from .const import ROOM_ID
+from .room_perception import normalize_temperature
+
+if TYPE_CHECKING:
+    from .room import RoomRuntime
+
+
+def _utc(at: float) -> str:
+    return datetime.fromtimestamp(at, UTC).isoformat()
+
+
+def _history(room):
+    for source, rows in (("journal", room.journal), ("memory", room.memories)):
+        for index, row in enumerate(rows):
+            at = row.get("last_at", row.get("at"))
+            if type(at) not in (int, float) or not 0 <= at < 253402300800:
+                continue
+            people = row.get("resident_ids") or [
+                row.get("resident_id"),
+                row.get("peer_id"),
+            ]
+            kind = row.get("kind") or row.get("event")
+            if not isinstance(kind, str) or not isinstance(people, list):
+                continue
+            yield {
+                "id": f"{source}:{row.get('id', index)}",
+                "source": source,
+                "kind": kind,
+                "at": _utc(at),
+                "resident_ids": [who for who in people if isinstance(who, str) and who],
+                "room_id": row.get("room_id"),
+            }
+
+
+def _events(room):
+    home = room.apartment
+    for scene in room.events.active:
+        yield {
+            "id": scene.id,
+            "kind": scene.kind,
+            "room_id": scene.room,
+            "target_id": scene.target,
+            "phase": scene.phase,
+            "expires_at": _utc(scene.ends),
+        }
+    for key, until in room.events.cooldowns.items():
+        kind, _, target = key.partition(":")
+        item = (
+            home.openings.get(target) if kind == "bird" else home.furniture.get(target)
+        )
+        yield {
+            "id": f"cooldown:{kind}:{target}",
+            "kind": kind,
+            "room_id": target if kind == "paper" else item.room_id if item else None,
+            "target_id": target or None,
+            "phase": "cooldown",
+            "expires_at": _utc(until),
+        }
+
+
+def _bound_objects(room):
+    home = room.apartment
+    if room.onboarding.light_id:
+        yield (
+            "furniture",
+            "lamp",
+            room.lamp_room_id or ROOM_ID,
+            room.onboarding.light_id,
+        )
+    for fixture in home.lights.values():
+        if fixture.entity_id:
+            yield "fixture", fixture.id, fixture.room_id, fixture.entity_id
+    for key, entity_id in home.bindings.items():
+        category, _, target = key.partition(":")
+        objects = home.furniture if category == "furniture" else home.openings
+        if obj := objects.get(target):
+            yield category, obj.id, obj.room_id, entity_id
+
+
+def _bindings(room, now):
+    for category, object_id, room_id, entity_id in _bound_objects(room):
+        state = room.hass.states.get(entity_id)
+        stale = None
+        if (
+            category == "furniture"
+            and (obj := room.apartment.furniture.get(object_id))
+            and obj.kind == "thermometer"
+        ):
+            reading = normalize_temperature(state, now)
+            stale = reading.valid and reading.is_stale()
+        yield {
+            "id": object_id,
+            "type": category,
+            "room_id": room_id,
+            "domain": entity_id.partition(".")[0],
+            "available": state is not None
+            and state.state not in ("unknown", "unavailable", ""),
+            "stale": stale,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """JSON detaches every nested value and gives each reader its own copy."""
+
+    revision: str
+    observed_at: str
+    payload: str
+
+
+def observe(room: RoomRuntime, now: float, plans: list[dict]) -> Observation:
+    """Project the committed plan without evaluating residents or advancing time."""
+    home = room.apartment
+    world = [
+        {
+            "type": "room",
+            "id": s.id,
+            "room_id": s.id,
+            "name": s.name or s.kind,
+            "kind": s.kind,
+            "x": s.x,
+            "y": s.y,
+        }
+        for s in home.spaces.values()
+    ]
+    if not room.lamp_hidden:
+        x, y = room.lamp_position or (None, None)
+        world.append(
+            {
+                "type": "furniture",
+                "id": "lamp",
+                "kind": "lamp",
+                "name": "lamp",
+                "room_id": room.lamp_room_id or ROOM_ID,
+                "x": x,
+                "y": y,
+            }
+        )
+    world.extend(
+        {
+            "type": "furniture",
+            "id": f.id,
+            "room_id": f.room_id,
+            "name": home.labels.get(f"furniture:{f.id}", f.kind),
+            "kind": f.kind,
+            "x": f.x,
+            "y": f.y,
+        }
+        for f in home.furniture.values()
+    )
+    residents = {}
+    relationships = {}
+    history = sorted(_history(room), key=lambda row: row["at"])
+    latest = {}
+    for row in history:
+        if len(row["resident_ids"]) == 2:
+            latest[frozenset(row["resident_ids"])] = {
+                "at": row["at"],
+                "kind": row["kind"],
+            }
+    for plan in plans:
+        member = home.residents[plan["id"]]
+        world.append(
+            {
+                "type": "resident",
+                "id": member.id,
+                "name": member.name,
+                "kind": member.kind,
+                "room_id": plan["current_room_id"],
+                "x": plan["x"],
+                "y": plan["y"],
+            }
+        )
+        residents[member.id] = {
+            "resident_id": member.id,
+            "assigned_room_id": member.room_id,
+            "current_room_id": plan["current_room_id"],
+            "activity": plan["activity"],
+            "furniture_id": plan.get("furniture_id"),
+            "opening_id": plan.get("opening_id"),
+            "event_id": plan.get("event_id"),
+            "social_peer_id": plan.get("social_peer_id"),
+            "ball_partner_id": plan.get("ball_partner_id"),
+            "needs": plan["needs"],
+            "reaction": plan["player"]["reaction"],
+        }
+        relationships[member.id] = [
+            {
+                "id": peer,
+                "affinity_seconds": member.affinity.get(peer),
+                "last_interaction": latest.get(frozenset((member.id, peer))),
+            }
+            for peer in home.residents
+            if peer != member.id
+            and (peer in member.affinity or frozenset((member.id, peer)) in latest)
+        ]
+    return Observation(
+        uuid4().hex,
+        _utc(now),
+        json.dumps(
+            {
+                "get_world": world,
+                "get_resident": residents,
+                "get_relationships": relationships,
+                "get_events": list(_events(room)),
+                "get_memories": history,
+                "get_bindings": list(_bindings(room, now)),
+            },
+            allow_nan=False,
+        ),
+    )
+
+
+def _page(rows, revision, name, args):
+    rows.sort(key=lambda row: (row["id"], row.get("type", "")))
+    limit = args.get("limit", 10)
+    filters = {
+        k: v for k, v in args.items() if k not in ("revision", "cursor", "limit")
+    }
+    digest = sha256(json.dumps([name, filters], sort_keys=True).encode()).hexdigest()[
+        :20
+    ]
+    start = 0
+    if cursor := args.get("cursor"):
+        token, _, rest = cursor.partition(".")
+        if token != revision:
+            raise HomeAssistantError("revision_changed")
+        signature, _, offset = rest.partition(".")
+        if (
+            signature != digest
+            or not offset.isdecimal()
+            or not 0 < int(offset) < len(rows)
+        ):
+            raise HomeAssistantError("invalid_arguments")
+        start = int(offset)
+    end = start + limit
+    return {
+        "items": rows[start:end],
+        "next_cursor": f"{revision}.{digest}.{end}" if end < len(rows) else None,
+    }
+
+
+def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
+    """Resolve IDs and page only within one observation."""
+    if args.get("revision", sample.revision) != sample.revision:
+        raise HomeAssistantError("revision_changed")
+    views = json.loads(sample.payload)
+    who = args.get("resident_id")
+    if who and who not in views["get_resident"]:
+        raise HomeAssistantError("not_found")
+    rows = views[name]
+    if name == "get_resident":
+        return rows[who]
+    if name == "get_relationships":
+        rows = rows[who]
+    if room_id := args.get("room_id"):
+        if not any(
+            r["type"] == "room" and r["id"] == room_id for r in views["get_world"]
+        ):
+            raise HomeAssistantError("not_found")
+        rows = [r for r in rows if r["room_id"] == room_id]
+    if kind := args.get("kind"):
+        rows = [r for r in rows if r["kind"] == kind]
+    if term := args.get("query"):
+        rows = [
+            r
+            for r in rows
+            if any(term.casefold() in r[k].casefold() for k in ("id", "kind", "name"))
+        ]
+    if name != "get_memories":
+        return _page(rows, sample.revision, name, args)
+    if who:
+        rows = [r for r in rows if who in r["resident_ids"]]
+    first = rows[0]["at"] if rows else None
+    since = args.get("since")
+    if since:
+        try:
+            stamp = datetime.fromisoformat(since)
+            if stamp.tzinfo is None:
+                raise ValueError
+            since = stamp.astimezone(UTC).isoformat()
+        except ValueError, OverflowError:
+            raise HomeAssistantError("invalid_arguments") from None
+        rows = [r for r in rows if r["at"] >= since]
+    return {
+        **_page(rows, sample.revision, name, args),
+        "start": rows[0]["at"] if rows else None,
+        "end": rows[-1]["at"] if rows else None,
+        "truncated": first is None or bool(since and since < first),
+    }

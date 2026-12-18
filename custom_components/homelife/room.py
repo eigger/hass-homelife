@@ -1,6 +1,7 @@
 """Home Assistant lifecycle, storage and device input for the room."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -31,6 +32,7 @@ from .const import (
     WorldPreset,
 )
 from .conversations import ConversationTurn
+from .diagnostic_world import Observation, observe
 from .paper import paper_candidate
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
@@ -47,6 +49,8 @@ from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP
 from .world_events import HALF_HOUR, Opportunity
+
+_LOGGER = logging.getLogger(__name__)
 
 PUBLISH_DEBOUNCE = 1.0
 
@@ -103,6 +107,8 @@ class RoomRuntime(
     ) -> None:
         """Set up the room's storage and runtime handles."""
         self.hass = hass
+        self.diagnostics_enabled = False
+        self.observation: Observation | None = None
         self.initial_preset = preset
         self._observed_at = None
         self.store: Store[dict[str, Any]] = Store(
@@ -170,6 +176,8 @@ class RoomRuntime(
     async def async_stop(self) -> None:
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
+        self.diagnostics_enabled = False
+        self.observation = None
         if self._forecast_task is not None:
             self._forecast_task.cancel()
             self._forecast_task = None
@@ -495,6 +503,13 @@ class RoomRuntime(
             self.apartment, self.events, plans, turn.urgent, now, turn.offered
         )
         self._update_requests(now)
+        if self.diagnostics_enabled:
+            try:
+                self.observation = observe(self, now, plans)
+            except KeyError, TypeError, ValueError, OverflowError:
+                # Optional historical data must never interrupt the world clock.
+                self.observation = None
+                _LOGGER.warning("Skipped invalid HomeLife diagnostic observation")
         if _subscribers(self.hass):
             self.request_forecast_check(now)
         self._schedule_and_publish(now)
@@ -594,6 +609,7 @@ class RoomRuntime(
 
     @callback
     def _changed(self, now: float) -> None:
+        self.observation = None
         if self._stopped:
             return
         self._advance_events(now)

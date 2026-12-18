@@ -1,6 +1,6 @@
 # HomeLife LLM API와 MCP 설계
 
-2026-12-18 · MCP-01 구현 완료 · MCP-02~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
+2026-12-18 · MCP-01~02 구현 완료 · MCP-03~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
 
 ## 1. 목표와 첫 검증 장면
 
@@ -31,11 +31,11 @@ HA 내부 LLM 에이전트 ────────────┴→ HomeLife l
 
 ### 연결과 검증 범위
 
-[연결 안내](../README.ko.md#관리자용-mcp-진단) · MCP-01은 수집하거나 보관하는 사본이 없다. 응답의 `data.features`는 `["get_diagnostics"]`, `data.ready`는 항상 `false`다. 다음 단계인 MCP-02에서 정상 틱의 첫 사본과 폐기 처리를 추가한다.
+[연결 안내](../README.ko.md#관리자용-mcp-진단) · 진단을 켜면 구독자 수와 무관하게 다음 정상 틱에서 [조회용 사본](../custom_components/homelife/diagnostic_world.py)을 만든다. 편집·투척·초기화 뒤에는 새 틱까지 `data.ready=false`이며 `revision`과 `observed_at`은 null이다. 주민이 없으면 다음 틱까지 오래 걸릴 수 있다. 진단 해제와 언로드 시에도 사본을 폐기한다.
 
 HA 2026.9.3과 2026.10.4에서 도구 테스트와 공식 MCP 서버의 로컬 HTTP 목록·호출을 확인했다. 운영 HA 로그인과 여러 API를 함께 노출한 공용 경로 검증은 남아 있다.
 
-HA에서 HomeLife 진단을 켜고 공식 MCP 통합을 추가한다. 관리자 계정으로 인증하고 전용 URL `https://<HA 호스트>/api/mcp/homelife`에서 도구 목록을 확인한다. 첫 호출은 `get_diagnostics`다. MCP-01만 구현된 동안은 연결과 권한을 확인할 수 있고, 첫 진단 사본은 MCP-02에서 제공한다. 인증은 HA의 로그인 절차를 우선한다. HomeLife가 토큰을 수집하거나 저장하지 않는다.
+HA에서 HomeLife 진단을 켜고 공식 MCP 통합을 추가한다. 관리자 계정으로 인증하고 전용 URL `https://<HA 호스트>/api/mcp/homelife`에서 도구 목록을 확인한다. 첫 호출은 `get_diagnostics`다. 응답의 `data.ready`가 참이면 `get_world`에서 ID를 찾는다. 인증은 HA의 로그인 절차를 우선한다. HomeLife가 토큰을 수집하거나 저장하지 않는다.
 
 공용 `/api/mcp`에서는 HA 버전과 노출 설정에 따라 API 선택, 도구 이름 접두어, 읽기 전용 필터가 달라진다. 클라이언트는 반환된 실제 이름을 사용한다. 전용 URL에는 공용 URL의 읽기 전용 옵션이 적용되지 않는다. 공용 URL에는 다른 통합의 기기 제어 도구가 섞일 수 있으므로 HomeLife만 연결할 때는 전용 URL을 권장한다.
 
@@ -50,7 +50,12 @@ HA에서 HomeLife 진단을 켜고 공식 MCP 통합을 추가한다. 관리자 
 
 ## 4. 도구 계약
 
-아래 이름은 전용 URL 기준 제안이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. ID는 HomeLife 내부 ID다. 이름은 검색에만 쓰며 최종 대상 선택에는 쓰지 않는다.
+MCP-01~02의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. 이름은 검색에만 쓰며 최종 대상은 HomeLife 내부 ID로 선택한다.
+
+- 월드 조회 6개는 선택 인자 `revision`을 받는다. 목록은 `limit`(1~50)과 `cursor`를 받는다. `data.items` 다음 페이지는 같은 필터에 `data.next_cursor`를 `cursor`로 전달한다. 마지막 페이지에서는 null이다.
+- `get_world`의 방 좌표는 평면도 단위, 가구와 주민 좌표는 방 안의 백분율이다. 주민의 방 필터는 현재 방 기준이다. 별도 이름이 없는 가구는 종류를 표시한다.
+- `get_memories`의 `since`는 시간대가 있는 ISO 8601 시각을 포함해 조회한다. `start`와 `end`는 페이지 분할 전 해당 기록의 양 끝 시각이다. 보존 기록이 없거나 요청이 가장 오래된 기록보다 앞서면 `truncated=true`다. 반복해서 요약된 기억은 마지막 발생 시각을 쓴다. 기록 사이의 연속성은 보장하지 않는다.
+- `get_events`는 재발 제한을 `phase=cooldown`으로 구분한다. `get_relationships`의 `affinity_seconds`는 함께 보낸 누적 초, `last_interaction`은 보존된 두 주민의 최근 공동 기록이다. `get_bindings`의 `stale`은 온도계에 적용하며 판정 대상이 아니면 null이다.
 
 | 단계 | 도구와 주요 입력 | 반환할 근거 |
 |---|---|---|
