@@ -16,6 +16,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "mirror" && member.mirror_step) return `act_mirror_${member.mirror_step}`;
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
   if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
+  if (member?.pet_step) return `act_pet_${member.pet_step}`;
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_shared_${member.shared_step}`;
@@ -121,6 +122,7 @@ export function residentThought(member) {
   // Keeping away from the vacuum on a cat tree is still keeping away, not looking out from the top.
   if (VACUUM_ACTIVITIES.includes(member.activity)) return member.activity;
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
+  if (member.pet_step) return `pet_${member.pet_step}`;
   if (member.furniture_kind === "dog_cushion") return "dog_cushion";
   if (member.shared_step) return `shared_${member.shared_step}`;
   if (member.household_step) return `household_${member.household_step}`;

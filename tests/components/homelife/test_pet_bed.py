@@ -652,3 +652,61 @@ def test_cat_props_are_used_without_dogs_or_shared_seats(hass):
         ("cardboard_box", "hide"),
         ("cardboard_box", "peek"),
     } <= seen
+
+
+def test_pet_pairs_claim_one_person_and_prop_and_release(hass):
+    residents = [
+        _person("owner", energy=90),
+        _pet("cat", energy=90),
+        _pet("other", energy=90),
+        _pet("dog", "dog_shiba", 90),
+    ]
+    runtime = _runtime(hass, residents, kinds=("cat_wand", "dog_cushion"))
+    seen = set()
+    for tick in range(480):
+        now = _at(12) + TICK * tick
+        views = _evaluate(runtime, now, update_plan=True)
+        pair = [v for v in views.values() if v.get("pet_step")]
+        if not pair:
+            continue
+        assert len(pair) == 2
+        read = _evaluate(runtime, now)
+        for view in pair:
+            assert read[view["id"]].get("pet_step") == view["pet_step"]
+            assert (
+                runtime.apartment.residents[view["id"]].planned_activity
+                == "shared_game"
+            )
+        owner = views["owner"]
+        pet = views[owner["pet_partner_id"]]
+        assert pet["pet_partner_id"] == "owner"
+        assert owner["furniture_id"] == pet["furniture_id"]
+        seen.add(
+            (pet["kind"], owner["furniture_kind"], owner["pet_step"], pet["pet_step"])
+        )
+        if len(seen) == 2:
+            del runtime.apartment.residents["owner"]
+            assert not any(v.get("pet_step") for v in _evaluate(runtime, now).values())
+            break
+    assert seen == {
+        ("cat", "cat_wand", "wave", "pounce"),
+        ("dog_shiba", "dog_cushion", "stroke", "nuzzle"),
+    }
+
+
+def test_wand_with_rug_respects_room_and_urgent_needs(hass):
+    owner = _person("owner", energy=90)
+    cat = _pet("cat", energy=90)
+    runtime = _home(hass, [owner, cat], {"home": ("cat_wand", "rug"), "away": ()})
+    for tick in range(120):
+        now = _at(12) + TICK * tick
+        views = _evaluate(runtime, now)
+        if views["cat"].get("pet_step"):
+            assert views["owner"]["seat_index"] is None
+            owner.room_id = "away"
+            assert not _evaluate(runtime, now)["cat"].get("pet_step")
+            owner.room_id = "home"
+            owner.hunger = 10
+            assert not _evaluate(runtime, now)["cat"].get("pet_step")
+            return
+    raise AssertionError("the rug prevented wand play")

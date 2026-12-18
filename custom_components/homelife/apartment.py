@@ -61,6 +61,7 @@ FURNITURE_SIZES = {
     "pet_bowl": (10, 8),
     "pet_bed": (14, 14),
     "dog_cushion": (14, 14),
+    "cat_wand": (12, 12),
     "scratching_post": (12, 12),
     "cardboard_box": (14, 14),
     "dumbbells": (12, 12),
