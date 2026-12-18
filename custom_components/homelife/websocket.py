@@ -546,6 +546,22 @@ def websocket_rename_object(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/throw_ball",
+        vol.Required("room_id"): str,
+        vol.Required("x"): _FURNITURE_COORDINATE,
+        vol.Required("y"): _FURNITURE_COORDINATE,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_throw_ball(hass, connection, msg) -> None:
+    """Throw a virtual ball on a free floor."""
+    _runtime(hass).async_throw_ball(msg["room_id"], msg["x"], msg["y"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/interact_resident",
         vol.Required("resident_id"): str,
         vol.Required("interaction"): vol.In(("greet", "play", "pet")),
@@ -1078,6 +1094,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_set_furniture_finish,
         websocket_set_opening_finish,
         websocket_set_door_finish,
+        websocket_throw_ball,
         websocket_interact_resident,
         websocket_add_resident,
         websocket_update_resident,

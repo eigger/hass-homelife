@@ -97,7 +97,10 @@ export const dioramaLayout = `
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
+        <span class="throw-preview" hidden aria-hidden="true">⚾</span>
         <div class="diorama-camera-bar" role="group" data-diorama-label="cameraControls">
+          <button type="button" class="throw-ball" data-diorama-title="throwBall" data-diorama-label="throwBall" aria-pressed="false" hidden>⚾</button>
+          <span class="throw-hint" data-diorama-text="throwBall" role="status"></span>
           <button type="button" data-diorama-action="zoom-in" data-diorama-label="zoomIn" data-diorama-title="zoomIn">${hudIcon("zoomIn")}</button>
           <button type="button" data-diorama-action="zoom-out" data-diorama-label="zoomOut" data-diorama-title="zoomOut">${hudIcon("zoomOut")}</button>
           <button type="button" data-diorama-action="show-sensors" data-diorama-label="showSensors" data-diorama-title="showSensors" aria-pressed="false">${hudIcon("sensors")}</button>

@@ -80,3 +80,36 @@ test("an event disappearing during a tap does not activate its window", () => {
     handlers.pointerup(pointer);
   }
 });
+
+test("touch cancellation, timeout and device drops release play without a device tap", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const view = Object.create(DioramaView.prototype);
+  const button = Object.assign(new EventTarget(), { setAttribute() {} });
+  const preview = { style: {} };
+  const canvas = Object.assign(new EventTarget(), {
+    parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+    classList: { remove() {} }, setPointerCapture() {}, hasPointerCapture: () => true, releasePointerCapture() {},
+  });
+  const taps = [];
+  Object.assign(view, {
+    canvas, live: true, find: selector => selector === ".throw-ball" ? button : preview,
+    renderer: { pickAt: () => ({ type: "lamp" }) }, room: { lamp: { entity_id: "light.bedroom" } },
+    wake() {}, request: command => taps.push(command), handleCanvasTap: () => taps.push("device"),
+  });
+  view._initThrow();
+  view._initCanvasInput();
+  const pointer = (type, x) => canvas.dispatchEvent(Object.assign(new Event(type),
+    { pointerId: 3, pointerType: "touch", clientX: x, clientY: 15, button: 0 }));
+  for (const end of ["pointercancel", "lostpointercapture", "timeout", "pointerup"]) {
+    button.dispatchEvent(new Event("click"));
+    pointer("pointerdown", 10);
+    assert.equal(preview.hidden, false);
+    if (end === "timeout") t.mock.timers.tick(15000);
+    else pointer(end, 60);
+    pointer("pointerup", 60);
+    assert.equal(preview.hidden, true);
+    assert.equal(view.throwing, false);
+    assert.equal(view.cameraPointers.size, 0);
+  }
+  assert.deepEqual(taps, []);
+});

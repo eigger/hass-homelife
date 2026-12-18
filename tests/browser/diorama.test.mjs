@@ -2756,3 +2756,72 @@ test("kitchen stations, carried meals and water on panel and card", async () => 
     await new Promise((done) => server.close(done));
   }
 });
+
+test("live ball drag captures the gesture and only releases on open floor", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture.push({ id: "toy", room_id: "kitchen", kind: "pet_ball", x: 20, y: 25 });
+      world.furniture_sizes.pet_ball = [6, 6];
+      window.fixture.publish();
+    });
+    const play = page.locator("homelife-panel .throw-ball");
+    await play.click({ timeout: 5000 });
+    const target = await page.evaluate(() => {
+      const { canvas, renderer } = document.querySelector("homelife-panel").diorama;
+      const bounds = canvas.getBoundingClientRect();
+      for (let y = Math.round(bounds.top + 80); y < bounds.bottom - 90; y += 10) {
+        for (let x = Math.round(bounds.left + 80); x < bounds.right - 80; x += 10) {
+          const p = renderer.floorPointAtAny(x, y);
+          if (p?.roomId === "kitchen" && p.x > 30 && p.x < 80 && p.y > 30 && p.y < 80 &&
+              renderer.pickAt(x, y)?.type === "room") return { x, y, p };
+        }
+      }
+    });
+    assert.ok(target);
+    const drag = async () => {
+      await page.mouse.move(target.x - 40, target.y);
+      await page.mouse.down();
+      await page.mouse.move(target.x, target.y, { steps: 3 });
+      assert.ok(await page.locator("homelife-panel .throw-preview").isVisible());
+    };
+    await drag();
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    assert.equal(await play.getAttribute("aria-pressed"), "false");
+    const requests = () => page.evaluate(() => window.fixture.calls.filter(c => c.type === "homelife/throw_ball"));
+    assert.deepEqual(await requests(), []);
+    await play.click();
+    await drag();
+    await page.mouse.up();
+    assert.deepEqual(await requests(), [{ type: "homelife/throw_ball", room_id: "kitchen", x: Math.round(target.p.x), y: Math.round(target.p.y) }]);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.event_time = 100;
+      state.apartment.throw = { target: "toy", room: "kitchen", pet: "cat1", started: 100, ends: 110, offset: [1.5, 2] };
+      publish();
+    });
+    await page.waitForFunction(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      const group = r.furnitureGroups.get("toy").group;
+      const ball = group.userData.ballMesh.getWorldPosition(group.position.clone());
+      return Math.abs(ball.x + r.worldOrigin.cx - 4.5) < .01 && Math.abs(ball.z + r.worldOrigin.cz - 2) < .01;
+    }, null, { timeout: 4000 });
+    assert.ok(await play.isDisabled());
+    await page.evaluate(() => {
+      window.fixture.state.apartment.throw = null;
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer
+      .furnitureGroups.get("toy").group.userData.ballMesh.position.x === 0);
+    assert.ok(await play.isEnabled());
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

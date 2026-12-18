@@ -3,6 +3,63 @@ import { linkedEntityForHit, createLongPress } from "../ha-area.js";
 import { TOGGLEABLE_DOMAINS } from "./catalog.js";
 
 export class ViewInputMethods {
+  _initThrow() {
+    const button = this.find(".throw-ball");
+    const preview = this.find(".throw-preview");
+    let timer;
+    let start;
+    this.cancelThrow = () => {
+      if (!this.throwing) return;
+      clearTimeout(timer);
+      this.throwing = false;
+      preview.hidden = true;
+      button.setAttribute("aria-pressed", "false");
+      const id = start?.pointerId;
+      start = null;
+      if (id != null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
+    };
+    button.addEventListener("click", () => {
+      if (this.throwing) return this.cancelThrow();
+      if (this.cameraPointers.size || this.pending || !this.live) return;
+      this.throwing = true;
+      button.setAttribute("aria-pressed", "true");
+      timer = setTimeout(this.cancelThrow, 15000);
+    });
+    const move = (event) => {
+      const bounds = this.canvas.parentElement.getBoundingClientRect();
+      preview.hidden = false;
+      preview.style.left = (event.clientX - bounds.left) + "px";
+      preview.style.top = (event.clientY - bounds.top) + "px";
+    };
+    this.canvas.addEventListener("pointerdown", event => {
+      if (!this.throwing) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (start || event.button !== 0) return this.cancelThrow();
+      start = event;
+      this.canvas.setPointerCapture(event.pointerId);
+      move(event);
+    }, true);
+    this.canvas.addEventListener("pointermove", event => {
+      if (start?.pointerId === event.pointerId) move(event);
+    });
+    this.canvas.addEventListener("pointerup", event => {
+      if (start?.pointerId !== event.pointerId) return;
+      const { clientX: x, clientY: y } = event;
+      const dragged = Math.hypot(x - start.clientX, y - start.clientY) >= 6;
+      this.cancelThrow();
+      if (!dragged || !this.live || this.pending || this.editing || this.viewingMode
+          || this.renderer?.pickAt(x, y)?.type !== "room") return;
+      const pt = this.renderer.floorPointAtAny(x, y);
+      if (pt) void this.request("throw_ball", { room_id: pt.roomId, x: Math.round(pt.x), y: Math.round(pt.y) });
+    });
+    for (const name of ["pointercancel", "lostpointercapture"]) {
+      this.canvas.addEventListener(name, event => {
+        if (start?.pointerId === event.pointerId) this.cancelThrow();
+      });
+    }
+  }
+
   _initCanvasInput() {
     const pointers = new Map();
     this.cameraPointers = pointers;
@@ -41,6 +98,7 @@ export class ViewInputMethods {
     };
     this.cancelLongPress = () => press.cancel();
     this.resetGesture = () => {
+      this.cancelThrow?.();
       press.cancel(); pointers.clear(); pinchDist = 0; hadPinch = false;
       draggingDraft = false; dragCandidate = null; movedDist = 0;
       restoreRoomPlacement();

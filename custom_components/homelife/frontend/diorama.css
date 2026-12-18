@@ -1285,3 +1285,25 @@
 .work-gallery label { display: flex; align-items: center; gap: 6px; }
 .work-gallery input { width: auto; }
 .work-gallery div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.throw-preview {
+  position: absolute;
+  z-index: 9;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font-size: 28px;
+  filter: drop-shadow(0 4px 3px #0006);
+}
+.throw-ball { font-size: 21px; }
+.throw-hint {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #222c27ed;
+  color: #eef5e8;
+  font-size: 13px;
+  pointer-events: none;
+}
+.throw-ball[aria-pressed="false"] + .throw-hint { display: none; }

@@ -171,6 +171,11 @@ export class ViewRefreshMethods {
     const autoCamera = this.find(".auto-camera");
     autoCamera.hidden = !this.viewingMode || this.editing || this.rendererFailed;
     autoCamera.setAttribute("aria-pressed", String(Boolean(this.director)));
+    const play = this.find(".throw-ball");
+    play.hidden = this.editing || this.viewingMode || !this.live || !this.renderer
+      || !world?.furniture?.some(item => item.kind === "pet_ball");
+    play.disabled = this.pending || Boolean(world?.throw);
+    if (play.hidden || play.disabled) this.cancelThrow?.();
     const viewingToggle = this.find(".viewing-toggle");
     viewingToggle.hidden = this.editing || this.rendererFailed;
     viewingToggle.textContent = copy[this.viewingMode ? "exitViewingMode" : "viewingMode"];
