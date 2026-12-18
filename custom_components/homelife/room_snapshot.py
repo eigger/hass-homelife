@@ -75,6 +75,9 @@ LEISURE_ACTIVITIES = {
 WEATHER_WATCH_PERIOD = 12
 WEATHER_WATCH_START = 10
 WINDOW_STAND_BACK = 0.55
+# Allow the widest resident (fox) to turn and watch without overlapping a peer.
+WATCH_RADIUS = 0.25
+CAT_NOTICE_DISTANCE = 1.6
 
 
 # What a resident does at a computer; the order starts differently per personality.
@@ -760,6 +763,48 @@ def _leisure_target(
     return _armchair_activity(target, member), target
 
 
+def _bird_spots(home, space, win, lamp):
+    """Find clear floor on the room side, in the same units as resident routes."""
+    horizontal = win.side in ("north", "south")
+    depth = space.height if horizontal else space.width
+    back = (
+        WINDOW_STAND_BACK
+        if win.side in ("north", "west")
+        else depth - WINDOW_STAND_BACK
+    )
+    center = win.offset + 0.5
+    blockers = []
+    for item in (*home.furniture.values(), lamp):
+        if (
+            not item
+            or item.room_id != space.id
+            or home._placement_layer(item.kind) != "floor"
+        ):
+            continue
+        width, height = home._furniture_footprint(
+            space, item.kind, home.rotations.get(item.id, 0)
+        )
+        blockers.append(
+            (
+                item.x * space.width / 100,
+                item.y * space.height / 100,
+                width / 2 + WATCH_RADIUS,
+                height / 2 + WATCH_RADIUS,
+            )
+        )
+
+    spots = []
+    for along in (center, center - 0.5, center + 0.5):
+        x, y = (along, back) if horizontal else (back, along)
+        if min(x, y, space.width - x, space.height - y) < WATCH_RADIUS:
+            continue
+        if any(abs(x - bx) < dx and abs(y - by) < dy for bx, by, dx, dy in blockers):
+            continue
+        spots.append((100 * x / space.width, 100 * y / space.height))
+
+    return spots
+
+
 def _pair_friends(awake):
     """Pair only residents who ended up in the same room, keeping both poses."""
     for index, (member, view) in enumerate(awake):
@@ -842,6 +887,7 @@ class SnapshotMixin:
             "world_id": self.world_id,
             "season": season,
             "events": self.events.view(now),
+            "event_time": now,
             "weather_entity_id": self.weather_entity_id,
             "apartment": self._apartment_snapshot(now),
             "lamp": {
@@ -1280,6 +1326,67 @@ class SnapshotMixin:
                 return "fresh_air", None, opening
         return None
 
+    def _watch_bird(self, scene, awake, urgent, plans, update_plan):
+        """Offer two free spots after all ordinary claims. Reads only show confirmed roles."""
+        home = self.apartment
+        win = home.openings.get(scene.target)
+        if not win or win.room_id != scene.room or win.kind != "window":
+            return
+        space = home.spaces[scene.room]
+        spots = _bird_spots(home, space, win, self._placed_lamp())
+
+        def distance(plan, spot):
+            return (
+                ((plan["x"] - spot[0]) * space.width / 100) ** 2
+                + ((plan["y"] - spot[1]) * space.height / 100) ** 2
+            ) ** 0.5
+
+        roles = {who: role for role, who in scene.roles.items()}
+        available = ["lead", "companion"]
+        for member, plan in sorted(
+            awake,
+            key=lambda pair: (
+                pair[0].id not in roles,
+                pair[0].kind != "cat",
+                pair[0].id,
+            ),
+        ):
+            if not available or not spots:
+                break
+            if (
+                plan["current_room_id"] != scene.room
+                or member.id in urgent
+                or plan["social_peer_id"]
+                or plan["player"]["reaction"]
+                or plan["furniture_id"]
+                or plan["activity"] not in ("rest", "window", "play", "groom")
+                or (not update_plan and member.id not in roles)
+                or (
+                    member.kind == "cat"
+                    and distance(plan, spots[0]) > CAT_NOTICE_DISTANCE
+                )
+            ):
+                continue
+            for spot in spots:
+                if any(
+                    other is not plan
+                    and other["current_room_id"] == scene.room
+                    and distance(other, spot) < 2 * WATCH_RADIUS - 1e-9
+                    for other in plans
+                ):
+                    continue
+                role = roles.get(member.id, available[0])
+                available.remove(role)
+                plan.update(
+                    activity="window",
+                    opening_id=win.id,
+                    x=spot[0],
+                    y=spot[1],
+                    event_id=scene.id,
+                    event_role=role,
+                )
+                break
+
     def _plan_residents(self, now: float) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
         return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
@@ -1640,6 +1747,7 @@ class SnapshotMixin:
             return error_helpers[room_id]
 
         awake = []
+        urgent = set()
 
         def continuing_turn(res) -> bool:
             """Whether the resident is in the middle of a turn at the mirror or a basin."""
@@ -3308,6 +3416,8 @@ class SnapshotMixin:
                 and ball_role is None
             ):
                 awake.append((member, result[-1]))
+                if urgent_sleep or urgent_food or urgent_fun:
+                    urgent.add(member.id)
             if ball_role is not None:
                 ball_views[member.id] = result[-1]
             elif (
@@ -3387,6 +3497,13 @@ class SnapshotMixin:
                 self._ball_log = None
         if slot_base % 3 != 1:
             _pair_friends(awake)
+        for scene in self.events.active:
+            if (
+                scene.kind == "bird"
+                and scene.phase == "active"
+                and scene.transition <= now < scene.ends
+            ):
+                self._watch_bird(scene, awake, urgent, result, update_plan)
         if update_plan:
             for bowl_id in meals.keys() | pours.keys():
                 entry = logged(bowl_id)

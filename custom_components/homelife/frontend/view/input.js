@@ -16,6 +16,7 @@ export class ViewInputMethods {
     let roomMoveCandidate = null;
     let dragCandidate = null;
     let movedDist = 0;
+    let pressedEvent = null;
     let hintFaded = false;
     const press = createLongPress(({ hit, entityId }) => {
       if (!this.editing && !this.viewingMode && !this.pending && this.live
@@ -64,6 +65,7 @@ export class ViewInputMethods {
       if (this.draft || this.openingDraftKind || this.isPlacingRoom()) event.preventDefault();
       if (pointers.size === 0) {
         movedDist = 0;
+        pressedEvent = null;
         hadPinch = false;
         draggingDraft = false;
         if (!this.pending && this.isPlacingRoom()) startRoomPlacementDrag();
@@ -72,6 +74,7 @@ export class ViewInputMethods {
         press.start(null);
         if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
+          if (hit?.type === "bird" || hit?.type === "feather") pressedEvent = hit;
           if (!this.mode && this.editing && this.editTab === "rooms") {
             const roomId = this.renderer.roomAt(event.clientX, event.clientY);
             if (this.movableRoomDoor(roomId)) roomMoveCandidate = roomId;
@@ -222,7 +225,7 @@ export class ViewInputMethods {
         draggingDraft = false;
         dragCandidate = null;
         if (!cancelled && !held && existed && !hadPinch && !wasDraftDrag && movedDist < 6 && this.renderer) {
-          this.handleCanvasTap(event.clientX, event.clientY);
+          this.handleCanvasTap(event.clientX, event.clientY, pressedEvent);
         }
         hadPinch = false;
       }
@@ -285,7 +288,7 @@ export class ViewInputMethods {
     });
   }
 
-  handleCanvasTap(clientX, clientY) {
+  handleCanvasTap(clientX, clientY, pressedEvent = null) {
     if (!this.renderer || this.pending || this.viewingMode) return;
     if (this.isPlacingRoom()) {
       const roomId = this.renderer.roomAt(clientX, clientY);
@@ -321,6 +324,8 @@ export class ViewInputMethods {
       return;
     }
     const hit = this.renderer.pickAt(clientX, clientY);
+    // A moving bird or expiring trace must never release onto a linked device.
+    if (pressedEvent && (hit?.type !== pressedEvent.type || hit.id !== pressedEvent.id)) return;
     if (this.editing && hit && hit.type !== "book") this.objectCatalogOpen = false;
     if (!this.editing && this.residentCardOpen && hit?.type !== "resident") {
       this.residentCardOpen = false;
@@ -331,6 +336,14 @@ export class ViewInputMethods {
       if (!this.editing && this.liveEntityTarget) {
         this.liveEntityTarget = null;
         this.updateEntityBadge();
+      }
+      return;
+    }
+    if (hit.type === "feather" || hit.type === "bird") {
+      if (!this.editing) {
+        this.liveEntityTarget = hit.type === "feather" ? hit : null;
+        this.updateEntityBadge();
+        this.wake();
       }
       return;
     }

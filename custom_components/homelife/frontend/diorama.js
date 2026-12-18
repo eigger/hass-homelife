@@ -919,7 +919,7 @@ export class DioramaView {
     }
     if (this.entityBadgeEl && this.renderer) {
       const valid = !this.editing && this.liveEntityTarget && (
-        (this.liveEntityTarget.type === "resident" && !this.showThoughts) || this.world?.bindings?.[this.liveEntityTarget.key]
+        this.liveEntityTarget.type === "feather" || (this.liveEntityTarget.type === "resident" && !this.showThoughts) || this.world?.bindings?.[this.liveEntityTarget.key]
       );
       const pos = valid ? this.renderer.projectTargetLabel(this.liveEntityTarget) : null;
       if (!valid || !pos?.visible) {

@@ -427,8 +427,22 @@ export class SceneInteractionMethods {
     ]) {
       if (!list.length) continue;
       const hits = this.raycaster.intersectObjects(list, true);
-      const hit = hits.find((item) => item.object.userData.pick && isObjectVisible(item.object));
-      if (hit) return hit.object.userData.pick;
+      let opening = null;
+      for (const { object } of hits) {
+        const pick = object.userData.pick;
+        if (!pick || !isObjectVisible(object)) continue;
+        // Only look through the hit pad of the event's own window.
+        if (opening) {
+          if (pick.type === "opening" && pick.id === opening.id) continue;
+          return pick.openingId === opening.id ? pick : opening;
+        }
+        if (pick.type === "opening" && this.windowEvents?.size && !this.editMode) {
+          opening = pick;
+        } else if (this.editMode && (pick.type === "bird" || pick.type === "feather")) {
+          continue;
+        } else return pick;
+      }
+      if (opening) return opening;
     }
     if (this.interactiveFloors.length) {
       const hits = this.raycaster.intersectObjects(this.interactiveFloors, false);

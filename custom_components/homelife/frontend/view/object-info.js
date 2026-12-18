@@ -231,6 +231,21 @@ export class ViewObjectMethods {
       this.entityBadgeEl.hidden = true;
       return;
     }
+    const feather = this.liveEntityTarget.type === "feather";
+    this.entityBadgeEl.style.whiteSpace = feather ? "normal" : "";
+    if (feather) {
+      const trace = this.room?.events?.traces?.find(({ id }) => id === this.liveEntityTarget.id);
+      if (!trace) {
+        this.liveEntityTarget = null;
+        this.entityBadgeEl.hidden = true;
+        return;
+      }
+      const names = this.world.residents.filter(({ id }) => Object.hasOwn(trace.witnesses, id))
+        .map((member) => this.residentName(member));
+      const time = new Date(trace.started * 1000).toLocaleTimeString(this.language, { hour: "2-digit", minute: "2-digit" });
+      this.entityBadgeEl.textContent = [this.copy.birdVisit, time, names.join(", ") || this.copy.birdUnseen].join(" · ");
+      return;
+    }
     if (this.liveEntityTarget.type === "resident") {
       const member = this.world?.residents?.find((r) => r.id === this.liveEntityTarget.id);
       if (!member) {

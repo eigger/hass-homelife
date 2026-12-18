@@ -238,6 +238,8 @@ export class SceneCharacterMethods {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
         if (!rig) continue;
+        rig.watchingBird = Boolean(info.activity === "window" && member.event_id && member.opening_id &&
+          room.events?.active?.some((event) => event.id === member.event_id && event.kind === "bird"));
         const peer = this.residentGroups.get(member.social_peer_id);
         rig.talking = Boolean(peer);
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;

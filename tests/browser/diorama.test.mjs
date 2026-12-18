@@ -1962,3 +1962,60 @@ test("Mori notices the viewer on the sofa before a separate local selection", as
     await new Promise((done) => server.close(done));
   }
 });
+
+test("bird visit follows the window and a feather consumes the bound window tap", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const { state, publish, calls } = window.fixture;
+      const view = document.querySelector("homelife-panel").diorama;
+      const scene = view.renderer;
+      const { apartment } = state;
+      const visit = { kind: "bird", id: "v", room: "kitchen", target: "w", started: 100, transition: 105, ends: 400, seed: 12 };
+      apartment.openings = [{ id: "w", room_id: "kitchen", side: "north", offset: 0, kind: "window" }];
+      apartment.bindings["opening:w"] = { domain: "switch", entity_id: "switch.test", state: "off" };
+      Object.assign(apartment.residents[0], { activity: "window", opening_id: "w", event_id: "v", x: 25, y: 18 });
+      state.event_time = 150;
+      state.events = { active: [visit], traces: [] };
+      publish();
+      const frame = () => scene.render(performance.now(), 0, false);
+      frame();
+      const bird = scene.windowEvents.get("birdv").group;
+      const outside = bird.position.z < 0 && bird.visible;
+      const watching = scene.residentGroups.get("cat1").group.userData.rig.watchingBird;
+      state.event_time = 410;
+      state.events = { active: [], traces: [{ id: "v", room: "kitchen", target: "w", started: 100, kind: "feather", witnesses: { cat1: 110 }, expires: 22000 }] };
+      publish();
+      frame();
+      const feather = scene.windowEvents.get("featherv").group;
+      const pos = scene._projectWorldPoint(feather.getWorldPosition(scene._scratchWorldVec));
+      const rect = view.canvas.getBoundingClientRect();
+      view.handleCanvasTap(rect.left + pos.x, rect.top + pos.y);
+      const badge = view.entityBadgeEl.textContent;
+      const selected = view.liveEntityTarget?.type;
+      apartment.openings[0].side = "east";
+      publish();
+      frame();
+      const moved = scene.windowEvents.get("featherv").group;
+      const rotated = moved.parent.rotation.y === -Math.PI / 2 && moved.position.z > 0;
+      moved.parent.scale.y = .15;
+      frame();
+      const hidden = !moved.visible;
+      apartment.openings = [];
+      state.events.traces = [];
+      publish();
+      return { outside, watching, selected, badge, rotated, hidden, cleaned: !bird.parent && !scene.windowEvents.size,
+        toggled: calls.some(({ type }) => type === "homelife/toggle_object") };
+    });
+    assert.match(result.badge, /Bird at the window.*Nabi/);
+    assert.deepEqual(result, { outside: true, watching: true, selected: "feather", badge: result.badge,
+      rotated: true, hidden: true, cleaned: true, toggled: false });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
