@@ -1,3 +1,4 @@
+import { handsFree } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
 
 const resting = new Set(["sit", "rest", "idle", "stand", "tv", "hot_rest", "cold_rest", "relax"]);
@@ -91,7 +92,7 @@ export function applyViewerGreeting(info, greeting, camera, now, motion) {
     head.rotation.y += (yaw - head.rotation.y) * blend;
     head.rotation.z += blend * (info.personality === "playful" ? 0.22 : 0.06);
   }
-  if (greeting.card || info.walk || info.arrivalPose || rig.prop || rig.book || !resting.has(info.activity)) return;
+  if (greeting.card || info.walk || info.arrivalPose || !handsFree(rig) || !resting.has(info.activity)) return;
   if (large) group.rotation.z += 0.12 * blend;
   for (const leaf of rig.leaves ?? []) leaf.mesh.rotation.z += blend * (large ? 0.55 * sway : 0.16);
   const arm = rig.arms?.[1];

@@ -1017,7 +1017,7 @@ export class DioramaView {
     this.visit?.frame(this.renderer, this.firstFrameRendered && this.live && !this.editing && !this.viewingMode &&
       !this.cameraPointers?.size && !this.cameraPadTimer && !this.residentCardOpen, this.reducedMotion.matches);
     this.updateFloatingOverlays(time);
-    if (!this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.isSettling()) {
+    if (!this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);
     } else {
       this.prevTime = undefined;
