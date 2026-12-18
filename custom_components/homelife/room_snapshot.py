@@ -17,7 +17,7 @@ from homeassistant.core import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import feelings
+from . import creativity, feelings
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -818,6 +818,7 @@ class SnapshotMixin:
         """The saved resident as a snapshot sends it: internals of growth and stories stay home."""
         view = asdict(member)
         view.pop("growth", None)
+        view.pop("creative", None)
         view["relationship"] = {
             key: value
             for key, value in view["relationship"].items()
@@ -3046,6 +3047,13 @@ class SnapshotMixin:
                 self._world_dirty = self._world_dirty or len(self.traces) != before
 
             # Account for this chosen plan until the next state change or schedule tick.
+            if (
+                update_plan
+                and member.creative.goal
+                and member.creative.goal.since_us is not None
+            ):
+                creativity.commit(self.apartment, member, now, reason=activity)
+                self._world_dirty = True
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -3765,6 +3773,7 @@ class SnapshotMixin:
     @callback
     def _apartment_snapshot(self, now: float) -> dict:
         data = self.apartment.dump()
+        data.pop("works", None)
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)

@@ -1,0 +1,194 @@
+"""Creative goals are committed by the server, never by viewing a resident."""
+
+from copy import deepcopy
+
+import pytest
+
+from custom_components.homelife import creativity as art
+from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.room import RoomRuntime
+
+DESK = "starter_desk"
+
+
+def start(home):
+    member = home.residents["mori"]
+    goal = art.choose(home, member, 100)
+    assert goal is not None
+    art.commit(home, member, 100, goal.id, DESK)
+    return member, goal
+
+
+def test_legacy_and_deterministic_choice():
+    data = Apartment.starter().dump()
+    data.pop("works")
+    raw = data["residents"][0]
+    raw.pop("creative")
+    raw["habits"] = {"read": 10000}
+    home = Apartment.restore(data)
+    member = home.residents["mori"]
+    initial = deepcopy(member.creative)
+    member.habits.clear()
+    again = Apartment.restore(home.dump())
+    assert again.residents["mori"].creative == initial
+    assert again.furniture == home.furniture
+    goal = art.choose(home, member, 100)
+    assert goal == art.choose(again, again.residents["mori"], 100)
+    assert art.choose(home, member, 200) is goal
+    assert member.creative.sequence == 1
+
+
+@pytest.mark.parametrize("kind", ["cat", "dog", "robot", "fox"])
+def test_ineligible(kind):
+    home = Apartment.starter()
+    member = home.add_resident("Other", kind, "home")
+    assert art.choose(home, member, 100) is None
+    assert (
+        art.choose(Apartment.starter(minimal=True), home.residents["mori"], 100) is None
+    )
+
+
+def test_split_and_interrupt():
+    home = Apartment.starter()
+    member, goal = start(home)
+    for now in (110, 110, 105, 111.123456, 120):
+        art.commit(home, member, now, goal.id, DESK)
+    art.commit(home, member, 130, reason="eat")
+    assert goal.progress_us == 30_000_000
+    assert goal.reason == "eat"
+    art.commit(home, member, 300, goal.id, DESK)
+    art.commit(home, member, 310)
+    other = Apartment.starter()
+    second, whole = start(other)
+    art.commit(other, second, 140)
+    assert goal.progress_us == whole.progress_us == 40_000_000
+
+
+def test_restart_and_replay(hass):
+    runtime = RoomRuntime(hass)
+    runtime.apartment = home = Apartment.starter()
+    member, goal = start(home)
+    end = 100 + goal.required_us / 1e6
+    art.commit(home, member, end - 1, goal.id, DESK)
+    saved = runtime._storage_data()
+    again = RoomRuntime(hass)
+    now = end + 86400
+    again._restore_world(saved, now)
+    restored = again.apartment
+    author = restored.residents["mori"]
+    art.commit(restored, author, now, goal.id, DESK)
+    assert author.creative.goal.progress_us == goal.required_us - 1_000_000
+    art.commit(restored, author, now + 10)
+    assert len(restored.works) == 1
+    assert author.creative.goal is None
+    assert author.creative.skill[goal.field] > 0
+    assert "creative" not in again._member_view(author)
+    data = restored.dump()
+    data["residents"][0]["creative"]["goal"] = saved["apartment"]["residents"][0][
+        "creative"
+    ]["goal"]
+    for remove in (False, True):
+        if remove:
+            data["works"].clear()
+        replay = Apartment.restore(data)
+        resident = replay.residents["mori"]
+        art.commit(replay, resident, now + 100, goal.id, DESK)
+        assert resident.creative.goal is None
+        assert resident.creative.skill == author.creative.skill
+        assert len(replay.works) == int(not remove)
+
+
+def test_sighting_and_paused_clock():
+    home = Apartment.starter()
+    member, goal = start(home)
+    bird = ("bird-17", "mori", "bird", 110)
+    options = art.candidates(home, member, 120, [bird])
+    assert options == art.candidates(home, member, 120, [bird, bird])
+    assert [row[:3] for row in options if row[1] == "bird"] == [
+        ("sketch", "bird", "bird-17")
+    ]
+    assert art.candidates(home, member, 90000, [bird]) == art.candidates(
+        home, member, 90000
+    )
+    assert art.choose(home, member, 120, [bird]) is goal
+    art.commit(home, member, 160, "wrong", DESK)
+    home = Apartment.restore(home.dump())
+    member = home.residents["mori"]
+    goal = member.creative.goal
+    art.commit(home, member, 140, goal.id, DESK)
+    art.commit(home, member, 165, reason="watch")
+    assert goal.progress_us == 65_000_000
+    del home.furniture[DESK]
+    restored = Apartment.restore(home.dump())
+    paused = restored.residents["mori"].creative.goal
+    assert paused.id == goal.id and paused.desk is None
+    assert paused.reason == "missing_desk"
+
+
+def test_bad_optional_data():
+    home = Apartment.starter()
+    start(home)
+    data = home.dump()
+    state = data["residents"][0]["creative"]
+    state.update(
+        skill={"art": float("nan"), "writing": 500}, recent=[{}, None, {"kind": []}]
+    )
+    state["goal"].update(kind=["unknown"])
+    data["works"] = {"broken": {"kind": []}, "x": 2}
+    restored = Apartment.restore(data)
+    member = restored.residents["mori"]
+    assert member.creative.skill == {"writing": 100, "art": 0}
+    assert not restored.works and not member.creative.goal
+    assert restored.furniture == home.furniture
+    assert art.choose(restored, member, 200)
+
+
+def test_partial_completion_and_displays():
+    home = Apartment.starter()
+    member, goal = start(home)
+    before = home.dump()
+    art.commit(home, member, 5000)
+    before["works"] = home.dump()["works"]
+    restored = Apartment.restore(before)
+    assert restored.residents["mori"].creative == member.creative
+    assert restored.works[goal.id]["created_at"] == 1900
+    partial = restored.dump()
+    partial["residents"][0]["creative"]["completed"] = 0
+    assert Apartment.restore(partial).residents["mori"].creative == member.creative
+    next_goal = art.choose(home, member, 5001)
+    art.commit(home, member, 5001, next_goal.id, DESK)
+    art.commit(home, member, 9000)
+    for work in home.works.values():
+        work["display"] = DESK
+    restored = Apartment.restore(home.dump())
+    assert [w["display"] for w in restored.works.values()].count(DESK) == 1
+    assert restored.works == Apartment.restore(restored.dump()).works
+
+
+def test_unlocks_without_events():
+    home = Apartment.starter()
+    member = home.residents["mori"]
+    for n in range(50):
+        now = 100 + n * 86400
+        goal = art.choose(home, member, now)
+        assert member.creative.skill[goal.field] >= art.TASKS[goal.kind].minimum
+        art.commit(home, member, now, goal.id, DESK)
+        art.commit(home, member, now + goal.required_us / 2e6, goal.id, DESK)
+        assert goal.stage == art.TASKS[goal.kind].stages[1]
+        art.commit(home, member, now + goal.required_us / 1e6)
+    assert min(member.creative.skill.values()) >= 30
+    assert len(member.creative.recent) == art.HISTORY
+    assert {row[0] for row in art.candidates(home, member, now)} == set(art.TASKS)
+    assert len(home.works) == 50
+    assert Apartment.restore(home.dump()).residents["mori"].creative == member.creative
+
+
+def test_only_committed_plan_settles(hass):
+    runtime = RoomRuntime(hass)
+    runtime.apartment = home = Apartment.starter()
+    member, goal = start(home)
+    runtime._evaluate_residents(150, set(), update_plan=False)
+    assert goal.progress_us == 0
+    runtime._plan_residents(160)
+    assert goal.progress_us == 60_000_000
+    assert goal.since_us is None
