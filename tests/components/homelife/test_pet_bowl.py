@@ -390,7 +390,8 @@ def test_a_filling_person_in_a_reading_corner_still_fills(hass):
     assert "refill_bowl" in activities
     # With a bowl in the room a calm resident still reads in the corner.
     full = _runtime(hass, [_resident("p")], ("desk", "chair", "pet_bowl"))
-    assert {v["p"]["activity"] for v in _ticks(full, _at(12), 12)} == {"read"}
+    corner = {v["p"]["activity"] for v in _ticks(full, _at(12), 12)}
+    assert "read" in corner <= {"read", "create"}
 
 
 def test_a_person_visits_a_room_with_a_low_bowl(hass):

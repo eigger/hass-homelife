@@ -28,6 +28,9 @@ function washArm(index, step, moving, time, phase) {
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
   if (!rig) return;
   const active = !walking && !sleeping && !focused;
+  const creating = active && activity === "create" && rig.stroke;
+  if (rig.instrument) rig.instrument.visible = Boolean(creating);
+  if (rig.stool) rig.stool.visible = !walking;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
   const speaking = active && rig.talking && motion && Math.sin(time * 1.7 + rig.speakerOffset) > 0;
   const idleTime = ((time + phase * 2.7) % 19 + 19) % 19;
@@ -61,7 +64,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
   const dozing = activity === "nap" && sitting && !rig.pet;
   const lounging = reclined && !computing && !dozing;
-  const pitch = focused ? -0.3 : dozing ? 0.4 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
+  const pitch = focused ? -0.3 : dozing ? 0.4 : creating ? 0.29 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
     : active && (activity === "refill_bowl" || tankChore) ? 0.34
     : active && (machineLook || helping) ? 0.3
     : active && warmHands ? 0.18
@@ -227,6 +230,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
+      : creating ? (index ? -1.32 + (motion ? Math.sin(time * creating.rate + phase) * creating.range : 0) : -1.06)
       : activity === "household_piano" ? -1.48 + (motion && !focused ? Math.sin(time * 8 + index * 3) * 0.13 : 0)
       : activity === "household_guitar" ? (index ? -1.42 : -0.9 + chore * 0.42)
       : ["household_paint", "household_clean_tank", "household_feed_fish", "household_sow", "household_water", "household_harvest"].includes(activity) ? -1.12 + chore * 0.24

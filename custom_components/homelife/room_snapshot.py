@@ -864,6 +864,8 @@ class SnapshotMixin:
         view = asdict(member)
         view.pop("growth", None)
         view.pop("creative", None)
+        if project := creativity.project_view(member):
+            view["project"] = project
         view["relationship"] = {
             key: value
             for key, value in view["relationship"].items()
@@ -2617,6 +2619,57 @@ class SnapshotMixin:
                 )
                 if target_item is None:
                     activity = "rest"
+            # Only ordinary leisure can yield to a project. A view replays the
+            # committed desk without drawing a goal or calculating a new turn.
+            goal = member.creative.goal
+            working = goal is not None and goal.since_us is not None
+            pause = None
+            if (
+                leisure_pick
+                and not urgent_fun
+                and self._completed_turns.get(member.id) != slot // 2
+                and leisure_step is None
+                and (
+                    activity in ("read", "rest", "window")
+                    or (activity == "play" and target_item is None)
+                )
+                and (
+                    working
+                    if not update_plan
+                    else creativity.work_turn(
+                        self.apartment,
+                        member,
+                        now,
+                        slot // 2,
+                        (slot_base - slot % 2) * 55,
+                    )
+                )
+            ):
+                desks = [i for i in room_items if i.kind == "desk"]
+                free = [i for i in desks if not seats.full(i, member.id)]
+                desk = next((i for i in free if goal and i.id == goal.desk), None)
+                # An unconnected starter home still has daytime light. A real
+                # reading or a configured light takes precedence over that fallback.
+                lux = lux_readings.get(current_room_id)
+                daylight = (
+                    not feelings.darkness(lux)
+                    if lux is not None
+                    else 7 <= hour < 18
+                    and self.light == "unavailable"
+                    and not self.onboarding.light_id
+                    and not any(
+                        light.room_id == current_room_id
+                        for light in self.apartment.lights.values()
+                    )
+                    and not self._furniture_light_sources(current_room_id)
+                )
+                if not room_lit and not daylight:
+                    pause = "dark"
+                elif not free:
+                    pause = "busy" if desks else "missing_desk"
+                elif update_plan or desk:
+                    activity, target_item = "create", desk or free[0]
+
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -2848,6 +2901,7 @@ class SnapshotMixin:
                 "sleep": ("bed",),
                 "sit": ("armchair", "chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase", "armchair"),
+                "create": ("desk",),
                 "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: (
@@ -3155,13 +3209,28 @@ class SnapshotMixin:
                 self._world_dirty = self._world_dirty or len(self.traces) != before
 
             # Account for this chosen plan until the next state change or schedule tick.
-            if (
-                update_plan
-                and member.creative.goal
-                and member.creative.goal.since_us is not None
-            ):
-                creativity.commit(self.apartment, member, now, reason=activity)
-                self._world_dirty = True
+            if update_plan:
+                if activity == "create":
+                    goal = goal or creativity.choose(self.apartment, member, now)
+                    before_work = (goal.since_us, goal.desk)
+                    creativity.commit(
+                        self.apartment, member, now, goal.id, target_item.id
+                    )
+                    if before_work != (goal.since_us, goal.desk):
+                        self._world_dirty = True
+                elif goal and (
+                    working
+                    or (pause and pause != goal.reason)
+                    or (goal.desk and goal.desk not in self.apartment.furniture)
+                ):
+                    creativity.commit(
+                        self.apartment, member, now, reason=pause or activity
+                    )
+                    self._world_dirty = True
+                if goal and member.creative.goal is None:
+                    # The final tick may settle work completed in an earlier turn.
+                    # Repeated panel reads must not start another goal this turn.
+                    self._completed_turns[member.id] = slot // 2
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -3330,7 +3399,15 @@ class SnapshotMixin:
                 and not reaction
                 and not coping
                 and activity
-                not in ("sleep", "nap", "bathe", "shower", "toilet", "warm_floor")
+                not in (
+                    "sleep",
+                    "nap",
+                    "bathe",
+                    "shower",
+                    "toilet",
+                    "warm_floor",
+                    "create",
+                )
                 and furniture_kind != "dog_cushion"
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None

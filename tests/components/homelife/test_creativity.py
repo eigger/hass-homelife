@@ -1,8 +1,10 @@
 """Creative goals are committed by the server, never by viewing a resident."""
 
 from copy import deepcopy
+from datetime import datetime
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import creativity as art
 from custom_components.homelife.apartment import Apartment
@@ -192,3 +194,137 @@ def test_only_committed_plan_settles(hass):
     runtime._plan_residents(160)
     assert goal.progress_us == 60_000_000
     assert goal.since_us is None
+
+
+def creative_home(hass):
+    runtime = RoomRuntime(hass)
+    home = runtime.apartment = Apartment.starter()
+    home.furniture = {DESK: home.furniture[DESK]}
+    runtime.light = "on"
+    return runtime, home.residents["mori"]
+
+
+def find_work(runtime, now=43200):
+    for stamp in range(now, now + 3600, 55):
+        plans = runtime._plan_residents(stamp)
+        if any(p["activity"] == "create" for p in plans):
+            return stamp
+    pytest.fail("no work scheduled")
+
+
+@pytest.mark.parametrize("kind", art.TASKS)
+def test_planned_projects(hass, kind):
+    runtime, member = creative_home(hass)
+    home = runtime.apartment
+    state = member.creative
+    task = art.TASKS[kind]
+    state.skill[task.field] = task.minimum
+    for _ in range(200):
+        goal = art.choose(home, member, 43200)
+        if goal.kind == kind:
+            break
+        state.goal = None
+    assert goal.kind == kind
+    # Replay the selected sequence through the real leisure planner.
+    state.sequence -= 1
+    state.goal = None
+    now = find_work(runtime)
+    goal = state.goal
+    assert goal.kind == kind
+    assert goal.desk == DESK and goal.since_us == now * art.SECOND
+    before = deepcopy(state)
+    view = runtime._evaluate_residents(now + 1, {"home"}, update_plan=False)[0]
+    assert view["project"]["goal"]["stage"] == task.stages[0]
+    assert view["activity"] == "create" and state == before
+    assert not runtime._readers(now, {"home"})
+    member.hunger = 1
+    runtime._plan_residents(now + 5)
+    assert goal.since_us is None and goal.progress_us == 5 * art.SECOND
+    assert goal.reason in ("cook", "snack")
+    member.hunger = 100
+    resumed = find_work(runtime, now + 10)
+    assert state.goal is goal and goal.progress_us == 5 * art.SECOND
+    finish = resumed + task.minutes * 60 - 5
+    for _ in range(2):
+        runtime._plan_residents(finish)
+    assert list(home.works) == [goal.id]
+    assert home.works[goal.id]["kind"] == kind
+    assert state.skill[task.field] == task.minimum + 4
+
+
+def test_shared_project_desk_and_removal(hass):
+    runtime, member = creative_home(hass)
+    home = runtime.apartment
+    now = find_work(runtime)
+    goal = member.creative.goal
+    other = home.add_resident("Other", "person_maker", "home")
+    plans = runtime._plan_residents(now)
+    assert sum(p["furniture_id"] == DESK for p in plans) == 1
+    assert (goal.since_us is not None) == any(
+        p["id"] == member.id and p["activity"] == "create" for p in plans
+    )
+    desk = home.furniture.pop(DESK)
+    runtime._plan_residents(now + 8)
+    assert goal.reason == "missing_desk" and goal.desk is None
+    other.hunger = 1
+    home.furniture[DESK] = desk
+    for stamp in range(now + 9, now + 900, 55):
+        plans = runtime._plan_residents(stamp)
+        assert sum(p["furniture_id"] == DESK for p in plans) <= 1
+        if goal.since_us is not None:
+            break
+    assert goal.desk == DESK and goal.since_us is not None
+
+
+def test_late_settlement_does_not_reroll_on_read(hass):
+    runtime, member = creative_home(hass)
+    now = find_work(runtime)
+    goal = member.creative.goal
+    goal.since_us = (now - 120) * art.SECOND
+    goal.progress_us = goal.required_us - art.SECOND
+    first = runtime._plan_residents(now)[0]
+    assert member.creative.goal is None
+    assert runtime._plan_residents(now)[0]["activity"] == first["activity"]
+    assert member.creative.sequence == 1
+
+
+def test_starter_day_with_and_without_panel_reads(hass):
+    def run(reads):
+        runtime, member = creative_home(hass)
+        runtime.light = "unavailable"
+        start = int(
+            datetime(2026, 1, 5, 10, tzinfo=dt_util.get_default_time_zone()).timestamp()
+        )
+        for now in range(start, start + 10800, 55):
+            runtime._advance_world(now, schedule_save=False)
+            if reads:
+                runtime._resident_members_snapshot(now, set())
+                runtime._resident_members_snapshot(now + 1, set())
+        assert runtime.apartment.works
+        return runtime.apartment.works, member.creative.sequence
+
+    assert run(False) == run(True)
+
+
+def test_work_stops_at_lights_out_and_unlocks_on_completion(hass):
+    runtime, member = creative_home(hass)
+    state = member.creative
+    now = find_work(runtime)
+    goal = state.goal
+    state.skill[goal.field] = 8
+    assert not art.project_view(member)["unlocked"]
+    before = runtime._lit_rooms()
+    readers = runtime._readers(now + 1, before)
+    runtime.light = "off"
+    runtime._react_to_lights_out(before, readers, now + 1)
+    runtime._plan_residents(now + 1)
+    assert not runtime.traces and goal.reason == "dark"
+    assert goal.since_us is None and goal.progress_us == art.SECOND
+    runtime.light = "on"
+    resumed = find_work(runtime, now + 2)
+    view = runtime._plan_residents(resumed + 1799)[0]
+    unlocked = "diary" if goal.field == "writing" else "colored_pencil"
+    assert unlocked in view["project"]["unlocked"]
+    assert unlocked in {
+        row[0] for row in art.candidates(runtime.apartment, member, resumed + 1800)
+    }

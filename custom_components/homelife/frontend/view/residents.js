@@ -1,4 +1,4 @@
-import { adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText } from "../resident-thought.js";
+import { projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
@@ -113,6 +113,7 @@ export class ViewResidentMethods {
     this.setText(".live-resident-kind", copy[`char_${member?.kind}`] ?? member?.kind ?? "");
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
+    this.setText(".live-resident-project", projectText(copy, member?.project));
     this.find(".live-resident-activity").title = copy.residentActivityLabel;
     this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${this.formatRoomTemp(temperature)}` : "");
     const needs = this.find(".live-resident-needs");

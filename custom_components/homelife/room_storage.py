@@ -79,6 +79,7 @@ class StorageMixin:
             OnboardingStep.DONE if minimal else OnboardingStep.CONNECT
         )
         self.events = WorldEvents()
+        self._completed_turns: dict[str, int] = {}
         self.traces = []
         self.weather_entity_id: str | None = None
         self.lamp_room_id: str | None = None
