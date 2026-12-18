@@ -5,6 +5,25 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
   let musicRooms;
   for (const [id, entry] of renderer.furnitureGroups ?? []) {
     const data = entry.group?.userData;
+    if (data?.game || data?.pawns) {
+      const players = [...renderer.residentGroups.values()].filter(r => !r.walk && r.sharedStep &&
+        (data.game ? r.gameScreen === id : r.furnitureId === id));
+      if (data.game) {
+        data.game.visible = players.length > 0;
+        const ball = data.game.children.at(-1);
+        ball.position.x = motion ? Math.sin(time * 3) * 0.3 : 0;
+        ball.position.y = 0.64 + (motion ? Math.sin(time * 5) * 0.14 : 0);
+      } else {
+        const turn = players.length === 2 ? players.find(r => r.sharedStep === "move")?.seatIndex : null;
+        const finished = players.length === 2 && players.some(r => r.sharedStep === "win");
+        data.pawns.forEach((pawn, index) => {
+          const moving = turn === index;
+          const progress = moving && motion ? (1 - Math.cos(time * 2)) / 2
+            : finished || moving || turn > index ? 1 : 0;
+          pawn.position.x = pawn.position.z * (2 - 2 * progress);
+        });
+      }
+    }
     if (!data || !(data.hobby || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
     let resident = null;
     for (const candidate of renderer.residentGroups.values()) {

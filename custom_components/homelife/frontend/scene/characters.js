@@ -16,7 +16,8 @@ import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "dining_table"]);
+const TABLES = new Set(["dining_table", "tea_table", "board_game"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -46,7 +47,16 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     prop.add(mesh);
   };
   // A resident keeps the same tool across snapshots, even if the route changes.
-  if (activity === "household_guitar") {
+  if (activity === "shared_clear") {
+    part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
+    prop.add(buildCup({ lid: false }));
+  } else if (activity === "shared_console") {
+    part(new THREE.BoxGeometry(0.14, 0.028, 0.06), "#2f3749", 0, 0, 0);
+    for (const side of [-1, 1]) {
+      part(new THREE.SphereGeometry(0.032, 12, 8), "#2f3749", side * 0.066, -0.01, -0.012);
+      part(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 8), side < 0 ? "#62d9ec" : "#ff936e", side * 0.05, 0.02, 0);
+    }
+  } else if (activity === "household_guitar") {
     addGuitar(prop);
   } else if (activity === "household_paint") {
     part(new THREE.CylinderGeometry(0.006, 0.006, 0.18, 8), "#75462b", 0.08, 0.044, 0.09, 0.98);
@@ -300,7 +310,7 @@ export class SceneCharacterMethods {
       const furniture = toiletVisible ? (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id) : null;
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
-      const sitting = member.exercise_step === "rest" || dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
+      const sitting = (Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
@@ -395,12 +405,12 @@ export class SceneCharacterMethods {
       };
       const enteringBooth = wantedFurniture && ["shower_booth", "toilet"].includes(furniture.kind);
       const approach = enteringBooth ? boothFront(model)
-        : wantedFurniture && furniture.kind === "computer"
+        : wantedFurniture && (furniture.kind === "computer" || TABLES.has(furniture.kind))
           ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 } : undefined;
-      // Leaving a computer starts on the stool side as well.
+      // Leave on the same side as the chair or computer stool.
       const startKind = (world.furniture ?? []).find((item) => item.id === start?.furnitureId)?.kind;
       const leavingBooth = ["shower_booth", "toilet"].includes(startKind);
-      const leaving = startKind === "computer"
+      const leaving = TABLES.has(startKind) && existing ? existing.finalRotation : startKind === "computer"
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
       const departure = leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
@@ -412,7 +422,7 @@ export class SceneCharacterMethods {
       let seated = sitting;
       if (!route) {
         if (built !== existing) this._disposeResident(built);
-        if (existing) {
+        if (existing && !existing.sharedStep) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
@@ -423,7 +433,13 @@ export class SceneCharacterMethods {
         }
         next.delete(change.id);
         const fallback = residentRoute(world, null, start ?? goal, { radius, lamp: room.lamp });
-        if (!fallback) continue;
+        if (!fallback) {
+          if (existing) {
+            this._disposeResident(existing);
+            this.residentGroups.delete(change.id);
+          }
+          continue;
+        }
         next.set(change.id, {});
         goal = fallback[0];
         target.y = 0;
@@ -456,7 +472,11 @@ export class SceneCharacterMethods {
       if (member.activity === "create" && validLeisure) {
         equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
       }
-      addChoreProp(built.group, choreMember);
+      const sharedStep = validLeisure ? member.shared_step : null;
+      const sharedPose = sharedStep && !["meal", "tea"].includes(sharedStep) ? `shared_${sharedStep}` : null;
+      if (!member.shared_step || sharedStep) {
+        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember);
+      }
       if (exerciseStep === "lift") {
         const rig = built.group.userData.rig;
         if (!rig.weights) {
@@ -493,7 +513,10 @@ export class SceneCharacterMethods {
         }
       }
       const leisureActivity = householdStep ? `household_${householdStep}` : exerciseStep ? `exercise_${exerciseStep}` : null;
-      built.activity = leisureActivity ?? (toiletVisible ? member.activity : "rest");
+      built.seatIndex = member.seat_index;
+      built.sharedStep = sharedStep;
+      built.gameScreen = sharedStep ? member.tv_id : null;
+      built.activity = sharedPose ?? leisureActivity ?? (toiletVisible ? member.activity : "rest");
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;

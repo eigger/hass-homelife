@@ -122,6 +122,16 @@ export class SceneFurnitureMethods {
           roughness: 0.25,
         });
         this._addBox(g, 0.8, 0.42, 0.01, 0, 0.64, -0.018, screenMat, false, false);
+        // A virtual game overlay never changes the linked screen material or HA state.
+        const game = new THREE.Group();
+        this._addBox(game, 0.8, 0.42, 0.006, 0, 0.64, -0.008, this._stdMat("#224364", 0.8));
+        for (const side of [-1, 1]) {
+          this._addBox(game, 0.023, 0.13, 0.008, side * 0.33, 0.64, 0, this._stdMat(side < 0 ? "#63e4e2" : "#ff9566", 0.6));
+        }
+        this._addBox(game, 0.04, 0.04, 0.008, 0, 0.64, 0, this._stdMat("#ffdf83", 0.6));
+        game.visible = false;
+        g.add(game);
+        g.userData.game = game;
         liveTarget = { kind: "tv", screenMat };
         g.scale.set(targetW / 1.0, 1, targetD / 0.4);
       } else if (kind === "air_conditioner") {

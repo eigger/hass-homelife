@@ -1,7 +1,7 @@
 // Compare only fields that affect the 3D character; needs and names belong to the HUD.
 export function residentVisual(member) {
   return {
-    pose: JSON.stringify([member.kind, member.color, member.activity, member.activity === "create" && [member.project?.goal?.kind, member.project?.goal?.stage], member.furniture_kind, member.computer_mode ?? null, member.coffee_stage ?? null, member.mirror_step ?? null, member.wash_step ?? null, member.shower_step ?? null, member.toilet_step ?? null, member.pet_bed_step ?? null, member.cat_tree_step ?? null, member.cat_prop_step ?? null, member.exercise_step ?? null, member.household_step ?? null, member.ball_step ?? null, member.calendar_step ?? null, member.coping?.kind === "blanket"]),
+    pose: JSON.stringify([member.kind, member.color, member.activity, member.activity === "create" && [member.project?.goal?.kind, member.project?.goal?.stage], member.furniture_kind, member.computer_mode ?? null, member.coffee_stage ?? null, member.mirror_step ?? null, member.wash_step ?? null, member.shower_step ?? null, member.toilet_step ?? null, member.pet_bed_step ?? null, member.cat_tree_step ?? null, member.cat_prop_step ?? null, member.exercise_step ?? null, member.household_step ?? null, member.shared_step ?? null, member.shared_id ?? null, member.tv_id ?? null, member.ball_step ?? null, member.calendar_step ?? null, member.coping?.kind === "blanket"]),
     location: JSON.stringify([member.current_room_id, member.x, member.y, member.furniture_id, member.seat_index ?? null, member.opening_id ?? null]),
   };
 }

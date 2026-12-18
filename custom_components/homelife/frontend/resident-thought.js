@@ -17,6 +17,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
   if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
+  if (member?.shared_step) return `act_shared_${member.shared_step}`;
   if (member?.household_step) return `act_household_${member.household_step}`;
   if (member?.exercise_step) return `act_exercise_${member.exercise_step}`;
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
@@ -96,6 +97,7 @@ export function residentThought(member) {
   if (VACUUM_ACTIVITIES.includes(member.activity)) return member.activity;
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
   if (member.furniture_kind === "dog_cushion") return "dog_cushion";
+  if (member.shared_step) return `shared_${member.shared_step}`;
   if (member.household_step) return `household_${member.household_step}`;
   if (member.exercise_step) return `exercise_${member.exercise_step}`;
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;

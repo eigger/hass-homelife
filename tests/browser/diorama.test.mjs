@@ -1915,6 +1915,73 @@ test("the panel and card place residents at their leisure objects and release th
   }
 });
 
+test("shared tables and console games use separate seats on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    for (const [kind, activity, steps] of [
+      ["dining_table", "snack", ["meal", "meal"]],
+      ["tea_table", "drink", ["tea", "tea"]],
+      ["board_game", "play", ["move", "think"]],
+      ["game_console", "play", ["console", "console"]],
+    ]) {
+      await page.evaluate(({ kind, activity, steps }) => {
+        const world = window.fixture.state.apartment;
+        const game = kind === "game_console";
+        const seat = game ? "sofa" : kind;
+        Object.assign(world.furniture_sizes, { [kind]: [34, 26], sofa: [42, 24], tv: [30, 12], game_console: [12, 8] });
+        world.furniture = [{ id: seat, kind: seat, room_id: "home", x: 50, y: 55 }];
+        world.rotations[seat] = game ? 0 : 90;
+        if (game) world.furniture.push({ id: kind, kind, room_id: "home", x: 15, y: 80 },
+          { id: "tv", kind: "tv", room_id: "home", x: 50, y: 83 });
+        world.residents = steps.map((step, i) => ({
+          id: kind + i, name: "Player " + i, kind: "person_casual", color: "#99cbe4", activity,
+          x: 50, y: 55, current_room_id: "home", shared_step: step, shared_id: kind, shared_peer_id: kind + (1 - i),
+          furniture_id: seat, furniture_kind: seat, seat_index: i, tv_id: game ? "tv" : null,
+          player: { bond: 0, can_interact: true },
+        }));
+        window.fixture.publish();
+      }, { kind, activity, steps });
+      await page.waitForFunction(({ kind, steps }) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const pair = steps.map((_, i) => renderer.residentGroups.get(kind + i));
+        if (!pair.every((r, i) => r?.sitting && !r.walk && r.sharedStep === steps[i])) return false;
+        if (pair[0].group.position.distanceTo(pair[1].group.position) < 0.25) return false;
+        if (kind === "game_console") return renderer.furnitureGroups.get("tv").group.userData.game.visible && pair.every(r => r.group.userData.rig.prop?.visible);
+        if (Math.cos(pair[0].finalRotation - pair[1].finalRotation) > -0.99) return false;
+        if (kind === "board_game") return renderer.furnitureGroups.get(kind).group.userData.pawns[0].position.x === 0;
+        return pair.every(r => r.group.userData.rig.prop?.visible);
+      }), { kind, steps }, { timeout: 8000 });
+      if (kind === "tea_table") {
+        await page.evaluate(() => {
+          for (const member of window.fixture.state.apartment.residents) Object.assign(member, { activity: "sit", shared_step: "clear" });
+          window.fixture.publish();
+        });
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+          [...renderer.residentGroups.values()].every(r => r.activity === "shared_clear" && r.group.userData.rig.prop?.visible)));
+      }
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture = world.furniture.filter(item => item.kind === "tv");
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null,
+          shared_step: null, shared_id: null, shared_peer_id: null, seat_index: null, tv_id: null });
+        window.fixture.publish();
+      });
+      await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        !renderer.furnitureGroups.get("tv")?.group.userData.game.visible && [...renderer.residentGroups.values()].every(r => !r.sharedStep && !r.group.userData.rig.prop)));
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("Mori notices the viewer on the sofa before a separate local selection", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

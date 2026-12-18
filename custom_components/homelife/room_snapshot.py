@@ -487,7 +487,13 @@ CHORES = {
 
 
 # Furniture kinds with more than one seat. Every other kind has a single place.
-SEAT_COUNTS = {"sofa": 2}
+SHARED_WINDOWS = {
+    "dining_table": 0,
+    "tea_table": 13,
+    "board_game": 26,
+    "game_console": 39,
+}
+SEAT_COUNTS = {"sofa": 2, "dining_table": 2, "tea_table": 2, "board_game": 2}
 HUMAN_SLEEP_FURNITURE = ("bed", "sofa", "armchair")
 
 
@@ -809,6 +815,123 @@ def _bird_spots(home, space, win, lamp):
     return spots
 
 
+def _friends(member, peer):
+    return all(
+        a.affinity.get(b.id, 0) >= (1800 if a.personality == "social" else 3600)
+        for a, b in ((member, peer), (peer, member))
+    )
+
+
+def _shared_leisure(home, slot, candidates, views, update_plan):
+    """Replace only idle plans, once both people's higher priorities are known."""
+    cycle, tick = divmod(slot, 53)
+    kind = next(
+        (k for k, start in SHARED_WINDOWS.items() if start <= tick < start + 3), None
+    )
+    if not kind or not candidates:
+        return
+    phase = tick - SHARED_WINDOWS[kind]
+    for room in {v["current_room_id"] for _, v in candidates}:
+        items = [i for i in home.furniture.values() if i.room_id == room]
+        people = [(m, v) for m, v in candidates if v["current_room_id"] == room]
+        pair = next(
+            (
+                [a, b]
+                for n, a in enumerate(people)
+                for b in people[n + 1 :]
+                if _friends(a[0], b[0])
+            ),
+            None,
+        )
+        if not pair and kind != "game_console":
+            continue
+        players = pair or people[:1]
+        # Their ordinary seats can be reused. A sofa without a seat index is
+        # occupied in full (nap). Keep all other plans, including TV viewers.
+        ids = {m.id for m, _ in players}
+        busy = {
+            (v["furniture_id"], v["seat_index"]) for v in views if v["id"] not in ids
+        }
+
+        def free(item, seat=None, busy=busy):
+            return (item.id, None) not in busy and (item.id, seat) not in busy
+
+        tv = None
+        if kind == "game_console":
+            station = next((i for i in items if i.kind == kind and free(i)), None)
+            watching = {v["tv_id"] for v in views if v["id"] not in ids}
+            tv = next(
+                (
+                    i
+                    for i in items
+                    if i.kind == "tv" and i.id not in watching and free(i)
+                ),
+                None,
+            )
+            places = [
+                (i, seat)
+                for chair in ("sofa", "armchair", "chair")
+                for i in items
+                if i.kind == chair
+                for seat in ((0, 1) if chair == "sofa" else (None,))
+                if free(i, seat)
+            ]
+            if not station or not tv or not places:
+                continue
+            if len(places) == 1 and len(players) == 2:
+                # If the only chair already has a sitter, let that person play.
+                players = [
+                    next(
+                        (p for p in players if p[1]["furniture_id"] == places[0][0].id),
+                        players[0],
+                    )
+                ]
+                if any(
+                    v["tv_id"] == tv.id and v["id"] != players[0][0].id for v in views
+                ):
+                    continue
+        else:
+            station = next(
+                (i for i in items if i.kind == kind and free(i, 0) and free(i, 1)), None
+            )
+            if not station:
+                continue
+            places = [(station, 0), (station, 1)]
+        for n, (member, view) in enumerate(players):
+            item, seat = places[n]
+            if kind == "dining_table":
+                activity, step = "snack", "meal"
+            elif kind == "tea_table":
+                activity, step = ("drink", "tea") if phase < 2 else ("sit", "clear")
+            else:
+                activity = "play"
+                if phase == 2:
+                    step = "win" if cycle % 2 == n else "lose"
+                elif tv:
+                    step = "console"
+                else:
+                    step = "move" if phase == n else "think"
+            view.update(
+                activity=activity,
+                shared_step=step,
+                shared_id=station.id,
+                shared_peer_id=players[1 - n][0].id if len(players) == 2 else None,
+                furniture_id=item.id,
+                furniture_kind=item.kind,
+                seat_index=seat,
+                x=item.x,
+                y=item.y,
+                tv_id=tv.id if tv else None,
+            )
+            if update_plan:
+                # A voluntary meal/game must not trigger the continuation
+                # thresholds for an urgent hunger/fun recovery on the next read.
+                member.planned_activity = {
+                    "snack": "shared_meal",
+                    "play": "shared_game",
+                }.get(activity, activity)
+
+
 def _pair_friends(awake):
     """Pair only residents who ended up in the same room, keeping both poses."""
     for index, (member, view) in enumerate(awake):
@@ -818,10 +941,7 @@ def _pair_friends(awake):
             if (
                 other["social_peer_id"] is None
                 and view["current_room_id"] == other["current_room_id"]
-                and member.affinity.get(peer.id, 0)
-                >= (1800 if member.personality == "social" else 3600)
-                and peer.affinity.get(member.id, 0)
-                >= (1800 if peer.personality == "social" else 3600)
+                and _friends(member, peer)
             ):
                 view["social_peer_id"] = peer.id
                 other["social_peer_id"] = member.id
@@ -1451,7 +1571,17 @@ class SnapshotMixin:
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
         occupied: dict[str, set[tuple[int, int]]] = {}
-        seats = _Seats(getattr(self, "_seat_memory", None))
+        # Replay the same seat inputs during a shared turn. A freed sofa seat
+        # can otherwise turn an armchair reader into an invitee on a panel read.
+        seat_input = getattr(self, "_seat_memory", None)
+        replay = getattr(self, "_shared_seat_input", None)
+        if (
+            replay
+            and replay[0] == slot_base
+            and replay[1] == self.apartment.residents.keys()
+        ):
+            seat_input = replay[2]
+        seats = _Seats(seat_input)
         # Humidifiers with no usable real state do their chore in a shared window.
         tanks: dict[str, str] = {}
         for item in self.apartment.furniture.values():
@@ -1777,6 +1907,7 @@ class SnapshotMixin:
             return error_helpers[room_id]
 
         awake = []
+        shared_candidates = []
         urgent = set()
 
         def continuing_turn(res) -> bool:
@@ -3495,6 +3626,13 @@ class SnapshotMixin:
                 and ball_role is None
             ):
                 awake.append((member, result[-1]))
+                if (
+                    leisure_pick
+                    and member.kind.startswith("person_")
+                    and activity in ("play", "rest", "sit", "sweep", "tv")
+                    and not (urgent_sleep or urgent_food or urgent_fun or climate_axis)
+                ):
+                    shared_candidates.append((member, result[-1]))
                 if urgent_sleep or urgent_food or urgent_fun:
                     urgent.add(member.id)
             if ball_role is not None:
@@ -3574,6 +3712,20 @@ class SnapshotMixin:
                 }
             elif not balls:
                 self._ball_log = None
+        _shared_leisure(
+            self.apartment,
+            slot_base,
+            [(m, v) for m, v in shared_candidates if not v["ball_step"]],
+            result,
+            update_plan,
+        )
+        if update_plan:
+            self._shared_seat_input = (
+                (slot_base, frozenset(self.apartment.residents), seat_input)
+                if any(v.get("shared_step") for v in result)
+                else None
+            )
+        awake = [(m, v) for m, v in awake if not v.get("shared_step")]
         if slot_base % 3 != 1:
             _pair_friends(awake)
         if parcel_candidates is not None:
@@ -3675,8 +3827,7 @@ class SnapshotMixin:
                 or entry["slot"] < slot_base - 1
             ]:
                 del tree_log[cat_id]
-            # Only a plan tick moves the memory: repeated reads of the same
-            # state then give identical seats however often they happen.
+            # Remember the final seats for the next turn.
             self._seat_memory = {
                 view["id"]: (view["furniture_id"], view["seat_index"])
                 for view in result

@@ -65,6 +65,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const dozing = activity === "nap" && sitting && !rig.pet;
   const lounging = reclined && !computing && !dozing;
   const pitch = focused ? -0.3 : dozing ? 0.4 : creating ? 0.29 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
+    : active && activity === "shared_lose" ? 0.48
+    : active && ["shared_move", "shared_think", "shared_clear"].includes(activity) ? 0.28
     : active && (activity === "refill_bowl" || tankChore) ? 0.34
     : active && (machineLook || helping) ? 0.3
     : active && warmHands ? 0.18
@@ -92,7 +94,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = !walking || Boolean(cleaning) || coffee;
-    if (activity === "household_guitar") {
+    if (activity === "shared_clear") {
+      rig.prop.position.set(0, 0.23, 0.145 + chore * 0.035);
+    } else if (activity === "shared_console") {
+      rig.prop.position.set(0, 0.16 + chore * 0.006, 0.12);
+      rig.prop.rotation.z = chore * 0.09;
+    } else if (activity === "household_guitar") {
       rig.prop.position.set(0, 0.19, 0.122);
       rig.prop.rotation.z = 0.38;
     } else if (activity === "household_paint" || activity === "household_clean_tank") {
@@ -238,6 +245,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   for (const [index, arm] of (rig.arms ?? []).entries()) {
     arm.rotation.x = (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : creating ? (index ? -1.32 + (motion ? Math.sin(time * creating.rate + phase) * creating.range : 0) : -1.06)
+      : activity === "shared_console" ? -1.12 + chore * (index ? 0.09 : -0.09)
+      : activity === "shared_move" ? (index ? -1.52 + chore * 0.23 : -0.72)
+      : activity === "shared_think" ? (index ? -2.1 : -0.5)
+      : activity === "shared_clear" ? -1.22 + chore * 0.18
+      : activity === "shared_win" ? -1.3
+      : activity === "shared_lose" ? -0.18
       : activity === "household_piano" ? -1.48 + (motion && !focused ? Math.sin(time * 8 + index * 3) * 0.13 : 0)
       : activity === "household_guitar" ? (index ? -1.42 : -0.9 + chore * 0.42)
       : ["household_paint", "household_clean_tank", "household_feed_fish", "household_sow", "household_water", "household_harvest"].includes(activity) ? -1.12 + chore * 0.24
@@ -266,6 +279,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : (reachOut || lookUp) && index === 1 && !sleeping ? (lookUp ? -0.55 + chore * 0.06 : -1.25 + chore * 0.08)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
+    if (activity === "shared_win") {
+      arm.rotation.z = walking ? 0 : (index ? -1 : 1) * (0.48 + (motion && !focused ? Math.sin(time * 12) * 0.31 : 0));
+    }
   }
   for (const [index, leaf] of (rig.leaves ?? []).entries()) {
     leaf.mesh.rotation.z = motion && !sleeping
