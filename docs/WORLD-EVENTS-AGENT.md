@@ -39,6 +39,16 @@
 
 ## 3. VIEW-01 · 보고 있다는 느낌부터 검증
 
+### WE-00 구현 상태
+
+서버 엔진을 구현했다. 다음 작업은 **WE-01 창가의 새**다. 실제 발생 조건과 장면을 연결하기 전까지 일반 플레이의 사건 입력은 비어 있다. 성장 P1과 독립적으로 저장·복원한다.
+
+- [world_events.py](../custom_components/homelife/world_events.py)의 `WorldEvents`가 현지 날짜 한도와 30분 구간, 절대 시각 기준 재방문 제한·종료·흔적 만료를 관리한다. 신호는 최초 관측 시각과 고유 ID를 유지해 전달한다. 5분 이내 신호의 해시를 최대 256건까지 보관하며 가득 차면 추가 신호를 건너뛴다.
+- [room.py](../custom_components/homelife/room.py)의 `_tick`이 `_event_opportunities(now)`에서 후보를 모은다. WE-01에서 외부 창문과 날씨를 확인해 `Opportunity("bird", room_id, opening_id)`를 반환한다. 공통 진입 단계는 5초다. 반응과 배경 사건은 각각 한 건까지 가능하다.
+- 기존 계획에서 우선 행동과 자리 경합을 처리한 후 실제로 반응하는 주민에게만 `event_id`와 `event_role`(`lead` 또는 `companion`)을 지정한다. `confirm`이 역할을 갱신하고 첫 목격만 남긴다. `sightings()`는 활성 사건과 남은 흔적에서 `(사건 ID, 주민 ID, 소재, 시각)`을 제공한다. 성장 규칙에 전달하는 작업은 별도다.
+- 저장소의 `events`가 없으면 빈 상태로 시작한다. 화면은 `events.active`와 `events.traces`를 받는다. 사건 ID와 단계, 방·기준 오브제·상대 위치, 시드, 시작·전환·종료 시각은 서버에서 정한다. 장면 렌더링과 선택, 사건별 해결 행동과 추가 대상 검증은 WE-01~05에서 연결한다.
+- [고정 시계 테스트](../tests/components/homelife/test_world_events.py)에서 7일간 같은 후보에 조회 0·1·2회를 추가해 발생 순서와 간격을 비교했다. 무주민 타이머, 중복 신호, 대상 삭제 전후 목격, 재시작, 비정상 저장을 검증했다. 실제 날씨·창문 신호와 두 브라우저의 사건 장면은 아직 검증 대상이 아니다.
+
 ### 탐색 경로
 
 - [diorama.js](../custom_components/homelife/frontend/diorama.js)와 [lovelace-card.js](../custom_components/homelife/frontend/lovelace-card.js)의 가시성, 교차 관찰, 첫 프레임, 모션 설정과 해제 경로

@@ -28,6 +28,7 @@ from .room_relationship import clean_rhythm
 from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
+from .world_events import WorldEvents
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.world"
@@ -77,6 +78,7 @@ class StorageMixin:
         self.onboarding = Onboarding(
             OnboardingStep.DONE if minimal else OnboardingStep.CONNECT
         )
+        self.events = WorldEvents()
         self.traces = []
         self.weather_entity_id: str | None = None
         self.lamp_room_id: str | None = None
@@ -137,6 +139,7 @@ class StorageMixin:
         self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
+        self.events = WorldEvents.restore(saved.get("events"), apartment, now)
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
                 advance_needs(
@@ -232,6 +235,7 @@ class StorageMixin:
         now = dt_util.utcnow().timestamp()
         if self._observed_at is not None:
             self._observe_until(now)
+        self._advance_events(now)
         self._advance_world(now, schedule_save=False)
         await self.store.async_save(self._storage_data())
 
@@ -246,6 +250,7 @@ class StorageMixin:
             "lamp_room_id": self.lamp_room_id,
             "lamp_position": list(self.lamp_position) if self.lamp_position else None,
             "lamp_hidden": self.lamp_hidden,
+            "events": self.events.dump(),
             "journal": list(self.journal),
             "memories": list(self.memories),
             "season_marker": self.season_marker,
