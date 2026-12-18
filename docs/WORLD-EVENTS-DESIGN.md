@@ -1,6 +1,6 @@
 # HomeLife 월드 이벤트와 방문 인사 설계안
 
-2026-12-18 · VIEW-01, WE-00~02 구현
+2026-12-18 · VIEW-01, WE-00~02, WE-04 구현
 
 [게임 설계](GAME-DESIGN.md) · [구현 에이전트 지시서](WORLD-EVENTS-AGENT.md) · [주민 성장 설계](RESIDENT-GROWTH-DESIGN.md)
 
@@ -8,7 +8,7 @@
 
 ### 구현 현황
 
-- **월드 이벤트** — WE-00 서버 시계와 WE-01 창가의 새에 이어 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)를 구현했다. 다음 사건은 WE-03 바람에 날아간 종이다.
+- **월드 이벤트** — WE-00 서버 시계와 WE-01 창가의 새에 이어 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)를 구현했다. 다음 사건은 WE-03 바람에 날아간 종이다.
 
 [후속 구현 15건](OBJECT-INTERACTION-ROADMAP.md#현재-구현과-경계) 중 직접 선택 인사 2건이 [#127](https://github.com/eigger/hass-homelife/pull/127)로 `main`에 병합됐다.
 

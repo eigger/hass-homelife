@@ -134,6 +134,9 @@ class Scene:
         if not _number(self.started):
             return False
         phases = ("arrival", "active")
+        if self.kind == "rainbow" and self.phase == "fading":
+            phases = ("fading",)
+            shortest = 5
         if self.opened is not None:
             if not (
                 self.kind == "parcel"
@@ -317,11 +320,22 @@ class WorldEvents:
             site = Opportunity(*sorted(timed)[int(draw[8:], 16) % len(timed)])
             self._start(site, now, local, _digest(world_id, slot, site.key))
 
+    def fade_rainbow(self, now):
+        """Shorten the shared deadline once, including during arrival."""
+        for scene in self.active:
+            if scene.kind == "rainbow" and scene.started <= now < scene.ends - 5:
+                scene.phase = "fading"
+                scene.ends = now + 5
+                return True
+        return False
+
     def confirm(self, now, plans):
         """Replace roles from confirmed event actions only. Never infer from proximity."""
         taken = set()
         for scene in self.active:
             if now < scene.started:
+                continue
+            if scene.kind == "rainbow":
                 continue
             previous = scene.roles.copy()
             scene.roles.clear()
@@ -524,7 +538,7 @@ class WorldEvents:
             )
             scene.offset = tuple(scene.offset)
             scene.approaching = None
-            if scene.opened is None:
+            if scene.opened is None and scene.phase != "fading":
                 scene.phase = "active" if now >= scene.transition else "arrival"
             state.active.append(scene)
         state.advance(home, now, lamp=lamp)

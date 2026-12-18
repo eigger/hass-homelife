@@ -346,10 +346,13 @@ class EditingMixin:
             if state is None or state.domain != "weather":
                 raise HomeAssistantError("invalid_weather")
         if entity_id != self.weather_entity_id:
+            self._rain_observation = None
             self.weather_entity_id = entity_id
             self._forecast_cache = None
             self._watch_light()
-            self._changed(dt_util.utcnow().timestamp())
+            now = dt_util.utcnow().timestamp()
+            self._observe_sky(now, self._weather_state(), check_only=True)
+            self._changed(now)
 
     @callback
     def async_rotate_furniture(self, item_id: str, rotation: int | None = None) -> int:
