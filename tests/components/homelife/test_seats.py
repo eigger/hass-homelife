@@ -2,6 +2,7 @@
 
 from custom_components.homelife.apartment import (
     Apartment,
+    CeilingLight,
     Furniture,
     ResidentMember,
     Space,
@@ -293,3 +294,119 @@ def test_comfortable_sofa_requires_nearby_rug_and_free_seat():
         )
         == chair
     )
+
+
+# Resident "a" adds 97 slots, making this leisure turn 440.
+READ_TIME = 783 * 55
+
+
+def _reading_corner(hass):
+    runtime = _runtime(hass, [_person("a")], sofa=False)
+    runtime.apartment.furniture = {
+        "a_books": Furniture("a_books", "home", "bookcase", 50, 80),
+        "left": Furniture("left", "home", "desk", 20, 20),
+        "right": Furniture("right", "home", "desk", 80, 20),
+    }
+    runtime.apartment.bindings.clear()
+    return runtime
+
+
+def test_reading_follows_lights_and_rearranged_desks(hass):
+    runtime = _reading_corner(hass)
+    home = runtime.apartment
+    left = CeilingLight("l", "home", 20, 20, on=True)
+    right = CeilingLight("r", "home", 80, 20)
+    home.lights = {"l": left, "r": right}
+
+    def pick(turn=0):
+        [view] = runtime._evaluate_residents(
+            READ_TIME + turn * 110, runtime._lit_rooms(), update_plan=False
+        )
+        assert view["activity"] == "read"
+        return view["furniture_id"]
+
+    assert pick() == "left"
+    left.on, right.on = False, True
+    ordinary = ["a_books"] * 4
+    assert [pick(i) for i in range(20)] == ["right", *ordinary] * 4
+    home.furniture["left"].x, home.furniture["right"].x = 80, 20
+    assert [pick(i) for i in range(20)] == ["left", *ordinary] * 4
+    home.furniture["tv"] = Furniture("tv", "home", "tv", 80, 50)
+    assert pick() == "right"
+
+
+def test_daylight_preference_requires_current_bright_reading(hass, monkeypatch):
+    from .test_humidity_light import _lux
+
+    runtime = _reading_corner(hass)
+
+    def pick(value, age=0):
+        _lux(monkeypatch, runtime, {"home": value}, age=age)
+        [view] = runtime._evaluate_residents(READ_TIME, set(), update_plan=False)
+        return view["furniture_id"]
+
+    assert pick(300) == "left"
+    assert pick(95) == "a_books"
+    assert pick(300, 36000) == "a_books"
+    assert pick(None) == "a_books"
+
+
+def test_reading_corner_preserves_needs_and_room_visits(hass):
+    runtime = _reading_corner(hass)
+    home = runtime.apartment
+    home.spaces["study"] = Space("study", "bedroom", 3, 0, 3, 3)
+    home.furniture["other"] = Furniture("other", "study", "bookcase", 50, 50)
+    # Slot 901 is both a visit and a preference turn.
+    [visit] = runtime._evaluate_residents(
+        804 * 55, {"home", "study"}, update_plan=False
+    )
+    assert (visit["current_room_id"], visit["furniture_id"]) == ("study", "other")
+    home.furniture["bed"] = Furniture("bed", "home", "bed", 80, 80)
+    home.residents["a"].energy = 10
+    assert _plan(runtime, READ_TIME)["a"]["activity"] == "sleep"
+
+
+def test_bound_and_placed_lamps_only_attract_readers_when_on(hass):
+    runtime = _reading_corner(hass)
+    home = runtime.apartment
+    home.furniture["lamp1"] = Furniture("lamp1", "home", "floor_lamp", 80, 45)
+    home.bindings["furniture:lamp1"] = "switch.floor"
+    runtime.lamp_room_id = "home"
+    runtime.lamp_position = (65, 40)
+    runtime.lamp_hidden = False
+    runtime.light = "off"
+
+    def pick():
+        [view] = runtime._evaluate_residents(READ_TIME, {"home"}, update_plan=False)
+        return view["furniture_id"]
+
+    hass.states.async_set("switch.floor", "on")
+    assert pick() == "right"
+    hass.states.async_set("switch.floor", "unavailable")
+    assert pick() == "left"
+    runtime.light = "on"
+    assert pick() == "right"
+
+
+def test_rest_follows_rug_without_displacing_occupants():
+    from custom_components.homelife.room_snapshot import _comfortable_leisure_spot
+
+    member = _person("a")
+    left = Furniture("left", "home", "sofa", 20, 25)
+    right = Furniture("right", "home", "sofa", 80, 25)
+    rug = Furniture("rug", "home", "runner_rug", 80, 55)
+    seats = _Seats()
+
+    def pick():
+        return _comfortable_leisure_spot(
+            [left, right, rug], seats, member, "sit", left, False, 5
+        )
+
+    assert pick() == right
+    rug.x = 20
+    assert pick() == left
+    rug.x = 80
+    seats.take(right, "b")
+    assert pick() == right
+    seats.take(right, "c")
+    assert pick() == left
