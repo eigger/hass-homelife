@@ -964,7 +964,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       s.apartment.rotations = { f_bed: 90, f_desk: 90, f_sofa: 180 };
       s.apartment.residents = [
         { id: "p_casual", kind: "person_casual", name: "Min", current_room_id: "home", activity: "rest", x: 85, y: 70, color: "#6c92b8", player: { bond: 0, can_interact: true } },
-        { id: "p_cozy", kind: "person_cozy", name: "Sora", current_room_id: "home", activity: "read", x: 74, y: 34, furniture_id: "f_chair", color: "#d57a62", player: { bond: 0, can_interact: true } },
+        { id: "p_cozy", kind: "person_cozy", name: "Sora", current_room_id: "home", activity: "read", comfort: "cold", x: 74, y: 34, furniture_id: "f_chair", color: "#d57a62", player: { bond: 0, can_interact: true } },
         { id: "p_glasses", kind: "person_glasses", name: "Joon", current_room_id: "home", activity: "sit", x: 25, y: 28, furniture_id: "f_sofa", color: "#5ea49c", player: { bond: 0, can_interact: true } },
         { id: "r_cat", kind: "cat", name: "Nabi", current_room_id: "home", activity: "play", x: 52, y: 74, color: "#e5a365", player: { bond: 0, can_interact: true } },
         { id: "r_dog", kind: "dog", name: "Bori", current_room_id: "home", activity: "rest", x: 18, y: 72, color: "#c98b55", player: { bond: 0, can_interact: true } },
@@ -992,6 +992,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
         summary[id] = {
           eyes: entry.group.userData.rig?.eyes?.length ?? 0,
           legs: entry.group.userData.rig?.legs?.length ?? 0,
+          outfit: entry.group.userData.rig.outfit,
           book: Boolean(entry.group.userData.rig?.book),
           meshes,
         };
@@ -1003,6 +1004,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     assert.equal(info.p_casual.legs, 2);
     assert.ok(info.p_casual.meshes > 10);
     assert.equal(info.p_cozy.book, true);
+    assert.equal(info.p_cozy.outfit, "coat");
     assert.equal(info.r_shiba.legs, 4);
     assert.equal(info.r_fox.legs, 4);
     assert.equal(info.r_robot.legs, 2);
@@ -1036,6 +1038,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
         if (node.isMesh && node.material.visible) visibleBounds.union(new Box3().setFromObject(node, true));
       });
       return {
+        outfit: bed.userData.rig.outfit,
         sleepingHeight: visibleBounds.min.y,
         sleepingCenter: visibleBounds.getCenter(new Vector3()).sub(renderer.furnitureGroups.get("f_bed").group.position).toArray(),
         headDirection: new Vector3(0, 1, 0).applyQuaternion(bed.quaternion).toArray(),
@@ -1044,6 +1047,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
         desk: position("p_cozy", "f_desk"),
       };
     });
+    assert.equal(positions.outfit, "pajamas");
     assert.ok(positions.sleepingHeight > 0.28 && positions.sleepingHeight < 0.33, JSON.stringify(positions));
     assert.ok(Math.abs(positions.sleepingCenter[0]) < 0.03 && Math.abs(positions.sleepingCenter[2]) < 0.05, JSON.stringify(positions));
     assert.ok(positions.headDirection[0] > 0.99);

@@ -5,7 +5,7 @@ import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
-import { planResidentUpdates } from "../resident-diff.js";
+import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
@@ -168,7 +168,7 @@ export function addBlanket(group) {
 }
 
 export class SceneCharacterMethods {
-  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot) {
+  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null) {
     const g = new THREE.Group();
     const isPet = PET_KINDS.has(kind);
     const sleepTilt = sleeping && !isPet ? -Math.PI / 2 : 0;
@@ -183,13 +183,17 @@ export class SceneCharacterMethods {
     }
 
     const accentColor = color || DEFAULT_ACCENTS[kind] || "#6c92b8";
-    buildCharacterModel(this, g, kind, accentColor, { readingBook, x, z });
+    buildCharacterModel(this, g, kind, accentColor, { readingBook, x, z, outfit });
 
     // A book stays visible in the static pose when motion is reduced.
     if (readingBook && kind !== "mori" && !isPet) {
       const book = new THREE.Group();
-      book.position.set(0, kind === "robot" ? 0.15 : 0.17, 0.115);
-      book.rotation.x = -0.54;
+      // Seated human feet swing up in front of the knees, under the open cover.
+      const seatedReader = sitting && kind.startsWith("person_");
+      book.userData.seatedReader = seatedReader;
+      if (seatedReader) book.position.set(0, 0.214, 0.133);
+      else book.position.set(0, kind === "robot" ? 0.15 : 0.17, 0.115);
+      book.rotation.x = seatedReader ? -0.4 : -0.54;
       const cover = new THREE.MeshStandardMaterial({ color: "#32618e", roughness: 0.7 });
       const paper = new THREE.MeshStandardMaterial({ color: "#fff6da", roughness: 0.9 });
       const ink = new THREE.MeshStandardMaterial({ color: "#7d8a95" });
@@ -342,7 +346,7 @@ export class SceneCharacterMethods {
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       let built = change.kind === "move" ? existing
-        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot);
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member));
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       if (onBall && model && !PET_KINDS.has(member.kind)) {
@@ -465,7 +469,7 @@ export class SceneCharacterMethods {
         target.y = 0;
         furnitureId = undefined;
         seated = false;
-        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot);
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot, residentOutfit(member));
       } else if (!anchor) {
         goal = route.at(-1);
         const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);

@@ -313,6 +313,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : batteryLook && !sleeping ? -0.95 + chore * 0.05 * (index ? 1 : -1)
       : (reachOut || lookUp) && index === 1 && !sleeping ? (lookUp ? -0.55 + chore * 0.06 : -1.25 + chore * 0.08)
       : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
+      : activity === "read" && sitting && rig.book?.userData?.seatedReader ? -1.08
       : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
     if (activity === "shared_win") {
       arm.rotation.z = walking ? 0 : (index ? -1 : 1) * (0.48 + (motion && !focused ? Math.sin(time * 12) * 0.31 : 0));

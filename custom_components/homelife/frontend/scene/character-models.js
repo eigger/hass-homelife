@@ -183,11 +183,48 @@ function createSculptedHairGeometry(headR, style) {
   return geo;
 }
 
-function buildHuman(g, kind, accentColor) {
+// Paint each lathe panel directly so the garment shares the original silhouette.
+// Columns wrap from the front seam, rows run from hem to neckline.
+function patternedTorso(profile, outfit, fabricColor) {
+  const segments = 24;
+  const geometry = new THREE.LatheGeometry(profile, segments).toNonIndexed();
+  const colors = new Float32Array(geometry.attributes.position.count * 3);
+  const cream = new THREE.Color("#fff2d6");
+  const denim = new THREE.Color("#355272");
+  const trim = new THREE.Color("#c45b38");
+  let offset = 0;
+  for (let column = 0; column < segments; column++) {
+    const side = Math.min(column, segments - column - 1);
+    for (let row = 0; row < profile.length - 1; row++) {
+      let color = fabricColor;
+      if (outfit === "apron") {
+        if (row === 1 || (row === 2 && side < 4) || (row === 3 && side < 3) || (row === 4 && side === 2)) color = cream;
+        if (row === 2 && side < 2) color = trim;
+      } else if (outfit === "pajamas") {
+        color = column % 3 === 1 ? cream : fabricColor;
+      } else {
+        color = side === 0 || row === 4 ? cream : fabricColor;
+        if (row === 1) color = denim;
+      }
+      // Two triangles per panel, with independent colors across seams.
+      for (let i = 0; i < 6; i++) {
+        color.toArray(colors, offset);
+        offset += 3;
+      }
+    }
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function buildHuman(g, kind, accentColor, outfit) {
   const rig = g.userData.rig;
   const skinMat = stdMat(SKIN_TONES[kind] ?? "#fde2cb", 0.74, 0.01);
   const hairMat = stdMat(HAIR_COLORS[kind] ?? "#3d2d26", 0.78, 0.02, { side: THREE.DoubleSide });
+  rig.outfit = outfit;
   const outfitMat = stdMat(accentColor, 0.82);
+  if (outfit === "pajamas") outfitMat.color.lerp(new THREE.Color("#cedbff"), 0.55);
+  if (outfit === "coat") outfitMat.color.lerp(new THREE.Color("#355272"), 0.68);
   const creamMat = stdMat("#f8f3ea", 0.84);
   const pantColor = kind === "person_cozy" || kind === "person_relaxed"
     ? "#4d4b52"
@@ -196,8 +233,8 @@ function buildHuman(g, kind, accentColor) {
       : kind === "person_maker"
         ? "#485c72"
         : "#3e5573";
-  const pantMat = stdMat(pantColor, 0.84);
-  const shoeMat = stdMat(kind === "person_formal" ? "#26282e" : "#7a533e", 0.78);
+  const pantMat = stdMat(outfit === "pajamas" ? outfitMat.color : pantColor, 0.84);
+  const shoeMat = stdMat(outfit === "pajamas" ? accentColor : kind === "person_formal" ? "#26282e" : "#7a533e", 0.78);
 
   // Cute tapered chibi legs (first child is a disposable Mesh for resource tests)
   const legH = 0.128;
@@ -233,13 +270,21 @@ function buildHuman(g, kind, accentColor) {
     new THREE.Vector2(0.036, 0.264),
     new THREE.Vector2(0.0, 0.268),
   ];
-  addPart(g, new THREE.LatheGeometry(torsoProfile, 22), outfitMat, 0, 0, 0, { sz: 0.78 });
+  const torso = outfit ? patternedTorso(torsoProfile, outfit, outfitMat.color) : new THREE.LatheGeometry(torsoProfile, 22);
+  const fabric = outfit ? stdMat("#ffffff", 0.82, 0.02, { vertexColors: true }) : outfitMat;
+  addPart(g, torso, fabric, 0, 0, 0, { sz: 0.78 });
 
   // Short clean neck & collar
   addPart(g, new THREE.CylinderGeometry(0.022, 0.025, 0.034, 14), skinMat, 0, 0.272, 0.002, { cast: false, receive: false });
   addPart(g, new THREE.TorusGeometry(0.034, 0.009, 8, 18), creamMat, 0, 0.262, 0.002, { rx: Math.PI / 2, sy: 0.8 });
 
-  if (kind === "person_casual" || kind === "person_active") {
+  if (outfit === "coat") {
+    addPart(g, new THREE.TorusGeometry(0.046, 0.014, 8, 20), creamMat, 0, 0.247, 0, { rx: Math.PI / 2, sy: 0.8 });
+  } else if (outfit === "pajamas" || outfit === "apron") {
+    for (const side of [-1, 1]) {
+      addPart(g, new THREE.SphereGeometry(0.006, 8, 6), outfitMat, side * 0.032, 0.213, 0.042);
+    }
+  } else if (kind === "person_casual" || kind === "person_active") {
     addPart(g, new THREE.TorusGeometry(0.068 * torsoW, 0.0065, 8, 20), creamMat, 0, 0.142, 0, { rx: Math.PI / 2, sy: 0.78 });
   } else if (kind === "person_formal") {
     addPart(g, new THREE.ConeGeometry(0.022, 0.082, 10), creamMat, 0, 0.214, 0.044, { rx: Math.PI, sz: 0.42 });
@@ -261,7 +306,7 @@ function buildHuman(g, kind, accentColor) {
     const shoulder = new THREE.Group();
     shoulder.position.set(ax, 0.238, 0);
     shoulder.rotation.z = ax < 0 ? -0.22 : 0.22;
-    const armMat = kind === "person_maker" ? creamMat : outfitMat;
+    const armMat = !outfit && kind === "person_maker" ? creamMat : outfitMat;
     addPart(shoulder, new THREE.CapsuleGeometry(0.019, 0.06, 6, 12), armMat, 0, -0.042, 0);
     addPart(shoulder, new THREE.SphereGeometry(0.019, 12, 10), skinMat, 0, -0.084, 0.003);
     g.add(shoulder);
@@ -639,11 +684,11 @@ export const PROCEDURAL_CHARACTER_KINDS = [
   "fox",
 ];
 
-export function buildCharacterModel(ctx, g, kind, accentColor, { readingBook = false, x = 0, z = 0 } = {}) {
+export function buildCharacterModel(ctx, g, kind, accentColor, { readingBook = false, x = 0, z = 0, outfit = null } = {}) {
   if (kind === "mori") {
     buildMori(g, accentColor, readingBook);
   } else if (kind.startsWith("person_")) {
-    buildHuman(g, kind, accentColor);
+    buildHuman(g, kind, accentColor, outfit);
   } else if (kind === "robot") {
     buildRobot(g, accentColor);
   } else {
