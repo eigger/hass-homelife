@@ -1,10 +1,10 @@
 # HomeLife LLM API와 MCP 구현 에이전트 지침서
 
-2026-12-18 · MCP-01~05 완료 · 다음 선택 작업 MCP-06 · [설계와 도구 계약](MCP-DESIGN.md) · [저장소 지침](../AGENTS.md)
+2026-12-18 · MCP-01~06 완료 · 다음 선택 작업 MCP-07 · [설계와 도구 계약](MCP-DESIGN.md) · [저장소 지침](../AGENTS.md)
 
 ## 1. 복사해서 전달할 요청
 
-> docs/MCP-DESIGN.md와 docs/MCP-AGENT.md를 읽고 MCP-06을 진행해 주세요. MCP-05 복제본의 격리를 유지하면서 고정 시드·가상 시계·센서 입력과 실행 한도, 취소 시 정리부터 검증하세요.
+> docs/MCP-DESIGN.md와 docs/MCP-AGENT.md를 읽고 MCP-07을 진행해 주세요. 일상 요약과 가상 상호작용을 분리하고 승인·재검증·재요청 방지와 기기 제어 차단부터 검증하세요.
 
 묶음 구현을 요청받으면 지정한 단계까지 아래 순서로 진행한다. 설계 문서가 있다는 이유로 구현 완료로 표시하지 않는다. [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)의 우선순위 변경은 별도 결정이다.
 
@@ -60,15 +60,18 @@
 
 ## 7. MCP-05 · 격리 디버깅
 
-[복제본](../custom_components/homelife/diagnostic_clone.py)은 진단 JSON에서 방 ID, 욕구, 진행 사건만 복사한다. [도구 계약](MCP-DESIGN.md#격리-디버깅)에 따라 `create_clone`, `inspect_clone`, `set_needs`, `trigger_event`를 제공한다. MCP-06에 필요한 실행 상태와 가상 시계는 아직 없다. 실제 RoomRuntime이나 HA 객체를 복제본에 넣지 않는다.
+[복제본](../custom_components/homelife/diagnostic_clone.py)은 진단 JSON에서 방 ID, 욕구, 일과 입력과 진행 사건만 복사한다. [도구 계약](MCP-DESIGN.md#격리-디버깅)에 따라 `create_clone`, `inspect_clone`, `set_needs`, `trigger_event`를 제공한다. 실제 RoomRuntime이나 HA 객체를 복제본에 넣지 않는다.
 
 **MCP-05 검증 기록 (2026-12-18)** — [도구 테스트](../tests/components/homelife/test_llm_api.py)에서 소유자, 만료 경계, 교체·폐기, 자원 한도, 사건 충돌, 저장·서비스·방송 차단과 다음 정상 틱의 동등성을 확인했다. HA 2026.9.3과 2026.10.4의 공식 MCP 서버와 로컬 HA 테스트 클라이언트로 전용 URL과 HomeLife만 선택한 공용 URL에서 도구 14개 목록과 새 도구 4개 호출, 진단 해제와 재로드를 확인했다. 운영 로그인, 공용 다중 API와 읽기 전용 필터는 미검증이다.
 
-## 8. 후속 단계와 검증 인계
+## 8. MCP-06 · 시뮬레이션
+
+[하루 시뮬레이션](MCP-DESIGN.md#하루-시뮬레이션)은 고정 시드, UTC 가상 시계, 고정 날씨로 주민 한 명의 기본 일과를 비교한다. [도구 테스트](../tests/components/homelife/test_llm_api.py)에서 반복 재현, 시드와 날씨 차이, 욕구 편집, 실행 한도와 취소·교체·만료, 다음 정상 틱의 동등성을 확인했다. HA 2026.9.3과 2026.10.4 공식 MCP 서버와 로컬 HA 테스트 클라이언트로 전용 URL과 HomeLife 단독 공용 URL에서 도구 15개 목록, 복제본 생성과 하루 실행, 진단 해제와 재로드를 확인했다. 운영 로그인, 공용 다중 API와 읽기 전용 필터는 미검증이다.
+
+## 9. 후속 단계와 검증 인계
 
 | ID | 개별 요청 | 착수 전 확인 |
 |---|---|---|
-| MCP-06 | 같은 입력으로 하루를 반복 실행하고 분포를 비교한다 | 고정 시드와 가상 시계, 자원 한도와 취소 후 정리 |
 | MCP-07 | 일상 요약과 승인된 가상 상호작용을 제공한다 | 조회와 쓰기 분리, 미리보기·승인·재검증·재요청 방지, 기기 제어 차단 |
 
 - 새 테스트는 `tests/components/homelife/test_llm_api.py`부터 시작한다. 관련 pytest 후 공통 로직 변경 시 전체 pytest와 Ruff를 실행한다. 최소·현재 HA 환경을 모두 검증한다. 프런트 변경 시 `npm test`와 `npm run test:browser`도 실행한다.

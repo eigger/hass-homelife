@@ -42,7 +42,7 @@ from .direct_play import throw_site
 from .paper import plan_paper
 from .parcel import plan_parcel
 from .room_perception import normalize_temperature, normalize_weather
-from .routine import choose_activity, habit_slot, resident_room
+from .routine import choose_activity, habit_slot, resident_room, watch_weather
 from .signals import (
     alarm_ringing,
     calendar_phase,
@@ -77,9 +77,6 @@ LEISURE_ACTIVITIES = {
     "table": "play",
 }
 
-# Two 55-second slots at home every 11 minutes in wet weather.
-WEATHER_WATCH_PERIOD = 12
-WEATHER_WATCH_START = 10
 WINDOW_STAND_BACK = 0.55
 # Allow the widest resident (fox) to turn and watch without overlapping a peer.
 WATCH_RADIUS = 0.25
@@ -2725,10 +2722,7 @@ class SnapshotMixin:
                     activity, target_item, calendar_step = notice
                     reason = "notice"
                 elif (
-                    routine == "rest"
-                    and room_windows
-                    and slot % WEATHER_WATCH_PERIOD >= WEATHER_WATCH_START
-                    and weather in ("rainy", "pouring", "snowy", "snowy-rainy")
+                    routine == "rest" and room_windows and watch_weather(slot, weather)
                 ):
                     activity = "window"
                     reason = "weather"

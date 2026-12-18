@@ -1,5 +1,6 @@
 """Exercise HomeLife access through HA's LLM API registry."""
 
+import asyncio
 import json
 from contextlib import contextmanager
 from copy import deepcopy
@@ -237,7 +238,7 @@ async def test_world(api, entry, hass):
     info = await _read(api, "get_diagnostics")
     revision = info["revision"]
     assert info["data"]["ready"]
-    assert len(info["data"]["features"]) == 14
+    assert len(info["data"]["features"]) == 15
     for tool in api.tools:
         schema = to_openapi(
             tool.parameters,
@@ -380,6 +381,9 @@ async def test_reads_leave_next_tick_unchanged(api, hass, entry, freezer):
                 if tool.name == "create_clone":
                     clone_id = result["data"]["clone_id"]
                     arguments.update(
+                        simulate=dict(
+                            clone_id=clone_id, resident_id=who, seed=0, weather="rainy"
+                        ),
                         inspect_clone=dict(clone_id=clone_id),
                         set_needs=dict(
                             clone_id=clone_id, resident_id=who, needs={"energy": 0}
@@ -738,7 +742,8 @@ async def test_clone_edits(api, entry, hass, freezer):
     for tool in api.tools:
         if hasattr(llm, "ToolAnnotations"):
             assert tool.annotations.read_only == (
-                tool.name not in {"create_clone", "set_needs", "trigger_event"}
+                tool.name
+                not in {"create_clone", "set_needs", "trigger_event", "simulate"}
             )
     with _block_updates(hass, entry):
         clone = await _read(api, "create_clone", revision=original.revision)
@@ -861,3 +866,115 @@ async def test_clone_capacity_and_detachment(api, entry):
     copies.create("0", room.observation, now)
     copies.prune(now + TTL)
     assert not copies._copies
+
+
+@pytest.fixture
+async def scenario(api, entry):
+    room = entry.runtime_data
+    who = room.async_add_resident("Buddy", "person_casual", "home")
+    _tick(room)
+    clone = (await _read(api, "create_clone"))["data"]
+    return dict(clone_id=clone["clone_id"], resident_id=who, seed=7, weather="rainy")
+
+
+async def test_simulation(api, scenario, freezer):
+    target = {key: scenario[key] for key in ("clone_id", "resident_id")}
+    await _read(api, "set_needs", **target, needs=dict(energy=100, hunger=100, fun=100))
+    before = await _read(api, "inspect_clone", **target)
+    daily = await _read(api, "simulate", **scenario, revision=before["revision"])
+    freezer.tick(timedelta(seconds=60))
+    assert daily == await _read(api, "simulate", **scenario)
+    assert before == await _read(api, "inspect_clone", **target)
+    data = daily["data"]
+    assert data["start"] == daily["observed_at"][:10] + "T00:00:00+00:00"
+    assert sum(data["activity_counts"].values()) == data["steps"] == 96
+    assert data["step_seconds"] == 900
+    assert data["activity_counts"]["window"] > 0
+    variants = [
+        (await _read(api, "simulate", **(scenario | {"seed": seed}), steps=1))["data"][
+            "activity_counts"
+        ]
+        for seed in range(12)
+    ]
+    assert variants.count({"window": 1}) == 2
+    dry = await _read(api, "simulate", **(scenario | {"weather": "sunny"}))
+    assert "window" not in dry["data"]["activity_counts"]
+    await _read(api, "set_needs", **target, needs={"energy": 0})
+    short = (await _read(api, "simulate", **scenario, steps=1, start_hour=12))["data"]
+    assert short["activity_counts"] == {"sleep": 1}
+    assert short["final_needs"]["energy"] == 4.5
+    assert short["end"].endswith("T12:15:00+00:00")
+
+
+async def test_simulation_inputs(api, scenario):
+    for change in (
+        {"steps": 0},
+        {"steps": True},
+        {"seed": False},
+        {"seed": -1},
+        {"start_hour": 24},
+        {"weather": "sensor.private"},
+        {"service": "light.turn_on"},
+    ):
+        with pytest.raises(HomeAssistantError, match="invalid_arguments"):
+            await _read(api, "simulate", **(scenario | change))
+    with pytest.raises(HomeAssistantError, match="revision_changed"):
+        await _read(api, "simulate", **scenario, revision="old")
+    with pytest.raises(HomeAssistantError, match="not_found"):
+        await _read(api, "simulate", **(scenario | {"resident_id": "unknown"}))
+    with pytest.raises(HomeAssistantError, match="simulation_limit"):
+        await _read(api, "simulate", **scenario, steps=97)
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(api, "simulate", **scenario)
+
+
+@pytest.mark.parametrize("action", ["cancel", "replace", "timeout", "expire"])
+async def test_simulation_cleanup(api, scenario, action, monkeypatch, freezer, hass):
+    from custom_components.homelife import diagnostic_clone
+
+    user = await hass.auth.async_create_user("Other", group_ids=["system-admin"])
+    other = await llm.async_get_api(hass, DOMAIN, _context(Context(user_id=user.id)))
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(other, "simulate", **scenario)
+    if action == "expire":
+        freezer.tick(timedelta(minutes=5, milliseconds=-100))
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    replay = diagnostic_clone.replay
+
+    async def pause(*args):
+        entered.set()
+        await resume.wait()
+        return await replay(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(diagnostic_clone, "replay", pause)
+        if action == "timeout":
+            patch.setattr(diagnostic_clone, "MAX_SECONDS", 0)
+        task = asyncio.create_task(_read(api, "simulate", **scenario))
+        await entered.wait()
+        if action == "cancel":
+            token = (await _read(other, "create_clone"))["data"]["clone_id"]
+            with pytest.raises(HomeAssistantError, match="simulation_limit"):
+                await _read(other, "simulate", **(scenario | {"clone_id": token}))
+            with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+                await _read(other, "inspect_clone", clone_id=token)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        elif action == "timeout":
+            with pytest.raises(HomeAssistantError, match="simulation_limit"):
+                await task
+        else:
+            if action == "expire":
+                freezer.tick(timedelta(milliseconds=100))
+            else:
+                replacement = (await _read(api, "create_clone"))["data"]["clone_id"]
+            resume.set()
+            with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+                await task
+    with pytest.raises(HomeAssistantError, match="clone_unavailable"):
+        await _read(api, "inspect_clone", clone_id=scenario["clone_id"])
+    if action != "replace":
+        replacement = (await _read(api, "create_clone"))["data"]["clone_id"]
+    await _read(api, "simulate", **(scenario | {"clone_id": replacement}))
