@@ -177,6 +177,7 @@ class RoomRuntime(
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
         self.diagnostics_enabled = False
+        self.decision_history.clear()
         self.observation = None
         if self._forecast_task is not None:
             self._forecast_task.cancel()
@@ -464,7 +465,10 @@ class RoomRuntime(
         previous_talk = self.conversations.dump()
         self._advance_events(now)
         turn = ConversationTurn()
-        plans = self._advance_world(now, conversation_turn=turn, event_tick=True)
+        decisions = {} if self.diagnostics_enabled else None
+        plans = self._advance_world(
+            now, conversation_turn=turn, event_tick=True, decisions=decisions
+        )
         balls = self._ball_opportunities(now, plans)
         sites = self._event_opportunities(now)
         if balls:
@@ -505,7 +509,7 @@ class RoomRuntime(
         self._update_requests(now)
         if self.diagnostics_enabled:
             try:
-                self.observation = observe(self, now, plans)
+                self.observation = observe(self, now, plans, decisions)
             except KeyError, TypeError, ValueError, OverflowError:
                 # Optional historical data must never interrupt the world clock.
                 self.observation = None

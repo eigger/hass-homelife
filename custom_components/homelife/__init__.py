@@ -126,6 +126,7 @@ async def _update_diagnostics(hass: HomeAssistant, entry: HomeLifeConfigEntry) -
     runtime.diagnostics_enabled = entry.options.get(CONF_DIAGNOSTICS) is True
     if not runtime.diagnostics_enabled:
         runtime.observation = None
+        runtime.decision_history.clear()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HomeLifeConfigEntry) -> bool:

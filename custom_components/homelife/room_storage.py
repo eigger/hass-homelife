@@ -73,6 +73,7 @@ class StorageMixin:
     @callback
     def _initialize_world(self, preset: WorldPreset) -> None:
         """Initialize the layout and the state owned by this world."""
+        self.decision_history: dict[str, list[dict]] = {}
         minimal = preset == WorldPreset.MINIMAL
         self.world_id: str | None = uuid4().hex
         self.apartment = Apartment.starter(minimal=minimal)

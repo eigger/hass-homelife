@@ -258,6 +258,7 @@ class ResidentsMixin:
         schedule_save: bool = True,
         conversation_turn=None,
         event_tick: bool = False,
+        decisions=None,
     ) -> list[dict]:
         """Advance social ties, needs, activity plans, seasons and memories to now."""
         self._record_season(now, schedule_save=schedule_save)
@@ -297,6 +298,7 @@ class ResidentsMixin:
                 update_plan=True,
                 conversation_turn=conversation_turn,
                 event_tick=event_tick,
+                decisions=decisions,
             )
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
