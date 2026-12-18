@@ -1,6 +1,6 @@
 # HomeLife LLM API와 MCP 설계
 
-2026-12-18 · MCP-01~03 구현 완료 · MCP-04~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
+2026-12-18 · MCP-01~04 구현 완료 · MCP-05~07 미구현 · [구현 지침서](MCP-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
 
 ## 1. 목표와 첫 검증 장면
 
@@ -50,9 +50,9 @@ HA에서 HomeLife 진단을 켜고 공식 MCP 통합을 추가한다. 관리자 
 
 ## 4. 도구 계약
 
-MCP-01~03의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. 이름은 검색에만 쓰며 최종 대상은 HomeLife 내부 ID로 선택한다.
+MCP-01~04의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 공통 조회 인자만 허용한다. 이름은 검색에만 쓰며 최종 대상은 HomeLife 내부 ID로 선택한다.
 
-- 월드 조회 6개와 `explain_behavior`는 선택 인자 `revision`을 받는다. 목록은 `limit`(1~50)과 `cursor`를 받는다. `data.items` 다음 페이지는 같은 필터에 `data.next_cursor`를 `cursor`로 전달한다. 마지막 페이지에서는 null이다.
+- `get_diagnostics`를 제외한 모든 도구는 선택 인자 `revision`을 받는다. 목록은 `limit`(1~50)과 `cursor`를 받는다. `data.items` 다음 페이지는 같은 필터에 `data.next_cursor`를 `cursor`로 전달한다. 마지막 페이지에서는 null이다.
 - `get_world`의 방 좌표는 평면도 단위, 가구와 주민 좌표는 방 안의 백분율이다. 주민의 방 필터는 현재 방 기준이다. 별도 이름이 없는 가구는 종류를 표시한다.
 - `get_memories`의 `since`는 시간대가 있는 ISO 8601 시각을 포함해 조회한다. `start`와 `end`는 페이지 분할 전 해당 기록의 양 끝 시각이다. 보존 기록이 없거나 요청이 가장 오래된 기록보다 앞서면 `truncated=true`다. 반복해서 요약된 기억은 마지막 발생 시각을 쓴다. 기록 사이의 연속성은 보장하지 않는다.
 - `get_events`는 재발 제한을 `phase=cooldown`으로 구분한다. `get_relationships`의 `affinity_seconds`는 함께 보낸 누적 초, `last_interaction`은 보존된 두 주민의 최근 공동 기록이다. `get_bindings`의 `stale`은 온도계에 적용하며 판정 대상이 아니면 null이다.
@@ -69,6 +69,15 @@ MCP-01~03의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 | MCP-03 | `explain_behavior(resident_id, decision_id?)` | 마지막 또는 지정한 결정의 선택·거절 근거, 평가 순서와 기록 공백 |
 | MCP-04 | `get_occupancy(room_id?, furniture_id?)` | 좌석별 점유·예약 주체와 출처, 물어오기·WE-05·직접 놀이 구별 |
 | MCP-04 | `validate_world(room_id?)` | 잘못된 참조, 중복 점유, 만료된 예약을 코드·관련 ID·근거와 함께 반환 |
+
+### 점유와 무결성
+
+[점유 진단](../custom_components/homelife/diagnostic_occupancy.py)은 정상 틱에서 확정된 목표와 예약을 읽는다. 브라우저의 이동 성공 여부와 실제 도착 시각은 검사하지 않는다.
+
+- `get_occupancy`는 빈 자리도 포함해 가구별로 0부터 시작하는 `seat_index`마다 한 행을 반환한다. `room_id`는 가구 배치 기준이다. 소파 전체를 쓰면 양쪽에 같은 주민이 표시된다.
+- `occupants`에는 주민 ID와 활동, 출처(`plan`, `ball_play`, `pet_play`)가 담긴다. 공놀이와 교감은 단계와 상대 ID도 제공한다. 서로를 가리키는 추격·투척, 물어오기·대기, 교감 한 쌍은 한 자리를 공유할 수 있다.
+- `reservations`에는 WE-05(`sofa_event`)와 직접 놀이(`direct_throw`)가 예약한 공의 반려동물 ID와 만료 시각이 담긴다. WE-05는 사건 ID와 소파 ID, 역할도 제공한다. 관찰 시각이 시작 이상, 종료 미만인 예약만 표시한다. 재발 제한은 예약이 아니다.
+- `validate_world`는 없는 참조(`invalid_reference`), 범위를 벗어난 좌석(`invalid_seat`), 같은 자리의 점유·예약 충돌(`duplicate_occupancy`), 만료 후 남은 예약(`expired_reservation`)을 관련 ID와 함께 보고한다. 문제가 없으면 `items`가 비어 있다. 원본은 수정하지 않는다.
 
 ### 행동 설명 예시
 

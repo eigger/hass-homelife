@@ -90,6 +90,16 @@ _TOOLS = (
         {**_REVISION, **_RESIDENT, vol.Optional("decision_id"): _TEXT},
     ),
     (
+        "get_occupancy",
+        "List furniture seats, occupants and active reservations by room or furniture ID. Use explain_behavior for past decisions.",
+        {**_ROOM, vol.Optional("furniture_id"): _TEXT},
+    ),
+    (
+        "validate_world",
+        "List invalid references, seat conflicts and expired reservations by optional room ID. Does not repair the world.",
+        _ROOM,
+    ),
+    (
         "get_events",
         "List active scenes and cooldowns with UTC expiry, optionally by room ID and event kind.",
         {**_ROOM, vol.Optional("kind"): _TEXT},
