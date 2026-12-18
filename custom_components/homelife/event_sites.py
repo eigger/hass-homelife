@@ -39,11 +39,12 @@ def _crosses(start, end, blocker):
     return True
 
 
-def clear_sites(home, space, lamp, sites, origin=None, *, desk=None):
+def clear_sites(home, space, lamp, sites, origin=None, *, desk=None, ignore=None):
     blockers = []
     for item in (*home.furniture.values(), lamp):
         if (
             not item
+            or item is ignore
             or item.room_id != space.id
             or home._placement_layer(item.kind) != "floor"
         ):

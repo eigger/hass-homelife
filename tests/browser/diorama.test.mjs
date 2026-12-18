@@ -2079,6 +2079,55 @@ test("virtual parcel opens, a cat settles in and expiry removes only the parcel"
   }
 });
 
+test("the same toy ball moves under the sofa and returns without moving its anchor", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const { state, publish, calls } = window.fixture;
+      const scene = document.querySelector("homelife-panel").diorama.renderer;
+      const initialCalls = calls.length;
+      const world = state.apartment;
+      world.furniture_sizes = { sofa: [42, 24], pet_ball: [6, 6] };
+      world.furniture = [
+        { id: "sofa", kind: "sofa", room_id: "home", x: 50, y: 20 },
+        { id: "toy", kind: "pet_ball", room_id: "home", x: 50, y: 85 },
+      ];
+      const [cat, mori] = world.residents;
+      for (const member of [cat, mori]) Object.assign(member, { activity: "rest", current_room_id: "home",
+        furniture_id: null, furniture_kind: null, event_id: "rescue", event_role: member === cat ? "companion" : "lead" });
+      const event = { id: "rescue", kind: "ball", room: "home", target: "toy",
+        phase: "active", started: 100, ends: 400, offset: [2, .94] };
+      state.events = { active: [event], traces: [] };
+      state.event_time = 110;
+      const draw = () => { publish(); scene.render(performance.now(), 0, false); };
+      draw();
+      const ball = () => scene.furnitureGroups.get("toy").group;
+      const mesh = ball().userData.ballMesh;
+      const origin = ball().position.clone();
+      const under = Math.abs(mesh.position.z + 1.61) < .001;
+      const pose = () => scene.residentGroups.get(cat.id).group.userData.rig.parcelPose;
+      const paw = pose();
+      event.phase = "returning";
+      event.ends = 113;
+      draw();
+      const cheer = pose();
+      state.events.active = [];
+      for (const member of [cat, mori]) member.event_id = member.event_role = null;
+      draw();
+      return { under, paw, cheer, restored: mesh === ball().userData.ballMesh && mesh.position.z === 0 &&
+        origin.equals(ball().position) && !pose(), calls: calls.length - initialCalls };
+    });
+    assert.deepEqual(result, { under: true, paw: "paw", cheer: "cheer", restored: true, calls: 0 });
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a windblown note leaves the manuscript and lights-out book intact", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

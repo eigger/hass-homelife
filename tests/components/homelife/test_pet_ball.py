@@ -483,3 +483,146 @@ def test_runs_are_repeatable(hass):
         assert {k: tuple(v[key] for key in KEYS) for k, v in one.items()} == {
             k: tuple(v[key] for key in KEYS) for k, v in two.items()
         }
+
+
+def _sofa_game(hass):
+    runtime = _runtime(hass, [_pet("d"), _person("p")], ("pet_ball", "sofa"))
+    home = runtime.apartment
+    home.furniture[BALL].x, home.furniture[BALL].y = 50, 85
+    home.furniture["sofa1"].y = 20
+    return runtime
+
+
+def _start_sofa_game(runtime, now):
+    from custom_components.homelife.world_events import WorldEvents
+
+    pet = dict(id="d", current_room_id="home", furniture_id=BALL, x=50, y=85)
+    for step in ("chase", "fetch"):
+        assert not runtime._ball_opportunities(now - TICK, [dict(pet, ball_step=step)])
+    sites = runtime._ball_opportunities(now, [pet])
+    assert len(sites) == 1
+    assert not runtime._ball_opportunities(now, [pet])
+    for i in range(1000):
+        state = WorldEvents()
+        state.offer(runtime.apartment, str(i), now, sites)
+        if state.active:
+            runtime.events = state
+            return state.active[0]
+    raise AssertionError("no sofa ball")
+
+
+def test_sofa_ball_timeout_and_restore(hass):
+    from custom_components.homelife.world_events import WorldEvents
+
+    runtime = _sofa_game(hass)
+    home = runtime.apartment
+    now = _at(12)
+    original = home.furniture[BALL].x, home.furniture[BALL].y
+    scene = _start_sofa_game(runtime, now)
+    assert runtime.events.cooldowns[f"ball:{BALL}"] == now + 86400
+    saved = runtime.events.dump()
+    runtime.events = WorldEvents.restore(saved, home, now + 10)
+    assert runtime.events.active[0].id == scene.id
+    for tick in range(1, 6):
+        views = _evaluate(runtime, now + tick * TICK, update_plan=True)
+        assert not any(v["ball_step"] for v in views.values())
+    runtime._advance_events(now + 300)
+    assert not runtime.events.active and not runtime.memories
+    assert original == (home.furniture[BALL].x, home.furniture[BALL].y)
+    assert any(v["ball_step"] for v in _run(runtime, now + 330, 30)["d"])
+    for target in (BALL, "sofa1"):
+        item = home.furniture[target]
+        item.x += 1
+        assert not WorldEvents.restore(saved, home, now + 20).active
+        item.x -= 1
+        del home.furniture[target]
+        assert not WorldEvents.restore(saved, home, now + 20).active
+        home.furniture[target] = item
+    del home.residents["d"]
+    assert not WorldEvents.restore(saved, home, now + 20).active
+
+
+def test_sofa_ball_help(hass, monkeypatch):
+    from datetime import UTC
+
+    from custom_components.homelife import room
+
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.fromtimestamp(now, UTC))
+    now = _at(12)
+    runtime = _sofa_game(hass)
+    scene = _start_sofa_game(runtime, now)
+    now += 5
+    runtime._tick(dt_util.utcnow())
+    assert scene.roles == {"lead": "p", "companion": "d"}
+    assert not runtime.memories
+    restored = type(runtime.events).restore(
+        runtime.events.dump(), runtime.apartment, now + 1
+    )
+    assert restored.active[0].roles == scene.roles
+    assert restored.active[0].approaching is None
+    now += 15
+    runtime._tick(dt_util.utcnow())
+    runtime._tick(dt_util.utcnow())
+    assert scene.phase == "returning"
+    (memory,) = runtime.memories
+    assert memory["kind"] == "ball_help" and memory["resident_ids"] == ["p", "d"]
+    for member in runtime.apartment.residents.values():
+        assert memory["id"] in member.relationship["shared"]
+    now += 3
+    runtime._tick(dt_util.utcnow())
+    assert not runtime.events.active
+
+
+def test_sofa_ball_only_on_real_end_and_clear_path(hass):
+    runtime = _sofa_game(hass)
+    home = runtime.apartment
+    now = _at(12)
+    del home.residents["p"]
+    home.residents["d"].fun = 10
+    views = runtime._advance_world(now, schedule_save=False)
+    assert any(v["ball_step"] == "roll" for v in views)
+    assert not runtime._ball_opportunities(now, views)
+    assert not runtime._ball_opportunities(now + 1, views)
+    home.residents["d"].fun = 95
+    now += TICK
+    views = runtime._advance_world(now, schedule_save=False)
+    assert not any(v["ball_step"] for v in views)
+    assert runtime._ball_opportunities(now, views)
+
+    pet = dict(id="d", current_room_id="home", furniture_id=BALL, x=50, y=85)
+    for step in ("chase", "roll"):
+        assert not runtime._ball_opportunities(now, [dict(pet, ball_step=step)])
+        if step == "chase":
+            assert not runtime._ball_opportunities(now + 1, [pet])
+    home.furniture["block"] = Furniture("block", "home", "desk", 50, 60)
+    assert not runtime._ball_opportunities(now + 1, [pet])
+    del home.furniture["block"]
+    assert not runtime._ball_opportunities(now, [dict(pet, ball_step="roll")])
+    home.residents["d"].kind = "person_casual"
+    assert not runtime._ball_opportunities(now + 1, [pet])
+
+
+def test_sofa_ball_queries_interruption_and_departure(hass):
+    now = _at(12)
+    runtime = _sofa_game(hass)
+    scene = _start_sofa_game(runtime, now)
+    now += 5
+    runtime._advance_events(now)
+    before = runtime.events.dump()
+    for _ in range(2):
+        plans = runtime._advance_world(now, schedule_save=False)
+        assert not any(p.get("event_role") for p in plans)
+    assert runtime.events.dump() == before
+    for member in runtime.apartment.residents.values():
+        member.planned_activity = None
+    plans = runtime._advance_world(now, schedule_save=False, event_tick=True)
+    assert not runtime.events.confirm(now, plans)
+    assert scene.approaching == now
+    runtime.apartment.residents["p"].hunger = 5
+    plans = runtime._advance_world(now + 15, schedule_save=False, event_tick=True)
+    assert not runtime.events.confirm(now + 15, plans)
+    assert scene.approaching is None and not runtime.memories
+    runtime.apartment.residents["d"].room_id = "other"
+    runtime._advance_events(now + 16)
+    assert not runtime.events.active

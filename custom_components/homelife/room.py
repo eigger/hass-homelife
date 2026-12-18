@@ -22,9 +22,10 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import feelings
+from . import feelings, sofa_ball
 from .const import (
     DOMAIN,
+    PET_KINDS,
     ROOM_ID,
     SIGNAL_ROOM,
     WorldPreset,
@@ -319,7 +320,7 @@ class RoomRuntime(
     def _advance_events(self, now: float) -> None:
         """Settle expired scenes without inventing actions during downtime."""
         for scene in self.events.advance(self.apartment, now, lamp=self._placed_lamp()):
-            if scene.kind in ("paper", "rainbow"):
+            if scene.kind in ("paper", "rainbow", "ball"):
                 continue
             witness = next(
                 (
@@ -341,6 +342,58 @@ class RoomRuntime(
                 event=f"resident_saw_{scene.kind}",
                 detail=scene.id,
             )
+
+    def _ball_opportunities(self, now, plans):
+        """Only consecutive server plans can establish the end of real play."""
+        home = self.apartment
+        slot = int(now // 55)
+        current = {plan["id"]: plan for plan in plans}
+        playing = {}
+        for plan in plans:
+            if plan.get("ball_step") in ("roll", "chase", "fetch"):
+                ball = home.furniture[plan["furniture_id"]]
+                playing[ball.id] = (
+                    slot,
+                    plan["id"],
+                    plan["ball_step"],
+                    ball.room_id,
+                    ball.x,
+                    ball.y,
+                )
+        previous, self._last_ball_plays = self._last_ball_plays, playing
+        for scene in self.events.active.copy():
+            if (
+                scene.kind == "ball"
+                and current.get(scene.ball["pet"], {}).get("current_room_id")
+                != scene.room
+            ):
+                self.events.active.remove(scene)
+        sites = []
+        for target, (before, who, step, room, x, y) in previous.items():
+            ball = home.furniture.get(target)
+            pet = current.get(who)
+            if (
+                target in playing
+                or step == "chase"
+                or not 0 <= slot - before <= 1
+                or not ball
+                or (ball.room_id, ball.x, ball.y) != (room, x, y)
+                or not pet
+                or home.residents[who].kind not in PET_KINDS
+                or pet["current_room_id"] != room
+                or pet.get("ball_step")
+                or self._onboarding_pinned(home.residents[who])
+            ):
+                continue
+            site = sofa_ball.candidate(home, ball, pet, plans, self._placed_lamp())
+            if site:
+                edge, data = site
+                sites.append(
+                    Opportunity(
+                        "ball", room, target, edge, f"{before}:{who}", now, data
+                    )
+                )
+        return sites
 
     def _confirm_rainbow(self, now, plans):
         """Observe existing window plans without assigning a role or moving anyone."""
@@ -395,8 +448,11 @@ class RoomRuntime(
         # admits opportunities and confirms reactions.
         before = self.events.dump()
         self._advance_events(now)
-        plans = self._advance_world(now)
+        plans = self._advance_world(now, event_tick=True)
+        balls = self._ball_opportunities(now, plans)
         sites = self._event_opportunities(now)
+        if balls:
+            sites = balls + (sites or [])
         if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
         if self.events.active:
@@ -409,6 +465,11 @@ class RoomRuntime(
             pickups = self.events.confirm(now, eligible)
             for scene in pickups:
                 actor = self.apartment.residents[scene.roles["lead"]]
+                if scene.kind == "ball":
+                    self._remember(
+                        actor, "ball_help", now, scene.room, partner=scene.ball["pet"]
+                    )
+                    continue
                 self._log_journal(
                     now,
                     resident_id=actor.id,

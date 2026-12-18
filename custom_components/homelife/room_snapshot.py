@@ -50,6 +50,7 @@ from .signals import (
     mail_waiting,
     mailbox_usable,
 )
+from .sofa_ball import plan_ball
 from .world_events import Opportunity
 
 LEISURE_PREFERENCES = {
@@ -1390,9 +1391,13 @@ class SnapshotMixin:
                 )
                 break
 
-    def _plan_residents(self, now: float) -> list[dict[str, Any]]:
+    def _plan_residents(
+        self, now: float, *, event_tick: bool = False
+    ) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
-        return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
+        return self._evaluate_residents(
+            now, self._lit_rooms(), update_plan=True, event_tick=event_tick
+        )
 
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
@@ -1410,6 +1415,7 @@ class SnapshotMixin:
         *,
         update_plan: bool,
         parcel_candidates=None,
+        event_tick=False,
     ) -> list[dict[str, Any]]:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
@@ -1422,6 +1428,7 @@ class SnapshotMixin:
                 lit_rooms,
                 update_plan=update_plan,
                 parcel_candidates=parcel_candidates,
+                event_tick=event_tick,
             )
         finally:
             self._bound_cache = None
@@ -1433,6 +1440,7 @@ class SnapshotMixin:
         *,
         update_plan: bool,
         parcel_candidates=None,
+        event_tick=False,
     ) -> list[dict[str, Any]]:
         """Evaluate every resident (the bindings are grouped by the caller)."""
         temp_readings = self._room_temperature_readings(now)
@@ -1641,10 +1649,15 @@ class SnapshotMixin:
         # just before. Pets give their step as they are
         # evaluated and the persons who were playing claim them afterwards, so nobody is
         # evaluated in a different order for the ball.
+        hidden_balls = {
+            s.target
+            for s in self.events.active
+            if s.kind == "ball" and s.started <= now < s.ends
+        }
         balls = {
             item.id: item
             for item in self.apartment.furniture.values()
-            if item.kind == PET_BALL
+            if item.kind == PET_BALL and item.id not in hidden_balls
         }
         ball_log = getattr(self, "_ball_log", None) if balls else None
         ball_frozen = ball_log is not None and ball_log["slot"] == slot_base
@@ -2551,7 +2564,7 @@ class SnapshotMixin:
             ):
                 ball_role = self._ball_offer(
                     member,
-                    room_items,
+                    (item for item in room_items if item.id in balls),
                     current_room_id,
                     seats,
                     ball_frozen,
@@ -3536,6 +3549,17 @@ class SnapshotMixin:
                 room, box = site
                 parcel_candidates.append(Opportunity("parcel", room, room, box))
         for scene in self.events.active:
+            if scene.kind == "ball" and scene.started + 5 <= now < scene.ends:
+                plan_ball(
+                    self.apartment,
+                    self._placed_lamp(),
+                    awake,
+                    urgent,
+                    result,
+                    scene,
+                    update_plan,
+                    event_tick,
+                )
             if (
                 scene.kind == "paper"
                 and scene.phase in ("active", "collecting", "returning")

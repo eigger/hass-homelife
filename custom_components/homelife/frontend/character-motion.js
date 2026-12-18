@@ -186,7 +186,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
     head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
     if (!curled) {
-      if (active && (rig.parcelPose === "sniff" || rig.parcelPose === "paw")) {
+      if (active && rig.parcelPose === "cheer") {
+        head.rotation.set(-.36 + (motion ? Math.sin(time * 10) * .15 : 0), 0, .18);
+        body.rotation.x = -.16;
+      } else if (active && (rig.parcelPose === "sniff" || rig.parcelPose === "paw")) {
         head.position.set(0, .157, .12);
         head.rotation.set(.52 + (motion ? Math.sin(time * 8) * .09 : 0), 0, 0);
       } else if (active && activity === "groom") head.rotation.set(0.72 + chore * 0.22, -0.55, 0.22);
