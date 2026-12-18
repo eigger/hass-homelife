@@ -13,6 +13,18 @@
       "single_instance_allowed": "HomeLife is already set up."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "diagnostics": "Allow LLM and MCP diagnostics for administrators"
+        },
+        "data_description": {
+          "diagnostics": "Agents connected as active administrators can check whether diagnostics are ready."
+        }
+      }
+    }
+  },
   "selector": {
     "world_preset": {
       "options": {
