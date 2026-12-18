@@ -2367,3 +2367,39 @@ test("panel auto camera frames a bird, hands off mid-flight and respects reduced
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test("resident conversation joins mid-reply and yields to the card", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const view = document.querySelector("homelife-panel").diorama;
+      state.event_time = 106;
+      const conversation = {id:"visit", speaker:"cat1", listener:"mori", key:"talk_bird_reply", started:104, ends:108};
+      for (const r of state.apartment.residents) Object.assign(r, {
+        current_room_id:"kitchen", activity:"rest", name:"Nabi".repeat(20),
+        social_peer_id:r.id === "cat1" ? "mori" : "cat1", conversation,
+      });
+      publish();
+      const scene = view.renderer;
+      const now = performance.now();
+      scene.render(now, 0, false);
+      view.updateFloatingOverlays(now);
+      const el = view.thoughtEl;
+      const text = el.textContent;
+      const fits = !el.hidden && el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+      const speakers = ["cat1", "mori"].map(id => scene.residentGroups.get(id).group.userData.rig.lineSpeaker);
+      view.residentCardOpen = true;
+      view.updateFloatingOverlays(now);
+      return {text, fits, speakers, dismissed:el.hidden || el.textContent !== text};
+    });
+    assert.deepEqual(result, {text:"I’d love to see it too!", fits:true, speakers:[true,false], dismissed:true});
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

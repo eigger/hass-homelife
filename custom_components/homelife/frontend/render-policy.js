@@ -21,10 +21,10 @@ export function overlayRect(x, y, width, height) {
   return { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y };
 }
 
-export function thoughtPosition(x, y, width, height, obstacles) {
+export function thoughtPosition(x, y, width, height, obstacles, w = 22, h = 22) {
   for (const [dx, dy] of [[0, -8], [28, -8], [-28, -8], [0, -36], [28, -36], [-28, -36], [0, 26]]) {
-    const px = x + dx, py = y + dy;
-    if (bubbleFits(px, py, 22, 22, width, height, obstacles)) return { x: px, y: py };
+    const px = w === 22 ? x + dx : Math.max(w / 2, Math.min(width - w / 2, x + dx)), py = y + dy;
+    if (bubbleFits(px, py, w, h, width, height, obstacles)) return { x: px, y: py };
   }
   return null;
 }

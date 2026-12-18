@@ -1410,6 +1410,7 @@ class SnapshotMixin:
         *,
         update_plan: bool,
         parcel_candidates=None,
+        conversation_turn=None,
     ) -> list[dict[str, Any]]:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
@@ -1422,6 +1423,7 @@ class SnapshotMixin:
                 lit_rooms,
                 update_plan=update_plan,
                 parcel_candidates=parcel_candidates,
+                conversation_turn=conversation_turn,
             )
         finally:
             self._bound_cache = None
@@ -1433,6 +1435,7 @@ class SnapshotMixin:
         *,
         update_plan: bool,
         parcel_candidates=None,
+        conversation_turn=None,
     ) -> list[dict[str, Any]]:
         """Evaluate every resident (the bindings are grouped by the caller)."""
         temp_readings = self._room_temperature_readings(now)
@@ -2688,6 +2691,41 @@ class SnapshotMixin:
                 elif update_plan or desk:
                     activity, target_item = "create", desk or free[0]
 
+            if (
+                leisure_pick
+                and leisure_step is None
+                and cat_prop_step is None
+                and tree_turn is None
+                and ball_role is None
+                and activity in ("rest", "sit", "window", "play")
+                and (
+                    activity != "play"
+                    or target_item is None
+                    or target_item.kind in RUG_KINDS
+                )
+                and not (urgent_sleep or urgent_food or urgent_fun)
+                and not (pinned or reaction or coping or climate_axis)
+            ):
+                offer = update_plan and conversation_turn is not None
+                for interest in self.conversations.interests(member.id, now, offer):
+                    if interest.kind == "bird":
+                        win = self.apartment.openings.get(interest.target)
+                        if win not in room_windows:
+                            continue
+                        activity, target_item, target_window = "window", None, win
+                    else:
+                        display = self.apartment.furniture.get(interest.target)
+                        if (
+                            member.kind in PET_KINDS
+                            or display not in room_items
+                            or seats.full(display, member.id)
+                        ):
+                            continue
+                        activity, target_item = "admire", display
+                    if offer:
+                        conversation_turn.offered[member.id] = interest
+                    break
+
             seat_index: int | None = None
             if activity == "tv" and target_item:
                 tv_id = target_item.id
@@ -2920,6 +2958,7 @@ class SnapshotMixin:
                 "sit": ("armchair", "chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase", "armchair"),
                 "create": ("desk",),
+                "admire": ("desk",),
                 "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: (
@@ -3623,6 +3662,10 @@ class SnapshotMixin:
                 for view in result
                 if view["seat_index"] is not None
             }
+        if conversation_turn is not None:
+            conversation_turn.urgent = urgent
+        elif not update_plan:
+            self.conversations.annotate(result, urgent, now)
         return result
 
     @staticmethod

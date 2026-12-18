@@ -225,7 +225,9 @@ class ResidentsMixin:
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
 
-    def _advance_world(self, now: float, *, schedule_save: bool = True) -> list[dict]:
+    def _advance_world(
+        self, now: float, *, schedule_save: bool = True, conversation_turn=None
+    ) -> list[dict]:
         """Advance social ties, needs, activity plans, seasons and memories to now."""
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
@@ -255,7 +257,15 @@ class ResidentsMixin:
                 ),
             )
         self._world_dirty = False
-        plans = self._plan_residents(now)
+        if conversation_turn is None:
+            plans = self._plan_residents(now)
+        else:
+            plans = self._evaluate_residents(
+                now,
+                self._lit_rooms(),
+                update_plan=True,
+                conversation_turn=conversation_turn,
+            )
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
         if self._world_dirty and schedule_save:
