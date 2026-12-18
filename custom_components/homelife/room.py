@@ -470,7 +470,12 @@ class RoomRuntime(
                 actor = self.apartment.residents[scene.roles["lead"]]
                 if scene.kind == "ball":
                     self._remember(
-                        actor, "ball_help", now, scene.room, partner=scene.ball["pet"]
+                        actor,
+                        "ball_help",
+                        now,
+                        scene.room,
+                        partner=scene.ball["pet"],
+                        detail=scene.id,
                     )
                     continue
                 self._log_journal(

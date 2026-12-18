@@ -2317,6 +2317,7 @@ test("works survive storage and redisplay with the same print on panel and card"
       await page.evaluate(() => {
         const { state, publish } = window.fixture;
         state.event_time = 45001;
+        state.local_date = "1970-01-01";
         // First completion from creative_home / find_work at t=45000.
         const work = { id: "mori:1", author: "mori", name: "Mori", created_at: 45000, kind: "memo",
           result: "text", topic: "evening", cause: "daily", version: 1, seed: 158494477751416,
@@ -2361,6 +2362,11 @@ test("works survive storage and redisplay with the same print on panel and card"
       });
       assert.equal(hit, "work");
       await panel.locator(".work-gallery canvas").waitFor();
+      await panel.locator(".highlights summary").click();
+      const moments = panel.locator(".highlight-list");
+      assert.match(await moments.textContent(), ko ? /작품을 완성/ : /finished a work/);
+      await moments.locator("button").click();
+      assert.equal(await moments.isVisible(), false);
       await panel.locator(".journal-list button").click();
       const gallery = panel.locator(".work-gallery");
       assert.match(await gallery.textContent(), ko ? /첫 작품/ : /First work/);
@@ -2390,6 +2396,15 @@ test("works survive storage and redisplay with the same print on panel and card"
         window.fixture.publish();
       });
       assert.equal(await panel.locator(".journal-list button").count(), 0);
+      await panel.locator(".highlights summary").click();
+      assert.equal(await moments.locator("button").count(), 0);
+      assert.equal(await moments.locator("li").count(), 1);
+      await page.evaluate(() => {
+        window.fixture.state.journal = [];
+        window.fixture.publish();
+      });
+      await panel.locator(".highlights-empty").waitFor();
+      assert.equal(await moments.locator("li").count(), 0);
       assert.equal(await page.evaluate(async () => {
         const { workArt } = await import("/work-art.js");
         return workArt({version: 99}).toDataURL() === workArt({version: 42}).toDataURL();
@@ -2622,6 +2637,8 @@ test("two screens share sightings and feathers but keep selection local", async 
     await select(b, "cat1");
     assert.doesNotMatch(await thought(b), /bird/i);
     state.event_time = 401;
+    state.local_date = "1970-01-01";
+    state.journal = [{ event: "resident_saw_bird", detail: "v", resident_id: "mori", at: 140 }];
     state.events.active = [];
     state.events.traces = [{ ...bird, kind: "feather", expires: 22000 }];
     state.apartment.residents[1].activity = "read";
@@ -2637,6 +2654,29 @@ test("two screens share sightings and feathers but keep selection local", async 
         return info.activity === "read" && !info.greetingBird && !JSON.stringify(window.fixture.calls).includes("interact_resident");
       }));
     }
+    for (const page of screens) {
+      const panel = page.locator("homelife-panel");
+      await panel.locator('[data-diorama-action="journal"]').click();
+      await panel.locator(".highlights summary").click();
+      assert.match(await panel.locator(".highlight-list").textContent(), page === a ? /새를 봤어요/ : /saw a bird/);
+    }
+    await a.evaluate(() => {
+      const scene = document.querySelector("homelife-panel").diorama.renderer;
+      scene.theta = scene.targetTheta = Math.PI;
+    });
+    await a.locator("homelife-panel .highlight-list button").click();
+    await a.locator("homelife-panel .diorama-entity-badge").waitFor({ timeout: 8000 });
+    assert.ok(await a.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      return view.focused && !view.journalOpen && view.liveEntityTarget?.id === "v";
+    }));
+    assert.ok(await b.locator("homelife-panel .highlight-list button").isVisible());
+    await b.evaluate(snapshot => {
+      snapshot.events.traces = [];
+      window.fixture.publish(snapshot);
+    }, state);
+    assert.equal(await b.locator("homelife-panel .highlight-list li").count(), 1);
+    assert.equal(await b.locator("homelife-panel .highlight-list button").count(), 0);
     assert.ok(await a.evaluate(snapshot => {
       const view = document.querySelector("homelife-panel").diorama;
       const count = () => { let n = 0; view.renderer.scene.traverse(() => n++); return n; };

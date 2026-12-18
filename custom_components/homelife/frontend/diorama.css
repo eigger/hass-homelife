@@ -261,7 +261,7 @@
   background: var(--surface, #2c3329);
   font-size: 12px;
 }
-.journal-list {
+.journal-list, .highlight-list {
   display: grid;
   gap: 6px;
   margin: 0;
@@ -270,7 +270,7 @@
   font-size: 12px;
   line-height: 1.4;
 }
-.journal-list li {
+.journal-list li, .highlight-list li {
   display: grid;
   gap: 2px;
   padding: 6px 8px;
@@ -281,7 +281,7 @@
   color: var(--muted, #c4c4ae);
   font-size: 11px;
 }
-.journal-empty {
+.journal-empty, .highlights-empty {
   margin: 0;
   color: var(--muted, #c4c4ae);
   font-size: 12px;
@@ -1273,12 +1273,12 @@
   pointer-events: none;
 }
 
-.works { min-width: 0; font-size: 13px; }
-.works summary { cursor: pointer; color: var(--lime, #d3dfad); padding: 8px 0; }
+.works, .highlights { min-width: 0; font-size: 13px; }
+.works summary, .highlights summary { cursor: pointer; color: var(--lime, #d3dfad); padding: 8px 0; }
 .work-gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .work-gallery canvas { touch-action: auto; cursor: default; position: static; width: min(100%, 224px); height: auto; justify-self: center; }
 .work-gallery small { color: var(--muted, #c4c4ae); }
-.work-gallery select, .work-gallery button, .journal-list button {
+.work-gallery select, .work-gallery button, .journal-list button, .highlight-list button {
   max-width: 100%; min-width: 0; min-height: 36px; padding: 5px 8px; border-radius: 6px;
   border: 1px solid var(--line, #505743); color: inherit; background: #2c3329;
 }

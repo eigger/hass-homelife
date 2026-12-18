@@ -152,3 +152,15 @@ def test_actual_playback_binding(hass):
     assert not runtime._room_music_playing("home")
     hass.states.async_set("media_player.radio", "playing")
     assert runtime._room_music_playing("home")
+
+
+def test_ball_help_summary_links_to_latest_retained_event():
+    memories = []
+    first = dict(episode("ball_help"), detail="ball-1")
+    memory_rules.retain(memories, first, 0)
+    memory_rules.retain(memories, dict(episode("ball_help", 5), detail="ball-2"), 5)
+    assert first["detail"] == "ball-1"
+    latest = dict(episode("ball_help", 86400, date="2026-01-02"), detail="ball-3")
+    memory_rules.retain(memories, latest, 86400)
+    assert first["detail"] == "ball-3"
+    assert first["last_at"] == 86400

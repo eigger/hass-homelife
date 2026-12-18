@@ -10,6 +10,20 @@ function shown(group) {
   return true;
 }
 
+function windowFrame(win, group) {
+  const angle = win.axis === "horizontal" ? (win.interiorSign > 0 ? 0 : Math.PI) : -win.interiorSign * Math.PI / 2;
+  // Aim inside the sill so the cutaway keeps the target window visible.
+  const anchor = win.group.localToWorld(new THREE.Vector3(group.position.x, win.sillH + .18, win.interiorSign * .32));
+  return { angle, anchor };
+}
+
+export function frameFeather(scene, trace) {
+  const win = scene?.openingGroups?.get(trace.target);
+  const group = scene?.windowEvents?.get("feather" + trace.id)?.group;
+  if (!win || group?.parent !== win.group) return;
+  frameShot(scene, { roomId: trace.room, groups: [group], ...windowFrame(win, group) });
+}
+
 // One shot per cause. Never select a resident or change any simulation state.
 export function cameraShots(scene, room, now, remaining) {
   const time = (scene.expressionClock ?? scene.eventClock) + now / 1000;
@@ -35,9 +49,7 @@ export function cameraShots(scene, room, now, remaining) {
       const bird = scene.windowEvents?.get("bird" + id);
       const win = scene.openingGroups.get(target);
       if (!win || bird?.group.parent !== win.group || win.group.scale.y <= .95) continue;
-      const angle = win.axis === "horizontal" ? (win.interiorSign > 0 ? 0 : Math.PI) : -win.interiorSign * Math.PI / 2;
-      // Aim inside the sill. A target outside would cut away the window and its bird.
-      const anchor = win.group.localToWorld(new THREE.Vector3(bird.group.position.x, win.sillH + .18, win.interiorSign * .32));
+      const { angle, anchor } = windowFrame(win, bird.group);
       add(key, roomId, 2, [bird.group, ...actors], angle, anchor);
     } else if ((kind === "parcel" || kind === "paper") && scene[kind]?.data.id === id) {
       const item = scene[kind];

@@ -426,10 +426,11 @@ def test_unlock_journal_once(hass):
     goal = member.creative.goal
     for _ in range(2):
         runtime._plan_residents(start_at + goal.required_us / art.SECOND)
-    learned = [
-        e["detail"] for e in runtime.journal if e["event"] == "resident_work_learned"
-    ]
-    assert learned == ["diary" if goal.field == "writing" else "colored_pencil"]
+    (learned,) = [e for e in runtime.journal if e["event"] == "resident_work_learned"]
+    assert learned["work_id"] == goal.id
+    assert learned["detail"] == (
+        "diary" if goal.field == "writing" else "colored_pencil"
+    )
 
 
 def test_first_completion_snapshot_and_desk_replacement(hass, monkeypatch):
