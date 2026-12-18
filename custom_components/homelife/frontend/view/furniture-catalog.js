@@ -5,10 +5,10 @@ export const OBJECT_CATEGORIES = {
     "bookcase", "dresser", "console", "side_table", "full_length_mirror",
   ],
   appliances: [
-    "tv", "fridge", "kitchen_counter", "air_conditioner",
+    "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "oven", "toaster", "microwave", "air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -82,6 +82,12 @@ const OBJECT_SVG = {
   air_purifier: '<rect x="7" y="5" width="10" height="15" rx="4"/><path d="M7 14h10M10 8h4"/>',
   dryer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h4M10 11.5c1 1 1 2 2 2.5s2 .5 2.5 1.5"/>',
   dishwasher: '<rect x="4" y="3" width="16" height="17" rx="1.5"/><path d="M4 8h16M8 5.5h.01M16 5.5h.01M8 14h8M10 11v6M14 11v6"/>',
+  induction: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="4"/><circle cx="17" cy="10" r="2"/><path d="M15 17h3"/>',
+  rice_cooker: '<rect x="4" y="7" width="16" height="13" rx="5"/><path d="M4 11h16M9 7V4h6v3M10 15h4"/>',
+  oven: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M8 6h1m6 0h1M7 11h10v7H7z"/>',
+  toaster: '<rect x="3" y="10" width="16" height="10" rx="3"/><path d="M7 10V7a2 2 0 0 1 0-4h8a2 2 0 0 1 0 4v3M19 14h3M7 16h3"/>',
+  microwave: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 8h10v8H5zM18 9h1m-1 3h1m-1 3h1"/>',
+  fruit_basket: '<path d="M3 12h18l-4 8H7zM5 12a4 4 0 1 1 7 0m0 0a4 4 0 1 1 7 0M12 7q0-4 4-4"/>',
   water_purifier: '<rect x="7" y="3" width="10" height="17" rx="2"/><path d="M10 7h4M10 12.5h1.5M12.5 12.5H14M9 17h6M12 8.6c-.8 1-1.2 1.6-1.2 2.1a1.2 1.2 0 0 0 2.4 0c0-.5-.4-1.1-1.2-2.1z"/>',
   washer: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><circle cx="12" cy="13" r="4.2"/><path d="M7 7h10"/>',
   toilet: '<path d="M7 3h10v6H7zM6 10h12v3a6 6 0 0 1-12 0zM9 19h6v2H9z"/>',

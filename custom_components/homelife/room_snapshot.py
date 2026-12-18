@@ -1,7 +1,7 @@
 """Building the state snapshot sent to the frontend."""
 
 import zlib
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -495,6 +495,41 @@ SHARED_WINDOWS = {
 }
 SEAT_COUNTS = {"sofa": 2, "dining_table": 2, "tea_table": 2, "board_game": 2}
 HUMAN_SLEEP_FURNITURE = ("bed", "sofa", "armchair")
+
+
+COOKING_KINDS = frozenset(
+    {"induction", "rice_cooker", "oven", "toaster", "microwave", "fruit_basket"}
+)
+
+
+@dataclass(frozen=True)
+class _Meal:
+    slot: int
+    source: str
+    kind: str
+    room: str
+
+
+def _meal_station(items, seats, who, slot, seed, previous: _Meal | None):
+    """Use a free appliance, then carry its dish to a free seat next tick."""
+    if previous and previous.slot == slot - 1:
+        for item in items:
+            if item.kind == "dining_table" and not seats.full(item, who):
+                return item, previous
+        # Eat standing up without waiting for a table.
+        return None, previous
+    free = [
+        item
+        for item in items
+        if item.kind in COOKING_KINDS and not seats.full(item, who)
+    ]
+    if not free:
+        return None, None
+    # A meal takes two ticks. Rotate even when all appliances stay free.
+    item = free[(slot // 2 + seed) % len(free)]
+    if previous and previous.slot == slot:
+        item = next((i for i in free if i.id == previous.source), item)
+    return item, _Meal(slot, item.id, item.kind, item.room_id)
 
 
 class _Seats:
@@ -1572,6 +1607,8 @@ class SnapshotMixin:
         result: list[dict[str, Any]] = []
         slot_base = int(now // 55)
         runs = {}
+        cooking = {}
+        previous_meals = getattr(self, "_cooking", {})
         previous_runs = getattr(self, "_housework", {})
         shades = dict(getattr(self, "_shades", {}))
         occupied: dict[str, set[tuple[int, int]]] = {}
@@ -1586,6 +1623,9 @@ class SnapshotMixin:
         ):
             seat_input = replay[2]
         seats = _Seats(seat_input)
+        if seat_input:
+            for departed in seat_input.keys() - self.apartment.residents.keys():
+                seats.done(departed)
         # Humidifiers with no usable real state do their chore in a shared window.
         tanks: dict[str, str] = {}
         for item in self.apartment.furniture.values():
@@ -3143,6 +3183,34 @@ class SnapshotMixin:
                     "dining_table",
                 ),
             }
+            meal_kind = None
+            if human and activity == "cook" and not (pinned or reaction or coping):
+                previous = previous_meals.get(member.id)
+                # Finish a dish even if the ordinary room visit just ended.
+                if previous and previous.slot == slot_base - 1:
+                    source = self.apartment.furniture.get(previous.source)
+                    if (
+                        source is None
+                        or source.kind != previous.kind
+                        or source.room_id != previous.room
+                        or previous.room not in self.apartment.spaces
+                        or (member.refuge and previous.room != current_room_id)
+                    ):
+                        previous = None
+                    elif previous.room != current_room_id:
+                        current_room_id = previous.room
+                        room_items, _, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
+                station, meal = _meal_station(
+                    room_items, seats, member.id, slot_base, seed, previous
+                )
+                if meal:
+                    cooking[member.id] = meal
+                    meal_kind = meal.kind
+                    target_item = station
+                    if station is None:
+                        activity = "snack"
             # The three home ticks can take a hungry resident from fridge to
             # counter to table. A missing or occupied station falls back to
             # another free food source without interrupting hunger recovery.
@@ -3151,6 +3219,7 @@ class SnapshotMixin:
                 and not reaction
                 and not coping
                 and member.kind not in PET_KINDS
+                and not meal_kind
             ):
                 stations = ("fridge", "kitchen_counter", "dining_table")
                 stage = slot % 4
@@ -3510,6 +3579,7 @@ class SnapshotMixin:
                     "dryer",
                     "dishwasher",
                     WATER_PURIFIER,
+                    *COOKING_KINDS,
                     "bathtub",
                     "coffee_machine",
                     "full_length_mirror",
@@ -3589,6 +3659,7 @@ class SnapshotMixin:
                     "furniture_kind": furniture_kind,
                     "opening_id": opening_id,
                     "seat_index": seat_index,
+                    "meal_kind": meal_kind,
                     "computer_mode": _computer_mode(member, slot)
                     if activity == "computer"
                     else None,
@@ -3709,6 +3780,7 @@ class SnapshotMixin:
             else:
                 ball_views[pet_id]["ball_partner_id"] = entry["person"]
         if update_plan:
+            self._cooking = cooking
             self._housework = runs
             self._shades = {
                 key: stamp
@@ -3775,7 +3847,7 @@ class SnapshotMixin:
         if update_plan:
             self._shared_seat_input = (
                 (slot_base, frozenset(self.apartment.residents), seat_input)
-                if any(v.get("shared_step") for v in result)
+                if cooking or any(v.get("shared_step") for v in result)
                 else None
             )
         awake = [(m, v) for m, v in awake if not v.get("shared_step")]

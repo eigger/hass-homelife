@@ -1,0 +1,119 @@
+import * as THREE from "../vendor/three.module.min.js";
+
+export const FOOD_KINDS = ["induction", "rice_cooker", "oven", "toaster", "microwave", "fruit_basket"];
+
+export function buildKitchen(ctx, group, kind, w, d) {
+  const cream = "#fff0ce", steel = "#394756", honey = "#e7a653", mint = "#76bfb8";
+  const box = (width, height, depth, x, y, z, color) =>
+    ctx._addRoundedBox(group, width, height, depth, x, y, z, ctx._stdMat(color, 0.48),
+      Math.min(0.015, width / 4, height / 4, depth / 4));
+  const round = (r, bottom, h, y, color) => {
+    const part = new THREE.Mesh(new THREE.CylinderGeometry(r, bottom, h, 24), ctx._stdMat(color, 0.45));
+    part.position.y = y;
+    group.add(part);
+    return part;
+  };
+  const base = kind === "oven" ? 0 : 0.21;
+  if (base) {
+    box(w * 0.96, base, d * 0.96, 0, base / 2, 0, "#b17b5c");
+    box(w, 0.025, d, 0, base, 0, cream);
+    box(w * 0.28, 0.014, 0.024, 0, 0.15, d * 0.48, honey);
+  }
+  const radius = Math.min(w, d) * 0.41;
+  let height = 0.36;
+  if (kind === "fruit_basket") {
+    round(radius, radius * 0.66, 0.075, 0.26, honey);
+    round(radius * 1.06, radius, 0.014, 0.294, "#976042");
+    for (let i = 0; i < 7; i++) {
+      const fruit = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.31, 12, 8),
+        ctx._stdMat(["#e45842", "#a5c957", "#ffae32"][i % 3], 0.48));
+      const offset = i ? radius * 0.62 : 0;
+      fruit.position.set(Math.cos(i * Math.PI / 3) * offset, i ? 0.31 : 0.335, Math.sin(i * Math.PI / 3) * offset);
+      group.add(fruit);
+    }
+  } else if (kind === "induction") {
+    height = 0.248;
+    box(w, 0.024, d, 0, 0.234, 0, steel);
+    for (const side of [-1, 1]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w / 5, d / 3), 0.006, 6, 32), ctx._stdMat("#f87952", 0.4));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(side * w / 4, height, 0);
+      group.add(ring);
+    }
+  } else if (kind === "rice_cooker") {
+    round(radius, radius * 0.84, 0.115, 0.28, mint);
+    round(radius, radius, 0.016, 0.34, steel);
+    round(radius * 0.92, radius * 0.92, 0.01, 0.35, cream);
+    box(0.067, 0.031, 0.02, 0, 0.28, radius, steel);
+  } else if (kind === "toaster") {
+    box(w * 0.86, 0.115, d * 0.77, 0, 0.28, 0, "#ee8c76");
+    box(w * 0.69, 0.01, 0.052, 0, 0.338, 0, steel);
+    box(0.04, 0.02, 0.044, w * 0.44, 0.29, 0, steel);
+    const toast = box(w * 0.61, 0.1, 0.035, 0, 0.32, 0, honey);
+    toast.visible = false;
+    group.userData.toast = toast;
+  } else {
+    const oven = kind === "oven";
+    height = oven ? 0.41 : 0.42;
+    const h = height - base;
+    box(w, h, d, 0, base + h / 2, 0, oven ? mint : cream);
+    const x = oven ? 0 : -w * 0.08;
+    box(w * (oven ? 0.9 : 0.72), h * 0.66, 0.014, x, base + h * 0.43, d / 2, steel);
+    box(w * 0.55, 0.02, 0.035, x, base + h * 0.71, d / 2 + 0.012, honey);
+    for (const side of [-1, 1]) {
+      box(0.033, 0.033, 0.02, oven ? side * w * 0.31 : w * 0.38,
+        base + h * (oven ? 0.89 : 0.51 + side * 0.15), d / 2, steel);
+    }
+  }
+  return { height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.26, yaw: Math.PI } };
+}
+
+// The meal travels with its owner. Utensils and the wiping cloth stay in the kitchen.
+export function addDish(prop, part, kind, cooking) {
+  if (kind === "fruit_basket") {
+    part(new THREE.SphereGeometry(0.047, 14, 10), "#ee5843", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.035, 0.012, 0.018), "#71964c", 0.013, 0.046, 0);
+    return;
+  }
+  const pan = cooking && kind === "induction";
+  part(new THREE.CylinderGeometry(0.08, 0.058, pan ? 0.035 : 0.022, 18), pan ? "#373b46" : "#f9efe3", 0, 0, 0);
+  if (pan) part(new THREE.BoxGeometry(0.022, 0.016, 0.09), "#805332", 0, 0, -0.1);
+  const foodStart = prop.children.length;
+  if (kind === "toaster" || kind === "oven") {
+    part(new THREE.BoxGeometry(0.105, 0.036, 0.078), "#c47736", 0, 0.026, 0);
+    part(new THREE.BoxGeometry(0.088, 0.01, 0.064), "#ffcf77", 0, 0.045, 0);
+  } else {
+    part(new THREE.SphereGeometry(0.042, 12, 8), "#fff6dd", 0, 0.017, 0);
+    if (kind !== "rice_cooker") {
+      for (const side of [-1, 1]) part(new THREE.SphereGeometry(0.021, 8, 6), side < 0 ? "#73af41" : "#ed773a", side * 0.038, 0.033, 0);
+    }
+  }
+  if (pan) {
+    const food = new THREE.Group();
+    food.add(...prop.children.slice(foodStart));
+    prop.add(food);
+    prop.userData.food = food;
+    const bubbles = new THREE.Group();
+    for (let i = -1; i <= 1; i++) {
+      const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), new THREE.MeshStandardMaterial({ color: "#d8f2ff" }));
+      bubble.position.set(i * 0.034, 0.062 + (i === 0 ? 0.025 : 0), 0);
+      bubbles.add(bubble);
+    }
+    prop.add(bubbles);
+    prop.userData.bubbles = bubbles;
+  }
+  if (cooking && kind === "rice_cooker") {
+    const paddle = new THREE.Group();
+    const start = prop.children.length;
+    part(new THREE.BoxGeometry(0.014, 0.09, 0.012), "#a16a43", 0.05, 0.07, 0, -0.4);
+    part(new THREE.SphereGeometry(0.023, 10, 6), "#fff6dd", 0.05, 0.109, -0.02);
+    paddle.add(...prop.children.slice(start));
+    prop.add(paddle);
+    prop.userData.paddle = paddle;
+  }
+  if (cooking && ["toaster", "microwave"].includes(kind)) {
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.072), new THREE.MeshStandardMaterial({ color: "#7fd5cc" }));
+    prop.add(cloth);
+    prop.userData.cloth = cloth;
+  }
+}
