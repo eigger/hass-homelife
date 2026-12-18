@@ -3,25 +3,16 @@
 from math import dist
 
 from .const import PET_KINDS
+from .event_sites import clear_sites, door_points, occupied_site
 
 
 def _edges(home, space):
-    doors = [(d.x - space.x, d.y - space.y) for d in home.doors if space.id in d.rooms]
-    entrance = False
+    doors = door_points(home, space)
+    entrance = any(
+        op.room_id == space.id and op.kind == "entry_door"
+        for op in home.openings.values()
+    )
     w, h = space.width, space.height
-    for op in home.openings.values():
-        if op.room_id != space.id or op.kind == "window":
-            continue
-        entrance |= op.kind == "entry_door"
-        along = op.offset + 0.5
-        doors.append(
-            {
-                "north": (along, 0),
-                "south": (along, h),
-                "east": (w, along),
-                "west": (0, along),
-            }[op.side]
-        )
     if not entrance and space.kind != "living":
         return
     # Leave a full half-cell passage beyond the box and its approach.
@@ -42,51 +33,8 @@ def _edges(home, space):
                     yield box, stand
 
 
-def _crosses(start, end, blocker):
-    """Clip the straight approach against an expanded furniture rectangle."""
-    x, y, dx, dy = blocker
-    lo, hi = 0, 1
-    for a, b, center, radius in zip(start, end, (x, y), (dx, dy), strict=True):
-        if a == b:
-            if abs(a - center) >= radius:
-                return False
-            continue
-        first, last = sorted(
-            ((center - radius - a) / (b - a), (center + radius - a) / (b - a))
-        )
-        lo, hi = max(lo, first), min(hi, last)
-        if hi <= lo:
-            return False
-    return True
-
-
 def parcel_sites(home, space, lamp, origin=None):
-    blockers = []
-    for item in (*home.furniture.values(), lamp):
-        if (
-            not item
-            or item.room_id != space.id
-            or home._placement_layer(item.kind) != "floor"
-        ):
-            continue
-        w, h = home._furniture_footprint(
-            space, item.kind, home.rotations.get(item.id, 0)
-        )
-        blockers.append(
-            (
-                item.x * space.width / 100,
-                item.y * space.height / 100,
-                w / 2 + 0.27,
-                h / 2 + 0.27,
-            )
-        )
-    for box, stand in _edges(home, space):
-        if not any(
-            _crosses(box, stand, blocker)
-            or (origin and _crosses(origin, stand, blocker))
-            for blocker in blockers
-        ):
-            yield box, stand
+    yield from clear_sites(home, space, lamp, _edges(home, space), origin)
 
 
 def plan_parcel(home, lamp, awake, urgent, plans, now, *, scene=None, commit=False):
@@ -127,17 +75,7 @@ def plan_parcel(home, lamp, awake, urgent, plans, now, *, scene=None, commit=Fal
         for box, stand in parcel_sites(home, space, lamp, origin):
             if scene and tuple(scene.offset) != box:
                 continue
-            if any(
-                other is not plan
-                and other["current_room_id"] == room
-                and dist(
-                    point,
-                    (other["x"] * space.width / 100, other["y"] * space.height / 100),
-                )
-                < 0.51
-                for other in plans
-                for point in (box, stand)
-            ):
+            if occupied_site(space, plans, plan, box, stand):
                 continue
             if not scene:
                 return room, box
