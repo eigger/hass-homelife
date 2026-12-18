@@ -1,6 +1,7 @@
 import { witnessedEvent } from "../resident-thought.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { addGuitar } from "./hobby.js";
+import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { planResidentUpdates } from "../resident-diff.js";
@@ -69,6 +70,10 @@ function addChoreProp(group, { activity, id, coffee_stage: coffeeStage, mirror_s
     part(new THREE.BoxGeometry(0.06, 0.085, 0.026), "#ffb463", 0, 0.04, 0.04, 0.8);
   } else if (activity === "household_harvest") {
     part(new THREE.SphereGeometry(0.043, 12, 8), "#eb6446", 0, 0.02, 0);
+  } else if (["household_collect", "household_load", "household_hang", "household_fold", "household_store", "household_choose_outfit"].includes(activity)) {
+    const hanging = activity === "household_hang" || activity === "household_choose_outfit";
+    part(new THREE.BoxGeometry(0.16, hanging ? 0.14 : 0.045, hanging ? 0.025 : 0.1), "#75b7cb", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.16, 0.016, hanging ? 0.026 : 0.1), "#fff2d8", 0, hanging ? -0.04 : 0.03, 0);
   } else if (activity === "household_bag") {
     part(new THREE.SphereGeometry(0.06, 12, 10), "#56636a", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.025, 0.035, 8), "#56636a", 0, 0.062, 0);
@@ -245,6 +250,9 @@ export class SceneCharacterMethods {
     if (Number.isFinite(room.event_time)) {
       this.expressionClock = Math.max(this.expressionClock ?? -Infinity, room.event_time - performance.now() / 1000);
     }
+    for (const item of world.furniture ?? []) {
+      if (item.shade_open != null) this.furnitureGroups?.get(item.id)?.group.userData.shade?.(item.shade_open);
+    }
     syncDisplays(this, world.works);
     syncProjects(this, world.residents ?? []);
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
@@ -349,7 +357,7 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const usesFurniturePose = (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -427,7 +435,7 @@ export class SceneCharacterMethods {
       let seated = sitting;
       if (!route) {
         if (built !== existing) this._disposeResident(built);
-        if (existing && !existing.sharedStep) {
+        if (existing && !existing.sharedStep && !existing.householdStep) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
@@ -473,7 +481,8 @@ export class SceneCharacterMethods {
       const householdStep = validLeisure ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
       const choreMember = householdStep && householdStep !== "music"
-        ? { ...member, activity: `household_${householdStep}` } : member;
+        ? { ...member, activity: ["take_tool", "clean_floor", "return_tool"].includes(householdStep)
+          ? "sweep" : `household_${householdStep}` } : member;
       if (member.activity === "create" && validLeisure) {
         equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
       }
@@ -502,7 +511,7 @@ export class SceneCharacterMethods {
       // Reuse a short collision-checked path for repeated cleaning passes.
       // Constrain it to this room even if a shortcut through a door exists.
       built.cleaning = null;
-      if (member.activity === "sweep" && route) {
+      if ((member.activity === "sweep" || householdStep === "clean_floor") && route) {
         const local = { ...world, spaces: [space], doors: [] };
         const far = {
           x: space.x + space.width * (member.x < 50 ? 0.77 : 0.23),

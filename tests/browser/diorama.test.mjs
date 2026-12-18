@@ -1830,6 +1830,17 @@ test("the panel and card place residents at their leisure objects and release th
         ["planter_box", [18, 12], "person_casual", "play", {"household_step":"water"}],
       ],
       [
+        ["vacuum_stand", [10, 8], "person_active", "rest", {household_step:"clean_floor"}],
+        ["laundry_basket", [10, 10], "person_casual", "rest", {household_step:"collect"}],
+        ["washer", [16, 16], "person_relaxed", "rest", {household_step:"load"}],
+      ],
+      [
+        ["drying_rack", [18, 10], "person_active", "rest", {household_step:"hang"}],
+        ["wardrobe", [18, 12], "person_casual", "rest", {household_step:"store"}],
+        ["curtain", [20, 6], "person_relaxed", "rest", {household_step:"open_shade"}],
+        ["blinds", [20, 6], "person_active", "rest", {household_step:"close_shade"}],
+      ],
+      [
         ["shoe_cabinet", [14, 8], "person_casual", "play", {"household_step":"shoes"}],
         ["trash_bin", [8, 8], "person_active", "play", {"household_step":"bag"}],
         ["turntable", [12, 10], "person_relaxed", "play", {"household_step":"music"}],
@@ -1844,7 +1855,8 @@ test("the panel and card place residents at their leisure objects and release th
         for (const [index, [kind, size, species, activity, extra]] of batch.entries()) {
           const x = index % 2 ? 73 : 25;
           const y = index < 2 ? 23 : 69;
-          world.furniture.push({ id: kind, room_id: "home", kind, x, y });
+          world.furniture.push({ id: kind, room_id: "home", kind, x, y,
+            ...(kind === "curtain" || kind === "blinds" ? { shade_open: kind === "curtain" } : {}) });
           world.furniture_sizes[kind] = size;
           world.rotations[kind] = index % 2 ? 90 : 0;
           world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
@@ -1862,6 +1874,24 @@ test("the panel and card place residents at their leisure objects and release th
           return rig.weights?.length === 2 && rig.weights.every((weight, i) => weight.visible && weight.parent === rig.arms[i])
             && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
         });
+      }
+      if (batch.some(([kind]) => kind === "curtain")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const model = (kind) => renderer.furnitureGroups.get(kind).group;
+          return model("curtain").children.some(child => child.scale.x === 0.24)
+            && !model("blinds").children.some(child => child.scale.y === 0.24)
+            && model("drying_rack").userData.towels.every(towel => towel.visible);
+        }));
+      }
+      if (batch.some(([kind]) => kind === "vacuum_stand")) {
+        const clean = await page.evaluate(() => {
+          const renderer = document.querySelector("homelife-panel").diorama.renderer;
+          renderer.render(0, 0.016, false);
+          const info = renderer.residentGroups.get("user_vacuum_stand");
+          return info.cleaning?.path.length > 1 && info.group.userData.rig.prop?.visible
+            && renderer.furnitureGroups.get("vacuum_stand").group.userData.tool.every(part => !part.visible);
+        });
+        assert.ok(clean);
       }
       if (batch.some(([kind]) => kind === "turntable")) {
         const motion = await page.evaluate(() => {

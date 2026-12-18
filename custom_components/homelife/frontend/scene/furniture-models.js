@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
 import { buildHobby } from "./hobby.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
@@ -41,6 +42,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "dumbbells",
   "exercise_mat",
   "treadmill",
+  ...HOUSEWORK_KINDS,
   "shoe_cabinet",
   "trash_bin",
   "turntable", "piano", "guitar", "easel", "aquarium", "planter_box",
@@ -2022,6 +2024,7 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
     ctx._addRoundedBox(g, 0.015, 0.012, 0.17, w * 0.3, 0.32, 0, ctx._stdMat("#c7c4b7", 0.7), 0.003);
     return { liveTarget: null, height: 0.33, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.24, yaw: Math.PI } };
   }
+  if (HOUSEWORK_KINDS.includes(kind)) return buildHousework(ctx, g, kind, targetW, targetD);
   if (kind === "shoe_cabinet") {
     const w = Math.max(0.3, targetW), d = Math.max(0.2, targetD), h = 0.55;
     const wood = ctx._stdMat("#b59b7d", 0.9), door = ctx._stdMat("#e5d4ba", 0.9);
