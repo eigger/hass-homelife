@@ -39,7 +39,7 @@ Choose **Tutorial** to start in a furnished home with a lighting guide, or **Min
 
 When upgrading, keep the same integration entry. Existing `homelife.world` data is preserved; new fields receive defaults. The earlier `homelife.room` format is not migrated.
 
-Testing a pre-release? See the [beta installation and smoke checks](docs/TESTING-BETA.md).
+See the [installation and smoke checks](docs/TESTING-BETA.md).
 
 ## Quick start
 
