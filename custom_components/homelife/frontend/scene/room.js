@@ -283,7 +283,7 @@ export class SceneRoomMethods {
       const wallMaterial = shared ? sharedWallMaterials(axis, fixed, along, spaces, wallMaterials, fallback) : fallback;
 
       const isFrontCurb = !shared && horizontal && !rear;
-      const cutaway = { axis, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
+      const cutaway = { axis, shared, rear, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
       const addWall = (length, x, z) => {
         const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height, wallMaterial);
         if (group) this.cutawayWalls.push({ group, edge: cutaway, snow: null });
@@ -413,7 +413,7 @@ export class SceneRoomMethods {
             const dKey = doorKeyOf(d);
             let span = doorSpans.get(dKey);
             if (!span) {
-              span = { door: d, axis, fixed, horizontal, slices: [] };
+              span = { door: d, axis, fixed, horizontal, shared, rear, slices: [] };
               doorSpans.set(dKey, span);
             }
             span.slices.push({ start: dStart, end: dEnd, height, wallMaterial });
@@ -549,7 +549,7 @@ export class SceneRoomMethods {
       }
       this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
       this.cutawayWalls.push({ group: frame, edge: {
-        axis, fixed: fixed - (horizontal ? cz : cx), along: openCenter - 0.5 - (horizontal ? cx : cz),
+        axis, shared: span.shared, rear: span.rear, fixed: fixed - (horizontal ? cz : cx), along: openCenter - 0.5 - (horizontal ? cx : cz),
       } });
       this.pickOpeningTargets.push(frame);
       this.doorGroups.set(dKey, { group: frame, axis, height: doorH, length: openW });

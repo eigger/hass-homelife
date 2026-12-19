@@ -363,16 +363,16 @@ test("setRoom invalidates cutaway cache, deduplicates integer-boundary doors, ha
   assert.equal(ctx.puddleGroup, null);
 });
 
-test("wall cutaway follows the camera in the whole-home view and when panning between rooms", () => {
+test("whole-home cutaway follows the camera across exterior walls without slicing shared walls", () => {
   const ctx = makeRoomRenderer();
   ctx.setRoom({
     id: "home", lamp: null, onboarding: { state: "done" },
     apartment: {
       spaces: [
         { id: "home", kind: "bedroom", x: 0, y: 0, width: 2, height: 2 },
-        { id: "hall", kind: "hallway", x: 6, y: 0, width: 2, height: 2 },
+        { id: "hall", kind: "hallway", x: 0, y: 2, width: 2, height: 2 },
       ],
-      doors: [], furniture: [], furniture_sizes: {}, lights: [], bindings: {},
+      doors: [{ axis: "horizontal", x: 1, y: 2, rooms: ["home", "hall"] }], furniture: [], furniture_sizes: {}, lights: [], bindings: {},
       openings: [{ id: "op_window", room_id: "home", kind: "window", side: "north", offset: 0 }],
     },
   });
@@ -383,7 +383,7 @@ test("wall cutaway follows the camera in the whole-home view and when panning be
   const home = ctx.interactiveFloors.find((f) => f.userData.roomId === "home");
   const hall = ctx.interactiveFloors.find((f) => f.userData.roomId === "hall");
   ctx.lookTarget = new THREE.Vector3(home.position.x, 0.28, home.position.z);
-  assert.equal(ctx._cutawayFloor(), home);
+
   // Camera behind the north wall: the wall between camera and room is lowered.
   ctx.camera = { position: new THREE.Vector3(home.position.x + 0.5, 6, home.position.z - 8) };
   ctx.updateWallCutaways();
@@ -392,9 +392,23 @@ test("wall cutaway follows the camera in the whole-home view and when panning be
   ctx.camera.position.set(home.position.x + 0.5, 6, home.position.z + 8);
   ctx.updateWallCutaways();
   assert.equal(window.scale.y, 1);
-  // Panning the look target to another room switches the room being cut.
-  ctx.lookTarget.set(hall.position.x, 0.28, hall.position.z);
-  assert.equal(ctx._cutawayFloor(), hall);
+  const partition = ctx.cutawayWalls.filter(({ edge }) =>
+    edge.axis === "horizontal" && edge.fixed === 2 - ctx.worldOrigin.cz);
+  assert.ok(partition.length >= 3);
+  const door = [...ctx.doorGroups.values()][0].group;
+  assert.ok(partition.every(({ group }) => group.scale.y === 1));
+  ctx.focusedRoomId = "home";
+  ctx.updateWallCutaways();
+  assert.equal(door.scale.y, 0.15);
+  ctx.focusedRoomId = null;
+  ctx.lookTarget.x += 0.75;
+  ctx.updateWallCutaways();
+  assert.ok(partition.every(({ group }) => group.scale.y === 1));
+  ctx.lookTarget.copy(hall.position);
+  ctx.camera.position.set(hall.position.x, 6, home.position.z - 8);
+  ctx.updateWallCutaways();
+  assert.equal(window.scale.y, 0.15);
+  assert.ok(partition.every(({ group }) => group.scale.y === 1));
 });
 
 test("floor_lamp uses #ffbe6f as defaultColor and ghost plant omits shadow blob", () => {

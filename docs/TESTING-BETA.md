@@ -1,10 +1,10 @@
-# Testing the HomeLife beta / HomeLife 베타 테스트
+# HomeLife installation checks / HomeLife 설치 확인
 
 ## English
 
-`v0.1.5-beta.5` is a test pre-release for **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.5` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.5-beta.5`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.5`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -21,14 +21,15 @@
 15. If testing [MCP diagnostics](../README.md#mcp-diagnostics-for-administrators), check that the tool list starts empty. Enable diagnostics as an administrator and try `get_daily_summary` after the next tick. With virtual interactions enabled, preview a greeting and verify it only runs after selecting the proposal and saving in HomeLife settings. Disable both options and check that previous calls are denied.
 16. While diagnostics are enabled, run `simulate` twice on the same clone with `mode="full"`, `steps=96`, seed 0 and the same weather. Check that both reports match, activity seconds total 86,400 and `inspect_clone` still reports the initial needs.
 17. Watch two residents drink at a purifier and a nearby fridge on both the panel and the card. Check that they stand apart. With motion enabled, check that residents approaching a doorway from opposite sides can pass when there is space to step aside.
+18. Enable **Auto cutaway** and focus on a room behind a shared wall. Switch back to the whole home and rotate the camera. Check that the entire shared wall and door frame return to full height and only exterior walls facing the camera lower.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.5-beta.5`은 **Home Assistant 2026.9.3 이상**을 위한 테스트 프리릴리스입니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.5`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.5-beta.5` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.5` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -45,5 +46,6 @@ Reactions depend on residents being in the same room at the right time, so some 
 15. [MCP 진단](../README.ko.md#관리자용-mcp-진단)을 시험하려면 기본 상태에서 도구 목록이 비어 있는지 확인합니다. 관리자로 진단을 켜고 다음 틱 이후 `get_daily_summary`를 호출합니다. 가상 상호작용을 허용한 뒤 인사를 미리 보고 HomeLife 구성에서 제안을 선택하고 저장할 때만 실행되는지 확인합니다. 두 옵션을 끈 뒤 기존 호출이 거부되는지 확인합니다.
 16. 진단을 켠 동안 같은 복제본에서 `mode="full"`, `steps=96`, 시드 0과 같은 날씨로 `simulate`를 두 번 실행합니다. 두 결과가 같고 행동별 시간의 합이 86,400초이며 `inspect_clone`의 욕구가 초기값 그대로인지 확인합니다.
 17. 패널과 카드에서 정수기와 인접한 냉장고 앞에 두 주민이 서서 음료를 마실 때 몸이 겹치지 않는지 확인합니다. 동작 효과를 켜고 문 양쪽에서 마주 오는 주민이 비킬 공간이 있을 때 서로 지나갈 수 있는지 확인합니다.
+18. **자동 벽 자르기**를 켜고 내벽 뒤의 방에 집중합니다. 전체 보기로 돌아와 카메라를 회전합니다. 내벽 전체와 문틀이 원래 높이로 돌아오고 카메라 쪽 외벽만 낮아지는지 확인합니다.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.

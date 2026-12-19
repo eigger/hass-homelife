@@ -333,7 +333,7 @@ export class SceneCameraRenderMethods {
       this.lookTarget.z + this.radius * Math.sin(this.phi) * Math.cos(this.theta)
     );
     this.camera.lookAt(this.lookTarget);
-    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.lookTarget.x.toFixed(3)},${this.lookTarget.z.toFixed(3)},${this._cutawayFloor()?.userData.roomId ?? ""},${this.autoCutaway},${this.editMode}`;
+    const cutawayKey = `${this.camera.position.x.toFixed(3)},${this.camera.position.z.toFixed(3)},${this.lookTarget.x.toFixed(3)},${this.lookTarget.z.toFixed(3)},${this.focusedRoomId ?? ""},${this.autoCutaway},${this.editMode}`;
     if (cutawayKey !== this._lastCutawayKey || this._cutawayAnimating) {
       this._lastCutawayKey = cutawayKey;
       this.updateWallCutaways(dt, animateMotion);

@@ -24,3 +24,13 @@ test("shouldCutWall keeps wall cells that only touch the focused room's edge in 
   assert.equal(shouldCutWall(wall(5), camera, room, true, false), true);
   assert.equal(shouldCutWall(wall(6), camera, room, true, false), false);
 });
+
+test("whole-home cutaway lowers only exterior walls facing the camera", () => {
+  const east = { axis: "vertical", fixed: 3, along: 0, rear: false, shared: false };
+  const camera = { x: 8, z: 0 };
+  assert.equal(shouldCutWall(east, camera, null, true, false), true);
+  assert.equal(shouldCutWall({ ...east, rear: true }, camera, null, true, false), false);
+  assert.equal(shouldCutWall({ ...east, shared: true }, camera, null, true, false), false);
+  assert.equal(shouldCutWall(east, camera, null, false, false), false);
+  assert.equal(shouldCutWall(east, camera, null, true, true), false);
+});

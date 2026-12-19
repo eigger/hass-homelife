@@ -2333,7 +2333,6 @@ test("works survive storage and redisplay with the same print on panel and card"
   try {
     for (const ko of [false, true]) {
       const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: ko ? 390 : 1100, height: 800 } });
-      page.setDefaultTimeout(8000);
       await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state${ko ? "&ko" : ""}`);
       await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
       await page.evaluate(() => {
@@ -2354,6 +2353,8 @@ test("works survive storage and redisplay with the same print on panel and card"
       const panel = page.locator("homelife-panel");
       await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.furnitureGroups?.get("starter_desk"));
       await page.waitForFunction(() => document.querySelector("homelife-card").renderer?.furnitureGroups?.get("starter_desk"));
+      // Allow both WebGL scenes their normal startup time before timing interactions.
+      page.setDefaultTimeout(8000);
       const reactions = await page.evaluate(() => {
         const before = JSON.stringify(window.fixture.state.apartment.residents);
         const scenes = [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];

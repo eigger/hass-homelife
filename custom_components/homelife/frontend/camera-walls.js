@@ -1,8 +1,11 @@
-// Decide whether a wall sits between the camera and a focused room.
+// Whole-home views expose the camera-facing exterior. Room focus also cuts through partitions.
 export function shouldCutWall(edge, camera, room, enabled, editing) {
   if (!enabled || editing) return false;
   const horizontal = edge.axis === "horizontal";
   const cameraFixed = horizontal ? camera.z : camera.x;
+  if (!room) {
+    return !edge.shared && (edge.rear ? cameraFixed < edge.fixed : cameraFixed > edge.fixed);
+  }
   const cameraAlong = horizontal ? camera.x : camera.z;
   const targetFixed = horizontal ? room.z : room.x;
   const targetAlong = horizontal ? room.x : room.z;
