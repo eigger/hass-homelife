@@ -2088,6 +2088,8 @@ test("Mori notices the viewer on the sofa before a separate local selection", as
     }));
     await page.evaluate(() => {
       const card = document.querySelector("homelife-card");
+      // Stop the panel's WebGL loop before measuring the separate card visit.
+      document.querySelector("homelife-panel").remove();
       card.focus = "home";
       card.scrollIntoView();
     });
@@ -2096,11 +2098,23 @@ test("Mori notices the viewer on the sofa before a separate local selection", as
       window.fixture.publish();
       document.querySelector("homelife-card").applyFocus();
     });
+    // The two-second visit only starts after the camera settles. On software
+    // WebGL the camera can take many seconds because frame deltas are capped.
     await page.waitForFunction(() => {
-      const renderer = document.querySelector("homelife-card").renderer;
-      const greeting = renderer?.viewerGreeting;
-      return greeting?.card && greeting.automatic && !greeting.wave && !renderer.residentFocus;
+      const card = document.querySelector("homelife-card");
+      return card.firstFrameRendered && card.visit.ratio >= 0.5 &&
+        card.renderer.focusedRoomId === "home" && !card.renderer.isSettling();
+    });
+    const greeting = await page.waitForFunction(() => {
+      const { visit, renderer } = document.querySelector("homelife-card");
+      if (visit.used == null) return false;
+      const current = renderer.viewerGreeting;
+      return { id: current?.id, card: current?.card, automatic: current?.automatic,
+        wave: current?.wave, focused: Boolean(renderer.residentFocus) };
     }, null, { timeout: 12000 });
+    assert.deepEqual(await greeting.jsonValue(), {
+      id: "mori", card: true, automatic: true, wave: false, focused: false,
+    });
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
