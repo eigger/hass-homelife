@@ -53,6 +53,7 @@ TRAIT_OFFSET = 0.1
 # Temperature: the comfortable band is ideal - tolerance .. ideal + tolerance * HOT_SIDE
 # (warmth is tolerated better than chill; ideal 22, tolerance 3 gives 19..27 °C).
 HOT_SIDE = 5 / 3
+HEAT_RELIEF_C = 25.0
 PEOPLE_TEMPERATURE = (22.0, 3.0)
 PET_TEMPERATURE = (23.0, 3.0)
 ROBOT_TEMPERATURE = (22.0, 12.0)
@@ -421,7 +422,7 @@ def reading_weight(reading: ReadingLike | None, *, real_world: bool = True) -> f
 def _band(preferences: Mapping[str, Any]) -> tuple[float, float]:
     temperature = preferences["temperature"]
     ideal, tolerance = temperature["ideal"], temperature["tolerance"]
-    return ideal - tolerance, ideal + tolerance * HOT_SIDE
+    return ideal - tolerance, max(HEAT_RELIEF_C, ideal + tolerance * HOT_SIDE)
 
 
 def comfort_band(preferences: Mapping[str, Any]) -> tuple[float, float]:
@@ -602,6 +603,19 @@ def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
     flipped = _pop_opposite_axis(
         member, pressures, (("cold", "hot"), ("hot", "cold")), now
     )
+    # A fresh measurement well below normal heat onset ends residual heat
+    # immediately. Keep the refuge hold so residents don't walk back into heat.
+    if (
+        "hot" in member.discomfort
+        and reading is not None
+        and reading.value is not None
+        and reading.value <= HEAT_RELIEF_C
+        and reading_weight(reading) == 1.0
+    ):
+        hot = member.discomfort.pop("hot")
+        if hot["active"]:
+            close_episode(member, hot, now, "hot")
+            flipped = True
     return apply_pressures(member, pressures, now) or flipped
 
 

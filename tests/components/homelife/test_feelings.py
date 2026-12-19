@@ -120,6 +120,28 @@ def test_hysteresis_keeps_a_flapping_sensor_from_flapping_the_resident():
     assert "cold" not in member.discomfort
 
 
+def test_low_preference_does_not_trigger_heat_at_25():
+    member = _member(sensitivity=1.0)
+    member.preferences["temperature"] = {"ideal": 19.5, "tolerance": 3.0}
+    _feel(member, 25.0, 0)
+    assert "hot" not in member.discomfort
+    _feel(member, 26.0, 55)
+    assert feelings.active_temperature_axis(member) == "hot"
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [_reading(24, age=STALE_AFTER + 1), _reading(24, source="estimated"), None],
+)
+def test_uncertain_cooling_preserves_heat_decay(reading):
+    member = _member()
+    _feel(member, 34.0, 0)
+    level = member.discomfort["hot"]["level"]
+    assert not feelings.apply_temperature(member, reading, 55)
+    assert feelings.active_temperature_axis(member) == "hot"
+    assert member.discomfort["hot"]["level"] < level
+
+
 def test_opposite_temperature_replaces_the_old_discomfort():
     """Being hot ends feeling cold at once."""
     member = _member()
