@@ -145,6 +145,22 @@ def test_hot_room_coping_and_the_air_conditioner(hass, monkeypatch):
     assert snap["activity"] == "hot_rest"
 
 
+@pytest.mark.parametrize("temperature", [23.0, 24.0, 25.0])
+def test_heat_coping_ends_when_room_cools(hass, monkeypatch, temperature):
+    member = _person("a", HOMEBODY)
+    runtime = _runtime(hass, residents=[member])
+    temps = {"home": 34.0}
+    _readings(monkeypatch, runtime, temps)
+    [hot] = runtime._resident_members_snapshot(NOON, {"home"})
+    assert hot["activity"] == "hot_rest"
+
+    temps["home"] = temperature
+    [cool] = runtime._resident_members_snapshot(NOON + 55, {"home"})
+    assert cool["activity"] != "hot_rest"
+    assert cool["comfort"] != "hot"
+    assert "hot" not in member.discomfort
+
+
 def test_a_walker_moves_to_the_warmer_room(hass, monkeypatch):
     """A restless resident heads for a meaningfully warmer room and stays there."""
     runtime = _runtime(
