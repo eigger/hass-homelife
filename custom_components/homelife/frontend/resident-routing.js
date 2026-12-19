@@ -1,5 +1,23 @@
 import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, wallCellOf } from "./scene/shared.js";
 
+// Plan units, shared with resident_spacing.py. Keep a small gap even when
+// both collision discs touch their nominal footprint.
+export const RESIDENT_GAP = 0.06;
+export function residentRadius(kind) {
+  if (kind === "mori") return 0.20;
+  if (kind === "fox") return 0.25;
+  return ["cat", "dog", "dog_shiba", "dog_husky"].includes(kind) ? 0.24 : 0.22;
+}
+
+// Test the whole step, not just its endpoint (including slow frames).
+export function crossesResident(a, b, other, radius) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const x = other.x - a.x, y = other.y - a.y;
+  const length2 = dx * dx + dy * dy;
+  const t = length2 ? Math.min(1, Math.max(0, (x * dx + y * dy) / length2)) : 0;
+  return (x - t * dx) ** 2 + (y - t * dy) ** 2 < (radius + other.radius + RESIDENT_GAP) ** 2 - 1e-9;
+}
+
 const STEP = 0.25;
 const DOOR_HALF_WIDTH = 0.34;
 const DOOR_JAMB = 0.042;
@@ -26,7 +44,7 @@ function intersects(a, b, box) {
 
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
-export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp } = {}) {
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp, reserved = [], blockers = [] } = {}) {
   const inset = WALL_T / 2 + radius + 0.02;
   const rooms = new Map();
   const furniture = furnitureIncludingPlacedLamp(world, lamp);
@@ -47,7 +65,9 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
         halfDepth: rect.halfDepth + radius + 0.025,
       });
     }
-    const clear = (a, b = a, ignoredId) => !obstacles.some((box) => box.id !== ignoredId && intersects(a, b, box));
+    const clear = (a, b = a, ignoredId) =>
+      !obstacles.some((box) => box.id !== ignoredId && intersects(a, b, box))
+      && !blockers.some((peer) => crossesResident(a, b, peer, radius));
     const contains = (p) => p.x >= minX - 1e-8 && p.x <= maxX + 1e-8 && p.y >= minY - 1e-8 && p.y <= maxY + 1e-8;
     const nodes = new Map();
     const roomId = room.id;
@@ -94,8 +114,12 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
     }
     return endpoint;
   };
-  const closest = (graph, point) => graph.nodes.reduce((best, node) => !best || distance(node, point) < distance(best, point) ? node : best, null);
-  const pointIsClear = destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
+  // Destinations remain reserved while their owners are still walking.
+  // They do not block corridors until the owner actually reaches them.
+  const available = (p) => !reserved.some((peer) => crossesResident(p, p, peer, radius));
+  const closest = (graph, point) => graph.nodes.reduce((best, node) =>
+    available(node) && (!best || distance(node, point) < distance(best, point)) ? node : best, null);
+  const pointIsClear = available(goal) && destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
   const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach, strictApproach);
   if (goalFurnitureId && !destination) return null;
   const target = destination || closest(destinationRoom, goal);

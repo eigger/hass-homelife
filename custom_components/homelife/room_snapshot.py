@@ -42,6 +42,7 @@ from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
 from .paper import plan_paper
 from .parcel import plan_parcel
+from .resident_spacing import separate_targets
 from .room_perception import normalize_temperature, normalize_weather
 from .routine import choose_activity, habit_slot, resident_room, watch_weather
 from .signals import (
@@ -4218,6 +4219,7 @@ class SnapshotMixin:
             ):
                 self._watch_bird(scene, awake, urgent, result, update_plan)
             checkpoint(decisions, scene.kind + "_event", result)
+        separate_targets(self.apartment, result, self._placed_lamp())
         if update_plan:
             for bowl_id in meals.keys() | pours.keys():
                 entry = logged(bowl_id)
