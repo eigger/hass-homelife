@@ -36,7 +36,7 @@ from .appliances import (
     vacuum_mopping,
     vacuum_phase,
 )
-from .const import PET_KINDS, READING_KINDS, ROOM_ID
+from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
 from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
 from .paper import plan_paper
@@ -1707,7 +1707,7 @@ class SnapshotMixin:
         exposure = self._exposure_context(now, weather) if update_plan else None
         space_ids = self._visit_rooms()
         result: list[dict[str, Any]] = []
-        slot_base = int(now // 55)
+        slot_base = int(now // MOVEMENT_SECONDS)
         runs = {}
         cooking = {}
         previous_meals = getattr(self, "_cooking", {})
@@ -2134,8 +2134,17 @@ class SnapshotMixin:
                 member.reaction = None
                 self._world_dirty = True
             hour = local_hour(now)
+            # Restore two extra points before leaving rest (15 minutes awake,
+            # about 7 asleep). The margin affects decisions, never stored needs.
+            resting = member.planned_activity in (
+                "tired_rest",
+                "sleep",
+                "nap",
+                "charge",
+            )
+            sleep_energy = member.energy - (2 if resting else 0)
             routine = choose_activity(
-                member.energy,
+                sleep_energy,
                 member.hunger,
                 member.fun,
                 hour,
@@ -2151,16 +2160,25 @@ class SnapshotMixin:
             dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            urgent_sleep = member.energy < 25 or (
-                member.planned_activity in ("sleep", "nap", "charge")
-                and member.energy < 55
-            )
             urgent_food = member.hunger < 30 or (
                 member.planned_activity in ("cook", "snack", EAT_BOWL)
                 and member.hunger < 70
             )
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
+            )
+
+            urgent_sleep = (
+                member.energy < 25
+                or (
+                    member.planned_activity == "tired_rest"
+                    and sleep_energy < 25
+                    and not (urgent_food or urgent_fun)
+                )
+                or (
+                    member.planned_activity in ("sleep", "nap", "charge")
+                    and member.energy < 55
+                )
             )
 
             def active_tvs(items):
@@ -2446,9 +2464,11 @@ class SnapshotMixin:
                     self._world_dirty = True
                 temp_felt = feelings.active_temperature_axis(member)
                 temp_axis = temp_felt
-                if temp_axis == "hot":
-                    if update_plan and feelings.pace_heat(
-                        member, now, heat_phases[member.id]
+                if temp_axis:
+                    if (
+                        temp_axis == "hot"
+                        and update_plan
+                        and feelings.pace_heat(member, now, heat_phases[member.id])
                     ):
                         self._world_dirty = True
                     if feelings.coping_paused(member, temp_axis, now):

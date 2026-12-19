@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 from . import feelings, sofa_ball
 from .const import (
     DOMAIN,
+    MOVEMENT_SECONDS,
     PET_KINDS,
     ROOM_ID,
     SIGNAL_ROOM,
@@ -54,6 +55,7 @@ from .world_events import HALF_HOUR, Opportunity
 _LOGGER = logging.getLogger(__name__)
 
 PUBLISH_DEBOUNCE = 1.0
+ROUTINE_MERGE_SECONDS = 15
 
 
 def _subscribers(hass: HomeAssistant) -> int:
@@ -362,7 +364,7 @@ class RoomRuntime(
     def _ball_opportunities(self, now, plans):
         """Only consecutive server plans can establish the end of real play."""
         home = self.apartment
-        slot = int(now // 55)
+        slot = int(now // MOVEMENT_SECONDS)
         current = {plan["id"]: plan for plan in plans}
         playing = {}
         for plan in plans:
@@ -549,8 +551,13 @@ class RoomRuntime(
         wake_at: float | None = None
         if self.apartment.residents:
             routine_wake = (int(now // STEP) + 1) * STEP
-            movement_wake = (int(now // 55) + 1) * 55
-            wake_at = min(routine_wake, movement_wake)
+            movement_wake = (int(now // MOVEMENT_SECONDS) + 1) * MOVEMENT_SECONDS
+            # Needs accrue by elapsed time. Avoid a second routine plan just
+            # before or after movement, without delaying explicit deadlines.
+            offset = routine_wake % MOVEMENT_SECONDS
+            wake_at = movement_wake
+            if min(offset, MOVEMENT_SECONDS - offset) > ROUTINE_MERGE_SECONDS:
+                wake_at = min(routine_wake, movement_wake)
         if self._throw and self._throw["ends"] > now:
             deadline = self._throw["ends"]
             wake_at = min(wake_at, deadline) if wake_at else deadline

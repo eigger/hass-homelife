@@ -12,7 +12,7 @@ from hashlib import sha256
 from typing import Any, Protocol
 
 from . import stories
-from .const import PET_KINDS, REQUEST_KINDS
+from .const import MOVEMENT_SECONDS, PET_KINDS, REQUEST_KINDS
 
 TRAIT_KEYS = ("sociability", "activity", "sensitivity", "independence", "curiosity")
 PRESET_TRAITS: dict[str, dict[str, float]] = {
@@ -90,7 +90,9 @@ DURATION_FULL = 3600.0
 DURATION_BONUS = 0.5
 MOVE_DELTA = 2.0  # another room must be this much better to be worth the walk
 COPING_HOLD = 1200.0
-# After five minutes of in-place coping, allow at least twenty minutes of routine.
+# Blanket use occupies only the first five minutes of a 20-minute choice.
+BLANKET_SECONDS = 300.0
+# After five minutes of in-place heat coping, allow at least twenty minutes of routine.
 HEAT_COPE_SECONDS = 300.0
 HEAT_CALM_SECONDS = 1200.0
 HEAT_REST_PHASES = 3
@@ -765,6 +767,15 @@ def pace_heat(member, now: float, phase: int) -> bool:
 def coping_paused(member, axis: str | None, now: float) -> bool:
     """Whether the resident can follow their routine while still uncomfortable."""
     entry = member.discomfort.get(axis) if axis else None
+    if entry and axis == "cold" and entry.get("coping") == "blanket":
+        # A mid-slot event must not start a leisure turn with only seconds left.
+        slot_start = (now // MOVEMENT_SECONDS) * MOVEMENT_SECONDS
+        start = entry.get("coping_at", now)
+        return (
+            not entry.get("refuge")
+            and slot_start >= start + BLANKET_SECONDS
+            and now < start + COPING_HOLD
+        )
     return bool(
         entry
         and (
