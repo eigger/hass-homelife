@@ -4,6 +4,7 @@ from enum import StrEnum
 
 DOMAIN = "homelife"
 TITLE = "HomeLife"
+MOVEMENT_SECONDS = 55
 SIGNAL_ROOM = f"{DOMAIN}_room"
 CONF_INTERACTIONS = "interactions"
 CONF_DIAGNOSTICS = "diagnostics"
