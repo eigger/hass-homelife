@@ -578,7 +578,17 @@ export class SceneCharacterMethods {
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
       built.baseY = target.y + (built.poseBaseY ?? built.baseY) + (built.group.userData.rig?.lift ?? 0);
+      // A changed pose can rebuild the model mid-stride. Always validate the
+      // new route, but keep the gait and forward speed for the same destination.
+      const previousWalk = existing?.walk;
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
+      if (built.walk && previousWalk && !previousWalk.cleaning) {
+        built.gaitPhase = existing.gaitPhase;
+        if (previousWalk.goal.roomId === goal.roomId &&
+            Math.hypot(previousWalk.goal.x - goal.x, previousWalk.goal.y - goal.y) < 0.02) {
+          built.walk.speed = previousWalk.speed;
+        }
+      }
       built.arrivalTurning = false;
       built.arrivalPose = null;
       const initial = built.walk ? (start.furnitureId ? route[0] : start) : goal;

@@ -3,6 +3,7 @@
 import math
 from collections.abc import Callable
 
+from .const import MOVEMENT_SECONDS
 from .feelings import DRINK_ACTIVITY, settle_offline
 
 STEP = 900
@@ -263,3 +264,11 @@ def advance_social(members, space_ids: list[str], now: float) -> None:
                 )
     for member in residents:
         member.social_updated_at = max(member.social_updated_at, boundary)
+
+
+def next_routine_wake(now: float) -> int:
+    """Merge routine-only wakes within 15s of movement; explicit deadlines win."""
+    routine = (int(now // STEP) + 1) * STEP
+    move = (int(now // MOVEMENT_SECONDS) + 1) * MOVEMENT_SECONDS
+    offset = routine % MOVEMENT_SECONDS
+    return move if min(offset, MOVEMENT_SECONDS - offset) <= 15 else min(routine, move)

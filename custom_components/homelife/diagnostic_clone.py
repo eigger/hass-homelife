@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .diagnostic_planner import replay_plans
 from .diagnostic_simulation import DAY_STEPS, replay
 from .world_events import RULES
 
@@ -34,6 +35,7 @@ class Clone:
     needs: dict[str, dict[str, int]]
     events: list[dict]
     routines: dict[str, dict]
+    layout: dict
 
     def apply(self, name: str, args: dict) -> dict:
         """Return only detached values, never a reference into this copy."""
@@ -103,6 +105,7 @@ class DebugClones:
             {who: r["needs"] for who, r in views["get_resident"].items()},
             [e for e in views["get_events"] if e["phase"] != "cooldown"],
             views["routines"],
+            views["layout"],
         )
         self._copies[owner] = clone
         return clone
@@ -123,11 +126,16 @@ class DebugClones:
             if self._running or args["steps"] > DAY_STEPS:
                 raise HomeAssistantError("simulation_limit")
             self._running = admitted = True
-            deadline = monotonic() + MAX_SECONDS
-            async with asyncio.timeout(MAX_SECONDS):
-                result = await replay(
-                    clone.observed_at, clone.needs[who], clone.routines[who], args
-                )
+            full = args["mode"] == "full"
+            limit = 5.0 if full else MAX_SECONDS
+            deadline = monotonic() + limit
+            async with asyncio.timeout(limit):
+                if full:
+                    result = await replay_plans(clone, args)
+                else:
+                    result = await replay(
+                        clone.observed_at, clone.needs[who], clone.routines[who], args
+                    )
             if monotonic() >= deadline:
                 raise HomeAssistantError("simulation_limit")
             completed = True

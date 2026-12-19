@@ -267,6 +267,46 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
                 "occupancy": occupancy_inputs(room, plans, now),
                 "get_resident": residents,
                 "routines": routines,
+                "layout": {
+                    "spaces": [
+                        dict(
+                            id=s.id,
+                            kind=s.kind,
+                            x=s.x,
+                            y=s.y,
+                            width=s.width,
+                            height=s.height,
+                        )
+                        for s in home.spaces.values()
+                    ],
+                    "furniture": [
+                        dict(id=f.id, kind=f.kind, room_id=f.room_id, x=f.x, y=f.y)
+                        for f in home.furniture.values()
+                    ],
+                    "openings": [
+                        dict(
+                            id=o.id,
+                            kind=o.kind,
+                            room_id=o.room_id,
+                            side=o.side,
+                            offset=o.offset,
+                        )
+                        for o in home.openings.values()
+                    ],
+                    "bowls": home.bowls,
+                    "rotations": home.rotations,
+                    "profiles": {
+                        m.id: dict(
+                            kind=m.kind,
+                            room_id=m.room_id,
+                            personality=m.personality,
+                            traits=m.traits,
+                            preferences=m.preferences,
+                            habits=m.habits,
+                        )
+                        for m in home.residents.values()
+                    },
+                },
                 "explain_behavior": history_by_resident,
                 "get_relationships": relationships,
                 "get_events": list(_events(room)),

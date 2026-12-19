@@ -476,3 +476,14 @@ def test_using_the_mirror_calls_no_services(hass):
     views = _ticks(runtime, _at(6), 262)
     assert _mirror_ticks(views, "a")
     assert calls == []
+
+
+def test_simulation_seed_preserves_mirror_clock(hass):
+    def turns(seed):
+        runtime = _runtime(hass, [_person("a")])
+        runtime._simulation_seed = seed
+        views = _ticks(runtime, _at(6), 150)
+        return [(i, views[i]["a"]["mirror_step"]) for i in _mirror_ticks(views, "a")]
+
+    normal = turns(0)
+    assert normal and turns(1) == normal
