@@ -3381,9 +3381,6 @@ class SnapshotMixin:
                     if member.id not in logged(bowl.id)["eaters"]:
                         levels[bowl.id] = max(0, levels[bowl.id] - BOWL_BITE)
                     meals.setdefault(bowl.id, set()).add(member.id)
-                else:
-                    # A pet can snack without occupying a human cooking station.
-                    activity, target_item = "snack", None
 
             if (
                 member.kind in PET_KINDS

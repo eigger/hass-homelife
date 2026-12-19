@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable
 
-from .const import MOVEMENT_SECONDS, PET_KINDS
+from .const import MOVEMENT_SECONDS
 from .feelings import DRINK_ACTIVITY, settle_offline
 
 STEP = 900
@@ -104,8 +104,6 @@ def advance_needs(
             "shared_meal": "snack",
             "shared_game": "play",
         }.get(member.planned_activity, member.planned_activity)
-        if activity == "snack" and getattr(member, "kind", None) in PET_KINDS:
-            activity = "cook"
         hours = elapsed / 3600
         member.energy = max(
             0,

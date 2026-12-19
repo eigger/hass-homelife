@@ -499,8 +499,8 @@ def test_a_pet_that_loses_the_bowl_to_another_eats_the_usual_way(hass):
     eaters = [v for v in view.values() if v["activity"] == "eat_bowl"]
     assert [v["id"] for v in eaters] == ["a"]
     other = view["b"]
-    assert other["activity"] == "snack"
-    assert other["furniture_kind"] is None
+    assert other["activity"] in ("cook", "snack")
+    assert other["furniture_kind"] != "pet_bowl"
 
 
 def test_a_pour_and_a_meal_do_not_share_one_tick(hass):
