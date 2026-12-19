@@ -6,7 +6,8 @@ import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
-import { residentRoute } from "../resident-routing.js";
+import { destinations, yieldToResident } from "../resident-traffic.js";
+import { crossesResident, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase } from "./resident-animation.js";
@@ -304,10 +305,21 @@ export class SceneCharacterMethods {
         rig.lookYaw = target ? Math.atan2(dx, dz) - info.finalRotation : 0;
       }
     };
+    this.routingWorld = world;
     if (!changes.length) return updateGaze();
     const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
     const { cx, cz } = this.worldOrigin;
+    // Claim fixed anchors before flexible floor targets, regardless of snapshot order.
+    const priority = ({ id }) => {
+      const m = members.get(id);
+      if (!m || this.residentFocus?.id === id) return 0;
+      if (m.seat_index != null || m.furniture_kind === "water_purifier") return 1;
+      return m.furniture_id ? 2 : 3;
+    };
+    changes.sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
+    const pending = new Set(changes.map(change => change.id));
     for (const change of changes) {
+      pending.delete(change.id);
       const existing = this.residentGroups.get(change.id);
       if (existing && this.residentFocus?.id === change.id && change.kind !== "remove") {
         next.set(change.id, this.residentVisuals.get(change.id));
@@ -414,7 +426,7 @@ export class SceneCharacterMethods {
         yaw = !sleeping && Math.hypot(dx, dz) > 0.01 ? Math.atan2(dx, dz) : furnitureYaw;
       }
       let goal = { x: target.x + cx, y: target.z + cz, roomId: space.id };
-      const radius = member.kind === "fox" ? 0.25 : PET_KINDS.has(member.kind) ? 0.24 : member.kind === "mori" ? 0.20 : 0.22;
+      const radius = residentRadius(member.kind);
       const start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
       const wantedFurniture = anchor ? furniture.id : undefined;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture
@@ -438,10 +450,22 @@ export class SceneCharacterMethods {
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
       const departure = leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
+      const claims = destinations(this, pending, change.id, wantedFurniture);
+      // A newly occupied fixed seat can displace a floor target even when
+      // the other resident's server plan did not change.
+      const displaced = anchor ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
+      const reserved = claims.filter(peer => !displaced.includes(peer));
+      const routeOptions = { radius, goalFurnitureId: wantedFurniture, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
       const route = atSamePose ? [goal]
-        : residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, approach, departure, strictApproach: Boolean(enteringBooth), strictDeparture: leavingBooth, lamp: room.lamp })
+        : residentRoute(world, start, goal, { ...routeOptions, reserved, departure, strictDeparture: leavingBooth })
           // The preferred side is only a preference: a pocket there must not strand the resident.
-          ?? ((approach || departure) && !enteringBooth && !leavingBooth ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp }) : null);
+          ?? ((approach || departure) && !enteringBooth && !leavingBooth ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp, reserved }) : null);
+      if (route) {
+        for (const { id } of displaced) {
+          pending.add(id);
+          changes.push({ id, kind: "move" });
+        }
+      }
       let furnitureId = wantedFurniture;
       let seated = sitting;
       if (!route) {
@@ -456,7 +480,7 @@ export class SceneCharacterMethods {
           continue;
         }
         next.delete(change.id);
-        const fallback = residentRoute(world, null, start ?? goal, { radius, lamp: room.lamp });
+        const fallback = residentRoute(world, null, start ?? goal, { radius, lamp: room.lamp, reserved });
         if (!fallback) {
           if (existing) {
             this._disposeResident(existing);
@@ -472,6 +496,10 @@ export class SceneCharacterMethods {
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot, residentOutfit(member));
       } else if (!anchor) {
         goal = route.at(-1);
+        if (furniture && !sleeping) {
+          yaw = Math.atan2(space.x + space.width * furniture.x / 100 - goal.x,
+            space.y + space.height * furniture.y / 100 - goal.y);
+        }
         const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);
         const prop = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && ["parcel", "paper", "ball"].includes(event.kind));
         if (prop) {
@@ -533,7 +561,7 @@ export class SceneCharacterMethods {
           roomId: space.id,
         };
         for (const end of [far, { ...far, x: goal.x }, { ...far, y: goal.y }]) {
-          const path = residentRoute(local, goal, end, { radius, lamp: room.lamp });
+          const path = residentRoute(local, goal, end, { radius, lamp: room.lamp, reserved });
           if (path?.length > 1) {
             built.cleaning = { path, delay: 3 };
             break;
@@ -581,6 +609,7 @@ export class SceneCharacterMethods {
       // A changed pose can rebuild the model mid-stride. Always validate the
       // new route, but keep the gait and forward speed for the same destination.
       const previousWalk = existing?.walk;
+      built.routeOptions = routeOptions;
       built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
       if (built.walk && previousWalk && !previousWalk.cleaning) {
         built.gaitPhase = existing.gaitPhase;
@@ -685,11 +714,21 @@ export class SceneCharacterMethods {
     let remaining = animateMotion ? Math.min(distanceLeft, dt * speed) : Infinity;
     const initialRemaining = remaining;
     while (walk.index < walk.points.length) {
+      if (animateMotion && walk.index === walk.pauseAt) {
+        walk.speed = info.gaitStrength = 0;
+        if ((walk.pauseSeconds -= dt) > 0) return true;
+        walk.pauseAt = null;
+      }
       const point = walk.points[walk.index];
       const dx = point.x - cx - info.group.position.x;
       const dz = point.y - cz - info.group.position.z;
       const rawDistance = Math.hypot(dx, dz);
       const distance = rawDistance < 1e-6 ? 0 : rawDistance;
+      if (animateMotion && distance > 0 && remaining > 0) {
+        const part = Math.min(1, remaining / distance);
+        const end = { x: info.group.position.x + cx + dx * part, y: info.group.position.z + cz + dz * part };
+        if (yieldToResident(this, info, end, dt)) return true;
+      }
       if (distance > 0.001) {
         const targetYaw = Math.atan2(dx, dz);
         if (animateMotion) {
@@ -716,6 +755,8 @@ export class SceneCharacterMethods {
       }
       walk.index++;
     }
+    if (animateMotion && info.furnitureId &&
+        yieldToResident(this, info, walk.goal, dt)) return true;
     info.walk = null;
     if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * (9 / 0.85);
     info.privacyHeld = false;

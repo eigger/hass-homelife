@@ -2839,3 +2839,46 @@ test("live ball drag captures the gesture and only releases on open floor", asyn
     await new Promise((done) => server.close(done));
   }
 });
+
+test("adjacent purifier and fridge drinkers have distinct floor space on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.spaces = [{ ...world.spaces[0], width: 5, height: 8 }];
+      world.doors = [];
+      world.furniture_sizes = { water_purifier: [10,10], fridge: [24,18] };
+      world.furniture = [
+        { id:"water", kind:"water_purifier", room_id:"home", x:95, y:87 },
+        { id:"food", kind:"fridge", room_id:"home", x:92, y:80 },
+      ];
+      world.rotations = {water:90};
+      world.residents = world.furniture.map((item, i) => ({
+        id: "drinker" + i, name: "Drinker", kind: i ? "person_cozy" : "person_casual",
+        activity:"drink", current_room_id:"home", furniture_id:item.id, furniture_kind:item.kind,
+        x:item.x, y:84, color:"#ffbb77", player:{bond:0,can_interact:true},
+      })).reverse();
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama,document.querySelector("homelife-card")]
+      .every(view => view.renderer?.residentGroups.has("drinker1") && view.renderer.residentGroups.has("drinker0")));
+    const results = await page.evaluate(() => [document.querySelector("homelife-panel").diorama,document.querySelector("homelife-card")]
+      .map(({renderer}) => {
+        const a = renderer.residentGroups.get("drinker0"), b = renderer.residentGroups.get("drinker1");
+        const p = a.group.position, q = b.group.position;
+        return [a.activity, b.activity, Math.hypot(p.x-q.x, p.z-q.z)];
+      }));
+    for (const [a,b,gap] of results) {
+      assert.deepEqual([a,b], ["drink","drink"]);
+      assert.ok(gap >= 0.5 - 1e-8, String(gap));
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
