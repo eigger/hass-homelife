@@ -49,13 +49,12 @@ from .room_requests import RequestsMixin
 from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
-from .routine import STEP
+from .routine import STEP, next_routine_wake
 from .world_events import HALF_HOUR, Opportunity
 
 _LOGGER = logging.getLogger(__name__)
 
 PUBLISH_DEBOUNCE = 1.0
-ROUTINE_MERGE_SECONDS = 15
 
 
 def _subscribers(hass: HomeAssistant) -> int:
@@ -550,14 +549,7 @@ class RoomRuntime(
             self._timer = None
         wake_at: float | None = None
         if self.apartment.residents:
-            routine_wake = (int(now // STEP) + 1) * STEP
-            movement_wake = (int(now // MOVEMENT_SECONDS) + 1) * MOVEMENT_SECONDS
-            # Needs accrue by elapsed time. Avoid a second routine plan just
-            # before or after movement, without delaying explicit deadlines.
-            offset = routine_wake % MOVEMENT_SECONDS
-            wake_at = movement_wake
-            if min(offset, MOVEMENT_SECONDS - offset) > ROUTINE_MERGE_SECONDS:
-                wake_at = min(routine_wake, movement_wake)
+            wake_at = next_routine_wake(now)
         if self._throw and self._throw["ends"] > now:
             deadline = self._throw["ends"]
             wake_at = min(wake_at, deadline) if wake_at else deadline

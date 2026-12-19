@@ -918,6 +918,9 @@ async def test_simulation_inputs(api, scenario):
     for change in (
         {"steps": 0},
         {"steps": True},
+        {"mode": "live"},
+        {"temperature": True},
+        {"temperature": 51},
         {"seed": False},
         {"seed": -1},
         {"start_hour": 24},
@@ -1154,3 +1157,30 @@ async def test_ball_preview(live, hass, entry, freezer, monkeypatch, swap):
     else:
         assert room._throw["pet"] == "d" and room._throw["target"] == "pet_ball0"
     _tick(room)
+
+
+async def test_full_simulation(api, scenario, entry):
+    room = entry.runtime_data
+    target = {key: scenario[key] for key in ("clone_id", "resident_id")}
+    await _read(api, "set_needs", **target, needs=dict(energy=100, hunger=100, fun=100))
+    before = await _read(api, "inspect_clone", **target)
+    live = deepcopy(room.apartment.dump())
+    args = dict(scenario, mode="full", temperature=18, start_hour=12)
+    first = await _read(api, "simulate", **args)
+    assert first == await _read(api, "simulate", **args)
+    data = first["data"]
+    assert data["residents"] == 2
+    assert sum(data["activity_seconds"].values()) == 86400
+    assert data["ticks"] > 1500
+    assert sum(data["activity_counts"].values()) < data["ticks"]
+    assert any(
+        k not in {"rest", "play", "cook", "sleep", "window"}
+        for k in data["activity_counts"]
+    )
+    assert before == await _read(api, "inspect_clone", **target)
+    assert live == room.apartment.dump()
+    await _read(api, "set_needs", **target, needs=dict(energy=0))
+    short = (await _read(api, "simulate", **args, steps=1))["data"]
+    assert sum(short["activity_seconds"].values()) == 900
+    assert short["final_needs"]["energy"] < 5
+    assert live == room.apartment.dump()

@@ -187,10 +187,14 @@ _TOOLS = (
     ),
     (
         "simulate",
-        "Replay one resident's basic routine with fixed weather and seed. UTC start_hour (default 0), 1-96 quarter-hour steps (default 96). Returns activity counts. Excludes events, devices and full planning. Limits or cancellation discard the clone.",
+        "Replay basic routine (default) or full household planning for one resident. UTC start_hour, 1-96 quarter hours. Full uses local routines, fixed Celsius, lit rooms and returns target runs, seconds and early changes. Excludes devices and world events. Limits or cancellation discard the clone.",
         {
             **_CLONE,
             **_RESIDENT,
+            vol.Optional("mode", default="basic"): vol.In(["basic", "full"]),
+            vol.Optional("temperature", default=22): vol.All(
+                int, vol.Range(min=-30, max=50)
+            ),
             vol.Required("seed"): vol.All(int, vol.Range(min=0, max=2147483647)),
             vol.Required("weather"): vol.In(["sunny", "cloudy", *WATCH_WEATHER]),
             vol.Optional("start_hour", default=0): vol.All(
@@ -249,7 +253,7 @@ class DiagnosticTool(llm.Tool):
             raise HomeAssistantError("invalid_arguments") from None
         if any(
             isinstance(args.get(k), bool)
-            for k in ("limit", "seed", "steps", "start_hour", "x", "y")
+            for k in ("limit", "temperature", "seed", "steps", "start_hour", "x", "y")
         ):
             raise HomeAssistantError("invalid_arguments")
 

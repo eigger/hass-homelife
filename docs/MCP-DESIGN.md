@@ -73,7 +73,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 | MCP-05 | `inspect_clone(clone_id, resident_id?)` | 복제본의 진행 사건과 지정한 주민의 욕구 |
 | MCP-05 | `set_needs(clone_id, resident_id, needs)` | `energy`, `hunger`, `fun`, `comfort` 중 하나 이상을 정수 0~100으로 변경하고 해당 주민의 전체 욕구 반환 |
 | MCP-05 | `trigger_event(clone_id, room_id, kind)` | `rainbow` 또는 `parcel`을 해당 방에 추가하고 진행 사건 반환 |
-| MCP-06 | `simulate(clone_id, resident_id, seed, weather, start_hour?, steps?)` | 가상 시작·종료 시각, 스텝 수와 간격, 행동별 횟수와 마지막 욕구 |
+| MCP-06 | `simulate(clone_id, resident_id, seed, weather, start_hour?, steps?, mode?, temperature?)` | 가상 시작·종료 시각, 스텝 수와 간격, 행동별 횟수와 마지막 욕구 |
 | MCP-07 | `get_daily_summary(resident_id?)` | 현재 활동별 주민 수와 최근 24시간의 일지·기억별 종류 집계, 기록 범위 |
 | MCP-07 | `preview_greeting(revision, resident_id)` | 인사 대상과 승인 대기 상태, 만료 시각 |
 | MCP-07 | `preview_ball_throw(revision, room_id, x, y)` | 방 안의 정수 백분율 좌표(0~100), 선택한 반려동물과 공 ID, 승인 대기 상태, 만료 시각 |
@@ -89,7 +89,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 
 ### 격리 디버깅
 
-[복제본](../custom_components/homelife/diagnostic_clone.py)은 진단 JSON에서 방 ID, 주민별 욕구·성격·놀이와 요리 습관·현재 방의 창문 여부, 진행 사건만 가져온다. 관리자 계정당 1개, 월드당 최대 8개다. 생성 후 5분 동안 사용할 수 있고 호출로 연장되지 않는다. 만료된 데이터는 다음 복제본 접근이나 정상 틱에 정리한다. 진단 해제·월드 초기화·언로드 시 모두 폐기한다.
+[복제본](../custom_components/homelife/diagnostic_clone.py)은 진단 JSON에서 방 ID, 주민별 욕구·성격·놀이와 요리 습관·현재 방의 창문 여부, 진행 사건을 가져온다. 전체 행동용 입력에는 방 크기, 가구와 개구부 배치, 회전, 밥그릇 잔량, 주민 종류·배정 방·성향·선호·습관도 포함한다. 기기 연결은 복사하지 않는다. 관리자 계정당 1개, 월드당 최대 8개다. 생성 후 5분 동안 사용할 수 있고 호출로 연장되지 않는다. 만료된 데이터는 다음 복제본 접근이나 정상 틱에 정리한다. 진단 해제·월드 초기화·언로드 시 모두 폐기한다.
 
 모든 복제본 응답에 `data.clone_id`와 `data.expires_at`을 포함한다. `revision`과 `observed_at`은 생성에 사용한 정상 틱을 가리킨다. 이후 틱과 편집은 복제본에 반영되지 않는다. 변경 후 `inspect_clone`으로 확인한다. 기존 월드 조회 도구는 계속 실제 집의 진단 사본을 읽는다.
 
@@ -97,11 +97,17 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 
 ### 하루 시뮬레이션
 
-[simulate](../custom_components/homelife/diagnostic_simulation.py)는 한 주민의 복제본 욕구에서 매번 새로 시작한다. 관찰일 UTC `start_hour`(정수 0~23, 기본 0)부터 15분씩 `steps`(정수 1~96, 기본 96)회 진행한다. 시작 시점마다 기본 일과를 선택하고 해당 행동의 욕구 변화와 습관을 반영한다. `seed`(정수 0~2147483647)는 습관과 날씨 관찰 순번에 더한다. 0이면 원래 순번을 쓴다.
+[simulate](../custom_components/homelife/diagnostic_simulation.py)의 기본 모드(`mode="basic"`)는 한 주민의 복제본 욕구에서 매번 새로 시작한다. 관찰일 UTC `start_hour`(정수 0~23, 기본 0)부터 15분씩 `steps`(정수 1~96, 기본 96)회 진행한다. 시작 시점마다 기본 일과를 선택하고 해당 행동의 욕구 변화와 습관을 반영한다. `seed`(정수 0~2147483647)는 습관과 날씨 관찰 순번에 더한다. 0이면 원래 순번을 쓴다.
 
 고정 날씨 센서 `weather`는 `sunny`, `cloudy`, `rainy`, `pouring`, `snowy`, `snowy-rainy` 중 하나다. 뒤 네 조건에서는 창문이나 파티오 문이 있는 방에서 휴식 중 창밖을 볼 수 있다. 방 이동, 사건, 가구 경합, 기기 반응과 쾌적도 변화는 모델링하지 않는다. 실제 월드와 복제본은 진행되지 않는다.
 
-같은 복제본과 시드로 날씨만 바꿔 `activity_counts`를 비교한다. 횟수 합은 `steps`와 같다. `start`, `end`, `step_seconds`, `final_needs`와 함께 주민 ID·시드·날씨를 반환한다. 월드당 동시 1회, 실행당 1초가 한도다. 실행 중 취소 또는 한도 초과 시 요청에 사용한 복제본을 폐기한다. 실행 중 교체·만료된 복제본의 결과는 반환하지 않는다.
+같은 복제본과 시드로 날씨만 바꿔 `activity_counts`를 비교한다. 횟수 합은 `steps`와 같다. `start`, `end`, `step_seconds`, `final_needs`와 함께 주민 ID·시드·날씨를 반환한다.
+
+[전체 모드](../custom_components/homelife/diagnostic_planner.py)는 `mode="full"`로 선택한다. 같은 UTC 시작 시각과 15분 단위 실행 길이를 사용하며, HA 현지 시각과 55초 이동·일과·정시 및 30분 경계에 맞춰 모든 주민의 욕구와 계획을 함께 계산한다. 시드는 습관·날씨·일반 여가 선택에 적용하며 0이면 원래 순서를 따른다. 방마다 같은 `temperature`(정수 −30~50°C, 기본 22°C), 습도 50%, 조명 켜짐으로 가정한다. 가구 경합과 기후 대처를 포함한다. 매번 새 계획으로 시작하며 기존 행동 이력, 진행 중 프로젝트, 온보딩, 실제 기기, 사건과 브라우저 이동은 재현하지 않는다. 복제본의 사건 추가는 결과에 영향을 주지 않는다.
+
+전체 모드는 지정 주민의 행동·방·가구·개구부·좌석 조합이 시작된 횟수(`activity_counts`), 행동별 총 초(`activity_seconds`), 같은 목표의 최장 연속 초(`longest_target_seconds`), 15초 미만 전환(`early_changes`), 바뀐 뒤 10초 이내 직전 목표 복귀(`rapid_returns`), 계획 평가 횟수(`ticks`)와 참여 주민 수(`residents`)를 반환한다. 총 초의 합은 `steps × 900`이다. 예를 들어 같은 복제본과 주민으로 `seed=0`, `weather="sunny"`, `mode="full"`을 고정하고 `temperature`를 18과 22로 바꿔 비교한다.
+
+월드당 동시 1회, 실행당 기본 모드 1초, 전체 모드 5초가 한도다. 실행 중 취소 또는 한도 초과 시 요청에 사용한 복제본을 폐기한다. 실행 중 교체·만료된 복제본의 결과는 반환하지 않는다.
 
 ### 점유와 무결성
 

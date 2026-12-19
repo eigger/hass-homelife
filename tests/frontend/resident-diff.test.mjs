@@ -165,19 +165,27 @@ test("resident updates reuse the house and dispose replaced character resources"
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, x: 60 }] } });
   assert.equal(renderer.residentGroups.get("a").group, character);
   assert.equal(renderer.residentGroups.get("a").group.position.x, 1.2);
-  assert.ok(renderer.residentGroups.get("a").walk);
+  const walker = renderer.residentGroups.get("a");
+  renderer.advanceResidentWalk(walker, 0.1, true);
+  const speed = walker.walk.speed;
+  const phase = walker.gaitPhase;
+  renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, x: 60, activity: "play" }] } });
+  assert.ok(speed > 0 && phase > 0);
+  assert.equal(renderer.residentGroups.get("a").walk.speed, speed);
+  assert.equal(renderer.residentGroups.get("a").gaitPhase, phase);
   renderer.advanceResidentWalk(renderer.residentGroups.get("a"), 0, false);
   assert.ok(Math.abs(renderer.residentGroups.get("a").group.position.x - 1.8) < 0.001);
+  const playing = renderer.residentGroups.get("a").group;
   const nextRoom = { id: "next", x: 3, y: 0, width: 3, height: 3 };
   renderer.spacesById.set(nextRoom.id, nextRoom);
   renderer.setResidents({ ...room, apartment: {
-    ...room.apartment, spaces: [...renderer.spacesById.values()], residents: [{ ...member, current_room_id: nextRoom.id }],
+    ...room.apartment, spaces: [...renderer.spacesById.values()], residents: [{ ...member, activity: "play", current_room_id: nextRoom.id }],
   } });
   assert.equal(renderer.residentGroups.get("a").currentRoomId, "home");
-  assert.ok(Math.abs(character.position.x - 1.8) < 0.001);
+  assert.ok(Math.abs(playing.position.x - 1.8) < 0.001);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, activity: "sleep" }] } });
-  assert.equal(created, 2); assert.equal(disposed, 2);
+  assert.equal(created, 3); assert.equal(disposed, 4);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [] } });
-  assert.equal(disposed, 4); assert.equal(renderer.pickResidentTargets.length, 0);
+  assert.equal(disposed, 6); assert.equal(renderer.pickResidentTargets.length, 0);
   assert.equal(renderer.houseRoot.children[0], house);
 });
