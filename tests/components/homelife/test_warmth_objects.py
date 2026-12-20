@@ -502,3 +502,90 @@ def test_warmth_reactions_never_call_a_service(hass, monkeypatch):
     _capture(monkeypatch, "heater")
     _one(runtime)
     assert calls == []
+
+
+def test_robots_prefer_local_then_remote_station_over_bed(hass, monkeypatch):
+    runtime = _runtime(
+        hass,
+        rooms=("home", "away"),
+        furniture=[
+            Furniture("a", "away", "charging_station", 20, 20),
+            Furniture("z", "home", "charging_station", 20, 20),
+            Furniture("bed", "home", "bed", 60, 60),
+        ],
+        residents=[_robot("r1"), _robot("r2"), _robot("r3")],
+    )
+    _readings(monkeypatch, runtime, {})
+    views = _by_id(runtime._resident_members_snapshot(NOON, {"home", "away"}))
+    assert {
+        rid: (v["activity"], v["current_room_id"], v["furniture_id"])
+        for rid, v in views.items()
+    } == {
+        "r1": ("charge", "home", "z"),
+        "r2": ("charge", "away", "a"),
+        "r3": ("sleep", "home", "bed"),
+    }
+
+
+def test_mori_reserves_remote_bed_then_whole_sofa(hass, monkeypatch):
+    runtime = _runtime(
+        hass,
+        rooms=("home", "away"),
+        furniture=[
+            Furniture("bed", "away", "bed", 20, 20),
+            Furniture("sofa", "away", "sofa", 65, 60),
+        ],
+        residents=[_pet("mori", name) for name in ("m1", "m2", "m3")],
+    )
+    _readings(monkeypatch, runtime, {})
+    views = _by_id(runtime._resident_members_snapshot(NOON, {"home", "away"}))
+    assert {
+        rid: (v["activity"], v["current_room_id"], v["furniture_id"])
+        for rid, v in views.items()
+    } == {
+        "m1": ("sleep", "away", "bed"),
+        "m2": ("nap", "away", "sofa"),
+        "m3": ("nap", "home", None),
+    }
+
+
+def test_night_sleep_uses_free_station_and_bed_in_another_room(hass, monkeypatch):
+    monkeypatch.setattr("homeassistant.util.dt.as_local", lambda value: value)
+    runtime = _runtime(
+        hass,
+        rooms=("home", "away"),
+        furniture=[
+            Furniture("station", "away", "charging_station", 20, 20),
+            Furniture("bed", "away", "bed", 65, 60),
+            Furniture("sofa", "home", "sofa", 50, 50),
+        ],
+        residents=[_robot(energy=60), _pet("mori", "s", energy=60)],
+    )
+    _readings(monkeypatch, runtime, {})
+    views = _by_id(runtime._resident_members_snapshot(23 * 3600, {"home", "away"}))
+    assert (views["r"]["activity"], views["r"]["furniture_id"]) == ("charge", "station")
+    assert (views["s"]["activity"], views["s"]["furniture_id"]) == ("sleep", "bed")
+
+
+def test_charging_robot_leaves_its_planned_nap_spot_free(hass, monkeypatch):
+    monkeypatch.setattr("homeassistant.util.dt.as_local", lambda value: value)
+    bed = Furniture("bed", "home", "bed", 65, 60)
+    runtime = _runtime(
+        hass,
+        rooms=("home", "away"),
+        furniture=[Furniture("station", "away", "charging_station", 20, 20), bed],
+        residents=[_robot(energy=55), _pet("mori", "s")],
+    )
+    _readings(monkeypatch, runtime, {})
+
+    planned = []
+
+    def nap(items, seats, member, *args, **kwargs):
+        planned.append(member.id)
+        return "nap", bed
+
+    monkeypatch.setattr("custom_components.homelife.room_snapshot._leisure_target", nap)
+    views = _by_id(runtime._resident_members_snapshot(NOON, {"home", "away"}))
+    assert "r" in planned
+    assert views["r"]["activity"] == "charge"
+    assert views["s"]["furniture_id"] == "bed"
