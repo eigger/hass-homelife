@@ -24,6 +24,17 @@ function washArm(index, step, moving, time, phase) {
   return -0.95 + sway(6, index * Math.PI) * 0.12;
 }
 
+// Idle breathing: the feet stay planted while the body swells upward a little on the in-breath and
+// slightly wider, in one rhythm. Only a pet answering a resident leaves the floor, in small hops.
+export function idleBreath(time, phase = 0, hopping = false) {
+  const breath = 0.5 - 0.5 * Math.cos(time * 1.8 + phase);
+  return {
+    lift: hopping ? Math.abs(Math.sin(time * 5.2 + phase * 1.4)) * 0.03 : 0,
+    height: 1 + breath * 0.012,
+    width: 1 + breath * 0.004,
+  };
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
   if (!rig) return;
