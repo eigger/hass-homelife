@@ -1,0 +1,84 @@
+import { hudIcon } from "./hud-icons.js";
+import { overlayRect, thoughtPosition } from "./render-policy.js";
+
+const icons = new Map();
+for (const [icon, activities] of Object.entries({
+  drop: "wash wash_dishes shower bathe refill_water empty_tank water_plant household_water",
+  bowl: "refill_bowl eat_bowl snack shared_meal",
+  shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit",
+  pot: "cook peek_fridge",
+  cup: "coffee drink shared_tea",
+  display: "computer tv shared_console",
+  note: "music household_music household_piano household_guitar",
+  moon: "nap sleep doze",
+  journal: "read create household_paint look_calendar",
+})) {
+  for (const activity of activities.split(" ")) icons.set(activity, icon);
+}
+
+const duration = 1600;
+
+function hide(state) {
+  clearTimeout(state.timer);
+  state.el?.remove();
+  state.el = null;
+}
+
+// Keep the last activity after expiry so repeated snapshots cannot restart the icon.
+export function clearActivityIcons(activityIcons) {
+  for (const state of activityIcons.values()) hide(state);
+  activityIcons.clear();
+}
+
+export function updateActivityIcons(activityIcons, renderer, time, stage, reduced, {
+  obstacles = [], selectedResidentId, hidden = false,
+} = {}) {
+  const groups = renderer.residentGroups;
+  for (const [id, state] of activityIcons) {
+    if (!groups?.has(id)) {
+      hide(state);
+      activityIcons.delete(id);
+    }
+  }
+  if (!groups) return;
+  for (const [id, resident] of groups) {
+    const activity = resident.walk ? null : resident.activity;
+    let state = activityIcons.get(id);
+    const changed = !state || state.activity !== activity || state.target !== resident.furnitureId;
+    if (!changed && !state.el) continue;
+    if (changed) {
+      if (state) hide(state);
+      state = { activity, target: resident.furnitureId, start: time };
+      activityIcons.set(id, state);
+    }
+    const age = time - state.start;
+    if (!activity || activity === "rest" || activity === "social" || activity === "toilet" ||
+        age >= duration || id === selectedResidentId || hidden || resident.reaction ||
+        renderer.viewerGreeting?.id === id || resident.group.userData.rig?.talking || !resident.group.visible) {
+      if (state.el) hide(state);
+      continue;
+    }
+    if (changed) {
+      const el = document.createElement("div");
+      el.className = "activity-icon";
+      el.setAttribute("aria-hidden", "true");
+      el.innerHTML = hudIcon(icons.get(activity) ?? "spark");
+      el.style.cssText = "position:absolute;top:0;left:0;z-index:5;pointer-events:none;"
+        + "box-sizing:border-box;width:22px;height:22px;padding:2px;border:1px solid #8e7a5d;"
+        + "border-radius:50%;background:#fff7e8;color:#352b22;box-shadow:0 4px 12px #12171377";
+      el.firstElementChild.style.display = "block";
+      stage.append(el);
+      state.el = el;
+      // Reduced motion can stop rendering entirely between updates.
+      state.timer = setTimeout(() => hide(state), duration);
+    }
+    const el = state.el;
+    const pos = renderer.projectTargetLabel({ type: "resident", id });
+    const placed = pos?.visible && thoughtPosition(pos.x, pos.y, stage.clientWidth, stage.clientHeight, obstacles);
+    el.hidden = !placed;
+    if (!placed) continue;
+    el.style.opacity = reduced ? "1" : String(Math.min(1, age / 140, (duration - age) / 240));
+    el.style.transform = `translate3d(${placed.x}px, ${placed.y}px, 0) translate(-50%, -100%)`;
+    obstacles.push(overlayRect(placed.x, placed.y, 22, 22));
+  }
+}

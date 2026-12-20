@@ -1,4 +1,4 @@
-import { POSES, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
+import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
 
@@ -28,6 +28,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (!rig) return;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
+  const steam = rig.prop?.userData?.steam;
+  if (steam) {
+    const beat = motion && beatAt(POSES.cook.cycle, time, phase);
+    steam.visible = active && activity === "cook" && (!motion || beat.name === "stir");
+    steam.position.y = motion ? beat.u * 0.034 : 0.017;
+  }
   const creating = active && activity === "create" && rig.stroke;
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
   if (rig.stool) rig.stool.visible = !walking;

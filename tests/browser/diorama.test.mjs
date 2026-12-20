@@ -3348,13 +3348,14 @@ test("wall activities turn toward the camera without moving the working spot", a
             const caster = new Raycaster(origin, ray.clone().normalize(), 0, ray.length() - 0.045);
             return !caster.intersectObjects([body, rig.head]).length;
           };
-          return { hands: rig.hands.map(hand => [-0.02, 0, 0.02].some(x => visible(hand, x))),
+          return { steam: rig.prop?.userData.steam?.visible, hands: rig.hands.map(hand => [-0.02, 0, 0.02].some(x => visible(hand, x))),
             exposed: rig.prop && [-0.06, 0, 0.06].some(x => visible(rig.prop, x)),
             gap: Math.hypot(spot.x - group.position.x, spot.z - group.position.z),
             turn: Math.atan2(Math.sin(finalRotation - yaw), Math.cos(finalRotation - yaw)), side, prop: rig.prop?.visible };
         });
       }, kind);
       for (const sample of samples) {
+        if (kind === "induction" || kind === "kitchen_counter") assert.equal(sample.steam, true);
         assert.ok(sample.gap < 1e-6, kind);
         assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
         assert.ok(sample.hands.some(Boolean), kind);
@@ -3363,6 +3364,61 @@ test("wall activities turn toward the camera without moving the working spot", a
         }
       }
     }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("panel and card show one activity icon on arrival and yield to selection, speech and reactions", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(view => view.renderer?.residentGroups.has("cat1")));
+    const results = await page.evaluate(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].map(view => {
+      const resident = view.renderer.residentGroups.get("cat1");
+      const panel = Boolean(view.updateFloatingOverlays);
+      view.selectedResidentId = null;
+      view.renderer.viewerGreeting = null;
+      resident.walk = null;
+      resident.reaction = null;
+      const sample = (time) => {
+        if (panel) view.updateFloatingOverlays(time);
+        else view.updateActivityIcons(time);
+        const el = view.activityIcons.get("cat1")?.el;
+        return el && !el.hidden && el.querySelector("svg") ? getComputedStyle(el).opacity : null;
+      };
+      const now = performance.now();
+      resident.activity = "refill_bowl";
+      const start = sample(now), held = sample(now + 1599), end = sample(now + 1600);
+      resident.activity = "cook";
+      view.selectedResidentId = "cat1";
+      const selected = panel ? sample(now + 1700) : null;
+      view.selectedResidentId = null;
+      resident.activity = "wash";
+      resident.reaction = "greet";
+      const reaction = sample(now + 1800);
+      resident.reaction = null;
+      resident.activity = "read";
+      resident.group.userData.rig.talking = true;
+      const speaking = sample(now + 1900);
+      resident.group.userData.rig.talking = false;
+      resident.walk = {};
+      resident.activity = "coffee";
+      const walking = sample(now + 2000);
+      resident.walk = null;
+      const arrived = sample(now + 2100);
+      return { start, held, end, selected, reaction, speaking, walking, arrived };
+    }));
+    for (const result of results) assert.deepEqual(result, {
+      start: "1", held: "1", end: null, selected: null, reaction: null, speaking: null, walking: null, arrived: "1",
+    });
+    // A reduced-motion view may never receive the next animation frame.
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(view => !view.activityIcons.get("cat1")?.el), null, { timeout: 5000 });
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));

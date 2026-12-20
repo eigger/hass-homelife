@@ -33,7 +33,12 @@ export function bowlFraction(world, id) {
 export class SceneRoomMethods {
   // Food in each bowl follows the saved level; the mound is only scaled, never rebuilt.
   _syncBowls(world) {
-    for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setLevel?.(bowlFraction(world, id));
+    for (const [id, info] of this.furnitureGroups ?? []) {
+      const data = info.group.userData;
+      if (!data.setLevel) continue;
+      data.bowlLevel = bowlFraction(world, id);
+      data.setLevel(data.bowlLevel);
+    }
   }
 
   setRoom(room, selection) {
