@@ -148,6 +148,7 @@ function buildRobot(g, accentColor, detailed) {
     g.add(shoulder);
     rig.arms.push(shoulder);
   }
+  rig.handReach = 0.075;
 
   const firstHeadPart = g.children.length;
   const headY = 0.312;

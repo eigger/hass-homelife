@@ -105,6 +105,13 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
   if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
   if (rig.root) rig.root.rotation.z = activity === "household_music" && motion && !walking && !focused ? Math.sin(time * 2.8 + phase) * 0.09 : 0;
+  // Bending joints (clay people only) rest straight until poses use them.
+  if (rig.spine) {
+    rig.pelvis.rotation.set(0, 0, 0);
+    rig.spine.rotation.set(0, 0, 0);
+    for (const knee of rig.knees) knee.rotation.x = 0;
+    for (const elbow of rig.elbows) elbow.rotation.x = 0;
+  }
   if (rig.prop) {
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = activity === "household_return_tool" ? walking

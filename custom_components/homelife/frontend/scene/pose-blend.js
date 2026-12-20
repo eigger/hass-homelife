@@ -34,6 +34,10 @@ function channelsOf(rig) {
   if (rig.root) add(rig.root.rotation, "z");
   for (const arm of rig.arms ?? []) add(arm.rotation, "xz");
   for (const leg of rig.legs ?? []) { add(leg.rotation, "x"); add(leg.position, "y"); }
+  if (rig.pelvis) add(rig.pelvis.rotation, "xyz");
+  if (rig.spine) add(rig.spine.rotation, "xyz");
+  for (const knee of rig.knees ?? []) add(knee.rotation, "x");
+  for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");
   const pet = rig.petPose;
   if (pet) {
     add(pet.body.position, "y"); add(pet.body.rotation, "xy");
@@ -44,7 +48,8 @@ function channelsOf(rig) {
 
 // Joints are added after the model is built (Mori's drawing arms), so the channel list follows them.
 const shapeOf = (rig) => (rig.head ? 1 : 0) + (rig.root ? 2 : 0) + (rig.petPose ? 4 : 0) +
-  8 * (rig.arms?.length ?? 0) + 256 * (rig.legs?.length ?? 0);
+  8 * (rig.arms?.length ?? 0) + 256 * (rig.legs?.length ?? 0) +
+  4096 * ((rig.pelvis ? 1 : 0) + (rig.spine ? 2 : 0)) + 16384 * (rig.knees?.length ?? 0) + 262144 * (rig.elbows?.length ?? 0);
 
 // Call right after applyCharacterMotion (before gestures add to it) with the same sleeping value it
 // was given. Returns the blend weight, 1 when no transition is running.

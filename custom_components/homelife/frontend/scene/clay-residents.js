@@ -1,7 +1,8 @@
 // Clay-toy residents: chunky soft figures whose body, head and hair are each one seamless mesh
 // meshed from signed-distance shapes, with glossy bead eyes. The body is skinned to the rig's own
-// joints (the hip, shoulder and pet leg pivots), so every pose in character-motion.js drives it
-// unchanged. Joint positions match the previous models so props, seats and gestures still line up.
+// joints (pelvis, spine, hips, knees, shoulders and elbows for people; leg pivots for pets), so every
+// pose in character-motion.js drives it unchanged. Joint positions match the previous models so
+// props, seats and gestures still line up; a hand socket at each hand ball holds props.
 import * as THREE from "../vendor/three.module.min.js";
 import {
   chain, cone, ellipsoid, fieldOf, frontZ, grow, joinSurfaces, paintSurface,
@@ -186,9 +187,21 @@ const LONG_SLEEVES = new Set(["person_cozy", "person_formal", "person_classic", 
 // Joint positions shared with props, seats and character-motion.js.
 const HIP_X = 0.036, HIP_Y = 0.128, SHOULDER_X = 0.074, SHOULDER_Y = 0.238, SPLAY = 0.22, HEAD_Y = 0.37;
 const armPoint = (s, t, z = 0) => [s * (SHOULDER_X + Math.sin(SPLAY) * t), SHOULDER_Y - Math.cos(SPLAY) * t, z];
+// Joints added for bending (MOT-02): the waist, knees, elbows and a hand socket at the hand ball.
+const SPINE_Y = 0.19, KNEE_Y = 0.09, ELBOW_T = 0.05, HAND_T = 0.094, HAND_Z = 0.007;
+const LEG_TOP = [HIP_X, 0.14, 0], LEG_FOOT = [0.037, 0.048, 0.004];
+const KNEE_U = (LEG_TOP[1] - KNEE_Y) / (LEG_TOP[1] - LEG_FOOT[1]);
+const KNEE = [LEG_TOP[0] + (LEG_FOOT[0] - LEG_TOP[0]) * KNEE_U, KNEE_Y, LEG_TOP[2] + (LEG_FOOT[2] - LEG_TOP[2]) * KNEE_U];
+// Distance along the (splayed) arm from the shoulder, for cutting the arm at the elbow.
+const armT = (x, y) => (Math.abs(x) - SHOULDER_X) * Math.sin(SPLAY) + (SHOULDER_Y - y) * Math.cos(SPLAY);
+// Weight moves across a cut over 2 * JOINT_SEAM so a bent elbow or knee folds instead of creasing.
+const JOINT_SEAM = 0.01;
+// Skeleton order (bone indices in humanBodyOps).
+const B = { pelvis: 1, spine: 2, hip: [3, 4], knee: [5, 6], shoulder: [7, 8], elbow: [9, 10] };
+export const HUMAN_BONES = ["root", "pelvis", "spine", "hipL", "hipR", "kneeL", "kneeR", "shoulderL", "shoulderR", "elbowL", "elbowR"];
 const EYE = { x: 0.044, y: -0.01, r: 0.0185 };
 
-function humanPalette(kind, accent, outfit) {
+export function humanPalette(kind, accent, outfit) {
   const shirt = new THREE.Color(accent);
   if (outfit === "pajamas") shirt.lerp(new THREE.Color("#cedbff"), 0.55);
   if (outfit === "coat") shirt.lerp(new THREE.Color("#355272"), 0.68);
@@ -206,8 +219,13 @@ function humanPalette(kind, accent, outfit) {
   };
 }
 
-// Bones: 0 body, 1 left hip, 2 right hip, 3 left shoulder, 4 right shoulder.
-function humanBodyOps(kind, p) {
+// Bones follow HUMAN_BONES. Each shape belongs to a body part (group: the torso as the root, a hip or
+// a shoulder), weighted between parts exactly as before the bending joints; within a part the torso
+// is cut at the spine joint, each leg at the knee and each arm at the elbow. The root bone itself
+// keeps no weight and stays for the skeleton order.
+const TORSO = 0;
+const waistCut = [[B.pelvis, (x, y) => y - SPINE_Y], [B.spine]];
+export function humanBodyOps(kind, p) {
   const dress = kind === "person_cozy";
   const w = kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
   const shirtColor = (x, y, z, c) => {
@@ -225,25 +243,25 @@ function humanBodyOps(kind, p) {
     if (!dress && y < 0.148) c.set(p.pant);
   };
   const ops = [
-    { op: "add", f: squash(cone([0, 0.13, 0], [0, 0.255, 0], 0.074 * w, 0.054 * w), [0, 0.19, 0], 1, 1, 0.84), bone: 0, color: shirtColor },
-    { op: "add", f: ellipsoid(0, 0.15, 0, 0.068 * w, 0.04, 0.056), k: 0.02, bone: 0, color: dress ? p.shirt : p.pant },
-    { op: "add", f: cone([0, 0.255, 0], [0, 0.292, 0], 0.036, 0.031), k: 0.012, bone: 0, color: p.trim },
+    { op: "add", f: squash(cone([0, 0.13, 0], [0, 0.255, 0], 0.074 * w, 0.054 * w), [0, 0.19, 0], 1, 1, 0.84), group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+    { op: "add", f: ellipsoid(0, 0.15, 0, 0.068 * w, 0.04, 0.056), k: 0.02, group: TORSO, bone: B.pelvis, color: dress ? p.shirt : p.pant },
+    { op: "add", f: cone([0, 0.255, 0], [0, 0.292, 0], 0.036, 0.031), k: 0.012, group: TORSO, bone: B.spine, color: p.trim },
   ];
-  if (dress) ops.push({ op: "add", f: squash(cone([0, 0.205, -0.004], [0, 0.078, -0.004], 0.058, 0.094), [0, 0.14, -0.004], 1, 1, 0.8), k: 0.014, bone: 0, color: shirtColor });
+  if (dress) ops.push({ op: "add", f: squash(cone([0, 0.205, -0.004], [0, 0.078, -0.004], 0.058, 0.094), [0, 0.14, -0.004], 1, 1, 0.8), k: 0.014, group: TORSO, bone: B.pelvis, color: shirtColor });
   // A flat seat so a sitter rests on the hip line instead of sinking into the chair.
   ops.push({ op: "sub", f: (x, y) => y - (dress ? 0.07 : 0.112), k: 0.01 });
   for (const s of [-1, 1]) {
-    const hip = s < 0 ? 1 : 2, shoulder = s < 0 ? 3 : 4;
-    const foreColor = (x, y, z, c) => {
-      const t = (Math.abs(x) - SHOULDER_X) * Math.sin(SPLAY) + (SHOULDER_Y - y) * Math.cos(SPLAY);
-      c.set(!p.longSleeve ? p.skin : t > 0.071 ? p.trim : p.shirt);
-    };
+    const side = s < 0 ? 0 : 1;
+    const hip = B.hip[side], knee = B.knee[side], shoulder = B.shoulder[side], elbow = B.elbow[side];
+    const kneeCut = [[hip, (x, y) => KNEE_Y - y], [knee]];
+    const elbowCut = [[shoulder, (x, y) => armT(x, y) - ELBOW_T], [elbow]];
+    const foreColor = (x, y, z, c) => c.set(!p.longSleeve ? p.skin : armT(x, y) > 0.071 ? p.trim : p.shirt);
     ops.push(
-      { op: "add", f: cone([s * HIP_X, 0.14, 0], [s * 0.037, 0.048, 0.004], 0.034, 0.032), k: 0.012, bone: hip, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
-      { op: "add", f: ellipsoid(s * 0.038, 0.022, 0.018, 0.037, 0.024, 0.05), k: 0.008, bone: hip, color: p.shoe },
-      { op: "add", f: cone([s * 0.066, 0.246, 0], armPoint(s, 0.05), 0.029, 0.027), k: 0.01, bone: shoulder, color: p.shirt },
-      { op: "add", f: cone(armPoint(s, 0.05), armPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, bone: shoulder, color: foreColor },
-      { op: "add", f: sphere(...armPoint(s, 0.094, 0.007), 0.028), k: 0.006, bone: shoulder, color: p.skin },
+      { op: "add", f: cone([s * LEG_TOP[0], LEG_TOP[1], LEG_TOP[2]], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.034, 0.032), k: 0.012, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
+      { op: "add", f: ellipsoid(s * 0.038, 0.022, 0.018, 0.037, 0.024, 0.05), k: 0.008, group: hip, bone: knee, color: p.shoe },
+      { op: "add", f: cone([s * 0.066, 0.246, 0], armPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
+      { op: "add", f: cone(armPoint(s, ELBOW_T), armPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
+      { op: "add", f: sphere(...armPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
     );
   }
   ops.push({ op: "paint", f: (x, y) => y - 0.0055, color: kind === "person_formal" ? "#151619" : "#f1e7d6" });
@@ -323,40 +341,52 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   const p = humanPalette(kind, accentColor, outfit);
   const style = HAIR_STYLE[kind] ?? "spiky";
 
-  const root = new THREE.Group();
-  root.name = "clay-body-root";
-  g.add(root);
+  // Joints sit at the same places in the character group as before; only their parents changed,
+  // so local positions subtract the parent's. New joints rest at zero rotation.
+  const joint = (parent, name, x, y, z) => {
+    const node = new THREE.Group();
+    node.name = name;
+    node.position.set(x, y, z);
+    parent.add(node);
+    return node;
+  };
+  const bodyRoot = joint(g, "clay-body-root", 0, 0, 0);
+  const pelvis = rig.pelvis = joint(g, "pelvis", 0, HIP_Y, 0);
+  const spine = rig.spine = joint(pelvis, "spine", 0, SPINE_Y - HIP_Y, 0);
+  rig.knees = [];
+  rig.elbows = [];
+  rig.hands = [];
   for (const s of [-1, 1]) {
-    const hip = new THREE.Group();
-    hip.position.set(s * HIP_X, HIP_Y, 0);
-    g.add(hip);
+    const hip = joint(pelvis, "hip", s * HIP_X, 0, 0);
     rig.legs.push(hip);
+    rig.knees.push(joint(hip, "knee", s * (KNEE[0] - HIP_X), KNEE[1] - HIP_Y, KNEE[2]));
   }
   for (const s of [-1, 1]) {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(s * SHOULDER_X, SHOULDER_Y, 0);
+    const shoulder = joint(spine, "shoulder", s * SHOULDER_X, SHOULDER_Y - SPINE_Y, 0);
     shoulder.rotation.z = s * SPLAY;
-    g.add(shoulder);
     rig.arms.push(shoulder);
+    // Along the shoulder's own -y, which the splay turns outward.
+    const elbow = joint(shoulder, "elbow", 0, -ELBOW_T, 0);
+    rig.elbows.push(elbow);
+    rig.hands.push(joint(elbow, "hand", 0, ELBOW_T - HAND_T, HAND_Z));
   }
 
   const headOps = humanHeadOps(p.skin);
   const headField = fieldOf(headOps);
   const hairShape = hairOps(style, p.hair);
   const bodyOps = humanBodyOps(kind, p);
-  const bodySurface = surfaceFor(`human-body|${kind}|${quality}`, () => surfaceOf(bodyOps, {
-    bounds: [-0.15, -0.004, -0.085, 0.15, 0.32, 0.105], cell, boneCount: 5, boneBlend: 0.006,
+  const bodySurface = surfaceFor(`human-body|v2|${kind}|${quality}`, () => surfaceOf(bodyOps, {
+    bounds: [-0.15, -0.004, -0.085, 0.15, 0.32, 0.105], cell, boneCount: HUMAN_BONES.length, boneBlend: 0.006,
     occluder: (x, y, z) => headField(x, y - HEAD_Y, z),
   }));
-  const bodyColors = colorsFor(`human-body|${kind}|${quality}|${JSON.stringify(p)}`, () => paintSurface(bodySurface, bodyOps));
-  const body = skinTo(ctx, surfaceGeometry(bodySurface, bodyColors), [root, ...rig.legs, ...rig.arms], clay(ctx));
+  const bodyColors = colorsFor(`human-body|v2|${kind}|${quality}|${JSON.stringify(p)}`, () => paintSurface(bodySurface, bodyOps));
+  const body = skinTo(ctx, surfaceGeometry(bodySurface, bodyColors), [bodyRoot, pelvis, spine, ...rig.legs, ...rig.knees, ...rig.arms, ...rig.elbows], clay(ctx));
   g.add(body.mesh);
   g.updateMatrixWorld(true);
   body.bind();
 
-  const head = new THREE.Group();
-  head.position.y = HEAD_Y;
-  g.add(head);
+  // The head rides the spine so a bow takes it along; it is not skinned.
+  const head = joint(spine, "head", 0, HEAD_Y - SPINE_Y, 0);
   rig.head = head;
 
   // The face: cheeks and blush are painted into the head colors.

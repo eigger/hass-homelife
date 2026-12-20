@@ -13,6 +13,7 @@ import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
 import { buildCharacterModel } from "./character-models.js";
+import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
@@ -144,7 +145,7 @@ function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: 
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
   } else return;
-  group.add(prop);
+  attachProp(rig, prop);
   rig.prop = prop;
 }
 
@@ -154,7 +155,7 @@ export function addBlanket(group) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.blanket) return;
   const blanket = new THREE.Group();
-  const hip = rig.legs[0]?.position.y ?? 0.1;
+  const hip = rig.legs[0] ? heightIn(rig.legs[0], group) : 0.1;
   const part = (w, h, d, color, x, y, z) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
     mesh.position.set(x, y, z);
@@ -228,7 +229,8 @@ export class SceneCharacterMethods {
       baseY -= bounds.min.y;
       centeredSleepZ = -(bounds.min.z + bounds.max.z) / 2;
     } else if (sitting && !isPet) {
-      baseY -= (g.userData.rig.legs[0]?.position.y ?? 0) * baseScale;
+      const hip = g.userData.rig.legs[0];
+      baseY -= (hip ? heightIn(hip, g) : 0) * baseScale;
     }
     g.position.set(x, baseY, z);
 
