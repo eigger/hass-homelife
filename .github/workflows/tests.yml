@@ -27,6 +27,7 @@ jobs:
         BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       run: python .github/scripts/backend_changes.py >> "$GITHUB_OUTPUT"
   current:
+    name: HA current
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
@@ -38,6 +39,7 @@ jobs:
       ha-components: frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v
   minimum:
+    name: HA minimum
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
@@ -49,3 +51,38 @@ jobs:
       ha-components: frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v
       expected-ha-version: 2026.9.3
+
+  # A skipped reusable workflow emits only its caller name. Keep the four
+  # protected contexts visible, including when the HA calls are skipped.
+  current_lint:
+    name: current / lint
+    needs: [changes, current]
+    if: &check_current >-
+      always() && (needs.changes.result != 'success' ||
+      needs.changes.outputs.backend != 'false' || needs.current.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps: &current_result
+    - name: Require successful change detection and current HA checks
+      run: test "${{ needs.changes.result }}" = success && test "${{ needs.current.result }}" = success
+  current_tests:
+    name: current / Python 3.14 / ha / current
+    needs: [changes, current]
+    if: *check_current
+    runs-on: ubuntu-latest
+    steps: *current_result
+  minimum_lint:
+    name: minimum / lint
+    needs: [changes, minimum]
+    if: &check_minimum >-
+      always() && (needs.changes.result != 'success' ||
+      needs.changes.outputs.backend != 'false' || needs.minimum.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps: &minimum_result
+    - name: Require successful change detection and minimum HA checks
+      run: test "${{ needs.changes.result }}" = success && test "${{ needs.minimum.result }}" = success
+  minimum_tests:
+    name: minimum / Python 3.14 / ha / current
+    needs: [changes, minimum]
+    if: *check_minimum
+    runs-on: ubuntu-latest
+    steps: *minimum_result
