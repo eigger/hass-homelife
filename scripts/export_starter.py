@@ -22,5 +22,7 @@ for s in data["spaces"]:
     s["lit"] = True
 for light in data["lights"]:
     light.update(state="on", name=None, brightness=None, rgb_color=None)
+# The frontend receives a list of works in the live snapshot.
+data["works"] = list(a.works.values())
 data["residents"] = []
 json.dump(data, sys.stdout)

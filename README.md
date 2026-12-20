@@ -17,9 +17,9 @@ A 3D home diorama and life simulation powered by your Home Assistant devices, we
 <!-- hass-standards:header:end -->
 
 <p align="center">
-  <img src="docs/images/hero.png" width="720" alt="HomeLife diorama in Live mode">
+  <img src="docs/images/hero.png" width="720" alt="HomeLife in Live mode with Mori, a cat and a resident cooking in the kitchen">
   <br>
-  <img src="docs/images/demo.gif" width="720" alt="Rotating the HomeLife diorama">
+  <img src="docs/images/demo.gif" width="720" alt="A full rotation of the HomeLife starter apartment">
 </p>
 
 ## Installation
