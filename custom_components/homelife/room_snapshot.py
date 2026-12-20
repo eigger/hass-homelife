@@ -497,7 +497,8 @@ SHARED_WINDOWS = {
     "game_console": 39,
 }
 SEAT_COUNTS = {"sofa": 2, "dining_table": 2, "tea_table": 2, "board_game": 2}
-HUMAN_SLEEP_FURNITURE = ("bed", "sofa", "armchair")
+MORI_SLEEP_FURNITURE = ("bed", "sofa")
+HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
 
 
 COOKING_KINDS = frozenset(
@@ -603,6 +604,22 @@ class _Seats:
             return None
         used.add(seat)
         return seat if self.count(item) > 1 else None
+
+
+def _sleep_spot(apartment, seats, who, room_id, kinds, *, local_only=False):
+    """Prefer furniture kind, then the current room, then stable furniture ID."""
+    return min(
+        (
+            item
+            for item in apartment.furniture.values()
+            if item.kind in kinds
+            and item.room_id in apartment.spaces
+            and (not local_only or item.room_id == room_id)
+            and seats.empty(item, who)
+        ),
+        key=lambda item: (kinds.index(item.kind), item.room_id != room_id, item.id),
+        default=None,
+    )
 
 
 def _armchair_activity(item, member) -> str:
@@ -3249,7 +3266,7 @@ class SnapshotMixin:
             elif target_item and (
                 activity in CHORES.values()
                 or activity in CHORE_ACTIVITIES
-                or (activity == "nap" and not human)
+                or (activity == "nap" and not human and member.kind != "mori")
             ):
                 if activity == "nap" and (
                     seats.full(target_item, member.id)
@@ -3273,7 +3290,8 @@ class SnapshotMixin:
                         ),
                         None,
                     )
-                if target_item:
+                # A robot may still switch from a nap to charging.
+                if target_item and not (activity == "nap" and member.kind == "robot"):
                     seats.take(target_item, member.id, whole=True)
 
             if activity == "computer":
@@ -3446,22 +3464,20 @@ class SnapshotMixin:
                 and coping is None
                 and activity in ("sleep", "nap")
                 and (
-                    station := next(
-                        (
-                            item
-                            for item in sorted(room_items, key=lambda item: item.id)
-                            if item.kind == CHARGING_STATION
-                            and not seats.full(item, member.id)
-                        ),
-                        None,
+                    station := _sleep_spot(
+                        self.apartment,
+                        seats,
+                        member.id,
+                        current_room_id,
+                        (CHARGING_STATION,),
                     )
                 )
             ):
-                # A robot that would sleep or nap charges at a free station of its room
-                # instead (one robot per station; without one nothing changes). Its
-                # energy recovers exactly as asleep (routine maps charge to sleep).
+                current_room_id = station.room_id
                 activity, target_item = "charge", station
                 seats.take(station, member.id, whole=True)
+            elif member.kind == "robot" and activity == "nap" and target_item:
+                seats.take(target_item, member.id, whole=True)
 
             # Furniture used for solitary activities is reserved in stable resident-ID order.
             exclusive = {
@@ -3562,35 +3578,32 @@ class SnapshotMixin:
             planned = activity
             if decision:
                 decision.choice("meal_or_charge", activity, target_item)
-            if human and activity in ("sleep", "nap"):
-                if target_item is None or not seats.empty(target_item, member.id):
-                    # The apartment keeps its rooms connected by shared doors.
-                    target_item = min(
-                        (
-                            item
-                            for item in self.apartment.furniture.values()
-                            if item.kind in HUMAN_SLEEP_FURNITURE
-                            and item.room_id in self.apartment.spaces
-                            and (
-                                not (coping or reaction)
-                                or item.room_id == current_room_id
-                            )
-                            and seats.empty(item, member.id)
-                        ),
-                        key=lambda item: (
-                            HUMAN_SLEEP_FURNITURE.index(item.kind),
-                            item.room_id != current_room_id,
-                            item.id,
-                        ),
-                        default=None,
+            if (human or member.kind == "mori") and activity in ("sleep", "nap"):
+                if (
+                    target_item is None
+                    or (
+                        member.kind == "mori"
+                        and target_item.kind not in MORI_SLEEP_FURNITURE
+                    )
+                    or not seats.empty(target_item, member.id)
+                ):
+                    target_item = _sleep_spot(
+                        self.apartment,
+                        seats,
+                        member.id,
+                        current_room_id,
+                        HUMAN_SLEEP_FURNITURE if human else MORI_SLEEP_FURNITURE,
+                        local_only=bool(coping or reaction),
                     )
                 if target_item:
                     current_room_id = target_item.room_id
                     if target_item.kind != "bed":
                         activity = "nap"
                     seats.take(target_item, member.id, whole=True)
-                else:
+                elif human:
                     activity = "tired_rest" if activity == "sleep" else "sweep"
+                else:
+                    activity = "nap"
             if (
                 notices is not None
                 and human
@@ -3612,7 +3625,9 @@ class SnapshotMixin:
                 if activity in ("hot_rest", "tired_rest") and target_item is None
                 else activity
             )
-            if reservation in exclusive and not (human and activity == "sleep"):
+            if reservation in exclusive and not (
+                (human or member.kind == "mori") and activity == "sleep"
+            ):
                 if target_item is None or seats.full(target_item, member.id):
                     target_item = next(
                         (
