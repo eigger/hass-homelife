@@ -1,3 +1,4 @@
+import { BalancedResolution } from "./render-policy.js";
 import * as THREE from "./vendor/three.module.min.js";
 import { createMaterialKit } from "./diorama-materials.js";
 import { createResourcePool } from "./scene/resource-pool.js";
@@ -38,16 +39,7 @@ export class Diorama3DRenderer {
     this.finishMaterials = [];
     this.sharedGeometries = this.pool.sharedGeometries;
     this.sharedMaterials = this.pool.sharedMaterials;
-    for (const mat of [
-      this.kit.matOakFloor, this.kit.matLivingFloor, this.kit.matHallFloor,
-      this.kit.matKitchenFloor, this.kit.matBathFloor, this.kit.matBalconyFloor,
-      this.kit.matPlaster, this.kit.matWallCap, this.kit.matCurb, this.kit.matSlab,
-      this.kit.matTurf, this.kit.matPlinth, this.kit.matPlinthTrim,
-      this.kit.matSteppingStone, this.kit.matWoodLight, this.kit.matWoodMid,
-      this.kit.matMetalDark, this.kit.matStainless, this.kit.matSnow, this.kit.matGlass,
-    ]) {
-      this.sharedMaterials.add(mat);
-    }
+    for (const mat of this.kit.materials) this.sharedMaterials.add(mat);
 
     this.hemiLight = new THREE.HemisphereLight("#cfe0ee", "#6d747c", 1.0);
     this.scene.add(this.hemiLight);
@@ -270,7 +262,9 @@ export class Diorama3DRenderer {
     const wasLow = this.quality === "low";
     this.quality = ["low", "balanced", "high"].includes(quality) ? quality : "balanced";
     const ratio = { low: 1, balanced: 1.5, high: 2 }[this.quality];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
+    const maxRatio = Math.min(window.devicePixelRatio || 1, ratio);
+    this.resolution = this.quality === "balanced" && maxRatio > 1 ? new BalancedResolution(maxRatio) : null;
+    this.renderer.setPixelRatio(maxRatio);
     this.renderer.shadowMap.enabled = this.quality !== "low";
     if (this.studioGround) this.studioGround.visible = this.quality !== "low";
     const shadowSize = SHADOW_SIZES[this.quality] ?? 1024;
@@ -295,7 +289,7 @@ export class Diorama3DRenderer {
     if (this.rainSystem) this.setWeather(this.weather);
     // Geometry is chosen at build time. Reuse the current snapshot so a
     // quality change cannot restore residents from an older layout update.
-    if (wasLow !== (this.quality === "low") && (room?.apartment?.furniture?.length || room?.apartment?.residents?.length)) {
+    if (wasLow !== (this.quality === "low") && room?.apartment?.spaces?.length) {
       this.setRoom(room);
     }
     this._assignPracticalLightPool();

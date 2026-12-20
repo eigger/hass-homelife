@@ -1034,7 +1034,7 @@ export class DioramaView {
       this.renderer.setCelestial({});
     }
     this.advanceCameraInput(time);
-    try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
+    try { this.renderer.render(time, dt, !this.reducedMotion.matches, this.frameRate); }
     catch (error) { if (gl.isContextLost()) return; throw error; }
     if (this.world && !this.firstFrameRendered) {
       this.firstFrameRendered = true;

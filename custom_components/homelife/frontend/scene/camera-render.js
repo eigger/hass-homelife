@@ -322,7 +322,12 @@ export class SceneCameraRenderMethods {
     if (!motion && gesture) this.expressionActive = true;
   }
 
-  render(now, dt, animateMotion) {
+  render(now, dt, animateMotion, frameRate = 30) {
+    if (this.resolution) {
+      const adaptive = frameRate >= 30 && this._lastCanvasW <= 820;
+      const ratio = adaptive ? this.resolution.sample(now) : this.resolution.restore();
+      if (ratio != null) this.renderer.setPixelRatio(ratio);
+    }
     this.expressionActive = false;
     const greeting = this.viewerGreeting;
     if (greeting && (now >= greeting.start + greeting.duration ||

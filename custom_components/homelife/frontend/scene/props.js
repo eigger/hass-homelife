@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { addCurtain, addWallPanel, joinBoxes } from "./wall-details.js";
 import { OPENING_COLORS } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, CONTACT_Y, YARD_Y } from "./shared.js";
+import { WALL_T, WALL_H, CONTACT_Y, YARD_Y } from "./shared.js";
 
 export class ScenePropMethods {
   _tagPick(root, pick) {
@@ -227,19 +228,30 @@ export class ScenePropMethods {
     parent.add(g);
   }
 
-  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster, interiorSign = 1, { joinLeft = false, joinRight = false, color = "default" } = {}) {
+  _addWindowSegment(parent, len, axis, wx, wz, sillH, winH, height = WALL_H, isOpen = false, wallMaterial = this.kit.matPlaster, interiorSign = 1, { joinLeft = false, joinRight = false, ends = {}, color = "default" } = {}) {
     const group = new THREE.Group();
     group.position.set(wx, 0, wz);
     if (axis === "vertical") group.rotation.y = -Math.PI / 2;
 
     const baseboardMat = this._stdMat("#f0e9dd", 0.82);
-    if (sillH > 0.01) this._addBox(group, len, sillH, WALL_T, 0, sillH / 2, 0, wallMaterial);
+    if (sillH > 0.01) addWallPanel(this, group, len, sillH, 0, 0, wallMaterial, { ...ends, top: false });
     if (sillH > 0.1) {
       this._addBox(group, len, 0.068, WALL_T + 0.016, 0, 0.034, 0, baseboardMat);
     }
     const topH = Math.max(0.04, height - (sillH + winH));
-    this._addBox(group, len, topH, WALL_T, 0, height - topH / 2, 0, wallMaterial);
-    this._addRoundedBox(group, len + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+    addWallPanel(this, group, len, topH, 0, height - topH, wallMaterial, ends);
+    const detail = this.quality !== "low";
+    const dimensions = `${len}:${sillH}:${winH}`;
+    const surround = this._stdMat(OPENING_COLORS[color] ?? "#d6ab79", 0.69, 0, this.kit.matWoodLight.map);
+    if (detail) {
+      for (const side of [-1, 1]) {
+        const faceZ = side * (WALL_T / 2 + 0.014);
+        if (!joinLeft) this._addBox(group, 0.052, winH, 0.045, -len / 2 + 0.026, sillH + winH / 2, faceZ, surround);
+        if (!joinRight) this._addBox(group, 0.052, winH, 0.045, len / 2 - 0.026, sillH + winH / 2, faceZ, surround);
+        this._addBox(group, len, 0.046, 0.05, 0, sillH + winH, faceZ, surround);
+      }
+      joinBoxes(group, surround, this.pool, `surround:${dimensions}:${joinLeft}:${joinRight}`);
+    }
 
     // Projecting window sill ledge kept within cell bounds (flush on joined edges)
     if (sillH > 0.05) {
@@ -249,11 +261,11 @@ export class ScenePropMethods {
         group,
         sillRight - sillLeft,
         0.036,
-        WALL_T + 0.065,
+        WALL_T + (detail ? 0.136 : 0.065),
         (sillLeft + sillRight) / 2,
         sillH,
         0,
-        this._stdMat("#e7dccb", 0.78),
+        detail ? surround : this._stdMat("#e7dccb", 0.78),
         0.01
       );
     }
@@ -280,48 +292,35 @@ export class ScenePropMethods {
     this._addBox(group, len, frameT, WALL_T * 0.68, 0, sillH + winH - frameT / 2, 0, frameMat);
     // Horizontal transom bar across upper third + subtle cream inner sash trim & latch
     this._addBox(group, len - frameT * 2, 0.022, WALL_T * 0.55, 0, sillH + winH * 0.72, 0, frameMat);
+    joinBoxes(group, frameMat, this.pool, `sash:${dimensions}`);
     const sashTrimMat = this._stdMat("#f4efe6", 0.76);
     this._addBox(group, len - frameT * 2, 0.016, WALL_T * 0.56, 0, sillH + frameT + 0.008, 0, sashTrimMat, false, false);
     this._addBox(group, 0.022, 0.032, WALL_T * 0.74, 0, sillH + winH * 0.44, 0, this.kit.matStainless, false, false);
 
     // Interior-facing curtain rod and soft tied linen drapes (omitting interior edges on joined windows)
     if (sillH > 0.05 && winH >= 0.45) {
-      const zIn = interiorSign * (WALL_T / 2 + 0.026);
-      const rodY = Math.min(height - 0.03, sillH + winH + 0.045);
-      const rodLeft = joinLeft ? -len / 2 : -len / 2 + 0.024;
-      const rodRight = joinRight ? len / 2 : len / 2 - 0.024;
-      const rodLen = Math.max(0.1, rodRight - rodLeft);
-      const rod = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.008, 0.008, rodLen, 8),
-        this.kit.matMetalDark
-      );
+      const zIn = interiorSign * (WALL_T / 2 + 0.109);
+      const rodY = Math.min(height - 0.03, sillH + winH + 0.056);
+      const rodLeft = -len / 2 + (joinLeft ? 0 : 0.017);
+      const rodRight = len / 2 - (joinRight ? 0 : 0.017);
+      const brass = this._stdMat("#d6a568", 0.38, 0.45);
+      const rod = new THREE.Mesh(this.pool?.unitCylinder ?? new THREE.CylinderGeometry(1, 1, 1, 12), brass);
+      rod.scale.set(0.009, rodRight - rodLeft, 0.009);
       rod.rotation.z = Math.PI / 2;
       rod.position.set((rodLeft + rodRight) / 2, rodY, zIn);
       group.add(rod);
-      if (!joinLeft) {
-        const finialL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.kit.matMetalDark);
-        finialL.position.set(rodLeft, rodY, zIn);
-        group.add(finialL);
-      }
-      if (!joinRight) {
-        const finialR = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.kit.matMetalDark);
-        finialR.position.set(rodRight, rodY, zIn);
-        group.add(finialR);
-      }
-
-      const curtainMat = this._stdMat("#f3ece0", 0.9);
-      const tieMat = this._stdMat("#c2a98b", 0.84);
-      const curtainH = winH + 0.08;
-      const curtainY = rodY - curtainH / 2 - 0.005;
-      if (!joinLeft) {
-        const cx = -len / 2 + 0.095;
-        this._addRoundedBox(group, 0.15, curtainH, 0.028, cx, curtainY, zIn, curtainMat, 0.01, true, false);
-        this._addRoundedBox(group, 0.158, 0.022, 0.034, cx, curtainY - curtainH * 0.12, zIn, tieMat, 0.006, false, false);
-      }
-      if (!joinRight) {
-        const cx = len / 2 - 0.095;
-        this._addRoundedBox(group, 0.15, curtainH, 0.028, cx, curtainY, zIn, curtainMat, 0.01, true, false);
-        this._addRoundedBox(group, 0.158, 0.022, 0.034, cx, curtainY - curtainH * 0.12, zIn, tieMat, 0.006, false, false);
+      const cloth = detail && this.kit.matCurtain ? this.kit.matCurtain : this._stdMat("#fff2df", 0.94);
+      // Short cafe curtains stay clear of the worktop below a high sill.
+      const drop = rodY - sillH + (sillH >= 0.6 ? -0.075 : 0.139);
+      for (const side of [-1, 1]) {
+        if (side < 0 ? joinLeft : joinRight) continue;
+        const finial = new THREE.Mesh(this.pool?.unitSphere ?? new THREE.SphereGeometry(1, 8, 6), brass);
+        finial.scale.setScalar(0.016);
+        finial.position.set(side < 0 ? rodLeft : rodRight, rodY, zIn);
+        group.add(finial);
+        const x = side * (len / 2 - 0.134);
+        if (detail) addCurtain(this, group, x, rodY, interiorSign, side, drop, cloth, brass);
+        else this._addBox(group, 0.17, drop, 0.018, x, rodY - drop / 2, zIn, cloth, false);
       }
     }
 
@@ -363,18 +362,13 @@ export class ScenePropMethods {
     return group;
   }
 
-  _addSolidRun(parent, length, x, z, axis, height, wallMaterial = this.kit.matPlaster) {
+  _addSolidRun(parent, length, x, z, axis, height, wallMaterial = this.kit.matPlaster, ends = {}) {
     if (length < 0.02) return;
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
-    this._addBox(g, length, height, WALL_T, 0, height / 2, 0, wallMaterial);
-    // Warm cream baseboard molding along the wall floor edge
-    this._addBox(g, length, 0.068, WALL_T + 0.016, 0, 0.034, 0, this._stdMat("#f0e9dd", 0.82));
-    if (height >= MID_H) {
-      this._addBox(g, length, 0.022, WALL_T + 0.012, 0, height - 0.012, 0, this._stdMat("#dfd7ca", 0.84));
-      this._addRoundedBox(g, length + 0.01, CAP_H, WALL_T + 0.01, 0, height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
-    }
+    addWallPanel(this, g, length, height, 0, 0, wallMaterial, ends);
+    this._addBox(g, length, 0.074, WALL_T + 0.024, 0, 0.037, 0, this._stdMat("#f0e9dd", 0.82));
     parent.add(g);
     return g;
   }
@@ -384,8 +378,7 @@ export class ScenePropMethods {
     g.position.set(x, 0, z);
     if (axis === "vertical") g.rotation.y = -Math.PI / 2;
     if (totalH > doorH) {
-      this._addBox(g, doorW, totalH - doorH, WALL_T, 0, doorH + (totalH - doorH) / 2, 0, wallMaterial);
-      this._addRoundedBox(g, doorW + 0.01, CAP_H, WALL_T + 0.01, 0, totalH + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+      addWallPanel(this, g, doorW, totalH - doorH, 0, doorH, wallMaterial);
     }
     const customHex = OPENING_COLORS[color] ?? null;
     const frameMat = customHex ? this._stdMat(customHex, 0.72, 0.05) : this.kit.matWoodMid;
