@@ -443,7 +443,6 @@ export class DioramaView {
     this.requestCandidates = undefined;
     this.needsEnvRebuild = false;
     this.resetGesture?.();
-    this.stopCameraPad?.();
     void this.ambient.dispose().catch(() => {});
     const ambientButton = this.find('[data-diorama-action="ambient-sound"]');
     ambientButton?.setAttribute("aria-pressed", "false");
@@ -481,6 +480,7 @@ export class DioramaView {
   }
 
   stop() {
+    this.stopCameraPad?.();
     this.pauseDirection?.();
     this.cancelViewerGreeting?.();
     this.visit?.hide();
@@ -1033,6 +1033,7 @@ export class DioramaView {
       this.lastCelestialAt = Date.now();
       this.renderer.setCelestial({});
     }
+    this.advanceCameraInput(time);
     try { this.renderer.render(time, dt, !this.reducedMotion.matches); }
     catch (error) { if (gl.isContextLost()) return; throw error; }
     if (this.world && !this.firstFrameRendered) {
@@ -1040,9 +1041,9 @@ export class DioramaView {
       this.updateLoadingProgress();
     }
     this.visit?.frame(this.renderer, this.firstFrameRendered && this.live && !this.editing && !this.viewingMode &&
-      !this.cameraPointers?.size && !this.cameraPadTimer && !this.residentCardOpen, this.reducedMotion.matches);
+      !this.cameraPointers?.size && !this.cameraInputs?.size && !this.residentCardOpen, this.reducedMotion.matches);
     this.updateFloatingOverlays(time);
-    if (!this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) {
+    if (this.cameraInputs?.size || !this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);
     } else {
       this.prevTime = undefined;

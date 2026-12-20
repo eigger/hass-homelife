@@ -1,8 +1,7 @@
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
 
-const CAMERA_PAN = { panLeft: [-1, 0], panRight: [1, 0], panForward: [0, 1], panBack: [0, -1] };
-
+const CAMERA_TAP_SECONDS = 1 / 15;
 const CAMERA_KEYS = {
   KeyW: "panForward", KeyA: "panLeft", KeyS: "panBack", KeyD: "panRight",
   KeyQ: "rotateLeft", KeyE: "rotateRight", ArrowLeft: "rotateLeft", ArrowRight: "rotateRight",
@@ -82,57 +81,81 @@ export class ViewActionMethods {
     return true;
   }
 
-  stepCamera(direction) {
-    const pan = CAMERA_PAN[direction];
-    if (pan) this.renderer?.panCamera(...pan);
-    else if (direction === "tiltUp" || direction === "tiltDown") {
-      this.renderer?.orbit(0, direction === "tiltUp" ? 15 : -15);
+  moveCamera(directions, seconds) {
+    const axis = (positive, negative) => Number(directions.has(positive)) - Number(directions.has(negative));
+    const right = axis("panRight", "panLeft");
+    const forward = axis("panForward", "panBack");
+    const turn = axis("rotateRight", "rotateLeft");
+    const tilt = axis("tiltUp", "tiltDown");
+    if (right || forward) {
+      const step = 4 * seconds / Math.hypot(right, forward);
+      this.renderer.panCamera(right * step, forward * step);
+    }
+    if (turn) this.renderer.rotateCamera(turn * 3 * seconds);
+    if (tilt) {
+      this.renderer.orbit(0, tilt * 90 * seconds);
       this.syncCameraFlags();
-    } else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
-    this.wake();
+    }
   }
 
-  // Press and hold on the on-stage pad keeps moving or rotating the camera.
+  advanceCameraInput(time) {
+    if (!this.cameraInputs?.size || time <= this.cameraInputTime) return;
+    const seconds = Math.min(0.1, (time - this.cameraInputTime) / 1000);
+    this.cameraInputTime = time;
+    this.moveCamera(new Set(this.cameraInputs.values()), seconds);
+  }
+
   bindCameraPad() {
     const pad = this.find(".camera-direction-pad");
     if (!pad) return;
+    const inputs = this.cameraInputs = new Map();
     const stop = () => {
-      clearTimeout(this.cameraPadTimer);
-      clearInterval(this.cameraPadRepeat);
-      if (this.cameraPadTimer) this.wake();
-      this.cameraPadTimer = this.cameraPadRepeat = undefined;
+      inputs.clear();
+      window.removeEventListener("blur", stop);
     };
     this.stopCameraPad = stop;
-    let lastStep = -Infinity;
+    const release = id => {
+      inputs.delete(id);
+      if (!inputs.size) stop();
+    };
+    const start = (id, direction) => {
+      if (!this.renderer || inputs.has(id)) return;
+      if (!inputs.size) {
+        this.visit?.reset();
+        this.endDirection(false);
+        this.cameraInputTime = performance.now();
+        window.addEventListener("blur", stop);
+      }
+      // Give even a tap between two frames a small, predictable nudge.
+      if (![...inputs.values()].includes(direction)) this.moveCamera(new Set([direction]), CAMERA_TAP_SECONDS);
+      inputs.set(id, direction);
+      this.wake();
+    };
     const onKey = (event) => {
       if (!this.renderer || event.defaultPrevented || event.isComposing || event.ctrlKey ||
-          event.altKey || event.metaKey || event.shiftKey || this.cameraPointers?.size || this.cameraPadTimer) return;
+          event.altKey || event.metaKey || event.shiftKey || this.cameraPointers?.size) return;
       // Physical keys keep WASD usable with a Korean keyboard layout.
       const direction = CAMERA_KEYS[event.code];
       if (!direction) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat && event.timeStamp - lastStep < 110) return;
-      lastStep = event.timeStamp;
-      this.visit?.reset();
-      this.endDirection(false);
-      this.stepCamera(direction);
+      if (!event.repeat) start(event.code, direction);
     };
-    this.canvas.addEventListener("keydown", onKey);
-    pad.addEventListener("keydown", onKey);
-    pad.addEventListener("pointerdown", (event) => {
+    for (const target of [this.canvas, pad]) {
+      target.addEventListener("keydown", onKey);
+      target.addEventListener("keyup", event => release(event.code));
+      target.addEventListener("blur", () => {
+        for (const id of inputs.keys()) if (typeof id === "string") release(id);
+      }, true);
+    }
+    pad.addEventListener("pointerdown", event => {
       const button = event.target.closest("button[data-direction]");
       if (!button || event.button !== 0) return;
-      stop();
-      this.visit?.reset();
-      const direction = button.dataset.direction;
-      this.stepCamera(direction);
-      this.cameraPadTimer = setTimeout(() => {
-        this.cameraPadRepeat = setInterval(() => this.stepCamera(direction), 110);
-      }, 380);
+      start(event.pointerId, button.dataset.direction);
     });
-    for (const type of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture"]) pad.addEventListener(type, stop);
-    pad.addEventListener("blur", stop, true);
+    for (const type of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture"]) {
+      pad.addEventListener(type, event => release(event.pointerId));
+    }
   }
 
   async clicked(event) {
@@ -141,7 +164,11 @@ export class ViewActionMethods {
     const action = button.dataset.dioramaAction;
     // Pointer presses already stepped the camera on pointerdown; keyboard clicks have no detail.
     if (action === "camera-direction") {
-      if (event.detail === 0) this.stepCamera(button.dataset.direction);
+      if (event.detail === 0 && this.renderer) {
+        this.visit?.reset();
+        this.moveCamera(new Set([button.dataset.direction]), CAMERA_TAP_SECONDS);
+        this.wake();
+      }
       return;
     }
 

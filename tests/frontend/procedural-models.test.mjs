@@ -262,3 +262,20 @@ test("window and doorway props support OPENING_COLORS finishes", () => {
   kit.matGlass.dispose();
   kit.texBlob.dispose();
 });
+
+test("white cats keep the body fur material on the head and outer ears", () => {
+  const { ctx, pool } = createTestContext();
+  for (const quality of ["low", "balanced", "high"]) {
+    ctx.quality = quality;
+    const { group } = ctx._buildCharacterGroup("cat", "#ffffff", 0, 0, false, false, false, ctx.residentRoot);
+    const { petPose, ears } = group.userData.rig;
+    const coat = petPose.body.children[0].material;
+    assert.equal(coat.color.getHex(), 0xffffff);
+    assert.equal(coat.vertexColors, false);
+    assert.equal(petPose.head.children[0].material, coat);
+    for (const ear of [ears[0], ears[2]]) assert.equal(ear.material, coat);
+    disposeObjectTree(group, ctx.sharedMaterials, ctx.sharedGeometries);
+    group.removeFromParent();
+  }
+  pool.dispose();
+});

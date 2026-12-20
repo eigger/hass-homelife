@@ -43,12 +43,12 @@ function addPart(parent, geometry, material, x = 0, y = 0, z = 0, opts = {}) {
 
 // Bake a soft face mask into the existing sphere. The local +Z side faces
 // the eyes, so the shading follows the head without another render pass.
-function shadeFace(mesh) {
+function shadeFace(mesh, strength = 1) {
   const normals = mesh.geometry.getAttribute("normal");
   const colors = new Float32Array(normals.count * 3);
   for (let i = 0; i < normals.count; i++) {
     const front = THREE.MathUtils.smoothstep(normals.getZ(i), 0.38, 0.94);
-    const shade = 0.38 + 0.62 * front;
+    const shade = 1 - 0.62 * strength * (1 - front);
     colors.fill(shade, i * 3, i * 3 + 3);
   }
   mesh.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -450,6 +450,9 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   const rig = g.userData.rig;
   const detailed = ctx.quality !== "low";
   const furMat = stdMat(accentColor, 0.8);
+  // Fade the extra contrast towards white so the head and ears match the coat.
+  const { r, g: green, b } = furMat.color;
+  const contrast = detailed ? 1 - THREE.MathUtils.smoothstep(Math.min(r, green, b), 0.4, 0.9) : 0;
   const creamMat = stdMat("#f7f0e4", 0.84);
   const darkMat = stdMat("#2b2625", 0.55);
   const isFox = kind === "fox";
@@ -491,16 +494,16 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   const head = new THREE.Group();
   head.position.set(0, 0.218, 0.072);
   g.add(head);
-  const face = addPart(head, new THREE.SphereGeometry(0.088, 22, 18), detailed ? furMat.clone() : furMat, 0, 0, 0, {
+  const face = addPart(head, new THREE.SphereGeometry(0.088, 22, 18), contrast ? furMat.clone() : furMat, 0, 0, 0, {
     sx: 1.07,
     sy: 0.95,
     sz: isFox ? 1.02 : 0.96,
   });
 
-  if (detailed) shadeFace(face);
+  if (contrast) shadeFace(face, contrast);
 
   if (isCat) {
-    const earMat = detailed ? stdMat(furMat.color.clone().multiplyScalar(0.32), 0.8) : furMat;
+    const earMat = contrast ? stdMat(furMat.color.clone().multiplyScalar(1 - 0.68 * contrast), 0.8) : furMat;
     rig.ears = [];
     for (const sx of [-0.042, 0.042]) {
       addPart(head, new THREE.SphereGeometry(0.036, 12, 10), creamMat, sx * 0.56, -0.026, 0.064, { sx: 1.05, sy: 0.82, sz: 0.75 });
