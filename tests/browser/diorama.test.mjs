@@ -1124,6 +1124,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
           outfit: entry.group.userData.rig.outfit,
           book: Boolean(entry.group.userData.rig?.book),
           meshes,
+          clay: entry.group.children.some((part) => part.isSkinnedMesh && part.material.vertexColors),
         };
       }
       return summary;
@@ -1131,7 +1132,11 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
 
     assert.equal(info.p_casual.eyes, 2);
     assert.equal(info.p_casual.legs, 2);
-    assert.ok(info.p_casual.meshes > 10);
+    // Humans and pets are one skinned clay body plus a few face parts (props such as books add more).
+    for (const id of ["p_casual", "p_cozy", "p_glasses", "r_cat", "r_dog", "r_shiba", "r_fox"]) {
+      assert.equal(info[id].clay, true, id);
+      assert.ok(info[id].meshes >= 5 && info[id].meshes <= 24, `${id}: ${info[id].meshes}`);
+    }
     assert.equal(info.p_cozy.book, true);
     assert.equal(info.p_cozy.outfit, "coat");
     assert.equal(info.r_shiba.legs, 4);

@@ -95,7 +95,7 @@ test("built human and pet rigs are attached to their disposable character trees"
   assert.equal(cat.group.userData.rig.eyes.length, 2);
   for (const joint of [...human.group.userData.rig.legs, ...cat.group.userData.rig.legs]) assert.ok(joint.parent);
   let disposed = 0;
-  human.group.userData.rig.legs[0].children[0].geometry.addEventListener("dispose", () => disposed++);
+  human.group.children.find((part) => part.isSkinnedMesh).geometry.addEventListener("dispose", () => disposed++);
   renderer.worldOrigin = { cx: 0, cz: 0 };
   renderer.residentGroups = new Map([["a", human]]);
   renderer.residentVisuals = new Map([["a", { pose: "old", location: "old" }]]);

@@ -37,9 +37,18 @@ test("human outfits keep the posed limbs and props and restore each model's own 
       } });
       return renderer.residentGroups.get("a").group;
     };
-    const materials = (group) => group.children.filter((part) => part.isMesh).map((part) => part.material.color.getHex());
-    const original = materials(show("rest", "cozy"));
-    assert.ok(original.includes(new THREE.Color(member.color).getHex()));
+    const bodyColors = (group) => group.children.find((part) => part.isSkinnedMesh).geometry.getAttribute("color").array;
+    // The accent shows as the clothes' own color (shaded), on some vertex of the body.
+    const accent = new THREE.Color(member.color);
+    const showsAccent = (colors) => {
+      for (let i = 0; i < colors.length; i += 3) {
+        const k = colors[i] / accent.r;
+        if (k > 0.5 && Math.abs(colors[i + 1] - accent.g * k) < 0.02 && Math.abs(colors[i + 2] - accent.b * k) < 0.02) return true;
+      }
+      return false;
+    };
+    const original = bodyColors(show("rest", "cozy"));
+    assert.ok(showsAccent(original));
     for (const [activity, outfit] of [["cook", "apron"], ["sleep", "pajamas"], ["read", "coat"]]) {
       const group = show(activity);
       const rig = group.userData.rig;
@@ -62,14 +71,23 @@ test("human outfits keep the posed limbs and props and restore each model's own 
         assert.ok(reader.arms.every((arm) => arm.rotation.x < -1));
         seated.group.updateMatrixWorld(true);
         const cover = new THREE.Box3().setFromObject(reader.book, true);
-        for (const leg of reader.legs) assert.ok(new THREE.Box3().setFromObject(leg, true).max.y < cover.min.y);
+        // The legs are the body vertices skinned to the hip joints.
+        const body = seated.group.children.find((part) => part.isSkinnedMesh);
+        const { skinIndex, skinWeight } = body.geometry.attributes;
+        const legBones = reader.legs.map((leg) => body.skeleton.bones.indexOf(leg));
+        const vertex = new THREE.Vector3();
+        let legTop = -Infinity;
+        for (let i = 0; i < skinIndex.count; i++) {
+          if (!legBones.includes(skinIndex.getX(i)) || skinWeight.getX(i) < 0.9) continue;
+          legTop = Math.max(legTop, body.getVertexPosition(i, vertex).applyMatrix4(body.matrixWorld).y);
+        }
+        assert.ok(legTop > -Infinity && legTop < cover.min.y, `${kind}: legs ${legTop} cover ${cover.min.y}`);
         renderer._disposeResident(seated);
       }
       if (activity === "sleep") assert.equal(group.rotation.x, -Math.PI / 2);
     }
     const restored = show("rest", "cozy");
     assert.equal(restored.userData.rig.outfit, null);
-    assert.deepEqual(materials(restored), original);
-    assert.equal(restored.children.find((part) => part.geometry?.type === "LatheGeometry").material.color.getHexString(), member.color.slice(1));
+    assert.deepEqual(bodyColors(restored), original);
   }
 });

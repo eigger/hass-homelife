@@ -340,7 +340,13 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.blanket) rig.blanket.visible = !walking;
   const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);
   const gaze = motion && !sleeping && !walking ? Math.sin(time * 0.65 + phase) * 0.004 : 0;
+  // Clay residents smile with ^^ eyes while greeting or playing.
+  const happy = !sleeping && !dozing && ["greet", "play"].includes(reaction);
   for (const eye of rig.eyes ?? []) {
+    if (eye.happy) {
+      eye.happy.visible = happy;
+      eye.mesh.visible = !happy;
+    }
     const baseScaleY = eye.baseScaleY ?? 1;
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;

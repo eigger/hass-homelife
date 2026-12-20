@@ -93,7 +93,7 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 | Home Assistant 연결 | [`websocket.py`](../custom_components/homelife/websocket.py)가 관리자 권한을 검사하고 조회·구독·편집·조작 요청을 처리한다. [`room_lighting.py`](../custom_components/homelife/room_lighting.py)가 엔티티·날씨 상태를 구독하고 사용자 컨텍스트로 기기 서비스를 호출하며, [`room_editing.py`](../custom_components/homelife/room_editing.py)가 공간·가구·개구부·조명 편집 명령을 처리한다. |
 | 세계와 시뮬레이션 | [`apartment.py`](../custom_components/homelife/apartment.py)가 공간과 주민 데이터를 정의한다. [`room.py`](../custom_components/homelife/room.py)가 타이머를 관리하고 [`room_residents.py`](../custom_components/homelife/room_residents.py), [`room_snapshot.py`](../custom_components/homelife/room_snapshot.py), [`feelings.py`](../custom_components/homelife/feelings.py), [`routine.py`](../custom_components/homelife/routine.py)의 규칙을 적용한다. |
 | 저장과 복원 | [`room_storage.py`](../custom_components/homelife/room_storage.py)가 `homelife.world` 저장소를 읽고 쓴다. 마이그레이션과 백업은 없다(개발 단계, 단일 사용자). 저장 데이터가 없거나 이전 `homelife.room` 데이터만 있으면 이전 파일을 읽지 않고 새 집과 모리로 시작한다. 저장소 읽기 오류는 재시도하며, 지원하지 않는 버전이나 복원할 수 없는 월드가 감지되면 원본을 덮어쓰지 않고 설정을 중단한다. JSON 자체가 손상된 경우 Home Assistant가 파일을 별도로 보존하고 새로 시작할 수 있다. 새 필드가 없는 주민은 기본값으로 채운다. 안내 진행 상태(`onboarding`)와 책 흔적(`traces`)도 함께 저장한다. 튜토리얼 상태 기계는 [`room_onboarding.py`](../custom_components/homelife/room_onboarding.py)가 맡는다. |
-| 화면과 렌더링 | [`panel.js`](../custom_components/homelife/frontend/panel.js)가 HA 사이드바 패널을 호스팅하고 [`diorama.js`](../custom_components/homelife/frontend/diorama.js), [`view/`](../custom_components/homelife/frontend/view), [`loading-progress.js`](../custom_components/homelife/frontend/loading-progress.js)가 라이브·편집 UI와 로딩 진행 표시를 제공한다. [`diorama-scene.js`](../custom_components/homelife/frontend/diorama-scene.js), [`diorama-materials.js`](../custom_components/homelife/frontend/diorama-materials.js), [`scene/`](../custom_components/homelife/frontend/scene)가 Three.js 장면을 구성하며, 가구([`furniture-models.js`](../custom_components/homelife/frontend/scene/furniture-models.js))와 주민([`character-models.js`](../custom_components/homelife/frontend/scene/character-models.js)) 모델은 모두 Three.js 기반 프로시저럴 방식으로 자체 제작된다. 관리자 전용 [대시보드 카드](../custom_components/homelife/frontend/lovelace-card.js)도 같은 렌더러와 읽기 전용 구독을 사용한다. |
+| 화면과 렌더링 | [`panel.js`](../custom_components/homelife/frontend/panel.js)가 HA 사이드바 패널을 호스팅하고 [`diorama.js`](../custom_components/homelife/frontend/diorama.js), [`view/`](../custom_components/homelife/frontend/view), [`loading-progress.js`](../custom_components/homelife/frontend/loading-progress.js)가 라이브·편집 UI와 로딩 진행 표시를 제공한다. [`diorama-scene.js`](../custom_components/homelife/frontend/diorama-scene.js), [`diorama-materials.js`](../custom_components/homelife/frontend/diorama-materials.js), [`scene/`](../custom_components/homelife/frontend/scene)가 Three.js 장면을 구성하며, 가구([`furniture-models.js`](../custom_components/homelife/frontend/scene/furniture-models.js))와 주민([`character-models.js`](../custom_components/homelife/frontend/scene/character-models.js), [`clay-residents.js`](../custom_components/homelife/frontend/scene/clay-residents.js)) 모델은 모두 Three.js 기반 프로시저럴 방식으로 자체 제작된다. 관리자 전용 [대시보드 카드](../custom_components/homelife/frontend/lovelace-card.js)도 같은 렌더러와 읽기 전용 구독을 사용한다. |
 
 ### 디오라마 그래픽과 테마
 
@@ -131,6 +131,13 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 - **측정** — Apple M4의 Chromium Metal에서 390×844 모바일 화면과 픽셀 비율 1.5로 모리와 나비가 있는 기본 집을 확인했다. 정면 그리기 호출은 591회에서 514회로, 삼각형은 69,190개에서 68,000개로 줄었다. 회전 시작 1초 뒤부터 약 5.5초간 측정한 평균은 전후 모두 약 30FPS였다. 휴대폰 실기기의 지속 성능과 발열은 미검증이다.
 - **검증** — 프런트엔드 325개와 Chromium 36개 검사를 통과했다. 마지막 편집 수정 후 패널·카드 품질 전환과 모바일 가구·창문 편집 관련 Chromium 검사 2개를 다시 실행해 통과했다. 낮과 눈 오는 날의 현관 높이, 저품질 전환과 복원, 느린 프레임 간격에 따른 캔버스 해상도 변경을 확인했다.
 
+#### 클레이 토이 주민 모델 적용
+
+- 사람 8종과 반려동물 5종을 통통한 비닐·클레이 장난감 형태로 바꿨다. 몸은 부드러운 [SDF 형태](../custom_components/homelife/frontend/scene/sdf-mesh.js)를 메시로 만들고, 다리·팔·몸통 관절에 스키닝해 기존 자세와 동작 규칙을 그대로 사용한다. 옷 무늬·볼 터치·발바닥 색과 주변 차폐 음영은 정점 색에 굽는다. 눈은 반짝이는 구슬 눈이며 인사·놀이 중에는 ^^ 눈으로 바뀐다. 고양이와 강아지에 수염과 ω 입을 넣었다. 모리와 로봇은 기존 모델을 유지한다.
+- 관절 위치, 기본 크기, 사용자 지정 색상, 의상, 좌석·수면 위치와 `rig` 계약은 유지한다. 앉아서 책을 읽는 사람은 펴진 다리 위로 책 높이를 조금 올렸다. 저장 형식은 바뀌지 않는다.
+- **성능** — 형태는 종류·품질별로 한 번만 만들고 색만 다시 칠한다. 주민 하나의 그리기 호출은 사람 8개, 반려동물 9개 안팎이다. 삼각형은 균형 품질에서 사람 약 1.3만, 반려동물 약 1.1만 개, 낮음 약 7~8천, 높음 약 2만 개다. Node에서 처음 만드는 시간은 균형 품질 기준 종류별 약 0.1초이고 같은 종류는 캐시를 쓴다.
+- **검증** — 프런트엔드 326개와 Chromium 36개 검사를 통과했다. 실제 패널에서 서기·요리·읽기·수면·스트레칭·걷기 자세를 확인했다. 휴대폰 실기기 성능과 저사양 기기의 첫 생성 지연은 미검증이다.
+
 #### 다음 그래픽 개선 후보
 
 - **7단계 외부 바닥과 입구** — 디딤돌 가장자리와 우편함 밑에 접촉 음영을 시험한다. 입구·발코니 배치 제한과 4단계 카메라 구도를 유지하고 눈이 쌓일 때 음영이 떠 보이지 않는지 확인한다.
@@ -139,7 +146,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 
 ## 전체 개발 순서
 
-[전체 보기에서 내벽 일부만 낮아지던 문제](LIFE-DIRECTION-DESIGN.md#progress-20261217)를 수정했다. 인접 가구와 이동 경로의 주민 겹침 개선, 주민 행동 안정화 후속 4건과 [MCP 전체 행동 재생](MCP-DESIGN.md#하루-시뮬레이션)을 완료했다. 디오라마 그래픽 1~6단계, 흰 털 색상 보정과 키보드·방향 패드 연속 조작을 완료했다. [욕실·가전 모델과 벽걸이 자동 배치](OBJECT-INTERACTION-ROADMAP.md#욕실과-가전-모델-갱신)를 완료했다. 다음 작업은 **주민 성장 P4 · 요리와 원예**이다. [주민 성장 설계](RESIDENT-GROWTH-DESIGN.md)에 따라 직접 키운 재료로 식사를 준비하는 흐름부터 확인한다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
+[전체 보기에서 내벽 일부만 낮아지던 문제](LIFE-DIRECTION-DESIGN.md#progress-20261217)를 수정했다. 인접 가구와 이동 경로의 주민 겹침 개선, 주민 행동 안정화 후속 4건과 [MCP 전체 행동 재생](MCP-DESIGN.md#하루-시뮬레이션)을 완료했다. 디오라마 그래픽 1~6단계, [클레이 토이 주민 모델](#클레이-토이-주민-모델-적용), 흰 털 색상 보정과 키보드·방향 패드 연속 조작을 완료했다. [욕실·가전 모델과 벽걸이 자동 배치](OBJECT-INTERACTION-ROADMAP.md#욕실과-가전-모델-갱신)를 완료했다. 다음 작업은 **주민 성장 P4 · 요리와 원예**이다. [주민 성장 설계](RESIDENT-GROWTH-DESIGN.md)에 따라 직접 키운 재료로 식사를 준비하는 흐름부터 확인한다. 창작 목표의 사건 입력은 계속 비워 둔다. 사용자가 다른 작업을 지정하면 해당 요청을 우선한다.
 
 | 순서 | 작업 | 남은 범위 |
 |---|---|---|

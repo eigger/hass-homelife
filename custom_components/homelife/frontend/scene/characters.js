@@ -190,10 +190,10 @@ export class SceneCharacterMethods {
     // A book stays visible in the static pose when motion is reduced.
     if (readingBook && kind !== "mori" && !isPet) {
       const book = new THREE.Group();
-      // Seated human feet swing up in front of the knees, under the open cover.
+      // Seated human legs stretch out in front, under the open cover held above the thighs.
       const seatedReader = sitting && kind.startsWith("person_");
       book.userData.seatedReader = seatedReader;
-      if (seatedReader) book.position.set(0, 0.214, 0.133);
+      if (seatedReader) book.position.set(0, 0.232, 0.138);
       else book.position.set(0, kind === "robot" ? 0.15 : 0.17, 0.115);
       book.rotation.x = seatedReader ? -0.4 : -0.54;
       const cover = new THREE.MeshStandardMaterial({ color: "#32618e", roughness: 0.7 });
