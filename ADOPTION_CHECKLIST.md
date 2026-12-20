@@ -13,3 +13,9 @@ HomeLife는 `integration / ha` 프로필을 사용한다. 적용한 표준 버�
 - [Tests](https://github.com/eigger/hass-homelife/actions/runs/49451424794)에서 현재 및 최소 지원 Home Assistant 환경을 검증했다.
 - [Frontend](https://github.com/eigger/hass-homelife/actions/runs/49451424469)에서 프런트엔드 단위 테스트와 Chromium 테스트를 실행했다.
 - [Validate](https://github.com/eigger/hass-homelife/actions/runs/49451424853)와 [Standards](https://github.com/eigger/hass-homelife/actions/runs/49451424452)에서 HACS, Hassfest, 저장소 표준을 검사했다.
+
+## 변경 파일별 CI 실행
+
+- `CI-04`의 [HL-CI-01 예외](STANDARDS.md#hl-ci-01)는 HomeLife의 두 HA 호출에만 적용한다. [코드 변경이 없는 PR 검사](https://github.com/eigger/hass-homelife/actions/runs/50696037014)에서 필수 검사 4개가 생략되고 Frontend가 실행되지 않는 것을 확인했다.
+- `GOV-05`에 따라 공통 CI 호출 조건과 필수 검사 결과 전파를 자체 점검하고, 구현에 참여하지 않은 에이전트가 `10737a3..a5db636`을 독립 리뷰했다. 차단 결함은 없었다. 지적된 Git 비교 실패와 잘못된 manifest의 전체 실행 경로를 `3ec31a7`에서 테스트로 보강했다.
+- [수동 실행](https://github.com/eigger/hass-homelife/actions/runs/50696031072)에서 두 HA 환경의 테스트 의존성 오류가 필수 검사 실패로 전달됐다. 테스트 환경의 habluetooth를 직전 성공 버전인 9.0.0으로 고정했다. 최종 검사 결과는 [PR #193](https://github.com/eigger/hass-homelife/pull/193/checks)에서 확인할 수 있다.
