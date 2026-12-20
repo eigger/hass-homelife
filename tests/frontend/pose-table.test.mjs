@@ -1,0 +1,313 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+import { buildClayHuman, humanBodyOps, humanHeadOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
+import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
+import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { attachProp } from "../../custom_components/homelife/frontend/scene/character-rig.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { POSES, USE_BEATS, beatAt, poseKeyOf } from "../../custom_components/homelife/frontend/scene/pose-table.js";
+import { crouchLegs, reachArm } from "../../custom_components/homelife/frontend/scene/arm-ik.js";
+
+function person() {
+  const scene = new THREE.Scene();
+  const g = new THREE.Group();
+  g.position.set(0.4, 0.02, -0.3);
+  g.rotation.y = 0.7;
+  g.scale.setScalar(1.55);
+  g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: false, root: g };
+  scene.add(g);
+  buildClayHuman({ quality: "low", sharedMaterials: new Set() }, g, "person_casual", "#c86a4a", null);
+  g.updateMatrixWorld(true);
+  return { scene, g, rig: g.userData.rig };
+}
+const worldOf = (node) => { node.updateWorldMatrix(true, false); return node.getWorldPosition(new THREE.Vector3()); };
+const selfPoint = (g, x, y, z) => { g.updateWorldMatrix(true, false); return g.localToWorld(new THREE.Vector3(x, y, z)); };
+const joints = (rig) => [
+  ...rig.spine.rotation.toArray().slice(0, 3), ...rig.head.rotation.toArray().slice(0, 3), rig.pelvis.position.y,
+  ...rig.arms.flatMap((arm) => [arm.rotation.x, arm.rotation.z]), ...rig.elbows.map((e) => e.rotation.x),
+  ...rig.legs.map((l) => l.rotation.x), ...rig.knees.map((k) => k.rotation.x),
+];
+const KEYS = Object.keys(POSES);
+const optionsOf = (key) => {
+  const [activity, step] = key.split(":");
+  if (activity === "computer") return { activity, computerMode: step, sitting: true };
+  if (activity === "coffee") return { activity, coffeeStage: step };
+  if (activity === "wash") return { activity, washStep: step };
+  return { activity };
+};
+
+test("the pose table covers the first activities and holds only data", () => {
+  const expected = ["computer:type", "computer:game", "computer:video", "coffee:brew", "coffee:sip",
+    "wash:hands", "wash:face", "wash:teeth", "wash:dry", "refill_bowl", "vacuum_help", "household_hang",
+    "cook", "peek_fridge", "water_plant"];
+  assert.deepEqual(KEYS.sort(), expected.sort());
+  // Plain data: survives a JSON round trip unchanged (no functions or shared objects).
+  assert.deepEqual(JSON.parse(JSON.stringify(POSES)), POSES);
+  const triple = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  for (const [key, entry] of Object.entries(POSES)) {
+    const p = entry.pose;
+    assert.ok(triple(p.spine) && triple(p.head), key);
+    assert.ok(p.arms.length === 2 && p.arms.every((a) => a.length === 2 && a.every(Number.isFinite)), key);
+    assert.ok(p.elbows.length === 2 && p.elbows.every(Number.isFinite), key);
+    assert.ok(p.crouch === undefined || (p.crouch > 0 && p.crouch < 0.03), key);
+    for (const reach of entry.reach ?? []) {
+      assert.ok([0, 1].includes(reach.hand), key);
+      assert.ok(["self", "prop", "furniture"].includes(reach.on), key);
+      assert.ok(triple(reach.at), `${key}: every reach has a point to fall back on`);
+      if (reach.on === "furniture") assert.equal(typeof reach.contact, "string", key);
+      if (reach.on === "prop") assert.ok(entry.prop || key === "cook", `${key}: a prop target needs a prop`);
+    }
+    if (entry.prop) {
+      assert.ok([0, 1, null].includes(entry.prop.hand) && triple(entry.prop.offset), key);
+    }
+    const names = entry.cycle.beats.map(([name]) => name);
+    for (const [name, length] of entry.cycle.beats) {
+      assert.ok(["reach", "settle", "hold"].includes(name) || USE_BEATS[name], `${key}: unknown beat ${name}`);
+      assert.ok(length > 0, key);
+    }
+    // A reach in the cycle is always undone by a settle before the hold.
+    assert.equal(names.includes("reach"), names.includes("settle"), key);
+  }
+  assert.equal(poseKeyOf("computer", { computerMode: "game" }), "computer:game");
+  assert.equal(poseKeyOf("coffee", {}), "coffee:sip");
+  assert.equal(poseKeyOf("shower", {}), "wash:dry");
+  assert.equal(poseKeyOf("toilet", { washStep: "hands" }), "wash:hands");
+  assert.equal(poseKeyOf("read", {}), null);
+});
+
+test("beats follow named segments with drifting holds and smooth reach", () => {
+  const cycle = POSES.refill_bowl.cycle;
+  const total = cycle.beats.reduce((sum, [, length]) => sum + length, 0);
+  // Pure function of time and phase.
+  assert.deepEqual({ ...beatAt(cycle, 12.3, 2) }, { ...beatAt(cycle, 12.3, 2) });
+  // Walk a long stretch: the reach weight never jumps, holds stay within ±20%, and phases differ.
+  let previous = beatAt(cycle, 0, 0).reach;
+  const holds = [];
+  let holdStart = null, last = "";
+  for (let t = 0; t < 120; t += 0.01) {
+    const b = beatAt(cycle, t, 0);
+    assert.ok(Math.abs(b.reach - previous) < 0.05, `reach jumps at ${t}`);
+    previous = b.reach;
+    if (b.name === "hold" && last !== "hold") holdStart = t;
+    if (b.name !== "hold" && last === "hold" && holdStart !== null) holds.push(t - holdStart);
+    last = b.name;
+  }
+  const hold = 1.2;
+  assert.ok(holds.length > 10);
+  for (const length of holds.slice(1)) assert.ok(length > hold * 0.79 - 0.02 && length < hold * 1.21 + 0.02, `hold ${length}`);
+  assert.ok(Math.max(...holds) - Math.min(...holds) > 0.05, "holds vary");
+  assert.ok(Math.abs(holds.reduce((a, b) => a + b, 0) / holds.length - hold) < 0.1);
+  const a = beatAt(cycle, 3, 0), aName = a.name, aU = a.u;
+  const b = beatAt(cycle, 3, 1.7);
+  assert.ok(aName !== b.name || Math.abs(aU - b.u) > 0.01, "residents are out of step");
+  assert.ok(total > 3);
+  // A cycle without settle keeps the hands out through its hold.
+  assert.equal(beatAt(POSES["computer:type"].cycle, 3.5, 0).reach, 1);
+});
+
+test("two-joint IK puts the hand on reachable points and points it at far ones", () => {
+  const { g, rig } = person();
+  for (const [hand, point] of [[1, [0.06, 0.2, 0.07]], [0, [-0.05, 0.17, 0.06]], [1, [0.1, 0.25, 0.05]], [1, [0.03, 0.22, 0.08]]]) {
+    rig.spine.rotation.set(0.1, 0, 0);
+    const target = selfPoint(g, ...point);
+    assert.ok(reachArm(rig, hand, target));
+    const distance = worldOf(rig.hands[hand]).distanceTo(target) / 1.55;
+    assert.ok(distance < 1e-3, `hand ${hand} at ${point}: ${distance}`);
+  }
+  // Out of reach: the arm straightens and points at the target.
+  rig.spine.rotation.set(0, 0, 0);
+  const far = selfPoint(g, 0.09, 0.05, 0.3);
+  reachArm(rig, 1, far);
+  const shoulder = worldOf(rig.arms[1]), handAt = worldOf(rig.hands[1]);
+  const along = handAt.clone().sub(shoulder).normalize().dot(far.clone().sub(shoulder).normalize());
+  assert.ok(along > 0.99, `points at it: ${along}`);
+  assert.ok(Math.abs(rig.elbows[1].rotation.x) < 0.2, "nearly straight");
+});
+
+test("a crouch lowers the pelvis and keeps the feet on the floor", () => {
+  const { g, rig } = person();
+  const footOf = (i) => {
+    const knee = rig.knees[i];
+    knee.updateWorldMatrix(true, false);
+    // The foot point below the knee, in the knee's frame at rest.
+    return g.worldToLocal(knee.localToWorld(new THREE.Vector3(0, rig.footY - knee.position.y, 0)));
+  };
+  const before = [footOf(0), footOf(1)];
+  crouchLegs(rig, 0.02, rig.footY);
+  // The pelvis drops; the shoe turns with the shin, so the body comes back up just enough for the
+  // toe to stay on the floor (the heel lifts), and the foot stays under the hip.
+  const lift = rig.pelvis.position.y - (rig.pelvisY - 0.02);
+  assert.ok(lift >= 0 && lift < 0.02 && rig.pelvis.position.y < rig.pelvisY - 0.002, `pelvis ${rig.pelvis.position.y}`);
+  for (const i of [0, 1]) {
+    const after = footOf(i);
+    assert.ok(Math.abs(after.x - before[i].x) < 2e-3 && Math.abs(after.z - before[i].z) < 2e-3, `foot ${i} ${after.toArray()} vs ${before[i].toArray()}`);
+    assert.ok(Math.abs(after.y - before[i].y - lift) < 2e-3);
+    assert.ok(rig.legs[i].rotation.x < -0.3 && rig.knees[i].rotation.x > 0.5);
+  }
+});
+
+test("table poses reach furniture contacts and fall back to their own points", () => {
+  const { scene, g, rig } = person();
+  // A low object right in front of the resident, near enough to touch.
+  const furniture = new THREE.Group();
+  furniture.userData.contacts = { top: [0, 0, 0] };
+  scene.add(furniture);
+  furniture.position.copy(selfPoint(g, 0.02, 0.17, 0.09));
+  furniture.rotation.y = 0.7 + Math.PI;
+  scene.updateMatrixWorld(true);
+  applyCharacterMotion(rig, { activity: "vacuum_help", motion: false, furniture });
+  // spread moves each hand's point along the resident's own x (right hand +x).
+  const side = new THREE.Vector3().setFromMatrixColumn(g.matrixWorld, 0).multiplyScalar(0.022);
+  const contact = furniture.localToWorld(new THREE.Vector3()).add(side);
+  assert.ok(worldOf(rig.hands[1]).distanceTo(contact) / 1.55 < 2e-3, "right hand on the contact");
+  // A contact on a part that moves away from the furniture's origin (a robot vacuum's body) follows it.
+  const body = new THREE.Group();
+  furniture.add(body);
+  furniture.position.copy(selfPoint(g, 0.6, 0, 0.6));
+  body.position.copy(furniture.worldToLocal(selfPoint(g, 0.02, 0.17, 0.09)));
+  furniture.userData.contacts = { top: { node: body, at: [0, 0, 0] } };
+  scene.updateMatrixWorld(true);
+  applyCharacterMotion(rig, { activity: "vacuum_help", motion: false, furniture });
+  const moved = body.localToWorld(new THREE.Vector3()).add(side);
+  assert.ok(worldOf(rig.hands[1]).distanceTo(moved) / 1.55 < 2e-3, "right hand on the moved body");
+  // Without the furniture the hands still go out to the table's fallback points.
+  applyCharacterMotion(rig, { activity: "vacuum_help", motion: false });
+  const fallback = worldOf(rig.hands[1]);
+  const at = selfPoint(g, ...POSES.vacuum_help.reach[0].at);
+  const shoulder = worldOf(rig.arms[1]);
+  assert.ok(fallback.clone().sub(shoulder).normalize().dot(at.clone().sub(shoulder).normalize()) > 0.98);
+  assert.ok(rig.spine.rotation.x <= 0.5 + 1e-9 && rig.spine.rotation.x >= POSES.vacuum_help.pose.spine[0]);
+});
+
+test("reduced motion holds one still pose per activity, and each is told apart", () => {
+  const { rig } = person();
+  const still = new Map();
+  for (const key of KEYS) {
+    applyCharacterMotion(rig, { ...optionsOf(key), motion: false, time: 1 });
+    const a = joints(rig);
+    applyCharacterMotion(rig, { ...optionsOf(key), motion: false, time: 7.3, phase: 3 });
+    assert.deepEqual(joints(rig), a, `${key} stays still`);
+    still.set(key, a);
+  }
+  for (const [i, a] of KEYS.entries()) {
+    for (const b of KEYS.slice(i + 1)) {
+      const diff = Math.max(...still.get(a).map((v, n) => Math.abs(v - still.get(b)[n])));
+      assert.ok(diff > 0.15, `${a} and ${b} look alike (${diff})`);
+    }
+  }
+  // With motion the same activity moves over time, and returns the same pose for the same time.
+  applyCharacterMotion(rig, { activity: "wash", washStep: "hands", time: 1.1 });
+  const one = joints(rig);
+  applyCharacterMotion(rig, { activity: "wash", washStep: "hands", time: 1.15 });
+  assert.notDeepEqual(joints(rig), one);
+  applyCharacterMotion(rig, { activity: "wash", washStep: "hands", time: 1.1 });
+  assert.deepEqual(joints(rig), one);
+});
+
+test("held props ride the hand upright and go back to the body outside the table", () => {
+  const { g, rig } = person();
+  const cup = new THREE.Group();
+  attachProp(rig, cup);
+  rig.prop = cup;
+  applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", motion: false });
+  assert.equal(cup.parent, rig.hands[1]);
+  g.updateMatrixWorld(true);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cup.getWorldQuaternion(new THREE.Quaternion()));
+  const bodyUp = new THREE.Vector3(0, 1, 0).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()));
+  assert.ok(up.dot(bodyUp) > 0.999, "the cup stays upright");
+  // The sip lifts the cup with the hand.
+  const low = worldOf(cup).y;
+  const sip = POSES["coffee:sip"].cycle.beats[0][1];
+  for (let t = 0; t < 4; t += 0.05) {
+    applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", time: t });
+    if (beatAt(POSES["coffee:sip"].cycle, t, 0).name === "sip" && beatAt(POSES["coffee:sip"].cycle, t, 0).u > 0.4 && beatAt(POSES["coffee:sip"].cycle, t, 0).u < 0.6) {
+      assert.ok(worldOf(cup).y > low + 0.01, `cup up at ${t}`);
+    }
+  }
+  assert.ok(sip > 0);
+  // Player attention (or a greeting) uses the older pose, with the cup back on the body and level.
+  applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", reaction: "greet", motion: false });
+  assert.equal(cup.parent, g);
+  assert.ok(Math.abs(cup.rotation.y) < 1e-9 && Math.abs(cup.rotation.z) < 1e-9, cup.rotation.toArray().join());
+  applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", motion: false });
+  applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", focused: true, motion: false });
+  assert.equal(cup.parent, g);
+  // A sitter keeps the seat's legs while the table poses the upper body.
+  applyCharacterMotion(rig, { activity: "computer", computerMode: "type", sitting: true, motion: false });
+  assert.equal(rig.legs[0].rotation.x, -Math.PI / 2);
+  assert.notEqual(rig.spine.rotation.x, 0);
+});
+
+test("models without a spine keep their older motion for table activities", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  for (const kind of ["robot", "mori"]) {
+    const rig = renderer._buildCharacterGroup(kind, "#6c92b8", 0, 0, true).group.userData.rig;
+    for (const key of KEYS) assert.doesNotThrow(() => applyCharacterMotion(rig, { ...optionsOf(key), motion: false }), `${kind} ${key}`);
+    applyCharacterMotion(rig, { activity: "computer", computerMode: "type", sitting: true, motion: false });
+    assert.ok(rig.arms.every((arm) => Math.abs(arm.rotation.x + 0.8) < 1e-9), kind);
+    if (rig.head) assert.ok(Math.abs(rig.head.rotation.x - 0.26) < 1e-9, kind);
+  }
+});
+
+// The snapshot fields that give each table pose its real prop.
+const MEMBERS = {
+  "coffee:sip": { activity: "coffee", coffee_stage: "sip" }, "wash:teeth": { activity: "wash", wash_step: "teeth" },
+  "wash:dry": { activity: "wash", wash_step: "dry" }, refill_bowl: { activity: "refill_bowl" },
+  household_hang: { activity: "household_hang" }, cook: { activity: "cook", meal_kind: "induction" },
+  water_plant: { activity: "water_plant" },
+};
+
+test("table poses keep the feet on the floor and props out of the body and head", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  const palette = humanPalette("person_casual", "#6c92b8", null);
+  const head = fieldOf(humanHeadOps(palette.skin));
+  const ops = humanBodyOps("person_casual", palette);
+  const torso = fieldOf(ops.filter((op) => op.group === ops[0].group));
+  const lowest = (body) => {
+    let y = Infinity;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < body.geometry.attributes.position.count; i++) y = Math.min(y, body.getVertexPosition(i, v).y);
+    return y;
+  };
+  const restRig = renderer._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, false).group;
+  applyCharacterMotion(restRig.userData.rig, { activity: "rest", motion: false });
+  restRig.updateMatrixWorld(true);
+  const floor = lowest(restRig.children.find((child) => child.isSkinnedMesh));
+  const v = new THREE.Vector3();
+  for (const key of KEYS) {
+    const options = optionsOf(key);
+    const g = renderer._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, Boolean(options.sitting)).group;
+    const rig = g.userData.rig;
+    if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });
+    const body = g.children.find((child) => child.isSkinnedMesh);
+    const meshes = [];
+    rig.prop?.traverse((node) => { if (node.isMesh) meshes.push(node); });
+    for (const time of [null, 0.3, 0.9, 1.6, 2.2, 2.9, 3.7, 4.4]) {
+      applyCharacterMotion(rig, { ...options, motion: time !== null, time: time ?? 0, phase: 0.3 });
+      g.updateMatrixWorld(true);
+      const label = `${key} at ${time}`;
+      // Standing poses neither float nor sink: the lowest point of the body stays on the floor.
+      if (!options.sitting) assert.ok(Math.abs(lowest(body) - floor) < 1e-3, `${label}: floor ${lowest(body)} vs ${floor}`);
+      for (const mesh of meshes) {
+        const positions = mesh.geometry.attributes.position;
+        for (let i = 0; i < positions.count; i++) {
+          const world = mesh.localToWorld(v.fromBufferAttribute(positions, i));
+          const p = rig.head.worldToLocal(world.clone());
+          assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
+          // The torso in its rest frame, through whichever of spine and pelvis carries that part.
+          const s = rig.spine.worldToLocal(world.clone()).add(rig.spine.position).add(new THREE.Vector3(0, rig.pelvisY, 0));
+          const q = s.y >= 0.19 ? s : rig.pelvis.worldToLocal(world.clone()).add(new THREE.Vector3(0, rig.pelvisY, 0));
+          assert.ok(torso(q.x, q.y, q.z) > -0.004, `${label}: prop inside the torso at ${q.toArray()}`);
+        }
+      }
+    }
+  }
+});

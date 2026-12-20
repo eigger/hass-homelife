@@ -756,6 +756,8 @@ function buildPetBowl(ctx, g, targetW, targetD, ghost) {
     setLevel,
     // Standing spot beside the bowl, turned to face it.
     residentAnchor: { x: 0, y: 0, z: targetD / 2 + 0.2, yaw: Math.PI },
+    // The middle of the bowl just above the rim, where the food is poured.
+    contacts: { bowl_rim: [0, 0.012 + wallH + 0.02, 0] },
   };
 }
 

@@ -200,12 +200,16 @@ test("a resident's pose cross-fades between washbasin steps instead of snapping"
       const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_washer");
       return info && !info.walk && !info.arrivalTurning && info.washStep === "face";
     });
-    // Sample the head pitch every frame across the step change: face (bent over the bowl, 0.62)
-    // to teeth (looking ahead, 0.04).
+    // Sample the head's bow every frame across the step change: face (bent over the bowl, 0.62 or
+    // more) to teeth (looking ahead, 0.04). The splash beat sways it a little.
     const samples = await page.evaluate(async () => {
       const renderer = document.querySelector("homelife-panel").diorama.renderer;
       const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
-      const head = () => renderer.residentGroups.get("p_washer").group.userData.rig.head.rotation.x;
+      // How far the head is bowed: the head rides the spine, so both add up (MOT-03).
+      const head = () => {
+        const rig = renderer.residentGroups.get("p_washer").group.userData.rig;
+        return rig.head.rotation.x + (rig.spine?.rotation.x ?? 0);
+      };
       for (let i = 0; i < 20; i++) await frame();
       const before = head();
       window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer").wash_step = "teeth";
@@ -218,11 +222,74 @@ test("a resident's pose cross-fades between washbasin steps instead of snapping"
       }
       return { before, during };
     });
-    assert.ok(Math.abs(samples.before - 0.62) < 0.02, JSON.stringify(samples));
-    assert.ok(Math.abs(samples.during.at(-1) - 0.04) < 0.02, JSON.stringify(samples));
-    const between = samples.during.filter((pitch) => pitch > 0.1 && pitch < 0.56);
+    // Bent over the bowl; the spine may lean further to bring the hands toward the face.
+    assert.ok(samples.before > 0.55 && samples.before < 0.9, JSON.stringify(samples));
+    assert.ok(Math.abs(samples.during.at(-1) - 0.04) < 0.05, JSON.stringify(samples));
+    const between = samples.during.filter((pitch) => pitch > 0.1 && pitch < samples.before - 0.05);
     assert.ok(between.length >= 2, JSON.stringify(samples));
-    for (let i = 1; i < samples.during.length; i++) assert.ok(samples.during[i] <= samples.during[i - 1] + 1e-6, JSON.stringify(samples));
+    for (let i = 1; i < samples.during.length; i++) assert.ok(samples.during[i] <= samples.during[i - 1] + 0.01, JSON.stringify(samples));
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("a person refilling a pet bowl crouches, reaches toward it and holds the bag in hand", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const { apartment } = window.fixture.state;
+      apartment.furniture.push({ id: "f_bowl", kind: "pet_bowl", room_id: "home", x: 60, y: 40 });
+      apartment.furniture_sizes.pet_bowl = [10, 10];
+      apartment.rotations.f_bowl = 90;
+      apartment.residents.push({
+        id: "p_feeder", kind: "person_casual", name: "Dae", current_room_id: "home", activity: "refill_bowl",
+        furniture_id: "f_bowl", furniture_kind: "pet_bowl", x: 70, y: 40, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_feeder");
+      return info && !info.walk && !info.arrivalTurning && !info.arrivalPose && info.group.userData.rig.prop;
+    }, null, { timeout: 30000 });
+    // Sample over a few beats: where the reaching hand points, what holds the bag, the lowest point.
+    const samples = await page.evaluate(async () => {
+      const THREE = await import("/vendor/three.module.min.js");
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+      const info = renderer.residentGroups.get("p_feeder");
+      const rig = info.group.userData.rig;
+      const bowl = renderer.furnitureGroups.get("f_bowl").group;
+      const body = info.group.children.find((child) => child.isSkinnedMesh);
+      const out = [];
+      const start = performance.now();
+      while (performance.now() - start < 2500) {
+        await frame();
+        info.group.updateMatrixWorld(true);
+        const shoulder = rig.arms[1].getWorldPosition(new THREE.Vector3());
+        const hand = rig.hands[1].getWorldPosition(new THREE.Vector3());
+        const rim = bowl.localToWorld(new THREE.Vector3(...bowl.userData.contacts.bowl_rim));
+        const toward = hand.clone().sub(shoulder).normalize().dot(rim.clone().sub(shoulder).normalize());
+        let lowest = Infinity;
+        const v = new THREE.Vector3();
+        for (let i = 0; i < body.geometry.attributes.position.count; i += 3) {
+          body.getVertexPosition(i, v);
+          lowest = Math.min(lowest, info.group.localToWorld(v).y);
+        }
+        out.push({ toward, inHand: rig.prop.parent === rig.hands[1], lowest, floor: info.group.position.y, spine: rig.spine.rotation.x });
+      }
+      return out;
+    });
+    assert.ok(samples.length >= 3, JSON.stringify(samples));
+    assert.ok(samples.every((s) => s.inHand), JSON.stringify(samples));
+    assert.ok(samples.every((s) => s.spine > 0.2), JSON.stringify(samples));
+    // Out on the pour, the arm points at the bowl; the feet never leave the floor or sink into it.
+    assert.ok(Math.max(...samples.map((s) => s.toward)) > 0.9, JSON.stringify(samples));
+    for (const s of samples) assert.ok(Math.abs(s.lowest - s.floor) < 0.012, JSON.stringify(s));
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
@@ -1432,7 +1499,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       const toward = basin ? Math.atan2(basin.position.x - guest.group.position.x, basin.position.z - guest.group.position.z) : null;
       const delta = toward === null ? null : Math.abs(Math.atan2(Math.sin(guest.group.rotation.y - toward), Math.cos(guest.group.rotation.y - toward)));
       const water = basin?.children.find((node) => node.isGroup && node.children.length === 3);
-      return { step: guest?.washStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, headPitch: rig?.head.rotation.x, armRaise: rig?.arms[0].rotation.x, running: water?.visible ?? null, facingError: delta };
+      return { step: guest?.washStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, headPitch: rig ? rig.head.rotation.x + (rig.spine?.rotation.x ?? 0) : null, armRaise: rig?.arms[0].rotation.x, running: water?.visible ?? null, facingError: delta };
     });
     const showWashStep = async (step) => {
       await page.evaluate((next) => {

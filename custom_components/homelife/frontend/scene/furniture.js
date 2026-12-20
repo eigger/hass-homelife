@@ -93,6 +93,8 @@ export class SceneFurnitureMethods {
         if (modelBuilt.setShowering) g.userData.setShowering = modelBuilt.setShowering;
         if (modelBuilt.showerApproach) g.userData.showerApproach = modelBuilt.showerApproach;
         if (modelBuilt.setRunning) g.userData.setRunning = modelBuilt.setRunning;
+        // Points a resident's hand reaches for (MOT-03), in the model's own frame.
+        if (modelBuilt.contacts) g.userData.contacts = modelBuilt.contacts;
         if (modelBuilt.setCharging) g.userData.setCharging = modelBuilt.setCharging;
         if (modelBuilt.setLevel) g.userData.setLevel = modelBuilt.setLevel;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;

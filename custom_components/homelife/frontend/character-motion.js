@@ -1,3 +1,6 @@
+import { POSES, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
+import { attachProp } from "./scene/character-rig.js";
+
 // Hands on the keyboard: typing alternates quickly, gaming works both hands on a pad, video rests them.
 function computerArm(index, mode, moving, time, phase) {
   const flutter = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
@@ -36,7 +39,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1 } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null } = {}) {
   if (!rig) return;
   const tool = ["household_take_tool", "household_clean_floor", "household_return_tool"].includes(activity);
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
@@ -104,15 +107,26 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const washPitch = wash === "hands" ? 0.3 : wash === "face" ? 0.62 : wash === "teeth" ? 0.04 : -0.1;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
   if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
+  // Clay people take poses from the table when it has their activity (MOT-03); it is applied last,
+  // over the older branches below, which still run for everything else.
+  const entry = active && rig.spine && !["greet", "play"].includes(reaction)
+    ? POSES[poseKeyOf(activity, { computerMode, coffeeStage, washStep })] ?? null : null;
   if (rig.root) rig.root.rotation.z = activity === "household_music" && motion && !walking && !focused ? Math.sin(time * 2.8 + phase) * 0.09 : 0;
   // Bending joints (clay people only) rest straight until poses use them.
   if (rig.spine) {
     rig.pelvis.rotation.set(0, 0, 0);
+    if (rig.pelvisY !== undefined) rig.pelvis.position.y = rig.pelvisY;
+    for (const [index, arm] of rig.arms.entries()) arm.rotation.z = rig.restSplay?.[index] ?? arm.rotation.z;
     rig.spine.rotation.set(0, 0, 0);
     for (const knee of rig.knees) knee.rotation.x = 0;
     for (const elbow of rig.elbows) elbow.rotation.x = 0;
   }
   if (rig.prop) {
+    // A pose from the table may have put the prop in a hand; everything else places it on the body.
+    if (!entry && rig.root && rig.prop.parent !== rig.root) {
+      attachProp(rig, rig.prop);
+      rig.prop.quaternion.identity();
+    }
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = activity === "household_return_tool" ? walking
       : !walking || Boolean(cleaning) || coffee || carrying || Boolean(rig.prop.userData?.served);
@@ -132,7 +146,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         : takingOut ? 0.03 * (1 - chore)
         : flip ? Math.max(0, chore) * 0.08 : scoop ? 0.045 + chore * 0.04 : 0;
       rig.prop.position.set(wiping ? chore * 0.09 : 0, 0.18 + lift, served ? 0.118 : 0.17 + chore * (takingOut ? 0.055 : 0.024));
-      rig.prop.rotation.x = flip ? chore * 0.68 : scoop ? chore * 0.32 : 0;
+      rig.prop.rotation.set(flip ? chore * 0.68 : scoop ? chore * 0.32 : 0, 0, 0);
       if (dish === "induction" && !served) {
         const { food, bubbles } = rig.prop.userData;
         food.position.y = flip ? Math.max(0, chore) * 0.075 : 0;
@@ -358,4 +372,5 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
+  if (entry) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn, nod, furniture, footY: rig.footY ?? null });
 }
