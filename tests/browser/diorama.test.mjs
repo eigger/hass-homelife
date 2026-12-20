@@ -201,26 +201,48 @@ test("a resident's pose cross-fades between washbasin steps instead of snapping"
       return info && !info.walk && !info.arrivalTurning && info.washStep === "face";
     });
     // Sample the head's bow every frame across the step change: face (bent over the bowl, 0.62 or
-    // more) to teeth (looking ahead, 0.04). The splash beat sways it a little.
+    // more) to teeth (looking ahead, 0.04). The splash beat sways it a little. The test steps the
+    // frames itself, one frame interval of render time each, so a slow software-rendered runner
+    // still sees the 0.3 s blend frame by frame (a gap over 0.5 s starts a pose without a blend).
     const samples = await page.evaluate(async () => {
-      const renderer = document.querySelector("homelife-panel").diorama.renderer;
-      const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+      const view = document.querySelector("homelife-panel").diorama;
+      const { renderer } = view;
+      const realFrame = () => new Promise((done) => requestAnimationFrame(() => done()));
+      for (let i = 0; i < 20; i++) await realFrame();
+      const queue = [];
+      const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = window;
+      window.requestAnimationFrame = (callback) => queue.push(callback);
+      window.cancelAnimationFrame = () => {};
+      caf(view.frame);
+      view.frame = undefined;
+      let time = (view.prevTime ?? performance.now()) + 1;
+      const step = async () => {
+        await new Promise((done) => setTimeout(done));
+        if (view.frame === undefined) view.wake();
+        time += 1000 / view.frameRate + 0.5;
+        for (const callback of queue.splice(0)) callback(time);
+      };
       // How far the head is bowed: the head rides the spine, so both add up (MOT-03).
       const head = () => {
         const rig = renderer.residentGroups.get("p_washer").group.userData.rig;
         return rig.head.rotation.x + (rig.spine?.rotation.x ?? 0);
       };
-      for (let i = 0; i < 20; i++) await frame();
-      const before = head();
-      window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer").wash_step = "teeth";
-      window.fixture.publish();
-      const during = [];
-      const start = performance.now();
-      while (performance.now() - start < 900) {
-        await frame();
-        if (renderer.residentGroups.get("p_washer").washStep === "teeth") during.push(head());
+      try {
+        for (let i = 0; i < 5; i++) await step();
+        const before = head();
+        window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer").wash_step = "teeth";
+        window.fixture.publish();
+        const during = [];
+        for (let i = 0; i < 40; i++) {
+          await step();
+          if (renderer.residentGroups.get("p_washer").washStep === "teeth") during.push(head());
+        }
+        return { before, during };
+      } finally {
+        Object.assign(window, { requestAnimationFrame: raf, cancelAnimationFrame: caf });
+        view.frame = undefined;
+        view.wake();
       }
-      return { before, during };
     });
     // Bent over the bowl; the spine may lean further to bring the hands toward the face.
     assert.ok(samples.before > 0.55 && samples.before < 0.9, JSON.stringify(samples));
