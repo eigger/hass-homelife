@@ -109,35 +109,51 @@ test("all procedural furniture models build synchronously, recolor cleanly, and 
 test("resident detail keeps custom colors, placement and mesh counts across quality levels", () => {
   const { ctx, pool } = createTestContext();
   for (const kind of PROCEDURAL_CHARACTER_KINDS) {
-    const build = (quality) => {
+    const clay = kind.startsWith("person_") || !["mori", "robot"].includes(kind);
+    const build = (quality, color = "#987654") => {
       ctx.quality = quality;
-      const { group } = ctx._buildCharacterGroup(kind, "#987654", 0.2, 0.3, false, false, false, ctx.residentRoot);
+      const { group } = ctx._buildCharacterGroup(kind, color, 0.2, 0.3, false, false, false, ctx.residentRoot);
       const meshes = [];
       group.traverse(obj => { if (obj.isMesh) meshes.push(obj); });
       const rig = group.userData.rig;
-      const face = meshes.find(mesh => mesh.material.vertexColors && mesh.geometry.hasAttribute("color"));
-      if (rig.pet || kind === "mori") {
-        if (quality === "low") assert.equal(face, undefined);
-        else {
-          assert.equal(face.material.color.getHexString(), "987654");
-          const colors = face.geometry.getAttribute("color");
-          assert.equal(colors.count, face.geometry.getAttribute("position").count);
-          assert.ok(Math.min(...colors.array) < Math.max(...colors.array));
-        }
+      const body = meshes.find(mesh => mesh.isSkinnedMesh);
+      const triangles = meshes.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? mesh.geometry.getAttribute("position").count) / 3, 0);
+      if (clay) {
+        // Clay bodies carry their colors per vertex and are skinned to the rig's own joints.
+        assert.equal(body.material.vertexColors, true, kind);
+        const colors = body.geometry.getAttribute("color");
+        assert.equal(colors.count, body.geometry.getAttribute("position").count, kind);
+        assert.ok(Math.min(...colors.array) < Math.max(...colors.array), kind);
+        for (const joint of [...rig.legs, ...rig.arms]) assert.ok(body.skeleton.bones.includes(joint), kind);
+      } else if (kind === "mori" && quality !== "low") {
+        const face = meshes.find(mesh => mesh.material.vertexColors && mesh.geometry.hasAttribute("color"));
+        assert.equal(face.material.color.getHexString(), "987654");
       }
       const result = {
         placement: [group.position.toArray(), group.scale.toArray(), meshes.length],
-        radius: rig.eyes[0].mesh.geometry.parameters.radius,
+        triangles,
+        radius: rig.eyes[0].mesh.geometry.parameters?.radius,
+        colors: body?.geometry.getAttribute("color").array,
+        positions: body?.geometry.getAttribute("position").array,
       };
       disposeObjectTree(group, ctx.sharedMaterials, ctx.sharedGeometries);
       group.removeFromParent();
       return result;
     };
     const low = build("low");
+    let previous = low;
     for (const quality of ["balanced", "high"]) {
       const detailed = build(quality);
       assert.deepEqual(detailed.placement, low.placement, kind);
-      assert.ok(detailed.radius > low.radius, kind);
+      if (clay) assert.ok(detailed.triangles > previous.triangles, kind);
+      else assert.ok(detailed.radius > low.radius, kind);
+      previous = detailed;
+    }
+    if (clay) {
+      // A new accent repaints the same shape.
+      const recolored = build("high", "#3366cc");
+      assert.equal(recolored.positions, previous.positions, kind);
+      assert.notDeepEqual(recolored.colors, previous.colors, kind);
     }
   }
   pool.dispose();
@@ -269,17 +285,34 @@ test("window and doorway props support OPENING_COLORS finishes", () => {
   kit.texBlob.dispose();
 });
 
-test("white cats keep the body fur material on the head and outer ears", () => {
+test("white cats keep their fur white on the head and outer ears", () => {
   const { ctx, pool } = createTestContext();
   for (const quality of ["low", "balanced", "high"]) {
     ctx.quality = quality;
     const { group } = ctx._buildCharacterGroup("cat", "#ffffff", 0, 0, false, false, false, ctx.residentRoot);
     const { petPose, ears } = group.userData.rig;
-    const coat = petPose.body.children[0].material;
-    assert.equal(coat.color.getHex(), 0xffffff);
-    assert.equal(coat.vertexColors, false);
-    assert.equal(petPose.head.children[0].material, coat);
-    for (const ear of [ears[0], ears[2]]) assert.equal(ear.material, coat);
+    const head = petPose.head.getObjectsByProperty("isSkinnedMesh", true)[0];
+    assert.equal(head.material, group.children.find((part) => part.isSkinnedMesh).material);
+    // The back of the head and of each ear: lit fur only, no tint.
+    const { color, normal, skinIndex, skinWeight } = head.geometry.attributes;
+    const back = (filter) => {
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let i = 0; i < color.count; i++) {
+        if (normal.getZ(i) > -0.5 || !filter(i)) continue;
+        sum[0] += color.getX(i); sum[1] += color.getY(i); sum[2] += color.getZ(i);
+        n++;
+      }
+      assert.ok(n > 3);
+      return sum.map((v) => v / n);
+    };
+    const headBack = back((i) => skinIndex.getX(i) === 0 && skinWeight.getX(i) > 0.95);
+    const earBack = back((i) => skinIndex.getX(i) > 0 && skinWeight.getX(i) > 0.9);
+    for (const rgb of [headBack, earBack]) {
+      assert.ok(Math.min(...rgb) > 0.6, `${quality}: ${rgb}`);
+      assert.ok(Math.max(...rgb) - Math.min(...rgb) < 0.05, `${quality}: ${rgb}`);
+    }
+    assert.equal(ears.length, 2);
     disposeObjectTree(group, ctx.sharedMaterials, ctx.sharedGeometries);
     group.removeFromParent();
   }
