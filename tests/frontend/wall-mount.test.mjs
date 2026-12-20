@@ -46,3 +46,10 @@ test("skip low cutaways, doors, window cells, furniture and the placed lamp", ()
     openings: ["north", "west", "east"].map(side => ({ ...window, side, offset: 0 })) };
   assert.equal(wallPlacement(blocked, atTop), null);
 });
+
+test("a square fixture at a corner preserves the wall chosen with Rotate", () => {
+  const corner = { ...draft, kind: "doorbell", x: 6, y: 8, rotation: 270 };
+  const pose = wallPlacement(world, corner);
+  assert.deepEqual(pose, { x: 6, y: 8, rotation: 270 });
+  assert.equal(wallPlacement(world, corner, null, true).rotation, 0);
+});

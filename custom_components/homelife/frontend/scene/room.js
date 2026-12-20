@@ -539,21 +539,17 @@ export class SceneRoomMethods {
     }
 
     // User furniture (interactive 3D groups)
-    // Also handle a snapshot from an older server without altering its data.
-    const layout = { ...world, furniture: [...(world.furniture ?? [])], rotations: { ...world.rotations } };
-    for (const [index, item] of layout.furniture.entries()) {
+    for (const item of world.furniture ?? []) {
       const space = byId.get(item.room_id);
       const size = world.furniture_sizes?.[item.kind];
       if (!space || !size) continue;
       const [targetW, targetD] = furnitureFootprint(size, space);
       const rotation = world.rotations?.[item.id] ?? 0;
-      const pose = isWallMounted(item.kind) && wallPlacement(layout, {
+      // A fallback stand stays at its saved location until the server moves it.
+      const slot = isWallMounted(item.kind) && wallPlacement(world, {
         kind: item.kind, roomId: space.id, objectId: item.id, x: item.x, y: item.y, rotation,
       }, room.lamp, false, edges);
-      if (pose) {
-        layout.furniture[index] = { ...item, x: pose.x, y: pose.y };
-        layout.rotations[item.id] = pose.rotation;
-      }
+      const pose = slot && slot.x === item.x && slot.y === item.y && slot.rotation === rotation ? slot : null;
       const { x: fx, z: fz } = pose ? wallPosition(space, pose, targetD, cx, cz) : {
         x: space.x + space.width * item.x / 100 - cx,
         z: space.y + space.height * item.y / 100 - cz,
@@ -564,7 +560,7 @@ export class SceneRoomMethods {
         ? ["on", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(binding.state)
         : this._roomIsLit(world, room, space);
       const lightColor = binding?.rgb_color ? rgbToHex(binding.rgb_color, "#ffbe6f") : "#ffbe6f";
-      const rotDeg = pose ? pose.rotation : rotation;
+      const rotDeg = rotation;
       const group = this._buildFurnitureItem(
         this.houseRoot,
         item.kind,

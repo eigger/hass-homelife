@@ -95,6 +95,8 @@ def remount_fixtures(home: Apartment, lamp: Furniture | None) -> None:
                 distance = ((x - item.x) * room.width) ** 2 + (
                     (y - item.y) * room.height
                 ) ** 2
+                if distance == 0 and rotation == home.rotations.get(item.id, 0):
+                    distance = -1  # Preserve the chosen wall at an exact corner.
                 candidates.append((distance, rotation, x, y))
         for _, rotation, x, y in sorted(candidates):
             if home._furniture_position_error(

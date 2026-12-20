@@ -399,7 +399,6 @@ class EditingMixin:
         self.apartment.resize_space(
             room_id, width, height, placed_lamp=self._placed_lamp()
         )
-        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback

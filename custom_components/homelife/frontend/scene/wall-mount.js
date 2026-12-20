@@ -95,7 +95,9 @@ export function wallPlacement(world, draft, lamp, cycle = false, edges = edgesFo
       const y = vertical ? along : fixed;
       const distance = ((x - draft.x) * room.width) ** 2 + ((y - draft.y) * room.height) ** 2;
       const turn = (rotation - (draft.rotation ?? 0) + 360) % 360;
-      candidates.push({ x, y, rotation, distance, order: cycle ? turn || 360 : 0 });
+      // At a corner a square fixture can legally face either way.
+      const order = cycle ? turn || 360 : distance === 0 && turn === 0 ? -1 : 0;
+      candidates.push({ x, y, rotation, distance, order });
     }
   }
   candidates.sort((a, b) => a.order - b.order || a.distance - b.distance);
