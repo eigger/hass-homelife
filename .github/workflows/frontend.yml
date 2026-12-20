@@ -3,7 +3,16 @@ name: Frontend
   push:
     branches:
     - main
-  pull_request: null
+    paths: &frontend
+    - custom_components/homelife/frontend/**
+    - tests/frontend/**
+    - tests/browser/**
+    - package.json
+    - package-lock.json
+    - .npmrc
+    - .nvmrc
+  pull_request:
+    paths: *frontend
   workflow_dispatch: null
 permissions:
   contents: read

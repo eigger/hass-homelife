@@ -1,3 +1,5 @@
 # Home Assistant minimum support environment.
 homeassistant==2026.9.3
 pytest-homeassistant-custom-component==0.13.366
+# Both pinned pytest HA plugins patch habluetooth.util.recover_adapter, absent in 10.
+habluetooth==9.0.0
