@@ -96,8 +96,9 @@ export function frontZ(field, x, y, start = 0.3) {
 const CORNERS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
 const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
 
-// Mesh the shape: projected vertices, gradient normals, sky and SDF ambient occlusion, and up to
-// two bone weights per vertex from the nearest add op of each bone.
+// Mesh the shape: projected vertices, gradient normals, sky and SDF ambient occlusion, and
+// up to four bone weights per vertex: two body parts from the nearest add op of each part, each
+// split between the part's own bones. A bone belongs to one part only.
 export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, aoScale = 1, occluder = null }) {
   const field = fieldOf(ops);
   const aoField = occluder ? (x, y, z) => Math.min(field(x, y, z), occluder(x, y, z)) : field;
@@ -248,7 +249,6 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
         subW[o.bones[0][0]] += ow * (1 - second);
         subW[o.bones[1][0]] += ow * second;
       }
-      if (!sum) { subW[grp] += gw; continue; }
       for (let b = 0; b < boneCount; b++) if (subW[b] > 0 && !done[b]) { subW[b] = subW[b] / sum * gw; done[b] = 1; }
     }
     done.fill(0);
