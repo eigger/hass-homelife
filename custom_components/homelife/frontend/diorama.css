@@ -1153,7 +1153,7 @@
   background: transparent;
   color: #eef5e8;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none;
   user-select: none;
 }
 .camera-direction-pad button:hover { background: #607852; }

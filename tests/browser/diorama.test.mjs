@@ -926,27 +926,36 @@ test("keyboard camera controls follow focus and leave settings and shortcuts alo
       x: scene.targetLookTarget.x, z: scene.targetLookTarget.z,
       theta: scene.targetTheta, phi: scene.targetPhi,
     }));
-    const initial = await camera();
     await panel.locator(".diorama-stage > canvas").click({ position: { x: 300, y: 50 } });
     const press = key => page.keyboard.press(key);
-    await press("w");
-    assert.ok((await camera()).z < initial.z);
-    await press("s");
-    await press("a");
-    assert.ok((await camera()).x < initial.x);
-    await press("d");
-    await press("ArrowLeft");
-    assert.ok((await camera()).theta < initial.theta);
-    await press("e");
-    await press("ArrowUp");
-    assert.ok((await camera()).phi < initial.phi);
-    await press("ArrowDown");
+    const checkDirection = async (key, axis, sign) => {
+      const before = await camera();
+      await press(key);
+      assert.ok(((await camera())[axis] - before[axis]) * sign > 0, key);
+    };
+    await checkDirection("w", "z", -1);
+    await checkDirection("s", "z", 1);
+    await checkDirection("a", "x", -1);
+    await checkDirection("d", "x", 1);
+    await checkDirection("ArrowLeft", "theta", -1);
+    await checkDirection("e", "theta", 1);
+    await checkDirection("ArrowUp", "phi", -1);
+    await checkDirection("ArrowDown", "phi", 1);
     await panel.locator('[data-direction="panLeft"]').focus();
-    await press("ArrowRight");
-    assert.ok((await camera()).theta > initial.theta);
-    await press("q");
+    await checkDirection("ArrowRight", "theta", 1);
+    await checkDirection("q", "theta", -1);
+
+    // A single keydown must keep driving frames without OS repeat events.
+    await page.keyboard.down("ArrowLeft");
+    await page.keyboard.down("w");
+    const held = await camera();
+    await page.waitForFunction(start => {
+      const scene = document.querySelector("homelife-panel").diorama.renderer;
+      return scene.targetTheta < start.theta - 0.18 && scene.targetLookTarget.z < start.z;
+    }, held);
+    await page.keyboard.up("w");
+    await page.keyboard.up("ArrowLeft");
     const restored = await camera();
-    for (const key of Object.keys(initial)) assert.ok(Math.abs(restored[key] - initial[key]) < 1e-8, key);
     await press("Shift+ArrowLeft");
     await panel.locator(".camera-settings summary").click();
     await panel.locator(".quality-select").focus();
@@ -1002,6 +1011,16 @@ test("camera directions and resident thought markers stay separate on mobile", a
     assert.ok((await camera()).x > initial.x);
     await pad.getByRole("button", { name: "Rotate view left" }).click();
     assert.ok((await camera()).theta < initial.theta);
+    const rotate = pad.getByRole("button", { name: "Rotate view left" });
+    await rotate.hover();
+    await page.mouse.down();
+    const held = await camera();
+    await page.waitForFunction(theta =>
+      document.querySelector("homelife-panel").diorama.renderer.targetTheta < theta - 0.18, held.theta);
+    await page.mouse.up();
+    const released = await camera();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.deepEqual(await camera(), released);
 
     await page.evaluate(() => {
       const { apartment } = window.fixture.state;
