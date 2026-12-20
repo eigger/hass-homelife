@@ -79,7 +79,7 @@ test("the pose table covers every activity pose and holds only data", () => {
     assert.ok(p.crouch === undefined || (p.crouch > 0 && p.crouch < 0.03), key);
     for (const reach of entry.reach ?? []) {
       assert.ok([0, 1].includes(reach.hand), key);
-      assert.ok(["self", "prop", "book", "furniture"].includes(reach.on), key);
+      assert.ok(["self", "work", "prop", "book", "furniture"].includes(reach.on), key);
       assert.ok(triple(reach.at), `${key}: every reach has a point to fall back on`);
       if (reach.on === "furniture") assert.equal(typeof reach.contact, "string", key);
       if (reach.on === "prop") assert.ok(entry.prop || key === "cook", `${key}: a prop target needs a prop`);
@@ -319,10 +319,12 @@ test("table poses keep the feet on the floor and props out of the body and head"
   restRig.updateMatrixWorld(true);
   const floor = lowest(restRig.children.find((child) => child.isSkinnedMesh));
   const v = new THREE.Vector3();
-  for (const key of KEYS) {
+  const turned = ["cook", "household_hang"].flatMap(key => [[key, -Math.PI / 6], [key, Math.PI / 6]]);
+  for (const [key, turn] of [...KEYS.map(key => [key, 0]), ...turned]) {
     const options = optionsOf(key);
     const g = renderer._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, Boolean(options.sitting)).group;
     const rig = g.userData.rig;
+    rig.workTurn = turn;
     if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });
     const body = g.children.find((child) => child.isSkinnedMesh);
     const meshes = [];
@@ -344,6 +346,27 @@ test("table poses keep the feet on the floor and props out of the body and head"
           const q = s.y >= 0.19 ? s : rig.pelvis.worldToLocal(world.clone()).add(new THREE.Vector3(0, rig.pelvisY, 0));
           assert.ok(torso(q.x, q.y, q.z) > -0.004, `${label}: prop inside the torso at ${q.toArray()}`);
         }
+      }
+    }
+  }
+});
+
+test("side-on work reaches the near side of the station with either camera direction", () => {
+  for (const key of ["coffee:brew", "wash:hands", "peek_fridge", "cook", "household_hang"]) {
+    for (const sign of [-1, 1]) {
+      const { g, rig } = person();
+      if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });
+      const targets = POSES[key].reach.map(({ at }) => key === "wash:hands"
+        ? selfPoint(g, at[0] + sign * 0.075, 0.235, at[2])
+        : selfPoint(g, sign * 0.145, at[1], 0.035));
+      rig.workTurn = sign * Math.PI / 6;
+      g.rotation.y += rig.workTurn;
+      applyCharacterMotion(rig, { ...optionsOf(key), motion: false });
+      for (const [index, spec] of POSES[key].reach.entries()) {
+        const hand = POSES[key].reach.length === 1 && sign < 0 ? 0 : spec.hand;
+        const target = spec.on === "prop" ? selfPoint(rig.prop, ...spec.at) : targets[index];
+        const gap = worldOf(rig.hands[hand]).distanceTo(target) / 1.55;
+        assert.ok(gap < 0.007, `${key} side ${sign} hand ${hand} gap ${gap}`);
       }
     }
   }

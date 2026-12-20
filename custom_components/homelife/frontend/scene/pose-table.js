@@ -9,7 +9,8 @@
 // x lifts the arm forward), elbows bend forward when negative, spine and head bend down when
 // positive, hips swing the thigh forward when negative and knees bend back when positive. Points
 // are in resident units: "self" points in the resident group's frame (+z in front, y up from the
-// feet), "prop" and "book" points in the held prop's or the book's frame, and "furniture" names a
+// feet), "work" points before turning toward the camera,
+// "prop" and "book" points in the held prop's or the book's frame, and "furniture" names a
 // contact the furniture model lists in userData.contacts (with a "self" point as the fallback;
 // spread shifts it along the resident's own x, in resident units).
 import { leanToward, reachArm, crouchLegs } from "./arm-ik.js";
@@ -99,7 +100,7 @@ export const POSES = {
   // over and help).
   "coffee:brew": {
     pose: pose([0.1, 0, 0], [0.12, 0, 0], [[-0.2, 0], [-0.3, 0]], [-0.5, -0.6]),
-    reach: [{ hand: 1, on: "self", at: [0.035, 0.25, 0.085] }],
+    reach: [{ hand: 1, on: "work", at: [0.035, 0.25, 0.085], sideAt: [0.145, 0.25, 0.035] }],
     cycle: { beats: [["reach", 0.5], ["press", 0.7], ["settle", 0.5], ["hold", 2.6]] },
     simple: simple(0.2, both(-1), both(0.03), { rate: 1.6, shift: PAIR }),
   },
@@ -113,7 +114,10 @@ export const POSES = {
   // toothbrush at the mouth, and both hands pressing the towel to the face.
   "wash:hands": {
     pose: pose([0.2, 0, 0], [0.14, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.5, -0.5]),
-    reach: [{ hand: 1, on: "self", at: [0.035, 0.18, 0.078] }, { hand: 0, on: "self", at: [-0.035, 0.18, 0.078] }],
+    reach: [
+      { hand: 1, on: "work", at: [0.035, 0.18, 0.078], sideAt: [0.075, 0.235, 0.078], spread: 0.035 },
+      { hand: 0, on: "work", at: [-0.035, 0.18, 0.078], sideAt: [0.075, 0.235, 0.078], spread: -0.035 },
+    ],
     cycle: { beats: [["scrub", 2.4], ["hold", 0.7]] },
     simple: simple(0.3, both(-0.95), both(0.12), { rate: 6, shift: ALT, prop: { at: [0.03, 0.26, 0.1], move: [0, -0.006, 0], turn: [1.3, 0, -0.35], spin: [0, 0, 0.18] } }),
   },
@@ -193,7 +197,7 @@ export const POSES = {
   // folded in front of the chest, and a piece held up by its corners to hang or to choose.
   household_hang: {
     pose: pose([-0.06, 0, 0], [-0.16, 0, 0], [[-1.1, 0], [-1.1, 0]], [-0.6, -0.6]),
-    prop: { hand: null, offset: [0, 0.215, 0.11], lowered: [0, 0.18, 0.12] },
+    prop: { hand: null, offset: [0, 0.215, 0.11], sideOffset: [0, 0.205, 0.09], lowered: [0, 0.18, 0.12] },
     reach: [{ hand: 1, on: "prop", at: [0.06, 0.06, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.06, 0] }],
     cycle: { beats: [["reach", 0.7], ["hang", 1.2], ["settle", 0.6], ["hold", 0.9]] },
     simple: simple(null, both(-1.85), both(0.28), { prop: { at: [0, 0.31, 0.145], walking: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
@@ -240,16 +244,19 @@ export const POSES = {
   cook: {
     pose: pose([0.04, 0, 0], [0.02, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.4, -0.4]),
     propShift: [0, 0, 0],
+    // Keep the handle within reach on both sides while lifting the dish into view.
+    leftShift: [-0.045, 0.04, -0.018],
+    rightShift: [0.005, 0.04, -0.018],
     propYaw: -1,
     propTip: 0.5,
     reach: [{ hand: 1, on: "prop", at: [0, 0.005, -0.13] }, { hand: 0, on: "prop", at: [-0.075, 0.01, 0] }],
     cycle: { beats: [["stir", 2.6], ["hold", 1.1]] },
     simple: simple(null, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true }),
   },
-  // Peeking into the fridge: the right hand on the door, pulling it, bent in to look.
+  // Peeking into the fridge: the near hand on the door, pulling it, bent in to look.
   peek_fridge: {
     pose: pose([0.18, 0, 0], [0.16, 0.1, 0], [[-0.15, 0], [-1.2, 0]], [-0.2, -0.4]),
-    reach: [{ hand: 1, on: "self", at: [0.06, 0.27, 0.1] }],
+    reach: [{ hand: 1, on: "work", at: [0.06, 0.27, 0.1], sideAt: [0.145, 0.27, 0.035] }],
     cycle: { beats: [["reach", 0.5], ["open", 1.2], ["settle", 0.5], ["hold", 1.4]] },
     simple: simple(0.3, [null, -1.2], [0, 0.08]),
   },
@@ -632,6 +639,7 @@ function useMotion(current, time, phase, stroke = null) {
   return use;
 }
 
+const up = new THREE.Vector3(0, 1, 0);
 const world = new THREE.Vector3();
 const shift = new THREE.Vector3();
 const rest = { arm: [0, 0], armZ: [0, 0], elbow: [0, 0] };
@@ -664,12 +672,18 @@ function targetOf(rig, spec, furniture) {
   }
   if (!spec.at) return null;
   rig.root.updateWorldMatrix(true, false);
-  return rig.root.localToWorld(world.set(spec.at[0], spec.at[1], spec.at[2]));
+  // Keep the button, tap and handle in the original working frame. Face
+  // gestures and grips on carried props follow the turned resident instead.
+  if (spec.on === "work" && rig.workTurn) {
+    world.fromArray(spec.sideAt);
+    world.x = world.x * Math.sign(rig.workTurn) + (spec.spread ?? 0);
+    world.applyAxisAngle(up, -rig.workTurn);
+  } else world.fromArray(spec.at);
+  return rig.root.localToWorld(world);
 }
 
 // Reach one hand: the IK result, mixed with the still pose by the beat's reach weight.
-function reachHand(rig, spec, furniture, weight, lean) {
-  const hand = spec.hand;
+function reachHand(rig, spec, furniture, weight, lean, hand = spec.hand) {
   const target = targetOf(rig, spec, furniture);
   if (!target) return;
   const arm = rig.arms[hand], elbow = rig.elbows[hand];
@@ -711,7 +725,7 @@ function placeProp(rig, spec, reach, useProp, useLift) {
     return;
   }
   if (prop.parent !== rig.root) attachProp(rig, prop);
-  const at = spec.offset, low = spec.lowered ?? at;
+  const at = rig.workTurn && spec.sideOffset ? spec.sideOffset : spec.offset, low = spec.lowered ?? at;
   prop.position.set(low[0] + (at[0] - low[0]) * reach, low[1] + (at[1] - low[1]) * reach + useLift, low[2] + (at[2] - low[2]) * reach);
   const r = spec.rotation ?? [0, 0, 0];
   prop.rotation.set(r[0], r[1], r[2] + useProp);
@@ -722,6 +736,8 @@ function placeProp(rig, spec, reach, useProp, useLift) {
 // the seat's legs. Returns true when it applied.
 export function applyPoseEntry(rig, entry, { sitting = false, motion = true, time = 0, phase = 0, look = 0, nod = 0, furniture = null, footY = null } = {}) {
   if (!rig?.spine || !entry) return false;
+  // Mirror the one-handed button press or door pull, including its beat.
+  const mirror = rig.workTurn < 0 && entry.reach?.length === 1 && entry.reach[0].on === "work";
   const p = entry.pose;
   const current = motion && entry.cycle ? beatAt(entry.cycle, time, phase) : null;
   const weight = current ? current.reach : 1;
@@ -731,9 +747,10 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   rig.head.rotation.set(p.head[0] + u.head + nod, look + p.head[1], p.head[2], "YXZ");
   for (let i = 0; i < 2; i++) {
     const splay = rig.restSplay?.[i] ?? 0;
-    rest.arm[i] = p.arms[i][0] + u.arm[i];
+    const source = mirror ? 1 - i : i;
+    rest.arm[i] = p.arms[source][0] + u.arm[source];
     rest.armZ[i] = splay + p.arms[i][1] + u.armZ[i];
-    rest.elbow[i] = p.elbows[i] + u.elbow[i];
+    rest.elbow[i] = p.elbows[source] + u.elbow[source];
     rig.arms[i].rotation.x = rest.arm[i];
     rig.arms[i].rotation.z = rest.armZ[i];
     rig.elbows[i].rotation.x = rest.elbow[i];
@@ -755,16 +772,18 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   let leaned = false;
   for (const spec of reaches) {
     if (spec.on === "prop") continue;
-    reachHand(rig, spec, furniture, weight, !leaned);
+    const hand = mirror ? 1 - spec.hand : spec.hand;
+    reachHand(rig, spec, furniture, weight, !leaned, hand);
     leaned = true;
     // Keep the use beat's motion on top of the reached arm.
-    rig.arms[spec.hand].rotation.x += u.arm[spec.hand];
-    rig.arms[spec.hand].rotation.z += u.armZ[spec.hand];
-    rig.elbows[spec.hand].rotation.x += u.elbow[spec.hand];
+    rig.arms[hand].rotation.x += u.arm[spec.hand];
+    rig.arms[hand].rotation.z += u.armZ[spec.hand];
+    rig.elbows[hand].rotation.x += u.elbow[spec.hand];
   }
   if (entry.prop && rig.prop) placeProp(rig, entry.prop, weight, u.prop, u.lift);
   else if (entry.propShift && rig.prop) {
-    rig.prop.position.add(shift.fromArray(entry.propShift));
+    const offset = rig.workTurn < 0 ? entry.leftShift : rig.workTurn > 0 ? entry.rightShift : null;
+    rig.prop.position.add(shift.fromArray(offset ?? entry.propShift));
     if (entry.propTip !== undefined) rig.prop.rotation.x *= entry.propTip;
     if (entry.propYaw !== undefined) rig.prop.rotation.y = entry.propYaw;
   }

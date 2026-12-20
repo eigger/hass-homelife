@@ -2,6 +2,11 @@ import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
 import { addDoorLoad, buildBathtub, buildFurnitureModel } from "./furniture-models.js";
 
+// An optional turn from the normal working direction, including floor targets
+// (coffee machine, counter and fridge) that have no fixed resident anchor.
+const SIDE_ON_WORK = new Set(["washbasin", "coffee_machine", "kitchen_counter", "fridge",
+  "drying_rack", "induction", "oven", "microwave", "toaster", "rice_cooker"]);
+
 function fitFurnitureFootprint(group, width, depth, breezeGroup) {
   group.updateWorldMatrix(true, true);
   const inverse = group.matrixWorld.clone().invert();
@@ -83,6 +88,7 @@ export class SceneFurnitureMethods {
       g = new THREE.Group();
       g.position.set(x, 0, z);
 
+      if (SIDE_ON_WORK.has(kind)) g.userData.viewYaw = Math.PI / 6;
       const modelBuilt = buildFurnitureModel(this, g, kind, targetW, targetD, { lit, ghost, lightColor });
       if (modelBuilt) {
         liveTarget = modelBuilt.liveTarget;
