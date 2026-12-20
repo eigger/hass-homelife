@@ -152,6 +152,10 @@ test("dishes stay in both hands on the way to the table and toast appears only o
     applyCharacterMotion(chef, { activity: "cook", time, motion });
     updateLeisureEffects(renderer, time, motion);
     assert.equal(toaster.userData.toast.visible, popping);
+    if (popping) {
+      const toast = toaster.userData.toast;
+      assert.ok(toast.position.y > toast.userData.restY && toast.position.y < 0.21);
+    }
     assert.equal(prop.children[0].visible, !popping);
     assert.equal(prop.userData.cloth.visible, popping);
   }

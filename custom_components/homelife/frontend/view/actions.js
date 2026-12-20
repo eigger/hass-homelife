@@ -1,3 +1,4 @@
+import { isWallMounted } from "../scene/wall-mount.js";
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
 
@@ -450,7 +451,8 @@ export class ViewActionMethods {
         if (item) {
           const rotation = this.world?.rotations?.[item.id] ?? 0;
           this.beginPlacement("add-furniture", item.kind);
-          this.draft.rotation = rotation;
+          if (isWallMounted(item.kind)) this.snapWallDraft(item.x, item.y);
+          else this.draft.rotation = rotation;
           this.updatePlacementLimits();
           this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
           this.refreshPlacementValidity();

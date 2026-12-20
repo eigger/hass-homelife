@@ -29,18 +29,18 @@ test("shower booth has localized catalog entry and distinct stages", () => {
   assert.notEqual(residentVisual(resident).pose, residentVisual({...resident, shower_step: "dry"}).pose);
 });
 
-test("booth keeps door and steam prebuilt and has inside and outside anchors", () => {
+test("open shower has one glass panel, prebuilt spray and two anchors", () => {
   const ctx = context(), group = new THREE.Group();
   const model = buildFurnitureModel(ctx, group, "shower_booth", 0.72, 0.72, {});
-  const [door, steam] = group.children.filter(child => child.isGroup);
+  const steam = group.children.find(child => child.isGroup);
+  assert.equal(group.children.filter(child => child.material?.transparent).length, 1);
+  assert.equal(ctx.breezeFX.length, 3);
+  assert.ok(steam.children.some(child => child.geometry?.parameters.height > 1));
   assert.ok(model.residentSeats[0].z < 0.1 && model.residentSeats[1].z > 0.36);
   assert.equal(steam.visible, false);
-  const opened = door.position.x;
   model.setShowering(true);
-  assert.equal(door.position.x, 0);
   assert.equal(steam.visible, true);
   model.setShowering(false);
-  assert.equal(door.position.x, opened);
   assert.equal(steam.visible, false);
 });
 

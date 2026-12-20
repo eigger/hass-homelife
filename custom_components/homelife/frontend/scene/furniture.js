@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
-import { addDoorLoad, buildFurnitureModel } from "./furniture-models.js";
+import { addDoorLoad, buildBathtub, buildFurnitureModel } from "./furniture-models.js";
 
 function fitFurnitureFootprint(group, width, depth, breezeGroup) {
   group.updateWorldMatrix(true, true);
@@ -19,6 +19,19 @@ function fitFurnitureFootprint(group, width, depth, breezeGroup) {
   const halfDepth = Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z));
   group.scale.x = Math.min(group.scale.x, width / (2 * halfWidth));
   group.scale.z = Math.min(group.scale.z, depth / (2 * halfDepth));
+}
+
+export function syncAirConditioner(target, binding, lit) {
+  const on = Boolean(binding && !["off", "unavailable", "unknown"].includes(binding.state));
+  const warm = binding?.hvac_action === "heating" || (binding?.state === "heat" && binding.hvac_action !== "cooling");
+  const { ledMat, breezeGroup, breezeMats } = target;
+  ledMat.color.set(on ? (warm ? "#ffaa70" : "#74e4ff") : lit ? "#74e4ff" : "#89949e");
+  ledMat.emissive.set(on ? (warm ? "#ff8845" : "#5cd8ff") : lit ? "#5cd8ff" : "#000000");
+  ledMat.emissiveIntensity = on ? 1.2 : lit ? 0.9 : 0;
+  if (breezeGroup) {
+    breezeGroup.visible = on && !["idle", "off"].includes(binding.hvac_action);
+    for (const mat of breezeMats) mat.color.set(warm ? "#ffba82" : "#9ceeff");
+  }
 }
 
 export function bindingIndicatorColor(binding) {
@@ -138,12 +151,7 @@ export class SceneFurnitureMethods {
         g.scale.set(targetW / 0.56, 1, targetD / 0.52);
       } else if (kind === "bathtub") {
         g.userData.residentAnchor = { x: 0, y: 0.13, z: -0.06, yaw: Math.PI / 2 };
-        if (!ghost) this._addShadowBlob(g, 1.02, 0.78, 0, 0, 0.58);
-        const whiteCer = this._stdMat("#f6f8f8", 0.38);
-        this._addRoundedBox(g, 0.94, 0.4, 0.56, 0, 0.2, -0.06, whiteCer, 0.06);
-        this._addRoundedBox(g, 0.78, 0.08, 0.42, 0, 0.38, -0.06, this._stdMat("#bee1ea", 0.22), 0.025);
-        this._addBox(g, 0.04, 0.12, 0.04, -0.4, 0.44, -0.06, this.kit.matStainless);
-        this._addRoundedBox(g, 0.58, 0.018, 0.26, 0, 0.011, 0.38, this._stdMat("#ecc1ac", 0.95), 0.012);
+        buildBathtub(this, g, ghost);
         g.scale.set(targetW / 0.98, 1, targetD / 0.8);
       } else if (kind === "tv") {
         if (!ghost) this._addShadowBlob(g, 1.02, 0.44, 0, 0, 0.6);
@@ -170,28 +178,31 @@ export class SceneFurnitureMethods {
         g.userData.game = game;
         liveTarget = { kind: "tv", screenMat };
         g.scale.set(targetW / 1.0, 1, targetD / 0.4);
-      } else if (kind === "air_conditioner") {
-        if (!ghost) this._addShadowBlob(g, 0.44, 0.4, 0, 0, 0.58);
-        const bodyMat = this._stdMat("#f4f6f8", 0.42);
-        this._addRoundedBox(g, 0.34, 1.24, 0.28, 0, 0.62, 0, bodyMat, 0.045);
-        this._addRoundedBox(g, 0.24, 0.44, 0.02, 0, 0.9, 0.14, this._stdMat("#36404a", 0.5), 0.012);
-        const acOn = Boolean(binding && !["off", "unavailable", "unknown"].includes(binding.state));
-        const acWarm = binding?.state === "heat";
-        const ledMat = new THREE.MeshStandardMaterial({
-          color: acOn ? (acWarm ? "#ffaa70" : "#74e4ff") : lit ? "#74e4ff" : "#89949e",
-          emissive: acOn ? (acWarm ? "#ff8845" : "#5cd8ff") : lit ? "#5cd8ff" : "#000000",
-          emissiveIntensity: acOn ? 1.2 : lit ? 0.9 : 0,
-        });
-        this._addBox(g, 0.05, 0.02, 0.01, 0.08, 0.56, 0.145, ledMat, false, false);
+      } else if (kind === "air_conditioner" || kind === "wall_air_conditioner") {
+        const wall = kind === "wall_air_conditioner";
+        if (wall) {
+          const bodyMat = this._stdMat("#f7f8f8", 0.42);
+          this._addRoundedBox(g, 0.94, 0.29, 0.22, 0, 1.32, -0.05, bodyMat, 0.045);
+          this._addRoundedBox(g, 0.83, 0.065, 0.025, 0, 1.235, 0.054, this.kit.matMetalDark, 0.012);
+          this._addRoundedBox(g, 0.8, 0.018, 0.05, 0, 1.217, 0.07, bodyMat, 0.007);
+          for (let i = 0; i < 3; i++) {
+            this._addBox(g, 0.72, 0.006, 0.011, 0, 1.465, -0.09 + i * 0.03, this.kit.matStainless);
+          }
+        } else {
+          if (!ghost) this._addShadowBlob(g, 0.44, 0.4, 0, 0, 0.58);
+          const bodyMat = this._stdMat("#f4f6f8", 0.42);
+          this._addRoundedBox(g, 0.34, 1.24, 0.28, 0, 0.62, 0, bodyMat, 0.045);
+          this._addRoundedBox(g, 0.24, 0.44, 0.02, 0, 0.9, 0.14, this._stdMat("#36404a", 0.5), 0.012);
+        }
+        const ledMat = new THREE.MeshStandardMaterial();
+        this._addBox(g, 0.05, 0.02, 0.01, wall ? 0.35 : 0.08, wall ? 1.32 : 0.56, wall ? 0.061 : 0.145, ledMat, false, false);
         let breezeGroup = null;
         const breezeMats = [];
         if (!ghost) {
           breezeGroup = new THREE.Group();
-          breezeGroup.visible = acOn;
           const ribbonGeo = this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(0.2, 0.03);
           for (let i = 0; i < 3; i++) {
             const bMat = new THREE.MeshBasicMaterial({
-              color: acWarm ? "#ffba82" : "#9ceeff",
               transparent: true,
               opacity: 0.55,
               side: THREE.DoubleSide,
@@ -199,7 +210,8 @@ export class SceneFurnitureMethods {
             });
             const ribbon = new THREE.Mesh(ribbonGeo, bMat);
             if (this.pool) ribbon.scale.set(0.2, 0.03, 1);
-            ribbon.position.set(0, 0.85 + i * 0.09, 0.2 + i * 0.08);
+            if (wall) ribbon.position.set((i - 1) * 0.25, 1.16 - i * 0.045, 0.2 + i * 0.08);
+            else ribbon.position.set(0, 0.85 + i * 0.09, 0.2 + i * 0.08);
             breezeGroup.add(ribbon);
             breezeMats.push(bMat);
             this.breezeFX.push({ mesh: ribbon, mat: bMat, baseZ: 0.2 + i * 0.08, phase: i * 1.3 });
@@ -207,7 +219,9 @@ export class SceneFurnitureMethods {
           g.add(breezeGroup);
         }
         liveTarget = { kind: "air_conditioner", ledMat, breezeGroup, breezeMats };
-        g.scale.set(targetW / 0.38, 1, targetD / 0.32);
+        syncAirConditioner(liveTarget, binding, lit);
+        if (wall) g.scale.set(targetW / 0.96, 1, targetD / 0.32);
+        else g.scale.set(targetW / 0.38, 1, targetD / 0.32);
       } else if (kind === "air_purifier") {
         if (!ghost) this._addShadowBlob(g, 0.42, 0.42, 0, 0, 0.55);
         const cyl = new THREE.Mesh(

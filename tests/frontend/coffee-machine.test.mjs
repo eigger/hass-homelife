@@ -57,11 +57,8 @@ test("coffee machine model stays in its footprint and toggles cup and steam with
   const bounds = new THREE.Box3().setFromObject(outline);
   assert.ok(bounds.max.z <= 0.21 + 0.01 && bounds.min.z >= -0.21 - 0.01, "inside the footprint");
   assert.ok(bounds.max.x <= 0.24 + 0.02 && bounds.min.x >= -0.24 - 0.02, "inside the width");
-  const hidden = () => {
-    const nodes = [];
-    g.traverse((node) => { if (node.isGroup && node !== g) nodes.push(node.visible); });
-    return nodes;
-  };
+  const machine = g.getObjectByName("tabletop");
+  const hidden = () => machine.children.filter(node => node.isGroup).map(node => node.visible);
   assert.deepEqual(hidden(), [false, false], "cup and steam are hidden while idle");
   assert.equal(ctx.breezeFX.length, 3, "steam puffs are registered for animation");
   const count = () => { let n = 0; g.traverse(() => n++); return n; };

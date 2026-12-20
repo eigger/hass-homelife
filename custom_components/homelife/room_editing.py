@@ -27,6 +27,7 @@ from .const import (
     VALID_ROTATIONS,
 )
 from .room_onboarding import OnboardingStep
+from .wall_mount import remount_fixtures
 
 DEFAULT_ROOM_NAMES = {
     "bedroom": ("Bedroom", "침실"),
@@ -122,6 +123,7 @@ class EditingMixin:
     def async_add_opening(self, room_id: str, side: str, offset: int, kind: str) -> str:
         """Add a window or door opening to a room wall."""
         opening = self.apartment.add_opening(room_id, side, offset, kind)
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
         return opening.id
 
@@ -138,6 +140,7 @@ class EditingMixin:
             and f"opening:{opening_id}" in self.apartment.bindings
         ):
             self._watch_light()
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -145,6 +148,7 @@ class EditingMixin:
         """Remove a window or door opening from the layout."""
         self.apartment.remove_opening(opening_id)
         self._watch_light()
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -153,6 +157,7 @@ class EditingMixin:
     ) -> dict[str, Any]:
         """Move a structural shared-wall door opening."""
         door = self.apartment.move_door(x, y, axis, room_id, side, offset)
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
         payload = asdict(door)
         if payload.get("color") == "default":
@@ -163,6 +168,7 @@ class EditingMixin:
     def async_remove_door(self, x: float, y: float, axis: str) -> None:
         """Remove a structural shared-wall door opening."""
         self.apartment.remove_door(x, y, axis)
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -383,6 +389,7 @@ class EditingMixin:
         room_id = self.apartment.add_space(anchor_id, kind, side, width, height, offset)
         if self._match_unlinked_room_areas():
             self._watch_light()
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
         return room_id
 
@@ -392,6 +399,7 @@ class EditingMixin:
         self.apartment.resize_space(
             room_id, width, height, placed_lamp=self._placed_lamp()
         )
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -501,6 +509,7 @@ class EditingMixin:
         self.apartment.move_space(
             room_id, anchor_id, side, offset, expected, destination
         )
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -535,6 +544,7 @@ class EditingMixin:
         now = dt_util.utcnow().timestamp()
         self._prune_traces(now)
         self._update_requests(now, create=False)
+        remount_fixtures(self.apartment, self._placed_lamp())
         self._changed(now)
 
     @callback

@@ -126,6 +126,14 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/add_furniture") {
+      const { room_id, kind, x, y, rotation } = data;
+      const id = "added-" + kind;
+      state.apartment.furniture.push({ id, room_id, kind, x, y });
+      state.apartment.rotations[id] = rotation;
+      window.fixture.publish();
+      return { item_id: id };
+    }
     if (data.type === "homelife/apply_furniture_history" && data.desired === null) {
       state.apartment.furniture = state.apartment.furniture.filter(({ id }) => id !== data.item_id);
       window.fixture.publish();

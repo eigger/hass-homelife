@@ -1,3 +1,4 @@
+import { isWallMounted, wallPosition } from "./wall-mount.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
 import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
@@ -69,6 +70,13 @@ export class SceneInteractionMethods {
       } : null;
       const cut = shouldCutWall(wall.edge, this.camera.position, room, this.autoCutaway, this.editMode);
       const targetScale = cut ? 0.15 : 1;
+      for (const fixture of wall.fixtures ?? []) {
+        const visible = !cut && fixture.group !== this.hiddenDraftTarget;
+        if (fixture.group.visible !== visible || fixture.hitPad.visible !== visible) {
+          fixture.group.visible = fixture.hitPad.visible = visible;
+          changed = true;
+        }
+      }
       const curScale = wall.group.scale.y;
       if (Math.abs(targetScale - curScale) > 0.004) {
         const nextScale = ease >= 1 ? targetScale : curScale + (targetScale - curScale) * ease;
@@ -202,6 +210,12 @@ export class SceneInteractionMethods {
     if (!space) return;
     this.activeDraft.x = x;
     this.activeDraft.y = y;
+    if (isWallMounted(this.activeDraft.kind) && this.activeDraft.size) {
+      const [, depth] = furnitureFootprint(this.activeDraft.size, space);
+      const pos = wallPosition(space, this.activeDraft, depth, this.worldOrigin.cx, this.worldOrigin.cz);
+      this.draftGroup.position.set(pos.x, 0, pos.z);
+      return;
+    }
     const fx = space.x + (space.width * x) / 100 - this.worldOrigin.cx;
     const fz = space.y + (space.height * y) / 100 - this.worldOrigin.cz;
     this.draftGroup.position.set(fx, 0, fz);

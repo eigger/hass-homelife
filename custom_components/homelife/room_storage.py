@@ -29,6 +29,7 @@ from .room_relationship import clean_rhythm
 from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
+from .wall_mount import remount_fixtures
 from .world_events import WorldEvents
 
 STORAGE_VERSION = 1
@@ -186,6 +187,7 @@ class StorageMixin:
         except _UNREADABLE:
             self.lamp_position = None
         self.lamp_hidden = bool(saved.get("lamp_hidden", False))
+        remount_fixtures(apartment, self._placed_lamp())
         self.events = WorldEvents.restore(
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )

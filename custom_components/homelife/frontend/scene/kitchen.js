@@ -13,27 +13,21 @@ export function buildKitchen(ctx, group, kind, w, d) {
     group.add(part);
     return part;
   };
-  const base = kind === "oven" ? 0 : 0.21;
-  if (base) {
-    box(w * 0.96, base, d * 0.96, 0, base / 2, 0, "#b17b5c");
-    box(w, 0.025, d, 0, base, 0, cream);
-    box(w * 0.28, 0.014, 0.024, 0, 0.15, d * 0.48, honey);
-  }
   const radius = Math.min(w, d) * 0.41;
-  let height = 0.36;
+  let height = 0.14;
   if (kind === "fruit_basket") {
-    round(radius, radius * 0.66, 0.075, 0.26, honey);
-    round(radius * 1.06, radius, 0.014, 0.294, "#976042");
+    round(radius, radius * 0.66, 0.075, 0.0375, honey);
+    round(radius * 1.06, radius, 0.014, 0.072, "#976042");
     for (let i = 0; i < 7; i++) {
       const fruit = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.31, 12, 8),
         ctx._stdMat(["#e45842", "#a5c957", "#ffae32"][i % 3], 0.48));
       const offset = i ? radius * 0.62 : 0;
-      fruit.position.set(Math.cos(i * Math.PI / 3) * offset, i ? 0.31 : 0.335, Math.sin(i * Math.PI / 3) * offset);
+      fruit.position.set(Math.cos(i * Math.PI / 3) * offset, i ? 0.088 : 0.113, Math.sin(i * Math.PI / 3) * offset);
       group.add(fruit);
     }
   } else if (kind === "induction") {
-    height = 0.248;
-    box(w, 0.024, d, 0, 0.234, 0, steel);
+    height = 0.026;
+    box(w, 0.024, d, 0, 0.012, 0, steel);
     for (const side of [-1, 1]) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w / 5, d / 3), 0.006, 6, 32), ctx._stdMat("#f87952", 0.4));
       ring.rotation.x = Math.PI / 2;
@@ -41,28 +35,29 @@ export function buildKitchen(ctx, group, kind, w, d) {
       group.add(ring);
     }
   } else if (kind === "rice_cooker") {
-    round(radius, radius * 0.84, 0.115, 0.28, mint);
-    round(radius, radius, 0.016, 0.34, steel);
-    round(radius * 0.92, radius * 0.92, 0.01, 0.35, cream);
-    box(0.067, 0.031, 0.02, 0, 0.28, radius, steel);
+    round(radius, radius * 0.84, 0.115, 0.0575, mint);
+    round(radius, radius, 0.016, 0.118, steel);
+    round(radius * 0.92, radius * 0.92, 0.01, 0.128, cream);
+    box(0.067, 0.031, 0.02, 0, 0.0575, radius, steel);
   } else if (kind === "toaster") {
-    box(w * 0.86, 0.115, d * 0.77, 0, 0.28, 0, "#ee8c76");
-    box(w * 0.69, 0.01, 0.052, 0, 0.338, 0, steel);
-    box(0.04, 0.02, 0.044, w * 0.44, 0.29, 0, steel);
-    const toast = box(w * 0.61, 0.1, 0.035, 0, 0.32, 0, honey);
+    box(w * 0.86, 0.115, d * 0.77, 0, 0.0575, 0, "#ee8c76");
+    box(w * 0.69, 0.01, 0.052, 0, 0.116, 0, steel);
+    box(0.04, 0.02, 0.044, w * 0.44, 0.068, 0, steel);
+    const toast = box(w * 0.61, 0.1, 0.035, 0, 0.098, 0, honey);
+    toast.userData.restY = toast.position.y;
     toast.visible = false;
     group.userData.toast = toast;
   } else {
     const oven = kind === "oven";
-    height = oven ? 0.41 : 0.42;
-    const h = height - base;
-    box(w, h, d, 0, base + h / 2, 0, oven ? mint : cream);
+    height = oven ? 0.41 : 0.21;
+    const h = height;
+    box(w, h, d, 0, h / 2, 0, oven ? mint : cream);
     const x = oven ? 0 : -w * 0.08;
-    box(w * (oven ? 0.9 : 0.72), h * 0.66, 0.014, x, base + h * 0.43, d / 2, steel);
-    box(w * 0.55, 0.02, 0.035, x, base + h * 0.71, d / 2 + 0.012, honey);
+    box(w * (oven ? 0.9 : 0.72), h * 0.66, 0.014, x, h * 0.43, d / 2, steel);
+    box(w * 0.55, 0.02, 0.035, x, h * 0.71, d / 2 + 0.012, honey);
     for (const side of [-1, 1]) {
       box(0.033, 0.033, 0.02, oven ? side * w * 0.31 : w * 0.38,
-        base + h * (oven ? 0.89 : 0.51 + side * 0.15), d / 2, steel);
+        h * (oven ? 0.89 : 0.51 + side * 0.15), d / 2, steel);
     }
   }
   return { height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.26, yaw: Math.PI } };

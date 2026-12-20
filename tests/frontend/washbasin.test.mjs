@@ -164,3 +164,15 @@ test("the toothbrush and the towel stay in hand while washing and are hidden whi
   applyCharacterMotion(brush, { activity: "wash", washStep: "teeth", motion: false });
   assert.notEqual(towel.prop.position.z + towel.prop.position.y, brush.prop.position.z + brush.prop.position.y);
 });
+
+test("bathtub water sits below the rim and above the bathing anchor", () => {
+  const g = context()._buildFurnitureItem(new THREE.Group(), "bathtub", 0, 0, 1.26, 0.78);
+  const shell = g.children.find(child => child.geometry?.type === "LatheGeometry");
+  const water = g.children.find(child => child.geometry?.type === "CircleGeometry");
+  const rim = new THREE.Box3().setFromObject(shell);
+  const surface = new THREE.Box3().setFromObject(water);
+  assert.ok(rim.containsBox(surface));
+  assert.ok(surface.max.y < rim.max.y);
+  assert.ok(surface.min.y > g.userData.residentAnchor.y);
+  assert.equal(water.position.z, g.userData.residentAnchor.z);
+});

@@ -123,18 +123,19 @@ def test_same_cold_room_different_coping(hass, monkeypatch):
     assert again["b"]["coping"] == result["b"]["coping"]
 
 
-def test_hot_room_coping_and_the_air_conditioner(hass, monkeypatch):
+@pytest.mark.parametrize("ac_kind", ["air_conditioner", "wall_air_conditioner"])
+def test_hot_room_coping_and_the_air_conditioner(hass, monkeypatch, ac_kind):
     """A hot resident cools down with a drink, near the air conditioner, or just rests."""
     runtime = _runtime(
         hass,
-        furniture=[Furniture("ac", "home", "air_conditioner", 30, 30)],
+        furniture=[Furniture("ac", "home", ac_kind, 30, 30)],
         residents=[_person("a", HOMEBODY)],
     )
     _readings(monkeypatch, runtime, {"home": 34.0})
     [snap] = runtime._resident_members_snapshot(NOON, {"home"})
     assert (snap["activity"], snap["furniture_kind"], snap["comfort"]) == (
         "hot_rest",
-        "air_conditioner",
+        ac_kind,
         "hot",
     )
     assert snap["coping"] == {"axis": "hot", "kind": "air_conditioner"}
