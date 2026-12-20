@@ -71,10 +71,10 @@ test("human outfits keep the posed limbs and props and restore each model's own 
         assert.ok(reader.arms.every((arm) => arm.rotation.x < -1));
         seated.group.updateMatrixWorld(true);
         const cover = new THREE.Box3().setFromObject(reader.book, true);
-        // The legs are the body vertices skinned to the hip joints.
+        // The legs are the body vertices skinned to the hip and knee joints.
         const body = seated.group.children.find((part) => part.isSkinnedMesh);
         const { skinIndex, skinWeight } = body.geometry.attributes;
-        const legBones = reader.legs.map((leg) => body.skeleton.bones.indexOf(leg));
+        const legBones = [...reader.legs, ...reader.knees].map((leg) => body.skeleton.bones.indexOf(leg));
         const vertex = new THREE.Vector3();
         let legTop = -Infinity;
         for (let i = 0; i < skinIndex.count; i++) {

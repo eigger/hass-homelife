@@ -1,4 +1,6 @@
 // Elapsed seconds only. Frame count and snapshot cadence never advance a gesture.
+import { heightIn } from "./character-rig.js";
+
 export function handsFree(rig) {
   return !rig.prop && !rig.book && !rig.instrument && !rig.weights;
 }
@@ -60,7 +62,7 @@ function react(info, kind, serverTime, motion) {
     const target = info.bird.group;
     const local = info.group.worldToLocal(target.getWorldPosition(target.position.clone()));
     yaw = Math.max(-0.7, Math.min(0.7, Math.atan2(local.x, local.z)));
-    pitch = -Math.max(-0.25, Math.min(0.5, Math.atan2(local.y - (head?.position.y ?? 0.16), Math.hypot(local.x, local.z))));
+    pitch = -Math.max(-0.25, Math.min(0.5, Math.atan2(local.y - (head ? heightIn(head, info.group) : 0.16), Math.hypot(local.x, local.z))));
   }
   for (const eye of rig.eyes) {
     eye.mesh.scale.y *= 1 + (proud ? -0.42 : 0.22) * blend;

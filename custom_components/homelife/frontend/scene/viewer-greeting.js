@@ -1,5 +1,6 @@
 import { handsFree } from "./resident-gestures.js";
 import * as THREE from "../vendor/three.module.min.js";
+import { heightIn } from "./character-rig.js";
 
 const birdPosition = new THREE.Vector3();
 const resting = new Set(["sit", "rest", "idle", "stand", "tv", "hot_rest", "cold_rest", "relax"]);
@@ -98,7 +99,7 @@ export function applyViewerGreeting(info, greeting, camera, now, motion) {
   if (head) {
     const cameraPitch = -Math.min(0.42, Math.atan2(camera.position.y - group.position.y, Math.hypot(dx, dz)));
     const pitch = turn ? THREE.MathUtils.lerp(cameraPitch, THREE.MathUtils.clamp(
-      -Math.atan2(local.y - head.position.y, Math.hypot(local.x, local.z)), -0.3, 0.3), turn) : cameraPitch;
+      -Math.atan2(local.y - heightIn(head, group), Math.hypot(local.x, local.z)), -0.3, 0.3), turn) : cameraPitch;
     head.rotation.x += (pitch - head.rotation.x + (large ? sway * 0.1 : 0)) * blend;
     head.rotation.y += (yaw - head.rotation.y) * blend;
     head.rotation.z += blend * (info.personality === "playful" ? 0.22 : 0.06);

@@ -1,6 +1,8 @@
 // Smooth signed-distance shapes meshed with naive surface nets, for the clay-toy residents.
 // A shape is a list of ops, applied in order:
 //   { op: "add", f, k, bone, color }  smooth union (k = blend radius)
+//   { op: "add", f, k, bones: [[bone, clip], ...], seam }  one shape skinned to several bones,
+//                                    each where its clip(x, y, z) < 0 (a half-space cut)
 //   { op: "sub", f, k }              smooth subtraction of the region where f < 0
 //   { op: "paint", f, color, soft }  recolors the surface inside f without changing it
 // The surface (positions, normals, baked occlusion, skin weights) depends only on the shape and
@@ -201,9 +203,19 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
     let dmin = Infinity;
     for (const o of adds) {
       const d = o.f(x, y, z);
-      const b = o.bone ?? 0;
-      if (d < boneD[b]) boneD[b] = d;
       if (d < dmin) dmin = d;
+      if (!o.bones) {
+        const b = o.bone ?? 0;
+        if (d < boneD[b]) boneD[b] = d;
+        continue;
+      }
+      // A shape split between bones: each part owns the side of its plane where clip < 0, and
+      // fades out across the cut over about `seam` (wider than boneBlend for a softer fold).
+      const scale = boneBlend / (o.seam ?? boneBlend);
+      for (const [b, clip] of o.bones) {
+        const db = Math.max(d, clip(x, y, z) * scale);
+        if (db < boneD[b]) boneD[b] = db;
+      }
     }
     let b0 = 0, b1 = 0, w0 = 0, w1 = 0;
     for (let b = 0; b < boneCount; b++) {
