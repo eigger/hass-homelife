@@ -112,3 +112,40 @@ test("paired pet poses can finish their last approach to a shared cushion", () =
     assert.equal(who.furnitureId,"pad");
   }
 });
+
+test("the camera chooses the working side on arrival and keeps it across wash steps", () => {
+  const { renderer, publish } = scene();
+  // Use the full rig so gaze and artwork updates run during the walk.
+  delete renderer._buildCharacterGroup;
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  publish([50, 86]);
+  const group = new THREE.Group();
+  group.userData.residentAnchor = { x: 0, y: 0, z: 0.6, yaw: Math.PI };
+  group.userData.viewYaw = Math.PI / 6;
+  Object.assign(renderer, { furnitureGroups: new Map([["sink", { group }]]),
+    lookTarget: new THREE.Vector3(), radius: 8, phi: 0.8, theta: Math.PI / 2 });
+  function wash(step) {
+    renderer.setResidents({ id: "home", apartment: {
+      spaces: [...renderer.spacesById.values()],
+      furniture: [{ id: "sink", room_id: "home", kind: "washbasin", x: 50, y: 50 }],
+      furniture_sizes: { washbasin: [16, 12] },
+      residents: [{ id: "0", kind: "person_casual", activity: "wash", wash_step: step,
+        current_room_id: "home", x: 50, y: 64, furniture_kind: "washbasin", furniture_id: "sink" }],
+    } });
+    return renderer.residentGroups.get("0");
+  }
+  function arrive(info) {
+    assert.ok(info.walk);
+    for (let i = 0; i < 300 && info.walk; i++) renderer.advanceResidentWalk(info, 1 / 30, true);
+    assert.ok(!info.walk);
+    return info.finalRotation;
+  }
+  const first = wash("hands");
+  renderer.theta = -Math.PI / 2;
+  assert.equal(arrive(first), Math.PI + Math.PI / 6);
+  renderer.theta = Math.PI / 2;
+  assert.equal(wash("face").finalRotation, Math.PI + Math.PI / 6);
+  publish([50, 86]);
+  arrive(renderer.residentGroups.get("0"));
+  assert.equal(arrive(wash("hands")), Math.PI - Math.PI / 6);
+});

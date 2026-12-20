@@ -1523,8 +1523,9 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       const rig = guest?.group.userData.rig;
       const toward = basin ? Math.atan2(basin.position.x - guest.group.position.x, basin.position.z - guest.group.position.z) : null;
       const delta = toward === null ? null : Math.abs(Math.atan2(Math.sin(guest.group.rotation.y - toward), Math.cos(guest.group.rotation.y - toward)));
+      const hands = rig.hands.map(hand => guest.group.worldToLocal(hand.getWorldPosition(guest.group.position.clone())));
       const water = basin?.children.find((node) => node.isGroup && node.children.length === 3);
-      return { step: guest?.washStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, headPitch: rig ? rig.head.rotation.x + (rig.spine?.rotation.x ?? 0) : null, armRaise: rig?.arms[0].rotation.x, running: water?.visible ?? null, facingError: delta };
+      return { step: guest?.washStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, headPitch: rig ? rig.head.rotation.x + (rig.spine?.rotation.x ?? 0) : null, armRaise: rig?.arms[0].rotation.x, running: water?.visible ?? null, turn: delta, hands };
     });
     const showWashStep = async (step) => {
       await page.evaluate((next) => {
@@ -1539,13 +1540,13 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       return guest?.washStep === "face" && guest.furnitureId === "f_wb" && !guest.walk;
     });
     let wash = await washState();
-    assert.ok(!wash.sitting && wash.prop === null && wash.running === true && wash.armRaise < -1.8 && wash.headPitch > 0.4 && wash.facingError < 0.2, JSON.stringify(wash));
+    assert.ok(!wash.sitting && wash.prop === null && wash.running === true && wash.armRaise < -1.8 && wash.headPitch > 0.4 && Math.abs(wash.turn - Math.PI / 6) < 1e-6, JSON.stringify(wash));
     wash = await showWashStep("teeth");
-    assert.ok(wash.prop === true && wash.running === true && wash.facingError < 0.2, JSON.stringify(wash));
+    assert.ok(wash.prop === true && wash.running === true && Math.abs(wash.turn - Math.PI / 6) < 1e-6, JSON.stringify(wash));
     wash = await showWashStep("dry");
     assert.ok(wash.prop === true && wash.running === false && !wash.sitting && wash.furnitureId === "f_wb", JSON.stringify(wash));
     wash = await showWashStep("hands");
-    assert.ok(wash.prop === null && wash.running === true && wash.armRaise > -1.2, JSON.stringify(wash));
+    assert.ok(wash.prop === null && wash.running === true && wash.hands.every(hand => Math.abs(hand.y - 0.235) < 0.01 && hand.z > 0), JSON.stringify(wash));
     await page.evaluate(() => {
       Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer"), { activity: "rest", wash_step: null, furniture_id: null, furniture_kind: null });
       window.fixture.publish();
@@ -3290,5 +3291,80 @@ test("wall fixture placement snaps the preview and saved model to the same wall"
   } finally {
     await browser.close();
     server.close();
+  }
+});
+
+test("wall activities turn toward the camera without moving the working spot", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const cases = [
+      ["coffee_machine", [16, 14], "coffee", { coffee_stage: "brew" }, 0],
+      ["induction", [18, 14], "cook", { meal_kind: "induction" }, 90],
+      ["drying_rack", [18, 10], "rest", { household_step: "hang" }, 270],
+      ["washbasin", [16, 12], "wash", { wash_step: "hands" }, 0],
+      ["fridge", [24, 18], "peek_fridge", {}, 0],
+      ["kitchen_counter", [56, 18], "cook", {}, 0],
+    ];
+    for (const entry of cases) {
+      const [kind] = entry;
+      await page.evaluate(([kind, size, activity, extra, rotation]) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 35 }];
+        world.furniture_sizes[kind] = size;
+        world.rotations[kind] = rotation;
+        world.residents = [{ id: kind, name: "Dae", kind: "person_casual", color: "#99cbe4",
+          activity, current_room_id: "home", furniture_id: kind, furniture_kind: kind,
+          x: 50, y: 49, player: { bond: 0, can_interact: true }, ...extra }];
+        window.fixture.publish();
+      }, entry);
+      await page.waitForFunction((id) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+        .every(({ renderer }) => renderer.residentGroups.has(id) && !renderer.residentGroups.get(id).walk), kind);
+      const samples = await page.evaluate(async (id) => {
+        const { residentRoute } = await import("/resident-routing.js");
+        const { Raycaster, Vector3 } = await import("/vendor/three.module.min.js");
+        const goal = residentRoute(window.fixture.state.apartment, null, { roomId: "home", x: 1.5, y: 1.47 }).at(-1);
+        return [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].map(({ renderer }) => {
+          const { group, finalRotation } = renderer.residentGroups.get(id);
+          const model = renderer.furnitureGroups.get(id).group;
+          const anchor = model.userData.residentAnchor;
+          const spot = anchor ? model.localToWorld(model.position.clone().set(anchor.x, anchor.y, anchor.z))
+            : model.position.clone().set(goal.x - renderer.worldOrigin.cx, 0, goal.y - renderer.worldOrigin.cz);
+          const dx = model.position.x - group.position.x, dz = model.position.z - group.position.z;
+          const yaw = Math.atan2(dx, dz);
+          const side = (renderer.camera.position.x - group.position.x) * Math.cos(yaw)
+            - (renderer.camera.position.z - group.position.z) * Math.sin(yaw);
+          const rig = group.userData.rig;
+          group.updateMatrixWorld(true);
+          const body = group.children.find(node => node.isSkinnedMesh);
+          // Sample the center and edges against the resident's head and body.
+          // Stop just before the hand itself, which is part of the skinned body.
+          const visible = (node, x = 0) => {
+            const origin = renderer.camera.position;
+            const ray = node.localToWorld(new Vector3(x, 0, 0)).sub(origin);
+            const caster = new Raycaster(origin, ray.clone().normalize(), 0, ray.length() - 0.045);
+            return !caster.intersectObjects([body, rig.head]).length;
+          };
+          return { hands: rig.hands.map(hand => [-0.02, 0, 0.02].some(x => visible(hand, x))),
+            exposed: rig.prop && [-0.06, 0, 0.06].some(x => visible(rig.prop, x)),
+            gap: Math.hypot(spot.x - group.position.x, spot.z - group.position.z),
+            turn: Math.atan2(Math.sin(finalRotation - yaw), Math.cos(finalRotation - yaw)), side, prop: rig.prop?.visible };
+        });
+      }, kind);
+      for (const sample of samples) {
+        assert.ok(sample.gap < 1e-6, kind);
+        assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
+        assert.ok(sample.hands.some(Boolean), kind);
+        if (["induction", "drying_rack", "kitchen_counter"].includes(kind)) {
+          assert.ok(sample.prop && sample.exposed, kind);
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
   }
 });

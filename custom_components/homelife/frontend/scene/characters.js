@@ -20,6 +20,22 @@ import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
+// Choose once at arrival. The camera may not have rendered its first frame yet.
+function faceWork(info, scene) {
+  const work = info.workingPose;
+  if (!work) return;
+  if (work.turn == null) {
+    const { theta, phi, radius, lookTarget } = scene;
+    const distance = radius * Math.sin(phi);
+    const dx = lookTarget.x + distance * Math.sin(theta) - info.group.position.x;
+    const dz = lookTarget.z + distance * Math.cos(theta) - info.group.position.z;
+    const side = dx * Math.cos(work.yaw) - dz * Math.sin(work.yaw);
+    work.turn = side < -1e-6 ? -work.angle : work.angle;
+  }
+  info.finalRotation = work.yaw + work.turn;
+  if (info.group.userData.rig) info.group.userData.rig.workTurn = work.turn;
+}
+
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
 const TABLES = new Set(["dining_table", "tea_table", "board_game"]);
@@ -630,7 +646,20 @@ export class SceneCharacterMethods {
       built.currentRoomId = initial.roomId;
       built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
       built.finalRotation = yaw;
-      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : yaw, 0, "YXZ");
+      const angle = model?.userData.viewYaw;
+      const working = route && angle && !seated && (
+        (furniture.kind === "coffee_machine" && built.coffeeStage === "brew") ||
+        (furniture.kind === "washbasin" && built.washStep) ||
+        (furniture.kind === "fridge" && built.activity === "peek_fridge") ||
+        (furniture.kind === "drying_rack" && householdStep) ||
+        built.activity === "cook" || built.activity === "wash_dishes"
+      );
+      const previousWork = existing?.workingPose;
+      built.workingPose = working ? { id: furniture.id, yaw, angle,
+        turn: !built.walk && previousWork?.id === furniture.id ? previousWork.turn : null } : null;
+      if (built.group.userData.rig) built.group.userData.rig.workTurn = 0;
+      if (!built.walk) faceWork(built, this);
+      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
       if (existing && built !== existing) carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
@@ -774,10 +803,11 @@ export class SceneCharacterMethods {
       arms: (rig?.arms ?? []).map((arm) => arm.rotation.x),
     } : null;
     if (!info.arrivalPose) info.group.rotation.x = info.sleepTilt;
+    info.group.position.set(walk.goal.x - cx, info.arrivalPose ? info.arrivalPose.y : info.baseY, walk.goal.y - cz);
+    faceWork(info, this);
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
     else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
-    info.group.position.set(walk.goal.x - cx, info.arrivalPose ? info.arrivalPose.y : info.baseY, walk.goal.y - cz);
     if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false, furniture: this._reachFurniture?.(info) ?? null });
     this.updateShowerEffects();
     this.renderer.shadowMap.needsUpdate = true;
