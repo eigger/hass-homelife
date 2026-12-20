@@ -34,7 +34,7 @@ function channelsOf(rig) {
   if (rig.root) add(rig.root.rotation, "z");
   for (const arm of rig.arms ?? []) add(arm.rotation, "xz");
   for (const leg of rig.legs ?? []) { add(leg.rotation, "x"); add(leg.position, "y"); }
-  if (rig.pelvis) add(rig.pelvis.rotation, "xyz");
+  if (rig.pelvis) { add(rig.pelvis.rotation, "xyz"); add(rig.pelvis.position, "y"); }
   if (rig.spine) add(rig.spine.rotation, "xyz");
   for (const knee of rig.knees ?? []) add(knee.rotation, "x");
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");
