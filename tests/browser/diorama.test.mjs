@@ -95,7 +95,7 @@ test("Mori's projects follow the desk and clear on handover and completion", asy
           const rig = artist.group.userData.rig;
           renderer.greetResident("mori");
           renderer.render(performance.now() + 350, 0, true);
-          rows.push([paper()?.name, paper()?.children.length, rig.instrument?.parent === rig.arms[1] &&
+          rows.push([paper()?.name, paper()?.children.length, rig.instrument?.parent?.parent === rig.arms[1] &&
             rig.instrument.visible && rig.arms[1].rotation.x < -1 && rig.arms[1].rotation.z === 0]);
         }
         Object.assign(mori, { activity: "rest", furniture_id: null, furniture_kind: null });
@@ -340,9 +340,11 @@ test("a resident cooling off sits on the sofa and raises a hand", async () => {
       const info = document.querySelector("homelife-panel").diorama.renderer?.residentGroups.get("anna");
       if (!info || info.walk) return null;
       const rig = info.group.userData.rig;
-      return { sitting: info.sitting, furniture: info.furnitureId, leg: rig.legs[0].rotation.x, arm: rig.arms[1].rotation.x };
+      // The fanning hand is up beside the face (MOT-04: the table pose's IK puts it there).
+      const y = (node) => { node.updateWorldMatrix(true, false); return node.getWorldPosition(node.position.clone()).y; };
+      return { sitting: info.sitting, furniture: info.furnitureId, leg: rig.legs[0].rotation.x, raised: y(rig.hands[1]) > y(rig.arms[1]) };
     });
-    assert.deepEqual(await pose.jsonValue(), { sitting: true, furniture: "sofa", leg: -Math.PI / 2, arm: -1.9 });
+    assert.deepEqual(await pose.jsonValue(), { sitting: true, furniture: "sofa", leg: -Math.PI / 2, raised: true });
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
@@ -1474,14 +1476,15 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       const rig = guest?.group.userData.rig;
       const toward = mirror ? Math.atan2(mirror.position.x - guest.group.position.x, mirror.position.z - guest.group.position.z) : null;
       const delta = toward === null ? null : Math.abs(Math.atan2(Math.sin(guest.group.rotation.y - toward), Math.cos(guest.group.rotation.y - toward)));
-      return { step: guest?.mirrorStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, armRaise: rig?.arms[1].rotation.x, headYaw: rig?.head.rotation.y, facingError: delta };
+      const y = (node) => { node.updateWorldMatrix(true, false); return node.getWorldPosition(node.position.clone()).y; };
+      return { step: guest?.mirrorStep, furnitureId: guest?.furnitureId, walking: Boolean(guest?.walk), sitting: guest?.sitting, prop: rig?.prop ? rig.prop.visible : null, armRaise: rig?.arms[1].rotation.x, handUp: rig ? y(rig.hands[1]) > y(rig.arms[1]) : null, headYaw: rig?.head.rotation.y, facingError: delta };
     });
     await page.waitForFunction(() => {
       const guest = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
       return guest?.mirrorStep === "brush" && guest.furnitureId === "f_mr" && !guest.walk;
     });
     let mirror = await mirrorState();
-    assert.ok(!mirror.sitting && mirror.prop === true && mirror.armRaise < -2 && mirror.facingError < 0.2, JSON.stringify(mirror));
+    assert.ok(!mirror.sitting && mirror.prop === true && mirror.handUp && mirror.facingError < 0.2, JSON.stringify(mirror));
     await page.evaluate(() => {
       window.fixture.state.apartment.residents.find(({ id }) => id === "p_guest").mirror_step = "turn";
       window.fixture.publish();
@@ -2182,7 +2185,7 @@ test("the panel and card place residents at their leisure objects and release th
         await page.waitForFunction(() => {
           const renderer = document.querySelector("homelife-panel").diorama.renderer;
           const rig = renderer.residentGroups.get("user_dumbbells").group.userData.rig;
-          return rig.weights?.length === 2 && rig.weights.every((weight, i) => weight.visible && weight.parent === rig.arms[i])
+          return rig.weights?.length === 2 && rig.weights.every((weight, i) => weight.visible && weight.parent === rig.hands[i])
             && !renderer.furnitureGroups.get("dumbbells").group.userData.floorWeights.visible;
         });
       }

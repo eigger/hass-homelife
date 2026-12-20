@@ -159,7 +159,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 완료. 다섯 사건의 목격과 인사를 연결하고 두 화면과 저장 복원을 검증 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | LIFE-04 오늘의 장면, LIFE-05 의상, LIFE-06 공간 특성, LIFE-07 직접 놀이 완료. |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
-| 9 | [주민 동작 개선 MOT-01~06](RESIDENT-MOTION-DESIGN.md) | MOT-01 자세 전환 블렌드, MOT-02 리그 확장(골반·허리·무릎·팔꿈치, 손 소켓, `attachProp`), MOT-03 자세 표·박자·IK(15항목) 완료. 다음은 MOT-04 나머지 활동 이전. 남은 범위: 나머지 활동 이전, 서는 각도, 오브제 반응 |
+| 9 | [주민 동작 개선 MOT-01~06](RESIDENT-MOTION-DESIGN.md) | MOT-01 자세 전환 블렌드, MOT-02 리그 확장(골반·허리·무릎·팔꿈치, 손 소켓, `attachProp`), MOT-03 자세 표·박자·IK(15항목), MOT-04 나머지 활동 이전(67항목, 삼항 분기 삭제, 펜·아령·공 손 소켓) 완료. 다음은 MOT-05 서는 각도. 남은 범위: 서는 각도, 오브제 반응 |
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 

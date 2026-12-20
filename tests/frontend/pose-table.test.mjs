@@ -29,32 +29,57 @@ const joints = (rig) => [
   ...rig.arms.flatMap((arm) => [arm.rotation.x, arm.rotation.z]), ...rig.elbows.map((e) => e.rotation.x),
   ...rig.legs.map((l) => l.rotation.x), ...rig.knees.map((k) => k.rotation.x),
 ];
-const KEYS = Object.keys(POSES);
+// Entries with a clay pose (the rest only carry the simple motion).
+const KEYS = Object.keys(POSES).filter((key) => POSES[key].pose);
+const SEATED = new Set(["shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose", "read", "bathe"]);
 const optionsOf = (key) => {
   const [activity, step] = key.split(":");
   if (activity === "computer") return { activity, computerMode: step, sitting: true };
   if (activity === "coffee") return { activity, coffeeStage: step };
   if (activity === "wash") return { activity, washStep: step };
-  return { activity };
+  if (activity === "mirror") return { activity, mirrorStep: step };
+  if (activity === "ball") return { activity: "play", ballStep: step };
+  return SEATED.has(activity) ? { activity, sitting: true } : { activity };
 };
 
-test("the pose table covers the first activities and holds only data", () => {
+test("the pose table covers every activity pose and holds only data", () => {
   const expected = ["computer:type", "computer:game", "computer:video", "coffee:brew", "coffee:sip",
     "wash:hands", "wash:face", "wash:teeth", "wash:dry", "refill_bowl", "vacuum_help", "household_hang",
-    "cook", "peek_fridge", "water_plant"];
-  assert.deepEqual(KEYS.sort(), expected.sort());
+    "cook", "peek_fridge", "water_plant",
+    // MOT-04
+    "mirror:brush", "mirror:turn", "mirror:straighten", "refill_water", "empty_tank", "watch_machine",
+    "household_choose_outfit", "household_fold", "household_load", "household_store", "household_collect",
+    "shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose",
+    "household_piano", "household_guitar", "household_paint", "household_clean_tank", "household_feed_fish",
+    "household_sow", "household_water", "household_harvest", "household_music", "household_shoes",
+    "household_bag", "exercise_lift", "exercise_stretch", "exercise_yoga", "ball:throw", "ball:wait",
+    "hot_rest", "household_open_shade", "household_close_shade", "household_take_tool",
+    "household_clean_floor", "household_return_tool", "sweep", "warm_hands", "wake_alarm",
+    "check_batteries", "answer_door", "check_mail", "take_umbrella", "look_calendar", "check_panel",
+    "create", "read", "drink", "bathe"];
+  assert.deepEqual([...KEYS].sort(), expected.sort());
+  // Entries without a clay pose only describe the simple motion.
+  for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);
   // Plain data: survives a JSON round trip unchanged (no functions or shared objects).
   assert.deepEqual(JSON.parse(JSON.stringify(POSES)), POSES);
   const triple = (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
   for (const [key, entry] of Object.entries(POSES)) {
     const p = entry.pose;
+    const legacy = entry.simple;
+    if (legacy) {
+      assert.ok(legacy.head === undefined || Number.isFinite(legacy.head), key);
+      assert.ok(!legacy.arms || (legacy.arms.length === 2 && legacy.arms.every((v) => v === null || Number.isFinite(v))), key);
+      assert.ok(!legacy.swing || (legacy.swing.length === 2 && legacy.swing.every(Number.isFinite)), key);
+      if (legacy.prop) assert.ok(triple(legacy.prop.at), key);
+    }
+    if (!p) continue;
     assert.ok(triple(p.spine) && triple(p.head), key);
     assert.ok(p.arms.length === 2 && p.arms.every((a) => a.length === 2 && a.every(Number.isFinite)), key);
     assert.ok(p.elbows.length === 2 && p.elbows.every(Number.isFinite), key);
     assert.ok(p.crouch === undefined || (p.crouch > 0 && p.crouch < 0.03), key);
     for (const reach of entry.reach ?? []) {
       assert.ok([0, 1].includes(reach.hand), key);
-      assert.ok(["self", "prop", "furniture"].includes(reach.on), key);
+      assert.ok(["self", "prop", "book", "furniture"].includes(reach.on), key);
       assert.ok(triple(reach.at), `${key}: every reach has a point to fall back on`);
       if (reach.on === "furniture") assert.equal(typeof reach.contact, "string", key);
       if (reach.on === "prop") assert.ok(entry.prop || key === "cook", `${key}: a prop target needs a prop`);
@@ -74,7 +99,9 @@ test("the pose table covers the first activities and holds only data", () => {
   assert.equal(poseKeyOf("coffee", {}), "coffee:sip");
   assert.equal(poseKeyOf("shower", {}), "wash:dry");
   assert.equal(poseKeyOf("toilet", { washStep: "hands" }), "wash:hands");
-  assert.equal(poseKeyOf("read", {}), null);
+  assert.equal(poseKeyOf("mirror", {}), "mirror:brush");
+  assert.equal(poseKeyOf("play", { ballStep: "throw" }), "ball:throw");
+  assert.equal(poseKeyOf("rest", {}), null);
 });
 
 test("beats follow named segments with drifting holds and smooth reach", () => {
@@ -247,7 +274,7 @@ test("models without a spine keep their older motion for table activities", () =
   renderer.houseRoot = new THREE.Group();
   for (const kind of ["robot", "mori"]) {
     const rig = renderer._buildCharacterGroup(kind, "#6c92b8", 0, 0, true).group.userData.rig;
-    for (const key of KEYS) assert.doesNotThrow(() => applyCharacterMotion(rig, { ...optionsOf(key), motion: false }), `${kind} ${key}`);
+    for (const key of Object.keys(POSES)) assert.doesNotThrow(() => applyCharacterMotion(rig, { ...optionsOf(key), motion: false }), `${kind} ${key}`);
     applyCharacterMotion(rig, { activity: "computer", computerMode: "type", sitting: true, motion: false });
     assert.ok(rig.arms.every((arm) => Math.abs(arm.rotation.x + 0.8) < 1e-9), kind);
     if (rig.head) assert.ok(Math.abs(rig.head.rotation.x - 0.26) < 1e-9, kind);
@@ -260,6 +287,16 @@ const MEMBERS = {
   "wash:dry": { activity: "wash", wash_step: "dry" }, refill_bowl: { activity: "refill_bowl" },
   household_hang: { activity: "household_hang" }, cook: { activity: "cook", meal_kind: "induction" },
   water_plant: { activity: "water_plant" },
+  // MOT-04
+  "mirror:brush": { activity: "mirror", mirror_step: "brush" }, refill_water: { activity: "refill_water" },
+  drink: { activity: "drink" }, shared_console: { activity: "shared_console" }, shared_clear: { activity: "shared_clear" },
+  household_guitar: { activity: "household_guitar" }, household_paint: { activity: "household_paint" },
+  household_clean_tank: { activity: "household_clean_tank" }, household_feed_fish: { activity: "household_feed_fish" },
+  household_sow: { activity: "household_sow" }, household_water: { activity: "household_water" },
+  household_harvest: { activity: "household_harvest" }, household_bag: { activity: "household_bag" },
+  household_shoes: { activity: "household_shoes" }, household_choose_outfit: { activity: "household_choose_outfit" },
+  household_fold: { activity: "household_fold" }, household_load: { activity: "household_load" },
+  household_store: { activity: "household_store" }, household_collect: { activity: "household_collect" },
 };
 
 test("table poses keep the feet on the floor and props out of the body and head", () => {

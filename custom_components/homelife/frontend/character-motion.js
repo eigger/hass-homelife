@@ -1,31 +1,16 @@
 import { POSES, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
+import { throwArm } from "./scene/pet-ball.js";
 
-// Hands on the keyboard: typing alternates quickly, gaming works both hands on a pad, video rests them.
-function computerArm(index, mode, moving, time, phase) {
-  const flutter = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
-  if (mode === "video") return -0.2 + flutter(1.1) * 0.03;
-  if (mode === "game") return -0.55 + flutter(14, index * 1.7) * 0.07;
-  return -0.8 + flutter(11, index * Math.PI) * 0.09;
+// The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
+function simpleWave(spec, index, live, time, phase) {
+  if (!live) return 0;
+  return Math.sin(time * (spec.rate ?? 3.8) + (spec.phaseless ? 0 : phase) + (spec.shift?.[index] ?? 0));
 }
 
-// At the mirror the right hand raises the brush, the arms hang for the head turn and rest at the waist to straighten clothes.
-function mirrorArm(index, step, moving, time, phase) {
-  const sway = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
-  if (step === "turn") return -0.12 + sway(1.6) * 0.03;
-  if (step === "straighten") return -0.78 + sway(5, index * Math.PI) * 0.1;
-  return index === 1 ? -2.5 + sway(3.8) * 0.18 : -0.15;
-}
-
-// At the basin the hands rub under the tap, both rise to splash the face, the right hand brings the
-// toothbrush to the mouth, and both hold the towel to the face.
-function washArm(index, step, moving, time, phase) {
-  const sway = (rate, offset = 0) => (moving ? Math.sin(time * rate + phase + offset) : 0);
-  if (step === "face") return -2.05 + sway(5.5, index * Math.PI) * 0.16;
-  if (step === "teeth") return index === 1 ? -2.35 + sway(9) * 0.14 : -0.15;
-  if (step === "dry") return -1.75 + sway(2.6, index * Math.PI) * 0.1;
-  return -0.95 + sway(6, index * Math.PI) * 0.12;
-}
+const ZERO = [0, 0, 0];
+// The step fields poseKeyOf reads, reused every frame.
+const STEP = { computerMode: null, coffeeStage: null, washStep: null, mirrorStep: null, ballStep: null };
 
 // Idle breathing: the feet stay planted while the body swells upward a little on the in-breath and
 // slightly wider, in one rhythm. Only a pet answering a resident leaves the floor, in small hops.
@@ -41,9 +26,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null } = {}) {
   if (!rig) return;
-  const tool = ["household_take_tool", "household_clean_floor", "household_return_tool"].includes(activity);
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
-  const laundry = carrying || ["household_collect", "household_fold", "household_choose_outfit"].includes(activity);
   const active = !walking && !sleeping && !focused;
   const creating = active && activity === "create" && rig.stroke;
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
@@ -57,61 +40,41 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
   const nod = speaking ? (personality === "social" ? 0.16 : 0.1) * Math.sin(time * 6) : 0;
   const computing = activity === "computer";
-  // Refilling a humidifier or emptying a dehumidifier tank: leaning over the unit, hands out in front.
-  const tankChore = activity === "refill_water" || activity === "empty_tank";
-  // Watching a machine run or looking into the fridge: leaning in toward it, a hand reaching out for the door.
-  const machineLook = activity === "watch_machine" || activity === "peek_fridge";
-  // Warming hands at a heater: leaning in a little toward it, both hands held out in front.
-  const warmHands = activity === "warm_hands";
-  // Notice reactions: a hand out toward the door, the mailbox flap or the umbrellas, a head turned up
-  // toward the calendar or the panel, a stretch on waking, a lean over the battery box.
-  const reachOut = (active && rig.parcelPose === "open") || activity === "answer_door" || activity === "check_mail" || activity === "take_umbrella";
+  // Playing with a toy ball: a dog chases it and brings it back in its mouth, a pet alone nudges it
+  // along with its nose; a person throws it with a raised arm and then waits with a hand out.
+  const ballPlay = !walking && !sleeping && !focused ? ballStep : null;
+  // The activity's table entry (scene/pose-table.js): its `simple` part drives models without a
+  // spine and clay people outside the table pose; the full pose is applied last, for clay people.
+  STEP.computerMode = computerMode; STEP.coffeeStage = coffeeStage; STEP.washStep = washStep;
+  STEP.mirrorStep = mirrorStep; STEP.ballStep = rig.pet ? null : ballPlay;
+  const row = POSES[activity === "create" && !rig.stroke ? "" : poseKeyOf(activity, STEP)] ?? null;
+  const legacy = row?.simple ?? null;
+  // Opening a parcel puts a hand out to it; a bird at the window turns the head up.
+  const reachOut = active && rig.parcelPose === "open";
   const watchingBird = active && rig.watchingBird;
   for (const ear of rig.ears ?? []) {
     ear.rotation.z = -Math.sign(ear.position.x) * (watchingBird ? .06 : .26);
     ear.scale.y = watchingBird ? 1.25 : 1;
   }
-  const lookUp = watchingBird || activity === "look_calendar" || activity === "check_panel";
-  const waking = activity === "wake_alarm";
-  const batteryLook = activity === "check_batteries";
-  // A robot vacuum in error: a person crouches beside it, bent over and reaching down to it.
-  const helping = activity === "vacuum_help";
-  const cooling = active && activity === "hot_rest";
+  const lookUp = watchingBird;
   // Static poses tell the modes apart even without motion: typing leans in, gaming tilts the head, video leans back.
   // An armchair leans back (head tipped back, arms resting) and a dozing sitter's head drops, blanket on the lap.
   const dozing = activity === "nap" && sitting && !rig.pet;
   const lounging = reclined && !computing && !dozing;
-  const pitch = focused ? -0.3 : dozing ? 0.4 : creating ? 0.29 : active && activity === "read" ? (lounging ? 0.1 : 0.24)
-    : active && activity === "shared_lose" ? 0.48
-    : active && ["shared_move", "shared_think", "shared_clear"].includes(activity) ? 0.28
-    : active && (activity === "refill_bowl" || tankChore) ? 0.34
-    : active && (machineLook || helping) ? 0.3
-    : active && warmHands ? 0.18
-    : active && (batteryLook || activity === "check_mail") ? 0.26
-    : active && (lookUp || waking || activity === "pet_alert") ? -0.2
+  const pitch = focused ? -0.3 : dozing ? 0.4 : creating ? 0.29
+    : active && legacy?.head !== undefined ? (lounging && legacy.lounge !== undefined ? legacy.lounge : legacy.head)
+    : active && lookUp ? -0.2
     : active && reachOut ? 0.08
-    : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14
-    : active && computing ? (computerMode === "video" ? -0.06 : computerMode === "game" ? 0.12 : 0.26) : 0;
+    : active && lounging && !["coffee", "cook"].includes(activity) ? -0.14 : 0;
   const coffee = activity === "coffee";
-  // Coffee: looking down at the machine while it brews, head back a little for the sip.
-  const headPitch = active && coffee ? (coffeeStage === "brew" ? 0.2 : -0.1) : pitch;
-  // Grooming: brushing looks up into the mirror, the head sweeps from side to side, straightening looks down at the clothes.
-  const mirror = activity === "mirror";
-  const step = mirror ? mirrorStep ?? "brush" : null;
-  const mirrorPitch = step === "brush" ? -0.05 : step === "straighten" ? 0.22 : 0;
-  const mirrorYaw = active && step === "turn" ? (motion ? Math.sin(time * 1.6 + phase) * 0.6 : 0.55) : 0;
-  // Washing up: hands look down at the water, the face is bent over the bowl, brushing teeth looks
-  // straight ahead and drying looks up a little into the towel.
-  const washing = activity === "wash" || activity === "shower" || activity === "toilet";
-  const wash = washing ? (activity === "shower" ? "dry" : washStep ?? "hands") : null;
-  const washPitch = wash === "hands" ? 0.3 : wash === "face" ? 0.62 : wash === "teeth" ? 0.04 : -0.1;
+  // At the mirror the head sweeps from side to side to check.
+  const mirrorYaw = active && activity === "mirror" && mirrorStep === "turn" ? (motion ? Math.sin(time * 1.6 + phase) * 0.6 : 0.55) : 0;
   const tilt = focused ? 0.09 : dozing ? 0.14 : active && computing && computerMode === "game" ? 0.14 : 0;
-  if (rig.head) rig.head.rotation.set((active && mirror ? mirrorPitch : active && washing ? washPitch : headPitch) + nod, turn + mirrorYaw, tilt, "YXZ");
-  // Clay people take poses from the table when it has their activity (MOT-03); it is applied last,
-  // over the older branches below, which still run for everything else.
-  const entry = active && rig.spine && !["greet", "play"].includes(reaction)
-    ? POSES[poseKeyOf(activity, { computerMode, coffeeStage, washStep })] ?? null : null;
-  if (rig.root) rig.root.rotation.z = activity === "household_music" && motion && !walking && !focused ? Math.sin(time * 2.8 + phase) * 0.09 : 0;
+  if (rig.head) rig.head.rotation.set(pitch + nod, turn + mirrorYaw, tilt, "YXZ");
+  // Clay people take the full table pose; a greeting or player attention keeps the simple one.
+  const entry = active && rig.spine && row?.pose && !["greet", "play"].includes(reaction) ? row : null;
+  const live = (active || (cleaning && !focused)) && motion;
+  if (rig.root) rig.root.rotation.z = legacy?.sway && motion && !walking && !focused ? Math.sin(time * legacy.sway[1] + phase) * legacy.sway[0] : 0;
   // Bending joints (clay people only) rest straight until poses use them.
   if (rig.spine) {
     rig.pelvis.rotation.set(0, 0, 0);
@@ -154,43 +117,14 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         bubbles.position.y = 0.018 * chore;
       }
       if (scoop) rig.prop.userData.paddle.rotation.z = 0.38 + chore * 0.45;
-    } else if (activity === "shared_clear") {
-      rig.prop.position.set(0, 0.23, 0.145 + chore * 0.035);
-    } else if (activity === "shared_console") {
-      rig.prop.position.set(0, 0.16 + chore * 0.006, 0.12);
-      rig.prop.rotation.z = chore * 0.09;
-    } else if (activity === "household_guitar") {
-      rig.prop.position.set(0, 0.19, 0.122);
-      rig.prop.rotation.z = 0.38;
-    } else if (activity === "household_paint" || activity === "household_clean_tank") {
-      rig.prop.position.set(chore * 0.04, 0.23 + chore * 0.035, 0.15);
-    } else if (activity === "household_bag" || activity === "household_shoes") {
-      const shift = motion && !focused ? (1 + Math.sin(time * 2 + phase)) / 2 : 0.5;
-      rig.prop.position.set(0, 0.13 + shift * 0.09, 0.09 + shift * 0.09);
-    } else if (laundry) {
-      const lift = activity === "household_hang" || activity === "household_choose_outfit";
-      rig.prop.position.set(0, (lift && !walking ? 0.31 : 0.17) + chore * 0.04, 0.145);
-      rig.prop.rotation.x = activity === "household_fold" ? chore * 0.7 : 0;
-    } else if (tool || activity === "sweep") {
-      rig.prop.position.set(0.09 - chore * 0.024, 0, 0);
-      rig.prop.rotation.y = chore * 0.36;
-    } else if (activity === "refill_bowl" || activity === "refill_water") {
-      // The food bag is held out over the bowl and tipped to pour.
-      rig.prop.position.set(0, 0.2, 0.135);
-      rig.prop.rotation.set(0.85 + chore * 0.08, 0, 0);
-    } else if (washing) {
-      // The toothbrush is at the mouth and scrubs; the towel is held across the face.
-      if (wash === "dry") {
-        rig.prop.position.set(0, 0.285, 0.105);
-        rig.prop.rotation.set(0.15, 0, chore * 0.05);
-      } else {
-        rig.prop.position.set(0.03, 0.26 - chore * 0.006, 0.1);
-        rig.prop.rotation.set(1.3, 0, -0.35 + chore * 0.18);
-      }
-    } else if (mirror) {
-      // The brush is held beside the head and strokes down the hair.
-      rig.prop.position.set(0.07, 0.31 - chore * 0.012, 0.075);
-      rig.prop.rotation.set(-0.3, 0, -0.5 + chore * 0.12);
+    } else if (legacy?.prop) {
+      // The prop where the table's simple motion holds it on the body, moving with its wave.
+      const { at, walking: carried = at, move = ZERO, turn: tip = ZERO, spin = ZERO } = legacy.prop;
+      // A loose prop (a bag, a shoe) keeps moving while the resident walks.
+      const w = simpleWave(legacy.prop, 0, legacy.prop.loose ? motion && !focused : live, time, phase);
+      const base = walking ? carried : at;
+      rig.prop.position.set(base[0] + move[0] * w, base[1] + move[1] * w, base[2] + move[2] * w);
+      rig.prop.rotation.set(tip[0] + spin[0] * w, tip[1] + spin[1] * w, tip[2] + spin[2] * w);
     } else {
       const sip = activity === "drink" || coffee ? (chore + 1) * 0.045 : 0;
       rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
@@ -214,9 +148,6 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const climbing = treeStep === "climb" || treeStep === "scratch";
   const perching = treeStep === "perch" || treeStep === "peek";
   const descending = treeStep === "descend";
-  // Playing with a toy ball: a dog chases it and brings it back in its mouth, a pet alone nudges it
-  // along with its nose; a person throws it with a raised arm and then waits with a hand out.
-  const ballPlay = !walking && !sleeping && !focused ? ballStep : null;
   // A pet keeping away from a cleaning robot vacuum crouches low and shivers; a dog following it
   // runs after it like it does after a ball.
   const fleeing = rig.pet && active && activity === "flee_vacuum" && !perching;
@@ -239,7 +170,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : fetching ? (motion ? Math.sin(time * 8 + phase) * 0.35 * direction : (index % 2 ? 0.2 : -0.2))
       : rolling ? (index < 2 ? -0.35 : 0.1)
       : circling ? (motion ? Math.sin(time * 7 + phase) * 0.4 * direction : (index % 2 ? 0.3 : -0.3))
-      : helping && active && !rig.pet ? -0.75
+      : active && legacy?.legs !== undefined && !rig.pet ? legacy.legs
       : sitting && !rig.pet ? -Math.PI / 2 : 0;
     if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068;
   }
@@ -306,49 +237,32 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     tuckedTail.visible = !tailPivot.visible;
     tuckedTail.position.y = fox && walking ? 0.036 : 0;
   }
+  const greeting = motion && !sleeping && ["greet", "play"].includes(reaction);
   for (const [index, arm] of (rig.arms ?? []).entries()) {
+    // The entry's own arm pitch, or null to leave this arm to the fallbacks. Free arms (reading,
+    // drinking) give way to a held prop; busy hands (games, hobbies, exercise) keep on through a
+    // greeting.
+    const own = legacy?.arms?.[index] ?? null;
+    const simpleArm = own === null || legacy.free || (legacy.active && !active) ? null
+      : own + (legacy.swing?.[index] ?? 0) * simpleWave(legacy, index, live, time, phase);
     arm.rotation.x = (carrying || rig.prop?.userData?.served) && walking ? -1.1
       : (walking || treadmill) && !cleaning ? -swing * 0.5 * (index === 0 ? 1 : -1)
       : creating ? (index ? -1.32 + (motion ? Math.sin(time * creating.rate + phase) * creating.range : 0) : -1.06)
-      : activity === "shared_console" ? -1.12 + chore * (index ? 0.09 : -0.09)
-      : activity === "shared_move" ? (index ? -1.52 + chore * 0.23 : -0.72)
-      : activity === "shared_think" ? (index ? -2.1 : -0.5)
-      : activity === "shared_clear" ? -1.22 + chore * 0.18
-      : activity === "shared_win" ? -1.3
-      : activity === "shared_lose" ? -0.18
-      : activity === "household_piano" ? -1.48 + (motion && !focused ? Math.sin(time * 8 + index * 3) * 0.13 : 0)
-      : activity === "household_guitar" ? (index ? -1.42 : -0.9 + chore * 0.42)
-      : ["household_paint", "household_clean_tank", "household_feed_fish", "household_sow", "household_water", "household_harvest"].includes(activity) ? -1.12 + chore * 0.24
-      : activity === "household_music" && !sleeping ? -0.5 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.35 : 0)
-      : ["household_shoes", "household_bag"].includes(activity) && !sleeping ? -0.9 + (motion && !focused ? Math.sin(time * 3 + phase + index) * 0.2 : 0)
-      : activity === "exercise_lift" && !sleeping ? -0.4 - (motion && !focused ? (1 + Math.sin(time * 3 + phase)) * 0.65 : 0.65)
-      : activity === "exercise_stretch" && !sleeping ? -2.5
-      : activity === "exercise_yoga" && !sleeping ? -1.8 + (index ? 0.3 : -0.3)
-      : throwing ? (index === 1 ? (motion ? -2.3 + Math.sin(time * 4 + phase) * 0.55 : -2.2) : -0.3)
+      : simpleArm !== null && legacy.busy && !sleeping ? simpleArm
+      : throwing ? (index === 1 ? throwArm(time, motion) : -0.3)
       : waiting ? (index === 1 ? -1.15 : -0.35)
-      : motion && !sleeping && ["greet", "play"].includes(reaction) && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
-      : cooling && index === 1 ? -1.9 + chore * 0.22
-      : activity === "household_open_shade" || activity === "household_close_shade" ? -2 + chore * 0.32
-      : laundry ? (activity === "household_hang" || activity === "household_choose_outfit" ? -1.85 : -1.05) + chore * 0.28
-      : tool || activity === "sweep" ? (index === 1 ? -0.97 + chore * 0.22 : -0.18)
-      : computing && !sleeping ? computerArm(index, computerMode, motion && !focused, time, phase)
-      : mirror && !sleeping ? mirrorArm(index, step, motion && !focused, time, phase)
-      : washing && !sleeping ? washArm(index, wash, motion && !focused, time, phase)
-      : coffee && coffeeStage === "brew" ? -1 + (motion && !focused ? Math.sin(time * 1.6 + phase + index) * 0.03 : 0)
+      : greeting && index === 1 ? -1.1 + Math.sin(time * 5 + phase) * 0.3
+      : simpleArm !== null && !sleeping ? simpleArm
       : reclined && dozing ? -0.4
       : reclined && !rig.prop && ["sit", "tv"].includes(activity) ? -0.3 + (motion && !focused ? Math.sin(time * 1.4 + phase + index) * 0.03 : 0)
-      : helping && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
-      : (activity === "refill_bowl" || tankChore) && !sleeping ? -1.05 + chore * 0.06 * (index ? 1 : -1)
-      : activity === "peek_fridge" && index === 1 && !sleeping ? -1.2 + chore * 0.08
-      : warmHands && !sleeping ? -1.1 + chore * 0.04 * (index ? 1 : -1)
-      : waking && !sleeping ? -2.4 + chore * 0.12 * (index ? 1 : -1)
-      : batteryLook && !sleeping ? -0.95 + chore * 0.05 * (index ? 1 : -1)
       : (reachOut || lookUp) && index === 1 && !sleeping ? (lookUp ? -0.55 + chore * 0.06 : -1.25 + chore * 0.08)
-      : rig.prop || activity === "bathe" ? -0.88 + chore * 0.18 * (index ? 1 : -1)
+      : rig.prop ? -0.88 + chore * 0.18 * (index ? 1 : -1)
       : activity === "read" && sitting && rig.book?.userData?.seatedReader ? -1.08
-      : speaking && index === 1 && activity === "sit" ? -0.74 + nod : ["read", "cook", "play", "drink"].includes(activity) ? -0.65 + (motion && !focused ? Math.sin(time * 2.8 + phase + index) * 0.16 : 0) : 0;
-    if (activity === "shared_win") {
-      arm.rotation.z = walking ? 0 : (index ? -1 : 1) * (0.48 + (motion && !focused ? Math.sin(time * 12) * 0.31 : 0));
+      : speaking && index === 1 && activity === "sit" ? -0.74 + nod
+      : legacy?.free && own !== null ? own + legacy.swing[index] * (motion && !focused ? simpleWave(legacy, index, true, time, phase) : 0) : 0;
+    if (legacy?.cheer) {
+      const cheer = legacy.cheer;
+      arm.rotation.z = walking ? 0 : (index ? -1 : 1) * (cheer[0] + (motion && !focused ? Math.sin(time * cheer[2]) * cheer[1] : 0));
     }
   }
   for (const [index, leaf] of (rig.leaves ?? []).entries()) {
@@ -372,5 +286,5 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn, nod, furniture, footY: rig.footY ?? null });
+  if (entry) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
 }
