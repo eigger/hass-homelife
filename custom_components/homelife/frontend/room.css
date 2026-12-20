@@ -15,7 +15,10 @@
     500 15px/1.5 var(--paper-font-body1_-_font-family, system-ui),
     sans-serif;
   --muted: var(--secondary-text-color, #c4c4ae);
-  --lime: var(--accent-color, #d3dfad);
+  --lime: #d3dfad;
+  --on-lime: #27311f;
+  --emphasis: color-mix(in srgb, var(--primary-text-color, #f2ebda) 65%, #87a956);
+  --danger: color-mix(in srgb, var(--primary-text-color, #f2ebda) 48%, #ef5145);
   --line: var(--divider-color, #505743);
   --surface: var(--card-background-color, #2c3329);
   --surface-alt: var(--secondary-background-color, #1e241d);
@@ -40,7 +43,7 @@ button:disabled {
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 3px solid #fbdb99;
+  outline: 3px solid var(--emphasis);
   outline-offset: 2px;
 }
 .bar {
@@ -50,7 +53,7 @@ input:focus-visible {
   height: var(--header-height, 56px);
   padding-inline: var(--ha-space-3, 12px);
   border-bottom: 1px solid var(--line);
-  background: var(--app-header-background-color, #1d221c);
+  background: var(--app-header-background-color, var(--surface-alt));
   color: var(--app-header-text-color, var(--primary-text-color, #e9e6d6));
 }
 .bar ha-menu-button {
@@ -154,7 +157,7 @@ h2 {
 }
 .view-switch button[aria-pressed="true"] {
   background: var(--lime);
-  color: var(--text-accent-color, #27311f);
+  color: var(--on-lime);
   font-weight: 600;
 }
 .view-switch button:disabled,
@@ -204,7 +207,7 @@ button:not(:disabled):hover {
 .error,
 .panel-status {
   margin: 0 0 12px;
-  color: var(--error-color, #ffbfad);
+  color: var(--danger);
   font-size: 14px;
 }
 .panel-status {
@@ -246,12 +249,12 @@ dialog select {
 .light-dialog button[type="submit"]:not(:disabled) {
   background: var(--lime);
   border-color: var(--lime);
-  color: var(--text-accent-color, #27311f);
+  color: var(--on-lime);
   font-weight: 600;
 }
 .confirm-dialog .danger:not(:disabled) {
-  border-color: var(--error-color, #ffbfad);
-  color: var(--error-color, #ffbfad);
+  border-color: var(--danger);
+  color: var(--danger);
   font-weight: 600;
 }
 .dialog-status {

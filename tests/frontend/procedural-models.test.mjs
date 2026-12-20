@@ -106,6 +106,43 @@ test("all procedural furniture models build synchronously, recolor cleanly, and 
   kit.texBlob.dispose();
 });
 
+test("resident detail keeps custom colors, placement and mesh counts across quality levels", () => {
+  const { ctx, pool } = createTestContext();
+  for (const kind of PROCEDURAL_CHARACTER_KINDS) {
+    const build = (quality) => {
+      ctx.quality = quality;
+      const { group } = ctx._buildCharacterGroup(kind, "#987654", 0.2, 0.3, false, false, false, ctx.residentRoot);
+      const meshes = [];
+      group.traverse(obj => { if (obj.isMesh) meshes.push(obj); });
+      const rig = group.userData.rig;
+      const face = meshes.find(mesh => mesh.material.vertexColors && mesh.geometry.hasAttribute("color"));
+      if (rig.pet || kind === "mori") {
+        if (quality === "low") assert.equal(face, undefined);
+        else {
+          assert.equal(face.material.color.getHexString(), "987654");
+          const colors = face.geometry.getAttribute("color");
+          assert.equal(colors.count, face.geometry.getAttribute("position").count);
+          assert.ok(Math.min(...colors.array) < Math.max(...colors.array));
+        }
+      }
+      const result = {
+        placement: [group.position.toArray(), group.scale.toArray(), meshes.length],
+        radius: rig.eyes[0].mesh.geometry.parameters.radius,
+      };
+      disposeObjectTree(group, ctx.sharedMaterials, ctx.sharedGeometries);
+      group.removeFromParent();
+      return result;
+    };
+    const low = build("low");
+    for (const quality of ["balanced", "high"]) {
+      const detailed = build(quality);
+      assert.deepEqual(detailed.placement, low.placement, kind);
+      assert.ok(detailed.radius > low.radius, kind);
+    }
+  }
+  pool.dispose();
+});
+
 test("all 16 procedural character models build synchronously with expected rig joints", () => {
   const { ctx, pool, kit } = createTestContext();
 

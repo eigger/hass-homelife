@@ -571,3 +571,111 @@ test("boundary doors preserve per-slice wall material and minHeight across unequ
   assert.ok(Math.abs(lintelHeights[0] - (0.54 - 0.44)) < 1e-6);
   assert.ok(Math.abs(lintelHeights[1] - (1.54 - 0.44)) < 1e-6);
 });
+
+test("ceiling light overlap is softened consistently on build and live updates", () => {
+  const ctx = makeRoomRenderer();
+  const lights = [25, 75].map(x => ({ id: String(x), x, y: 50, room_id: "home", state: "on" }));
+  const room = {
+    id: "home", onboarding: { state: "done" },
+    apartment: {
+      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }],
+      doors: [], openings: [], furniture: [], furniture_sizes: {}, bindings: {}, lights,
+    },
+  };
+  ctx.setRoom(room);
+  const { lightRequest, washMat } = ctx.fixtureStates.get("25");
+  const paired = [lightRequest.baseIntensity, washMat.opacity];
+  lights[1].state = "off";
+  ctx.updateLiveState(room);
+  assert.ok(lightRequest.baseIntensity > paired[0] && lightRequest.baseIntensity < 2 * paired[0]);
+  assert.ok(washMat.opacity > paired[1]);
+  assert.equal(ctx.fixtureStates.get("75").wash.visible, false);
+  lights[1].state = "on";
+  ctx.updateLiveState(room);
+  assert.deepEqual([lightRequest.baseIntensity, washMat.opacity], paired);
+});
+
+test("soft furniture shares rounded geometry and preserves seat and sleep anchors on low quality", () => {
+  const ctx = makeRoomRenderer();
+  const pad = ctx.pool.getCushion();
+  const quilt = ctx.pool.getCushion(true);
+  assert.notEqual(pad, quilt);
+  for (const geo of [pad, quilt]) {
+    geo.computeBoundingBox();
+    assert.ok(geo.boundingBox.max.equals(new THREE.Vector3(0.5, 0.5, 0.5)));
+    assert.ok(geo.boundingBox.min.equals(new THREE.Vector3(-0.5, -0.5, -0.5)));
+    assert.ok(geo.attributes.normal.array.every(Number.isFinite));
+    assert.ok(ctx.sharedGeometries.has(geo));
+  }
+  for (const [kind, w, d] of [["bed", 0.84, 1.26], ["sofa", 1.26, 0.72], ["armchair", 0.64, 0.68], ["chair", 0.66, 0.66], ["dining_table", 1.02, 0.78]]) {
+    ctx.quality = "balanced";
+    const model = ctx._buildFurnitureItem(ctx.houseRoot, kind, 0, 0, w, d);
+    ctx.quality = "low";
+    const low = ctx._buildFurnitureItem(ctx.houseRoot, kind, 0, 0, w, d);
+    assert.ok(model.children.some(m => m.geometry === pad), kind);
+    assert.equal(model.children.some(m => m.geometry === quilt), kind === "bed");
+    assert.ok(low.children.every(m => m.geometry !== pad && m.geometry !== quilt));
+    assert.deepEqual(model.userData.residentAnchor, low.userData.residentAnchor, kind);
+    assert.deepEqual(model.userData.residentSeats, low.userData.residentSeats, kind);
+    const anchor = model.userData.residentAnchor;
+    assert.ok(Math.abs(anchor.x * (model.scale.x - low.scale.x)) < 0.002, kind);
+    assert.ok(Math.abs(anchor.z * (model.scale.z - low.scale.z)) < 0.002, kind);
+    if (kind === "bed" || kind === "sofa") {
+      const surface = model.children.find(m => m.geometry === (kind === "bed" ? quilt : pad));
+      assert.ok(Math.abs(surface.position.y + surface.scale.y / 2 - anchor.y) < 1e-6);
+    }
+  }
+  ctx.pool.dispose();
+});
+
+test("kitchen details keep the cabinet finish and a single working hood light", () => {
+  const ctx = makeRoomRenderer();
+  const counter = ctx._buildFurnitureItem(ctx.houseRoot, "kitchen_counter", 0, 0, 1.1, 0.54, false);
+  const body = counter.children.find(m => m.material?.isMeshStandardMaterial);
+  assert.equal(counter.children.filter(m => m.material === body.material).length, 5);
+  assert.equal(ctx.practicalRequests.length, 1);
+  assert.equal(counter.userData.liveTarget.request.active, false);
+  const preview = ctx._buildFurnitureItem(ctx.houseRoot, "kitchen_counter", 0, 0, 1.1, 0.54, true, true);
+  assert.equal(ctx.practicalRequests.length, 1);
+  assert.equal(preview.userData.liveTarget, undefined);
+});
+
+test("whole-home framing keeps the starter plinth inside portrait and desktop canvases", () => {
+  const ctx = Object.create(Diorama3DRenderer.prototype);
+  ctx.bounds = { width: 8.25, depth: 6.2, baseZ: -0.095 };
+  ctx.targetLookTarget = new THREE.Vector3();
+  ctx.renderer = { setSize() {} };
+  ctx.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 80);
+  for (const [clientWidth, clientHeight] of [[1122, 682], [349, 661], [320, 480], [800, 600]]) {
+    ctx.canvas = { clientWidth, clientHeight };
+    ctx.resize();
+    assert.equal(ctx.phi, ctx.defaultPhi);
+    assert.equal(ctx.radius, ctx.defaultRadius);
+    if (clientHeight > clientWidth) assert.ok(ctx.phi < 0.86);
+    ctx.showWholeHome();
+    ctx.setTopView(true);
+    ctx.setTopView(false);
+    assert.equal(ctx.targetPhi, ctx.phi);
+    const camera = ctx.camera;
+    camera.position.setFromSphericalCoords(ctx.radius, ctx.phi, 0).add(ctx.targetLookTarget);
+    camera.lookAt(ctx.targetLookTarget);
+    camera.updateMatrixWorld();
+    for (const x of [-4.18, 4.18]) {
+      for (const z of [-3.22, 3.03]) {
+        for (const y of [-0.6, -0.13]) {
+          const point = new THREE.Vector3(x, y, z).project(camera);
+          assert.ok(Math.abs(point.x) < 0.96 && Math.abs(point.y) < 0.9);
+        }
+      }
+    }
+  }
+  ctx.orbit(0, 20);
+  ctx.zoom(-100);
+  const pose = ctx.cameraPose();
+  ctx.canvas = { clientWidth: 349, clientHeight: 661 };
+  ctx.resize();
+  assert.deepEqual(ctx.cameraPose(), pose);
+  ctx.showWholeHome();
+  assert.equal(ctx.targetPhi, ctx.defaultPhi);
+  assert.equal(ctx.targetRadius, ctx.defaultRadius);
+});

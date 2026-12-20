@@ -94,6 +94,15 @@ function addTaperedLegs(parent, positions, topR, botR, height, material, splay =
   }
 }
 
+function addCushion(ctx, g, w, h, d, x, y, z, mat, radius, quilt = false) {
+  if (ctx.quality === "low" || !ctx.pool?.getCushion) {
+    return ctx._addRoundedBox(g, w, h, d, x, y, z, mat, radius);
+  }
+  const mesh = addMesh(g, ctx.pool.getCushion(quilt), mat, x, y, z);
+  mesh.scale.set(w, h, d);
+  return mesh;
+}
+
 function buildSofa(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.75, targetW);
   const d = Math.max(0.45, targetD);
@@ -107,11 +116,11 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, w * 1.14, d * 1.14, 0, 0, 0.58);
 
   // Primary finishable upholstery surface first for applyFurnitureFinish
-  const upholsteryMat = ctx._stdMat("#7b8e60", 0.88);
-  const cushionMat = ctx._stdMat("#879a6c", 0.9);
+  const upholsteryMat = ctx._stdMat("#7b8e60", 0.88, 0, ctx.kit.texFabric);
+  const cushionMat = ctx._stdMat("#879a6c", 0.9, 0, ctx.kit.texFabric);
   const woodLegMat = ctx.kit.matWoodMid;
-  const creamPillowMat = ctx._stdMat("#efe6d8", 0.9);
-  const terracottaPillowMat = ctx._stdMat("#d9896c", 0.88);
+  const creamPillowMat = ctx._stdMat("#efe6d8", 0.9, 0, ctx.kit.texFabric);
+  const terracottaPillowMat = ctx._stdMat("#d9896c", 0.88, 0, ctx.kit.texFabric);
   const throwMat = ctx._stdMat("#ebe1d3", 0.92);
 
   // Lower deck
@@ -121,7 +130,7 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   const seatY = legH + 0.155;
   const seatZ = 0.04;
   for (const side of [-1, 1]) {
-    ctx._addRoundedBox(
+    addCushion(ctx,
       g,
       cushionW,
       0.095,
@@ -146,6 +155,13 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
     0.035
   );
   backrest.rotation.x = -0.1;
+  if (ctx.quality !== "low") {
+    for (const side of [-1, 1]) {
+      const pad = addCushion(ctx, g, cushionW, 0.27, 0.105, side * (cushionW / 2 + 0.006),
+        legH + 0.34, -d / 2 + backD + 0.022, cushionMat, 0.03);
+      pad.rotation.x = -0.16;
+    }
+  }
   // Rounded armrests
   for (const side of [-1, 1]) {
     ctx._addRoundedBox(
@@ -177,27 +193,28 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
     0.1
   );
 
+  const pillowOffset = ctx.quality === "low" ? 0 : 0.05;
   // Accent pillows
-  const pLeft = ctx._addRoundedBox(
+  const pLeft = addCushion(ctx,
     g,
     0.18,
     0.16,
     0.085,
     -innerW * 0.3,
     legH + 0.27,
-    -d / 2 + backD + 0.045,
+    -d / 2 + backD + 0.045 + pillowOffset,
     creamPillowMat,
     0.028
   );
   pLeft.rotation.set(-0.22, 0.24, 0.1);
-  const pRight = ctx._addRoundedBox(
+  const pRight = addCushion(ctx,
     g,
     0.16,
     0.145,
     0.08,
     -innerW * 0.15,
     legH + 0.26,
-    -d / 2 + backD + 0.075,
+    -d / 2 + backD + 0.075 + pillowOffset,
     terracottaPillowMat,
     0.026
   );
@@ -206,6 +223,13 @@ function buildSofa(ctx, g, targetW, targetD, ghost) {
   // Folded throw blanket draped over right armrest
   ctx._addRoundedBox(g, armW + 0.03, 0.04, 0.24, w / 2 - armW / 2, legH + 0.335, 0.04, throwMat, 0.016);
   ctx._addRoundedBox(g, 0.036, 0.19, 0.23, w / 2 + 0.008, legH + 0.245, 0.04, throwMat, 0.014);
+
+  if (ctx.quality !== "low") {
+    for (const z of [-0.04, 0.12]) {
+      ctx._addBox(g, armW + 0.025, 0.002, 0.014, w / 2 - armW / 2, legH + 0.356, z, terracottaPillowMat, false);
+      ctx._addBox(g, 0.002, 0.18, 0.014, w / 2 + 0.027, legH + 0.245, z, terracottaPillowMat, false);
+    }
+  }
 
   // Seat 0 is the right cushion: it is the single anchor used before sofas had two seats.
   const seatX = cushionW / 2 + 0.006;
@@ -225,14 +249,14 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.58);
 
   // Primary upholstery first
-  const coralMat = ctx._stdMat("#d67e66", 0.86);
-  const seatCushionMat = ctx._stdMat("#e09079", 0.88);
-  const lumbarMat = ctx._stdMat("#f1e8da", 0.9);
+  const coralMat = ctx._stdMat("#d67e66", 0.86, 0, ctx.kit.texFabric);
+  const seatCushionMat = ctx._stdMat("#e09079", 0.88, 0, ctx.kit.texFabric);
+  const lumbarMat = ctx._stdMat("#f1e8da", 0.9, 0, ctx.kit.texFabric);
   const seatY = legH + 0.145;
   const seatZ = 0.03;
 
   ctx._addRoundedBox(g, w - 0.02, 0.12, d - 0.03, 0, legH + 0.06, 0.01, coralMat, 0.03);
-  ctx._addRoundedBox(g, innerW, 0.085, d - backD * 0.7, 0, seatY, seatZ, seatCushionMat, 0.026);
+  addCushion(ctx, g, innerW, 0.085, d - backD * 0.7, 0, seatY, seatZ, seatCushionMat, 0.026);
   const back = ctx._addRoundedBox(
     g,
     w - 0.02,
@@ -274,7 +298,7 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
     0.12
   );
 
-  const lumbar = ctx._addRoundedBox(
+  const lumbar = addCushion(ctx,
     g,
     innerW * 0.72,
     0.13,
@@ -299,20 +323,20 @@ function buildArmchair(ctx, g, targetW, targetD, ghost) {
   const armW = Math.min(0.14, w * 0.2);
   const backD = Math.min(0.17, d * 0.26);
   const innerW = Math.max(0.28, w - armW * 2 + 0.01);
-  const fabric = ctx._stdMat("#6f8f78", 0.9);
-  const cushion = ctx._stdMat("#86a68e", 0.92);
+  const fabric = ctx._stdMat("#6f8f78", 0.9, 0, ctx.kit.texFabric);
+  const cushion = ctx._stdMat("#86a68e", 0.92, 0, ctx.kit.texFabric);
 
   if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.58);
   ctx._addRoundedBox(g, w - 0.02, 0.14, d - 0.03, 0, legH + 0.07, 0.01, fabric, 0.045);
   const seatY = legH + 0.17;
   const seatZ = 0.05;
-  ctx._addRoundedBox(g, innerW, 0.1, d - backD * 0.8, 0, seatY, seatZ, cushion, 0.035);
+  addCushion(ctx, g, innerW, 0.1, d - backD * 0.8, 0, seatY, seatZ, cushion, 0.035);
   const back = ctx._addRoundedBox(g, w - 0.02, 0.5, backD, 0, legH + 0.38, -d / 2 + backD / 2 + 0.05, fabric, 0.05);
   back.rotation.x = -0.22;
   for (const side of [-1, 1]) {
     ctx._addRoundedBox(g, armW, 0.27, d - 0.05, side * (w / 2 - armW / 2), legH + 0.235, 0.015, fabric, 0.05);
   }
-  ctx._addRoundedBox(g, innerW * 0.7, 0.16, 0.09, 0, legH + 0.38, -d / 2 + backD + 0.05, cushion, 0.04).rotation.x = -0.3;
+  addCushion(ctx, g, innerW * 0.7, 0.16, 0.09, 0, legH + 0.38, -d / 2 + backD + 0.05, cushion, 0.04).rotation.x = -0.3;
   addTaperedLegs(
     g,
     [
@@ -340,17 +364,17 @@ function buildBed(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, w * 1.12, d * 1.1, 0, 0, 0.6);
 
   // Primary finishable duvet/comforter added first so applyFurnitureFinish recolors the bedding
-  const duvetMat = ctx._stdMat("#587385", 0.88);
-  const mattressMat = ctx._stdMat("#f6f2eb", 0.86);
-  const sheetCuffMat = ctx._stdMat("#ece4d6", 0.9);
-  const runnerMat = ctx._stdMat("#d79b78", 0.9);
-  const pillowLightMat = ctx._stdMat("#f7f3eb", 0.9);
-  const pillowAccentMat = ctx._stdMat("#3f5869", 0.88);
+  const duvetMat = ctx._stdMat("#587385", 0.88, 0, ctx.kit.texFabric);
+  const mattressMat = ctx._stdMat("#f6f2eb", 0.86, 0, ctx.kit.texFabric);
+  const sheetCuffMat = ctx._stdMat("#ece4d6", 0.9, 0, ctx.kit.texFabric);
+  const runnerMat = ctx._stdMat("#d79b78", 0.9, 0, ctx.kit.texFabric);
+  const pillowLightMat = ctx._stdMat("#f7f3eb", 0.9, 0, ctx.kit.texFabric);
+  const pillowAccentMat = ctx._stdMat("#3f5869", 0.88, 0, ctx.kit.texFabric);
 
   const duvetD = d * 0.68;
   const duvetZ = d * 0.14;
   const duvetY = legH + 0.165;
-  ctx._addRoundedBox(g, w * 0.98, 0.115, duvetD, 0, duvetY, duvetZ, duvetMat, 0.032);
+  addCushion(ctx, g, w * 0.98, 0.115, duvetD, 0, duvetY, duvetZ, duvetMat, 0.032, true);
   for (const side of [-1, 1]) {
     ctx._addRoundedBox(
       g,
@@ -396,11 +420,17 @@ function buildBed(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, w * 0.99, 0.05, 0.14, 0, legH + 0.205, duvetZ - duvetD / 2 + 0.045, sheetCuffMat, 0.018);
   ctx._addRoundedBox(g, w * 1.0, 0.028, 0.2, 0, legH + 0.222, d / 2 - 0.15, runnerMat, 0.012);
 
+  if (ctx.quality !== "low") {
+    for (const offset of [-0.073, 0.073]) {
+      ctx._addBox(g, w * 0.99, 0.003, 0.012, 0, legH + 0.237, d / 2 - 0.15 + offset, sheetCuffMat, false);
+    }
+  }
+
   // Two plump pillows angled slightly against headboard
   const pillowW = Math.min(0.36, w * 0.38);
-  for (const [idx, side] of [[-1, 0], [1, 1]].map(([, i]) => [i === 0 ? -1 : 1, i])) {
+  for (const idx of [-1, 1]) {
     const pMat = idx < 0 ? pillowLightMat : pillowAccentMat;
-    const pillow = ctx._addRoundedBox(
+    const pillow = addCushion(ctx,
       g,
       pillowW,
       0.09,
@@ -1661,7 +1691,7 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
   for (const side of [-1, 1]) {
     const cx = side * chairOffset;
     ctx._addRoundedBox(g, 0.22, 0.04, 0.24, cx, chairSeatH, 0, ctx.kit.matWoodMid, 0.012);
-    ctx._addRoundedBox(
+    addCushion(ctx,
       g,
       0.042,
       0.22,
@@ -1694,7 +1724,17 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
       return pawn;
     });
   } else {
-    addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ctx._stdMat("#f3ede2", 0.65), 0, height + 0.022, 0);
+    const ceramic = ctx._stdMat("#f3ede2", 0.65);
+    if (ctx.quality === "low") {
+      addMesh(g, new THREE.CylinderGeometry(0.085, 0.052, 0.045, 16), ceramic, 0, height + 0.022, 0);
+    } else {
+      const profile = [[0, 0], [0.05, 0], [0.078, 0.025], [0.085, 0.045], [0.078, 0.045], [0.064, 0.025], [0.043, 0.011], [0, 0.011]];
+      addMesh(g, new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 24), ceramic, 0, height, 0);
+      const linen = ctx._stdMat("#b2b596", 0.94, 0, ctx.kit.texFabric);
+      for (const side of [-1, 1]) {
+        ctx._addRoundedBox(g, tableW * 0.23, 0.006, tableD * 0.56, side * tableW * 0.32, height + 0.003, 0, linen, 0.008, false);
+      }
+    }
     if (kind === "tea_table") {
       for (const x of [-0.04, 0, 0.04]) {
         addMesh(g, new THREE.CylinderGeometry(0.03, 0.03, 0.014, 12), ctx._stdMat("#d69450", 0.8), x, height + 0.05, 0).rotation.z = 0.6;

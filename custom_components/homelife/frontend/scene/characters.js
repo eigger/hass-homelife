@@ -179,8 +179,9 @@ export class SceneCharacterMethods {
     g.userData.rig.root = g;
     g.rotation.order = "YXZ";
     g.rotation.x = sleepTilt;
+    let contactShadow;
     if (!sitting && !sleeping) {
-      this._addShadowBlob(g, isPet ? 0.28 : 0.34, isPet ? 0.28 : 0.34, 0, 0, 0.56, -0.016);
+      contactShadow = this._addShadowBlob(g, isPet ? 0.28 : 0.34, isPet ? 0.28 : 0.34, 0, 0, 0.72, 0);
     }
 
     const accentColor = color || DEFAULT_ACCENTS[kind] || "#6c92b8";
@@ -238,7 +239,7 @@ export class SceneCharacterMethods {
     g.add(hitPad);
     parent.add(g);
     const labelHeight = (sleeping ? (isPet ? 0.27 : 0.24) : isPet ? 0.34 : 0.48) * baseScale;
-    return { group: g, baseY, baseScale, poseBaseY: baseY, centeredSleepZ, sleeping, sleepTilt, labelHeight };
+    return { group: g, contactShadow, baseY, baseScale, poseBaseY: baseY, centeredSleepZ, sleeping, sleepTilt, labelHeight };
   }
 
   setResidents(room, previousResidents = new Map()) {

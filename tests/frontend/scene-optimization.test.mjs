@@ -3,6 +3,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { structureSignature, liveStateSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import { disposeObjectTree, makeEdgesGeometry } from "../../custom_components/homelife/frontend/scene/shared.js";
+import { ScenePropMethods } from "../../custom_components/homelife/frontend/scene/props.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
 function sampleRoom() {
@@ -100,4 +101,23 @@ test("ResourcePool deduplicates cached geometries and materials and makeEdgesGeo
   assert.equal(srcDisposed, true);
   edges.dispose();
   pool.dispose();
+});
+
+test("furniture shadows clear rugs and pooled materials distinguish texture maps", () => {
+  const scene = new ScenePropMethods();
+  scene.pool = createResourcePool();
+  scene.kit = { texContact: new THREE.Texture(), texBlob: new THREE.Texture() };
+  const parent = new THREE.Group();
+  const shadow = scene._addShadowBlob(parent, 1, 1, 0, 0);
+  const radial = scene._addShadowBlob(parent, 1, 1, 0, 0, 0.65, 0);
+  assert.ok(shadow.position.y > 0.016 && shadow.position.y < 0.02);
+  assert.equal(shadow.material.map, scene.kit.texContact);
+  assert.equal(radial.material.map, scene.kit.texBlob);
+  assert.equal(radial.position.y, 0);
+  const fabric = new THREE.Texture();
+  const textile = scene._stdMat("#fff", 0.9, 0, fabric);
+  assert.equal(textile.map, fabric);
+  assert.equal(textile, scene._stdMat("#fff", 0.9, 0, fabric));
+  assert.equal(scene._stdMat("#fff", 0.9).map, null);
+  scene.pool.dispose();
 });

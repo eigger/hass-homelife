@@ -28,7 +28,7 @@ export class Diorama3DRenderer {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.97;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -266,7 +266,8 @@ export class Diorama3DRenderer {
     }
   }
 
-  setQuality(quality) {
+  setQuality(quality, room) {
+    const wasLow = this.quality === "low";
     this.quality = ["low", "balanced", "high"].includes(quality) ? quality : "balanced";
     const ratio = { low: 1, balanced: 1.5, high: 2 }[this.quality];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ratio));
@@ -292,6 +293,11 @@ export class Diorama3DRenderer {
       this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
     }
     if (this.rainSystem) this.setWeather(this.weather);
+    // Geometry is chosen at build time. Reuse the current snapshot so a
+    // quality change cannot restore residents from an older layout update.
+    if (wasLow !== (this.quality === "low") && (room?.apartment?.furniture?.length || room?.apartment?.residents?.length)) {
+      this.setRoom(room);
+    }
     this._assignPracticalLightPool();
     this.resize();
   }

@@ -32,6 +32,32 @@ function buildRoundedBoxGeometry(w, h, d, radius, segments = 2) {
   return geo;
 }
 
+// Project a subdivided cube onto a superellipsoid. Matching normals along
+// duplicated UV edges keep the upholstery smooth without welding the seams.
+function buildCushionGeometry(quilt) {
+  const geo = new THREE.BoxGeometry(2, 2, 2, quilt ? 40 : 10, 6, quilt ? 12 : 10);
+  const { position, normal, uv } = geo.attributes;
+  const power = quilt ? 12 : 4;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const scale = Math.pow(x ** power + y ** power + z ** power, -1 / power);
+    const u = x * scale, v = y * scale, w = z * scale;
+    let top = v;
+    if (quilt && v > 0) {
+      // Leave the centre at full height for the sleeping anchor.
+      top -= 0.18 * v ** 4 * Math.sin(2.5 * Math.PI * u) ** 8;
+    }
+    position.setXYZ(i, u / 2, top / 2, w / 2);
+    if (!quilt) {
+      normal.setXYZ(i, u ** 3, v ** 3, w ** 3);
+      uv.setXY(i, uv.getX(i) * 0.4, uv.getY(i) * 0.4);
+    }
+  }
+  if (quilt) geo.computeVertexNormals();
+  else geo.normalizeNormals();
+  return geo;
+}
+
 export function createResourcePool() {
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const unitPlane = new THREE.PlaneGeometry(1, 1);
@@ -54,8 +80,18 @@ export function createResourcePool() {
   const ownedMaterials = new Set([matInvisibleHit]);
 
   const roundedBoxes = new Map();
+  const cushions = new Map();
   const standardMats = new Map();
   const shadowBlobMats = new Map();
+
+  function getCushion(quilt = false) {
+    if (!cushions.has(quilt)) {
+      const geometry = buildCushionGeometry(quilt);
+      cushions.set(quilt, geometry);
+      sharedGeometries.add(geometry);
+    }
+    return cushions.get(quilt);
+  }
 
   function getRoundedBox(w, h, d, radius = 0.025, segments = 2) {
     const key = `${w.toFixed(3)}|${h.toFixed(3)}|${d.toFixed(3)}|${radius.toFixed(3)}|${segments}`;
@@ -68,11 +104,11 @@ export function createResourcePool() {
     return geo;
   }
 
-  function getStandardMat(color, roughness = 0.85, metalness = 0) {
-    const key = `${color}|${roughness.toFixed(2)}|${metalness.toFixed(2)}`;
+  function getStandardMat(color, roughness = 0.85, metalness = 0, map = null) {
+    const key = `${color}|${roughness.toFixed(2)}|${metalness.toFixed(2)}|${map?.id ?? ""}`;
     let mat = standardMats.get(key);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+      mat = new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
       standardMats.set(key, mat);
       sharedMaterials.add(mat);
       ownedMaterials.add(mat);
@@ -81,13 +117,13 @@ export function createResourcePool() {
   }
 
   function getShadowBlobMat(texBlob, opacity = 0.65) {
-    const key = Math.round(opacity * 100);
+    const key = `${texBlob?.id}|${opacity}`;
     let mat = shadowBlobMats.get(key);
     if (!mat) {
       mat = new THREE.MeshBasicMaterial({
         map: texBlob,
         transparent: true,
-        opacity: key / 100,
+        opacity,
         depthWrite: false,
       });
       shadowBlobMats.set(key, mat);
@@ -104,6 +140,7 @@ export function createResourcePool() {
       mat.dispose();
     }
     roundedBoxes.clear();
+    cushions.clear();
     standardMats.clear();
     shadowBlobMats.clear();
     sharedGeometries.clear();
@@ -122,6 +159,7 @@ export function createResourcePool() {
     sharedGeometries,
     sharedMaterials,
     getRoundedBox,
+    getCushion,
     getStandardMat,
     getShadowBlobMat,
     dispose,

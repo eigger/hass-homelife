@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, YARD_Y } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, CONTACT_Y, YARD_Y } from "./shared.js";
 
 export class ScenePropMethods {
   _tagPick(root, pick) {
@@ -11,10 +11,10 @@ export class ScenePropMethods {
     return root;
   }
 
-  _stdMat(color, roughness = 0.85, metalness = 0) {
+  _stdMat(color, roughness = 0.85, metalness = 0, map = null) {
     return this.pool
-      ? this.pool.getStandardMat(color, roughness, metalness)
-      : new THREE.MeshStandardMaterial({ color, roughness, metalness });
+      ? this.pool.getStandardMat(color, roughness, metalness, map)
+      : new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
   }
 
   _hitMat() {
@@ -46,16 +46,19 @@ export class ScenePropMethods {
     return mesh;
   }
 
-  _addShadowBlob(parent, w, d, x, z, opacity = 0.65, y = 0.004) {
+  _addShadowBlob(parent, w, d, x, z, opacity = 0.65, y) {
+    // Furniture uses a broader footprint. Outdoor and character shadows stay radial.
+    const map = y == null ? (this.kit.texContact ?? this.kit.texBlob) : this.kit.texBlob;
     const mat = this.pool
-      ? this.pool.getShadowBlobMat(this.kit.texBlob, opacity)
-      : new THREE.MeshBasicMaterial({ map: this.kit.texBlob, transparent: true, opacity, depthWrite: false });
+      ? this.pool.getShadowBlobMat(map, opacity)
+      : new THREE.MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false });
     const mesh = new THREE.Mesh(this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(w, d), mat);
     mesh.userData.floorShadow = true;
     if (this.pool) mesh.scale.set(w, d, 1);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, y, z);
+    mesh.position.set(x, y ?? CONTACT_Y, z);
     parent.add(mesh);
+    return mesh;
   }
 
   _addPracticalLamp(parent, x, y, z, color, intensity, distance, radius = 0.095, lit = true, priority = 2) {
@@ -129,7 +132,7 @@ export class ScenePropMethods {
     const g = new THREE.Group();
     g.position.set(x, baseY, z);
     g.scale.setScalar(scale);
-    if (!ghost) this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, 0.004);
+    if (!ghost) this._addShadowBlob(g, 0.38, 0.38, 0, 0, 0.56, CONTACT_Y / scale);
 
     // Three short wooden feet + ceramic pot with terracotta rim collar
     for (let i = 0; i < 3; i++) {
@@ -456,12 +459,12 @@ export class ScenePropMethods {
 
     // 6 layered foliage puffs with individual materials so updateGarden() tints trees seasonally
     const puffs = [
-      [-0.2, 0.68, 0.07, 0.24, "#528a3d", true],
-      [0.2, 0.66, -0.05, 0.23, "#5f9946", true],
-      [0.0, 0.72, 0.17, 0.22, "#6da952", false],
-      [0.0, 0.73, -0.16, 0.21, "#66a24c", false],
-      [-0.08, 0.86, 0.0, 0.26, "#76b258", true],
-      [0.04, 0.96, 0.02, 0.29, "#7cb85e", true],
+      [-0.2, 0.68, 0.07, 0.24, "#387451", true],
+      [0.2, 0.66, -0.05, 0.23, "#488455", true],
+      [0.0, 0.72, 0.17, 0.22, "#68a759", false],
+      [0.0, 0.73, -0.16, 0.21, "#538f58", false],
+      [-0.14, 0.89, 0.02, 0.26, "#86bc62", true],
+      [0.08, 1.02, -0.02, 0.29, "#a1c963", true],
     ];
     for (const [px, py, pz, r, col, hasSnow] of puffs) {
       const leaf = new THREE.Mesh(

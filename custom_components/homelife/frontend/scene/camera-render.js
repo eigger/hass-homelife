@@ -7,7 +7,7 @@ import { animatePaper } from "./paper.js";
 import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion } from "../character-motion.js";
-import { YARD_Y, disposeObjectTree } from "./shared.js";
+import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
 import { smoothProgress } from "./resident-animation.js";
@@ -18,14 +18,24 @@ export class SceneCameraRenderMethods {
     const h = this.canvas.clientHeight;
     if (!w || !h) return;
     const aspect = w / h;
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const halfW = this.bounds.width * (aspect < 0.85 ? 0.46 : 0.52);
-    const halfH = Math.max(2.66, this.bounds.depth * 0.44);
-    const distW = halfW / (aspect * Math.tan(fovRad / 2));
-    const distH = halfH / Math.tan(fovRad / 2);
-    this.defaultRadius = Math.max(10.8, Math.max(distW, distH) * 1.15);
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const { width, depth, baseZ } = this.bounds;
+    const portrait = THREE.MathUtils.clamp((1.15 - aspect) / 0.6, 0, 1);
+    const previousPhi = this.defaultPhi ?? 0.86;
+    this.defaultPhi = 0.86 - 0.24 * portrait;
+    // Fit the nearest plinth edge in perspective, including its drop below the target.
+    const sin = Math.sin(this.defaultPhi);
+    const cos = Math.cos(this.defaultPhi);
+    const front = depth / 2 + baseZ + 0.08;
+    const near = front * sin - 0.37 * cos;
+    const distW = near + (width + 0.12) / (2 * aspect * tanHalf * 0.94);
+    const distH = front * sin - 0.82 * cos + (front * cos + 0.82 * sin) / (tanHalf * 0.84);
+    this.defaultRadius = Math.max(10.8, distW, distH);
     if (snap || !this.hasFramed) {
       if (!this.focusedRoomId && !this.savedCamera) {
+        if (!this.hasFramed || this.targetPhi === previousPhi) {
+          this.targetPhi = this.phi = this.defaultPhi;
+        }
         this.targetRadius = this.radius = this.defaultRadius;
       }
       this.hasFramed = true;
@@ -89,7 +99,7 @@ export class SceneCameraRenderMethods {
     this.isTopView = false;
     this.targetLookTarget.set(0, 0.24, -0.08);
     this.targetTheta = 0;
-    this.targetPhi = 0.86;
+    this.targetPhi = this.defaultPhi ?? 0.86;
     this.targetRadius = this.defaultRadius;
   }
 
@@ -99,7 +109,7 @@ export class SceneCameraRenderMethods {
       this.targetPhi = 0.14;
       this.targetTheta = 0;
     } else {
-      this.targetPhi = this.focusedRoomId ? 0.76 : 0.86;
+      this.targetPhi = this.focusedRoomId ? 0.76 : this.defaultPhi ?? 0.86;
     }
   }
 
@@ -533,6 +543,10 @@ export class SceneCameraRenderMethods {
       }
     }
 
+    // Counter the vertical motion of the parent during breathing, walking and jumps.
+    for (const { group, contactShadow } of this.residentGroups.values()) {
+      if (contactShadow) contactShadow.position.y = (CONTACT_Y - group.position.y) / group.scale.y;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
