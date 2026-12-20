@@ -145,32 +145,76 @@ function makeGrassTexture() {
   return tex;
 }
 
+// Seamless multiscale grain shared by all plaster finishes, including custom colours.
 function makePlasterTextures() {
-  const canvas = makeCanvas(256, 256, (g) => {
-    const grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, "#ede4d7");
-    grad.addColorStop(0.18, "#f5eee4");
-    grad.addColorStop(0.84, "#f1e8dc");
-    grad.addColorStop(1, "#ddd1c2");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 256, 256);
-    g.fillStyle = "rgba(120, 102, 85, 0.03)";
-    for (let i = 0; i < 650; i++) {
-      g.fillRect((i * 97) % 256, (i * 53) % 256, 2, 2);
+  const size = 256;
+  let seed = 321;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const height = new Float32Array(size * size);
+  for (const cells of [4, 16, 64, 128, 256]) {
+    const field = Float32Array.from({ length: cells * cells }, () => random() - 0.5);
+    const sample = (x, y) => field[(x % cells) + (y % cells) * cells];
+    for (let y = 0; y < size; y++) {
+      const v = y * cells / size;
+      const j = Math.floor(v);
+      for (let x = 0; x < size; x++) {
+        const u = x * cells / size;
+        const i = Math.floor(u);
+        const top = THREE.MathUtils.lerp(sample(i, j), sample(i + 1, j), u - i);
+        const bottom = THREE.MathUtils.lerp(sample(i, j + 1), sample(i + 1, j + 1), u - i);
+        height[y * size + x] += THREE.MathUtils.lerp(top, bottom, v - j);
+      }
     }
-  });
-  const bumpCanvas = makeCanvas(256, 256, (g) => {
-    g.fillStyle = "#c8c8c8";
-    g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 900; i++) {
-      g.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)";
-      g.fillRect((i * 97) % 256, (i * 53) % 256, 2, 2);
-    }
-  });
-  const map = new THREE.CanvasTexture(canvas);
+  }
+  function texture(base, contrast) {
+    const canvas = makeCanvas(size, size, (g) => {
+      const pixels = g.createImageData(size, size);
+      for (let i = 0; i < height.length; i++) {
+        const value = base + height[i] * contrast;
+        pixels.data.fill(value, i * 4, i * 4 + 3);
+        pixels.data[i * 4 + 3] = 255;
+      }
+      g.putImageData(pixels, 0, 0);
+    });
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+  const map = texture(237, 18);
   map.colorSpace = THREE.SRGBColorSpace;
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  return { map, bumpMap };
+  return { map, bumpMap: texture(128, 77) };
+}
+
+function landscapePrint(index) {
+  const canvas = makeCanvas(128, 128, (g) => {
+    g.fillStyle = "#fcf2dd";
+    g.fillRect(0, 0, 128, 128);
+    g.beginPath();
+    g.rect(12, 12, 104, 104);
+    g.clip();
+    g.fillStyle = ["#e9c996", "#efdfbb", "#c6d6cd"][index];
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = ["#e78348", "#f7b669", "#fff5cd"][index];
+    g.beginPath();
+    g.arc(74 - index * 16, 42 + index * 3, 16, 0, Math.PI * 2);
+    g.fill();
+    const hills = [
+      ["#c29462", "#7c927c", "#305658"],
+      ["#c6794b", "#a74f38", "#663d32"],
+      ["#96b4ad", "#5d818a", "#2e505b"],
+    ];
+    hills[index].forEach((color, j) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(0, 128);
+      for (let x = 0; x <= 128; x++) g.lineTo(x, 70 + j * 18 + Math.sin(x * 0.042 + index + j * 2) * 11);
+      g.lineTo(128, 128);
+      g.fill();
+    });
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 function makeTileTextures(baseHex, groutHex, cells = 6, repeat = 1.5, tileRough = 120) {
@@ -515,6 +559,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const texGrass = makeGrassTexture();
   const plaster = makePlasterTextures();
   const texPlaster = plaster.map;
+  const prints = [0, 1, 2].map(landscapePrint);
   const bathTile = makeTileTextures("#dbeae7", "#b5cec9", 6, 1.5, 108);
   const kitchenTile = makeTileTextures("#e2dbcf", "#c5b9aa", 5, 1.8, 122);
   const balconyTile = makeTileTextures("#6e7b86", "#505c66", 5, 1.5, 96);
@@ -546,7 +591,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   ];
   const textures = [
     ...surfaceTextures,
-    texPlaster, plaster.bumpMap,
+    texPlaster, plaster.bumpMap, ...prints,
     texBlob, texContact, texSunGlow, texParticle, texSnowflake, texRoomGlow,
     texSunbeam, texCornerAO,
   ];
@@ -570,9 +615,12 @@ export function createMaterialKit(maxAnisotropy = 4) {
     map: texBalconyTile, bumpMap: balconyTile.bumpMap, bumpScale: 0.012, roughnessMap: balconyTile.roughnessMap, roughness: 0.88, metalness: 0.06,
   });
   const matPlaster = new THREE.MeshStandardMaterial({
-    map: texPlaster, bumpMap: plaster.bumpMap, bumpScale: 0.006, roughness: 0.9, metalness: 0.0,
+    color: "#ffecd6", vertexColors: true, map: texPlaster, bumpMap: plaster.bumpMap, bumpScale: 0.024, roughness: 0.9, metalness: 0.0,
   });
-  const matWallCap = new THREE.MeshStandardMaterial({ color: "#4d5560", roughness: 0.78 });
+  const matCurtain = new THREE.MeshStandardMaterial({
+    color: "#fff2df", map: texFabric, roughness: 0.94, vertexColors: true, side: THREE.DoubleSide,
+  });
+  const matWallCap = new THREE.MeshStandardMaterial({ color: "#e3d4bf", roughness: 0.86 });
   const matCurb = new THREE.MeshStandardMaterial({ color: "#d9dad6", roughness: 0.88 });
   const matSlab = new THREE.MeshStandardMaterial({ color: "#8c939c", roughness: 0.84 });
   const matTurf = new THREE.MeshStandardMaterial({ color: "#77ad64", map: texGrass, roughness: 0.9, metalness: 0.0 });
@@ -612,6 +660,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   }
 
   function setDetailMapsEnabled(enabled) {
+    matPlaster.vertexColors = enabled;
     for (const [mat, bumpMap, roughnessMap, hiRough, loRough] of detailBindings) {
       mat.bumpMap = enabled ? bumpMap : null;
       mat.roughnessMap = enabled ? roughnessMap : null;
@@ -624,17 +673,17 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   const materials = [
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
-    matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
+    matBalconyFloor, matPlaster, matCurtain, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
     matMetalDark, matStainless, matSnow, matGlass,
   ];
 
   return {
-    texFabric, texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
+    materials, prints, texFabric, texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
     texCreamRug, texRunnerRug, texRugBump, texBlob, texContact, texSunGlow, texParticle, texSnowflake,
     texRoomGlow, texSunbeam, texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
-    matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,
+    matBalconyFloor, matPlaster, matCurtain, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
     matMetalDark, matStainless, matSnow, matGlass,
     applyAnisotropy,

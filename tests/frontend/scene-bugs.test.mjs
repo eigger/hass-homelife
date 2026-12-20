@@ -679,3 +679,74 @@ test("whole-home framing keeps the starter plinth inside portrait and desktop ca
   assert.equal(ctx.targetPhi, ctx.defaultPhi);
   assert.equal(ctx.targetRadius, ctx.defaultRadius);
 });
+
+test("the entrance stays full height while nearby walls lower, and remains editable and live", () => {
+  const ctx = makeRoomRenderer();
+  ctx.kit.prints = [new THREE.Texture(), new THREE.Texture(), new THREE.Texture()];
+  const room = {
+    id: "home", onboarding: { state: "done" },
+    apartment: {
+      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }],
+      openings: [{ id: "front", kind: "entry_door", side: "north", offset: 1, room_id: "home" }],
+      doors: [], furniture: [], furniture_sizes: {}, lights: [], bindings: {},
+    },
+  };
+  ctx.setRoom(room);
+  const entry = ctx.openingGroups.get("front").group;
+  assert.ok(ctx.pickOpeningTargets.includes(entry));
+  assert.ok(new THREE.Box3().setFromObject(entry).max.y >= 1.54);
+  ctx.autoCutaway = true;
+  ctx.lookTarget = new THREE.Vector3();
+  ctx.camera = { position: new THREE.Vector3(0, 6, -8) };
+  for (const focus of [null, "home"]) {
+    ctx.focusedRoomId = focus;
+    ctx.updateWallCutaways();
+    assert.equal(entry.scale.y, 1);
+    assert.ok(ctx.cutawayWalls.some(w => w.group.scale.y === 0.15));
+  }
+  room.apartment.bindings["opening:front"] = { state: "open" };
+  ctx.updateLiveState(room);
+  assert.ok(ctx.openingAnimTargets.get("front").leafPivot.rotation.y > 0);
+  ctx.setEditMode(true);
+  ctx.updateWallCutaways();
+  const prints = ctx.houseRoot.getObjectsByProperty("name", "framed-prints");
+  assert.ok(prints.length && prints.every(p => !p.visible));
+  ctx.openingSlotsGroup = new THREE.Group();
+  ctx.setOpeningDraft("entry_door", { openingId: "front" });
+  assert.equal(entry.visible, false);
+  assert.equal(ctx.openingGroups.get("front").snow.visible, false);
+  ctx.setOpeningDraft(null);
+  assert.equal(ctx.openingGroups.get("front").snow.visible, true);
+  assert.equal(entry.visible, true);
+  assert.equal(entry.scale.y, 1);
+});
+
+test("joined windows share sash geometry while glass and frame finishes update independently", () => {
+  const ctx = makeRoomRenderer();
+  const room = {
+    id: "home", onboarding: { state: "done" },
+    apartment: {
+      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }],
+      openings: ["left", "right"].map((id, offset) => ({
+        id, offset, kind: "window", room_id: "home", side: "north",
+      })),
+      doors: [], furniture: [], furniture_sizes: {}, lights: [], bindings: {},
+    },
+  };
+  ctx.setRoom(room);
+  const sash = id => ctx.openingGroups.get(id).group.children.find(
+    child => child.material === ctx.openingAnimTargets.get(id).frameMat
+  );
+  assert.equal(sash("left").geometry, sash("right").geometry);
+  const left = ctx.openingAnimTargets.get("left");
+  const right = ctx.openingAnimTargets.get("right");
+  room.apartment.bindings["opening:left"] = { state: "open" };
+  ctx.updateLiveState(room);
+  assert.equal(left.glass.scale.x, right.glass.scale.x / 2);
+  assert.equal(sash("left").material.color.getHexString(), "4e8ca3");
+  assert.equal(sash("right").material.color.getHexString(), "2d333b");
+  room.apartment.bindings["opening:left"].state = "closed";
+  ctx.updateLiveState(room);
+  assert.equal(left.glass.scale.x, right.glass.scale.x);
+  assert.equal(left.glass.position.x, 0);
+});

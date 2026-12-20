@@ -209,6 +209,12 @@ test("window segments stay within cell X bounds and omit interior curtains when 
   const leftJoined = ctx._addWindowSegment(root, 1.0, "horizontal", 0, 0, 0.28, 0.96, 1.36, false, kit.matWoodLight, 1, { joinLeft: false, joinRight: true });
   const middleJoined = ctx._addWindowSegment(root, 1.0, "horizontal", 0, 0, 0.28, 0.96, 1.36, false, kit.matWoodLight, 1, { joinLeft: true, joinRight: true });
 
+  const drapes = single.getObjectsByProperty("name", "linen-curtain");
+  assert.equal(drapes.length, 2);
+  assert.equal(drapes[0].geometry, drapes[1].geometry);
+  assert.ok(new THREE.Box3().setFromObject(drapes[0]).getSize(new THREE.Vector3()).z > 0.04);
+  assert.equal(middleJoined.getObjectsByProperty("name", "linen-curtain").length, 0);
+
   const sInfo = countNonCapBoundsAndCurtains(single);
   const lInfo = countNonCapBoundsAndCurtains(leftJoined);
   const mInfo = countNonCapBoundsAndCurtains(middleJoined);

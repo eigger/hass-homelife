@@ -40,3 +40,48 @@ export function shadowRefreshDue({ moving, wasMoving, enabled, now, lastRefresh,
   if (everyFrame || lastRefresh == null) return true;
   return now - lastRefresh >= SHADOW_REFRESH_INTERVAL_MS;
 }
+
+// Measure delivered frames only during continuous motion. One slow shader
+// compile or a pause between interactions must not lower the resolution.
+export class BalancedResolution {
+  constructor(maxRatio) {
+    this.max = maxRatio;
+    this.ratio = maxRatio;
+    this.reset();
+  }
+
+  reset() {
+    this.prev = null;
+    this.frames = this.elapsed = this.slow = this.fast = 0;
+  }
+
+  restore() {
+    if (this.prev != null) this.reset();
+    if (this.ratio === this.max) return;
+    this.ratio = this.max;
+    return this.max;
+  }
+
+  sample(now) {
+    const delta = now - this.prev;
+    if (this.prev == null || delta <= 0 || delta > 250) {
+      this.reset();
+      this.prev = now;
+      return;
+    }
+    this.prev = now;
+    this.elapsed += delta;
+    this.frames++;
+    if (this.elapsed < 1500) return;
+    const fps = this.frames * 1000 / this.elapsed;
+    this.frames = this.elapsed = 0;
+    this.slow = fps < 26 ? this.slow + 1 : 0;
+    this.fast = fps >= 29 ? this.fast + 1 : 0;
+    const next = this.slow >= 2 ? Math.max(1, this.ratio - 0.25)
+      : this.fast >= 8 ? Math.min(this.max, this.ratio + 0.25) : this.ratio;
+    if (next === this.ratio) return;
+    this.ratio = next;
+    this.reset();
+    return next;
+  }
+}

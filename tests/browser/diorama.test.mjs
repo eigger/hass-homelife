@@ -587,6 +587,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
       s.apartment.furniture_sizes = { sofa: [42, 24], bed: [28, 42] };
       s.apartment.openings = [
         { id: "op_win", room_id: "kitchen", side: "east", offset: 1, kind: "window" },
+        { id: "op_entry", room_id: "home", side: "north", offset: 1, kind: "entry_door" },
       ];
       s.apartment.opening_kinds = ["window", "door"];
       s.apartment.lights = [
@@ -620,12 +621,21 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
     await quality.locator("summary").click();
     for (const level of ["low", "balanced"]) {
       await quality.locator(".quality-select").selectOption(level);
-      const hasQuilt = await page.evaluate(() => {
+      const details = await page.evaluate(() => {
         const scene = document.querySelector("homelife-panel").diorama.renderer;
         const bed = scene.furnitureGroups.get("f_bed").group;
-        return bed.children.some(mesh => mesh.geometry === scene.pool.getCushion(true));
+        const entry = scene.openingGroups.get("op_entry").group;
+        const windowGroup = scene.openingGroups.get("op_win").group;
+        return {
+          quilt: bed.children.some(mesh => mesh.geometry === scene.pool.getCushion(true)),
+          curtains: windowGroup.getObjectsByProperty("name", "linen-curtain").length,
+          plaster: Boolean(scene.kit.matPlaster.bumpMap && scene.kit.matPlaster.vertexColors),
+          upright: entry.scale.y === 1 && !scene.cutawayWalls.some(wall => wall.group === entry),
+        };
       });
-      assert.equal(hasQuilt, level !== "low");
+      assert.deepEqual(details, {
+        quilt: level !== "low", curtains: level === "low" ? 0 : 2, plaster: level !== "low", upright: true,
+      });
     }
     await quality.locator("summary").click();
 

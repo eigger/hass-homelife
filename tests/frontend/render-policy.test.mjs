@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
+import { BalancedResolution, frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition, shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
 
 test("mobile thought markers try alternatives against current projected overlays", () => {
   const obstacles = [overlayRect(190, 192, 22, 22)];
@@ -51,4 +51,26 @@ test("shadowRefreshDue throttles shadow updates while characters move and refres
   assert.equal(sh({ moving: false, wasMoving: false }), false);
   assert.equal(sh({ moving: false, wasMoving: true, now: 901 }), true);
   assert.equal(sh({ moving: false, wasMoving: true, enabled: false }), false);
+});
+
+test("balanced resolution filters pauses and isolated stalls, then recovers gradually", () => {
+  const policy = new BalancedResolution(1.5);
+  let now = 0;
+  function frames(count, interval) {
+    const changes = [];
+    for (let i = 0; i < count; i++) {
+      const ratio = policy.sample(now += interval);
+      if (ratio != null) changes.push(ratio);
+    }
+    return changes;
+  }
+  assert.deepEqual(frames(31, 50), []);
+  assert.deepEqual(frames(1, 800), []);
+  assert.deepEqual(frames(30, 50), []);
+  assert.deepEqual(frames(30, 50), [1.25]);
+  assert.deepEqual(frames(150, 50), [1]);
+  assert.deepEqual(frames(400, 33), [1.25]);
+  assert.equal(policy.restore(), 1.5);
+  assert.equal(policy.restore(), undefined);
+  assert.deepEqual(frames(500, 33), []);
 });

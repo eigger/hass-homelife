@@ -80,9 +80,19 @@ export function createResourcePool() {
   const ownedMaterials = new Set([matInvisibleHit]);
 
   const roundedBoxes = new Map();
+  const details = new Map();
   const cushions = new Map();
   const standardMats = new Map();
   const shadowBlobMats = new Map();
+
+  function getDetailGeometry(key, build) {
+    if (!details.has(key)) {
+      const geometry = build();
+      details.set(key, geometry);
+      sharedGeometries.add(geometry);
+    }
+    return details.get(key);
+  }
 
   function getCushion(quilt = false) {
     if (!cushions.has(quilt)) {
@@ -140,6 +150,7 @@ export function createResourcePool() {
       mat.dispose();
     }
     roundedBoxes.clear();
+    details.clear();
     cushions.clear();
     standardMats.clear();
     shadowBlobMats.clear();
@@ -159,6 +170,7 @@ export function createResourcePool() {
     sharedGeometries,
     sharedMaterials,
     getRoundedBox,
+    getDetailGeometry,
     getCushion,
     getStandardMat,
     getShadowBlobMat,

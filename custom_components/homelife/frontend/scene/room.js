@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
+import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
 import { bindingIndicatorColor, syncAirConditioner } from "./furniture.js";
@@ -108,7 +109,7 @@ export class SceneRoomMethods {
     this.layoutBoundsSignature = layoutSig;
     const byId = new Map(spaces.map((s) => [s.id, s]));
     const wallMaterials = new Map(spaces.map((space) => {
-      const color = WALL_COLORS[space.wallpaper];
+      const color = WALL_COLORS[space.wallpaper] ?? (space.kind === "kitchen" ? "#b9d1ca" : null);
       if (!color) return [space.id, this.kit.matPlaster];
       const material = this.kit.matPlaster.clone();
       material.color.set(color);
@@ -249,6 +250,8 @@ export class SceneRoomMethods {
 
     // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
     const wallCells = new Map();
+    const decorationSites = [];
+    const edgeKeys = new Set(edges.map(e => `${e.axis},${e.fixed},${e.along}`));
     const allDoors = world.doors ?? [];
     const doorSpans = new Map();
     for (const edge of edges) {
@@ -261,14 +264,22 @@ export class SceneRoomMethods {
       const fallback = wallMaterials.get(sp.id) ?? this.kit.matPlaster;
       const wallMaterial = shared ? sharedWallMaterials(axis, fixed, along, spaces, wallMaterials, fallback) : fallback;
 
+      const interiorSign = horizontal ? (rear ? 1 : -1) : (rear ? -1 : 1);
       const isFrontCurb = !shared && horizontal && !rear;
       const cutaway = { axis, shared, rear, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
+      const ends = {
+        left: !edgeKeys.has(`${axis},${fixed},${along - 1}`),
+        right: !edgeKeys.has(`${axis},${fixed},${along + 1}`),
+      };
       const addWall = (length, x, z) => {
-        const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height, wallMaterial);
+        const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height, wallMaterial, ends);
         if (group) {
           const wall = { group, edge: cutaway, snow: null, fixtures: [] };
           this.cutawayWalls.push(wall);
           wallCells.set(cellKey, wall);
+          if (!shared && height === WALL_H && length >= 1) {
+            decorationSites.push({ wall, room: sp, sign: interiorSign });
+          }
         }
       };
 
@@ -281,14 +292,12 @@ export class SceneRoomMethods {
         doorGroup.rotation.y = rotY;
         const opBinding = world.bindings?.[`opening:${opening.id}`];
         const entryOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
-        // The door is a normal-height opening; fill the wall above it up to the wall top.
-        const entryWallH = occluded ? MID_H : WALL_H;
-        const entryHeaderY = 0.96;
-        this._addBox(doorGroup, 0.96, entryWallH, WALL_T, 0, entryWallH / 2, 0, wallMaterial);
-        this._addRoundedBox(doorGroup, 0.98, CAP_H, WALL_T + 0.01, 0, entryWallH + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
-        if (entryWallH > entryHeaderY + 0.04) {
-          this._addRoundedBox(doorGroup, 0.98, 0.04, WALL_T + 0.01, 0, entryHeaderY + 0.02, 0, this.kit.matWallCap, 0.014);
-        }
+        // Keep the entrance upright, including its lintel, in every camera view.
+        // Leave the actual opening clear so the moving leaf reveals the interior.
+        const entryHeaderY = 0.88;
+        addWallPanel(this, doorGroup, 0.16, entryHeaderY, -0.42, 0, wallMaterial, { top: false, left: true });
+        addWallPanel(this, doorGroup, 0.32, entryHeaderY, 0.34, 0, wallMaterial, { top: false, right: true });
+        addWallPanel(this, doorGroup, 1, WALL_H - entryHeaderY, 0, entryHeaderY, wallMaterial, { left: true, right: true });
         // Outer wooden entry door frame surround
         const entryColor = OPENING_COLORS[opening.color] ?? null;
         const entryFrameMat = entryColor ? this._stdMat(entryColor, 0.72, 0.05) : this.kit.matWoodMid;
@@ -315,28 +324,26 @@ export class SceneRoomMethods {
         this._addExteriorSconce(doorGroup, 0.27, 0.66, 0.11);
         this._addBox(doorGroup, 1.0, 1.04, 0.36, 0, 0.5, 0.04, this._hitMat(), false, false);
         const opKey = `opening:${opening.id}`;
-        this._addBindingIndicator(doorGroup, 0, 1.12, 0, opBinding, opKey);
+        this._addBindingIndicator(doorGroup, 0, WALL_H + 0.12, 0, opBinding, opKey);
         this.houseRoot.add(doorGroup);
-        this.cutawayWalls.push({ group: doorGroup, edge: cutaway });
         this._tagPick(doorGroup, { type: "opening", id: opening.id, roomId: opening.room_id, kind: opening.kind });
         this.pickOpeningTargets.push(doorGroup);
         this.openingAnimTargets.set(opening.id, { kind: "entry_door", leafPivot });
+        const snowDoorGroup = new THREE.Group();
         this.openingGroups.set(opening.id, {
-          group: doorGroup,
+          group: doorGroup, snow: snowDoorGroup,
           axis,
-          height: 1.0,
-          length: 0.96,
-          indicatorPos: [0, 1.12, 0],
-          worldPos: new THREE.Vector3(fdX, 1.18, fdZ),
+          height: WALL_H,
+          length: 1,
+          indicatorPos: [0, WALL_H + 0.12, 0],
+          worldPos: new THREE.Vector3(fdX, WALL_H + 0.18, fdZ),
         });
 
-        const snowDoorGroup = new THREE.Group();
         snowDoorGroup.position.set(fdX, 0, fdZ);
         snowDoorGroup.rotation.y = rotY;
-        this._addBox(snowDoorGroup, 0.98, 0.055, WALL_T + 0.04, 0, 1.02, 0, this.kit.matSnow, true, true);
+        this._addBox(snowDoorGroup, 0.98, 0.055, WALL_T + 0.04, 0, WALL_H + CAP_H + 0.024, 0, this.kit.matSnow, true, true);
         this._addBox(snowDoorGroup, 0.96, 0.032, 0.4, 0, 0.016, 0.22, this.kit.matSnow, false, true);
         this.snowGroup.add(snowDoorGroup);
-        this.cutawayWalls.at(-1).snow = snowDoorGroup;
         continue;
       }
 
@@ -414,7 +421,6 @@ export class SceneRoomMethods {
       const centerPos = along + 0.5;
       const wx = horizontal ? centerPos - cx : fixed - cx;
       const wz = horizontal ? fixed - cz : centerPos - cz;
-      const interiorSign = horizontal ? (rear ? 1 : -1) : (rear ? -1 : 1);
 
       if (opening?.kind === "patio_door" && !shared) {
         const pH = Math.max(0.54, height);
@@ -433,7 +439,7 @@ export class SceneRoomMethods {
           isOpen,
           wallMaterial,
           interiorSign,
-          { color: opening.color ?? "default" }
+          { ends, color: opening.color ?? "default" }
         );
         this._addBindingIndicator(wGroup, 0, pH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this.cutawayWalls.push({ group: wGroup, edge: cutaway });
@@ -469,7 +475,7 @@ export class SceneRoomMethods {
           isOpen,
           wallMaterial,
           interiorSign,
-          { joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default" }
+          { ends, joinLeft: isSameWindow(prevOp), joinRight: isSameWindow(nextOp), color: opening.color ?? "default" }
         );
         this._addBindingIndicator(wGroup, 0, wH + 0.12, 0, opBinding, `opening:${opening.id}`);
         this.cutawayWalls.push({ group: wGroup, edge: cutaway });
@@ -489,7 +495,7 @@ export class SceneRoomMethods {
         this._addRoundedBox(this.houseRoot, 1.02, CURB_H, WALL_T, wx, CURB_H / 2, wz, this.kit.matCurb, 0.014);
         continue;
       } else {
-        addWall(1.02, wx, wz);
+        addWall(1, wx, wz);
       }
 
       // Exterior snow cap on tall/mid exterior wall tops
@@ -527,8 +533,7 @@ export class SceneRoomMethods {
         const sliceW = slice.end - slice.start;
         if (sliceW <= 0.01 || slice.height <= doorH) continue;
         const localX = (slice.start + slice.end) / 2 - openCenter;
-        this._addBox(frame, sliceW, slice.height - doorH, WALL_T, localX, doorH + (slice.height - doorH) / 2, 0, slice.wallMaterial);
-        this._addRoundedBox(frame, sliceW + 0.01, CAP_H, WALL_T + 0.01, localX, slice.height + CAP_H / 2, 0, this.kit.matWallCap, 0.014);
+        addWallPanel(this, frame, sliceW, slice.height - doorH, localX, doorH, slice.wallMaterial);
       }
       this._tagPick(frame, { type: "door", key: dKey, x: d.x, y: d.y, axis: d.axis, rooms: d.rooms });
       this.cutawayWalls.push({ group: frame, edge: {
@@ -622,6 +627,7 @@ export class SceneRoomMethods {
       }
     }
 
+    dressWalls(this, decorationSites);
     syncWindowEvents(this, room);
     syncParcel(this, room);
     syncPaper(this, room);

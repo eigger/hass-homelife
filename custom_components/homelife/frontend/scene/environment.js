@@ -70,16 +70,16 @@ const WEATHER_THEMES = {
     skyBottom: "#d6eaf6",
     hemiSky: "#e9f6ff",
     hemiGround: "#98846c",
-    hemiInt: 1.08,
-    dirColor: "#fff2d4",
-    dirInt: 1.5,
+    hemiInt: 0.94,
+    dirColor: "#ffd9ab",
+    dirInt: 3.1,
     dirPos: [-6.5, 8.2, 4.5],
     turfColor: "#77ad64",
     turfRough: 0.88,
     turfMetal: 0.0,
     stoneColor: "#dfd7c9",
     practicalScale: 0.9,
-    envIntensity: 0.55,
+    envIntensity: 0.4,
   },
   cloud: {
     skyTop: "#75889b",
@@ -760,7 +760,9 @@ export class SceneEnvironmentMethods {
     const lightSource = !isNightSky && sun.altitudeDeg > -2
       ? sun
       : moon.altitudeDeg > 0 ? moon : null;
-    const lightElev = lightSource ? dioramaLightElevation(lightSource.altitudeDeg) : 66;
+    const lightElev = lightSource === sun && this.weather?.sky === "day"
+      ? dioramaLightElevation(sun.altitudeDeg, 39, 71)
+      : lightSource ? dioramaLightElevation(lightSource.altitudeDeg) : 66;
     const lightAzim = lightSource?.azimuthDeg ?? 210;
     const lightVec = horizontalToSkyVector(lightElev, lightAzim, 11.5, heading);
     const lightPosition = this._scratchVec.set(lightVec.x, lightVec.y, lightVec.z).add(this.dirLight.target.position);

@@ -1,7 +1,7 @@
 import { isWallMounted, wallPosition } from "./wall-mount.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
-import { WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
+import { WALL_H, WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 
 function isObjectVisible(obj) {
   for (let cur = obj; cur; cur = cur.parent) {
@@ -76,6 +76,10 @@ export class SceneInteractionMethods {
           fixture.group.visible = fixture.hitPad.visible = visible;
           changed = true;
         }
+      }
+      if (wall.prints && wall.prints.visible !== (!cut && !this.editMode)) {
+        wall.prints.visible = !cut && !this.editMode;
+        changed = true;
       }
       const curScale = wall.group.scale.y;
       if (Math.abs(targetScale - curScale) > 0.004) {
@@ -312,7 +316,9 @@ export class SceneInteractionMethods {
 
   setOpeningDraft(kind, ignoreTarget = null) {
     if (this.hiddenOpeningTarget) {
-      this.hiddenOpeningTarget.visible = true;
+      const { group, snow } = this.hiddenOpeningTarget;
+      group.visible = true;
+      if (snow) snow.visible = true;
       this.hiddenOpeningTarget = null;
     }
     disposeObjectTree(this.openingSlotsGroup, this.sharedMaterials, this.sharedGeometries);
@@ -322,13 +328,11 @@ export class SceneInteractionMethods {
     this.activeOpeningIgnore = ignoreTarget || null;
     if (!kind || !this.spacesById.size) return;
 
-    if (ignoreTarget?.openingId && this.openingGroups.has(ignoreTarget.openingId)) {
-      const target = this.openingGroups.get(ignoreTarget.openingId).group;
-      target.visible = false;
-      this.hiddenOpeningTarget = target;
-    } else if (ignoreTarget?.doorKey && this.doorGroups.has(ignoreTarget.doorKey)) {
-      const target = this.doorGroups.get(ignoreTarget.doorKey).group;
-      target.visible = false;
+    const target = ignoreTarget?.openingId ? this.openingGroups.get(ignoreTarget.openingId)
+      : ignoreTarget?.doorKey ? this.doorGroups.get(ignoreTarget.doorKey) : null;
+    if (target) {
+      target.group.visible = false;
+      if (target.snow) target.snow.visible = false;
       this.hiddenOpeningTarget = target;
     }
 
@@ -355,7 +359,7 @@ export class SceneInteractionMethods {
           const horizontal = cell.axis === "horizontal";
           const wx = (horizontal ? cell.along + 0.5 : cell.fixed) - cx;
           const wz = (horizontal ? cell.fixed : cell.along + 0.5) - cz;
-          const h = kind === "door" || kind === "patio_door" ? 1.24 : 1.05;
+          const h = kind === "entry_door" ? WALL_H : kind === "door" || kind === "patio_door" ? 1.24 : 1.05;
           const sg = new THREE.Group();
           sg.position.set(wx, h / 2 + 0.04, wz);
           if (!horizontal) sg.rotation.y = -Math.PI / 2;

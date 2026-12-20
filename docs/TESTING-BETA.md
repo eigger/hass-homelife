@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.6-beta.3` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.6-beta.4` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.6-beta.3`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.6-beta.4`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -25,14 +25,15 @@
 19. Switch between Low, Balanced and High. Check that the head and outer ears of a white cat match its coat. Focus the 3D view and hold WASD, an arrow key or a direction button. Confirm smooth camera motion and release the control to stop. Check that arrow keys in settings leave the camera still.
 20. Drag a thermometer, doorbell, wall calendar, smart panel, boiler thermostat or wall AC toward a wall. Check the facing direction, use Rotate to change walls and confirm that doors and windows stay clear. Resize the room and restart. Check the attachment and entity link on the panel and card.
 21. Link the thermostat and both AC models to climate entities. Check current and target temperatures, the heating light, and airflow while running and idle. Check the new bathroom fixtures and make sure small appliances sit on their tables.
+22. On a phone, rotate the home in Balanced mode at 30 FPS. Check that the entry stays upright, the curtains flank joined windows and each window opens independently. Move a window in Edit and verify that furniture and wallpaper are preserved.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.6-beta.3`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.6-beta.4`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.6-beta.3` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.6-beta.4` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -53,5 +54,6 @@ Reactions depend on residents being in the same room at the right time, so some 
 19. 낮음·균형·높음에서 흰 고양이의 머리와 바깥 귀가 몸통과 같은 흰색인지 확인합니다. 3D 화면에서 WASD, 방향키 또는 화면 방향 버튼을 길게 누르면 카메라가 부드럽게 움직이고 놓으면 멈추는지 확인합니다. 설정 메뉴에서 방향키로 항목을 바꿀 때는 시점이 유지되어야 합니다.
 20. 온도계, 초인종, 벽걸이 달력, 스마트홈 패널, 보일러 룸콘이나 벽걸이 에어컨을 벽으로 끌어 봅니다. 실내를 향하는지, 회전으로 벽을 바꿀 수 있는지, 문과 창문을 피하는지 확인합니다. 방 크기를 바꾸고 재시작한 뒤 패널과 카드에서 부착 위치와 기기 연결을 확인합니다.
 21. 룸콘과 두 에어컨을 climate 엔티티에 연결합니다. 현재·설정 온도와 난방 표시등, 운전·대기 중 바람 효과를 확인합니다. 욕실 설비와 소형 가전의 테이블도 확인합니다.
+22. 휴대폰에서 균형 모드와 30FPS를 선택하고 집을 회전하세요. 현관 벽의 높이가 유지되는지, 연속 창 양 끝에 커튼이 달리고 각 창이 따로 열리는지 확인하세요. 편집에서 창을 옮긴 뒤 기존 가구와 벽지가 유지되는지 확인하세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
