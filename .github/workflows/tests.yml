@@ -11,7 +11,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - run: python .github/scripts/test_backend_changes.py
+    - id: scope
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: python .github/scripts/backend_changes.py >> "$GITHUB_OUTPUT"
   current:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
       domain: homelife
@@ -21,6 +38,8 @@ jobs:
       ha-components: frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v
   minimum:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
       domain: homelife

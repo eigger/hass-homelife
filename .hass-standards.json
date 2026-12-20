@@ -5,6 +5,17 @@
     "value": []
   },
   "default_branch": "main",
+  "exceptions": [
+    {
+      "id": "HL-CI-01",
+      "rule": "CI-04",
+      "paths": [".github/workflows/tests.yml"],
+      "reason": "Skip both HA test calls only when the change set has no backend inputs.",
+      "approved_by": "eigger",
+      "approved_at": "2026-12-21",
+      "evidence": "STANDARDS.md#hl-ci-01"
+    }
+  ],
   "installation_links": {
     "README.md": "#installation",
     "README.ko.md": "#설치"

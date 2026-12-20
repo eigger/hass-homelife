@@ -11,4 +11,8 @@ HomeLife는 Home Assistant 내에서 시뮬레이션을 실행하는 `system` �
 
 ## 예외
 
-승인된 검사 예외는 없다.
+### HL-CI-01
+
+- `CI-04` 중 [tests.yml](.github/workflows/tests.yml)의 `current`·`minimum` 호출에만 변경 파일 판정과 실행 조건을 허용한다. 긴 HA 설치·테스트가 문서, 프런트엔드, 버전만 바뀐 릴리스에서도 반복되던 문제를 줄인다.
+- 백엔드 코드, Python 테스트, 의존성, 설정 또는 버전 이외의 manifest 변경이 있으면 두 환경에서 검사한다. 수동 실행과 비교 불가 시에도 검사하며 실패를 무시하지 않는다. 브랜치 보호와 Standards·HACS·hassfest 검사는 유지한다.
+- 승인 및 담당자 eigger, 2026-12-21 KST. HomeLife v0.1.6-beta.5 릴리스 작업 세션에서 “승인합니다. HomeLife tests.yml에만 적용”으로 승인했다. 중앙 워크플로가 경로별 실행을 지원하거나 검사 대상·필수 검사 이름이 바뀌면 재검토한다. 필요하면 Actions에서 Tests를 수동 실행한다.
