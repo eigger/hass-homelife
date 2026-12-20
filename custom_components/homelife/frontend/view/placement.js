@@ -1,3 +1,4 @@
+import { isWallMounted, wallPlacement } from "../scene/wall-mount.js";
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
 import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
@@ -112,9 +113,25 @@ export class ViewPlacementMethods {
     this.refresh();
   }
 
+  snapWallDraft(x, y, cycle = false) {
+    const pose = wallPlacement(this.world, { ...this.draft, x, y }, this.room?.lamp, cycle);
+    if (pose) Object.assign(this.draft, pose);
+    this.updatePlacementLimits();
+    return pose;
+  }
+
   setDraft(x, y, snap = true) {
     if (this.pending || !this.draftTargetIsCurrent() || !Number.isFinite(x) || !Number.isFinite(y)) return;
     const { elements } = this.find(".plan-placement");
+    if (isWallMounted(this.draft.kind)) {
+      const previous = this.draft.rotation;
+      this.snapWallDraft(x, y);
+      if (previous !== this.draft.rotation) this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
+      else this.renderer?.updateDraftPosition(this.draft.x, this.draft.y);
+      this.refreshPlacementValidity();
+      this.wake();
+      return;
+    }
     const enabled = snap && elements.snap.checked;
     this.draft.x = snapToEdges(x, Number(elements.x.min), Number(elements.x.max), enabled);
     this.draft.y = snapToEdges(y, Number(elements.y.min), Number(elements.y.max), enabled);
@@ -127,10 +144,13 @@ export class ViewPlacementMethods {
 
   refreshPlacementValidity() {
     if (!this.draft) return null;
-    const error = furniturePlacementError(this.world, this.draft, this.room?.lamp);
+    const mounted = isWallMounted(this.draft.kind);
+    const pose = mounted && wallPlacement(this.world, this.draft, this.room?.lamp);
+    const error = mounted && (!pose || pose.x !== this.draft.x || pose.y !== this.draft.y || pose.rotation !== this.draft.rotation)
+      ? "wallUnavailable" : furniturePlacementError(this.world, this.draft, this.room?.lamp);
     this.find(".plan-placement .confirm-placement").disabled = this.pending || Boolean(error);
     const hint = this.find(".plan-placement .placement-hint");
-    const text = this.copy[error ?? (this.draft.kind ? "placeFurniture" : "placeLight")];
+    const text = this.copy[error ?? (mounted ? "placeWallFixture" : this.draft.kind ? "placeFurniture" : "placeLight")];
     if (hint.textContent !== text) hint.textContent = text;
     this.renderer?.setDraftValidity(!error);
     return error;
@@ -189,7 +209,8 @@ export class ViewPlacementMethods {
       originalY: object?.y,
       historyBefore: mode === "move-furniture" ? furnitureHistoryState(object, this.world) : null,
     };
-    this.updatePlacementLimits();
+    if (isWallMounted(kind)) this.snapWallDraft(x, y);
+    else this.updatePlacementLimits();
     this.renderer?.enterPlacementCamera(this.roomId);
     this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
     this.syncCameraFlags();
@@ -200,9 +221,12 @@ export class ViewPlacementMethods {
 
   rotateDraft() {
     if (!this.draft?.kind || this.pending) return;
-    this.draft.rotation = ((this.draft.rotation ?? 0) + 90) % 360;
-    this.updatePlacementLimits();
-    this.setDraft(this.draft.x, this.draft.y, false);
+    if (isWallMounted(this.draft.kind)) this.snapWallDraft(this.draft.x, this.draft.y, true);
+    else {
+      this.draft.rotation = ((this.draft.rotation ?? 0) + 90) % 360;
+      this.updatePlacementLimits();
+      this.setDraft(this.draft.x, this.draft.y, false);
+    }
     this.renderer?.setDraft({ ...this.draft, size: this.draftSize(this.draft) });
     this.refreshPlacementValidity();
     this.wake();
@@ -287,7 +311,11 @@ export class ViewPlacementMethods {
       if (await this.request("rotate_furniture", { item_id: item.id })) { this.undoMoves = []; this.redoMoves = []; this.refresh(); }
       return;
     }
-    const after = { ...before, rotation: (before.rotation + 90) % 360 };
+    const change = isWallMounted(item.kind)
+      ? wallPlacement(this.world, { ...before, roomId: item.room_id, objectId: item.id }, this.room?.lamp, true)
+      : { rotation: (before.rotation + 90) % 360 };
+    if (!change || (change.rotation === before.rotation && change.x === before.x && change.y === before.y)) return;
+    const after = { ...before, ...change };
     if (await this.request("apply_furniture_history", { item_id: item.id, expected: before, desired: after })) {
       this.recordFurnitureHistory(before, after);
       this.refresh();

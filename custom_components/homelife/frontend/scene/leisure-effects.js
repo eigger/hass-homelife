@@ -15,7 +15,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
       }
       if (data.toast) {
         data.toast.visible = Boolean(user?.group.userData.rig?.prop?.userData.cloth?.visible);
-        data.toast.position.y = motion ? 0.32 + Math.max(0, -Math.sin(time * 2)) * 0.105 : 0.38;
+        data.toast.position.y = data.toast.userData.restY + (motion ? Math.max(0, -Math.sin(time * 2)) * 0.105 : 0.06);
       } else {
         data.fillCup.visible = Boolean(user && (!motion || Math.sin(time * 2) <= 0));
         const cup = user?.group.userData.rig?.prop;

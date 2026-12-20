@@ -1248,7 +1248,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     });
     const coffeeState = () => page.evaluate(() => {
       const renderer = document.querySelector("homelife-panel").diorama.renderer;
-      const machine = renderer.furnitureGroups.get("f_cm")?.group;
+      const machine = renderer.furnitureGroups.get("f_cm")?.group.getObjectByName("tabletop");
       const hiddenFx = [];
       machine?.traverse((node) => { if (node.isGroup && node !== machine) hiddenFx.push(node.visible); });
       const guest = renderer.residentGroups.get("p_guest");
@@ -1405,7 +1405,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       window.fixture.publish();
     });
     await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("p_washer"));
-    // The booth closes only after arrival, then opens for a towel outside.
+    // The resident hides on arrival and reappears outside with a towel.
     await page.evaluate(() => {
       const state = window.fixture.state.apartment;
       state.spaces.push({ id: "shower_room", kind: "bathroom", x: 7, y: 0, width: 3, height: 3, lit: true });
@@ -2996,5 +2996,142 @@ test("adjacent purifier and fridge drinkers have distinct floor space on panel a
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
+  }
+});
+
+test("boiler thermostat and both AC models follow climate changes on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { thermostat: [12, 4], wall_air_conditioner: [32, 9], air_conditioner: [22, 16] });
+      world.furniture.push({ id: "wall", kind: "wall_air_conditioner", room_id: "home", x: 22, y: 10 },
+        { id: "floor", kind: "air_conditioner", room_id: "home", x: 80, y: 10 });
+      world.furniture.push({ id: "boiler", kind: "thermostat", room_id: "home", x: 50, y: 10 });
+      const ac = { domain: "climate", state: "cool", hvac_action: "cooling" };
+      world.bindings = { ...world.bindings,
+        "furniture:wall": { ...ac, entity_id: "climate.wall" },
+        "furniture:floor": { ...ac, entity_id: "climate.floor" },
+        "furniture:boiler": {
+          domain: "climate", entity_id: "climate.boiler", state: "heat",
+          hvac_action: "heating", current_temperature: 21.5, temperature: 23,
+        },
+      };
+      window.fixture.publish();
+    });
+    const check = async (color, breeze) => page.waitForFunction(expected =>
+      [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+        .every(({renderer}) => renderer?.furnitureLiveTargets.get("boiler")?.target.lamp.color.getHex() === expected.color
+          && renderer.furnitureGroups.get("boiler").indicatorPos[1] > 1.18
+          && renderer.furnitureGroups.get("wall").indicatorPos[1] > 1.47
+          && ["wall", "floor"].every(id => renderer.furnitureLiveTargets.get(id).target.breezeGroup.visible === expected.breeze)),
+      { color, breeze });
+    await check(0xff7d36, true);
+    const display = () => page.evaluate(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      return renderer.furnitureGroups.get("boiler").group.getObjectByName("wall-fixture").children.find(child => child.material?.map?.isCanvasTexture).material.map.image.toDataURL();
+    });
+    const heating = await display();
+    await page.evaluate(() => {
+      for (const id of ["wall", "floor"]) window.fixture.state.apartment.bindings[`furniture:${id}`].hvac_action = "idle";
+      Object.assign(window.fixture.state.apartment.bindings["furniture:boiler"], { hvac_action: "idle", temperature: 21 });
+      window.fixture.publish();
+    });
+    await check(0x74daca, false);
+    const idle = await display();
+    assert.notEqual(heating, idle);
+    await page.evaluate(() => {
+      window.fixture.state.apartment.bindings["furniture:boiler"].state = "unavailable";
+      window.fixture.publish();
+    });
+    await check(0x869299, false);
+    assert.notEqual(await display(), idle);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("thermometer column tracks fresh, stale and disconnected readings on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes.thermometer = [6, 6];
+      world.furniture.push({ id: "gauge", kind: "thermometer", room_id: "home", x: 50, y: 10 });
+      world.bindings ??= {};
+    });
+    for (const value of [0, 38, "stale", 20, null]) {
+      await page.evaluate(value => {
+        const { bindings } = window.fixture.state.apartment;
+        if (value === null) delete bindings["furniture:gauge"];
+        else bindings["furniture:gauge"] = {
+          entity_id: "sensor.room_temperature", domain: "sensor", unit: "°C",
+          state: value === "stale" ? "38" : String(value),
+          reading: { value: value === "stale" ? null : value, stale: value === "stale" },
+        };
+        window.fixture.publish();
+      }, value);
+      await page.waitForFunction(value => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+        .every(({renderer}) => {
+          const item = renderer?.furnitureGroups.get("gauge")?.group.getObjectByName("wall-fixture");
+          const column = item?.children.find(node => node.geometry?.type === "CylinderGeometry" && !node.material.transparent);
+          if (!column || !column.visible) return false;
+          if (!Number.isFinite(value)) return column.material.color.getHex() === 0x9aa1a8;
+          return column.material.color.getHex() === 0xd9473f && Math.abs(column.scale.y - (value + 10) / 50 * 0.22) < 0.001;
+        }), value);
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("wall fixture placement snaps the preview and saved model to the same wall", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    await page.evaluate(() => {
+      window.fixture.state.apartment.furniture_sizes.doorbell = [8, 8];
+      window.fixture.publish();
+    });
+    await page.locator("homelife-panel [data-action=edit-mode]").click();
+    const preview = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.beginPlacement("add-furniture", "doorbell");
+      view.setDraft(50, 1);
+      const north = view.draft.rotation;
+      view.setDraft(1, 40);
+      const { x, y, rotation } = view.draft;
+      const { draftGroup, worldOrigin } = view.renderer;
+      return { x, y, rotation, north, position: draftGroup.position.x + worldOrigin.cx };
+    });
+    assert.equal(preview.north, 0);
+    assert.equal(preview.rotation, 270);
+    assert.equal(preview.y, 40);
+    assert.ok(Math.abs(preview.position - 0.19) < 1e-6);
+    await page.locator("homelife-panel .plan-placement .confirm-placement").click();
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(({renderer}) => {
+        const group = renderer?.furnitureGroups.get("added-doorbell")?.group;
+        return group && Math.abs(group.position.x + renderer.worldOrigin.cx - 0.19) < 1e-6
+          && Math.abs(group.rotation.y + 1.5 * Math.PI) < 1e-6;
+      }));
+    const saved = await page.evaluate(() => window.fixture.calls.find(call => call.type === "homelife/add_furniture"));
+    assert.deepEqual([saved.x, saved.y, saved.rotation], [preview.x, preview.y, 270]);
+  } finally {
+    await browser.close();
+    server.close();
   }
 });

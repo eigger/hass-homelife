@@ -184,7 +184,8 @@ def test_same_dry_room_different_ways_of_coping(hass, monkeypatch):
     assert snap["activity"] == "rest"
 
 
-def test_damp_room_with_a_window_or_air_conditioner(hass, monkeypatch):
+@pytest.mark.parametrize("ac_kind", ["air_conditioner", "wall_air_conditioner"])
+def test_damp_room_with_a_window_or_air_conditioner(hass, monkeypatch, ac_kind):
     runtime = _setup(
         hass, monkeypatch, {"home": 90.0}, residents=[_person("a", HOMEBODY)]
     )
@@ -196,12 +197,12 @@ def test_damp_room_with_a_window_or_air_conditioner(hass, monkeypatch):
         hass,
         monkeypatch,
         {"home": 90.0},
-        furniture=[Furniture("ac", "home", "air_conditioner", 30, 30)],
+        furniture=[Furniture("ac", "home", ac_kind, 30, 30)],
         residents=[_person("a", HOMEBODY)],
     )
     [snap] = runtime._resident_members_snapshot(NOON, {"home"})
     assert snap["coping"] == {"axis": "humid", "kind": "ac_dry"}
-    assert snap["furniture_kind"] == "air_conditioner"
+    assert snap["furniture_kind"] == ac_kind
 
 
 def test_a_walker_moves_to_the_drier_room(hass, monkeypatch):

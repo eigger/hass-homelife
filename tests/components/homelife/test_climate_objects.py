@@ -422,3 +422,23 @@ def test_one_person_at_a_unit_and_no_service_calls(hass, monkeypatch):
     chores = [v for v in views.values() if v["activity"] == REFILL_WATER]
     assert len(chores) <= 1
     assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "action", "expected"),
+    [
+        ("heat", "heating", True),
+        ("heat", "idle", False),
+        ("off", "heating", False),
+        ("unavailable", "heating", False),
+        ("heat", None, False),
+    ],
+)
+def test_boiler_controller_only_warms_the_floor_when_heating(
+    hass, monkeypatch, mode, action, expected
+):
+    view = _react(
+        hass, monkeypatch, "thermostat", "climate.boiler", mode, {"hvac_action": action}
+    )
+    assert (view["activity"] == "warm_floor") is expected
+    assert view["activity"] != "airflow"

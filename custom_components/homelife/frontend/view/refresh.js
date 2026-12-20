@@ -1,3 +1,4 @@
+import { isWallMounted } from "../scene/wall-mount.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "./furniture-catalog.js";
@@ -255,6 +256,7 @@ export class ViewRefreshMethods {
       );
     }
     this.refreshPlacementValidity();
+    this.find(".placement-snap").hidden = isWallMounted(this.draft?.kind);
     const rotateDraftBtn = this.find("[data-diorama-action=rotate-draft]");
     if (rotateDraftBtn) {
       rotateDraftBtn.hidden = !this.draft?.kind;

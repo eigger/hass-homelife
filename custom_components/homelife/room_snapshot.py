@@ -206,6 +206,7 @@ FAN = "fan"
 # A circulator is a fan of its own kind: the same coping option and airflow reaction.
 CIRCULATOR = "circulator"
 FAN_KINDS = (FAN, CIRCULATOR)
+AC_KINDS = ("air_conditioner", "wall_air_conditioner")
 REFILL_WATER = "refill_water"
 EMPTY_TANK = "empty_tank"
 TANK_PERIOD = 400
@@ -1221,6 +1222,15 @@ class SnapshotMixin:
         if state.state in NO_REAL_STATE:
             return None
         domain, value = state.domain, state.state
+        if item.kind == "thermostat":
+            # A boiler controller never produces airflow, even without hvac_modes.
+            if (
+                domain == "climate"
+                and value not in ("off", "cool", "fan_only", "dry")
+                and state.attributes.get("hvac_action") == "heating"
+            ):
+                return "warm_floor"
+            return None
         if item.kind == HEATER:
             # A heater only ever warms hands: a switch that is on, or a climate that is
             # heating (not idle or off). Any other entity of the device says nothing.
@@ -4416,7 +4426,7 @@ class SnapshotMixin:
             options["hot_rest"] = None
             if kinds & DRINK_KINDS:
                 options["cool_drink"] = None
-            if "air_conditioner" in kinds:
+            if kinds.intersection(AC_KINDS):
                 options["air_conditioner"] = None
             if kinds & set(FAN_KINDS):
                 options["fan"] = None
@@ -4430,7 +4440,7 @@ class SnapshotMixin:
             options["humid_rest"] = None
             if windows and weather not in feelings.WET_WEATHER:
                 options["window_air"] = None
-            if "air_conditioner" in kinds:
+            if kinds.intersection(AC_KINDS):
                 options["ac_dry"] = None
             if any(
                 self._humidifier_role(item) == "dehumidifier"
@@ -4546,7 +4556,7 @@ class SnapshotMixin:
         if kind == "window_air":
             return ("window", None) if has_window else None
         if kind == "ac_dry":
-            unit = first("air_conditioner")
+            unit = first(*AC_KINDS)
             return ("rest", unit) if unit else None
         if kind in ("humidifier", "dehumidifier"):
             unit = next(
@@ -4577,7 +4587,7 @@ class SnapshotMixin:
             bed = first("bed")
             return ("sleep", bed) if bed else None
         if kind == "air_conditioner":
-            unit = first("air_conditioner")
+            unit = first(*AC_KINDS)
             return ("hot_rest", unit) if unit else None
         if kind == "fan":
             unit = first(*FAN_KINDS)

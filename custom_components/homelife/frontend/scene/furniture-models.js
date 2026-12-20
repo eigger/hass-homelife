@@ -20,6 +20,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "fan",
   "circulator",
   "heater",
+  "thermostat",
   "electric_blanket",
   "charging_station",
   "robot_vacuum",
@@ -611,33 +612,25 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
 function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.36, targetW);
   const d = Math.max(0.3, targetD);
-  const standH = 0.4;
-  const topT = 0.03;
-
-  if (!ghost) ctx._addShadowBlob(g, w * 1.15, d * 1.15, 0, 0, 0.56);
-  ctx._addRoundedBox(g, w, standH - topT, d * 0.94, 0, (standH - topT) / 2, 0, ctx.kit.matWoodMid, 0.014);
-  ctx._addRoundedBox(g, w + 0.02, topT, d, 0, standH - topT / 2, 0, ctx.kit.matWoodLight, 0.012);
-  ctx._addBox(g, w * 0.5, 0.012, 0.014, 0, standH * 0.55, d * 0.47, ctx.kit.matMetalDark);
-
   // Machine body at the back, a head that overhangs the cup, a drip tray in front.
   const bodyW = w * 0.62;
   const bodyD = d * 0.5;
   const bodyZ = -d / 2 + bodyD / 2 + 0.02;
   const bodyH = 0.3;
   const body = ctx._stdMat("#8a2f2a", 0.5, 0.15);
-  ctx._addRoundedBox(g, bodyW, bodyH, bodyD, 0, standH + bodyH / 2, bodyZ, body, 0.02);
+  ctx._addRoundedBox(g, bodyW, bodyH, bodyD, 0, bodyH / 2, bodyZ, body, 0.02);
   const headD = bodyD + 0.09;
-  ctx._addRoundedBox(g, bodyW + 0.01, 0.07, headD, 0, standH + bodyH - 0.035, bodyZ + 0.045, ctx.kit.matStainless, 0.015);
-  ctx._addBox(g, 0.026, 0.05, 0.026, 0, standH + bodyH - 0.095, bodyZ + bodyD / 2 + 0.06, ctx.kit.matMetalDark);
-  ctx._addRoundedBox(g, bodyW * 0.9, 0.012, 0.11, 0, standH + 0.006, bodyZ + bodyD / 2 + 0.065, ctx.kit.matMetalDark, 0.005);
+  ctx._addRoundedBox(g, bodyW + 0.01, 0.07, headD, 0, bodyH - 0.035, bodyZ + 0.045, ctx.kit.matStainless, 0.015);
+  ctx._addBox(g, 0.026, 0.05, 0.026, 0, bodyH - 0.095, bodyZ + bodyD / 2 + 0.06, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, bodyW * 0.9, 0.012, 0.11, 0, 0.006, bodyZ + bodyD / 2 + 0.065, ctx.kit.matMetalDark, 0.005);
   const lampMat = new THREE.MeshBasicMaterial({ color: "#3a3030" });
-  ctx._addBox(g, 0.024, 0.024, 0.006, bodyW * 0.3, standH + bodyH - 0.12, bodyZ + bodyD / 2 + 0.003, lampMat, false, false);
-  ctx._addBox(g, 0.1, 0.05, 0.004, -bodyW * 0.12, standH + bodyH * 0.42, bodyZ + bodyD / 2 + 0.002, ctx.kit.matMetalDark, false, false);
+  ctx._addBox(g, 0.024, 0.024, 0.006, bodyW * 0.3, bodyH - 0.12, bodyZ + bodyD / 2 + 0.003, lampMat, false, false);
+  ctx._addBox(g, 0.1, 0.05, 0.004, -bodyW * 0.12, bodyH * 0.42, bodyZ + bodyD / 2 + 0.002, ctx.kit.matMetalDark, false, false);
 
   // The cup stands under the spout only while coffee is brewing.
   const cupZ = bodyZ + bodyD / 2 + 0.065;
   const cup = buildCup({ lid: false });
-  cup.position.set(0, standH + 0.012 + 0.04, cupZ);
+  cup.position.set(0, 0.012 + 0.04, cupZ);
   cup.visible = false;
   g.add(cup);
 
@@ -648,7 +641,7 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   for (let i = 0; i < 3; i++) {
     const material = new THREE.MeshBasicMaterial({ color: "#f4f7fa", transparent: true, opacity: 0.5, depthWrite: false });
     const puff = new THREE.Mesh(new THREE.SphereGeometry(0.02 + i * 0.004, 8, 6), material);
-    const baseY = standH + 0.12 + i * 0.05;
+    const baseY = 0.12 + i * 0.05;
     puff.position.set((i - 1) * 0.018, baseY, cupZ);
     steam.add(puff);
     puffs.push({ mesh: puff, mat: material, baseY, vertical: true, phase: i * 0.33 });
@@ -663,7 +656,7 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   };
   setBrewing(false);
 
-  return { liveTarget: null, height: standH + bodyH, setBrewing };
+  return { liveTarget: null, height: bodyH, setBrewing };
 }
 
 // A tall, thin standing mirror in a wooden frame. The glass is only a bright,
@@ -884,49 +877,100 @@ function buildPetBall(ctx, g, targetW, targetD, ghost) {
   };
 }
 
-// A washbasin on a small vanity: a cabinet, a ceramic top with a round bowl, a back splash and a
-// mixer tap. The running water is pre-built (a thin stream and two splash puffs) and only toggled
-// by setRunning, so washing allocates nothing and leaves nothing to dispose beyond the model tree.
-// Residents stand in front of the bowl and face it.
-// Opaque enclosure and roof provide privacy from every camera direction. The
-// sliding door and steam are prebuilt and changed only when a resident arrives.
-function buildShowerBooth(ctx, g, targetW, targetD, ghost, toilet = false) {
-  const w = Math.max(0.42, targetW), d = Math.max(0.42, targetD), h = 1.75;
-  const panel = ctx._stdMat("#b9d3d0", 0.8);
-  const trim = ctx.kit.matStainless;
-  ctx._addRoundedBox(g, w, 0.07, d, 0, 0.035, 0, ctx._stdMat("#eef4f2", 0.5), 0.012);
-  ctx._addBox(g, w, h, 0.035, 0, h / 2 + 0.07, -d / 2, panel);
-  for (const side of [-1, 1]) ctx._addBox(g, 0.035, h, d, side * (w / 2 - 0.0175), h / 2 + 0.07, 0, panel);
-  ctx._addBox(g, w, 0.035, d, 0, h + 0.07, 0, panel);
-  const door = new THREE.Group();
-  ctx._addBox(door, w * 0.49, h, 0.035, -w * 0.245, h / 2 + 0.07, d / 2, panel);
-  ctx._addBox(door, 0.018, 0.2, 0.025, -w * 0.04, 0.9, d / 2 + 0.025, trim);
-  g.add(door);
-  ctx._addBox(g, w * 0.49, h, 0.035, w * 0.255, h / 2 + 0.07, d / 2, panel);
-  if (toilet) {
-    const ceramic = ctx._stdMat("#f6f8f8", 0.35);
-    ctx._addRoundedBox(g, w * 0.45, 0.42, d * 0.5, 0, 0.25, -d * 0.08, ceramic, 0.035);
-    ctx._addRoundedBox(g, w * 0.4, 0.35, d * 0.16, 0, 0.63, -d * 0.34, ceramic, 0.025);
+// Radius is normalized so a hollow ceramic profile can follow a rectangular footprint.
+function addOval(g, material, width, depth, y, z, profile) {
+  const points = profile.map(([radius, height]) => new THREE.Vector2(radius, height));
+  return addMesh(g, new THREE.LatheGeometry(points, 36), material, 0, y, z,
+    { sx: width / 2, sz: depth / 2 });
+}
+
+export function buildBathtub(ctx, g, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, 1.04, 0.75, 0, 0, 0.58);
+  addOval(g, ctx._stdMat("#faf9f5", 0.25), 0.97, 0.64, 0, -0.06, [
+    [0, 0], [0.76, 0], [0.83, 0.025], [0.9, 0.09], [0.99, 0.34],
+    [1, 0.395], [0.98, 0.41], [0.91, 0.41], [0.89, 0.395],
+    [0.85, 0.28], [0.73, 0.12], [0.58, 0.075], [0, 0.075],
+  ]);
+  addMesh(g, new THREE.CircleGeometry(1, 36), ctx._stdMat("#91d6dd", 0.18), 0, 0.335, -0.06,
+    { rx: -Math.PI / 2, sx: 0.425, sy: 0.28 });
+  const steel = ctx.kit.matStainless;
+  ctx._addRoundedBox(g, 0.04, 0.53, 0.04, -0.32, 0.265, -0.36, steel, 0.012);
+  ctx._addRoundedBox(g, 0.04, 0.035, 0.22, -0.32, 0.52, -0.27, steel, 0.01);
+  ctx._addBox(g, 0.03, 0.04, 0.03, -0.32, 0.49, -0.18, steel);
+}
+
+// Keep the existing front approach and towel spot. Characters handle privacy on arrival.
+function bathroomAnchors(w, d) {
+  const inside = { x: 0, y: 0, z: 0, yaw: Math.PI };
+  return {
+    liveTarget: null,
+    residentAnchor: inside,
+    residentSeats: [inside, { ...inside, z: d / 2 + 0.25 }],
+    showerApproach: { x: -w * 0.245, z: d / 2 },
+  };
+}
+
+function buildToilet(ctx, g, w, d) {
+  const china = ctx._stdMat("#f5f6f4", 0.24);
+  const z = d * 0.09;
+  ctx._addRoundedBox(g, w * 0.55, 0.72, d * 0.24, 0, 0.36, -d * 0.34, china, 0.045);
+  ctx._addRoundedBox(g, w * 0.57, 0.035, d * 0.26, 0, 0.72, -d * 0.34, china, 0.012);
+  ctx._addRoundedBox(g, 0.075, 0.009, 0.035, 0, 0.74, -d * 0.34, ctx.kit.matStainless, 0.004);
+  addOval(g, china, w * 0.6, d * 0.73, 0, z, [
+    [0, 0], [0.68, 0], [0.64, 0.12], [0.92, 0.24], [1, 0.33],
+    [1, 0.38], [0.78, 0.38], [0.55, 0.26], [0, 0.22],
+  ]);
+  addOval(g, ctx._stdMat("#ffffff", 0.35), w * 0.63, d * 0.75, 0.385, z, [
+    [0.69, 0], [0.97, 0], [1, 0.018], [0.96, 0.039], [0.71, 0.039], [0.67, 0.02], [0.69, 0],
+  ]);
+  const water = addMesh(g, new THREE.CircleGeometry(1, 28), ctx._stdMat("#88cadc", 0.2),
+    0, 0.304, z, { rx: -Math.PI / 2, sx: w * 0.193, sy: d * 0.235 });
+  const flush = new THREE.Group();
+  for (const x of [-0.06, 0, 0.06]) {
+    addMesh(flush, new THREE.SphereGeometry(0.024, 10, 8), china, x, x ? 0.365 : 0.4, z);
   }
-  const steam = new THREE.Group();
-  steam.visible = false;
-  for (let i = 0; i < 2; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color: toilet ? "#7dc8ed" : "#ffffff", transparent: true, opacity: 0.45, depthWrite: false });
-    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.045 + i * 0.012, 8, 6), mat);
-    puff.position.set((i - 0.5) * 0.12, h + 0.14 + i * 0.06, 0);
-    steam.add(puff);
+  flush.visible = false;
+  g.add(flush);
+  return {
+    ...bathroomAnchors(w, d), height: 0.745,
+    setToiletState(state) {
+      flush.visible = state === "flush";
+      water.position.y = flush.visible ? 0.352 : 0.304;
+    },
+  };
+}
+
+function buildShower(ctx, g, w, d, ghost) {
+  const steel = ctx.kit.matStainless;
+  const graphite = ctx._stdMat("#425462", 0.38);
+  const rear = -d * 0.42;
+  ctx._addRoundedBox(g, w, 0.055, d, 0, 0.0275, 0, ctx._stdMat("#e8efed", 0.5), 0.018);
+  ctx._addBox(g, w * 0.55, 0.006, 0.034, 0, 0.056, -d * 0.26, graphite);
+  ctx._addRoundedBox(g, 0.034, 1.49, 0.034, 0, 0.8, rear, steel, 0.012);
+  ctx._addRoundedBox(g, 0.034, 0.034, -rear + 0.034, 0, 1.53, rear / 2, steel, 0.012);
+  ctx._addRoundedBox(g, w * 0.4, 0.065, 0.07, 0, 0.78, rear, graphite, 0.02);
+  addMesh(g, new THREE.CylinderGeometry(0.12, 0.136, 0.038, 28), graphite, 0, 1.495, 0);
+  const glass = new THREE.MeshStandardMaterial({
+    color: "#91d4df", transparent: true, opacity: 0.24, roughness: 0.12, depthWrite: false,
+  });
+  const edge = w / 2 - 0.014;
+  ctx._addBox(g, 0.016, 1.33, d * 0.86, edge, 0.72, -d * 0.06, glass, false, false);
+  ctx._addBox(g, 0.02, 0.013, d * 0.86, edge, 1.39, -d * 0.06, steel);
+  const spray = new THREE.Group();
+  const water = new THREE.MeshBasicMaterial({ color: "#80d4fd", transparent: true, opacity: 0.65, depthWrite: false });
+  for (let i = 0; i < 7; i++) {
+    const angle = i * Math.PI * 2 / 7;
+    addMesh(spray, new THREE.CylinderGeometry(0.003, 0.006, 1.41, 5), water,
+      Math.cos(angle) * 0.088, 0.77, Math.sin(angle) * 0.088);
+  }
+  for (let i = 0; i < 3; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.45, depthWrite: false });
+    const puff = addMesh(spray, new THREE.SphereGeometry(0.055, 8, 6), mat, (i - 1) * 0.12, 0.15 + i * 0.09, 0.09);
     if (!ghost) ctx.breezeFX?.push({ mesh: puff, mat, baseY: puff.position.y, vertical: true, phase: i * 0.5 });
   }
-  g.add(steam);
-  door.position.x = w * 0.49;
-  return {
-    liveTarget: null, height: h + 0.07,
-    residentAnchor: { x: 0, y: 0, z: 0, yaw: Math.PI },
-    residentSeats: [{ x: 0, y: 0, z: 0, yaw: Math.PI }, { x: 0, y: 0, z: d / 2 + 0.25, yaw: Math.PI }],
-    showerApproach: { x: -w * 0.245, z: d / 2 },
-    setShowering: toilet ? null : (on) => { door.position.x = on ? 0 : w * 0.49; steam.visible = Boolean(on); },
-    setToiletState: toilet ? (state) => { door.position.x = state ? 0 : w * 0.49; steam.visible = state === "flush"; } : null,
-  };
+  spray.visible = false;
+  g.add(spray);
+  return { ...bathroomAnchors(w, d), height: 1.55, setShowering(on) { spray.visible = Boolean(on); } };
 }
 
 function buildWashbasin(ctx, g, targetW, targetD, ghost) {
@@ -935,34 +979,21 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   const counterH = 0.8;
   const topT = 0.035;
   const bowlZ = d * 0.06;
-  const bowlR = Math.min(w, d) * 0.34;
 
   if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
-  // The vanity: a cabinet with two doors and a plinth, under a white ceramic top.
-  const ceramic = ctx._stdMat("#f4f6f7", 0.28, 0.04);
-  ctx._addRoundedBox(g, w * 0.96, counterH - topT - 0.06, d * 0.92, 0, 0.06 + (counterH - topT - 0.06) / 2, 0, ctx.kit.matWoodLight, 0.012);
-  ctx._addBox(g, w * 0.84, 0.06, d * 0.8, 0, 0.03, 0, ctx.kit.matMetalDark);
-  for (const side of [-1, 1]) {
-    ctx._addBox(g, w * 0.4, counterH - topT - 0.14, 0.008, side * w * 0.225, 0.07 + (counterH - topT - 0.14) / 2, d * 0.46 + 0.004, ctx.kit.matWoodMid, false, false);
-    ctx._addBox(g, 0.016, 0.07, 0.012, side * w * 0.05, counterH * 0.7, d * 0.46 + 0.012, ctx.kit.matStainless, false, false);
-  }
-  ctx._addRoundedBox(g, w, topT, d, 0, counterH - topT / 2, 0, ceramic, 0.012);
-  // A low back splash along the wall side.
-  ctx._addRoundedBox(g, w, 0.11, 0.03, 0, counterH + 0.055, -d / 2 + 0.015, ceramic, 0.008);
-
-  // The bowl: a shallow dish sunk into the top, a darker well and a drain.
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(bowlR, bowlR * 0.82, 0.02, 24), ctx._stdMat("#e3eaee", 0.22, 0.04));
-  dish.position.set(0, counterH + 0.001, bowlZ);
-  g.add(dish);
-  const well = new THREE.Mesh(new THREE.CylinderGeometry(bowlR * 0.8, bowlR * 0.7, 0.012, 24), ctx._stdMat("#bcc9d1", 0.3, 0.08));
-  well.position.set(0, counterH + 0.0105, bowlZ);
-  g.add(well);
-  const drain = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12), ctx.kit.matMetalDark);
-  drain.position.set(0, counterH + 0.0175, bowlZ);
-  g.add(drain);
+  const ceramic = ctx._stdMat("#faf9f6", 0.26);
+  const sage = ctx._stdMat("#8ba8a0", 0.62);
+  ctx._addRoundedBox(g, w * 0.95, 0.43, d * 0.91, 0, 0.55, 0, sage, 0.024);
+  ctx._addBox(g, w * 0.91, 0.012, 0.006, 0, 0.55, d * 0.455, ctx.kit.matMetalDark);
+  ctx._addRoundedBox(g, w, topT, d, 0, counterH - topT / 2, 0, ctx.kit.matWoodLight, 0.01);
+  addOval(g, ceramic, w * 0.85, d * 0.66, counterH, bowlZ, [
+    [0, 0], [0.76, 0], [0.92, 0.03], [1, 0.088], [0.99, 0.098],
+    [0.92, 0.098], [0.84, 0.05], [0.65, 0.02], [0, 0.016],
+  ]);
+  addMesh(g, new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12), ctx.kit.matMetalDark, 0, counterH + 0.018, bowlZ);
 
   // The mixer tap: a base, a neck and a spout reaching over the bowl, one lever.
-  const tapZ = -d / 2 + 0.07;
+  const tapZ = -d * 0.39;
   const neckH = 0.14;
   const chrome = ctx.kit.matStainless;
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.03, 14), chrome);
@@ -1007,37 +1038,46 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
 
   return {
     liveTarget: null,
-    height: counterH + 0.16,
+    height: spoutY + 0.009,
     residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI },
     setRunning,
   };
 }
 
-// A small standing thermometer: a wooden plaque on a foot, a glass tube with a bulb and a red
-// column. The column height follows the reading (setReading, in degrees Celsius); with no usable
-// reading the column rests at a neutral height and turns grey. Residents stand in front of it.
+// Thin wall fixtures share a vertical mounting plane. Resident anchors stay on the floor.
+function wallFixture(parent, center, height, depth, back) {
+  const face = new THREE.Group();
+  face.name = "wall-fixture";
+  face.position.set(0, center, -depth / 2 + back);
+  parent.add(face);
+  parent.userData.mount = { center, indicator: center + height / 2 + 0.06 };
+  return face;
+}
+
+// The column follows a fresh reading in degrees Celsius and rests grey otherwise.
 export const THERMOMETER_RANGE = { min: -10, max: 40, neutral: 21 };
 
-function buildThermometer(ctx, g, targetW, targetD, ghost) {
-  const boardH = 0.34;
+function buildThermometer(ctx, parent, depth) {
+  const g = wallFixture(parent, 1.06, 0.37, depth, 0.015);
   const tubeH = 0.24;
-  const tubeY = 0.1;
-  if (!ghost) ctx._addShadowBlob(g, 0.2, 0.16, 0, 0, 0.45);
-  ctx._addRoundedBox(g, 0.14, 0.02, 0.1, 0, 0.01, 0, ctx.kit.matWoodMid, 0.006);
-  ctx._addRoundedBox(g, 0.085, boardH, 0.02, 0, 0.02 + boardH / 2, 0, ctx.kit.matWoodLight, 0.01);
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, tubeH, 10), ctx._stdMat("#eef6fa", 0.2));
-  glass.position.set(0, tubeY + tubeH / 2, 0.014);
+  const tubeY = -0.1;
+  ctx._addRoundedBox(g, 0.125, 0.37, 0.03, 0, 0, 0, ctx.kit.matWoodMid, 0.012);
+  ctx._addRoundedBox(g, 0.105, 0.35, 0.008, 0, 0, 0.015, ctx._stdMat("#fff5df", 0.55), 0.004);
+  // Leave the column visible through the tube, even at the room camera's scale.
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, tubeH, 12),
+    new THREE.MeshStandardMaterial({ color: "#eef6fa", roughness: 0.2, transparent: true, opacity: 0.23, depthWrite: false }));
+  glass.position.set(0, tubeY + tubeH / 2, 0.033);
   g.add(glass);
   const bulbMat = new THREE.MeshStandardMaterial({ color: "#d9473f", roughness: 0.35 });
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 12, 10), bulbMat);
-  bulb.position.set(0, tubeY - 0.004, 0.014);
+  bulb.position.set(0, tubeY - 0.004, 0.033);
   g.add(bulb);
   // The column: a unit-height cylinder, scaled to the reading.
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 1, 8), bulbMat);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1, 10), bulbMat);
   column.castShadow = false;
   g.add(column);
   for (let tick = 0; tick < 6; tick++) {
-    ctx._addBox(g, tick % 5 === 0 ? 0.028 : 0.018, 0.004, 0.004, 0.03, tubeY + 0.02 + tick * 0.04, 0.012, ctx.kit.matMetalDark, false, false);
+    ctx._addBox(g, tick % 5 === 0 ? 0.028 : 0.018, 0.004, 0.004, 0.03, tubeY + 0.02 + tick * 0.04, 0.02, ctx.kit.matMetalDark, false, false);
   }
   const setReading = (celsius) => {
     const usable = Number.isFinite(celsius);
@@ -1046,13 +1086,13 @@ function buildThermometer(ctx, g, targetW, targetD, ghost) {
     const fraction = Math.max(0.04, Math.min(1, (value - THERMOMETER_RANGE.min) / span));
     const height = fraction * (tubeH - 0.02);
     column.scale.set(1, height, 1);
-    column.position.set(0, tubeY + height / 2, 0.014);
+    column.position.set(0, tubeY + height / 2, 0.033);
     bulbMat.color.set(usable ? "#d9473f" : "#9aa1a8");
   };
   setReading(null);
   return {
     liveTarget: { kind: "thermometer", setReading },
-    height: 0.02 + boardH,
+    height: 1.245,
     residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI },
   };
 }
@@ -1061,7 +1101,6 @@ function buildThermometer(ctx, g, targetW, targetD, ghost) {
 // One model serves both roles; the scene colors the light by the bound entity's device class and
 // shows the mist only while a real humidifier is on. Nothing here is ever switched by a resident.
 function buildHumidifier(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.5);
   ctx._addRoundedBox(g, 0.26, 0.36, 0.22, 0, 0.18, 0, ctx._stdMat("#f1f3f4", 0.46), 0.05);
   ctx._addBox(g, 0.24, 0.02, 0.2, 0, 0.012, 0, ctx.kit.matMetalDark, false, false);
   const tank = new THREE.Mesh(
@@ -1194,6 +1233,59 @@ function buildCirculator(ctx, g, targetW, targetD, ghost) {
     height: 0.4,
     residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
   };
+}
+
+// The controller displays the two temperatures in the bound climate's own unit.
+function buildThermostat(ctx, parent, depth, ghost) {
+  const g = wallFixture(parent, 1.04, 0.285, depth, 0.0525);
+  g.position.y = 0;
+  const shell = ctx._stdMat("#f6f4ef", 0.4);
+  const ink = ctx.kit.matMetalDark;
+  ctx._addRoundedBox(g, 0.35, 0.285, 0.065, 0, 1.04, -0.02, shell, 0.022);
+  ctx._addRoundedBox(g, 0.302, 0.152, 0.018, 0, 1.078, 0.014, ink, 0.008);
+  for (const x of [-0.102, 0.102]) {
+    ctx._addBox(g, 0.045, 0.008, 0.006, x, 0.951, 0.015, ink);
+  }
+  ctx._addBox(g, 0.008, 0.044, 0.006, 0.102, 0.951, 0.015, ink);
+  const lamp = new THREE.MeshBasicMaterial({ color: "#869299" });
+  addMesh(g, new THREE.CylinderGeometry(0.015, 0.015, 0.008, 16), lamp, 0, 0.951, 0.015, { rx: Math.PI / 2 });
+  let texture;
+  if (!ghost && typeof document !== "undefined") {
+    const canvas = document.createElement("canvas");
+    canvas.width = 384;
+    canvas.height = 180;
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const display = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+    display.addEventListener("dispose", () => texture.dispose());
+    addMesh(g, new THREE.PlaneGeometry(0.29, 0.136), display, 0, 1.078, 0.025);
+  }
+  let previous;
+  const degrees = value => Number.isFinite(value) ? Number(value.toFixed(1)) + "°" : "--";
+  function setClimate(binding) {
+    const connected = binding?.domain === "climate" && !["unknown", "unavailable"].includes(binding.state);
+    const heating = connected && !["off", "cool", "fan_only", "dry"].includes(binding.state)
+      && binding.hvac_action === "heating";
+    lamp.color.set(heating ? "#ff7d36" : connected && binding.state !== "off" ? "#74daca" : "#869299");
+    if (!texture) return;
+    const current = degrees(connected ? binding.current_temperature : null);
+    const target = degrees(connected ? binding.temperature : null);
+    const key = current + "/" + target;
+    if (previous === key) return;
+    previous = key;
+    const pen = texture.image.getContext("2d");
+    pen.clearRect(0, 0, 384, 180);
+    pen.textAlign = "center";
+    pen.fillStyle = "#f4fffc";
+    pen.font = "bold 100px sans-serif";
+    pen.fillText(current, 192, 99);
+    pen.fillStyle = "#9fdad7";
+    pen.font = "bold 53px sans-serif";
+    pen.fillText("→ " + target, 192, 161);
+    texture.needsUpdate = true;
+  }
+  setClimate(null);
+  return { height: 1.183, liveTarget: { kind: "thermostat", setClimate, lamp } };
 }
 
 // An electric space heater: a boxy cream body on two feet with a front grille whose bars glow orange
@@ -1370,49 +1462,49 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
   };
 }
 
-// A small water purifier: a slim tower with a tank window, two taps and a drip tray. It has no
-// useful live state and is only a virtual spot: residents drink from it when it is there.
+// Single-spout dispenser with a recessed cup bay.
 function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.3, 0, 0, 0.5);
-  ctx._addRoundedBox(g, 0.2, 0.34, 0.2, 0, 0.17, 0, ctx._stdMat("#f1f3f4", 0.46), 0.04);
-  ctx._addBox(g, 0.18, 0.1, 0.012, 0, 0.27, 0.102, ctx._stdMat("#bfe6f5", 0.2), false, false);
-  for (const [side, color] of [[-1, "#4a9fdc"], [1, "#e0654f"]]) {
-    ctx._addBox(g, 0.028, 0.022, 0.04, side * 0.04, 0.17, 0.115, ctx._stdMat(color, 0.5), false, false);
-  }
-  ctx._addBox(g, 0.19, 0.012, 0.07, 0, 0.08, 0.12, ctx.kit.matMetalDark, false, false);
+  const shell = ctx._stdMat("#f7f4ec", 0.38);
+  const inset = ctx._stdMat("#344650", 0.42);
+  ctx._addRoundedBox(g, 0.23, 0.44, 0.17, 0, 0.22, -0.058, shell, 0.025);
+  ctx._addRoundedBox(g, 0.23, 0.145, 0.29, 0, 0.375, 0, shell, 0.023);
+  ctx._addRoundedBox(g, 0.17, 0.26, 0.012, 0, 0.172, 0.028, inset, 0.005);
+  ctx._addRoundedBox(g, 0.22, 0.045, 0.29, 0, 0.023, 0, shell, 0.012);
+  ctx._addRoundedBox(g, 0.17, 0.009, 0.104, 0, 0.049, 0.086, inset, 0.004);
+  ctx._addRoundedBox(g, 0.116, 0.045, 0.008, 0, 0.375, 0.145, inset, 0.004);
+  ctx._addBox(g, 0.065, 0.008, 0.004, 0, 0.375, 0.15, ctx._stdMat("#69d6fc", 0.2));
+  addMesh(g, new THREE.CylinderGeometry(0.025, 0.016, 0.046, 14), inset, 0, 0.28, 0.09);
   const fill = new THREE.Group();
   const cup = buildCup({ lid: false, liquid: "#7ac7f2" });
-  cup.scale.setScalar(0.64);
-  const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.035, 8), ctx._stdMat("#7ac7f2", 0.2));
-  stream.position.y = 0.036;
-  fill.add(cup, stream);
-  fill.position.set(-0.04, 0.112, 0.134);
+  fill.add(cup);
+  addMesh(fill, new THREE.CylinderGeometry(0.005, 0.005, 0.128, 8), ctx._stdMat("#7ac7f2", 0.2), 0, 0.1, 0);
+  fill.position.set(0, 0.093, 0.09);
   fill.visible = false;
   g.add(fill);
   g.userData.fillCup = fill;
   return {
-    height: 0.34,
+    height: 0.4475,
     residentAnchor: { x: 0, y: 0, z: 0.36, yaw: Math.PI },
   };
 }
 
 // Notice objects (O-11d). They only show what a bound entity says (a ring, mail, an event, an alarm
 // time, a low battery) and residents react to them; nothing here is ever switched or sent anywhere.
-// A tiny intercom post: a plate, a slim post and a head with a lens and a round button that lights up
-// for a while after the bound doorbell rings (setRinging).
-function buildDoorbell(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.3, 0, 0, 0.45);
-  ctx._addRoundedBox(g, 0.2, 0.025, 0.2, 0, 0.0125, 0, ctx.kit.matWoodMid, 0.008);
-  ctx._addBox(g, 0.045, 0.3, 0.045, 0, 0.175, 0, ctx.kit.matMetalDark);
-  ctx._addRoundedBox(g, 0.13, 0.17, 0.055, 0, 0.36, 0, ctx._stdMat("#e9e4da", 0.5), 0.02);
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 12), ctx.kit.matMetalDark);
-  lens.rotation.x = Math.PI / 2;
-  lens.position.set(0, 0.405, 0.03);
-  g.add(lens);
+// Video doorbell with a recessed lens and a ring that lights up on a recent press.
+function buildDoorbell(ctx, parent, depth) {
+  const g = wallFixture(parent, 1.02, 0.26, depth, 0.0275);
+  const dark = ctx.kit.matMetalDark;
+  ctx._addRoundedBox(g, 0.14, 0.26, 0.055, 0, 0, 0, ctx._stdMat("#f1f0eb", 0.45), 0.022);
+  ctx._addRoundedBox(g, 0.117, 0.106, 0.014, 0, 0.056, 0.026, dark, 0.007);
+  addMesh(g, new THREE.CylinderGeometry(0.031, 0.031, 0.009, 24), ctx.kit.matStainless,
+    0, 0.056, 0.035, { rx: Math.PI / 2 });
+  addMesh(g, new THREE.CylinderGeometry(0.023, 0.023, 0.008, 24), ctx._stdMat("#142839", 0.13),
+    0, 0.056, 0.04, { rx: Math.PI / 2 });
+  addMesh(g, new THREE.TorusGeometry(0.036, 0.005, 8, 24), dark, 0, -0.055, 0.028);
   const buttonMat = new THREE.MeshStandardMaterial({ color: "#c9d0d4", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 16), buttonMat);
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.014, 24), buttonMat);
   button.rotation.x = Math.PI / 2;
-  button.position.set(0, 0.34, 0.032);
+  button.position.set(0, -0.055, 0.032);
   g.add(button);
   const setRinging = (on) => {
     buttonMat.color.set(on ? "#ffd27a" : "#c9d0d4");
@@ -1421,7 +1513,7 @@ function buildDoorbell(ctx, g, targetW, targetD, ghost) {
   };
   return {
     liveTarget: { kind: "doorbell", setRinging },
-    height: 0.45,
+    height: 1.15,
     residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI },
   };
 }
@@ -1451,22 +1543,23 @@ function buildMailbox(ctx, g, targetW, targetD, ghost) {
   };
 }
 
-// A standing wall calendar: a board on an easel foot with a red header and a grid of days. A marker
-// glows on one day while the bound calendar has an event happening now (setBusy). No dates or text.
-function buildWallCalendar(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.46, 0.2, 0, 0, 0.45);
-  const board = ctx._stdMat("#f4f1ea", 0.8);
-  ctx._addBox(g, 0.34, 0.02, 0.12, 0, 0.01, 0, ctx.kit.matWoodMid);
-  ctx._addBox(g, 0.34, 0.34, 0.02, 0, 0.19, 0, board);
-  ctx._addBox(g, 0.34, 0.07, 0.024, 0, 0.325, 0, ctx._stdMat("#cf5c4f", 0.7), false, false);
+// A bound event highlights one day without disclosing its title or date.
+function buildWallCalendar(ctx, parent, depth) {
+  const g = wallFixture(parent, 1.08, 0.41, depth, 0.011);
+  const paper = ctx._stdMat("#faf6ee", 0.8);
+  ctx._addRoundedBox(g, 0.38, 0.38, 0.02, 0, 0, 0, paper, 0.009);
+  ctx._addRoundedBox(g, 0.38, 0.08, 0.024, 0, 0.15, 0.002, ctx._stdMat("#cf5c4f", 0.7), 0.008);
+  for (const x of [-0.12, -0.04, 0.04, 0.12]) {
+    ctx._addRoundedBox(g, 0.015, 0.055, 0.018, x, 0.178, 0.013, ctx.kit.matMetalDark, 0.006);
+  }
   const cell = ctx._stdMat("#cfd6db", 0.8);
-  for (let row = 0; row < 3; row++) {
-    for (let column = 0; column < 4; column++) {
-      ctx._addBox(g, 0.058, 0.05, 0.004, -0.108 + column * 0.072, 0.245 - row * 0.07, 0.012, cell, false, false);
+  const markMat = new THREE.MeshStandardMaterial({ color: "#cfd6db", roughness: 0.5 });
+  for (let row = 0; row < 4; row++) {
+    for (let column = 0; column < 7; column++) {
+      const mat = row === 1 && column === 4 ? markMat : cell;
+      ctx._addBox(g, 0.035, 0.044, 0.004, (column - 3) * 0.048, 0.06 - row * 0.065, 0.012, mat, false, false);
     }
   }
-  const markMat = new THREE.MeshStandardMaterial({ color: "#cfd6db", emissive: "#000000", emissiveIntensity: 0, roughness: 0.5 });
-  ctx._addBox(g, 0.058, 0.05, 0.006, 0.036, 0.175, 0.014, markMat, false, false);
   const setBusy = (on) => {
     markMat.color.set(on ? "#ffd27a" : "#cfd6db");
     markMat.emissive.set(on ? "#ffb23e" : "#000000");
@@ -1474,7 +1567,7 @@ function buildWallCalendar(ctx, g, targetW, targetD, ghost) {
   };
   return {
     liveTarget: { kind: "wall_calendar", setBusy },
-    height: 0.36,
+    height: 1.285,
     residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
   };
 }
@@ -1482,7 +1575,6 @@ function buildWallCalendar(ctx, g, targetW, targetD, ghost) {
 // A twin-bell alarm clock on little feet: a round face, two bells and two hands. The face lights up
 // for a few minutes after the bound alarm time (setRinging).
 function buildAlarmClock(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.3, 0.2, 0, 0, 0.45);
   const body = ctx._stdMat("#d9534f", 0.5);
   const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.07, 24), body);
   shell.rotation.x = Math.PI / 2;
@@ -1547,7 +1639,6 @@ function buildUmbrellaStand(ctx, g, targetW, targetD, ghost) {
 // A battery box: a small cabinet with a drawer and a battery sign. Its light turns red while any
 // battery in the home is low (setLow); which one is never shown.
 function buildBatteryBox(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.38, 0.32, 0, 0, 0.45);
   ctx._addRoundedBox(g, 0.28, 0.3, 0.22, 0, 0.17, 0, ctx.kit.matWoodLight, 0.02);
   for (const side of [-1, 1]) ctx._addBox(g, 0.03, 0.02, 0.03, side * 0.11, 0.01, 0.07, ctx.kit.matMetalDark, false, false);
   ctx._addBox(g, 0.22, 0.12, 0.012, 0, 0.17, 0.114, ctx.kit.matWoodMid, false, false);
@@ -1569,25 +1660,19 @@ function buildBatteryBox(ctx, g, targetW, targetD, ghost) {
   };
 }
 
-// A smart-home panel: a tablet tilted back on a slim stand, its screen a few colored tiles.
-function buildSmartPanel(ctx, g, targetW, targetD, ghost) {
-  if (!ghost) ctx._addShadowBlob(g, 0.38, 0.22, 0, 0, 0.45);
-  ctx._addRoundedBox(g, 0.22, 0.025, 0.12, 0, 0.0125, 0, ctx.kit.matMetalDark, 0.008);
-  ctx._addBox(g, 0.04, 0.24, 0.04, 0, 0.14, 0, ctx.kit.matStainless);
-  const tablet = new THREE.Group();
-  tablet.position.set(0, 0.4, 0.03);
-  tablet.rotation.x = -0.12;
-  g.add(tablet);
-  ctx._addRoundedBox(tablet, 0.34, 0.24, 0.028, 0, 0, 0, ctx._stdMat("#2b2f35", 0.4), 0.012);
+// The flush-mounted display shows the room temperature and four status tiles.
+function buildSmartPanel(ctx, parent, depth, ghost) {
+  const tablet = wallFixture(parent, 1.04, 0.27, depth, 0.014);
+  ctx._addRoundedBox(tablet, 0.37, 0.27, 0.028, 0, 0, 0, ctx._stdMat("#2b2f35", 0.4), 0.012);
   const screen = new THREE.MeshStandardMaterial({ color: "#25374a", emissive: "#1d4d73", emissiveIntensity: 0.55, roughness: 0.3 });
-  ctx._addBox(tablet, 0.3, 0.2, 0.004, 0, 0, 0.015, screen, false, false);
+  ctx._addBox(tablet, 0.33, 0.22, 0.004, 0, 0, 0.015, screen, false, false);
   const tiles = ["#ffd27a", "#7dd69b", "#74c7ec", "#f2a1b3"];
   tiles.forEach((color, index) => {
     const tile = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.4 });
     ctx._addBox(tablet, 0.058, 0.058, 0.004, -0.095 + index * 0.0635, 0.045, 0.0185, tile, false, false);
   });
   ctx._addBox(tablet, 0.26, 0.05, 0.004, 0, -0.05, 0.0185, ctx._stdMat("#5b7a99", 0.4), false, false);
-  if (typeof document === "undefined") return { liveTarget: null, height: 0.54, residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI } };
+  if (ghost || typeof document === "undefined") return { liveTarget: null, height: 1.175, residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI } };
   const canvas = document.createElement("canvas");
   canvas.width = 256; canvas.height = 64;
   const context = canvas.getContext("2d");
@@ -1610,7 +1695,7 @@ function buildSmartPanel(ctx, g, targetW, targetD, ghost) {
   setTemperature(null);
   return {
     liveTarget: { kind: "smart_panel", setTemperature },
-    height: 0.54,
+    height: 1.175,
     residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
   };
 }
@@ -2030,7 +2115,46 @@ function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
   return { liveTarget, height };
 }
 
-export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, lightColor = "#ffbe6f" } = {}) {
+// A surface and its item share one placement footprint. Keep animation coordinates
+// local to the item, and keep the approach anchor on the floor.
+const TABLETOP_HEIGHTS = new Map([
+  ["water_purifier", 0.52], ["turntable", 0.46], ["game_console", 0.39],
+  ["alarm_clock", 0.42], ["coffee_machine", 0.46],
+  ["humidifier", 0.34], ["battery_box", 0.37],
+  ...FOOD_KINDS.filter(kind => kind !== "oven").map(kind => [kind, 0.52]),
+]);
+
+function addStand(ctx, g, w, d, h, ghost) {
+  if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
+  const top = 0.023;
+  const leg = 0.019;
+  const frame = ctx._stdMat("#565b5c", 0.52, 0.16);
+  ctx._addRoundedBox(g, w, top, d, 0, h - top / 2, 0, ctx.kit.matWoodLight, 0.008);
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      ctx._addBox(g, leg, h - top, leg, x * (w / 2 - 0.032), (h - top) / 2, z * (d / 2 - 0.032), frame);
+    }
+  }
+}
+
+export function buildFurnitureModel(ctx, g, kind, targetW, targetD, options = {}) {
+  const height = TABLETOP_HEIGHTS.get(kind);
+  if (!height) return buildItem(ctx, g, kind, targetW, targetD, options);
+  const item = new THREE.Group();
+  item.position.y = height;
+  item.name = "tabletop";
+  // Leave a slim rim around the appliance without enlarging its saved footprint.
+  const width = Math.max(0.3, targetW);
+  const depth = Math.max(0.31, targetD);
+  const built = buildItem(ctx, item, kind, targetW, targetD, options);
+  item.scale.set(0.93, 1, 0.93);
+  Object.assign(g.userData, item.userData);
+  g.add(item);
+  addStand(ctx, g, width, depth, height, options.ghost);
+  return { ...built, height: built.height + height };
+}
+
+function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, lightColor = "#ffbe6f" }) {
   if (!FURNITURE_KIND_SET.has(kind)) return null;
   if (kind === "sofa") return buildSofa(ctx, g, targetW, targetD, ghost);
   if (kind === "chair") return buildChair(ctx, g, targetW, targetD, ghost);
@@ -2040,13 +2164,14 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "computer") return buildComputer(ctx, g, targetW, targetD, ghost);
   if (kind === "coffee_machine") return buildCoffeeMachine(ctx, g, targetW, targetD, ghost);
   if (kind === "full_length_mirror") return buildFullLengthMirror(ctx, g, targetW, targetD, ghost);
-  if (kind === "toilet") return buildShowerBooth(ctx, g, targetW, targetD, ghost, true);
-  if (kind === "shower_booth") return buildShowerBooth(ctx, g, targetW, targetD, ghost);
+  if (kind === "toilet") return buildToilet(ctx, g, targetW, targetD);
+  if (kind === "shower_booth") return buildShower(ctx, g, targetW, targetD, ghost);
   if (kind === "washbasin") return buildWashbasin(ctx, g, targetW, targetD, ghost);
-  if (kind === "thermometer") return buildThermometer(ctx, g, targetW, targetD, ghost);
+  if (kind === "thermometer") return buildThermometer(ctx, g, targetD);
   if (kind === "humidifier") return buildHumidifier(ctx, g, targetW, targetD, ghost);
   if (kind === "fan") return buildFan(ctx, g, targetW, targetD, ghost);
   if (kind === "circulator") return buildCirculator(ctx, g, targetW, targetD, ghost);
+  if (kind === "thermostat") return buildThermostat(ctx, g, targetD, ghost);
   if (kind === "heater") return buildHeater(ctx, g, targetW, targetD, ghost);
   if (kind === "electric_blanket") return buildElectricBlanket(ctx, g, targetW, targetD, ghost);
   if (kind === "charging_station") return buildChargingStation(ctx, g, targetW, targetD, ghost);
@@ -2055,28 +2180,28 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, { lit = true
   if (kind === "dishwasher") return buildDishwasher(ctx, g, targetW, targetD, ghost);
   if (FOOD_KINDS.includes(kind)) return buildKitchen(ctx, g, kind, targetW, targetD);
   if (kind === "water_purifier") return buildWaterPurifier(ctx, g, targetW, targetD, ghost);
-  if (kind === "doorbell") return buildDoorbell(ctx, g, targetW, targetD, ghost);
+  if (kind === "doorbell") return buildDoorbell(ctx, g, targetD);
   if (kind === "mailbox") return buildMailbox(ctx, g, targetW, targetD, ghost);
-  if (kind === "wall_calendar") return buildWallCalendar(ctx, g, targetW, targetD, ghost);
+  if (kind === "wall_calendar") return buildWallCalendar(ctx, g, targetD);
   if (kind === "alarm_clock") return buildAlarmClock(ctx, g, targetW, targetD, ghost);
   if (kind === "umbrella_stand") return buildUmbrellaStand(ctx, g, targetW, targetD, ghost);
   if (kind === "battery_box") return buildBatteryBox(ctx, g, targetW, targetD, ghost);
-  if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetW, targetD, ghost);
+  if (kind === "smart_panel") return buildSmartPanel(ctx, g, targetD, ghost);
   if (kind === "pet_bowl") return buildPetBowl(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (["piano", "guitar", "easel", "aquarium", "planter_box"].includes(kind)) return buildHobby(ctx, g, kind, targetW, targetD);
   if (kind === "turntable") {
     const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);
     const cabinet = ctx._stdMat("#a47752", 0.9), black = ctx._stdMat("#263138", 0.7);
-    ctx._addRoundedBox(g, w, 0.3, d, 0, 0.15, 0, cabinet, 0.01);
+    ctx._addRoundedBox(g, w, 0.065, d, 0, 0.0325, 0, cabinet, 0.01);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.012, 32), black);
-    disc.position.set(-w * 0.12, 0.31, 0); g.add(disc); g.userData.turntableDisc = disc;
+    disc.position.set(-w * 0.12, 0.072, 0); g.add(disc); g.userData.turntableDisc = disc;
     const label = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.014, 16), ctx._stdMat("#dc9571", 0.8));
     disc.add(label);
     const mark = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), ctx._stdMat("#eee3c8", 0.8));
     mark.position.set(0.075, 0.008, 0); disc.add(mark);
-    ctx._addRoundedBox(g, 0.015, 0.012, 0.17, w * 0.3, 0.32, 0, ctx._stdMat("#c7c4b7", 0.7), 0.003);
-    return { liveTarget: null, height: 0.33, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.24, yaw: Math.PI } };
+    ctx._addRoundedBox(g, 0.015, 0.012, 0.17, w * 0.3, 0.084, 0, ctx._stdMat("#c7c4b7", 0.7), 0.003);
+    return { liveTarget: null, height: 0.09, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.24, yaw: Math.PI } };
   }
   if (HOUSEWORK_KINDS.includes(kind)) return buildHousework(ctx, g, kind, targetW, targetD);
   if (kind === "shoe_cabinet") {

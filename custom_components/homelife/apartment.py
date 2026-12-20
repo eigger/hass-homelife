@@ -98,12 +98,14 @@ FURNITURE_SIZES = {
     "kitchen_counter": (56, 18),
     "tv": (38, 16),
     "air_conditioner": (22, 16),
+    "wall_air_conditioner": (32, 9),
     "air_purifier": (16, 16),
     "thermometer": (6, 6),
     "humidifier": (12, 12),
     "fan": (14, 14),
     "circulator": (12, 12),
     "heater": (14, 12),
+    "thermostat": (12, 4),
     "electric_blanket": (26, 30),
     "charging_station": (12, 12),
     "robot_vacuum": (14, 14),
@@ -711,28 +713,51 @@ class Apartment:
                     ok = False
                     break
             if ok:
+                # Remount on a copy before checking bounds. Shrinking a room
+                # changes the percentage inset needed at its new wall.
+                from .wall_mount import remount_fixtures
+
+                preview = replace(
+                    self,
+                    spaces={**self.spaces, room_id: cand},
+                    doors=next_doors,
+                    furniture={
+                        key: replace(value) for key, value in self.furniture.items()
+                    },
+                )
+                preview._prune_invalid_openings()
+                remount_fixtures(preview, placed_lamp)
                 for item in chain(
                     self.furniture.values(), (placed_lamp,) if placed_lamp else ()
                 ):
                     if item.room_id != room_id:
                         continue
-                    placement = (
+                    moved = preview.furniture.get(item.id, item)
+                    error = preview._furniture_position_error(
+                        cand,
+                        moved.kind,
+                        moved.x,
+                        moved.y,
+                        preview.rotations.get(item.id, 0),
+                        item.id,
+                        placed_lamp,
+                    )
+                    if error and error != self._furniture_position_error(
+                        space,
                         item.kind,
                         item.x,
                         item.y,
                         self.rotations.get(item.id, 0),
                         item.id,
-                    )
-                    error = self._furniture_position_error(
-                        cand, *placement, placed_lamp
-                    )
-                    if error and error != self._furniture_position_error(
-                        space, *placement, placed_lamp
+                        placed_lamp,
                     ):
                         raise HomeAssistantError(error)
                 self._validate_space_change({**self.spaces, room_id: cand}, next_doors)
                 self.spaces[room_id] = cand
                 self.doors = next_doors
+                self.rotations = preview.rotations
+                for key, moved in preview.furniture.items():
+                    self.furniture[key].x, self.furniture[key].y = moved.x, moved.y
                 self._prune_invalid_openings()
                 return
         raise HomeAssistantError("room_overlap")

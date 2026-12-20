@@ -63,8 +63,24 @@ test("thermometer column follows a usable reading and rests grey at neutral with
   const g = new THREE.Group();
   const built = buildFurnitureModel(ctx, g, "thermometer", 0.14, 0.12, {});
   assert.equal(built.liveTarget.kind, "thermometer");
-  const column = g.children.find((node) => node.isMesh && node.geometry.parameters?.radiusTop === 0.0055);
+  const parts = g.getObjectByName("wall-fixture").children;
+  const tube = parts.find(node => node.geometry?.type === "CylinderGeometry" && node.material.transparent);
+  assert.ok(tube && tube.material.opacity < 0.5 && !tube.material.depthWrite);
+  const column = parts.find(node => node.geometry?.type === "CylinderGeometry" && node !== tube);
   assert.ok(column, "column");
+  ctx.furnitureLiveTargets = new Map([["t", { target: built.liveTarget }]]);
+  ctx._roomIsLit = () => true;
+  const sync = reading => ctx._syncFurnitureLiveEffects({ bindings: {
+    "furniture:t": reading && { domain: "sensor", reading },
+  } }, {});
+  sync({ value: 30, stale: false });
+  assert.equal(column.material.color.getHex(), 0xd9473f);
+  const hot = column.scale.y;
+  for (const reading of [{ value: null, stale: true }, null]) {
+    sync(reading);
+    assert.equal(column.material.color.getHex(), 0x9aa1a8);
+    assert.ok(column.scale.y < hot);
+  }
   const height = (value) => { built.liveTarget.setReading(value); return column.scale.y; };
   assert.ok(height(30) > height(20));
   assert.ok(height(20) > height(5));
@@ -117,4 +133,47 @@ test("a thermometer reading too old to show says so; fresh and plain states stay
   assert.match(view.formatEntityState({ domain: "sensor", state: "22.4", unit: "°C", reading: { value: null, stale: true } }), /outdated/);
   assert.equal(view.formatEntityState({ domain: "sensor", state: "22.4", unit: "°C", reading: { value: 22.4, stale: false } }), "22.4 °C");
   assert.equal(view.formatEntityState({ domain: "sensor", state: "22.4", unit: "°C" }), "22.4 °C");
+});
+
+test("both AC models share live climate effects but mount at different heights", () => {
+  for (const kind of ["air_conditioner", "wall_air_conditioner"]) {
+    assert.ok(OBJECT_CATEGORIES.appliances.includes(kind));
+    const ctx = context();
+    const g = ctx._buildFurnitureItem(new THREE.Group(), kind, 0, 0, 0.96, 0.27, true, false, undefined, { domain: "climate", state: "cool" });
+    const target = g.userData.liveTarget;
+    assert.equal(target.kind, "air_conditioner");
+    assert.equal(target.breezeGroup.visible, true);
+    assert.equal(new THREE.Box3().setFromObject(g).min.y > 1, kind === "wall_air_conditioner");
+    ctx.furnitureLiveTargets = new Map([["ac", { target }]]);
+    for (const [state, action, visible] of [["cool", "idle", false], ["heat", "heating", true],
+      ["heat", "off", false], ["cool", "cooling", true], ["off", null, false]]) {
+      const binding = { domain: "climate", state, hvac_action: action };
+      ctx._syncFurnitureLiveEffects({ bindings: { "furniture:ac": binding } }, {});
+      assert.equal(target.breezeGroup.visible, visible);
+    }
+  }
+});
+
+test("tabletop objects stand above the floor while anchors and shadows stay down", () => {
+  for (const kind of ["water_purifier", "coffee_machine", "turntable", "alarm_clock", "game_console",
+    "battery_box", "humidifier", "toaster", "rice_cooker", "microwave", "induction", "fruit_basket"]) {
+    const g = new THREE.Group();
+    const built = buildFurnitureModel(context(), g, kind, 0.36, 0.32);
+    const item = g.getObjectByName("tabletop");
+    const bottom = new THREE.Box3().setFromObject(item).min.y;
+    assert.ok(bottom >= 0.3 && Math.abs(bottom - item.position.y) < 0.003, kind);
+    const stand = g.children.filter(child => child.isMesh && !child.userData.floorShadow);
+    assert.equal(stand.length, 5, kind);
+    const legs = stand.filter(child => new THREE.Box3().setFromObject(child).min.y < 0.01);
+    assert.equal(legs.length, 4, kind);
+    for (const leg of legs) {
+      const size = new THREE.Box3().setFromObject(leg).getSize(new THREE.Vector3());
+      assert.ok(size.x < 0.025 && size.z < 0.025, kind);
+    }
+    assert.ok(g.children.some(child => child.userData.floorShadow), kind);
+    assert.ok(new THREE.Box3().setFromObject(g).min.y < 0.01, kind);
+    if (built.residentAnchor) assert.equal(built.residentAnchor.y, 0, kind);
+    if (kind === "turntable") assert.equal(g.userData.turntableDisc.parent, item);
+    if (kind === "water_purifier") assert.equal(g.userData.fillCup.parent, item);
+  }
 });

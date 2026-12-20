@@ -173,3 +173,18 @@ test("each notice reaction differs from standing still, even without motion", ()
   applyCharacterMotion(door, { activity: "answer_door", motion: false });
   assert.notEqual(door.arms[1].rotation.x, door.arms[0].rotation.x);
 });
+
+test("wall fixtures have no floor stand and keep their status markers above the face", () => {
+  for (const kind of ["thermometer", "doorbell", "wall_calendar", "smart_panel"]) {
+    for (const ghost of [false, true]) {
+      const g = new THREE.Group();
+      const model = buildFurnitureModel(context(), g, kind, 0.42, 0.18, { ghost });
+      const bounds = new THREE.Box3().setFromObject(g);
+      assert.ok(bounds.min.y > 0.8 && bounds.max.y < g.userData.mount.indicator, kind);
+      assert.ok(bounds.min.y < g.userData.mount.center && bounds.max.y > g.userData.mount.center, kind);
+      assert.ok(Math.abs(bounds.min.z + 0.09) < 0.003 && bounds.max.z < 0, kind);
+      assert.equal(model.residentAnchor.y, 0);
+      assert.equal(g.children.length, 1);
+    }
+  }
+});

@@ -1,7 +1,9 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
 import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
-import { bindingIndicatorColor } from "./furniture.js";
+import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
+export { edgesFor } from "./wall-mount.js";
+import { bindingIndicatorColor, syncAirConditioner } from "./furniture.js";
 import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
 import { syncPaper } from "./paper.js";
 import { syncParcel } from "./parcel.js";
@@ -10,45 +12,15 @@ import { syncRobotVacuums } from "./robot-vacuum.js";
 import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
 
 const CURB_H = 0.14;
+const MOUNT_HEIGHTS = {
+  wall_air_conditioner: { center: 1.32, indicator: 1.525 },
+  thermostat: { center: 1.04, indicator: 1.245 },
+};
 
 // Keep the floor wash subtle and limit overlapping pools of ceiling light.
 function ceilingOutput(strength, count) {
   const level = strength / Math.sqrt(count);
   return { intensity: 2.85 * level, wash: 0.09 * level };
-}
-
-export function edgesFor(spaces) {
-  const edges = new Map();
-  for (const room of spaces) {
-    const { x, y, width, height } = room;
-    for (const [axis, fixed, start, length, rear] of [
-      ["horizontal", y, x, width, true],
-      ["horizontal", y + height, x, width, false],
-      ["vertical", x, y, height, true],
-      ["vertical", x + width, y, height, false],
-    ]) {
-      for (let index = 0; index < length; index++) {
-        const along = start + index;
-        const key = `${axis},${fixed},${along}`;
-        const existing = edges.get(key);
-        if (existing) existing.shared = true;
-        else edges.set(key, { axis, fixed, along, rear, index, room, shared: false });
-      }
-    }
-  }
-  for (const edge of edges.values()) {
-    if (edge.shared) continue;
-    if (edge.axis === "horizontal" && edge.rear) {
-      edge.occluded = spaces.some((s) => s.y < edge.fixed && s.x + s.width > edge.along - 0.5 && s.x < edge.along + 1.5);
-    } else if (edge.axis === "vertical") {
-      edge.occluded = spaces.some((s) =>
-        edge.rear
-          ? s.x < edge.fixed && s.y + s.height > edge.along - 0.5 && s.y < edge.along + 1.5
-          : s.x >= edge.fixed && s.y + s.height > edge.along - 0.5 && s.y < edge.along + 1.5
-      );
-    }
-  }
-  return [...edges.values()];
 }
 
 // The share of a full pet bowl (0..1) the saved level stands for; no level means full.
@@ -276,6 +248,7 @@ export class SceneRoomMethods {
     }
 
     // Dynamic walls, doorways, windows, patio & entrance doors driven purely by saved world.doors + world.openings
+    const wallCells = new Map();
     const allDoors = world.doors ?? [];
     const doorSpans = new Map();
     for (const edge of edges) {
@@ -292,7 +265,11 @@ export class SceneRoomMethods {
       const cutaway = { axis, shared, rear, fixed: fixed - (horizontal ? cz : cx), along: along - (horizontal ? cx : cz) };
       const addWall = (length, x, z) => {
         const group = this._addSolidRun(this.houseRoot, length, x, z, axis, height, wallMaterial);
-        if (group) this.cutawayWalls.push({ group, edge: cutaway, snow: null });
+        if (group) {
+          const wall = { group, edge: cutaway, snow: null, fixtures: [] };
+          this.cutawayWalls.push(wall);
+          wallCells.set(cellKey, wall);
+        }
       };
 
       if (opening?.kind === "entry_door" && !shared) {
@@ -567,15 +544,23 @@ export class SceneRoomMethods {
       const size = world.furniture_sizes?.[item.kind];
       if (!space || !size) continue;
       const [targetW, targetD] = furnitureFootprint(size, space);
-      const fx = space.x + (space.width * item.x) / 100 - cx;
-      const fz = space.y + (space.height * item.y) / 100 - cz;
+      const rotation = world.rotations?.[item.id] ?? 0;
+      // A fallback stand stays at its saved location until the server moves it.
+      const slot = isWallMounted(item.kind) && wallPlacement(world, {
+        kind: item.kind, roomId: space.id, objectId: item.id, x: item.x, y: item.y, rotation,
+      }, room.lamp, false, edges);
+      const pose = slot && slot.x === item.x && slot.y === item.y && slot.rotation === rotation ? slot : null;
+      const { x: fx, z: fz } = pose ? wallPosition(space, pose, targetD, cx, cz) : {
+        x: space.x + space.width * item.x / 100 - cx,
+        z: space.y + space.height * item.y / 100 - cz,
+      };
       const binding = world.bindings?.[`furniture:${item.id}`];
       const powerBound = binding && ["light", "switch", "fan", "media_player", "climate", "humidifier"].includes(binding.domain);
       const effectiveLit = powerBound
         ? ["on", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(binding.state)
         : this._roomIsLit(world, room, space);
       const lightColor = binding?.rgb_color ? rgbToHex(binding.rgb_color, "#ffbe6f") : "#ffbe6f";
-      const rotDeg = world.rotations?.[item.id] ?? 0;
+      const rotDeg = rotation;
       const group = this._buildFurnitureItem(
         this.houseRoot,
         item.kind,
@@ -594,7 +579,8 @@ export class SceneRoomMethods {
         const swapped = rotDeg % 180 === 90;
         const effW = swapped ? targetD : targetW;
         const effD = swapped ? targetW : targetD;
-        const indY = item.kind === "floor_lamp" ? 1.24 : 0.72;
+        const mount = group.userData.mount ?? MOUNT_HEIGHTS[item.kind];
+        const indY = mount?.indicator ?? (item.kind === "floor_lamp" ? 1.24 : 0.72);
         this._addBindingIndicator(group, 0, indY, 0, binding, `furniture:${item.id}`);
         const hitPad = this._addBox(
           this.houseRoot,
@@ -602,12 +588,22 @@ export class SceneRoomMethods {
           0.35,
           Math.max(0.38, effD),
           fx,
-          0.18,
+          mount?.center ?? 0.18,
           fz,
           this._hitMat(),
           false,
           false
         );
+        if (pose) {
+          const side = ["north", "east", "south", "west"][rotDeg / 90];
+          const offset = Math.floor(swapped ? space.height * pose.y / 100 : space.width * pose.x / 100);
+          const { axis, fixed, along } = wallCellOf(space, side, offset);
+          wallCells.get(`${axis},${fixed},${along}`)?.fixtures.push({ group, hitPad });
+        } else if (mount) {
+          // A legacy room can have no usable wall. Keep its item accessible on a slim backing.
+          this._addBox(group, Math.min(targetW, 0.09), mount.center, 0.025, 0, mount.center / 2,
+            -targetD / 2 + 0.013, this.kit.matMetalDark);
+        }
         const pick = { type: "furniture", id: item.id, roomId: item.room_id, kind: item.kind };
         this._tagPick(group, pick);
         this._tagPick(hitPad, pick);
@@ -621,7 +617,7 @@ export class SceneRoomMethods {
           depth: effD,
           roomId: item.room_id,
           indicatorPos: [0, indY, 0],
-          worldPos: new THREE.Vector3(fx, 0.85, fz),
+          worldPos: new THREE.Vector3(fx, mount?.center ?? 0.85, fz),
         });
       }
     }
@@ -844,15 +840,7 @@ export class SceneRoomMethods {
         target.screenMat.emissive.set(tvActive ? "#5aa4e6" : effectiveLit ? "#2c4664" : "#000000");
         target.screenMat.emissiveIntensity = tvActive ? 1.1 : effectiveLit ? 0.55 : 0;
       } else if (target.kind === "air_conditioner") {
-        const acOn = Boolean(binding && !["off", "unavailable", "unknown"].includes(binding.state));
-        const acWarm = binding?.state === "heat";
-        target.ledMat.color.set(acOn ? (acWarm ? "#ffaa70" : "#74e4ff") : effectiveLit ? "#74e4ff" : "#89949e");
-        target.ledMat.emissive.set(acOn ? (acWarm ? "#ff8845" : "#5cd8ff") : effectiveLit ? "#5cd8ff" : "#000000");
-        target.ledMat.emissiveIntensity = acOn ? 1.2 : effectiveLit ? 0.9 : 0;
-        if (target.breezeGroup) {
-          target.breezeGroup.visible = acOn;
-          for (const bm of target.breezeMats ?? []) bm.color.set(acWarm ? "#ffba82" : "#9ceeff");
-        }
+        syncAirConditioner(target, binding, effectiveLit);
       } else if (target.kind === "air_purifier") {
         const purOn = Boolean(binding && ["on", "auto", "fan_only"].includes(binding.state));
         target.topRingMat.color.set(purOn ? "#8ff2be" : "#2d333b");
@@ -873,6 +861,8 @@ export class SceneRoomMethods {
         if (target.breezeGroup) {
           target.breezeGroup.visible = Boolean(binding && ["on", "auto"].includes(binding.state));
         }
+      } else if (target.kind === "thermostat") {
+        target.setClimate(binding);
       } else if (target.kind === "heater") {
         // A switch that is on or a climate that is heating glows; anything else is a cold heater.
         target.setOn(Boolean(binding && ((binding.domain === "switch" && binding.state === "on") || (binding.domain === "climate" && binding.state === "heat" && !["idle", "off"].includes(binding.hvac_action)))));
