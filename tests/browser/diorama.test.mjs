@@ -179,6 +179,56 @@ test("a resident walks to an off-center window and faces it", async () => {
   }
 });
 
+test("a resident's pose cross-fades between washbasin steps instead of snapping", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const { apartment } = window.fixture.state;
+      apartment.furniture.push({ id: "f_wb", kind: "washbasin", room_id: "home", x: 80, y: 10 });
+      apartment.furniture_sizes.washbasin = [16, 12];
+      apartment.residents.push({
+        id: "p_washer", kind: "person_casual", name: "Dae", current_room_id: "home", activity: "wash", wash_step: "face",
+        furniture_id: "f_wb", furniture_kind: "washbasin", x: 80, y: 26, seat_index: null, color: "#6c92b8", player: { bond: 0, can_interact: true },
+      });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_washer");
+      return info && !info.walk && !info.arrivalTurning && info.washStep === "face";
+    });
+    // Sample the head pitch every frame across the step change: face (bent over the bowl, 0.62)
+    // to teeth (looking ahead, 0.04).
+    const samples = await page.evaluate(async () => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const frame = () => new Promise((done) => requestAnimationFrame(() => done()));
+      const head = () => renderer.residentGroups.get("p_washer").group.userData.rig.head.rotation.x;
+      for (let i = 0; i < 20; i++) await frame();
+      const before = head();
+      window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer").wash_step = "teeth";
+      window.fixture.publish();
+      const during = [];
+      const start = performance.now();
+      while (performance.now() - start < 900) {
+        await frame();
+        if (renderer.residentGroups.get("p_washer").washStep === "teeth") during.push(head());
+      }
+      return { before, during };
+    });
+    assert.ok(Math.abs(samples.before - 0.62) < 0.02, JSON.stringify(samples));
+    assert.ok(Math.abs(samples.during.at(-1) - 0.04) < 0.02, JSON.stringify(samples));
+    const between = samples.during.filter((pitch) => pitch > 0.1 && pitch < 0.56);
+    assert.ok(between.length >= 2, JSON.stringify(samples));
+    for (let i = 1; i < samples.during.length; i++) assert.ok(samples.during[i] <= samples.during[i - 1] + 1e-6, JSON.stringify(samples));
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a resident cooling off sits on the sofa and raises a hand", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

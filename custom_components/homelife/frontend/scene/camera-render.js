@@ -1,6 +1,7 @@
 import { chooseViewerResident, viewerGreeting, applyViewerGreeting } from "./viewer-greeting.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
+import { blendPose } from "./pose-blend.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
 import { animatePaper } from "./paper.js";
@@ -438,6 +439,7 @@ export class SceneCameraRenderMethods {
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);
         applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength });
+        blendPose(rig, info, t, info.sleeping || curledAfterCircle);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;

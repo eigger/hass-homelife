@@ -11,6 +11,7 @@ import { crossesResident, residentRadius, residentRoute } from "../resident-rout
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase } from "./resident-animation.js";
+import { carryPoseBlend } from "./pose-blend.js";
 import { buildCharacterModel } from "./character-models.js";
 import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
@@ -628,6 +629,7 @@ export class SceneCharacterMethods {
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : yaw, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false });
+      if (existing && built !== existing) carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
