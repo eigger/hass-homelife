@@ -47,10 +47,15 @@ def backend_changed(base: str) -> bool:
     return False
 
 
-if __name__ == "__main__":
+def should_run(base: str) -> bool:
+    """Only a successful comparison can skip the protected checks."""
     try:
-        run = backend_changed(os.environ.get("BASE", ""))
+        return backend_changed(base)
     except (subprocess.CalledProcessError, ValueError, KeyError, TypeError) as err:
         print(f"Could not compare inputs ({type(err).__name__})", file=sys.stderr)
-        run = True
+        return True
+
+
+if __name__ == "__main__":
+    run = should_run(os.environ.get("BASE", ""))
     print(f"backend={str(run).lower()}")

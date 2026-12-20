@@ -1,3 +1,5 @@
 # Current HA test environment.
 # The plugin pins the exact homeassistant, so it is not listed separately.
 pytest-homeassistant-custom-component==0.13.375
+# Both pinned pytest HA plugins patch habluetooth.util.recover_adapter, absent in 10.
+habluetooth==9.0.0
