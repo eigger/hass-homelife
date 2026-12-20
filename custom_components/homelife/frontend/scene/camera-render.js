@@ -6,7 +6,7 @@ import { shadowRefreshDue } from "../render-policy.js";
 import { animatePaper } from "./paper.js";
 import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
-import { applyCharacterMotion } from "../character-motion.js";
+import { applyCharacterMotion, idleBreath } from "../character-motion.js";
 import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
@@ -430,9 +430,10 @@ export class SceneCameraRenderMethods {
           info.group.position.y = info.baseY;
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));
         } else {
-          info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 1.5 + idx) * 0.008));
           const respondingPet = info.group.userData.rig?.pet && ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(info.reaction);
-          info.group.position.y = info.baseY + Math.sin(t * 2.6 + idx * 1.4) * (respondingPet ? 0.03 : 0.01);
+          const breath = idleBreath(t, idx, respondingPet);
+          info.group.scale.set(info.baseScale * breath.width, info.baseScale * breath.height, info.baseScale * breath.width);
+          info.group.position.y = info.baseY + breath.lift;
         }
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);

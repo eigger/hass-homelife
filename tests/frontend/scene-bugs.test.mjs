@@ -750,3 +750,17 @@ test("joined windows share sash geometry while glass and frame finishes update i
   assert.equal(left.glass.scale.x, right.glass.scale.x);
   assert.equal(left.glass.position.x, 0);
 });
+
+test("idle breathing keeps the feet planted and swells the body in one rhythm", async () => {
+  const { idleBreath } = await import("../../custom_components/homelife/frontend/character-motion.js");
+  for (let t = 0; t < 12; t += 0.07) {
+    const breath = idleBreath(t, 0.6);
+    assert.equal(breath.lift, 0);
+    assert.ok(breath.height >= 1 && breath.height <= 1.012 + 1e-9);
+    assert.ok(breath.width >= 1 && breath.width <= 1.004 + 1e-9);
+    // Width follows height: both come from the same breath.
+    assert.ok(Math.abs((breath.height - 1) / 3 - (breath.width - 1)) < 1e-9);
+    const hop = idleBreath(t, 0.6, true);
+    assert.ok(hop.lift >= 0 && hop.lift <= 0.03);
+  }
+});
