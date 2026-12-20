@@ -182,7 +182,7 @@ const POSES = {
 | ID | 상태 | 비고 |
 |---|---|---|
 | MOT-01 | 완료 | `scene/pose-blend.js`, `tests/frontend/pose-blend.test.mjs`, Chromium 세면 단계 전환 테스트. `npm test` 331건, `npm run test:browser` 37건 통과 |
-| MOT-02 | 완료 | 뼈 11개, 머리는 `spine` 아래. 기존 관절 위치 불변, 새 관절은 `applyCharacterMotion`이 매 프레임 0으로 둔다. 몸통·다리·팔은 `sdf-mesh.js`의 `bones`/`seam`(0.01)으로 한 도형을 관절 평면에서 나눠 가중치를 준다. 관절 구는 더하지 않았다(90° 굽힘에서 접힘 변 길이 ≤ 기본 변의 2.6배, 관절 둘레 두께 유지). 표면 캐시 키 `human-body\|v2`. `scene/character-rig.js`에 `attachProp`·`handSocket`·`heightIn`. 머리·엉덩이 높이를 읽던 제스처·시청자 인사·앉기·담요는 `heightIn`으로 바꿨다. `tests/frontend/clay-rig.test.mjs`. 펜·아령·공 던지기는 아직 어깨 그룹에 붙어 있다(팔꿈치 0이라 위치 같음). MOT-03에서 팔꿈치를 굽힐 때 `attachProp`으로 옮긴다. 품질별 프레임 시간은 측정하지 않았다 |
+| MOT-02 | 완료 | 뼈 11개, 머리는 `spine` 아래. 기존 관절 위치 불변, 새 관절은 `applyCharacterMotion`이 매 프레임 0으로 둔다. `sdf-mesh.js`는 도형마다 부위(`group`: 몸통·엉덩이·어깨)를 두고 부위 사이 가중치는 이전과 똑같이 계산한 뒤, 부위 안에서 관절 평면을 기준으로 ±`seam`(0.01) 구간에 걸쳐 두 뼈로 나눈다(정점당 최대 4개). 새 관절이 0이면 기존 자세의 스킨 결과가 main과 같다(8종×3품질×8자세 최대 차 2e-8, 독립 리뷰 지적 반영). 관절 구는 더하지 않았다(90° 굽힘에서 접힘 변 길이 ≤ 기본 변의 2.6배, 관절 둘레 두께 유지). 표면 캐시 키 `human-body\|v2`. `scene/character-rig.js`에 `attachProp`·`handSocket`·`heightIn`. 머리·엉덩이 높이를 읽던 제스처·시청자 인사·앉기·담요는 `heightIn`으로 바꿨다. `tests/frontend/clay-rig.test.mjs`. 펜·아령·공 던지기는 아직 어깨 그룹에 붙어 있다(팔꿈치 0이라 위치 같음). MOT-03에서 팔꿈치를 굽힐 때 `attachProp`으로 옮긴다. 품질별 프레임 시간은 측정하지 않았다 |
 | MOT-03 | 미착수 | |
 | MOT-04 | 미착수 | |
 | MOT-05 | 미착수 | |

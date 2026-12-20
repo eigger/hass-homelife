@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
-import { buildClayHuman, HUMAN_BONES } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { buildClayHuman, HUMAN_BONES, humanBodyOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { surfaceOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
 import { buildCharacterModel } from "../../custom_components/homelife/frontend/scene/character-models.js";
 import { attachProp, handSocket, heightIn } from "../../custom_components/homelife/frontend/scene/character-rig.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
@@ -39,11 +40,11 @@ test("clay people have the extended skeleton in a fixed order", () => {
     assert.equal(bones[0].name, "clay-body-root");
     assert.equal(rig.hands.length, 2);
     for (const hand of rig.hands) assert.ok(!bones.includes(hand), "hands are sockets, not weighted");
-    // Every weighted index is a real bone and the two weights add up.
+    // Every weighted index is a real bone and the (up to four) weights add up.
     const { skinIndex, skinWeight } = body.geometry.attributes;
     for (let i = 0; i < skinIndex.count; i++) {
-      assert.ok(skinIndex.getX(i) < 11 && skinIndex.getY(i) < 11);
-      assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < 1e-5);
+      for (const axis of ["getX", "getY", "getZ", "getW"]) assert.ok(skinIndex[axis](i) < 11);
+      assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) + skinWeight.getZ(i) + skinWeight.getW(i) - 1) < 1e-5);
     }
     // The torso splits between pelvis and spine, the limbs between their two joints. The hips
     // mostly hide under the waist, so they only share the thigh tops.
@@ -51,10 +52,35 @@ test("clay people have the extended skeleton in a fixed order", () => {
     for (let i = 0; i < skinIndex.count; i++) {
       if (skinWeight.getX(i) > 0.5) owned.add(skinIndex.getX(i));
       if (skinWeight.getY(i) > 0.2) shared.add(skinIndex.getY(i));
+      for (const axis of ["getX", "getY", "getZ", "getW"]) {
+        if (skinIndex[axis](i) === 0) assert.equal(skinWeight[axis](i), 0, "the root bone keeps no weight");
+      }
     }
     for (const bone of [1, 2, 5, 6, 7, 8, 9, 10]) assert.ok(owned.has(bone), `${kind}: ${HUMAN_BONES[bone]} owns vertices`);
     if (kind !== "person_cozy") for (const bone of [3, 4]) assert.ok(owned.has(bone) || shared.has(bone), `${kind}: ${HUMAN_BONES[bone]} weighted`);
-    assert.ok(!owned.has(0), "the root bone keeps no weight");
+  }
+});
+
+test("unbent, the new bones deform the body exactly like the parts they split", () => {
+  // Folding each new bone back into its body part (pelvis and spine into the torso root, knee into
+  // hip, elbow into shoulder) gives the one-bone-per-part weights every existing pose was made with.
+  const part = [0, 0, 0, 3, 4, 3, 4, 7, 8, 7, 8];
+  for (const kind of PEOPLE) {
+    const ops = humanBodyOps(kind, humanPalette(kind, "#c86a4a", null));
+    const options = { bounds: [-0.15, -0.004, -0.085, 0.15, 0.32, 0.105], cell: 0.0135, boneCount: 11, boneBlend: 0.006 };
+    const split = surfaceOf(ops, options);
+    const whole = surfaceOf(ops.map(({ group, bones, seam, ...op }) => (op.op === "add" ? { ...op, bone: group ?? op.bone } : op)), options);
+    assert.deepEqual(split.position, whole.position, kind);
+    const folded = new Float64Array(11);
+    for (let n = 0; n < whole.position.length / 3; n++) {
+      folded.fill(0);
+      for (let k = 0; k < 4; k++) folded[part[split.skinIndex[n * 4 + k]]] += split.skinWeight[n * 4 + k];
+      for (let k = 0; k < 2; k++) {
+        const bone = whole.skinIndex[n * 4 + k];
+        const weight = whole.skinWeight[n * 4 + k];
+        if (weight > 0) assert.ok(Math.abs(folded[bone] - weight) < 1e-6, `${kind} vertex ${n}: ${HUMAN_BONES[bone]} ${folded[bone]} vs ${weight}`);
+      }
+    }
   }
 });
 

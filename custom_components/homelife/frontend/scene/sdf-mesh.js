@@ -1,8 +1,9 @@
 // Smooth signed-distance shapes meshed with naive surface nets, for the clay-toy residents.
 // A shape is a list of ops, applied in order:
 //   { op: "add", f, k, bone, color }  smooth union (k = blend radius)
-//   { op: "add", f, k, bones: [[bone, clip], ...], seam }  one shape skinned to several bones,
-//                                    each where its clip(x, y, z) < 0 (a half-space cut)
+//   { op: "add", f, k, group, bone | bones: [[a, clip], [b]], seam }  a shape in a body part
+//                                    (group) with bones of its own: a shape split at a cut moves from
+//                                    bone a (clip < 0) to bone b (clip > 0) over 2 * seam
 //   { op: "sub", f, k }              smooth subtraction of the region where f < 0
 //   { op: "paint", f, color, soft }  recolors the surface inside f without changing it
 // The surface (positions, normals, baked occlusion, skin weights) depends only on the shape and
@@ -187,6 +188,10 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
   const skinIndex = boneCount ? new Uint16Array(count * 4) : null;
   const skinWeight = boneCount ? new Float32Array(count * 4) : null;
   const boneD = new Float32Array(Math.max(1, boneCount));
+  const split = adds.some((o) => o.bones || o.group !== undefined);
+  const opD = new Float64Array(adds.length);
+  const subW = new Float64Array(Math.max(1, boneCount));
+  const done = new Uint8Array(Math.max(1, boneCount));
   for (let n = 0; n < count; n++) {
     const x = positions[n * 3], y = positions[n * 3 + 1], z = positions[n * 3 + 2];
     const nxv = normals[n * 3], nyv = normals[n * 3 + 1], nzv = normals[n * 3 + 2];
@@ -199,23 +204,17 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
     const ao = Math.max(0.45, Math.min(1, 1 - occ * (12 / aoScale)));
     shade[n] = ao * (0.84 + 0.16 * Math.min(1, Math.max(0, (nyv + 0.9) / 1.45)));
     if (!boneCount) continue;
+    // Two body parts (groups) share the vertex exactly as with one bone per part; then each part's
+    // share is split between its own bones (a torso between pelvis and spine, an arm at the elbow),
+    // so with those bones unbent the deformation is the same as before. Up to four influences.
     boneD.fill(Infinity);
     let dmin = Infinity;
-    for (const o of adds) {
-      const d = o.f(x, y, z);
+    for (let i = 0; i < adds.length; i++) {
+      const o = adds[i];
+      const d = opD[i] = o.f(x, y, z);
+      const grp = o.group ?? o.bone ?? 0;
+      if (d < boneD[grp]) boneD[grp] = d;
       if (d < dmin) dmin = d;
-      if (!o.bones) {
-        const b = o.bone ?? 0;
-        if (d < boneD[b]) boneD[b] = d;
-        continue;
-      }
-      // A shape split between bones: each part owns the side of its plane where clip < 0, and
-      // fades out across the cut over about `seam` (wider than boneBlend for a softer fold).
-      const scale = boneBlend / (o.seam ?? boneBlend);
-      for (const [b, clip] of o.bones) {
-        const db = Math.max(d, clip(x, y, z) * scale);
-        if (db < boneD[b]) boneD[b] = db;
-      }
     }
     let b0 = 0, b1 = 0, w0 = 0, w1 = 0;
     for (let b = 0; b < boneCount; b++) {
@@ -224,10 +223,50 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
       if (w > w0) { b1 = b0; w1 = w0; b0 = b; w0 = w; } else if (w > w1) { b1 = b; w1 = w; }
     }
     const total = w0 + w1 || 1;
-    skinIndex[n * 4] = b0;
-    skinIndex[n * 4 + 1] = b1;
-    skinWeight[n * 4] = w0 / total;
-    skinWeight[n * 4 + 1] = w1 / total;
+    if (!split) {
+      skinIndex[n * 4] = b0;
+      skinIndex[n * 4 + 1] = b1;
+      skinWeight[n * 4] = w0 / total;
+      skinWeight[n * 4 + 1] = w1 / total;
+      continue;
+    }
+    subW.fill(0);
+    for (const [grp, gw] of [[b0, w0 / total], [b1, w1 / total]]) {
+      if (gw <= 0) continue;
+      // The part's own shapes vote for their bones, nearer shapes more, as the parts do.
+      let sum = 0;
+      for (let i = 0; i < adds.length; i++) {
+        const o = adds[i];
+        if ((o.group ?? o.bone ?? 0) !== grp) continue;
+        const ow = Math.exp(-(opD[i] - boneD[grp]) / boneBlend);
+        sum += ow;
+        if (!o.bones) { subW[o.bone ?? 0] += ow; continue; }
+        // Across the cut the weight moves from the first bone to the second over 2 * seam.
+        const seam = o.seam ?? boneBlend;
+        const u = Math.min(1, Math.max(0, (o.bones[0][1](x, y, z) + seam) / (2 * seam)));
+        const second = u * u * (3 - 2 * u);
+        subW[o.bones[0][0]] += ow * (1 - second);
+        subW[o.bones[1][0]] += ow * second;
+      }
+      if (!sum) { subW[grp] += gw; continue; }
+      for (let b = 0; b < boneCount; b++) if (subW[b] > 0 && !done[b]) { subW[b] = subW[b] / sum * gw; done[b] = 1; }
+    }
+    done.fill(0);
+    // The four largest, renormalized.
+    let left = 1;
+    for (let slot = 0; slot < 4; slot++) {
+      let best = -1;
+      for (let b = 0; b < boneCount; b++) if (subW[b] > 0 && (best < 0 || subW[b] > subW[best])) best = b;
+      if (best < 0) break;
+      skinIndex[n * 4 + slot] = best;
+      skinWeight[n * 4 + slot] = subW[best];
+      left -= subW[best];
+      subW[best] = 0;
+    }
+    if (Math.abs(left) > 1e-7) {
+      const kept = 1 - left;
+      for (let slot = 0; slot < 4; slot++) skinWeight[n * 4 + slot] /= kept;
+    }
   }
   return {
     position: positions, normal: normals, shade, skinIndex, skinWeight,

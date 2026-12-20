@@ -194,14 +194,14 @@ const KNEE_U = (LEG_TOP[1] - KNEE_Y) / (LEG_TOP[1] - LEG_FOOT[1]);
 const KNEE = [LEG_TOP[0] + (LEG_FOOT[0] - LEG_TOP[0]) * KNEE_U, KNEE_Y, LEG_TOP[2] + (LEG_FOOT[2] - LEG_TOP[2]) * KNEE_U];
 // Distance along the (splayed) arm from the shoulder, for cutting the arm at the elbow.
 const armT = (x, y) => (Math.abs(x) - SHOULDER_X) * Math.sin(SPLAY) + (SHOULDER_Y - y) * Math.cos(SPLAY);
-// Cuts are softer than the seams between shapes so a bent elbow or knee folds instead of creasing.
+// Weight moves across a cut over 2 * JOINT_SEAM so a bent elbow or knee folds instead of creasing.
 const JOINT_SEAM = 0.01;
 // Skeleton order (bone indices in humanBodyOps).
 const B = { pelvis: 1, spine: 2, hip: [3, 4], knee: [5, 6], shoulder: [7, 8], elbow: [9, 10] };
 export const HUMAN_BONES = ["root", "pelvis", "spine", "hipL", "hipR", "kneeL", "kneeR", "shoulderL", "shoulderR", "elbowL", "elbowR"];
 const EYE = { x: 0.044, y: -0.01, r: 0.0185 };
 
-function humanPalette(kind, accent, outfit) {
+export function humanPalette(kind, accent, outfit) {
   const shirt = new THREE.Color(accent);
   if (outfit === "pajamas") shirt.lerp(new THREE.Color("#cedbff"), 0.55);
   if (outfit === "coat") shirt.lerp(new THREE.Color("#355272"), 0.68);
@@ -219,10 +219,13 @@ function humanPalette(kind, accent, outfit) {
   };
 }
 
-// Bones follow HUMAN_BONES. The torso is cut at the spine joint, each leg at the knee and each arm
-// at the elbow; the root bone keeps no weight and stays for the skeleton order.
-const waistCut = [[B.pelvis, (x, y) => y - SPINE_Y], [B.spine, (x, y) => SPINE_Y - y]];
-function humanBodyOps(kind, p) {
+// Bones follow HUMAN_BONES. Each shape belongs to a body part (group: the torso as the root, a hip or
+// a shoulder), weighted between parts exactly as before the bending joints; within a part the torso
+// is cut at the spine joint, each leg at the knee and each arm at the elbow. The root bone itself
+// keeps no weight and stays for the skeleton order.
+const TORSO = 0;
+const waistCut = [[B.pelvis, (x, y) => y - SPINE_Y], [B.spine]];
+export function humanBodyOps(kind, p) {
   const dress = kind === "person_cozy";
   const w = kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
   const shirtColor = (x, y, z, c) => {
@@ -240,25 +243,25 @@ function humanBodyOps(kind, p) {
     if (!dress && y < 0.148) c.set(p.pant);
   };
   const ops = [
-    { op: "add", f: squash(cone([0, 0.13, 0], [0, 0.255, 0], 0.074 * w, 0.054 * w), [0, 0.19, 0], 1, 1, 0.84), bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
-    { op: "add", f: ellipsoid(0, 0.15, 0, 0.068 * w, 0.04, 0.056), k: 0.02, bone: B.pelvis, color: dress ? p.shirt : p.pant },
-    { op: "add", f: cone([0, 0.255, 0], [0, 0.292, 0], 0.036, 0.031), k: 0.012, bone: B.spine, color: p.trim },
+    { op: "add", f: squash(cone([0, 0.13, 0], [0, 0.255, 0], 0.074 * w, 0.054 * w), [0, 0.19, 0], 1, 1, 0.84), group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+    { op: "add", f: ellipsoid(0, 0.15, 0, 0.068 * w, 0.04, 0.056), k: 0.02, group: TORSO, bone: B.pelvis, color: dress ? p.shirt : p.pant },
+    { op: "add", f: cone([0, 0.255, 0], [0, 0.292, 0], 0.036, 0.031), k: 0.012, group: TORSO, bone: B.spine, color: p.trim },
   ];
-  if (dress) ops.push({ op: "add", f: squash(cone([0, 0.205, -0.004], [0, 0.078, -0.004], 0.058, 0.094), [0, 0.14, -0.004], 1, 1, 0.8), k: 0.014, bone: B.pelvis, color: shirtColor });
+  if (dress) ops.push({ op: "add", f: squash(cone([0, 0.205, -0.004], [0, 0.078, -0.004], 0.058, 0.094), [0, 0.14, -0.004], 1, 1, 0.8), k: 0.014, group: TORSO, bone: B.pelvis, color: shirtColor });
   // A flat seat so a sitter rests on the hip line instead of sinking into the chair.
   ops.push({ op: "sub", f: (x, y) => y - (dress ? 0.07 : 0.112), k: 0.01 });
   for (const s of [-1, 1]) {
     const side = s < 0 ? 0 : 1;
     const hip = B.hip[side], knee = B.knee[side], shoulder = B.shoulder[side], elbow = B.elbow[side];
-    const kneeCut = [[hip, (x, y) => KNEE_Y - y], [knee, (x, y) => y - KNEE_Y]];
-    const elbowCut = [[shoulder, (x, y) => armT(x, y) - ELBOW_T], [elbow, (x, y) => ELBOW_T - armT(x, y)]];
+    const kneeCut = [[hip, (x, y) => KNEE_Y - y], [knee]];
+    const elbowCut = [[shoulder, (x, y) => armT(x, y) - ELBOW_T], [elbow]];
     const foreColor = (x, y, z, c) => c.set(!p.longSleeve ? p.skin : armT(x, y) > 0.071 ? p.trim : p.shirt);
     ops.push(
-      { op: "add", f: cone([s * LEG_TOP[0], LEG_TOP[1], LEG_TOP[2]], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.034, 0.032), k: 0.012, bones: kneeCut, seam: JOINT_SEAM, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
-      { op: "add", f: ellipsoid(s * 0.038, 0.022, 0.018, 0.037, 0.024, 0.05), k: 0.008, bone: knee, color: p.shoe },
-      { op: "add", f: cone([s * 0.066, 0.246, 0], armPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
-      { op: "add", f: cone(armPoint(s, ELBOW_T), armPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
-      { op: "add", f: sphere(...armPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, bone: elbow, color: p.skin },
+      { op: "add", f: cone([s * LEG_TOP[0], LEG_TOP[1], LEG_TOP[2]], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.034, 0.032), k: 0.012, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
+      { op: "add", f: ellipsoid(s * 0.038, 0.022, 0.018, 0.037, 0.024, 0.05), k: 0.008, group: hip, bone: knee, color: p.shoe },
+      { op: "add", f: cone([s * 0.066, 0.246, 0], armPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
+      { op: "add", f: cone(armPoint(s, ELBOW_T), armPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
+      { op: "add", f: sphere(...armPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
     );
   }
   ops.push({ op: "paint", f: (x, y) => y - 0.0055, color: kind === "person_formal" ? "#151619" : "#f1e7d6" });
