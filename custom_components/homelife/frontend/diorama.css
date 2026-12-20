@@ -42,6 +42,11 @@
   touch-action: none;
   cursor: grab;
 }
+.diorama-stage canvas:focus-visible {
+  outline: 3px solid #fbdb99;
+  outline-offset: -3px;
+}
+
 .diorama-stage canvas.is-dragging {
   cursor: grabbing;
 }
@@ -138,7 +143,7 @@
 }
 .diorama-camera-bar button[aria-pressed="true"] {
   background: var(--lime, #d3dfad);
-  color: #27311f;
+  color: var(--on-lime);
   border-color: transparent;
   font-weight: 600;
 }
@@ -237,7 +242,7 @@
   padding: 12px;
   border: 1px solid var(--line, #505743);
   border-radius: 12px;
-  background: #1f251ee8;
+  background: var(--surface);
   backdrop-filter: blur(6px);
   box-shadow: 0 10px 26px #0c100d99;
   overflow-y: auto;
@@ -250,7 +255,7 @@
 }
 .journal-head strong {
   font-size: 13px;
-  color: var(--lime, #d3dfad);
+  color: var(--emphasis);
 }
 .journal-close {
   min-height: 36px;
@@ -275,7 +280,7 @@
   gap: 2px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: #283026;
+  background: var(--surface-alt);
 }
 .journal-time {
   color: var(--muted, #c4c4ae);
@@ -334,7 +339,7 @@
 }
 .edit-tabs button[aria-selected="true"] {
   background: var(--lime, #d3dfad) !important;
-  color: var(--text-accent-color, #27311f) !important;
+  color: var(--on-lime) !important;
   font-weight: 600;
 }
 .edit-panel {
@@ -362,7 +367,7 @@
   flex: none;
   border-radius: 9px;
   background: var(--surface-alt, #242b21);
-  color: var(--lime, #d3dfad);
+  color: var(--emphasis);
 }
 .object-icon svg {
   width: 20px;
@@ -401,7 +406,7 @@
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--lime, #d3dfad);
+  color: var(--emphasis);
 }
 .ha-domain-badge {
   padding: 2px 8px;
@@ -428,8 +433,9 @@
   font-size: 13px !important;
 }
 .fixture-switches button[aria-current="true"] {
-  border-color: #8ee6ff;
-  background: #2e3b40;
+  border-color: var(--emphasis);
+  background: var(--lime);
+  color: var(--on-lime);
 }
 .object-rename-form {
   display: grid;
@@ -459,7 +465,7 @@
   padding: 9px 10px;
   border: 1px solid var(--line, #505743);
   border-radius: 10px;
-  background: #242b21;
+  background: var(--surface-alt);
 }
 .resident-item-info {
   display: flex;
@@ -619,7 +625,7 @@
 }
 .placement-hint {
   margin: 0;
-  color: var(--lime, #d3dfad);
+  color: var(--emphasis);
   font-size: 13px;
 }
 .placement-coordinates summary {
@@ -635,7 +641,7 @@
 }
 .confirm-placement {
   background: var(--lime, #d3dfad) !important;
-  color: #27311f !important;
+  color: var(--on-lime) !important;
   border-color: transparent !important;
   font-weight: 600;
 }
@@ -674,8 +680,8 @@
   opacity: 0.55;
 }
 .diorama-sidebar .danger {
-  border-color: #9e534a;
-  color: #ffd5cf;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .room-select-row,
 .plan-navigation {
@@ -688,7 +694,7 @@
 }
 .room-select-row [aria-pressed="true"] {
   background: var(--lime, #d3dfad);
-  color: #27311f;
+  color: var(--on-lime);
   border-color: transparent;
   font-weight: 600;
 }
@@ -855,8 +861,8 @@
   border: 1px solid var(--line, #505743);
   border-radius: 6px;
   padding: 4px 8px;
-  background: #2c3329;
-  color: #f2ebda;
+  background: var(--surface);
+  color: inherit;
   font: inherit;
 }
 .album-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -962,6 +968,20 @@
   pointer-events: auto;
   max-height: min(60dvh, 420px);
   overflow-y: auto;
+}
+.live-resident-card button,
+.live-resident-card select {
+  border: 1px solid #d5dcb566;
+  border-radius: 9px;
+  padding: 6px 9px;
+  background: #364536;
+  color: #f5f1e5;
+  font: inherit;
+}
+.live-resident-card button[aria-pressed="true"],
+.live-resident-card button[aria-expanded="true"] {
+  background: var(--lime);
+  color: var(--on-lime);
 }
 .resident-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .resident-card-head strong { font-size: 16px; overflow-wrap: anywhere; }
@@ -1101,6 +1121,7 @@
   padding: 8px;
   border: 1px solid #d8e3ef55;
   border-radius: 12px;
+  color: #eef5e8;
   background: #222c27f7;
   box-shadow: 0 8px 22px #1119;
 }
@@ -1194,7 +1215,7 @@
 .room-area-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .room-area-name, .room-area-status { overflow-wrap: anywhere; }
 .room-area-status { color: var(--muted, #c4c4ae); text-align: end; }
-.room-area-row[data-linked] .room-area-status { color: var(--lime, #d3dfad); }
+.room-area-row[data-linked] .room-area-status { color: var(--emphasis); }
 .room-area-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .diorama-sidebar .room-area-overview button { font-size: 12px; }
 .room-area-import { justify-self: end; }
@@ -1274,13 +1295,13 @@
 }
 
 .works, .highlights { min-width: 0; font-size: 13px; }
-.works summary, .highlights summary { cursor: pointer; color: var(--lime, #d3dfad); padding: 8px 0; }
+.works summary, .highlights summary { cursor: pointer; color: var(--emphasis); padding: 8px 0; }
 .work-gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .work-gallery canvas { touch-action: auto; cursor: default; position: static; width: min(100%, 224px); height: auto; justify-self: center; }
 .work-gallery small { color: var(--muted, #c4c4ae); }
 .work-gallery select, .work-gallery button, .journal-list button, .highlight-list button {
   max-width: 100%; min-width: 0; min-height: 36px; padding: 5px 8px; border-radius: 6px;
-  border: 1px solid var(--line, #505743); color: inherit; background: #2c3329;
+  border: 1px solid var(--line, #505743); color: inherit; background: var(--surface);
 }
 .work-gallery label { display: flex; align-items: center; gap: 6px; }
 .work-gallery input { width: auto; }

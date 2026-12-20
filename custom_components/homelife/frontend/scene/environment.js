@@ -74,7 +74,7 @@ const WEATHER_THEMES = {
     dirColor: "#fff2d4",
     dirInt: 1.5,
     dirPos: [-6.5, 8.2, 4.5],
-    turfColor: "#7bb553",
+    turfColor: "#77ad64",
     turfRough: 0.88,
     turfMetal: 0.0,
     stoneColor: "#dfd7c9",
@@ -170,7 +170,7 @@ const WEATHER_THEMES = {
     dirColor: "#eff4f8",
     dirInt: 0.95,
     dirPos: [-5.0, 8.0, 5.0],
-    turfColor: "#6d9d52",
+    turfColor: "#719b62",
     turfRough: 0.88,
     turfMetal: 0.0,
     stoneColor: "#d6cfc2",
@@ -314,12 +314,6 @@ export class SceneEnvironmentMethods {
       puddleSpots.push([ex + stepDx * 0.9 - (stepDz ? 0.48 : 0), ez + stepDz * 0.9 - (stepDx ? 0.48 : 0), 0.36, 0.24]);
     }
 
-    this._addGardenTree(this.houseRoot, -baseW / 2 + 0.46, baseZ - 0.72, 1.0);
-    this._addGardenTree(this.houseRoot, baseW / 2 - 0.46, baseZ - 0.72, 0.95);
-    this._addGardenBush(this.houseRoot, -baseW / 2 + 0.54, baseZ + baseD / 2 - 0.54, 0.92, true);
-    this._addGardenBush(this.houseRoot, baseW / 2 - 0.54, baseZ + baseD / 2 - 0.54, 0.88, true);
-
-    // Low miniature timber garden fences along outer rear corners (avoiding entrance & balcony)
     const entEx = entrance ? entrance.x - cx : Infinity;
     const entEz = entrance ? entrance.y - cz : Infinity;
     const balMinX = balcony ? balcony.x - cx - 0.25 : Infinity;
@@ -332,6 +326,16 @@ export class SceneEnvironmentMethods {
       return true;
     };
 
+    // Leave the entrance path and balcony clear even with the larger crowns.
+    for (const side of [-1, 1]) {
+      const x = side * (baseW / 2 - 0.54);
+      const treeZ = baseZ - (side < 0 ? 0.98 : 0.53);
+      const bushZ = baseZ + baseD / 2 - 0.54;
+      if (clearOfAccess(x, treeZ)) this._addGardenTree(this.houseRoot, x, treeZ, side < 0 ? 1.33 : 1.19);
+      if (clearOfAccess(x, bushZ)) this._addGardenBush(this.houseRoot, x, bushZ, side < 0 ? 1.28 : 1.16);
+    }
+
+    // Low miniature timber garden fences along outer rear corners.
     const rearFenceZ = baseZ - baseD / 2 + 0.26;
     for (const side of [-1, 1]) {
       const fStart = side < 0 ? -baseW / 2 + 0.34 : baseW / 2 - 1.14;
@@ -459,9 +463,9 @@ export class SceneEnvironmentMethods {
     ];
     for (const spec of [
       { x: -0.40, y: 1.05, z: -0.68, s: 0.78, speed: 0.14 },
-      { x: -0.19, y: 0.98, z: -0.86, s: 0.88, speed: 0.1 },
+      { x: 0.04, y: 0.82, z: -0.86, s: 0.88, speed: 0.1 },
       { x: 0.31, y: 1.15, z: -0.74, s: 0.72, speed: 0.12 },
-      { x: 0.08, y: 0.92, z: -0.97, s: 0.82, speed: 0.09 },
+      { x: -0.19, y: 0.92, z: -0.97, s: 0.82, speed: 0.09 },
     ]) {
       const cg = new THREE.Group();
       cg.position.set(0, spec.y, spec.z);

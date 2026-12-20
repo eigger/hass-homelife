@@ -108,7 +108,7 @@ export class HomeLifeCard extends HTMLElement {
   }
   setConfig(config) {
     if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
-    this.config = config; this.renderer?.setQuality(config.quality ?? "balanced"); this.focus = config.room || ""; this.toggleAttribute("mini", Boolean(config.mini));
+    this.config = config; this.renderer?.setQuality(config.quality ?? "balanced", this.room); this.focus = config.room || ""; this.toggleAttribute("mini", Boolean(config.mini));
     if (this.room) { this.drawRoom(); this.applyFocus(); }
   }
   getCardSize() { return this.config?.mini ? 3 : 5; }

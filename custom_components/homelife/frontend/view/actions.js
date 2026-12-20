@@ -3,6 +3,12 @@ import { linkedEntityForHit } from "../ha-area.js";
 
 const CAMERA_PAN = { panLeft: [-1, 0], panRight: [1, 0], panForward: [0, 1], panBack: [0, -1] };
 
+const CAMERA_KEYS = {
+  KeyW: "panForward", KeyA: "panLeft", KeyS: "panBack", KeyD: "panRight",
+  KeyQ: "rotateLeft", KeyE: "rotateRight", ArrowLeft: "rotateLeft", ArrowRight: "rotateRight",
+  ArrowUp: "tiltUp", ArrowDown: "tiltDown",
+};
+
 export class ViewActionMethods {
   syncStageButtons() {
     const hasBindings = Boolean(this.world?.bindings && Object.keys(this.world.bindings).length);
@@ -79,7 +85,10 @@ export class ViewActionMethods {
   stepCamera(direction) {
     const pan = CAMERA_PAN[direction];
     if (pan) this.renderer?.panCamera(...pan);
-    else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
+    else if (direction === "tiltUp" || direction === "tiltDown") {
+      this.renderer?.orbit(0, direction === "tiltUp" ? 15 : -15);
+      this.syncCameraFlags();
+    } else this.renderer?.rotateCamera(direction === "rotateLeft" ? -1 : 1);
     this.wake();
   }
 
@@ -94,6 +103,23 @@ export class ViewActionMethods {
       this.cameraPadTimer = this.cameraPadRepeat = undefined;
     };
     this.stopCameraPad = stop;
+    let lastStep = -Infinity;
+    const onKey = (event) => {
+      if (!this.renderer || event.defaultPrevented || event.isComposing || event.ctrlKey ||
+          event.altKey || event.metaKey || event.shiftKey || this.cameraPointers?.size || this.cameraPadTimer) return;
+      // Physical keys keep WASD usable with a Korean keyboard layout.
+      const direction = CAMERA_KEYS[event.code];
+      if (!direction) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat && event.timeStamp - lastStep < 110) return;
+      lastStep = event.timeStamp;
+      this.visit?.reset();
+      this.endDirection(false);
+      this.stepCamera(direction);
+    };
+    this.canvas.addEventListener("keydown", onKey);
+    pad.addEventListener("keydown", onKey);
     pad.addEventListener("pointerdown", (event) => {
       const button = event.target.closest("button[data-direction]");
       if (!button || event.button !== 0) return;

@@ -11,6 +11,12 @@ import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../not
 
 const CURB_H = 0.14;
 
+// Keep the floor wash subtle and limit overlapping pools of ceiling light.
+function ceilingOutput(strength, count) {
+  const level = strength / Math.sqrt(count);
+  return { intensity: 2.85 * level, wash: 0.09 * level };
+}
+
 export function edgesFor(spaces) {
   const edges = new Map();
   for (const room of spaces) {
@@ -219,7 +225,7 @@ export class SceneRoomMethods {
       if (this.kit.texCornerAO) {
         const ao = new THREE.Mesh(
           this.pool ? this.pool.unitPlane : new THREE.PlaneGeometry(1, 1),
-          new THREE.MeshBasicMaterial({ map: this.kit.texCornerAO, transparent: true, opacity: 0.72, depthWrite: false })
+          new THREE.MeshBasicMaterial({ map: this.kit.texCornerAO, transparent: true, opacity: 0.92, depthWrite: false })
         );
         ao.scale.set(s.width, s.height, 1);
         ao.rotation.x = -Math.PI / 2;
@@ -647,6 +653,7 @@ export class SceneRoomMethods {
       const col = rgbToHex(light.rgb_color, "#ffd396");
       const litInRoom = Math.max(1, litFixturesByRoom.get(space.id) ?? 1);
 
+      const { intensity, wash: washOpacity } = ceilingOutput(strength, litInRoom);
       const fg = new THREE.Group();
       fg.position.set(lx, 1.28, lz);
       const cord = new THREE.Mesh(
@@ -680,7 +687,7 @@ export class SceneRoomMethods {
         kind: "ceiling",
         anchor,
         color: col,
-        baseIntensity: 3.6 * strength,
+        baseIntensity: intensity,
         distance: Math.max(space.width, space.height) * 2.4,
         decay: 1.05,
         priority: 3,
@@ -692,7 +699,7 @@ export class SceneRoomMethods {
         map: this.kit.texRoomGlow,
         color: col,
         transparent: true,
-        opacity: Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom)),
+        opacity: washOpacity,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -941,11 +948,12 @@ export class SceneRoomMethods {
       st.diffuserMat.emissiveIntensity = on ? 1.8 : 0;
       st.wash.visible = on;
       st.washMat.color.set(col);
-      st.washMat.opacity = Math.min(0.3, (0.25 * strength) / Math.sqrt(litInRoom));
+      const output = ceilingOutput(strength, litInRoom);
+      st.washMat.opacity = output.wash;
       st.guide.visible = !on;
       st.lightRequest.active = on;
       st.lightRequest.color = col;
-      st.lightRequest.baseIntensity = 3.6 * strength;
+      st.lightRequest.baseIntensity = output.intensity;
     }
 
     // 2. Bedroom simulation lamp

@@ -41,6 +41,20 @@ function addPart(parent, geometry, material, x = 0, y = 0, z = 0, opts = {}) {
   return mesh;
 }
 
+// Bake a soft face mask into the existing sphere. The local +Z side faces
+// the eyes, so the shading follows the head without another render pass.
+function shadeFace(mesh) {
+  const normals = mesh.geometry.getAttribute("normal");
+  const colors = new Float32Array(normals.count * 3);
+  for (let i = 0; i < normals.count; i++) {
+    const front = THREE.MathUtils.smoothstep(normals.getZ(i), 0.38, 0.94);
+    const shade = 0.38 + 0.62 * front;
+    colors.fill(shade, i * 3, i * 3 + 3);
+  }
+  mesh.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  mesh.material.vertexColors = true;
+}
+
 function addTube(parent, points, radius, material, radialSegments = 10, tubularSegments = 14, opts = {}) {
   const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
   const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false);
@@ -217,7 +231,7 @@ function patternedTorso(profile, outfit, fabricColor) {
   return geometry;
 }
 
-function buildHuman(g, kind, accentColor, outfit) {
+function buildHuman(g, kind, accentColor, outfit, detailed) {
   const rig = g.userData.rig;
   const skinMat = stdMat(SKIN_TONES[kind] ?? "#fde2cb", 0.74, 0.01);
   const hairMat = stdMat(HAIR_COLORS[kind] ?? "#3d2d26", 0.78, 0.02, { side: THREE.DoubleSide });
@@ -339,7 +353,7 @@ function buildHuman(g, kind, accentColor, outfit) {
   const hasBlush = kind === "person_cozy" || kind === "person_classic" || kind === "person_relaxed";
   for (const ex of [-0.036, 0.036]) {
     addEye(g, rig.eyes, ex, eyeY, 0.094, {
-      radius: 0.0165,
+      radius: detailed ? 0.0185 : 0.0165,
       sx: 0.82,
       sy: 1.15,
       sz: 0.34,
@@ -434,6 +448,7 @@ function pivotHead(group, rig, first, y) {
 
 function buildPet(ctx, g, kind, accentColor, x, z) {
   const rig = g.userData.rig;
+  const detailed = ctx.quality !== "low";
   const furMat = stdMat(accentColor, 0.8);
   const creamMat = stdMat("#f7f0e4", 0.84);
   const darkMat = stdMat("#2b2625", 0.55);
@@ -476,17 +491,20 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   const head = new THREE.Group();
   head.position.set(0, 0.218, 0.072);
   g.add(head);
-  addPart(head, new THREE.SphereGeometry(0.088, 22, 18), furMat, 0, 0, 0, {
+  const face = addPart(head, new THREE.SphereGeometry(0.088, 22, 18), detailed ? furMat.clone() : furMat, 0, 0, 0, {
     sx: 1.07,
     sy: 0.95,
     sz: isFox ? 1.02 : 0.96,
   });
 
+  if (detailed) shadeFace(face);
+
   if (isCat) {
+    const earMat = detailed ? stdMat(furMat.color.clone().multiplyScalar(0.32), 0.8) : furMat;
     rig.ears = [];
     for (const sx of [-0.042, 0.042]) {
       addPart(head, new THREE.SphereGeometry(0.036, 12, 10), creamMat, sx * 0.56, -0.026, 0.064, { sx: 1.05, sy: 0.82, sz: 0.75 });
-      rig.ears.push(addPart(head, new THREE.ConeGeometry(0.03, 0.058, 12), furMat, sx * 1.15, 0.088, -0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 }));
+      rig.ears.push(addPart(head, new THREE.ConeGeometry(detailed ? 0.036 : 0.03, 0.058, 12), earMat, sx * 1.15, 0.088, -0.005, { sz: 0.52, rz: sx < 0 ? 0.26 : -0.26 }));
       rig.ears.push(addPart(head, new THREE.ConeGeometry(0.017, 0.036, 10), stdMat("#f4a6b0", 0.78), sx * 1.15, 0.083, 0.007, { sz: 0.4, rz: sx < 0 ? 0.26 : -0.26, cast: false }));
       for (const wy of [-0.016, -0.028]) {
         addPart(head, new THREE.CapsuleGeometry(0.0022, 0.042, 4, 6), darkMat, sx * 1.85, wy, 0.058, {
@@ -497,7 +515,7 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
     }
     addPart(head, new THREE.SphereGeometry(0.013, 10, 8), stdMat("#f18c98", 0.6), 0, -0.014, 0.09, { sx: 1.2, sy: 0.85 });
     for (const ex of [-0.034, 0.034]) {
-      addEye(head, rig.eyes, ex, 0.008, 0.075, { radius: 0.0155, ry: ex < 0 ? -0.22 : 0.22, sz: 0.68 });
+      addEye(head, rig.eyes, ex, detailed ? 0.016 : 0.008, 0.075, { radius: detailed ? 0.019 : 0.0155, ry: ex < 0 ? -0.22 : 0.22, sz: 0.68 });
       addCheek(head, ex * 1.65, -0.018, 0.062, ex < 0 ? -0.45 : 0.45, 0.0135, "#f5aba9");
     }
   } else {
@@ -555,7 +573,7 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
 
     for (const ex of [-0.033, 0.033]) {
       addEye(head, rig.eyes, ex, 0.012, 0.073, {
-        radius: isFox ? 0.016 : 0.0145,
+        radius: (isFox ? 0.016 : 0.0145) * (detailed ? 1.16 : 1),
         ry: ex < 0 ? -0.2 : 0.2,
         sz: 0.68,
         irisColor: isHusky ? "#68b5e8" : null,
@@ -589,7 +607,7 @@ function buildPet(ctx, g, kind, accentColor, x, z) {
   ctx.animatedTails.push({ pivot: tailPivot, phase: x * 1.7 + z, owner: g });
 }
 
-function buildRobot(g, accentColor) {
+function buildRobot(g, accentColor, detailed) {
   const rig = g.userData.rig;
   const shellMat = stdMat("#f1f5f8", 0.36, 0.12);
   const accentMat = stdMat(accentColor, 0.48, 0.15);
@@ -634,7 +652,7 @@ function buildRobot(g, accentColor) {
   addPart(g, new THREE.SphereGeometry(0.084, 20, 14), visorMat, 0, headY - 0.004, 0.036, { sx: 1.08, sy: 0.72, sz: 0.78, cast: false });
   const glowEyeMat = new THREE.MeshBasicMaterial({ color: "#6ef0ff" });
   for (const ex of [-0.038, 0.038]) {
-    addEye(g, rig.eyes, ex, headY, 0.095, { radius: 0.015, eyeMat: glowEyeMat, sx: 0.95, sy: 1.15, sz: 0.65 });
+    addEye(g, rig.eyes, ex, headY, 0.095, { radius: detailed ? 0.018 : 0.015, eyeMat: glowEyeMat, sx: 0.95, sy: 1.15, sz: 0.65 });
     addCheek(g, ex * 1.48, headY - 0.022, 0.086, ex < 0 ? -0.35 : 0.35, 0.012, "#ff9db0");
     addPart(g, new THREE.SphereGeometry(0.028, 12, 10), accentMat, ex * 2.95, headY, 0, { sx: 0.55, sy: 1.05, sz: 0.95 });
   }
@@ -643,21 +661,23 @@ function buildRobot(g, accentColor) {
   pivotHead(g, rig, firstHeadPart, headY);
 }
 
-function buildMori(g, accentColor, readingBook) {
+function buildMori(g, accentColor, readingBook, detailed) {
   const rig = g.userData.rig;
   const moriMat = stdMat(accentColor, 0.76);
   const darkMat = stdMat("#253022", 0.2);
 
-  addPart(g, new THREE.SphereGeometry(0.145, 24, 18), moriMat, 0, 0.14, 0, { sx: 1.0, sy: 1.08, sz: 0.95 });
+  const face = addPart(g, new THREE.SphereGeometry(0.145, 24, 18), moriMat, 0, 0.14, 0, { sx: 1.0, sy: 1.08, sz: 0.95 });
+  if (detailed) shadeFace(face);
   for (const ex of [-0.045, 0.045]) {
-    addEye(g, rig.eyes, ex, 0.16, 0.132, { radius: 0.015, eyeMat: darkMat, sx: 0.95, sy: 1.1, sz: 0.7 });
+    addEye(g, rig.eyes, ex, detailed ? 0.176 : 0.16, 0.132, { radius: detailed ? 0.019 : 0.015, eyeMat: darkMat, sx: 0.95, sy: 1.1, sz: 0.7 });
     addCheek(g, ex * 1.6, 0.13, 0.128, ex < 0 ? -0.25 : 0.25, 0.02, "#f39d89");
   }
   rig.smile = addSmile(g, 0.127, 0.138, 0.018, "#594636", 0.003);
   rig.smile.visible = false;
   addPart(g, new THREE.CylinderGeometry(0.01, 0.013, 0.085, 10), stdMat("#5e8744", 0.7), 0, 0.31, 0);
+  const leafMat = detailed ? stdMat(moriMat.color.clone().multiplyScalar(0.23)) : moriMat;
   for (const [lx, rot] of [[-0.042, 0.45], [0.042, -0.45]]) {
-    const leaf = addPart(g, new THREE.SphereGeometry(0.04, 12, 10), moriMat, lx, 0.35, 0, { sx: 1.3, sy: 0.38, sz: 0.75, rz: rot });
+    const leaf = addPart(g, new THREE.SphereGeometry(0.04, 12, 10), leafMat, lx, 0.35, 0, { sx: 1.3, sy: detailed ? 0.52 : 0.38, sz: 0.75, rz: rot });
     rig.leaves.push({ mesh: leaf, baseRotZ: rot });
   }
   if (readingBook) {
@@ -685,12 +705,13 @@ export const PROCEDURAL_CHARACTER_KINDS = [
 ];
 
 export function buildCharacterModel(ctx, g, kind, accentColor, { readingBook = false, x = 0, z = 0, outfit = null } = {}) {
+  const detailed = ctx.quality !== "low";
   if (kind === "mori") {
-    buildMori(g, accentColor, readingBook);
+    buildMori(g, accentColor, readingBook, detailed);
   } else if (kind.startsWith("person_")) {
-    buildHuman(g, kind, accentColor, outfit);
+    buildHuman(g, kind, accentColor, outfit, detailed);
   } else if (kind === "robot") {
-    buildRobot(g, accentColor);
+    buildRobot(g, accentColor, detailed);
   } else {
     buildPet(ctx, g, kind, accentColor, x, z);
   }

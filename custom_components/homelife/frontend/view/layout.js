@@ -8,7 +8,7 @@ export const dioramaLayout = `
   <section class="diorama-workspace">
     <div class="diorama-main">
       <div class="diorama-stage">
-        <canvas aria-hidden="true"></canvas>
+        <canvas tabindex="0" data-diorama-label="cameraMovement" aria-keyshortcuts="W A S D Q E ArrowLeft ArrowRight ArrowUp ArrowDown"></canvas>
         <div class="diorama-loading" role="status" aria-live="polite" hidden>
           <div class="loading-card">
             <strong class="loading-title"></strong>
@@ -108,6 +108,7 @@ export const dioramaLayout = `
           <details class="camera-settings">
             <summary data-diorama-label="cameraControls" data-diorama-title="cameraControls">${hudIcon("viewSettings")}</summary>
             <div class="camera-menu">
+              <small data-diorama-text="cameraKeys"></small>
               <button type="button" data-diorama-action="ambient-sound" data-diorama-text="ambientEnable" aria-pressed="false"></button>
               <span class="ambient-status" role="status"></span>
               <button type="button" data-diorama-action="auto-cutaway" data-diorama-text="autoCutaway" aria-pressed="true"></button>

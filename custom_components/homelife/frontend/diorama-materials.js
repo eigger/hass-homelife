@@ -111,13 +111,31 @@ function makeOakTextures(tones, sharedMaps = null) {
 
 function makeGrassTexture() {
   const canvas = makeCanvas(256, 256, (g) => {
-    g.fillStyle = "#ffffff";
+    g.fillStyle = "#f4f7e7";
     g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 420; i++) {
-      const x = (i * 89 + 17) % 256;
-      const y = (i * 53 + 31) % 256;
-      g.fillStyle = i % 2 === 0 ? "rgba(0, 0, 0, 0.055)" : "rgba(255, 255, 255, 0.07)";
-      g.fillRect(x, y, 4, 2);
+    // Keep the same mottled patches and little blade pairs across scene rebuilds.
+    let seed = 17;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < 48; i++) {
+      const x = 24 + random() * 208;
+      const y = 24 + random() * 208;
+      const patch = g.createRadialGradient(x, y, 0, x, y, 24);
+      patch.addColorStop(0, i % 2 ? "#61997644" : "#ffffac88");
+      patch.addColorStop(1, "#ffffff00");
+      g.fillStyle = patch;
+      g.fillRect(x - 24, y - 24, 48, 48);
+    }
+    g.lineWidth = 1.6;
+    g.lineCap = "round";
+    for (let i = 0; i < 200; i++) {
+      const x = 4 + random() * 248;
+      const y = 4 + random() * 248;
+      g.strokeStyle = i % 3 ? "#55875a38" : "#ffffaccc";
+      g.beginPath();
+      g.moveTo(x - 1.8, y - 1.7);
+      g.lineTo(x, y);
+      g.lineTo(x + 2, y - 3);
+      g.stroke();
     }
   });
   const tex = new THREE.CanvasTexture(canvas);
@@ -251,6 +269,41 @@ function makeRugBumpTexture() {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
   return tex;
+}
+
+// Shared, repeatable albedo details. Keep the base tint editable on each material.
+function makeFurnitureTexture(wood) {
+  const canvas = makeCanvas(128, 128, (g) => {
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 128; i++) {
+      if (wood) {
+        const y = (i * 37) % 128;
+        g.strokeStyle = `rgba(110, 56, 18, ${0.035 + (i % 7) * 0.018})`;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.bezierCurveTo(36, y + i % 6, 88, y - i % 5, 128, y);
+        g.stroke();
+      } else {
+        g.fillStyle = `rgba(68, 55, 50, ${i % 2 ? 0.025 : 0.075})`;
+        g.fillRect(i, 0, 1, 128);
+        g.fillRect(0, i, 128, 1);
+      }
+    }
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function makeContactTexture() {
+  const canvas = makeCanvas(128, 128, (g) => {
+    g.filter = "blur(8px)";
+    g.fillStyle = "rgba(35, 23, 16, 0.68)";
+    g.fillRect(13, 13, 102, 102);
+  });
+  return new THREE.CanvasTexture(canvas);
 }
 
 function makeBlobShadowTexture() {
@@ -401,12 +454,29 @@ export function makeMoonPhaseTexture(phase = 0.18) {
 }
 
 export function makeSkyTexture(topHex, bottomHex) {
-  const canvas = makeCanvas(32, 256, (g) => {
-    const grad = g.createLinearGradient(0, 0, 0, 256);
+  const canvas = makeCanvas(512, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, topHex);
+    grad.addColorStop(0.62, bottomHex);
     grad.addColorStop(1, bottomHex);
     g.fillStyle = grad;
-    g.fillRect(0, 0, 32, 256);
+    g.fillRect(0, 0, w, h);
+
+    // Distant ridges use the current sky palette, including twilight and snow.
+    for (const [level, phase, tint] of [[132, 0, 0.28], [155, 2, 0.44], [181, 4, 0.62]]) {
+      const haze = g.createLinearGradient(0, level - 12, 0, h);
+      haze.addColorStop(0, "#" + new THREE.Color(bottomHex).lerp(new THREE.Color(topHex), tint).getHexString());
+      haze.addColorStop(1, bottomHex);
+      g.fillStyle = haze;
+      g.beginPath();
+      g.moveTo(0, h);
+      for (let x = 0; x <= w; x++) {
+        const y = level + 8 * Math.sin(x / 57 + phase) - 4 * Math.cos(x / 26 - phase);
+        g.lineTo(x, y);
+      }
+      g.lineTo(w, h);
+      g.fill();
+    }
   });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -446,7 +516,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const plaster = makePlasterTextures();
   const texPlaster = plaster.map;
   const bathTile = makeTileTextures("#dbeae7", "#b5cec9", 6, 1.5, 108);
-  const kitchenTile = makeTileTextures("#ede5d6", "#d5cbb9", 5, 1.8, 122);
+  const kitchenTile = makeTileTextures("#e2dbcf", "#c5b9aa", 5, 1.8, 122);
   const balconyTile = makeTileTextures("#6e7b86", "#505c66", 5, 1.5, 96);
   const texBathTile = bathTile.map;
   const texKitchenTile = kitchenTile.map;
@@ -455,6 +525,9 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const texRunnerRug = makeRugTexture("#7a8d89", "#c8bfae", "#e8e0cf");
   const texRugBump = makeRugBumpTexture();
   const texBlob = makeBlobShadowTexture();
+  const texContact = makeContactTexture();
+  const texWood = makeFurnitureTexture(true);
+  const texFabric = makeFurnitureTexture(false);
   const texSunGlow = makeSunGlowTexture();
   const texParticle = makeSoftParticleTexture();
   const texSnowflake = makeSnowflakeTexture();
@@ -464,7 +537,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   const surfaceTextures = [
     texOak, oak.bumpMap, oak.roughnessMap,
-    texHallOak,
+    texHallOak, texWood, texFabric,
     texGrass,
     texBathTile, bathTile.bumpMap, bathTile.roughnessMap,
     texKitchenTile, kitchenTile.bumpMap, kitchenTile.roughnessMap,
@@ -474,7 +547,7 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const textures = [
     ...surfaceTextures,
     texPlaster, plaster.bumpMap,
-    texBlob, texSunGlow, texParticle, texSnowflake, texRoomGlow,
+    texBlob, texContact, texSunGlow, texParticle, texSnowflake, texRoomGlow,
     texSunbeam, texCornerAO,
   ];
 
@@ -502,12 +575,12 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const matWallCap = new THREE.MeshStandardMaterial({ color: "#4d5560", roughness: 0.78 });
   const matCurb = new THREE.MeshStandardMaterial({ color: "#d9dad6", roughness: 0.88 });
   const matSlab = new THREE.MeshStandardMaterial({ color: "#8c939c", roughness: 0.84 });
-  const matTurf = new THREE.MeshStandardMaterial({ color: "#7bb553", map: texGrass, roughness: 0.9, metalness: 0.0 });
+  const matTurf = new THREE.MeshStandardMaterial({ color: "#77ad64", map: texGrass, roughness: 0.9, metalness: 0.0 });
   const matPlinth = new THREE.MeshStandardMaterial({ color: "#6f4e37", roughness: 0.86 });
   const matPlinthTrim = new THREE.MeshStandardMaterial({ color: "#4a3324", roughness: 0.88 });
   const matSteppingStone = new THREE.MeshStandardMaterial({ color: "#dfd7c9", roughness: 0.76, metalness: 0.03 });
-  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", roughness: 0.8 });
-  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", roughness: 0.82 });
+  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", map: texWood, roughness: 0.65 });
+  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", map: texWood, roughness: 0.72 });
   const matMetalDark = new THREE.MeshStandardMaterial({ color: "#3d4550", roughness: 0.52, metalness: 0.35 });
   const matStainless = new THREE.MeshStandardMaterial({ color: "#c3c9ce", roughness: 0.32, metalness: 0.62 });
   const matSnow = new THREE.MeshStandardMaterial({ color: "#f3f8fe", roughness: 0.88 });
@@ -557,8 +630,8 @@ export function createMaterialKit(maxAnisotropy = 4) {
   ];
 
   return {
-    texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
-    texCreamRug, texRunnerRug, texRugBump, texBlob, texSunGlow, texParticle, texSnowflake,
+    texFabric, texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
+    texCreamRug, texRunnerRug, texRugBump, texBlob, texContact, texSunGlow, texParticle, texSnowflake,
     texRoomGlow, texSunbeam, texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matWallCap, matCurb, matSlab, matTurf,

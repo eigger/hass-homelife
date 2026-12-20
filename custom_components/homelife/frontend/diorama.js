@@ -130,7 +130,7 @@ export class DioramaView {
     qualitySelect.addEventListener("change", () => {
       this.quality = ["low", "balanced", "high"].includes(qualitySelect.value) ? qualitySelect.value : "balanced";
       try { localStorage.setItem("homelife.quality", this.quality); } catch { /* Keep session preference. */ }
-      this.renderer?.setQuality(this.quality);
+      this.renderer?.setQuality(this.quality, this.room);
       this.wake();
     });
     const frameRateSelect = this.find(".frame-rate-select");

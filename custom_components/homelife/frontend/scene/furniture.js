@@ -32,6 +32,34 @@ export function bindingIndicatorColor(binding) {
       : "#7cb7e8";
 }
 
+function addCounterDetails(ctx, g, finish) {
+  const steel = ctx.kit.matStainless;
+  const hardware = ctx.kit.matMetalDark;
+  // Inset toe kick, paired drawers and two cupboard doors.
+  ctx._addBox(g, 1.0, 0.055, 0.014, 0, 0.029, 0.237, hardware);
+  for (const [x, y, width, height] of [
+    [-0.255, 0.18, 0.49, 0.22], [-0.255, 0.415, 0.49, 0.22],
+    [0.129, 0.297, 0.237, 0.455], [0.38, 0.297, 0.237, 0.455],
+  ]) {
+    ctx._addRoundedBox(g, width, height, 0.018, x, y, 0.246, finish, 0.006);
+    ctx._addRoundedBox(g, width * 0.39, 0.015, 0.017, x, y + height / 2 - 0.048, 0.262, hardware, 0.005);
+  }
+  // Lower lip on the extractor hood above the hob.
+  ctx._addRoundedBox(g, 0.425, 0.025, 0.305, -0.28, 1.082, -0.04, hardware, 0.006);
+  // Dark basin inside the metal rim and a downturned tap.
+  ctx._addRoundedBox(g, 0.226, 0.005, 0.217, 0.24, 0.603, 0.014, ctx._stdMat("#647178", 0.4), 0.005);
+  ctx._addRoundedBox(g, 0.03, 0.026, 0.13, 0.24, 0.735, -0.065, steel, 0.009);
+  ctx._addBox(g, 0.026, 0.04, 0.026, 0.24, 0.71, -0.012, steel);
+  const ring = new THREE.RingGeometry(0.045, 0.051, 20);
+  const rim = ctx._stdMat("#9ca8b0", 0.48);
+  for (const side of [-1, 1]) {
+    const zone = new THREE.Mesh(ring, rim);
+    zone.rotation.x = -Math.PI / 2;
+    zone.position.set(-0.28 + side * 0.053, 0.604, side * 0.057);
+    g.add(zone);
+  }
+}
+
 export class SceneFurnitureMethods {
   _buildFurnitureItem(parent, kind, x, z, targetW, targetD, lit = true, ghost = false, lightColor = "#ffbe6f", binding = null) {
     let g;
@@ -75,14 +103,17 @@ export class SceneFurnitureMethods {
         );
       } else if (kind === "kitchen_counter") {
         if (!ghost) this._addShadowBlob(g, 1.12, 0.58, 0, 0, 0.62);
-        this._addRoundedBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, this._stdMat("#9c9186", 0.8), 0.026);
+        const finish = this._stdMat("#9c9186", 0.8);
+        this._addRoundedBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, finish, 0.026);
         this._addRoundedBox(g, 1.08, 0.05, 0.52, 0, 0.565, 0, this._stdMat("#f3efe8", 0.46), 0.018);
         this._addRoundedBox(g, 0.26, 0.015, 0.28, -0.28, 0.595, 0, this.kit.matMetalDark, 0.008);
         this._addRoundedBox(g, 0.26, 0.015, 0.28, 0.24, 0.595, 0, this.kit.matStainless, 0.008);
         this._addBox(g, 0.03, 0.15, 0.03, 0.24, 0.67, -0.11, this.kit.matStainless);
         this._addRoundedBox(g, 0.42, 0.16, 0.3, -0.28, 1.15, -0.04, this.kit.matStainless, 0.025);
+        const detailed = this.quality !== "low";
+        if (detailed) addCounterDetails(this, g, finish);
         if (!ghost) {
-          const lamp = this._addPracticalLamp(g, 0, 1.0, -0.05, "#ffcf8c", 1.45, 3.6, 0.04, lit, 1);
+          const lamp = this._addPracticalLamp(g, detailed ? -0.28 : 0, detailed ? 1.065 : 1.0, -0.05, "#ffcf8c", 1.45, 3.6, 0.04, lit, 1);
           liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffcf8c" };
         }
         g.scale.set(targetW / 1.1, 1, targetD / 0.54);
@@ -92,6 +123,11 @@ export class SceneFurnitureMethods {
         this._addBox(g, 0.525, 0.02, 0.485, 0, 0.72, 0, this.kit.matMetalDark);
         this._addRoundedBox(g, 0.025, 0.32, 0.025, 0.19, 0.94, 0.248, this.kit.matMetalDark, 0.008);
         this._addRoundedBox(g, 0.025, 0.38, 0.025, 0.19, 0.46, 0.248, this.kit.matMetalDark, 0.008);
+        if (this.quality !== "low") {
+          this._addRoundedBox(g, 0.135, 0.052, 0.012, -0.115, 1.085, 0.24, this.kit.matMetalDark, 0.006);
+          this._addBox(g, 0.068, 0.009, 0.004, -0.132, 1.085, 0.247, this.kit.matStainless, false);
+          this._addBox(g, 0.44, 0.042, 0.012, 0, 0.034, 0.237, this.kit.matMetalDark);
+        }
         // A warm light spills from the front while the bound door sensor says it is open.
         const glowMat = new THREE.MeshBasicMaterial({ color: "#fff1c4", transparent: true, opacity: 0.55, depthWrite: false });
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.9), glowMat);

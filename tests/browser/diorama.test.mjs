@@ -447,6 +447,8 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
         scene.setWeather({ sky: "day" });
         scene.setCelestial({ heading: "south", sunState: sunlight });
         scene.render(performance.now(), 1, false);
+        const cat = scene.residentGroups.get("cat1");
+        const contactY = cat.contactShadow.getWorldPosition(new Vector3()).y;
         const projectY = (x, y, z) => new Vector3(x, y, z).project(scene.camera).y;
         const backWallZ = Math.min(...window.fixture.state.apartment.spaces.map(({ y }) => y)) - scene.worldOrigin.cz - WALL_T / 2;
         const backWallTop = projectY(0, WALL_H + CAP_H, backWallZ);
@@ -472,8 +474,9 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
         const moonGap = diskGap(scene.moonGroup, 0.30);
         scene.setCelestial(celestial);
         scene.setWeather(weather);
-        return { sunBehindYard, cloudsBehindYard, foregroundSunHidden, moonBehindYard, sunAligned, moonAligned, cloudGap, sunGap, moonGap };
+        return { contactY, sunBehindYard, cloudsBehindYard, foregroundSunHidden, moonBehindYard, sunAligned, moonAligned, cloudGap, sunGap, moonGap };
       });
+      assert.ok(sky.contactY > 0.016 && sky.contactY < 0.02);
       assert.ok(sky.sunBehindYard && sky.cloudsBehindYard && sky.foregroundSunHidden && sky.moonBehindYard, JSON.stringify(sky));
       assert.ok(sky.sunAligned > 0.9999 && sky.moonAligned > 0.9999, JSON.stringify(sky));
       assert.ok(Math.min(sky.cloudGap, sky.sunGap, sky.moonGap) >= 12, JSON.stringify(sky));
@@ -532,7 +535,14 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
       await settings.locator(".quality-select").selectOption("low");
       const low = await page.evaluate(() => { const scene = document.querySelector("homelife-panel").diorama.renderer; return {particles:scene.rainSystem.visible, shadows:scene.renderer.shadowMap.enabled, ratio:scene.renderer.getPixelRatio()}; });
       assert.deepEqual(low, {particles:false, shadows:false, ratio:1});
+      // The fixture has residents but no furniture to trigger a model rebuild.
+      const moriShaded = () => page.evaluate(() => {
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        return scene.residentGroups.get("mori").group.children.some(child => child.material?.vertexColors);
+      });
+      assert.equal(await moriShaded(), false);
       await settings.locator(".quality-select").selectOption("high");
+      assert.equal(await moriShaded(), true);
       phase = "reload";
       await page.reload();
       await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer);
@@ -605,6 +615,19 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
     assert.ok(furnitureMeshCounts.sofa > 0);
     assert.ok(furnitureMeshCounts.bed > 0);
     assert.deepEqual(assetRequests, []);
+
+    const quality = page.locator("homelife-panel .camera-settings");
+    await quality.locator("summary").click();
+    for (const level of ["low", "balanced"]) {
+      await quality.locator(".quality-select").selectOption(level);
+      const hasQuilt = await page.evaluate(() => {
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        const bed = scene.furnitureGroups.get("f_bed").group;
+        return bed.children.some(mesh => mesh.geometry === scene.pool.getCushion(true));
+      });
+      assert.equal(hasQuilt, level !== "low");
+    }
+    await quality.locator("summary").click();
 
     const checks = await page.evaluate(async () => {
       const panel = document.querySelector("homelife-panel");
@@ -784,6 +807,25 @@ test("the editor confirms room, resident, and object deletions", async () => {
 
     await panel.locator("#edit-tab-residents").click();
     const deleteResident = panel.locator('[data-diorama-action="remove-resident"][data-resident-id="cat1"]');
+    const contrast = await panel.evaluate((host) => {
+      host.style.cssText += "--primary-text-color:#212121;--secondary-background-color:#eff1f3;--card-background-color:#fff;--accent-color:#03a9f4;--text-accent-color:#fff;";
+      const root = host.shadowRoot;
+      const canvas = document.createElement("canvas").getContext("2d");
+      function luminance(color) {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).reduce((sum, value, i) => {
+          const c = value / 255;
+          return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        }, 0);
+      }
+      return [".resident-item", ".resident-item .danger", "#edit-tab-residents", ".player-actions button", ".journal-close"].map(selector => {
+        const style = getComputedStyle(root.querySelector(selector));
+        const a = luminance(style.color), b = luminance(style.backgroundColor);
+        return [selector, (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)];
+      });
+    });
+    for (const [selector, ratio] of contrast) assert.ok(ratio >= 4.5, selector + " contrast " + ratio);
     await deleteResident.click();
     await confirmDelete.click();
     await deleteResident.waitFor({ state: "detached" });
@@ -869,6 +911,60 @@ test("resetting the home selects a preset and restores the living room name", as
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("keyboard camera controls follow focus and leave settings and shortcuts alone", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const panel = page.locator("homelife-panel");
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const camera = () => panel.evaluate(({ diorama: { renderer: scene } }) => ({
+      x: scene.targetLookTarget.x, z: scene.targetLookTarget.z,
+      theta: scene.targetTheta, phi: scene.targetPhi,
+    }));
+    const initial = await camera();
+    await panel.locator(".diorama-stage > canvas").click({ position: { x: 300, y: 50 } });
+    const press = key => page.keyboard.press(key);
+    await press("w");
+    assert.ok((await camera()).z < initial.z);
+    await press("s");
+    await press("a");
+    assert.ok((await camera()).x < initial.x);
+    await press("d");
+    await press("ArrowLeft");
+    assert.ok((await camera()).theta < initial.theta);
+    await press("e");
+    await press("ArrowUp");
+    assert.ok((await camera()).phi < initial.phi);
+    await press("ArrowDown");
+    await panel.locator('[data-direction="panLeft"]').focus();
+    await press("ArrowRight");
+    assert.ok((await camera()).theta > initial.theta);
+    await press("q");
+    const restored = await camera();
+    for (const key of Object.keys(initial)) assert.ok(Math.abs(restored[key] - initial[key]) < 1e-8, key);
+    await press("Shift+ArrowLeft");
+    await panel.locator(".camera-settings summary").click();
+    await panel.locator(".quality-select").focus();
+    await press("w");
+    await press("ArrowUp");
+    assert.deepEqual(await camera(), restored);
+    await press("Escape");
+    await panel.locator(".viewing-toggle").click();
+    const auto = panel.locator(".auto-camera");
+    await auto.click();
+    assert.equal(await auto.getAttribute("aria-pressed"), "true");
+    await panel.locator(".diorama-stage > canvas").focus();
+    await press("ArrowLeft");
+    assert.equal(await auto.getAttribute("aria-pressed"), "false");
+    assert.equal(await panel.evaluate(({ diorama }) => Boolean(diorama.renderer.cameraMove)), false);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
   }
 });
 

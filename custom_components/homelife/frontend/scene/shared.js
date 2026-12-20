@@ -4,6 +4,8 @@ export const WALL_T = 0.14;
 export const WALL_H = 1.54;
 export const MID_H = 0.54;
 export const CAP_H = 0.045;
+// Above the floor (0.005) and rug top (0.016), below standing residents.
+export const CONTACT_Y = 0.018;
 export const YARD_Y = -0.13;
 export const FURNITURE_WALL_CLEARANCE = 0.10;
 export const PLACED_LAMP_DIAMETER = 0.21;

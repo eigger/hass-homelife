@@ -43,7 +43,7 @@ See the [installation and smoke checks](docs/TESTING-BETA.md).
 
 ## Quick start
 
-1. Open **HomeLife** from the sidebar to explore the furnished 3D starter home in **Live**. Drag to orbit, scroll or pinch to zoom, and use the camera controls to switch views. **Auto cutaway** lowers only camera-facing exterior walls in the whole-home view. When you focus on a room, it also lowers interior walls that block the view.
+1. Open **HomeLife** from the sidebar to explore the furnished 3D starter home in **Live**. Drag to orbit, scroll or pinch to zoom, and use the camera controls to switch views. With the 3D view or direction pad focused, use **WASD** to pan, **Q/E** or **←/→** to rotate, and **↑/↓** to tilt. **Auto cutaway** lowers only camera-facing exterior walls in the whole-home view. When you focus on a room, it also lowers interior walls that block the view.
 2. To connect a real light, switch to **Edit**, select the living room lamp or a ceiling light, and link a Home Assistant light or switch. Return to **Live** and tap the fixture to test it. Changes made at the physical switch also appear in the diorama.
 3. To try the reading routine, turn the living room light back on and wait for Mori to start reading at the desk. Then leave the panel and turn off the linked light. When you return, look for the book at the desk or reading chair and select it to see what happened.
 
