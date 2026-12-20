@@ -1,17 +1,20 @@
-// Pose table (MOT-03): activities whose clay-person pose is data instead of branches in
-// applyCharacterMotion. Each entry is a still pose (shown as is with reduced motion), the hands it
-// reaches with, the prop it holds and a beat cycle. Activities missing here keep the older motion
-// in character-motion.js, and models without a spine (robots, Mori, pets) always do.
+// Pose table (MOT-03, MOT-04): every activity's pose is data here instead of branches in
+// applyCharacterMotion. Each entry is a clay person's still pose (shown as is with reduced motion),
+// the hands it reaches with, the prop it holds and a beat cycle, plus `simple`: the one-joint motion
+// that models without a spine (robots, Mori, pet heads) use, and clay people too while the table
+// pose is skipped (player attention, a greeting). Walking, sleeping, sitting and reactions stay in
+// character-motion.js.
 //
 // Joint values are radians in each joint's own frame. Arms are [pitch x, splay change z] (negative
 // x lifts the arm forward), elbows bend forward when negative, spine and head bend down when
 // positive, hips swing the thigh forward when negative and knees bend back when positive. Points
 // are in resident units: "self" points in the resident group's frame (+z in front, y up from the
-// feet), "prop" points in the held prop's frame, and "furniture" names a contact the furniture model
-// lists in userData.contacts (with a "self" point as the fallback; spread shifts it along the
-// resident's own x, in resident units).
+// feet), "prop" and "book" points in the held prop's or the book's frame, and "furniture" names a
+// contact the furniture model lists in userData.contacts (with a "self" point as the fallback;
+// spread shifts it along the resident's own x, in resident units).
 import { leanToward, reachArm, crouchLegs } from "./arm-ik.js";
 import { attachProp, handSocket } from "./character-rig.js";
+import { throwArm } from "./pet-ball.js";
 import * as THREE from "../vendor/three.module.min.js";
 
 // Named beats. reach eases the reaching hands out to their targets, settle brings them back to the
@@ -35,9 +38,41 @@ export const USE_BEATS = {
   open: { pulse: true, arm1: 0.22, spine: 0.06, head: 0.04 },
   sprinkle: { pulse: true, prop: 0.45, arm1: 0.06 },
   poke: { wave: 4, arm1: 0.07, head: 0.03 },
+  // MOT-04
+  thumb: { wave: 12, prop: 0.05, head: 0.01 },
+  place: { pulse: true, arm1: -0.18, elbow1: 0.2, head: 0.05 },
+  ponder: { wave: 1.2, head: 0.04 },
+  cheer: { wave: 12, armZ: 0.16, elbow: 0.15 },
+  sigh: { wave: 1.3, head: 0.05, spine: 0.03 },
+  keys: { wave: 8, alternate: true, arm: 0.06, elbow: 0.08 },
+  strum: { wave: 7, arm0: 0.1, elbow0: 0.12 },
+  daub: { wave: 3.8, arm1: 0.12, elbow1: 0.1, head: 0.02 },
+  dance: { wave: 2.8, alternate: true, arm: 0.3, elbow: 0.2, head: 0.05 },
+  tidy: { pulse: true, arm1: -0.15, elbow1: 0.15, lift: 0.015 },
+  curl: { wave: 3, alternate: true, elbow: 0.7 },
+  breathe: { wave: 1.2, arm: 0.06, spine: 0.03 },
+  fan: { wave: 9, arm1: 0.12, elbow1: 0.2 },
+  pull: { pulse: true, arm1: 0.35, elbow1: -0.3, head: -0.04 },
+  fold: { wave: 3.8, armZ: 0.18, prop: 0.3 },
+  sweep: { wave: 3.8, arm: 0.12, spine: 0.03, prop: 0.2 },
+  comb: { wave: 3.8, arm1: 0.1, elbow1: 0.15 },
+  tug: { wave: 5, alternate: true, arm: 0.08 },
+  warm: { wave: 2.5, alternate: true, arm: 0.03, armZ: 0.03 },
+  yawn: { pulse: true, arm: -0.2, head: -0.1, spine: -0.05 },
+  point: { pulse: true, arm1: -0.12, elbow1: 0.1 },
+  page: { pulse: true, arm1: -0.1, elbow1: -0.2, head: 0.03 },
+  draw: { stroke: true, head: 0.01 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
+// The motion of models without a spine (robots, Mori), and of clay people while the table pose is
+// skipped (player attention, a greeting): one pitch per arm (null leaves that arm to the generic
+// fallbacks), a wave of `swing` at `rate` rad/s (3.8 by default) shifted per arm, and the head pitch.
+const simple = (head, arms = null, swing = null, extra = {}) => ({ ...(head === null ? {} : { head }), ...(arms ? { arms } : {}), ...(swing ? { swing } : {}), ...extra });
+const both = (value) => [value, value];
+const sides = (value) => [-value, value];
+const ALT = [0, Math.PI];
+const PAIR = [0, 1];
 
 export const POSES = {
   // At the computer (seated): typing leans in with both hands on the keys, gaming holds a pad close
@@ -46,15 +81,18 @@ export const POSES = {
     pose: pose([0.14, 0, 0], [0.12, 0, 0], [[-0.7, 0], [-0.7, 0]], [-0.6, -0.6]),
     reach: [{ hand: 1, on: "self", at: [0.04, 0.2, 0.072] }, { hand: 0, on: "self", at: [-0.04, 0.2, 0.072] }],
     cycle: { beats: [["type", 3.2], ["hold", 0.8]] },
+    simple: simple(0.26, both(-0.8), both(0.09), { rate: 11, shift: ALT }),
   },
   "computer:game": {
     pose: pose([0.08, 0, 0], [0.06, 0, 0.14], [[-0.6, 0], [-0.6, 0]], [-0.9, -0.9]),
     reach: [{ hand: 1, on: "self", at: [0.022, 0.215, 0.07] }, { hand: 0, on: "self", at: [-0.022, 0.215, 0.07] }],
     cycle: { beats: [["pad", 4], ["hold", 0.6]] },
+    simple: simple(0.12, both(-0.55), both(0.07), { rate: 14, shift: [0, 1.7] }),
   },
   "computer:video": {
     pose: pose([-0.08, 0, 0], [0.02, 0, 0], [[-0.38, 0.05], [-0.38, -0.05]], [-0.7, -0.7]),
     cycle: { beats: [["watch", 5]] },
+    simple: simple(-0.06, both(-0.2), both(0.03), { rate: 1.1 }),
   },
   // Coffee: one hand on the machine's button, then waiting while it brews; the cup comes up toward
   // the mouth for a sip and goes back down to chest height (the other hand is too short to cross
@@ -63,11 +101,13 @@ export const POSES = {
     pose: pose([0.1, 0, 0], [0.12, 0, 0], [[-0.2, 0], [-0.3, 0]], [-0.5, -0.6]),
     reach: [{ hand: 1, on: "self", at: [0.035, 0.25, 0.085] }],
     cycle: { beats: [["reach", 0.5], ["press", 0.7], ["settle", 0.5], ["hold", 2.6]] },
+    simple: simple(0.2, both(-1), both(0.03), { rate: 1.6, shift: PAIR }),
   },
   "coffee:sip": {
     pose: pose([0, 0, 0], [0.06, 0, 0], [[-0.2, 0], [-0.75, -0.3]], [-0.3, -1.15]),
     prop: { hand: 1, upright: true, offset: [0, 0.0, 0.04] },
     cycle: { beats: [["sip", 1.3], ["hold", 2.2]] },
+    simple: simple(-0.1),
   },
   // Washbasin: rubbing the hands under the tap, splashing the face bent over the bowl, the
   // toothbrush at the mouth, and both hands pressing the towel to the face.
@@ -75,11 +115,13 @@ export const POSES = {
     pose: pose([0.2, 0, 0], [0.14, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.5, -0.5]),
     reach: [{ hand: 1, on: "self", at: [0.035, 0.18, 0.078] }, { hand: 0, on: "self", at: [-0.035, 0.18, 0.078] }],
     cycle: { beats: [["scrub", 2.4], ["hold", 0.7]] },
+    simple: simple(0.3, both(-0.95), both(0.12), { rate: 6, shift: ALT, prop: { at: [0.03, 0.26, 0.1], move: [0, -0.006, 0], turn: [1.3, 0, -0.35], spin: [0, 0, 0.18] } }),
   },
   "wash:face": {
     pose: pose([0.36, 0, 0], [0.26, 0, 0], [[-1.6, 0], [-1.6, 0]], [-1.1, -1.1]),
     reach: [{ hand: 1, on: "self", at: [0.045, 0.27, 0.115] }, { hand: 0, on: "self", at: [-0.045, 0.27, 0.115] }],
     cycle: { beats: [["splash", 1.6], ["hold", 0.6]] },
+    simple: simple(0.62, both(-2.05), both(0.16), { rate: 5.5, shift: ALT, prop: { at: [0.03, 0.26, 0.1], move: [0, -0.006, 0], turn: [1.3, 0, -0.35], spin: [0, 0, 0.18] } }),
   },
   // The toothbrush is held up at the mouth, which is past the short arm's reach, so the hand grips
   // the end of the handle.
@@ -88,12 +130,34 @@ export const POSES = {
     prop: { hand: null, offset: [0.03, 0.26, 0.1], rotation: [1.3, 0, -0.35] },
     reach: [{ hand: 1, on: "prop", at: [0, -0.04, 0] }],
     cycle: { beats: [["brush", 2.4], ["hold", 0.5]] },
+    simple: simple(0.04, [-0.15, -2.35], [0, 0.14], { rate: 9, prop: { at: [0.03, 0.26, 0.1], move: [0, -0.006, 0], turn: [1.3, 0, -0.35], spin: [0, 0, 0.18] } }),
   },
   "wash:dry": {
     pose: pose([0.06, 0, 0], [-0.1, 0, 0], [[-1.4, 0], [-1.4, 0]], [-1.2, -1.2]),
     prop: { hand: null, offset: [0, 0.285, 0.105], rotation: [0.15, 0, 0] },
     reach: [{ hand: 1, on: "prop", at: [0.055, 0, -0.012] }, { hand: 0, on: "prop", at: [-0.055, 0, -0.012] }],
     cycle: { beats: [["pat", 2], ["hold", 0.6]] },
+    simple: simple(-0.1, both(-1.75), both(0.1), { rate: 2.6, shift: ALT, prop: { at: [0, 0.285, 0.105], turn: [0.15, 0, 0], spin: [0, 0, 0.05] } }),
+  },
+  // At the mirror: the right hand brushes the hair, the head turns side to side to check (the
+  // turn itself is added by character-motion.js), and both hands tug the clothes straight.
+  "mirror:brush": {
+    pose: pose([0, 0, 0], [-0.05, 0, 0], [[-0.15, 0], [-1.3, 0.25]], [-0.1, -1.6]),
+    prop: { hand: 1, offset: [0, -0.005, 0.012], rotation: [-1.6, 0, 0.6] },
+    reach: [{ hand: 1, on: "self", at: [0.125, 0.29, 0.02] }],
+    cycle: { beats: [["comb", 2.6], ["hold", 0.8]] },
+    simple: simple(-0.05, [-0.15, -2.5], [0, 0.18], { prop: { at: [0.07, 0.31, 0.075], move: [0, -0.012, 0], turn: [-0.3, 0, -0.5], spin: [0, 0, 0.12] } }),
+  },
+  "mirror:turn": {
+    pose: pose([-0.04, 0, 0], [0, 0, 0], [[-0.1, -0.12], [-0.1, 0.12]], [-0.9, -0.9]),
+    cycle: { beats: [["watch", 4]] },
+    simple: simple(0, both(-0.12), both(0.03), { rate: 1.6, prop: { at: [0.07, 0.31, 0.075], move: [0, -0.012, 0], turn: [-0.3, 0, -0.5], spin: [0, 0, 0.12] } }),
+  },
+  "mirror:straighten": {
+    pose: pose([0.12, 0, 0], [0.22, 0, 0], [[-0.45, 0], [-0.45, 0]], [-0.7, -0.7]),
+    reach: [{ hand: 1, on: "self", at: [0.045, 0.19, 0.07] }, { hand: 0, on: "self", at: [-0.045, 0.19, 0.07] }],
+    cycle: { beats: [["tug", 2.2], ["hold", 1]] },
+    simple: simple(0.22, both(-0.78), both(0.1), { rate: 5, shift: ALT, prop: { at: [0.07, 0.31, 0.075], move: [0, -0.012, 0], turn: [-0.3, 0, -0.5], spin: [0, 0, 0.12] } }),
   },
   // Refilling a pet bowl: crouched and bent over it, the food bag tipped toward the bowl.
   refill_bowl: {
@@ -101,20 +165,73 @@ export const POSES = {
     prop: { hand: 1, upright: true, offset: [0, -0.01, 0.045], rotation: [0.7, 0, 0] },
     reach: [{ hand: 1, on: "furniture", contact: "bowl_rim", at: [0.02, 0.1, 0.2] }],
     cycle: { beats: [["reach", 0.6], ["pour", 1.4], ["settle", 0.5], ["hold", 1.2]] },
+    simple: simple(0.34, both(-1.05), sides(0.06), { prop: { at: [0, 0.2, 0.135], turn: [0.85, 0, 0], spin: [0.08, 0, 0] } }),
+  },
+  // Filling a humidifier's tank: the can tipped into it, bent in over the unit.
+  refill_water: {
+    pose: pose([0.26, 0, 0], [0.24, 0, 0], [[-0.3, 0.05], [-0.95, 0]], [-0.5, -0.5]),
+    prop: { hand: 1, upright: true, offset: [0, -0.01, 0.05], rotation: [0.55, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.04, 0.2, 0.1] }],
+    cycle: { beats: [["reach", 0.6], ["pour", 1.6], ["settle", 0.5], ["hold", 1]] },
+    simple: simple(0.34, both(-1.05), sides(0.06), { prop: { at: [0, 0.2, 0.135], turn: [0.85, 0, 0], spin: [0.08, 0, 0] } }),
+  },
+  // Emptying a dehumidifier: crouched, both hands pulling the tank out low in front.
+  empty_tank: {
+    pose: pose([0.4, 0, 0], [0.2, 0, 0], [[-0.5, 0], [-0.5, 0]], [-0.3, -0.3], { crouch: 0.012 }),
+    reach: [{ hand: 1, on: "self", at: [0.04, 0.16, 0.1] }, { hand: 0, on: "self", at: [-0.04, 0.16, 0.1] }],
+    cycle: { beats: [["reach", 0.6], ["pull", 1.2], ["settle", 0.6], ["hold", 1]] },
+    simple: simple(0.34, both(-1.05), sides(0.06)),
   },
   // Helping a stuck robot vacuum: crouched low, both hands reaching down to it.
   vacuum_help: {
     pose: pose([0.42, 0, 0], [0.12, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.4, -0.4], { crouch: 0.02 }),
     reach: [{ hand: 1, on: "furniture", contact: "top", at: [0.03, 0.06, 0.2], spread: 0.022 }, { hand: 0, on: "furniture", contact: "top", at: [-0.03, 0.06, 0.2], spread: -0.022 }],
     cycle: { beats: [["reach", 0.6], ["poke", 1.6], ["settle", 0.5], ["hold", 1]] },
+    simple: simple(0.3, both(-1.05), sides(0.06), { legs: -0.75 }),
   },
-  // Hanging laundry: the cloth is held up by its top corners in front of the chest (the big head
-  // leaves no room higher up) and lifted to the line, the head tipped up to it.
+  // Laundry: the basket held in both hands at the waist (loading, storing, collecting), a piece
+  // folded in front of the chest, and a piece held up by its corners to hang or to choose.
   household_hang: {
     pose: pose([-0.06, 0, 0], [-0.16, 0, 0], [[-1.1, 0], [-1.1, 0]], [-0.6, -0.6]),
     prop: { hand: null, offset: [0, 0.215, 0.11], lowered: [0, 0.18, 0.12] },
     reach: [{ hand: 1, on: "prop", at: [0.06, 0.06, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.06, 0] }],
     cycle: { beats: [["reach", 0.7], ["hang", 1.2], ["settle", 0.6], ["hold", 0.9]] },
+    simple: simple(null, both(-1.85), both(0.28), { prop: { at: [0, 0.31, 0.145], walking: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
+  },
+  household_choose_outfit: {
+    pose: pose([0, 0, 0], [0.04, 0.2, 0], [[-1.0, 0], [-1.0, 0]], [-0.7, -0.7]),
+    prop: { hand: null, offset: [0, 0.22, 0.105] },
+    reach: [{ hand: 1, on: "prop", at: [0.06, 0.06, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.06, 0] }],
+    cycle: { beats: [["ponder", 2.4], ["hold", 1]] },
+    simple: simple(null, both(-1.85), both(0.28), { prop: { at: [0, 0.31, 0.145], walking: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
+  },
+  household_fold: {
+    pose: pose([0.16, 0, 0], [0.3, 0, 0], [[-0.55, 0], [-0.55, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.165, 0.1] },
+    reach: [{ hand: 1, on: "prop", at: [0.06, 0.02, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.02, 0] }],
+    cycle: { beats: [["fold", 2.2], ["hold", 0.8]] },
+    simple: simple(null, both(-1.05), both(0.28), { prop: { at: [0, 0.17, 0.145], move: [0, 0.04, 0], spin: [0.7, 0, 0] } }),
+  },
+  household_load: {
+    pose: pose([0.3, 0, 0], [0.24, 0, 0], [[-0.7, 0], [-0.7, 0]], [-0.4, -0.4], { crouch: 0.01 }),
+    prop: { hand: null, offset: [0, 0.15, 0.11] },
+    reach: [{ hand: 1, on: "prop", at: [0.075, 0.02, 0] }, { hand: 0, on: "prop", at: [-0.075, 0.02, 0] }],
+    cycle: { beats: [["tidy", 1.4], ["hold", 1]] },
+    simple: simple(null, both(-1.05), both(0.28), { prop: { at: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
+  },
+  household_store: {
+    pose: pose([0.02, 0, 0], [0.08, -0.3, 0], [[-1.1, 0], [-1.1, 0]], [-0.5, -0.5]),
+    prop: { hand: null, offset: [0, 0.19, 0.11], lowered: [0, 0.175, 0.105] },
+    reach: [{ hand: 1, on: "prop", at: [0.075, 0.02, 0] }, { hand: 0, on: "prop", at: [-0.075, 0.02, 0] }],
+    cycle: { beats: [["reach", 0.6], ["tidy", 1.2], ["settle", 0.6], ["hold", 1]] },
+    simple: simple(null, both(-1.05), both(0.28), { prop: { at: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
+  },
+  household_collect: {
+    pose: pose([0.12, 0, 0], [0.1, 0.25, 0], [[-0.6, 0], [-0.6, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.17, 0.11] },
+    reach: [{ hand: 1, on: "prop", at: [0.075, 0.02, 0] }, { hand: 0, on: "prop", at: [-0.075, 0.02, 0] }],
+    cycle: { beats: [["watch", 2.4], ["hold", 1]] },
+    simple: simple(null, both(-1.05), both(0.28), { prop: { at: [0, 0.17, 0.145], move: [0, 0.04, 0] } }),
   },
   // Cooking: both hands on the pan's handles, the right one stirring now and then.
   // The dish stays where the older motion puts it (propShift is added to that), turned so a pan's
@@ -127,12 +244,20 @@ export const POSES = {
     propTip: 0.5,
     reach: [{ hand: 1, on: "prop", at: [0, 0.005, -0.13] }, { hand: 0, on: "prop", at: [-0.075, 0.01, 0] }],
     cycle: { beats: [["stir", 2.6], ["hold", 1.1]] },
+    simple: simple(null, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true }),
   },
   // Peeking into the fridge: the right hand on the door, pulling it, bent in to look.
   peek_fridge: {
     pose: pose([0.18, 0, 0], [0.16, 0.1, 0], [[-0.15, 0], [-1.2, 0]], [-0.2, -0.4]),
     reach: [{ hand: 1, on: "self", at: [0.06, 0.27, 0.1] }],
     cycle: { beats: [["reach", 0.5], ["open", 1.2], ["settle", 0.5], ["hold", 1.4]] },
+    simple: simple(0.3, [null, -1.2], [0, 0.08]),
+  },
+  // Watching a machine run: bent in, hands on the knees, the head following the drum.
+  watch_machine: {
+    pose: pose([0.38, 0, 0], [0.12, 0, 0], [[-0.35, 0.1], [-0.35, -0.1]], [-0.15, -0.15], { crouch: 0.008 }),
+    cycle: { beats: [["watch", 4]] },
+    simple: simple(0.3),
   },
   // Watering a plant: the can held out low in the right hand and tipped over the pot.
   water_plant: {
@@ -141,6 +266,271 @@ export const POSES = {
     reach: [{ hand: 1, on: "self", at: [0.05, 0.16, 0.13] }],
     cycle: { beats: [["reach", 0.5], ["sprinkle", 1.5], ["settle", 0.5], ["hold", 1]] },
   },
+  // Board games at the table (seated): a console held in both hands, a piece moved on the board, a
+  // hand on the chin, gathering the pieces, cheering and slumping.
+  shared_console: {
+    pose: pose([0.1, 0, 0], [0.22, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.9, -0.9]),
+    prop: { hand: null, offset: [0, 0.2, 0.085] },
+    reach: [{ hand: 1, on: "prop", at: [0.066, -0.01, -0.012] }, { hand: 0, on: "prop", at: [-0.066, -0.01, -0.012] }],
+    cycle: { beats: [["thumb", 3], ["hold", 0.8]] },
+    simple: simple(null, both(-1.12), sides(0.09), { busy: true, prop: { at: [0, 0.16, 0.12], move: [0, 0.006, 0], spin: [0, 0, 0.09] } }),
+  },
+  shared_move: {
+    pose: pose([0.22, 0, 0], [0.3, 0, 0], [[-0.3, 0.05], [-0.9, 0]], [-0.4, -0.5]),
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.18, 0.09] }],
+    cycle: { beats: [["reach", 0.6], ["place", 0.8], ["settle", 0.6], ["hold", 1.4]] },
+    simple: simple(0.28, [-0.72, -1.52], [0, 0.23], { busy: true }),
+  },
+  shared_think: {
+    pose: pose([0.06, 0, 0], [0.14, 0.15, 0.08], [[-0.25, 0], [-1.2, 0]], [-0.4, -1.9]),
+    reach: [{ hand: 1, on: "self", at: [0.025, 0.272, 0.085] }],
+    cycle: { beats: [["ponder", 3], ["hold", 1]] },
+    simple: simple(0.28, [-0.5, -2.1], null, { busy: true }),
+  },
+  shared_clear: {
+    pose: pose([0.26, 0, 0], [0.32, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.5, -0.5]),
+    prop: { hand: null, offset: [0, 0.21, 0.125] },
+    reach: [{ hand: 1, on: "prop", at: [0.05, -0.042, 0] }, { hand: 0, on: "prop", at: [-0.05, -0.042, 0] }],
+    cycle: { beats: [["scrub", 2], ["hold", 0.8]] },
+    simple: simple(0.28, both(-1.22), both(0.18), { busy: true, prop: { at: [0, 0.23, 0.145], move: [0, 0, 0.035] } }),
+  },
+  shared_win: {
+    pose: pose([-0.1, 0, 0], [-0.25, 0, 0], [[-2.6, -0.3], [-2.6, 0.3]], [-0.3, -0.3]),
+    cycle: { beats: [["cheer", 2], ["hold", 0.6]] },
+    simple: simple(null, both(-1.3), null, { busy: true, cheer: [0.48, 0.31, 12] }),
+  },
+  shared_lose: {
+    pose: pose([0.3, 0, 0], [0.35, 0, 0.1], [[-0.1, 0.05], [-0.1, -0.05]], [-0.2, -0.2]),
+    cycle: { beats: [["sigh", 2.5], ["hold", 1.5]] },
+    simple: simple(0.48, both(-0.18), null, { busy: true }),
+  },
+  // Hobbies: both hands on the piano keys, the guitar held across the body, the brush at the
+  // canvas, a hand dipped in the tank, food or seeds shaken out of a box, the watering can, a
+  // fruit picked, and dancing to music.
+  household_piano: {
+    pose: pose([0.12, 0, 0], [0.2, 0, 0], [[-0.7, 0], [-0.7, 0]], [-0.7, -0.7]),
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.2, 0.085] }, { hand: 0, on: "self", at: [-0.05, 0.2, 0.085] }],
+    cycle: { beats: [["keys", 3.5], ["hold", 0.7]] },
+    simple: simple(null, both(-1.48), both(0.13), { rate: 8, shift: [0, 3], phaseless: true, busy: true }),
+  },
+  household_guitar: {
+    pose: pose([0.04, 0, 0], [0.22, -0.2, 0], [[-0.9, 0.2], [-1.3, -0.1]], [-1.2, -0.7]),
+    prop: { hand: null, offset: [0, 0.19, 0.1], rotation: [0, 0, 0.38] },
+    reach: [{ hand: 1, on: "prop", at: [0.12, 0, 0.016] }, { hand: 0, on: "prop", at: [-0.05, 0, 0.04] }],
+    cycle: { beats: [["strum", 2.6], ["hold", 0.9]] },
+    simple: simple(null, [-0.9, -1.42], [0.42, 0], { busy: true, prop: { at: [0, 0.19, 0.122], turn: [0, 0, 0.38] } }),
+  },
+  household_paint: {
+    pose: pose([0.02, 0, 0], [0.02, 0, 0], [[-0.3, 0.1], [-1.5, 0.1]], [-0.9, -0.6]),
+    prop: { hand: null, offset: [0.02, 0.2, 0.1], rotation: [0, 0.6, 0] },
+    reach: [{ hand: 1, on: "prop", at: [0.08, -0.006, 0.015] }],
+    cycle: { beats: [["daub", 2.8], ["hold", 1]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true, prop: { at: [0, 0.23, 0.15], move: [0.04, 0.035, 0] } }),
+  },
+  household_clean_tank: {
+    pose: pose([0.3, 0, 0], [0.26, 0, 0], [[-0.25, 0.05], [-1.0, 0]], [-0.3, -0.5]),
+    prop: { hand: 1, upright: true, offset: [0, -0.01, 0.025] },
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.22, 0.11] }],
+    cycle: { beats: [["scrub", 2.4], ["hold", 0.8]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true, prop: { at: [0, 0.23, 0.15], move: [0.04, 0.035, 0] } }),
+  },
+  household_feed_fish: {
+    pose: pose([0.04, 0, 0], [0.3, -0.15, 0], [[-0.2, 0.05], [-1.3, 0]], [-0.3, -0.8]),
+    prop: { hand: 1, upright: true, offset: [0, -0.005, 0.03], rotation: [0.8, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.27, 0.095] }],
+    cycle: { beats: [["reach", 0.5], ["sprinkle", 1.2], ["settle", 0.5], ["hold", 1.2]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true }),
+  },
+  household_sow: {
+    pose: pose([0.4, 0, 0], [0.18, 0, 0], [[-0.4, 0], [-0.75, 0]], [-0.3, -0.4], { crouch: 0.02 }),
+    prop: { hand: 1, upright: true, offset: [0, -0.005, 0.03], rotation: [0.6, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.04, 0.16, 0.1] }],
+    cycle: { beats: [["reach", 0.5], ["sprinkle", 1.3], ["settle", 0.5], ["hold", 1]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true }),
+  },
+  household_water: {
+    pose: pose([0.12, 0, 0], [0.28, 0, 0], [[-0.2, 0.05], [-1.05, 0]], [-0.3, -0.3]),
+    prop: { hand: 1, upright: true, offset: [0, -0.01, 0.055], rotation: [0.45, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.19, 0.11] }],
+    cycle: { beats: [["reach", 0.5], ["sprinkle", 1.6], ["settle", 0.5], ["hold", 1]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true }),
+  },
+  household_harvest: {
+    pose: pose([0.18, 0, 0], [0.04, 0, 0], [[-0.3, 0.05], [-1.7, 0]], [-0.4, -0.5]),
+    prop: { hand: 1, upright: true, offset: [0.01, -0.005, 0.045] },
+    reach: [{ hand: 1, on: "self", at: [0.075, 0.26, 0.095] }],
+    cycle: { beats: [["reach", 0.6], ["pull", 1], ["settle", 0.6], ["hold", 1]] },
+    simple: simple(null, both(-1.12), both(0.24), { busy: true }),
+  },
+  household_music: {
+    pose: pose([-0.05, 0, 0], [-0.08, 0, 0.1], [[-0.7, -0.2], [-0.7, 0.2]], [-1.2, -1.2]),
+    cycle: { beats: [["dance", 3], ["hold", 0.5]] },
+    simple: simple(null, both(-0.5), both(0.35), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8] }),
+  },
+  // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
+  household_shoes: {
+    pose: pose([0.45, 0, 0], [0.16, 0.2, 0], [[-0.5, 0.05], [-0.55, 0]], [-0.3, -0.4], { crouch: 0.022 }),
+    prop: { hand: 1, upright: true, offset: [0, -0.012, 0.04] },
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.16, 0.095] }],
+    cycle: { beats: [["tidy", 1.4], ["hold", 1]] },
+    simple: simple(null, both(-0.9), both(0.2), { rate: 3, shift: PAIR, busy: true, prop: { at: [0, 0.175, 0.135], move: [0, 0.045, 0.045], rate: 2, loose: true } }),
+  },
+  household_bag: {
+    pose: pose([0, 0, 0], [0.06, 0.25, 0], [[-0.15, 0], [-1.9, 0.2]], [-0.2, -1.4]),
+    prop: { hand: 1, upright: true, offset: [0.03, -0.06, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.09, 0.27, 0.03] }],
+    cycle: { beats: [["tidy", 1.6], ["hold", 1.2]] },
+    simple: simple(null, both(-0.9), both(0.2), { rate: 3, shift: PAIR, busy: true, prop: { at: [0, 0.175, 0.135], move: [0, 0.045, 0.045], rate: 2, loose: true } }),
+  },
+  // Exercise: curling the dumbbells (in the hand sockets), arms stretched overhead, and a yoga
+  // balance with one arm up and one out.
+  exercise_lift: {
+    pose: pose([0, 0, 0], [0.04, 0, 0], [[-0.6, -0.35], [-0.6, 0.35]], [-0.9, -0.9]),
+    cycle: { beats: [["curl", 3.4], ["hold", 0.6]] },
+    simple: simple(null, both(-1.05), both(-0.65), { rate: 3, busy: true }),
+  },
+  exercise_stretch: {
+    pose: pose([-0.08, 0, 0], [-0.3, 0, 0], [[-2.9, 0.12], [-2.9, -0.12]], [-0.1, -0.1]),
+    cycle: { beats: [["breathe", 3], ["hold", 1]] },
+    simple: simple(null, both(-2.5), null, { busy: true }),
+  },
+  exercise_yoga: {
+    pose: pose([0, 0, 0.18], [0, 0, 0.12], [[-0.2, -1.2], [-3, 0.1]], [0, 0]),
+    cycle: { beats: [["breathe", 3.5], ["hold", 1.2]] },
+    simple: simple(null, [-2.1, -1.5], null, { busy: true }),
+  },
+  // Playing ball (a person): the right arm winds up and throws in time with the ball's flight
+  // (scene/pet-ball.js), then a hand is held out for the dog to bring it back.
+  "ball:throw": {
+    pose: pose([-0.04, 0, 0], [-0.12, 0, 0], [[-0.3, 0], [-2.2, 0]], [-0.2, -0.6]),
+    throw: true,
+    cycle: { beats: [["hold", 2.4]] },
+  },
+  "ball:wait": {
+    pose: pose([0.24, 0, 0], [0.2, 0, 0], [[-0.3, 0.05], [-0.8, 0]], [-0.3, -0.2], { crouch: 0.012 }),
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.17, 0.1] }],
+    cycle: { beats: [["watch", 3]] },
+  },
+  // Cooling off after the walk: fanning the face with the right hand.
+  hot_rest: {
+    pose: pose([-0.06, 0, 0], [-0.12, 0, 0], [[-0.1, 0.05], [-1.5, 0.2]], [-0.2, -1.4]),
+    reach: [{ hand: 1, on: "self", at: [0.06, 0.29, 0.085] }],
+    cycle: { beats: [["fan", 2.4], ["hold", 0.8]] },
+    simple: simple(null, [null, -1.9], [0, 0.22], { active: true }),
+  },
+  // Window shades: reaching up for the cord and pulling it down.
+  household_open_shade: {
+    pose: pose([-0.08, 0, 0], [-0.3, 0, 0], [[-0.2, 0.05], [-2.7, 0.1]], [-0.2, -0.3]),
+    cycle: { beats: [["pull", 1.6], ["hold", 1]] },
+    simple: simple(null, both(-2), both(0.32)),
+  },
+  household_close_shade: {
+    pose: pose([-0.06, 0, 0], [-0.26, 0, 0], [[-2.5, -0.1], [-2.5, 0.1]], [-0.4, -0.4]),
+    cycle: { beats: [["pull", 1.6], ["hold", 1]] },
+    simple: simple(null, both(-2), both(0.32)),
+  },
+  // Floor cleaning: both hands low on the tool's handle, sweeping side to side; fetching and
+  // putting back the tool carries it at the side.
+  household_take_tool: {
+    pose: pose([0.06, 0, 0], [0.1, 0.2, 0], [[-0.15, 0], [-0.7, 0.1]], [-0.2, -0.6]),
+    cycle: { beats: [["watch", 3]] },
+    simple: simple(null, [-0.18, -0.97], [0, 0.22], { prop: { at: [0.09, 0, 0], move: [-0.024, 0, 0], spin: [0, 0.36, 0] } }),
+  },
+  household_clean_floor: {
+    pose: pose([0.24, 0, 0], [0.22, 0, 0], [[-0.5, 0.1], [-0.65, -0.05]], [-0.6, -0.5]),
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.18, 0.085] }, { hand: 0, on: "self", at: [-0.015, 0.205, 0.065] }],
+    cycle: { beats: [["sweep", 3], ["hold", 0.6]] },
+    simple: simple(null, [-0.18, -0.97], [0, 0.22], { prop: { at: [0.09, 0, 0], move: [-0.024, 0, 0], spin: [0, 0.36, 0] } }),
+  },
+  household_return_tool: {
+    pose: pose([0.02, 0, 0], [0.06, -0.15, 0], [[-0.1, 0], [-0.45, 0.15]], [-0.1, -0.4]),
+    cycle: { beats: [["watch", 3]] },
+    simple: simple(null, [-0.18, -0.97], [0, 0.22], { prop: { at: [0.09, 0, 0], move: [-0.024, 0, 0], spin: [0, 0.36, 0] } }),
+  },
+  sweep: {
+    pose: pose([0.2, 0, 0], [0.26, 0, 0], [[-0.45, 0.1], [-0.6, -0.05]], [-0.7, -0.5]),
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.18, 0.085] }, { hand: 0, on: "self", at: [-0.02, 0.21, 0.06] }],
+    cycle: { beats: [["sweep", 3.2], ["hold", 0.5]] },
+    simple: simple(null, [-0.18, -0.97], [0, 0.22], { prop: { at: [0.09, 0, 0], move: [-0.024, 0, 0], spin: [0, 0.36, 0] } }),
+  },
+  // Notices and small chores: hands held out to a heater, a wake-up stretch, peering into the
+  // battery box, a hand out to the door, the mailbox or the umbrellas, pointing up at the calendar
+  // or the panel.
+  warm_hands: {
+    pose: pose([0.16, 0, 0], [0.18, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.3, -0.3]),
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.2, 0.1] }, { hand: 0, on: "self", at: [-0.035, 0.2, 0.1] }],
+    cycle: { beats: [["warm", 3], ["hold", 1]] },
+    simple: simple(0.18, both(-1.1), sides(0.04)),
+  },
+  wake_alarm: {
+    pose: pose([-0.14, 0, 0], [-0.3, 0, 0], [[-2.8, -0.35], [-2.8, 0.35]], [-0.6, -0.6]),
+    cycle: { beats: [["yawn", 2.2], ["hold", 1]] },
+    simple: simple(-0.2, both(-2.4), sides(0.12)),
+  },
+  check_batteries: {
+    pose: pose([0.34, 0, 0], [0.3, 0.2, 0], [[-0.6, 0], [-0.6, 0]], [-0.6, -0.6], { crouch: 0.014 }),
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.17, 0.09] }, { hand: 0, on: "self", at: [-0.03, 0.17, 0.09] }],
+    cycle: { beats: [["poke", 2.4], ["hold", 1]] },
+    simple: simple(0.26, both(-0.95), sides(0.05)),
+  },
+  answer_door: {
+    pose: pose([0.06, 0, 0], [0.08, 0, 0], [[-0.1, 0], [-1.5, 0.1]], [-0.1, -0.3]),
+    reach: [{ hand: 1, on: "self", at: [0.06, 0.25, 0.115] }],
+    cycle: { beats: [["reach", 0.5], ["open", 1.2], ["settle", 0.5], ["hold", 1.4]] },
+    simple: simple(0.08, [null, -1.25], [0, 0.08]),
+  },
+  check_mail: {
+    pose: pose([0.2, 0, 0], [0.26, 0, 0], [[-0.4, 0], [-0.9, 0]], [-0.5, -1.1]),
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.22, 0.085] }, { hand: 0, on: "self", at: [-0.025, 0.2, 0.08] }],
+    cycle: { beats: [["page", 2], ["hold", 1.2]] },
+    simple: simple(0.26, [null, -1.25], [0, 0.08]),
+  },
+  take_umbrella: {
+    pose: pose([0.14, 0, 0], [0.12, 0.2, 0], [[-0.1, 0], [-0.8, 0.3]], [-0.1, -0.2]),
+    reach: [{ hand: 1, on: "self", at: [0.11, 0.17, 0.08] }],
+    cycle: { beats: [["reach", 0.5], ["pull", 1], ["settle", 0.5], ["hold", 1.2]] },
+    simple: simple(0.08, [null, -1.25], [0, 0.08]),
+  },
+  look_calendar: {
+    pose: pose([-0.08, 0, 0], [-0.3, 0, 0], [[-0.1, 0.05], [-2.2, 0.05]], [-0.1, -0.5]),
+    cycle: { beats: [["point", 1.4], ["hold", 1.6]] },
+    simple: simple(-0.2, [null, -0.55], [0, 0.06]),
+  },
+  check_panel: {
+    pose: pose([0, 0, 0], [-0.22, 0, 0], [[-0.1, 0.05], [-1.7, 0]], [-0.1, -0.8]),
+    reach: [{ hand: 1, on: "self", at: [0.04, 0.29, 0.08] }],
+    cycle: { beats: [["reach", 0.5], ["point", 1.2], ["settle", 0.5], ["hold", 1.4]] },
+    simple: simple(-0.2, [null, -0.55], [0, 0.06]),
+  },
+  // Creating at the easel or desk: the pen in the right hand (in its socket), stroking at the rate
+  // and range of the project's tool, the other hand steadying the page.
+  create: {
+    pose: pose([0.2, 0, 0], [0.3, 0, 0], [[-0.6, 0], [-0.9, 0]], [-0.8, -0.8]),
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.2, 0.085] }, { hand: 0, on: "self", at: [-0.05, 0.19, 0.08] }],
+    cycle: { beats: [["draw", 4], ["hold", 0.6]] },
+  },
+  // Reading: both hands under the open book's near corners (seated readers hold it up higher), a
+  // page turned now and then.
+  read: {
+    pose: pose([0.08, 0, 0], [0.24, 0, 0], [[-1.1, 0], [-1.1, 0]], [-0.7, -0.7]),
+    reach: [{ hand: 1, on: "book", at: [0.07, -0.012, -0.055] }, { hand: 0, on: "book", at: [-0.07, -0.012, -0.055] }],
+    cycle: { beats: [["page", 1.2], ["hold", 3.4]] },
+    simple: simple(0.24, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true, lounge: 0.1 }),
+  },
+  drink: {
+    pose: pose([0.06, 0, 0], [0.14, 0, 0], [[-0.5, 0.1], [-0.75, -0.3]], [-1.0, -1.15]),
+    prop: { hand: 1, upright: true, offset: [0, 0.0, 0.04] },
+    cycle: { beats: [["sip", 1.3], ["hold", 2.8]] },
+    simple: simple(null, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true }),
+  },
+  // In the bath: arms resting on the rim, splashing a little.
+  bathe: {
+    pose: pose([-0.1, 0, 0], [-0.08, 0, 0], [[-0.6, -0.45], [-0.6, 0.45]], [-0.5, -0.5]),
+    cycle: { beats: [["splash", 1.4], ["hold", 2.6]] },
+    simple: simple(null, both(-0.88), sides(0.18)),
+  },
+  play: { simple: simple(null, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true }) },
+  pet_alert: { simple: simple(-0.2) },
 };
 
 // Stepped entries by activity and step, made once so looking one up builds no strings per frame.
@@ -151,11 +541,14 @@ for (const key of Object.keys(POSES)) {
 }
 
 // The table key for a resident's current activity and step, or null when it has no entry.
-export function poseKeyOf(activity, { computerMode = null, coffeeStage = null, washStep = null } = {}) {
+// A person playing ball (ballStep throw or wait) takes the ball pose whatever the activity says.
+export function poseKeyOf(activity, { computerMode = null, coffeeStage = null, washStep = null, mirrorStep = null, ballStep = null } = {}) {
+  if (ballStep && STEPS.ball[ballStep]) return STEPS.ball[ballStep];
   if (activity === "computer") return STEPS.computer[computerMode ?? "type"] ?? null;
   if (activity === "coffee") return STEPS.coffee[coffeeStage ?? "sip"] ?? null;
   if (activity === "wash" || activity === "toilet") return STEPS.wash[washStep ?? "hands"] ?? null;
   if (activity === "shower") return STEPS.wash.dry;
+  if (activity === "mirror") return STEPS.mirror[mirrorStep ?? "brush"] ?? null;
   return POSES[activity] ? activity : null;
 }
 
@@ -208,7 +601,7 @@ for (const [name, m] of Object.entries(USE_BEATS)) {
 
 // The use beat's motion this frame, as amplitudes for each channel (zero outside a use beat).
 const use = { arm: [0, 0], armZ: [0, 0], elbow: [0, 0], spine: 0, head: 0, prop: 0, lift: 0 };
-function useMotion(current, time, phase) {
+function useMotion(current, time, phase, stroke = null) {
   use.arm[0] = use.arm[1] = use.armZ[0] = use.armZ[1] = use.elbow[0] = use.elbow[1] = 0;
   use.spine = use.head = use.prop = use.lift = 0;
   const motion = current && USE_BEATS[current.name];
@@ -217,6 +610,14 @@ function useMotion(current, time, phase) {
   const edge = Math.min(1, current.u * current.length / 0.2, (1 - current.u) * current.length / 0.2);
   const pulse = motion.pulse ? Math.sin(Math.PI * current.u) : 0;
   const amp = AMPLITUDES[current.name];
+  if (motion.stroke) {
+    // The pen strokes at the project tool's own rate and range (scene/projects.js).
+    const wave = stroke ? Math.sin(time * stroke.rate + phase) * edge * stroke.range : 0;
+    use.arm[1] = wave * 0.6;
+    use.elbow[1] = wave * 0.8;
+    use.head = (motion.head ?? 0) * wave;
+    return use;
+  }
   for (let i = 0; i < 2; i++) {
     const wave = motion.pulse ? pulse : Math.sin(time * motion.wave + phase + (motion.alternate && i === 0 ? Math.PI : 0)) * edge;
     use.arm[i] = amp.arm[i] * wave;
@@ -240,10 +641,11 @@ const euler = new THREE.Euler();
 
 // The world point a reach aims at, or null when its object is missing.
 function targetOf(rig, spec, furniture) {
-  if (spec.on === "prop") {
-    if (!rig.prop) return null;
-    rig.prop.updateWorldMatrix(true, false);
-    return rig.prop.localToWorld(world.set(spec.at[0], spec.at[1], spec.at[2]));
+  if (spec.on === "prop" || spec.on === "book") {
+    const held = spec.on === "prop" ? rig.prop : rig.book;
+    if (!held) return null;
+    held.updateWorldMatrix(true, false);
+    return held.localToWorld(world.set(spec.at[0], spec.at[1], spec.at[2]));
   }
   // A contact is a point in the furniture's frame, or { node, at } for a part that moves (a robot
   // vacuum's body leaves its dock). spread then moves it along the resident's own x, so each hand
@@ -286,6 +688,8 @@ function reachHand(rig, spec, furniture, weight, lean) {
 // resident's frame) or at a point in front of the resident.
 function placeProp(rig, spec, reach, useProp, useLift) {
   const prop = rig.prop;
+  // A meal's dish stays where the meal motion puts it.
+  if (prop.userData?.dish) return;
   if (spec.hand === 0 || spec.hand === 1) {
     const socket = handSocket(rig, spec.hand);
     if (prop.parent !== socket) attachProp(rig, prop, { hand: spec.hand });
@@ -321,7 +725,7 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   const p = entry.pose;
   const current = motion && entry.cycle ? beatAt(entry.cycle, time, phase) : null;
   const weight = current ? current.reach : 1;
-  const u = useMotion(current, time, phase);
+  const u = useMotion(current, time, phase, rig.stroke);
   rig.spine.rotation.set(p.spine[0] + u.spine, p.spine[1], p.spine[2]);
   rig.pelvis.rotation.set(0, 0, 0);
   rig.head.rotation.set(p.head[0] + u.head + nod, look + p.head[1], p.head[2], "YXZ");
@@ -333,6 +737,13 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     rig.arms[i].rotation.x = rest.arm[i];
     rig.arms[i].rotation.z = rest.armZ[i];
     rig.elbows[i].rotation.x = rest.elbow[i];
+  }
+  // The throwing arm follows the ball's flight instead of a beat: wound up while the ball is held,
+  // straight out at the release.
+  if (entry.throw) {
+    const swing = throwArm(time, motion);
+    rig.arms[1].rotation.x = swing;
+    rig.elbows[1].rotation.x = p.elbows[1] * Math.max(0, Math.min(1, (-swing - 1.5) / 0.7));
   }
   if (!sitting) {
     rig.pelvis.position.y = rig.pelvisY ?? rig.pelvis.position.y;

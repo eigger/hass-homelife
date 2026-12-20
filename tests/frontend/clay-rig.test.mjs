@@ -114,11 +114,12 @@ test("existing joints keep their places and new joints rest straight", () => {
     }
     assert.ok(Math.abs(heightIn(rig.head, g) - HEAD_Y) < 1e-9);
     assert.ok(Math.abs(heightIn(rig.legs[0], g) - HIP_Y) < 1e-9);
-    // Activities outside the pose table only turn the old joints; a stray value left on a new joint
-    // (or a crouch and a reached arm's splay from a table pose) is cleared.
+    // Activities outside the pose table (and table activities during player attention or a walk)
+    // only turn the old joints; a stray value left on a new joint (or a crouch and a reached arm's
+    // splay from a table pose) is cleared.
     for (const info of [
-      { activity: "sweep", time: 1.3, phase: 2 }, { activity: "walk", walking: true, time: 0.4 },
-      { activity: "read", sitting: true, motion: false }, { activity: "drink", time: 2 },
+      { activity: "sweep", focused: true, time: 1.3, phase: 2 }, { activity: "walk", walking: true, time: 0.4 },
+      { activity: "tv", sitting: true, motion: false }, { activity: "rest", time: 2 },
       { activity: "cook", walking: true, time: 0.7 },
     ]) {
       rig.elbows[1].rotation.x = 0.8;

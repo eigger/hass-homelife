@@ -42,6 +42,23 @@ const DEFAULT_ACCENTS = {
 };
 
 // Props belong to the disposable resident tree and only appear at the destination.
+// A dumbbell in each hand socket, so a curl bends the elbow with the weight in the hand (MOT-04).
+export function equipWeights(rig) {
+  if (!rig || rig.weights) return;
+  rig.weights = rig.arms.map((_, index) => {
+    const weight = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: "#43536b", roughness: 0.8 });
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8), mat);
+    bar.rotation.z = Math.PI / 2; weight.add(bar);
+    for (const x of [-0.045, 0.045]) {
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.018, 10), mat);
+      plate.rotation.z = Math.PI / 2; plate.position.x = x; weight.add(plate);
+    }
+    attachProp(rig, weight, { hand: index, offset: [0, 0, 0.003], rotation: [0, rig.spine ? Math.PI / 2 : 0, 0] });
+    return weight;
+  });
+}
+
 export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
@@ -537,22 +554,7 @@ export class SceneCharacterMethods {
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember);
       }
-      if (exerciseStep === "lift") {
-        const rig = built.group.userData.rig;
-        if (!rig.weights) {
-          rig.weights = rig.arms.map((arm) => {
-            const weight = new THREE.Group();
-            const mat = new THREE.MeshStandardMaterial({ color: "#43536b", roughness: 0.8 });
-            const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 8), mat);
-            bar.rotation.z = Math.PI / 2; weight.add(bar);
-            for (const x of [-0.045, 0.045]) {
-              const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.018, 10), mat);
-              plate.rotation.z = Math.PI / 2; plate.position.x = x; weight.add(plate);
-            }
-            weight.position.set(0, -0.084, 0.003); arm.add(weight); return weight;
-          });
-        }
-      }
+      if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       // Reuse a short collision-checked path for repeated cleaning passes.
       // Constrain it to this room even if a shortcut through a door exists.

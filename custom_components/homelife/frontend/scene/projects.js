@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { workArt } from "../work-art.js";
 import { disposeObjectTree } from "./shared.js";
+import { attachProp } from "./character-rig.js";
 
 const tools = {
   memo: ["#db913c", 8, 0.09], diary: ["#257072", 6, 0.12], story: ["#47427c", 9, 0.1],
@@ -40,11 +41,9 @@ export function equipArtist(rig, goal, mori) {
       rig.arms.push(arm);
     }
   }
+  // The pen sits in the right hand socket, so it follows the elbow and the hand (MOT-04).
   const pen = rig.instrument = new THREE.Group();
-  rig.arms[1].add(pen);
-  pen.position.y = -0.084;
-  pen.rotation.z = -0.46;
-  pen.rotation.x = 0.98;
+  attachProp(rig, pen, { hand: 1, rotation: [0.98, 0, -0.46] });
   const brush = goal.kind === "watercolor";
   part(pen, new THREE.CylinderGeometry(0.007, 0.005, 0.14, 8), color, 0, 0.012, 0);
   part(pen, new THREE.ConeGeometry(brush ? 0.013 : 0.006, 0.032, 8),

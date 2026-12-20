@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { handSocket } from "./character-rig.js";
 
 // The toy ball moves independently of its anchor: in the thrower's hand,
 // flying to where it lands, in a dog's mouth on the way back, or nudged along by a pet's nose.
@@ -10,6 +11,29 @@ const LAND = new THREE.Vector3();
 const OUT = new THREE.Vector3();
 const THROW_SECONDS = 2.4;
 export const BALL_REST = 0.055;
+
+const smooth = (x) => x * x * (3 - 2 * x);
+const ease = (from, to, u) => from + (to - from) * smooth(Math.max(0, Math.min(1, u)));
+
+// The throwing arm's pitch at `time`, in step with the ball (one throw every THROW_SECONDS): raised
+// and wound back while the ball is held, swung forward to the release at 30%, held out while it
+// flies so the release point stays put, then brought back up. Reduced motion holds it raised.
+export function throwArm(time, motion = true) {
+  if (!motion) return -2.2;
+  const u = ((time % THROW_SECONDS) + THROW_SECONDS) % THROW_SECONDS / THROW_SECONDS;
+  if (u < 0.2) return ease(-2.2, -2.8, u / 0.2);
+  if (u < 0.3) return ease(-2.8, -1.5, (u - 0.2) / 0.1);
+  if (u < 0.7) return -1.5;
+  return ease(-1.5, -2.2, (u - 0.7) / 0.3);
+}
+
+// Where a thrower holds the ball: its right hand socket, or a point in front of a model without arms.
+function heldAt(target, info) {
+  const socket = handSocket(info.group.userData?.rig, 1);
+  if (!socket) return ahead(target, info, 0.25, 0.95);
+  socket.updateWorldMatrix(true, false);
+  return socket.getWorldPosition(target);
+}
 
 // A point in front of a resident (at its own scale), at a height above the floor.
 function ahead(target, info, distance, height) {
@@ -26,7 +50,7 @@ function ahead(target, info, distance, height) {
 export function ballWorldPosition(out, { thrower = null, fetcher = null, chaser = null, roller = null }, time, motion) {
   if (fetcher) return ahead(out, fetcher, 0.2, 0.17);
   if (thrower) {
-    ahead(HAND, thrower, 0.25, 0.95);
+    heldAt(HAND, thrower);
     if (!motion) return out.copy(HAND);
     const u = (time % THROW_SECONDS) / THROW_SECONDS;
     if (u < 0.3) return out.copy(HAND);
@@ -72,7 +96,9 @@ function updatePetPairs(renderer, time, motion) {
     const wand = model?.userData.wand;
     if (!wand) continue;
     arm.rotation.x = -2 + .28 * beat;
-    arm.localToWorld(HAND.set(0, -.084, .003));
+    const socket = handSocket(person.group.userData.rig, 1);
+    socket.updateWorldMatrix(true, false);
+    socket.localToWorld(HAND.set(0, 0, .003));
     wand.position.copy(model.worldToLocal(HAND));
     wand.rotation.set(-.24 + .16 * beat, motion ? .24 * Math.cos(time * 4) : .08, 0);
     const jump = Math.max(0, 1 - Math.pow((beat + .45) * 1.2, 2));
