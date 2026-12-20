@@ -1,10 +1,54 @@
 import { animateHobby } from "./hobby.js";
+import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
+
+export function updateTap(renderer, id, data, time, motion) {
+  for (const resident of renderer.residentGroups.values()) {
+    if (resident.walk || resident.furnitureId !== id) continue;
+    const washing = resident.activity === "wash" && resident.washStep !== "dry";
+    if (!washing && !(resident.activity === "toilet" && resident.toiletStep === "hands")) continue;
+    const cycle = POSES[poseKeyOf(resident.activity, resident)]?.cycle;
+    if (cycle && (!motion || beatAt(cycle, time, resident.idlePhase).name !== "hold")) {
+      data.setRunning(true);
+      return;
+    }
+  }
+  data.setRunning(false);
+}
+
+// A pour or a row of towels stays complete across repeated beats until the user leaves.
+function workProgress(data, resident, activity, use, time, motion) {
+  const worker = resident ? resident.group?.userData?.pick?.id ?? true : null;
+  if (data.worker !== worker || resident?.walk) {
+    data.worker = worker;
+    data.workProgress = 0;
+  }
+  if (!resident || resident.walk) return 0;
+  if (!motion) return 1;
+  const beat = beatAt(POSES[activity].cycle, time, resident.idlePhase);
+  if (beat.name === use) data.workProgress = Math.max(data.workProgress, beat.u);
+  else if (beat.name === "settle" && data.workProgress > 0) data.workProgress = 1;
+  return data.workProgress;
+}
 
 // Restore equipment when its user leaves; animate only occupied objects.
 export function updateLeisureEffects(renderer, time = 0, motion = true) {
   let musicRooms;
   for (const [id, entry] of renderer.furnitureGroups ?? []) {
     const data = entry.group?.userData;
+    if (data?.setRunning) updateTap(renderer, id, data, time, motion);
+    if (data?.setLevel) {
+      let feeder = null;
+      for (const candidate of renderer.residentGroups.values()) {
+        if (candidate.furnitureId === id && candidate.activity === "refill_bowl") {
+          feeder = candidate;
+          break;
+        }
+      }
+      if (feeder || data.worker) {
+        const progress = workProgress(data, feeder, "refill_bowl", "pour", time, motion);
+        data.setLevel((data.bowlLevel ?? 1) * (feeder ? progress : 1));
+      }
+    }
     if (data?.toast || data?.fillCup) {
       let user;
       for (const resident of renderer.residentGroups.values()) {
@@ -55,7 +99,11 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     }
     if (data.tool) for (const part of data.tool) part.visible = !active || (active === "return_tool" && !resident.walk);
     if (data.linen) for (const part of data.linen) part.visible = active !== "collect";
-    if (data.towels) for (const towel of data.towels) towel.visible = active === "hang";
+    if (data.towels) {
+      const progress = workProgress(data, active === "hang" ? resident : null, "household_hang", "hang", time, motion);
+      const count = Math.round(progress * data.towels.length);
+      for (let i = 0; i < data.towels.length; i++) data.towels[i].visible = i < count;
+    }
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.trashLid) data.trashLid.rotation.z = active === "bag" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;

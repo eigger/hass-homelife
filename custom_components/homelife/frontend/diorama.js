@@ -3,6 +3,7 @@ import { ViewerVisit } from "./viewer-visit.js";
 import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
+import { clearActivityIcons, updateActivityIcons } from "./activity-icons.js";
 import { conversationText, residentThought } from "./resident-thought.js";
 import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
@@ -62,6 +63,7 @@ export class DioramaView {
     this.editing = false;
     this.viewingMode = false;
     this.showThoughts = true;
+    this.activityIcons = new Map();
     this.focused = false;
     this.topView = false;
     this.autoCutaway = true;
@@ -432,6 +434,7 @@ export class DioramaView {
   }
 
   disconnect() {
+    clearActivityIcons(this.activityIcons);
     this.endDirection?.();
     this.cancelScenePreparation();
     this.stopResidentForecast();
@@ -1012,8 +1015,15 @@ export class DioramaView {
         const placed = thoughtPosition(pos.x, pos.y, cache.width, cache.height, obstacles,
           speech ? 156 : 22, speech ? 46 : 22);
         thought.hidden = !placed;
-        if (placed) this._setOverlayTransform(thought, placed.x, placed.y);
+        if (placed) {
+          this._setOverlayTransform(thought, placed.x, placed.y);
+          obstacles.push(overlayRect(placed.x, placed.y, speech ? 156 : 22, speech ? 46 : 22));
+        }
       }
+      updateActivityIcons(this.activityIcons, this.renderer, time, thought.parentElement, this.reducedMotion.matches, {
+        obstacles, selectedResidentId: this.selectedResidentId,
+        hidden: this.editing || this.viewingMode || !this.showThoughts || speaking || line,
+      });
     }
   }
 

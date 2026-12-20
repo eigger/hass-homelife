@@ -1,5 +1,5 @@
 import { witnessedEvent } from "../resident-thought.js";
-import { updateLeisureEffects } from "./leisure-effects.js";
+import { updateLeisureEffects, updateTap } from "./leisure-effects.js";
 import { addDish } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
@@ -178,6 +178,20 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
   } else return;
+  if (activity === "cook" && (!mealKind || mealKind === "induction")) {
+    const steam = new THREE.Group();
+    const mist = new THREE.MeshBasicMaterial({ color: "#fffaf0", transparent: true, opacity: 0.65, depthWrite: false });
+    const puff = new THREE.SphereGeometry(0.015, 8, 6);
+    for (let i = -1; i <= 1; i++) {
+      const cloud = new THREE.Mesh(puff, mist);
+      cloud.position.set(0.035 + i * 0.014, 0.096 - Math.abs(i) * 0.019, 0.018 - i * 0.022);
+      cloud.scale.y = 1.4;
+      steam.add(cloud);
+    }
+    steam.visible = false;
+    prop.add(steam);
+    prop.userData.steam = steam;
+  }
   attachProp(rig, prop);
   rig.prop = prop;
 }
@@ -604,7 +618,6 @@ export class SceneCharacterMethods {
       built.toiletFlushed = toiletFlushed;
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
       built.washStep = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
-      built.washBasinId = member.activity === "wash" && furniture?.kind === "washbasin" ? furniture.id : null;
       const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
       if (bedStep !== "circle" || existing?.petBedStep !== "circle") built.bedCircleTime = 0;
       else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
@@ -668,7 +681,7 @@ export class SceneCharacterMethods {
     }
     // A ball in a mouth or a hand goes there (or back home) as soon as the step changes.
     updateBallEffects(this, 0, false);
-    updateLeisureEffects(this);
+    updateLeisureEffects(this, 0, false);
     // A monitor shows what its user does; a free one is dark.
     const screens = new Map();
     for (const member of world.residents ?? []) {
@@ -687,12 +700,6 @@ export class SceneCharacterMethods {
       if (member.activity === "charge" && member.furniture_id) charging.add(member.furniture_id);
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setCharging?.(charging.has(id));
-    // The tap runs while someone washes hands, face or teeth at the basin, and is off for the towel.
-    const running = new Set();
-    for (const member of world.residents ?? []) {
-      if (member.activity === "wash" && member.wash_step && member.wash_step !== "dry" && member.furniture_id) running.add(member.furniture_id);
-    }
-    this._washRunning = running;
     this.updateShowerEffects();
     updateGaze();
     this.residentVisuals = next;
@@ -708,7 +715,7 @@ export class SceneCharacterMethods {
 
   // Drive privacy and water from the visual arrival, not merely the plan.
   updateShowerEffects() {
-    const occupied = new Set(), toiletStates = new Map(), running = new Set(this._washRunning ?? []);
+    const occupied = new Set(), toiletStates = new Map();
     for (const info of this.residentGroups.values()) {
       const showerInside = info.activity === "shower" && info.showerStep === "shower" && info.furnitureId && !info.walk;
       const toiletInside = info.activity === "toilet" && (info.toiletStep === "use" || (info.toiletStep === "flush" && info.toiletUsed)) && info.furnitureId && !info.walk;
@@ -719,12 +726,11 @@ export class SceneCharacterMethods {
         if (info.toiletStep === "flush" && info.toiletUsed) info.toiletFlushed = true;
         toiletStates.set(info.furnitureId, info.toiletStep === "flush" && info.toiletUsed ? "flush" : "use");
       }
-      if (info.activity === "toilet" && info.toiletStep === "hands" && info.furnitureId && !info.walk) running.add(info.furnitureId);
     }
     for (const [id, info] of this.furnitureGroups ?? []) {
       info.group.userData.setShowering?.(occupied.has(id));
       info.group.userData.setToiletState?.(toiletStates.get(id) ?? null);
-      info.group.userData.setRunning?.(running.has(id));
+      if (info.group.userData.setRunning) updateTap(this, id, info.group.userData, 0, false);
     }
   }
 
