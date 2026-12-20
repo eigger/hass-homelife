@@ -186,14 +186,18 @@ const LONG_SLEEVES = new Set(["person_cozy", "person_formal", "person_classic", 
 
 // Joint positions shared with props, seats and character-motion.js.
 const HIP_X = 0.036, HIP_Y = 0.128, SHOULDER_X = 0.074, SHOULDER_Y = 0.238, SPLAY = 0.22, HEAD_Y = 0.37;
-const armPoint = (s, t, z = 0) => [s * (SHOULDER_X + Math.sin(SPLAY) * t), SHOULDER_Y - Math.cos(SPLAY) * t, z];
 // Joints added for bending (MOT-02): the waist, knees, elbows and a hand socket at the hand ball.
 const SPINE_Y = 0.19, KNEE_Y = 0.09, ELBOW_T = 0.05, HAND_T = 0.094, HAND_Z = 0.007;
 const LEG_TOP = [HIP_X, 0.14, 0], LEG_FOOT = [0.037, 0.048, 0.004];
 const KNEE_U = (LEG_TOP[1] - KNEE_Y) / (LEG_TOP[1] - LEG_FOOT[1]);
 const KNEE = [LEG_TOP[0] + (LEG_FOOT[0] - LEG_TOP[0]) * KNEE_U, KNEE_Y, LEG_TOP[2] + (LEG_FOOT[2] - LEG_TOP[2]) * KNEE_U];
-// Distance along the (splayed) arm from the shoulder, for cutting the arm at the elbow.
-const armT = (x, y) => (Math.abs(x) - SHOULDER_X) * Math.sin(SPLAY) + (SHOULDER_Y - y) * Math.cos(SPLAY);
+// The arms are shaped and skinned held further out (BIND_SPLAY) and turned back to SPLAY at rest
+// (MOT-03). Held out, the hand ball and forearm clear the hip, so the surface does not join them
+// into a web that stretches when a hand comes forward; at rest they only overlap the hip.
+const BIND_SPLAY = 0.55;
+const bindPoint = (s, t, z = 0) => [s * (SHOULDER_X + Math.sin(BIND_SPLAY) * t), SHOULDER_Y - Math.cos(BIND_SPLAY) * t, z];
+// Distance along the held-out arm from the shoulder, for cutting the arm at the elbow.
+const armT = (x, y) => (Math.abs(x) - SHOULDER_X) * Math.sin(BIND_SPLAY) + (SHOULDER_Y - y) * Math.cos(BIND_SPLAY);
 // Weight moves across a cut over 2 * JOINT_SEAM so a bent elbow or knee folds instead of creasing.
 const JOINT_SEAM = 0.01;
 // Skeleton order (bone indices in humanBodyOps).
@@ -259,9 +263,9 @@ export function humanBodyOps(kind, p) {
     ops.push(
       { op: "add", f: cone([s * LEG_TOP[0], LEG_TOP[1], LEG_TOP[2]], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.034, 0.032), k: 0.012, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
       { op: "add", f: ellipsoid(s * 0.038, 0.022, 0.018, 0.037, 0.024, 0.05), k: 0.008, group: hip, bone: knee, color: p.shoe },
-      { op: "add", f: cone([s * 0.066, 0.246, 0], armPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
-      { op: "add", f: cone(armPoint(s, ELBOW_T), armPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
-      { op: "add", f: sphere(...armPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
+      { op: "add", f: cone([s * 0.066, 0.246, 0], bindPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
+      { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
+      { op: "add", f: sphere(...bindPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
     );
   }
   ops.push({ op: "paint", f: (x, y) => y - 0.0055, color: kind === "person_formal" ? "#151619" : "#f1e7d6" });
@@ -271,7 +275,7 @@ export function humanBodyOps(kind, p) {
   return ops;
 }
 
-function humanHeadOps(skin) {
+export function humanHeadOps(skin) {
   return [
     { op: "add", f: ellipsoid(0, 0.004, 0, 0.122, 0.108, 0.104), color: skin },
     { op: "add", f: ellipsoid(0, -0.036, 0.022, 0.084, 0.07, 0.078), k: 0.05, color: skin },
@@ -356,6 +360,17 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   rig.knees = [];
   rig.elbows = [];
   rig.hands = [];
+  // Rest values the pose table and character-motion.js return to: the pelvis height, each arm's
+  // outward splay, and the foot point below the hip that a crouch keeps on the floor.
+  rig.pelvisY = HIP_Y;
+  rig.restSplay = [-SPLAY, SPLAY];
+  rig.footY = LEG_FOOT[1] - HIP_Y;
+  // Points along the bottom of the shoe ([y, z] in the resident's frame) that a crouch keeps from
+  // sinking into the floor.
+  rig.soles = Array.from({ length: 9 }, (_, i) => {
+    const a = Math.PI * (i / 8);
+    return [0.022 - 0.0252 * Math.sin(a), 0.018 + 0.0525 * Math.cos(a)];
+  });
   for (const s of [-1, 1]) {
     const hip = joint(pelvis, "hip", s * HIP_X, 0, 0);
     rig.legs.push(hip);
@@ -363,7 +378,7 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   }
   for (const s of [-1, 1]) {
     const shoulder = joint(spine, "shoulder", s * SHOULDER_X, SHOULDER_Y - SPINE_Y, 0);
-    shoulder.rotation.z = s * SPLAY;
+    shoulder.rotation.z = s * BIND_SPLAY;
     rig.arms.push(shoulder);
     // Along the shoulder's own -y, which the splay turns outward.
     const elbow = joint(shoulder, "elbow", 0, -ELBOW_T, 0);
@@ -375,15 +390,16 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   const headField = fieldOf(headOps);
   const hairShape = hairOps(style, p.hair);
   const bodyOps = humanBodyOps(kind, p);
-  const bodySurface = surfaceFor(`human-body|v2|${kind}|${quality}`, () => surfaceOf(bodyOps, {
-    bounds: [-0.15, -0.004, -0.085, 0.15, 0.32, 0.105], cell, boneCount: HUMAN_BONES.length, boneBlend: 0.006,
+  const bodySurface = surfaceFor(`human-body|v3|${kind}|${quality}`, () => surfaceOf(bodyOps, {
+    bounds: [-0.17, -0.004, -0.085, 0.17, 0.32, 0.105], cell, boneCount: HUMAN_BONES.length, boneBlend: 0.006,
     occluder: (x, y, z) => headField(x, y - HEAD_Y, z),
   }));
-  const bodyColors = colorsFor(`human-body|v2|${kind}|${quality}|${JSON.stringify(p)}`, () => paintSurface(bodySurface, bodyOps));
+  const bodyColors = colorsFor(`human-body|v3|${kind}|${quality}|${JSON.stringify(p)}`, () => paintSurface(bodySurface, bodyOps));
   const body = skinTo(ctx, surfaceGeometry(bodySurface, bodyColors), [bodyRoot, pelvis, spine, ...rig.legs, ...rig.knees, ...rig.arms, ...rig.elbows], clay(ctx));
   g.add(body.mesh);
   g.updateMatrixWorld(true);
   body.bind();
+  for (const [index, arm] of rig.arms.entries()) arm.rotation.z = rig.restSplay[index];
 
   // The head rides the spine so a bow takes it along; it is not skinned.
   const head = joint(spine, "head", 0, HEAD_Y - SPINE_Y, 0);

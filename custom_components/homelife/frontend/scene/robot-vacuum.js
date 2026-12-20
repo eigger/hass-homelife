@@ -109,6 +109,8 @@ export function buildRobotVacuum(ctx, g, ghost) {
     liveTarget: ghost ? null : { kind: "robot_vacuum", ctl },
     height: 0.16,
     residentAnchor: { x: 0, y: 0, z: 0.34, yaw: Math.PI },
+    // Its top, where a resident helping it out reaches. It follows the body, which leaves the dock.
+    contacts: { top: { node: body, at: [0, 0.07, 0] } },
   };
 }
 

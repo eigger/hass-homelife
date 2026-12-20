@@ -67,7 +67,7 @@ test("unbent, the new bones deform the body exactly like the parts they split", 
   const part = [0, 0, 0, 3, 4, 3, 4, 7, 8, 7, 8];
   for (const kind of PEOPLE) {
     const ops = humanBodyOps(kind, humanPalette(kind, "#c86a4a", null));
-    const options = { bounds: [-0.15, -0.004, -0.085, 0.15, 0.32, 0.105], cell: 0.0135, boneCount: 11, boneBlend: 0.006 };
+    const options = { bounds: [-0.17, -0.004, -0.085, 0.17, 0.32, 0.105], cell: 0.0135, boneCount: 11, boneBlend: 0.006 };
     const split = surfaceOf(ops, options);
     const whole = surfaceOf(ops.map(({ group, bones, seam, ...op }) => (op.op === "add" ? { ...op, bone: group ?? op.bone } : op)), options);
     assert.deepEqual(split.position, whole.position, kind);
@@ -114,15 +114,20 @@ test("existing joints keep their places and new joints rest straight", () => {
     }
     assert.ok(Math.abs(heightIn(rig.head, g) - HEAD_Y) < 1e-9);
     assert.ok(Math.abs(heightIn(rig.legs[0], g) - HIP_Y) < 1e-9);
-    // Poses only turn the old joints; a stray value left on a new joint is cleared.
+    // Activities outside the pose table only turn the old joints; a stray value left on a new joint
+    // (or a crouch and a reached arm's splay from a table pose) is cleared.
     for (const info of [
-      { activity: "cook", time: 1.3, phase: 2 }, { activity: "walk", walking: true, time: 0.4 },
-      { activity: "read", sitting: true, motion: false }, { activity: "wash", washStep: "face", time: 2 },
+      { activity: "sweep", time: 1.3, phase: 2 }, { activity: "walk", walking: true, time: 0.4 },
+      { activity: "read", sitting: true, motion: false }, { activity: "drink", time: 2 },
+      { activity: "cook", walking: true, time: 0.7 },
     ]) {
       rig.elbows[1].rotation.x = 0.8;
       rig.spine.rotation.y = 0.3;
+      rig.pelvis.position.y = 0.1;
+      rig.arms[0].rotation.z = 0.4;
       applyCharacterMotion(rig, { phase: 0, ...info });
       check(info.activity);
+      assert.equal(rig.arms[0].rotation.z, -SPLAY);
     }
   }
 });
