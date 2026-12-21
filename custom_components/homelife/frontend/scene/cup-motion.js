@@ -37,8 +37,8 @@ export function poseCup(rig, beat, coffee, filling, spout) {
     const gap = coffee && beat.name !== "settle" ? 0.017 * (sip ? 1 - smooth(Math.min(1, beat.u * 5)) : 1) : 0;
     const u = sip ? Math.max(0, (beat.u - (coffee ? 0.2 : 0)) / (coffee ? 0.8 : 1)) : 0;
     const tip = Math.sin(Math.PI * u) ** 2;
-    head.rotation.x += lift * (0.29 - 0.07 * tip);
-    head.rotation.y += (0.13 - head.rotation.y * 0.75) * lift;
+    head.rotation.x += lift * (0.16 - 0.07 * tip);
+    head.rotation.y += (0.29 - head.rotation.y * 0.88) * lift;
     rig.cupYaw = head.rotation.y * lift;
     rig.cupTip = -0.51 * tip;
     rotation.setFromEuler(angles.set(rig.cupTip, rig.cupYaw, 0));

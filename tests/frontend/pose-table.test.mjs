@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { buildClayHuman, humanBodyOps, humanHeadOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
-import { faceZ, CUTE_HEAD_SCALE } from "../../custom_components/homelife/frontend/scene/cute-head.js";
+import { faceZ, CUTE_HEAD_DROP, CUTE_HEAD_SCALE } from "../../custom_components/homelife/frontend/scene/cute-head.js";
 import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
 import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
@@ -234,6 +234,70 @@ test("reduced motion holds one still pose per activity, and each is told apart",
   assert.deepEqual(joints(rig), one);
 });
 
+test("the shared mouth contact lies on the drawn lips", () => {
+  const { rig } = person();
+  const lips = new THREE.Box3().setFromObject(rig.smile, true);
+  const mouth = rig.head.localToWorld(new THREE.Vector3(...rig.head.userData.contacts.mouth));
+  assert.ok(lips.distanceToPoint(mouth) < 0.003);
+});
+
+test("a supported bowl stays level while one spoon scoops, feeds and returns", () => {
+  for (const meal_kind of [undefined, "rice_cooker", "induction", "microwave"]) {
+    const { g, rig } = person();
+    const sitting = Boolean(meal_kind);
+    if (sitting) { g.rotation.y = -1.2; g.scale.setScalar(1.2); }
+    rig.lookYaw = sitting ? -0.42 : 0.38;
+    addChoreProp(g, { activity: "snack", meal_kind });
+    const bowl = rig.prop, { spoon, contacts } = bowl.userData;
+    const point = (node, xyz = [0, 0, 0]) => g.worldToLocal(node.localToWorld(new THREE.Vector3(...xyz)));
+    const frame = (time, extra) => {
+      applyCharacterMotion(rig, { activity: "snack", sitting, time, ...extra });
+      assert.equal(bowl.children.filter(child => child.userData.contacts?.tip).length, 1);
+      assert.ok(point(bowl, contacts.support).distanceTo(point(rig.hands[0])) < 0.004);
+      assert.ok(point(spoon, spoon.userData.contacts.grip).distanceTo(point(rig.hands[1])) < 0.004);
+      return point(spoon, spoon.userData.contacts.tip);
+    };
+    const rest = frame(0), origin = bowl.position.clone();
+    for (const start of [0, 6]) {
+      let previous = rest;
+      for (let i = 0; i <= 120; i++) {
+        const t = i / 20, tip = frame(start + t);
+        assert.ok(tip.distanceTo(previous) < 0.016, String(t));
+        previous = tip;
+        assert.ok(bowl.position.equals(origin) && bowl.quaternion.w === 1);
+        if (t === 1.2) assert.ok(tip.distanceTo(point(bowl, contacts.surface)) < 0.004);
+        if (t >= 2.2 && t <= 2.6) assert.ok(tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)) < 0.005);
+        if (t >= 3.3) assert.ok(tip.distanceTo(rest) < 0.001);
+        if ([1, 1.8, 2.5, 3].includes(t)) assert.equal(spoon.userData.bite.visible, t === 1.8);
+      }
+    }
+    for (const extra of [{ focused: true }, { reaction: "greet" }, { motion: false }, { motion: false, time: 8.2 }]) {
+      frame(2.3);
+      assert.ok(frame(2.3, extra).distanceTo(rest) < 0.001);
+      assert.equal(spoon.userData.bite.visible, false);
+    }
+  }
+});
+
+test("only spoon meals on articulated residents get an eating utensil", () => {
+  for (const meal_kind of ["induction", "rice_cooker", "microwave", "toaster", "oven", "fruit_basket"]) {
+    for (const activity of ["cook", "snack"]) {
+      const { g, rig } = person();
+      addChoreProp(g, { activity, meal_kind });
+      applyCharacterMotion(rig, { activity, walking: true });
+      assert.equal(Boolean(rig.prop.userData.spoon?.visible), false);
+      if (activity === "cook" || ["toaster", "oven", "fruit_basket"].includes(meal_kind)) {
+        assert.equal(rig.prop.userData.spoon, undefined);
+      }
+    }
+  }
+  const g = new THREE.Group();
+  const rig = g.userData.rig = { root: g, arms: [], legs: [], eyes: [] };
+  addChoreProp(g, { activity: "snack" });
+  applyCharacterMotion(rig, { activity: "snack", time: 2.4 });
+  assert.ok(rig.prop.visible && !rig.prop.userData.spoon);
+});
+
 test("cups pivot at the lips for two cycles and stay in hand through interruptions", () => {
   for (const activity of ["drink", "coffee"]) {
     const { g, rig } = person();
@@ -414,7 +478,7 @@ test("table poses keep the feet on the floor and props out of the body and head"
           // The body occluder extends beyond the drawn lips. Use the actual lathe
           // surface for a mug approaching the front of the face.
           if (rig.prop.userData.contacts?.rim && p.z > 0) {
-            const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, p.y / CUTE_HEAD_SCALE);
+            const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, (p.y - CUTE_HEAD_DROP) / CUTE_HEAD_SCALE);
             assert.ok(p.z > z - 0.004, `${label}: cup inside face by ${z - p.z}`);
           } else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
           // The torso in its rest frame, through whichever of spine and pelvis carries that part.

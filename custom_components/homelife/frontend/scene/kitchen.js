@@ -63,7 +63,27 @@ export function buildKitchen(ctx, group, kind, w, d) {
   return { height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.26, yaw: Math.PI } };
 }
 
-// The meal travels with its owner. Utensils and the wiping cloth stay in the kitchen.
+export function addSpoon(bowl, served) {
+  bowl.userData.contacts = { support: [-0.036, 0.007, -0.066], surface: [0, served ? 0.059 : 0.064, 0] };
+  const spoon = new THREE.Group();
+  spoon.userData.contacts = { tip: [0, 0, 0], grip: [0.094, 0, 0] };
+  const silver = new THREE.MeshStandardMaterial({ color: "#bacbd6", metalness: 0.3 });
+  const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 8), silver);
+  scoop.scale.set(1.25, 0.32, 0.82);
+  scoop.position.x = 0.014;
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.087, 0.006, 0.009), silver);
+  handle.position.x = 0.067;
+  const bite = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 6),
+    new THREE.MeshStandardMaterial({ color: served ? "#fff6dd" : "#fff2b5" }));
+  bite.position.set(0.014, 0.007, 0);
+  bite.visible = false;
+  spoon.userData.bite = bite;
+  spoon.add(scoop, handle, bite);
+  bowl.add(spoon);
+  bowl.userData.spoon = spoon;
+}
+
+// The meal travels with its owner. Cooking tools and the wiping cloth stay in the kitchen.
 export function addDish(prop, part, kind, cooking) {
   if (kind === "fruit_basket") {
     part(new THREE.SphereGeometry(0.047, 14, 10), "#ee5843", 0, 0, 0);

@@ -324,5 +324,5 @@ export function buildCuteHead({ head, rig, kind, style, skin, hair, quality, mat
   head.add(mouth);
   rig.smile = mouth;
   const lip = o.open ? -0.285 : -0.276;
-  head.userData.contacts = { mouth: [0, lip * CUTE_HEAD_SCALE, (faceZ(0, lip) + 0.005) * CUTE_HEAD_SCALE] };
+  head.userData.contacts = { mouth: [0, mouth.position.y + lip * CUTE_HEAD_SCALE, (faceZ(0, lip) + 0.005) * CUTE_HEAD_SCALE] };
 }

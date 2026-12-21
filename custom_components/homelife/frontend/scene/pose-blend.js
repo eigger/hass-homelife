@@ -18,7 +18,7 @@ function writeKey(values, info, rig, sleeping) {
   scratch[6] = info.coffeeStage; scratch[7] = info.mirrorStep; scratch[8] = info.washStep;
   scratch[9] = info.petBedStep; scratch[10] = info.catTreeStep; scratch[11] = info.ballStep;
   scratch[12] = info.reaction; scratch[13] = rig.parcelPose; scratch[14] = Boolean(rig.prop);
-  scratch[15] = Boolean(rig.talking); scratch[16] = Boolean(info.filling); scratch[17] = Boolean(rig.cupFocused);
+  scratch[15] = Boolean(rig.talking); scratch[16] = Boolean(info.filling); scratch[17] = Boolean(rig.cupFocused || rig.mealFocused);
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }
@@ -37,7 +37,7 @@ function channelsOf(rig) {
   if (rig.pelvis) { add(rig.pelvis.rotation, "xyz"); add(rig.pelvis.position, "y"); }
   if (rig.spine) {
     add(rig.spine.rotation, "xyz");
-    add(rig, ["cupTip", "cupYaw"]);
+    add(rig, ["cupTip", "cupYaw", "mealLift", "mealDip"]);
   }
   for (const knee of rig.knees ?? []) add(knee.rotation, "x");
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");

@@ -1,3 +1,4 @@
+import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
@@ -25,7 +26,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false } = {}) {
   if (!rig) return;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
@@ -93,7 +94,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   const cup = rig.prop?.userData?.contacts?.grip && (activity === "drink" || (coffee && (coffeeStage ?? "sip") === "sip"));
   const heldCup = cup && rig.spine && rig.head?.userData?.contacts?.mouth && rig.hands?.[1];
-  if (rig.prop) {
+  const spoon = rig.prop?.userData?.spoon;
+  const meal = spoon && activity === "snack" && !walking && !sleeping;
+  if (spoon) spoon.visible = Boolean(meal);
+  if (rig.prop && !meal) {
     // A pose from the table may have put the prop in a hand; everything else places it on the body.
     if (!heldCup && !entry && rig.root && rig.prop.parent !== rig.root) {
       attachProp(rig, rig.prop);
@@ -302,6 +306,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = 0;
     rig.cupFocused = Boolean(heldCup && focused);
+    rig.mealLift = rig.mealDip = 0;
+    rig.mealFocused = Boolean(meal && focused);
+  }
+  if (meal) {
+    poseMeal(rig, live && !greeting, time, phase);
+    if (!deferMeal) alignMeal(rig);
   }
   if (heldCup) {
     const beat = entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null;

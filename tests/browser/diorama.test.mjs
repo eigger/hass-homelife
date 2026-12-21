@@ -3186,6 +3186,38 @@ test("kitchen stations, carried meals and water on panel and card", async () => 
         for (const i of [1, 4]) assert.ok(frames[i] !== null && frames[i] < 0.035, JSON.stringify(frames));
       }
     }
+    // Ordinary snacks have no meal_kind. Rebuild the same resident with a served bowl and back.
+    for (const kind of [null, "rice_cooker", null]) {
+      await page.evaluate(kind => {
+        const world = window.fixture.state.apartment;
+        Object.assign(world.residents[0], { activity: "snack", meal_kind: kind });
+        window.fixture.publish();
+      }, kind);
+      await page.waitForFunction(kind => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const chef = renderer.residentGroups.get("toaster");
+        return chef?.mealKind === kind && chef.group.userData.rig.prop?.userData.spoon;
+      }), kind, { timeout: 8000 });
+      const frames = await page.evaluate(() => {
+        const { renderer } = document.querySelector("homelife-panel").diorama;
+        const chef = renderer.residentGroups.get("toaster");
+        // The automatic viewer greeting uses wall time, independent of these fixed frames.
+        renderer.viewerGreeting = null;
+        chef.idlePhase = 0;
+        const { group } = chef;
+        const { rig } = group.userData, bowl = rig.prop, { spoon, contacts } = bowl.userData;
+        const point = (node, xyz) => group.worldToLocal(node.localToWorld(group.position.clone().fromArray(xyz)));
+        return [1.2, 2.4, 4, 8.4, 14.4].map(time => {
+          renderer.residentFocus = time === 8.4 ? { id: "toaster" } : null;
+          renderer.render(time * 1000, 0.016, true);
+          const tip = point(spoon, spoon.userData.contacts.tip);
+          return { surface: tip.distanceTo(point(bowl, contacts.surface)),
+            gap: tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)), y: bowl.position.y };
+        });
+      });
+      assert.ok(frames[0].surface < 0.004 && frames[1].gap < 0.005 && frames[2].gap > 0.04, JSON.stringify(frames));
+      assert.ok(frames[3].gap > 0.04 && frames[4].gap < 0.005);
+      assert.ok(frames.every(frame => frame.y === frames[0].y));
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
