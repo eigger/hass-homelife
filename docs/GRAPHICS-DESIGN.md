@@ -1,6 +1,6 @@
 # HomeLife 디오라마 그래픽 개선 설계
 
-[전체 개발 순서](GAME-DESIGN.md#전체-개발-순서) · [구현 에이전트 지침서](GRAPHICS-AGENT.md) · [Three.js 공식 예제](https://threejs.org/examples/)
+[전체 개발 순서](GAME-DESIGN.md#전체-개발-순서) · [구현 에이전트 지침서](GRAPHICS-AGENT.md) · [에셋 도입 설계](ASSETS-DESIGN.md) · [Three.js 공식 예제](https://threejs.org/examples/)
 
 **상태** — GFX-01~06 구현과 Chromium 검증 완료. 이 묶음에 남은 작업 ID는 없다. 전체 프로젝트의 우선순위는 게임 설계에서 관리한다.
 
