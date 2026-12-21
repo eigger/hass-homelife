@@ -28,6 +28,20 @@ test("frame pacing maintains its target across display refresh rates and missed 
   assert.equal(frameDue(1001, advanceFrameTime(1000, 0, 30), 30), false);
 });
 
+test("rounded animation timestamps keep evenly spaced frames on divisible refresh rates", () => {
+  for (const refresh of [60, 120]) {
+    for (const fps of [15, 30, 60]) {
+      let last;
+      for (let tick = 0; tick < 5 * refresh; tick++) {
+        const time = Math.round((tick + 1) * 10000 / refresh) / 10;
+        const due = frameDue(time, last, fps);
+        assert.equal(due, tick % (refresh / fps) === 0, `${refresh}Hz at ${fps}fps, tick ${tick}`);
+        if (due) last = advanceFrameTime(time, last, fps);
+      }
+    }
+  }
+});
+
 test("frameDue and bubbleFits enforce frame pacing and non-overlapping thought bubbles", () => {
   assert.equal(frameDue(0, undefined, 30), true);
   assert.equal(frameDue(16, 0, 30), false);

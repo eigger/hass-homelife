@@ -52,6 +52,11 @@ test("walking accelerates and slows, advances gait by distance, and reduced moti
   assert.ok(Math.abs(person.gaitPhase - 2 * 9 / 0.85) < 1e-8);
   assert.equal(person.arrivalTurning, true);
   assert.notEqual(person.group.rotation.y, person.finalRotation);
+  const pet = make();
+  pet.group.userData.rig = { pet: true };
+  for (let i = 0; i < 500 && pet.walk; i++) renderer.advanceResidentWalk(pet, 0.02, true);
+  assert.equal(pet.walk, null);
+  assert.ok(Math.abs(pet.gaitPhase - 2 * 11 / 0.85) < 1e-8);
   const cleaner = make(true);
   for (let i = 0; i < 20; i++) renderer.advanceResidentWalk(cleaner, 0.02, true);
   assert.ok(cleaner.walk.speed <= 0.33);

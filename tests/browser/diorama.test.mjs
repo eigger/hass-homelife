@@ -18,6 +18,48 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404).end(); }
 });
 
+test("panel shows only startup progress until both stylesheets settle", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const first of ["room", "diorama"]) {
+      const page = await browser.newPage({ reducedMotion: "reduce" });
+      const gates = { room: Promise.withResolvers(), diorama: Promise.withResolvers() };
+      await page.route("**/*.css", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1, -4);
+        if (gates[name]) await gates[name].promise;
+        await route.continue();
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+      const panel = page.locator("homelife-panel");
+      const checkStartup = async () => {
+        assert.equal(await panel.locator(".panel-startup progress").isVisible(), true);
+        assert.equal(await panel.locator(".panel-startup strong").innerText(), "Loading HomeLife");
+        assert.equal(await panel.locator(".bar").isVisible(), false);
+        assert.equal(await panel.locator(".room-content").isVisible(), false);
+      };
+      await checkStartup();
+      gates[first].resolve();
+      await page.waitForFunction((name) =>
+        document.querySelector("homelife-panel").shadowRoot.querySelector(`link[href$="/${name}.css"]`).sheet,
+      first);
+      await checkStartup();
+      gates[first === "room" ? "diorama" : "room"].resolve();
+      await page.waitForLoadState();
+      assert.equal(await panel.locator(".panel-startup").count(), 0);
+      assert.equal(await panel.locator(".bar").isVisible(), true);
+      assert.equal(await panel.locator(".diorama-loading").evaluate((el) => getComputedStyle(el).display), "grid");
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("panel keeps startup progress visible until the first home frame", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -50,6 +92,60 @@ test("panel keeps startup progress visible until the first home frame", async ()
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
     assert.equal(await loading.isVisible(), false);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("all resident models walk evenly on rounded 60 Hz timestamps at 30 fps", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    const walks = await page.evaluate(async () => {
+      const { Group } = await import("/vendor/three.module.min.js");
+      const { PROCEDURAL_CHARACTER_KINDS, buildCharacterModel } = await import("/scene/character-models.js");
+      const { SceneCharacterMethods } = await import("/scene/characters.js");
+      const { applyCharacterMotion } = await import("/character-motion.js");
+      const { frameDue, advanceFrameTime } = await import("/render-policy.js");
+      const scene = new SceneCharacterMethods();
+      scene.worldOrigin = { cx: 0, cz: 0 };
+      const context = { quality: "balanced", sharedMaterials: new Set(), animatedTails: [] };
+      return PROCEDURAL_CHARACTER_KINDS.map((kind) => {
+        const group = new Group();
+        const pet = ["cat", "dog", "dog_shiba", "dog_husky", "fox"].includes(kind);
+        const rig = group.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet, root: group };
+        buildCharacterModel(context, group, kind, "#6c92b8");
+        const goal = { x: 0, y: 4 };
+        const info = { group, residentKind: kind, walk: { points: [goal], index: 0, goal } };
+        const steps = [], swings = [];
+        let last, previous = 0;
+        for (let tick = 0; tick <= 180; tick++) {
+          const time = Math.round(tick * 10000 / 60) / 10;
+          if (!frameDue(time, last, 30)) continue;
+          last = advanceFrameTime(time, last, 30);
+          const z = group.position.z;
+          const leg = rig.legs[0];
+          const angle = leg?.rotation.x;
+          scene.advanceResidentWalk(info, (time - previous) / 1000, true);
+          previous = time;
+          applyCharacterMotion(rig, { walking: true, residentKind: kind, time: time / 1000,
+            gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength });
+          if (time <= 500) continue; // Skip acceleration.
+          steps.push(group.position.z - z);
+          if (leg) swings.push(Math.abs(leg.rotation.x - angle));
+        }
+        return { kind, steps, maxSwing: Math.max(0, ...swings) };
+      });
+    });
+    assert.equal(walks.length, 15);
+    for (const { kind, steps, maxSwing } of walks) {
+      assert.equal(steps.length, 75, kind);
+      assert.ok(steps.every((step) => Math.abs(step - 0.85 / 30) < 0.0001), kind);
+      if (kind !== "mori") assert.ok(maxSwing > 0 && maxSwing < 0.17, `${kind}: ${maxSwing}`);
+    }
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

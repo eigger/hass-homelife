@@ -761,6 +761,8 @@ export class SceneCharacterMethods {
     info.gaitStrength = animateMotion ? speed / maxSpeed : 0;
     let remaining = animateMotion ? Math.min(distanceLeft, dt * speed) : Infinity;
     const initialRemaining = remaining;
+    // Radians per unit travelled. Pets take shorter steps at the same speed.
+    const gaitRate = (info.group.userData.rig?.pet ? 11 : 9) / 0.85;
     while (walk.index < walk.points.length) {
       if (animateMotion && walk.index === walk.pauseAt) {
         walk.speed = info.gaitStrength = 0;
@@ -790,7 +792,6 @@ export class SceneCharacterMethods {
       if (distance > remaining) {
         info.group.position.x += dx * remaining / distance;
         info.group.position.z += dz * remaining / distance;
-        const gaitRate = info.group.userData.rig?.pet ? 14 / 0.85 : 9 / 0.85;
         info.gaitPhase = (info.gaitPhase ?? 0) + initialRemaining * gaitRate;
         return true;
       }
@@ -807,7 +808,6 @@ export class SceneCharacterMethods {
     if (animateMotion && info.furnitureId &&
         yieldToResident(this, info, walk.goal, dt)) return true;
     info.walk = null;
-    const gaitRate = info.group.userData.rig?.pet ? 14 / 0.85 : 9 / 0.85;
     if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * gaitRate;
     info.privacyHeld = false;
     const rig = info.group.userData.rig;
