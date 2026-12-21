@@ -85,10 +85,12 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     mesh.position.set(x, y, z);
     mesh.rotation.x = tilt;
     prop.add(mesh);
+    return mesh;
   };
   // A resident keeps the same tool across snapshots, even if the route changes.
+  const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
   if (mealKind) {
-    addDish(prop, part, mealKind, activity === "cook");
+    addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
     prop.userData.dish = mealKind;
     prop.userData.served = activity === "snack";
   } else if (activity === "shared_clear") {
@@ -183,9 +185,15 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
   } else return;
-  if (activity === "snack" && (!mealKind || ["rice_cooker", "induction", "microwave"].includes(mealKind))
-    && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth) {
-    addSpoon(prop, Boolean(mealKind));
+  if (eating) {
+    if (!mealKind || ["rice_cooker", "induction", "microwave"].includes(mealKind)) addSpoon(prop, Boolean(mealKind));
+    if (prop.userData.spoon || prop.userData.handFood) {
+      prop.userData.meal = true;
+      prop.userData.contacts = {
+        ...prop.userData.contacts, base: mealKind ? 0.011 : 0.022,
+        support: [-0.042, 0.007, -0.064], carry: [0.042, 0.007, -0.064],
+      };
+    }
   }
   if (activity === "cook" && (!mealKind || mealKind === "induction")) {
     const steam = new THREE.Group();
@@ -617,6 +625,9 @@ export class SceneCharacterMethods {
       }
       const leisureActivity = householdStep ? `household_${householdStep}` : exerciseStep ? `exercise_${exerciseStep}` : null;
       built.seatIndex = member.seat_index;
+      if (built.group.userData.rig?.prop?.userData.meal) {
+        built.group.userData.rig.mealSeat = seated && validLeisure ? member.seat_index : null;
+      }
       built.sharedStep = sharedStep;
       built.gameScreen = sharedStep ? member.tv_id : null;
       built.activity = sharedPose ?? leisureActivity ?? (toiletVisible ? member.activity : "rest");

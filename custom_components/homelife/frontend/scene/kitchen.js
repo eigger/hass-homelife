@@ -64,7 +64,7 @@ export function buildKitchen(ctx, group, kind, w, d) {
 }
 
 export function addSpoon(bowl, served) {
-  bowl.userData.contacts = { support: [-0.036, 0.007, -0.066], surface: [0, served ? 0.059 : 0.064, 0] };
+  bowl.userData.contacts = { surface: [0, served ? 0.059 : 0.064, 0] };
   const spoon = new THREE.Group();
   spoon.userData.contacts = { tip: [0, 0, 0], grip: [0.094, 0, 0] };
   const silver = new THREE.MeshStandardMaterial({ color: "#bacbd6", metalness: 0.3 });
@@ -83,11 +83,23 @@ export function addSpoon(bowl, served) {
   bowl.userData.spoon = spoon;
 }
 
+// Both meshes travel together. Keep their original coordinates for simple rigs.
+function handFood(prop, body, detail, fruit) {
+  const food = new THREE.Group();
+  food.add(body, detail);
+  food.userData.contacts = fruit
+    ? { grip: [0.04, -0.012, -0.027], tip: [-0.019, -0.012, -0.041], support: [-0.04, -0.012, -0.027] }
+    : { grip: [0.052, 0.02, -0.038], tip: [-0.028, 0.019, -0.039] };
+  prop.add(food);
+  prop.userData.handFood = food;
+}
+
 // The meal travels with its owner. Cooking tools and the wiping cloth stay in the kitchen.
-export function addDish(prop, part, kind, cooking) {
+export function addDish(prop, part, kind, cooking, eating = false) {
   if (kind === "fruit_basket") {
-    part(new THREE.SphereGeometry(0.047, 14, 10), "#ee5843", 0, 0, 0);
-    part(new THREE.BoxGeometry(0.035, 0.012, 0.018), "#71964c", 0.013, 0.046, 0);
+    const fruit = part(new THREE.SphereGeometry(0.047, 14, 10), "#ee5843", 0, 0, 0);
+    const leaf = part(new THREE.BoxGeometry(0.035, 0.012, 0.018), "#71964c", 0.013, 0.046, 0);
+    if (eating) handFood(prop, fruit, leaf, true);
     return;
   }
   const pan = cooking && kind === "induction";
@@ -95,8 +107,9 @@ export function addDish(prop, part, kind, cooking) {
   if (pan) part(new THREE.BoxGeometry(0.022, 0.016, 0.09), "#805332", 0, 0, -0.1);
   const foodStart = prop.children.length;
   if (kind === "toaster" || kind === "oven") {
-    part(new THREE.BoxGeometry(0.105, 0.036, 0.078), "#c47736", 0, 0.026, 0);
-    part(new THREE.BoxGeometry(0.088, 0.01, 0.064), "#ffcf77", 0, 0.045, 0);
+    const bread = part(new THREE.BoxGeometry(0.105, 0.036, 0.078), "#c47736", 0, 0.026, 0);
+    const crust = part(new THREE.BoxGeometry(0.088, 0.01, 0.064), "#ffcf77", 0, 0.045, 0);
+    if (eating) handFood(prop, bread, crust, false);
   } else {
     part(new THREE.SphereGeometry(0.042, 12, 8), "#fff6dd", 0, 0.017, 0);
     if (kind !== "rice_cooker") {

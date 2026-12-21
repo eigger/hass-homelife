@@ -7,6 +7,8 @@ import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mes
 import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { attachProp } from "../../custom_components/homelife/frontend/scene/character-rig.js";
+import { alignMeal } from "../../custom_components/homelife/frontend/scene/meal-motion.js";
+import { blendPose } from "../../custom_components/homelife/frontend/scene/pose-blend.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { POSES, USE_BEATS, beatAt, poseKeyOf } from "../../custom_components/homelife/frontend/scene/pose-table.js";
 import { crouchLegs, reachArm } from "../../custom_components/homelife/frontend/scene/arm-ik.js";
@@ -277,6 +279,79 @@ test("a supported bowl stays level while one spoon scoops, feeds and returns", (
       assert.equal(spoon.userData.bite.visible, false);
     }
   }
+});
+
+test("meals travel in two hands, then reach the mouth from the assigned seat or the hands", () => {
+  for (const meal_kind of ["oven", "toaster", "fruit_basket", "rice_cooker", undefined]) {
+    const { g, rig } = person();
+    rig.lookYaw = -0.4;
+    rig.mealSeat = 1;
+    addChoreProp(g, { activity: "snack", meal_kind });
+    const bowl = rig.prop, { contacts, handFood, spoon } = bowl.userData;
+    const item = handFood ?? spoon, fruit = meal_kind === "fruit_basket";
+    const table = new THREE.Group();
+    g.add(table);
+    const place = [0, 0.254, 0.121];
+    table.userData.contacts = { meals: [[0, 0.254, 0.6], place] };
+    const point = (node, xyz = [0, 0, 0]) => g.worldToLocal(node.localToWorld(new THREE.Vector3(...xyz)));
+    const gap = (i, node, xyz) => point(rig.hands[i]).distanceTo(point(node, xyz));
+    if (handFood) {
+      assert.equal(handFood.children.length, 2);
+      assert.equal(bowl.children.length, fruit ? 1 : 2);
+    }
+    for (const extra of [{ walking: true }, { arriving: true, sitting: true, furniture: table }]) {
+      applyCharacterMotion(rig, { activity: "snack", time: 2.4, ...extra });
+      assert.ok(bowl.visible && bowl.quaternion.w === 1 && !spoon?.visible);
+      assert.ok(gap(0, fruit ? item : bowl, fruit ? item.userData.contacts.support : contacts.support) < 0.005);
+      assert.ok(gap(1, fruit ? item : bowl, fruit ? item.userData.contacts.grip : contacts.carry) < 0.005);
+    }
+    for (const sitting of [false, true]) {
+      for (let i = 0; i <= 240; i++) {
+        const time = i / 20;
+        applyCharacterMotion(rig, { activity: "snack", time, sitting, furniture: table });
+        assert.equal(rig.mealTable, Number(sitting));
+        assert.ok(gap(1, item, item.userData.contacts.grip) < 0.005, meal_kind + " at " + time);
+        if (sitting && !fruit) assert.ok(point(bowl, [0, -contacts.base, 0]).distanceTo(point(table, place)) < 1e-6);
+        if (i % 120 === 48) {
+          const tip = point(item, item.userData.contacts.tip);
+          assert.ok(tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)) < 0.005);
+        }
+        if (i % 120 === 80 && handFood) {
+          if (fruit) assert.ok(point(item).y < 0.22);
+          else assert.ok(Math.abs(point(item, [0, 0.008, 0]).y - point(bowl, [0, 0.011, 0]).y) < 1e-6);
+        }
+      }
+    }
+    for (const furniture of [null, table]) {
+      place[1] = 0.4;
+      applyCharacterMotion(rig, { activity: "snack", sitting: true, furniture, motion: false });
+      assert.equal(rig.mealTable, 0);
+      assert.ok(bowl.parent === g && item.parent === bowl && bowl.scale.x === 1);
+    }
+  }
+});
+
+test("turning into a dining seat blends from carrying to the assigned place", () => {
+  const { g, rig } = person();
+  rig.mealSeat = 0;
+  const furniture = new THREE.Group();
+  g.add(furniture);
+  furniture.userData.contacts = { meals: [[0, 0.254, 0.121]] };
+  const info = { activity: "snack", sitting: true, furniture, deferMeal: true };
+  addChoreProp(g, { activity: info.activity, meal_kind: "rice_cooker" });
+  const bowl = rig.prop;
+  let previous;
+  for (let i = 0; i < 90; i++) {
+    const time = 1 + i / 60;
+    info.walk = i < 10;
+    applyCharacterMotion(rig, { ...info, time, walking: info.walk, arriving: !info.walk && i < 46 });
+    blendPose(rig, info, time);
+    alignMeal(rig);
+    if (previous) assert.ok(previous.distanceTo(bowl.position) < 0.006);
+    previous = bowl.position.clone();
+    if (i < 46) assert.ok(!bowl.userData.spoon.visible && rig.mealLift === 0);
+  }
+  assert.ok(bowl.userData.spoon.visible && rig.mealLift === 1 && rig.mealTable === 1);
 });
 
 test("only spoon meals on articulated residents get an eating utensil", () => {

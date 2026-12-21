@@ -457,8 +457,8 @@ export class SceneCameraRenderMethods {
         resetGestureAxes(rig, info);
         const greeting = this.viewerGreeting?.id === id;
         const pause = (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
-          || ((selected || greeting) && Boolean(rig?.prop?.userData?.spoon));
-        applyCharacterMotion(rig, { focused: pause, deferMeal: true, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+          || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));
+        applyCharacterMotion(rig, { focused: pause, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
         blendPose(rig, info, t, info.sleeping || curledAfterCircle);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
@@ -472,7 +472,7 @@ export class SceneCameraRenderMethods {
           if (blend === 1) info.arrivalPose = null;
         }
         // Blending, gestures and seating can all move the socket after the pose.
-        if (rig?.prop?.userData?.spoon?.visible) alignMeal(rig);
+        if (rig?.prop?.userData?.meal && info.activity === "snack" && !info.sleeping) alignMeal(rig);
         if (rig?.prop?.userData?.contacts?.grip && rig.prop.parent === rig.hands?.[1]) alignCup(rig);
       }
       updateBallEffects(this, t, true);
