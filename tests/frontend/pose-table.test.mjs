@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { buildClayHuman, humanBodyOps, humanHeadOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { faceZ, CUTE_HEAD_SCALE } from "../../custom_components/homelife/frontend/scene/cute-head.js";
 import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
 import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
@@ -233,6 +234,86 @@ test("reduced motion holds one still pose per activity, and each is told apart",
   assert.deepEqual(joints(rig), one);
 });
 
+test("cups pivot at the lips for two cycles and stay in hand through interruptions", () => {
+  for (const activity of ["drink", "coffee"]) {
+    const { g, rig } = person();
+    const coffee = activity === "coffee";
+    if (coffee) { g.rotation.y = -1.2; g.scale.setScalar(1.3); }
+    rig.lookYaw = coffee ? -0.42 : 0.38;
+    addChoreProp(g, { activity });
+    const cup = rig.prop, { grip, rim, up } = cup.userData.contacts;
+    const point = (node, xyz) => g.worldToLocal(node.localToWorld(new THREE.Vector3(...xyz)));
+    const cycle = POSES[coffee ? "coffee:sip" : "drink"].cycle;
+    const options = { activity, sitting: coffee, phase: 0 };
+    const tolerance = 0.079 * 0.15;
+    const frame = (time, extra) => {
+      applyCharacterMotion(rig, { ...options, time, ...extra });
+      assert.equal(cup.parent, rig.hands[1]);
+      assert.ok(cup.visible);
+      assert.ok(point(cup, grip).distanceTo(point(rig.hands[1], [])) < tolerance);
+      const center = point(cup, []);
+      const axis = point(cup, up).sub(center);
+      const gap = point(cup, rim).distanceTo(point(rig.head, rig.head.userData.contacts.mouth));
+      return { center, gap, angle: Math.atan2(-axis.z, axis.y) * 180 / Math.PI };
+    };
+    const rest = frame(0, { motion: false });
+    let peaks = 0, previous;
+    for (let i = 0; i <= 960; i++) {
+      const time = i / 100;
+      const { name, u } = beatAt(cycle, time);
+      const { center, gap, angle } = frame(time);
+      if (previous) assert.ok(center.distanceTo(previous) < 0.004, `${activity} jumped at ${time}`);
+      previous = center;
+      if (name !== "sip") assert.ok(Math.abs(angle) <= 5);
+      if (name === "blow") assert.ok(gap > tolerance);
+      if (name !== "sip" || (coffee && u < 0.2)) continue;
+      assert.ok(gap <= tolerance, `${activity} at ${time}: gap ${gap}`);
+      if (Math.abs(u - (coffee ? 0.6 : 0.5)) <= 0.00501 / (coffee ? 0.85 : 1.3)) {
+        assert.ok(angle >= 25 && angle <= 40);
+        assert.ok(center.y > rest.center.y + 0.035);
+        peaks++;
+      }
+    }
+    assert.equal(peaks, 2, activity);
+    for (const extra of [{ walking: true }, { focused: true }, { reaction: "greet" }, { motion: false }]) {
+      frame(2);
+      const held = frame(2, extra);
+      assert.ok(Math.abs(held.angle) <= 5);
+      assert.ok(held.center.distanceTo(rest.center) < 0.005);
+    }
+  }
+});
+
+test("a missing or unreachable purifier cannot start a sip or retain the stream", () => {
+  const { g, rig } = person();
+  addChoreProp(g, { activity: "drink" });
+  const spout = new THREE.Group();
+  g.add(spout);
+  const furniture = { userData: { contacts: { spout: { node: spout, at: [0, 0, 0] } } } };
+  const fill = { activity: "drink", filling: true, time: 1.85 };
+  spout.position.set(0.015, 0.34, 0.12);
+  applyCharacterMotion(rig, { ...fill, furniture });
+  assert.ok(rig.prop.userData.receiving);
+  spout.position.z = 1;
+  for (const extra of [{ furniture }, {}, { furniture, walking: true }, { furniture, focused: true }]) {
+    applyCharacterMotion(rig, { ...fill, ...extra });
+    assert.equal(rig.prop.userData.receiving, false);
+    assert.equal(rig.cupTip, 0);
+    assert.equal(rig.prop.parent, rig.hands[1]);
+  }
+});
+
+test("a simple rig carries a level cup without hand sockets", () => {
+  const g = new THREE.Group();
+  const rig = g.userData.rig = { root: g, arms: [], legs: [], eyes: [] };
+  addChoreProp(g, { activity: "drink" });
+  for (const options of [{ walking: true }, { filling: true }, { motion: false }]) {
+    applyCharacterMotion(rig, { activity: "drink", time: 1.85, ...options });
+    assert.ok(rig.prop.visible && rig.prop.parent === g);
+    assert.equal(rig.prop.rotation.x, 0);
+  }
+});
+
 test("held props ride the hand upright and go back to the body outside the table", () => {
   const { g, rig } = person();
   const cup = new THREE.Group();
@@ -244,16 +325,6 @@ test("held props ride the hand upright and go back to the body outside the table
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cup.getWorldQuaternion(new THREE.Quaternion()));
   const bodyUp = new THREE.Vector3(0, 1, 0).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()));
   assert.ok(up.dot(bodyUp) > 0.999, "the cup stays upright");
-  // The sip lifts the cup with the hand.
-  const low = worldOf(cup).y;
-  const sip = POSES["coffee:sip"].cycle.beats[0][1];
-  for (let t = 0; t < 4; t += 0.05) {
-    applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", time: t });
-    if (beatAt(POSES["coffee:sip"].cycle, t, 0).name === "sip" && beatAt(POSES["coffee:sip"].cycle, t, 0).u > 0.4 && beatAt(POSES["coffee:sip"].cycle, t, 0).u < 0.6) {
-      assert.ok(worldOf(cup).y > low + 0.01, `cup up at ${t}`);
-    }
-  }
-  assert.ok(sip > 0);
   // Player attention (or a greeting) uses the older pose, with the cup back on the body and level.
   applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", reaction: "greet", motion: false });
   assert.equal(cup.parent, g);
@@ -340,7 +411,12 @@ test("table poses keep the feet on the floor and props out of the body and head"
         for (let i = 0; i < positions.count; i++) {
           const world = mesh.localToWorld(v.fromBufferAttribute(positions, i));
           const p = rig.head.worldToLocal(world.clone());
-          assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
+          // The body occluder extends beyond the drawn lips. Use the actual lathe
+          // surface for a mug approaching the front of the face.
+          if (rig.prop.userData.contacts?.rim && p.z > 0) {
+            const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, p.y / CUTE_HEAD_SCALE);
+            assert.ok(p.z > z - 0.004, `${label}: cup inside face by ${z - p.z}`);
+          } else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
           // The torso in its rest frame, through whichever of spine and pelvis carries that part.
           const s = rig.spine.worldToLocal(world.clone()).add(rig.spine.position).add(new THREE.Vector3(0, rig.pelvisY, 0));
           const q = s.y >= 0.19 ? s : rig.pelvis.worldToLocal(world.clone()).add(new THREE.Vector3(0, rig.pelvisY, 0));

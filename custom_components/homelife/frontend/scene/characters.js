@@ -134,9 +134,13 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     for (let i = -3; i <= 3; i++) {
       part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
     }
-  } else if (activity === "drink" || (activity === "coffee" && coffeeStage === "sip")) {
+  } else if (activity === "drink" || (activity === "coffee" && (coffeeStage ?? "sip") === "sip")) {
     // The cup is carried from the machine to the seat and sipped from.
-    prop.add(buildCup({ ctx }));
+    const cup = buildCup({ ctx, lid: false, liquid: activity === "drink" ? "#7ac7f2" : "#4a2c17" });
+    // Turn only the carried handle towards the shoulder. Both models are 0.079 high.
+    cup.rotation.y = 0.65;
+    prop.add(cup);
+    prop.userData.contacts = { grip: [0.038, 0, -0.029], rim: [0, 0.0395, -0.036], up: [0, 1, 0] };
   } else if (activity === "mirror" && (mirrorStep ?? "brush") === "brush") {
     // A hairbrush: wooden handle, a flat head with a row of bristles.
     part(new THREE.CylinderGeometry(0.0085, 0.0105, 0.075, 10), "#8a5a35", 0, 0, 0);
@@ -680,7 +684,7 @@ export class SceneCharacterMethods {
       if (!built.walk) faceWork(built, this);
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
-      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
+      applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, filling: built.filling, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
       if (existing && built !== existing) carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
@@ -822,7 +826,7 @@ export class SceneCharacterMethods {
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
     else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
-    if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false, furniture: this._reachFurniture?.(info) ?? null });
+    if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false, furniture: this._reachFurniture?.(info) ?? null });
     this.updateShowerEffects();
     this.renderer.shadowMap.needsUpdate = true;
     return false;

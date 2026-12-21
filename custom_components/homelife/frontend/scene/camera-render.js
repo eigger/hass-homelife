@@ -6,6 +6,7 @@ import { drawOutline } from "./outline.js";
 import { chooseViewerResident, viewerGreeting, applyViewerGreeting } from "./viewer-greeting.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
+import { alignCup } from "./cup-motion.js";
 import { blendPose } from "./pose-blend.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
@@ -421,7 +422,7 @@ export class SceneCameraRenderMethods {
         info.group.scale.setScalar(info.baseScale);
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
-        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, furniture: this._reachFurniture(info) });
+        applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, furniture: this._reachFurniture(info) });
         this._express(id, info, now, false);
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
@@ -453,7 +454,8 @@ export class SceneCameraRenderMethods {
         }
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);
-        applyCharacterMotion(rig, { walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+        const greetingWithCup = this.viewerGreeting?.id === id && Boolean(rig?.prop?.userData?.contacts?.grip);
+        applyCharacterMotion(rig, { focused: greetingWithCup, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
         blendPose(rig, info, t, info.sleeping || curledAfterCircle);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
@@ -466,6 +468,8 @@ export class SceneCameraRenderMethods {
           for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
           if (blend === 1) info.arrivalPose = null;
         }
+        // Blending, gestures and seating can all move the socket after the pose.
+        if (rig?.prop?.userData?.contacts?.grip && rig.prop.parent === rig.hands?.[1]) alignCup(rig);
       }
       updateBallEffects(this, t, true);
       updateLeisureEffects(this, t);

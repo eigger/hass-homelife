@@ -1,3 +1,4 @@
+import { poseCup } from "./scene/cup-motion.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
@@ -24,7 +25,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null } = {}) {
   if (!rig) return;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
@@ -90,15 +91,17 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     for (const knee of rig.knees) knee.rotation.x = 0;
     for (const elbow of rig.elbows) elbow.rotation.x = 0;
   }
+  const cup = rig.prop?.userData?.contacts?.grip && (activity === "drink" || (coffee && (coffeeStage ?? "sip") === "sip"));
+  const heldCup = cup && rig.spine && rig.head?.userData?.contacts?.mouth && rig.hands?.[1];
   if (rig.prop) {
     // A pose from the table may have put the prop in a hand; everything else places it on the body.
-    if (!entry && rig.root && rig.prop.parent !== rig.root) {
+    if (!heldCup && !entry && rig.root && rig.prop.parent !== rig.root) {
       attachProp(rig, rig.prop);
       rig.prop.quaternion.identity();
     }
     // The cup is carried from the machine to the seat, so it stays visible on the way.
     rig.prop.visible = activity === "household_return_tool" ? walking
-      : !walking || Boolean(cleaning) || coffee || carrying || Boolean(rig.prop.userData?.served);
+      : cup || !walking || Boolean(cleaning) || coffee || carrying || Boolean(rig.prop.userData?.served);
     const dish = rig.prop.userData?.dish;
     if (dish) {
       const served = rig.prop.userData.served;
@@ -132,9 +135,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.prop.position.set(base[0] + move[0] * w, base[1] + move[1] * w, base[2] + move[2] * w);
       rig.prop.rotation.set(tip[0] + spin[0] * w, tip[1] + spin[1] * w, tip[2] + spin[2] * w);
     } else {
-      const sip = activity === "drink" || coffee ? (chore + 1) * 0.045 : 0;
+      const level = cup && (walking || filling);
+      const sip = !level && (activity === "drink" || coffee) ? (chore + 1) * 0.045 : 0;
       rig.prop.position.set(0, 0.16 + chore * 0.015 + sip, 0.115 - sip * 0.28);
-      rig.prop.rotation.x = activity === "water_plant" || activity === "household_water" ? 0.48 + chore * 0.25 : chore * 0.16;
+      rig.prop.rotation.x = activity === "water_plant" || activity === "household_water" ? 0.48 + chore * 0.25 : level ? 0 : chore * 0.16;
     }
   }
   const treadmill = !walking && !focused && !sleeping && (activity === "exercise_walk" || activity === "exercise_run");
@@ -295,4 +299,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.position.x = eye.x + gaze;
   }
   if (entry) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (rig.spine) {
+    rig.cupTip = rig.cupYaw = 0;
+    rig.cupFocused = Boolean(heldCup && focused);
+  }
+  if (heldCup) {
+    const beat = entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null;
+    poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null);
+  }
 }
