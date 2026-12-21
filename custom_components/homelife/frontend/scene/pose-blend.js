@@ -10,7 +10,7 @@ const smooth = (x) => x * x * (3 - 2 * x);
 
 // The motion inputs that pick a pose. Time, phase and speech only animate within one. Written into
 // a reused array so a steady frame allocates nothing.
-const KEY_LENGTH = 16;
+const KEY_LENGTH = 18;
 const scratch = new Array(KEY_LENGTH);
 function writeKey(values, info, rig, sleeping) {
   scratch[0] = info.activity; scratch[1] = Boolean(info.walk); scratch[2] = Boolean(info.sitting);
@@ -18,7 +18,7 @@ function writeKey(values, info, rig, sleeping) {
   scratch[6] = info.coffeeStage; scratch[7] = info.mirrorStep; scratch[8] = info.washStep;
   scratch[9] = info.petBedStep; scratch[10] = info.catTreeStep; scratch[11] = info.ballStep;
   scratch[12] = info.reaction; scratch[13] = rig.parcelPose; scratch[14] = Boolean(rig.prop);
-  scratch[15] = Boolean(rig.talking);
+  scratch[15] = Boolean(rig.talking); scratch[16] = Boolean(info.filling); scratch[17] = Boolean(rig.cupFocused);
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }
@@ -35,7 +35,10 @@ function channelsOf(rig) {
   for (const arm of rig.arms ?? []) add(arm.rotation, "xz");
   for (const leg of rig.legs ?? []) { add(leg.rotation, "x"); add(leg.position, "y"); }
   if (rig.pelvis) { add(rig.pelvis.rotation, "xyz"); add(rig.pelvis.position, "y"); }
-  if (rig.spine) add(rig.spine.rotation, "xyz");
+  if (rig.spine) {
+    add(rig.spine.rotation, "xyz");
+    add(rig, ["cupTip", "cupYaw"]);
+  }
   for (const knee of rig.knees ?? []) add(knee.rotation, "x");
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");
   const pet = rig.petPose;

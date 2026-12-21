@@ -1,3 +1,4 @@
+import * as THREE from "../vendor/three.module.min.js";
 import { animateHobby } from "./hobby.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
 
@@ -30,6 +31,8 @@ function workProgress(data, resident, activity, use, time, motion) {
   return data.workProgress;
 }
 
+const rim = new THREE.Vector3();
+
 // Restore equipment when its user leaves; animate only occupied objects.
 export function updateLeisureEffects(renderer, time = 0, motion = true) {
   let musicRooms;
@@ -49,7 +52,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         data.setLevel((data.bowlLevel ?? 1) * (feeder ? progress : 1));
       }
     }
-    if (data?.toast || data?.fillCup) {
+    if (data?.toast || data?.waterStream) {
       let user;
       for (const resident of renderer.residentGroups.values()) {
         if (!resident.walk && resident.furnitureId === id && (resident.filling || resident.mealKind === "toaster")) {
@@ -61,9 +64,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         data.toast.visible = Boolean(user?.group.userData.rig?.prop?.userData.cloth?.visible);
         data.toast.position.y = data.toast.userData.restY + (motion ? Math.max(0, -Math.sin(time * 2)) * 0.105 : 0.06);
       } else {
-        data.fillCup.visible = Boolean(user && (!motion || Math.sin(time * 2) <= 0));
+        const stream = data.waterStream;
         const cup = user?.group.userData.rig?.prop;
-        if (cup) cup.visible = !data.fillCup.visible;
+        stream.visible = false;
+        if (cup?.visible && cup.userData.receiving) {
+          cup.localToWorld(rim.set(0, cup.userData.contacts.rim[1], 0));
+          stream.parent.worldToLocal(rim).sub(stream.position);
+          stream.visible = Math.hypot(rim.x, rim.z) < 0.035 && rim.y < 0 && rim.y > -0.15;
+          if (stream.visible) stream.scale.y = -rim.y + 0.005;
+        }
       }
     }
     if (data?.game || data?.pawns) {

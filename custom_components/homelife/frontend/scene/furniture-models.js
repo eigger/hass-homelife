@@ -1488,16 +1488,18 @@ function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, 0.17, 0.009, 0.104, 0, 0.049, 0.086, inset, 0.004);
   ctx._addRoundedBox(g, 0.116, 0.045, 0.008, 0, 0.375, 0.145, inset, 0.004);
   ctx._addBox(g, 0.065, 0.008, 0.004, 0, 0.375, 0.15, ctx._stdMat("#69d6fc", 0.2));
-  addMesh(g, new THREE.CylinderGeometry(0.025, 0.016, 0.046, 14), inset, 0, 0.28, 0.09);
-  const fill = new THREE.Group();
-  const cup = buildCup({ lid: false, liquid: "#7ac7f2", ctx });
-  fill.add(cup);
-  addMesh(fill, new THREE.CylinderGeometry(0.005, 0.005, 0.128, 8), ctx._stdMat("#7ac7f2", 0.2), 0, 0.1, 0);
-  fill.position.set(0, 0.093, 0.09);
-  fill.visible = false;
-  g.add(fill);
-  g.userData.fillCup = fill;
+  // The stand and projecting spout leave space for a resident-sized mug.
+  ctx._addRoundedBox(g, 0.055, 0.034, 0.085, -0.022, 0.31, 0.155, inset, 0.008);
+  addMesh(g, new THREE.CylinderGeometry(0.025, 0.016, 0.046, 14), inset, -0.022, 0.28, 0.17);
+  const stream = new THREE.Group();
+  stream.position.set(-0.022, 0.257, 0.17);
+  stream.scale.y = 0.06;
+  addMesh(stream, new THREE.CylinderGeometry(0.005, 0.005, 1, 8), ctx._stdMat("#7ac7f2", 0.2), 0, -0.5, 0);
+  stream.visible = false;
+  g.add(stream);
+  g.userData.waterStream = stream;
   return {
+    contacts: { spout: { node: stream, at: [0, 0, 0] } },
     height: 0.4475,
     residentAnchor: { x: 0, y: 0, z: 0.36, yaw: Math.PI },
   };
@@ -2137,7 +2139,7 @@ function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
 // A surface and its item share one placement footprint. Keep animation coordinates
 // local to the item, and keep the approach anchor on the floor.
 const TABLETOP_HEIGHTS = new Map([
-  ["water_purifier", 0.52], ["turntable", 0.46], ["game_console", 0.39],
+  ["water_purifier", 0.301], ["turntable", 0.46], ["game_console", 0.39],
   ["alarm_clock", 0.42], ["coffee_machine", 0.46],
   ["humidifier", 0.34], ["battery_box", 0.37],
   ...FOOD_KINDS.filter(kind => kind !== "oven").map(kind => [kind, 0.52]),

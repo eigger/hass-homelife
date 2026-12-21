@@ -26,7 +26,7 @@ const OPEN_SMILE = new Set(["person_cozy", "person_active", "person_casual"]);
 const FACE_C = 0.02, FACE_R = 0.47;
 const faceW = (y) => { const t = Math.min(1, Math.abs((y - FACE_C) / FACE_R)); return 0.465 * Math.pow(1 - t * t, 0.42) * (1 + 0.07 * bump(y + 0.16, 0.14) - 0.05 * bump(y + 0.36, 0.08)); };
 const faceD = (y) => { const t = Math.min(1, Math.abs((y - FACE_C) / FACE_R)); return 0.43 * Math.pow(1 - t * t, 0.45) + 0.028 * bump(y + 0.2, 0.13); };
-const faceZ = (x, y) => { const w = faceW(y); return w > 1e-6 ? faceD(y) * Math.sqrt(Math.max(0, 1 - (x / w) ** 2)) : 0; };
+export const faceZ = (x, y) => { const w = faceW(y); return w > 1e-6 ? faceD(y) * Math.sqrt(Math.max(0, 1 - (x / w) ** 2)) : 0; };
 
 function geometry(pos, cols, idx) {
   const g = new THREE.BufferGeometry();
@@ -323,4 +323,6 @@ export function buildCuteHead({ head, rig, kind, style, skin, hair, quality, mat
   mouth.name = "cute-mouth";
   head.add(mouth);
   rig.smile = mouth;
+  const lip = o.open ? -0.285 : -0.276;
+  head.userData.contacts = { mouth: [0, lip * CUTE_HEAD_SCALE, (faceZ(0, lip) + 0.005) * CUTE_HEAD_SCALE] };
 }

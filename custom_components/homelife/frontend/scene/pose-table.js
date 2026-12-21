@@ -28,7 +28,9 @@ export const USE_BEATS = {
   pad: { wave: 14, alternate: true, elbow: 0.06 },
   watch: { wave: 1.1, head: 0.02 },
   press: { wave: 6, arm1: 0.05 },
-  sip: { pulse: true, arm1: -0.18, elbow1: -0.3, head: -0.18 },
+  blow: { pulse: true, head: 0.06 },
+  sip: { pulse: true }, // Rotation about the rim is solved after the head pose.
+  fill: { pulse: true },
   scrub: { wave: 6, alternate: true, arm: 0.07, armZ: 0.04 },
   splash: { wave: 5.5, alternate: true, arm: 0.14, head: 0.03 },
   brush: { wave: 9, prop: 0.18, elbow1: 0.08 },
@@ -107,7 +109,7 @@ export const POSES = {
   "coffee:sip": {
     pose: pose([0, 0, 0], [0.06, 0, 0], [[-0.2, 0], [-0.75, -0.3]], [-0.3, -1.15]),
     prop: { hand: 1, upright: true, offset: [0, 0.0, 0.04] },
-    cycle: { beats: [["sip", 1.3], ["hold", 2.2]] },
+    cycle: { beats: [["reach", 0.85], ["blow", 0.7], ["sip", 0.85], ["settle", 0.85], ["hold", 1.55]] },
     simple: simple(-0.1),
   },
   // Washbasin: rubbing the hands under the tap, splashing the face bent over the bowl, the
@@ -525,9 +527,10 @@ export const POSES = {
     simple: simple(0.24, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true, lounge: 0.1 }),
   },
   drink: {
+    fillCycle: { beats: [["reach", 1], ["fill", 1.6], ["settle", 1], ["hold", 1.2]] },
     pose: pose([0.06, 0, 0], [0.14, 0, 0], [[-0.5, 0.1], [-0.75, -0.3]], [-1.0, -1.15]),
     prop: { hand: 1, upright: true, offset: [0, 0.0, 0.04] },
-    cycle: { beats: [["sip", 1.3], ["hold", 2.8]] },
+    cycle: { beats: [["reach", 1.2], ["sip", 1.3], ["settle", 0.8], ["hold", 1.5]] },
     simple: simple(null, both(-0.65), both(0.16), { rate: 2.8, shift: PAIR, free: true }),
   },
   // In the bath: arms resting on the rim, splashing a little.
@@ -780,7 +783,7 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     rig.arms[hand].rotation.z += u.armZ[spec.hand];
     rig.elbows[hand].rotation.x += u.elbow[spec.hand];
   }
-  if (entry.prop && rig.prop) placeProp(rig, entry.prop, weight, u.prop, u.lift);
+  if (entry.prop && rig.prop && !rig.prop.userData?.contacts?.grip) placeProp(rig, entry.prop, weight, u.prop, u.lift);
   else if (entry.propShift && rig.prop) {
     const offset = rig.workTurn < 0 ? entry.leftShift : rig.workTurn > 0 ? entry.rightShift : null;
     rig.prop.position.add(shift.fromArray(offset ?? entry.propShift));

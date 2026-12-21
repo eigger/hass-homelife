@@ -174,6 +174,6 @@ test("tabletop objects stand above the floor while anchors and shadows stay down
     assert.ok(new THREE.Box3().setFromObject(g).min.y < 0.01, kind);
     if (built.residentAnchor) assert.equal(built.residentAnchor.y, 0, kind);
     if (kind === "turntable") assert.equal(g.userData.turntableDisc.parent, item);
-    if (kind === "water_purifier") assert.equal(g.userData.fillCup.parent, item);
+    if (kind === "water_purifier") assert.equal(g.userData.waterStream.parent, item);
   }
 });

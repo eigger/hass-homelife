@@ -1542,6 +1542,26 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     coffee = await coffeeState();
     assert.deepEqual(coffee.fx, [false, false], JSON.stringify(coffee));
     assert.ok(coffee.sitting && coffee.prop === true && coffee.propParts === 1, JSON.stringify(coffee));
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer
+      .residentGroups.get("p_guest").group.userData.rig.prop.children[0].userData.glbVisual);
+    const drink = await page.evaluate(async () => {
+      const { applyCharacterMotion } = await import("/character-motion.js");
+      const { group } = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("p_guest");
+      const { rig } = group.userData, cup = rig.prop;
+      const point = (node, xyz) => group.worldToLocal(node.localToWorld(group.position.clone().fromArray(xyz)));
+      return [[1.2], [2.06], [2.06, "greet"], [2.06], [3.6]].map(([time, reaction]) => {
+        applyCharacterMotion(rig, { activity: "coffee", coffeeStage: "sip", sitting: true, time, reaction });
+        const rim = point(cup, cup.userData.contacts.rim);
+        const mouth = point(rig.head, rig.head.userData.contacts.mouth);
+        const axis = point(cup, [0, 1, 0]).sub(point(cup, [0, 0, 0]));
+        return { gap: mouth.distanceTo(rim), tilt: Math.atan2(-axis.z, axis.y),
+          held: cup.parent === rig.hands[1] && cup.children[0].children.length === 1 };
+      });
+    });
+    assert.ok(drink.every(frame => frame.held));
+    assert.ok(drink[0].gap > 0.012 && Math.abs(drink[0].tilt) < 0.01);
+    for (const i of [1, 3]) assert.ok(drink[i].gap < 0.01185 && drink[i].tilt > 0.43);
+    for (const i of [2, 4]) assert.ok(Math.abs(drink[i].tilt) < 0.01);
     // Armchair: a dozing sitter stays upright under a blanket; a reader leans back without one.
     await page.evaluate(() => {
       const state = window.fixture.state.apartment;
@@ -3144,10 +3164,27 @@ test("kitchen stations, carried meals and water on panel and card", async () => 
         if (!kind) return !prop && !chef.filling && !chef.mealKind;
         if (chef.furnitureId !== kind) return false;
         const data = renderer.furnitureGroups.get(kind).group.userData;
-        if (kind === "water_purifier") return data.fillCup.visible && !prop.visible;
+        if (kind === "water_purifier") return data.waterStream.visible && prop.visible && prop.parent === chef.group.userData.rig.hands[1];
         if (kind === "dining_table") return chef.sitting && prop?.visible && prop.userData.served && prop.userData.dish === "toaster";
         return prop?.visible && prop.userData.dish === kind && (kind !== "toaster" || data.toast.visible);
       }), kind, { timeout: 8000 });
+      if (kind === "water_purifier") {
+        const frames = await page.evaluate(() => {
+          const r = document.querySelector("homelife-panel").diorama.renderer;
+          const resident = r.residentGroups.get("toaster");
+          resident.idlePhase = 0;
+          const stream = r.furnitureGroups.get("water_purifier").group.userData.waterStream;
+          const cup = resident.group.userData.rig.prop;
+          return [0.3, 1.6, 3.1, 4.2, 6.4].map(time => {
+            r.render(time * 1000, 0.016, true);
+            const rim = cup.localToWorld(cup.position.clone().set(0, 0.0395, 0));
+            const end = stream.localToWorld(stream.position.clone().set(0, -1, 0));
+            return stream.visible ? end.distanceTo(rim) : null;
+          });
+        });
+        for (const i of [0, 2, 3]) assert.equal(frames[i], null);
+        for (const i of [1, 4]) assert.ok(frames[i] !== null && frames[i] < 0.035, JSON.stringify(frames));
+      }
     }
     assert.deepEqual(errors, []);
   } finally {
