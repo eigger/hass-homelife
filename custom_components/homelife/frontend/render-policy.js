@@ -33,16 +33,14 @@ export function thoughtPosition(x, y, width, height, obstacles, w = 22, h = 22) 
   return null;
 }
 
-export const SHADOW_REFRESH_INTERVAL_MS = 50;
-
-// Decide whether the (manually updated) shadow map must be refreshed this frame
-// while characters move. Static scenes never refresh; when motion stops one
+// Decide whether the (manually updated) shadow map must be refreshed this frame. While characters
+// move it is refreshed on every rendered frame: a frame drawn with the shadow map of an earlier
+// frame shades a walking character as if it stood a step back, so throttling the refresh makes its
+// own shading flicker and the walk look choppy. Static scenes never refresh; when motion stops one
 // final refresh lands the shadow at the resting position.
-export function shadowRefreshDue({ moving, wasMoving, enabled, now, lastRefresh, everyFrame = false }) {
+export function shadowRefreshDue({ moving, wasMoving, enabled }) {
   if (!enabled) return false;
-  if (!moving) return Boolean(wasMoving);
-  if (everyFrame || lastRefresh == null) return true;
-  return now - lastRefresh >= SHADOW_REFRESH_INTERVAL_MS;
+  return Boolean(moving || wasMoving);
 }
 
 // Measure delivered frames only during continuous motion. One slow shader

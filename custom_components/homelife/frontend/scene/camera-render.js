@@ -400,12 +400,8 @@ export class SceneCameraRenderMethods {
       moving: shadowMoving,
       wasMoving: Boolean(this._shadowWasMoving),
       enabled: this.renderer.shadowMap.enabled,
-      now,
-      lastRefresh: this._lastShadowRefresh,
-      everyFrame: this.quality === "high",
     })) {
       this.renderer.shadowMap.needsUpdate = true;
-      this._lastShadowRefresh = now;
     }
     this._shadowWasMoving = shadowMoving;
     for (const { target } of this.furnitureLiveTargets.values()) {

@@ -18,7 +18,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404).end(); }
 });
 
-test("panel shows only startup progress until both stylesheets settle", async () => {
+test("panel keeps one startup loader in place while stylesheets settle", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true });
   try {
@@ -35,9 +35,11 @@ test("panel shows only startup progress until both stylesheets settle", async ()
       });
       await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
       const panel = page.locator("homelife-panel");
+      const card = panel.locator(".panel-loading .loading-card");
+      const startBox = await card.boundingBox();
       const checkStartup = async () => {
-        assert.equal(await panel.locator(".panel-startup progress").isVisible(), true);
-        assert.equal(await panel.locator(".panel-startup strong").innerText(), "Loading HomeLife");
+        assert.equal(await panel.locator(".panel-loading progress").isVisible(), true);
+        assert.equal(await panel.locator(".panel-loading .loading-title").innerText(), "Loading HomeLife");
         assert.equal(await panel.locator(".bar").isVisible(), false);
         assert.equal(await panel.locator(".room-content").isVisible(), false);
       };
@@ -51,7 +53,11 @@ test("panel shows only startup progress until both stylesheets settle", async ()
       await page.waitForLoadState();
       assert.equal(await panel.locator(".panel-startup").count(), 0);
       assert.equal(await panel.locator(".bar").isVisible(), true);
-      assert.equal(await panel.locator(".diorama-loading").evaluate((el) => getComputedStyle(el).display), "grid");
+      // The same card keeps loading in the same spot instead of a second loader.
+      assert.equal(await card.isVisible(), true);
+      assert.deepEqual(await card.boundingBox(), startBox);
+      assert.equal(await panel.locator(".diorama-loading").isVisible(), false);
+      assert.equal(await panel.locator(".panel-loading progress").evaluate((el) => el.value), 20);
       await page.close();
     }
   } finally {
@@ -67,18 +73,21 @@ test("panel keeps startup progress visible until the first home frame", async ()
     const page = await browser.newPage({ reducedMotion: "reduce" });
     await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
     await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
-    const loading = page.locator("homelife-panel").locator(".diorama-loading");
+    const loading = page.locator("homelife-panel").locator(".panel-loading");
+    await loading.locator(".loading-label").filter({ hasText: "Connecting to your home" }).waitFor();
     assert.equal(await loading.isVisible(), true);
-    assert.equal(await loading.locator("progress").getAttribute("value"), "20");
-    assert.match(await loading.textContent(), /Connecting to your home/);
+    assert.equal(await loading.locator("progress").evaluate((el) => el.value), 20);
+    assert.equal(await page.locator("homelife-panel").locator(".diorama-loading").isVisible(), false);
 
     const preparing = await page.evaluate(() => {
-      const view = document.querySelector("homelife-panel").diorama;
+      const panel = document.querySelector("homelife-panel");
+      const view = panel.diorama;
+      const loader = panel.shadowRoot.querySelector(".panel-loading");
       window.fixture.publish();
       return new Promise((resolve) => requestAnimationFrame(() => resolve({
-        displayed: getComputedStyle(view.loadingEl).display !== "none",
-        percent: view.loadingEl.querySelector("progress").value,
-        label: view.loadingEl.querySelector(".loading-label").textContent,
+        displayed: getComputedStyle(loader).display !== "none" && view.loadingEl.hidden,
+        percent: loader.querySelector("progress").value,
+        label: loader.querySelector(".loading-label").textContent,
         hasRenderer: Boolean(view.renderer),
         firstFrameRendered: view.firstFrameRendered,
       })));
@@ -91,7 +100,8 @@ test("panel keeps startup progress visible until the first home frame", async ()
       firstFrameRendered: false,
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
-    assert.equal(await loading.isVisible(), false);
+    assert.equal(await loading.count(), 0);
+    assert.equal(await page.locator("homelife-panel").locator(".diorama-loading").isVisible(), false);
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

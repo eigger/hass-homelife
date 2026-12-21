@@ -54,16 +54,13 @@ test("frameDue and bubbleFits enforce frame pacing and non-overlapping thought b
   assert.equal(bubbleFits(150, 100, 100, 44, 300, 200, [{ left: 0, right: 30, top: 0, bottom: 30 }]), true);
 });
 
-test("shadowRefreshDue throttles shadow updates while characters move and refreshes once on stop", () => {
-  const sh = (o) => shadowRefreshDue({ moving: true, wasMoving: true, enabled: true, now: 1000, lastRefresh: 900, everyFrame: false, ...o });
+test("shadowRefreshDue refreshes every frame while characters move and once on stop", () => {
+  const sh = (o) => shadowRefreshDue({ moving: true, wasMoving: true, enabled: true, ...o });
   assert.equal(sh({}), true);
-  assert.equal(sh({ now: 930 }), false);
-  assert.equal(sh({ now: 950 }), true);
-  assert.equal(sh({ lastRefresh: undefined, now: 10 }), true);
-  assert.equal(sh({ now: 901, everyFrame: true }), true);
+  assert.equal(sh({ wasMoving: false }), true);
   assert.equal(sh({ enabled: false }), false);
   assert.equal(sh({ moving: false, wasMoving: false }), false);
-  assert.equal(sh({ moving: false, wasMoving: true, now: 901 }), true);
+  assert.equal(sh({ moving: false, wasMoving: true }), true);
   assert.equal(sh({ moving: false, wasMoving: true, enabled: false }), false);
 });
 
