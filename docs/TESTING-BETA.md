@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.6-beta.6` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.6-beta.7` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.6-beta.6`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.6-beta.7`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -29,14 +29,16 @@
 23. Compare the panel and card while a resident washes, cooks, refills a pet bowl or hangs laundry. Check that hands and props move smoothly into place and the water, steam, food and towels follow the activity. Watch for a brief icon above an unselected resident. Try reduced motion and check that the icon disappears without fading.
 24. In Edit, move a light or a piece of furniture between valid and blocked positions. Check that the outline changes from green to red and disappears when you cancel and clear the selection. In Live, check that light halos follow the device state.
 25. With motion enabled and Balanced quality, look for fading footprints when a resident walks near the entrance in the rain. Check that they stay on the floor or rug. On High, rotate the camera on a sunny day and check that shafts of light stay inside rooms with sunlit windows and disappear at night.
+26. On Balanced and High, check that floor, tile, plaster wall, rug, fabric, wood, turf and wall art textures load cleanly and that the asset loading indicator clears. Switch between Low, Balanced and High and verify that room wall colors and furniture finishes remain intact without console errors.
+27. Check the updated 3D models (garden trees and bushes, plants, armchair, guitar, piano, cat tree, bathtub, toilet, coffee machine, pet bowl, turntable, board game, washbasin, toaster, floor lamp, fan, mailbox, umbrella stand, toy ball and mug cup) in Live and Edit. Confirm animations and state changes (toilet lid/flush, coffee brewing lamp, pet bowl food level, turntable disc, toaster, mailbox flag, floor lamp shade) and check moving, rotating and deleting them, including on a mobile device.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.6-beta.6`는 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.6-beta.7`는 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.6-beta.6` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.6-beta.7` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -61,5 +63,7 @@ Reactions depend on residents being in the same room at the right time, so some 
 23. 주민이 세면, 요리, 사료 보충, 빨래 널기를 할 때 패널과 카드를 비교하세요. 손과 소품이 자연스럽게 움직이고 물줄기, 김, 사료 높이와 빨래가 동작에 맞춰 바뀌는지 확인하세요. 선택하지 않은 주민의 머리 위에 활동 아이콘이 잠깐 나타나는지, 모션 감소 모드에서 투명도 변화 없이 사라지는지 살펴보세요.
 24. 편집 화면에서 조명이나 가구를 배치할 수 있는 곳에서 막힌 곳으로 옮겨 보세요. 윤곽선이 초록색에서 빨간색으로 바뀌고 편집을 취소한 뒤 선택을 해제하면 사라지는지 확인하세요. 라이브 화면에서는 조명 상태에 따라 빛무리가 켜지고 꺼지는지 살펴보세요.
 25. 균형 품질에서 모션을 켜고 비 오는 날 현관 근처를 걷는 주민의 발자국이 바닥이나 러그 위에 남았다가 사라지는지 확인하세요. 높음 품질에서는 맑은 날 카메라를 돌려 햇빛이 드는 창의 빛줄기가 방 안에만 보이고 밤에는 사라지는지 살펴보세요.
+26. 균형·높음 품질에서 바닥, 타일, 석고 벽, 러그, 패브릭, 원목, 잔디, 벽 액자 텍스처가 정상 로드되고 에셋 로딩 표시가 사라지는지 확인하세요. 낮음·균형·높음을 오갈 때 방 벽지 색과 가구 마감이 유지되고 브라우저 콘솔 오류가 없는지 살펴보세요.
+27. 라이브와 편집 화면에서 새 3D 모델(정원 나무·수풀, 화분, 안락의자, 기타, 피아노, 캣타워, 욕조, 변기, 커피머신, 밥그릇, 턴테이블, 보드게임, 세면대, 토스터, 플로어 램프, 선풍기, 우편함, 우산꽂이, 공, 머그컵)을 확인하세요. 변기 뚜껑·물내림, 커피머신 표시등, 밥그릇 사료 높이, 턴테이블 판, 토스터, 우편함 깃발, 플로어 램프 갓 등 동작과 이동·회전·삭제가 정상인지(모바일 포함) 확인하세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
