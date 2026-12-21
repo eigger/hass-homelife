@@ -612,9 +612,18 @@ export class SceneCameraRenderMethods {
     }
     this.envRenderTarget?.dispose();
     this.envRenderTarget = null;
+    this._studioIblTexture = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
     this.finishMaterials = [];
+    for (const record of this._mountedGlbRecords ?? []) {
+      for (const geo of record.geometries ?? []) this.sharedGeometries?.delete(geo);
+      for (const mat of record.materials ?? []) this.sharedMaterials?.delete(mat);
+    }
+    this._mountedGlbRecords?.clear();
+    this._glbModelOverrides?.clear();
     this.pool?.dispose?.();
+    this.assets?.dispose?.();
+    this._assetProgressListeners?.clear?.();
     this.kit.dispose();
     this.renderer.dispose();
   }

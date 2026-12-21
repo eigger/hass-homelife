@@ -135,7 +135,7 @@ export class HomeLifeCard extends HTMLElement {
     const hidden = this.room?.apartment?.residents?.some(r => r.conversation || r.social_peer_id);
     updateActivityIcons(this.activityIcons, this.renderer, time, this.canvas.parentElement, this.motion.matches, { hidden });
   }
-  disconnectedCallback() { clearActivityIcons(this.activityIcons); this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.needsEnvRebuild = false; this.rendererFailed = false; this.pointers.clear(); this.pinchDistance = 0; }
+  disconnectedCallback() { clearActivityIcons(this.activityIcons); this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this._unsubAssetProgress?.(); this._unsubAssetProgress = null; this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.needsEnvRebuild = false; this.rendererFailed = false; this.pointers.clear(); this.pinchDistance = 0; }
   active() { return this.isConnected && !document.hidden && this.visible; }
   syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && !this.rendererFailed && this.room?.apartment && (!this.renderer || this.needsEnvRebuild)) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.rendererFailed = false; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
@@ -187,6 +187,11 @@ export class HomeLifeCard extends HTMLElement {
     if (!this.renderer) {
       try {
         this.renderer = new Diorama3DRenderer(this.canvas);
+        this._unsubAssetProgress?.();
+        this._unsubAssetProgress = this.renderer.onAssetProgress?.(() => {
+          this.updateLoadingProgress();
+          this.wake();
+        }) ?? null;
         this.renderer.setQuality(this.config?.quality ?? "balanced");
       } catch {
         this.rendererFailed = true;

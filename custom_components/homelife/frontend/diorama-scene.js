@@ -1,6 +1,8 @@
 import { BalancedResolution } from "./render-policy.js";
 import * as THREE from "./vendor/three.module.min.js";
-import { createMaterialKit } from "./diorama-materials.js";
+import { createMaterialKit, STUDIO_IBL_ASSET } from "./diorama-materials.js";
+import { syncFrostPane } from "./scene/season-effects.js";
+import { createAssetLoader } from "./asset-loader.js";
 import { createResourcePool } from "./scene/resource-pool.js";
 import { ScenePropMethods } from "./scene/props.js";
 import { SceneEnvironmentMethods, weatherScene } from "./scene/environment.js";
@@ -35,6 +37,12 @@ export class Diorama3DRenderer {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1.6, 0.1, 80);
     this.kit = createMaterialKit();
+    this._assetProgressListeners = new Set();
+    this._glbModelOverrides = new Map();
+    this._mountedGlbRecords = new Set();
+    this.assets = createAssetLoader({
+      onProgress: () => this._notifyAssetProgress(),
+    });
     this.pool = createResourcePool();
     this.finishMaterials = [];
     this.sharedGeometries = this.pool.sharedGeometries;
@@ -175,11 +183,94 @@ export class Diorama3DRenderer {
     this._disposed = false;
 
     this.envRenderTarget = null;
+    this._studioIblTexture = null;
     this._buildStudioEnvironment();
     this._buildSkyAndWeatherFX();
+    this._loadStudioIbl();
+    this.kit.loadSurfaceAssets?.(this.assets, () => this._syncPbrMaterials());
+    this.kit.loadSpriteAndDecalAssets?.(this.assets, () => this._syncPbrMaterials());
+  }
+
+  _syncPbrMaterials() {
+    if (this._disposed || !this.kit) return;
+    const plaster = this.kit.matPlaster;
+    for (const mat of this.finishMaterials ?? []) {
+      mat.map = plaster.map;
+      mat.bumpMap = plaster.bumpMap;
+      mat.normalMap = plaster.normalMap;
+      if (plaster.normalMap && mat.normalScale && plaster.normalScale) {
+        mat.normalScale.copy(plaster.normalScale);
+      }
+      mat.vertexColors = plaster.vertexColors;
+      mat.roughness = plaster.roughness;
+      mat.needsUpdate = true;
+    }
+    if (this.kit.matTurf) {
+      this.kit.matTurf.normalMap = this.weather?.sky === "snow"
+        ? (this.kit.texSnowNormal ?? null)
+        : (this.kit.texGrassNormal ?? null);
+      this.kit.matTurf.needsUpdate = true;
+    }
+    if (this.kit.syncDynamicMaterial) {
+      for (const mat of this.sharedMaterials ?? []) {
+        this.kit.syncDynamicMaterial(mat);
+      }
+      const syncTree = (root) => {
+        root?.traverse((obj) => {
+          if (!obj.material) return;
+          if (Array.isArray(obj.material)) {
+            for (const mat of obj.material) this.kit.syncDynamicMaterial(mat);
+          } else {
+            this.kit.syncDynamicMaterial(obj.material);
+          }
+        });
+      };
+      syncTree(this.houseRoot);
+      syncTree(this.weatherFxGroup);
+      syncTree(this.residentRoot);
+    }
+    if (this.kit.texFrost && this.frostPanes?.length) {
+      for (const frost of this.frostPanes) {
+        syncFrostPane(frost, this.kit.texFrost);
+      }
+    }
+  }
+
+  _applyStudioIbl(tex) {
+    if (this._disposed || !tex) return false;
+    let pmrem = null;
+    try {
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.needsUpdate = true;
+      pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const nextTarget = pmrem.fromEquirectangular(tex);
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = nextTarget;
+      this._studioIblTexture = tex;
+      this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      pmrem?.dispose();
+    }
+  }
+
+  _loadStudioIbl() {
+    this.assets?.loadTexture?.(STUDIO_IBL_ASSET.path, {
+      colorSpace: STUDIO_IBL_ASSET.colorSpace,
+      onLoad: (tex) => {
+        this._applyStudioIbl(tex);
+      },
+    });
   }
 
   _buildStudioEnvironment() {
+    if (this._studioIblTexture && this._applyStudioIbl(this._studioIblTexture)) {
+      return;
+    }
     let domeGeo = null;
     let domeMat = null;
     let panelGeo = null;
@@ -225,8 +316,36 @@ export class Diorama3DRenderer {
     }
   }
 
+  onAssetProgress(listener) {
+    if (typeof listener !== "function") return () => {};
+    this._assetProgressListeners?.add(listener);
+    return () => {
+      this._assetProgressListeners?.delete(listener);
+    };
+  }
+
+  _notifyAssetProgress() {
+    const progress = this.getAssetProgress();
+    for (const listener of this._assetProgressListeners ?? []) {
+      listener(progress);
+    }
+  }
+
   getAssetProgress() {
-    return { loaded: 0, total: 0, pending: 0 };
+    return this.assets ? this.assets.getProgress() : { loaded: 0, total: 0, pending: 0, failed: 0 };
+  }
+
+  setGlbModelOverrides(entries = null) {
+    this._glbModelOverrides.clear();
+    if (!entries) return;
+    const list = entries instanceof Map ? entries.entries() : Object.entries(entries);
+    for (const [kind, config] of list) {
+      if (config === null) {
+        this._glbModelOverrides.set(kind, null);
+      } else if (config?.path) {
+        this._glbModelOverrides.set(kind, { ...config });
+      }
+    }
   }
 
   rebuildEnvironment() {
@@ -279,12 +398,11 @@ export class Diorama3DRenderer {
     }
     this.renderer.shadowMap.needsUpdate = true;
     const maxAniso = this.renderer.capabilities?.getMaxAnisotropy?.() ?? 4;
-    this.kit.applyAnisotropy?.(Math.min(maxAniso, ANISOTROPY_LEVELS[this.quality] ?? 4));
+    const aniso = Math.min(maxAniso, ANISOTROPY_LEVELS[this.quality] ?? 4);
+    this.kit.applyAnisotropy?.(aniso);
+    this.assets?.applyAnisotropy?.(aniso);
     this.kit.setDetailMapsEnabled?.(this.quality !== "low");
-    for (const mat of this.finishMaterials) {
-      mat.bumpMap = this.kit.matPlaster.bumpMap;
-      mat.needsUpdate = true;
-    }
+    this._syncPbrMaterials();
     if (this.envRenderTarget) {
       this.scene.environment = this.quality === "low" ? null : this.envRenderTarget.texture;
     }

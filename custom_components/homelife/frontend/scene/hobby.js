@@ -104,6 +104,7 @@ export function buildHobby(ctx, group, kind, w, d) {
     note.add(dot, stem);
     note.position.set(w * 0.27, 0.65, 0);
     note.visible = false;
+    note.userData.preserveOnGlbSwap = true;
     group.add(note);
   }
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + (kind === "guitar" ? 0.32 : 0.18), yaw: Math.PI } };

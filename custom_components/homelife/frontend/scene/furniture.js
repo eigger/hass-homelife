@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
 import { addDoorLoad, buildBathtub, buildFurnitureModel } from "./furniture-models.js";
+import { getFurnitureGlbModel, getPropGlbModel, mountGlbToFurnitureGroup } from "./model-contract.js";
 
 // An optional turn from the normal working direction, including floor targets
 // (coffee machine, counter and fridge) that have no fixed resident anchor.
@@ -83,7 +84,7 @@ export class SceneFurnitureMethods {
     let g;
     let liveTarget = null;
     if (kind === "plant") {
-      g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)), 0, ghost);
+      g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)), 0, ghost, false);
     } else {
       g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -105,6 +106,13 @@ export class SceneFurnitureMethods {
         if (modelBuilt.setLevel) g.userData.setLevel = modelBuilt.setLevel;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;
       } else if (kind === "rug" || kind === "runner_rug") {
+        const rugMat = new THREE.MeshStandardMaterial({
+          map: kind === "runner_rug" ? this.kit.texRunnerRug : this.kit.texCreamRug,
+          bumpMap: this.kit.detailMapsEnabled === false ? null : (this.kit.texRugBump ?? null),
+          bumpScale: 0.008,
+          roughness: 0.95,
+        });
+        this.kit.syncDynamicMaterial?.(rugMat);
         this._addBox(
           g,
           targetW,
@@ -113,12 +121,7 @@ export class SceneFurnitureMethods {
           0,
           0.008,
           0,
-          new THREE.MeshStandardMaterial({
-            map: kind === "runner_rug" ? this.kit.texRunnerRug : this.kit.texCreamRug,
-            bumpMap: this.kit.texRugBump ?? null,
-            bumpScale: 0.008,
-            roughness: 0.95,
-          }),
+          rugMat,
           false,
           true
         );
@@ -325,7 +328,42 @@ export class SceneFurnitureMethods {
     } else if (liveTarget) {
       g.userData.liveTarget = liveTarget;
     }
+    const glbConfig = this._getFurnitureGlbConfig(kind);
+    if (glbConfig) {
+      this._attachGlbModel(g, glbConfig, { targetW, targetD, ghost });
+    }
     return g;
+  }
+
+  _getFurnitureGlbConfig(kind) {
+    if (this._glbModelOverrides?.has(kind)) {
+      return this._glbModelOverrides.get(kind);
+    }
+    return getFurnitureGlbModel(kind) ?? getPropGlbModel(kind);
+  }
+
+  _attachGlbModel(group, config, { targetW, targetD, ghost }) {
+    if (!config?.path || !this.assets?.loadModel) return;
+    let mounted = false;
+    const mount = (record) => {
+      if (mounted || this._disposed || !group.parent) return;
+      mounted = true;
+      mountGlbToFurnitureGroup(this, group, record, {
+        ...config,
+        targetW,
+        targetD,
+        ghost,
+      });
+    };
+    const fail = () => {
+      if (this._disposed) return;
+      group.userData.glbFallback = true;
+    };
+    const cached = this.assets.loadModel(config.path, {
+      onLoad: mount,
+      onError: fail,
+    });
+    if (cached && !mounted) mount(cached);
   }
 
   _addBindingIndicator(parent, x, y, z, binding, key = null) {
@@ -338,6 +376,7 @@ export class SceneFurnitureMethods {
     );
     if (this.pool) orb.scale.setScalar(0.038);
     orb.position.set(x, y, z);
+    orb.userData.preserveOnGlbSwap = true;
     parent.add(orb);
     const entry = { orb, mat, parent, x, y, z };
     if (key) this.bindingIndicators?.set(key, entry);

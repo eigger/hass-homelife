@@ -186,24 +186,26 @@ function makePlasterTextures() {
 }
 
 function landscapePrint(index) {
+  const palettes = [
+    { bg: "#e9c996", sun: "#e78348", hills: ["#c29462", "#7c927c", "#305658"] },
+    { bg: "#efdfbb", sun: "#f7b669", hills: ["#c6794b", "#a74f38", "#663d32"] },
+    { bg: "#c6d6cd", sun: "#fff5cd", hills: ["#96b4ad", "#5d818a", "#2e505b"] },
+    { bg: "#7d88ad", sun: "#fcefb4", hills: ["#8e81a3", "#5d5a7c", "#383854"] },
+  ];
+  const p = palettes[index % palettes.length];
   const canvas = makeCanvas(128, 128, (g) => {
     g.fillStyle = "#fcf2dd";
     g.fillRect(0, 0, 128, 128);
     g.beginPath();
     g.rect(12, 12, 104, 104);
     g.clip();
-    g.fillStyle = ["#e9c996", "#efdfbb", "#c6d6cd"][index];
+    g.fillStyle = p.bg;
     g.fillRect(0, 0, 128, 128);
-    g.fillStyle = ["#e78348", "#f7b669", "#fff5cd"][index];
+    g.fillStyle = p.sun;
     g.beginPath();
-    g.arc(74 - index * 16, 42 + index * 3, 16, 0, Math.PI * 2);
+    g.arc(74 - (index % 3) * 16, 42 + (index % 3) * 3, 16, 0, Math.PI * 2);
     g.fill();
-    const hills = [
-      ["#c29462", "#7c927c", "#305658"],
-      ["#c6794b", "#a74f38", "#663d32"],
-      ["#96b4ad", "#5d818a", "#2e505b"],
-    ];
-    hills[index].forEach((color, j) => {
+    p.hills.forEach((color, j) => {
       g.fillStyle = color;
       g.beginPath();
       g.moveTo(0, 128);
@@ -612,89 +614,308 @@ export function makeRoundedPlateGeo(w, d, depth, r, bevel = 0.025) {
   });
 }
 
+export const PLASTER_NORMAL_SCALE = 0.22;
+
+const REPEAT = THREE.RepeatWrapping;
+const CLAMP = THREE.ClampToEdgeWrapping;
+const SRGB = THREE.SRGBColorSpace;
+const LINEAR = THREE.NoColorSpace;
+
+export const PBR_SURFACE_SETS = {
+  oakFloor: {
+    normalScale: 0.45,
+    maps: {
+      albedo: { path: "textures/oak_floor_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [2.4, 2.4] },
+      normal: { path: "textures/oak_floor_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [2.4, 2.4] },
+      rough: { path: "textures/oak_floor_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [2.4, 2.4] },
+    },
+  },
+  kitchenTile: {
+    normalScale: 0.55,
+    maps: {
+      albedo: { path: "textures/kitchen_tile_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.8, 1.8] },
+      normal: { path: "textures/kitchen_tile_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.8, 1.8] },
+      rough: { path: "textures/kitchen_tile_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.8, 1.8] },
+    },
+  },
+  bathTile: {
+    normalScale: 0.5,
+    maps: {
+      albedo: { path: "textures/bath_tile_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      normal: { path: "textures/bath_tile_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      rough: { path: "textures/bath_tile_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+    },
+  },
+  balconyTile: {
+    normalScale: 0.52,
+    maps: {
+      albedo: { path: "textures/balcony_tile_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      normal: { path: "textures/balcony_tile_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      rough: { path: "textures/balcony_tile_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+    },
+  },
+  plaster: {
+    normalScale: PLASTER_NORMAL_SCALE,
+    maps: {
+      albedo: { path: "textures/plaster_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+      normal: { path: "textures/plaster_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+    },
+  },
+  rugs: {
+    normalScale: 0.4,
+    maps: {
+      creamAlbedo: { path: "textures/rug_cream_albedo.webp", colorSpace: SRGB, wrapS: CLAMP, wrapT: CLAMP },
+      runnerAlbedo: { path: "textures/rug_runner_albedo.webp", colorSpace: SRGB, wrapS: CLAMP, wrapT: CLAMP },
+      normal: { path: "textures/rug_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [2, 2] },
+    },
+  },
+  fabric: {
+    normalScale: 0.35,
+    maps: {
+      albedo: { path: "textures/fabric_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+      normal: { path: "textures/fabric_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+    },
+  },
+  wood: {
+    normalScale: 0.35,
+    maps: {
+      albedo: { path: "textures/wood_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+      normal: { path: "textures/wood_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+      rough: { path: "textures/wood_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1, 1] },
+    },
+  },
+  turf: {
+    normalScale: 0.38,
+    maps: {
+      albedo: { path: "textures/turf_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.32, 0.32] },
+      normal: { path: "textures/turf_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [0.32, 0.32] },
+    },
+  },
+  stone: {
+    normalScale: 0.32,
+    maps: {
+      albedo: { path: "textures/stone_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      normal: { path: "textures/stone_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+    },
+  },
+  plinth: {
+    normalScale: 0.34,
+    maps: {
+      albedo: { path: "textures/plinth_wood_albedo.webp", colorSpace: SRGB, wrapS: REPEAT, wrapT: REPEAT, repeat: [2, 1] },
+      normal: { path: "textures/plinth_wood_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [2, 1] },
+    },
+  },
+  snow: {
+    normalScale: 0.3,
+    maps: {
+      normal: { path: "textures/snow_normal.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+      rough: { path: "textures/snow_rough.webp", colorSpace: LINEAR, wrapS: REPEAT, wrapT: REPEAT, repeat: [1.5, 1.5] },
+    },
+  },
+};
+
+export const STUDIO_IBL_ASSET = {
+  path: "env/studio_ibl.png",
+  colorSpace: SRGB,
+};
+
+export const WALL_ART_ASSETS = [
+  { path: "sprites/wall_art_1.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_2.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_3.webp", colorSpace: SRGB },
+  { path: "sprites/wall_art_4.webp", colorSpace: SRGB },
+];
+
+export const PARTICLE_ATLAS_ASSET = {
+  path: "sprites/particles_atlas.png",
+  colorSpace: SRGB,
+  width: 512,
+  height: 256,
+  cols: 4,
+  rows: 2,
+  cells: {
+    snowflake: { col: 0, row: 1, spanCols: 1, spanRows: 1 },
+    petal: { col: 1, row: 1, spanCols: 1, spanRows: 1 },
+    leaf: { col: 2, row: 1, spanCols: 1, spanRows: 1 },
+    leafAlt: { col: 3, row: 1, spanCols: 1, spanRows: 1 },
+    particle: { col: 0, row: 0, spanCols: 1, spanRows: 1 },
+    frost: { col: 1, row: 0, spanCols: 1, spanRows: 1 },
+  },
+};
+
+export const DECAL_ATLAS_ASSET = {
+  path: "sprites/decals_atlas.png",
+  colorSpace: SRGB,
+  width: 512,
+  height: 256,
+  cols: 4,
+  rows: 2,
+  cells: {
+    footprints: { col: 0, row: 1, spanCols: 2, spanRows: 1 },
+    contact: { col: 2, row: 1, spanCols: 1, spanRows: 1 },
+    blob: { col: 3, row: 1, spanCols: 1, spanRows: 1 },
+    sunbeam: { col: 0, row: 0, spanCols: 1, spanRows: 1 },
+    entryShade: { col: 1, row: 0, spanCols: 1, spanRows: 1 },
+    shaft: { col: 2, row: 0, spanCols: 1, spanRows: 1 },
+    roomGlow: { col: 3, row: 0, spanCols: 1, spanRows: 1 },
+  },
+};
+
+function makeAtlasSubTexture(atlasTex, cell, spec) {
+  const tex = atlasTex.clone();
+  tex.source = atlasTex.source;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.flipY = true;
+  const imgW = atlasTex.image?.width || spec.width;
+  const imgH = atlasTex.image?.height || spec.height;
+  const padU = 0.5 / imgW;
+  const padV = 0.5 / imgH;
+  const u0 = cell.col / spec.cols + padU;
+  const v0 = cell.row / spec.rows + padV;
+  const uSpan = cell.spanCols / spec.cols - padU * 2;
+  const vSpan = cell.spanRows / spec.rows - padV * 2;
+  tex.offset.set(u0, v0);
+  tex.repeat.set(uSpan, vSpan);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createMaterialKit(maxAnisotropy = 4) {
   const oak = makeOakTextures(["#d4a672", "#c8965f", "#dcaf7d", "#c28f59", "#cfa06c"]);
   const hallOak = makeOakTextures(["#c89763", "#bc8955", "#d1a06c", "#b5814e", "#c4925e"], oak);
-  const texOak = oak.map;
-  const texHallOak = hallOak.map;
-  const texGrass = makeGrassTexture();
+  const fallbackOak = oak.map;
+  const fallbackHallOak = hallOak.map;
+  const fallbackGrass = makeGrassTexture();
   const plaster = makePlasterTextures();
-  const texPlaster = plaster.map;
-  const prints = [0, 1, 2].map(landscapePrint);
+  const fallbackPlaster = plaster.map;
+  const fallbackPrints = [0, 1, 2, 3].map(landscapePrint);
+  const prints = [...fallbackPrints];
   const bathTile = makeTileTextures("#dbeae7", "#b5cec9", 6, 1.5, 108);
   const kitchenTile = makeTileTextures("#e2dbcf", "#c5b9aa", 5, 1.8, 122);
   const balconyTile = makeTileTextures("#6e7b86", "#505c66", 5, 1.5, 96);
-  const texBathTile = bathTile.map;
-  const texKitchenTile = kitchenTile.map;
-  const texBalconyTile = balconyTile.map;
-  const texCreamRug = makeRugTexture("#ebe4d8", "#dcd3c4", null);
-  const texRunnerRug = makeRugTexture("#7a8d89", "#c8bfae", "#e8e0cf");
-  const texRugBump = makeRugBumpTexture();
-  const texBlob = makeBlobShadowTexture();
-  const texContact = makeContactTexture();
-  const texWood = makeFurnitureTexture(true);
-  const texFabric = makeFurnitureTexture(false);
+  const fallbackBathTile = bathTile.map;
+  const fallbackKitchenTile = kitchenTile.map;
+  const fallbackBalconyTile = balconyTile.map;
+  const fallbackCreamRug = makeRugTexture("#ebe4d8", "#dcd3c4", null);
+  const fallbackRunnerRug = makeRugTexture("#7a8d89", "#c8bfae", "#e8e0cf");
+  const fallbackRugBump = makeRugBumpTexture();
+  const fallbackBlob = makeBlobShadowTexture();
+  const fallbackContact = makeContactTexture();
+  const fallbackWood = makeFurnitureTexture(true);
+  const fallbackFabric = makeFurnitureTexture(false);
   const texSunGlow = makeSunGlowTexture();
-  const texParticle = makeSoftParticleTexture();
-  const texPetal = makePetalTexture(false);
-  const texLeaf = makePetalTexture(true);
-  const texSnowflake = makeSnowflakeTexture();
-  const texRoomGlow = makeRoomGlowTexture();
-  const texEntryShade = makeEntryShadeTexture();
-  const texShaft = makeShaftTexture();
-  const texFootprints = makeFootprintTexture();
-  const texSunbeam = makeSunbeamTexture();
+  const fallbackParticle = makeSoftParticleTexture();
+  const fallbackPetal = makePetalTexture(false);
+  const fallbackLeaf = makePetalTexture(true);
+  const fallbackSnowflake = makeSnowflakeTexture();
+  const fallbackRoomGlow = makeRoomGlowTexture();
+  const fallbackEntryShade = makeEntryShadeTexture();
+  const fallbackShaft = makeShaftTexture();
+  const fallbackFootprints = makeFootprintTexture();
+  const fallbackSunbeam = makeSunbeamTexture();
   const texCornerAO = makeCornerAOTexture();
 
   const surfaceTextures = [
-    texOak, oak.bumpMap, oak.roughnessMap,
-    texHallOak, texWood, texFabric,
-    texGrass,
-    texBathTile, bathTile.bumpMap, bathTile.roughnessMap,
-    texKitchenTile, kitchenTile.bumpMap, kitchenTile.roughnessMap,
-    texBalconyTile, balconyTile.bumpMap, balconyTile.roughnessMap,
-    texCreamRug, texRunnerRug, texRugBump,
+    fallbackOak, oak.bumpMap, oak.roughnessMap,
+    fallbackHallOak, fallbackWood, fallbackFabric,
+    fallbackGrass,
+    fallbackBathTile, bathTile.bumpMap, bathTile.roughnessMap,
+    fallbackKitchenTile, kitchenTile.bumpMap, kitchenTile.roughnessMap,
+    fallbackBalconyTile, balconyTile.bumpMap, balconyTile.roughnessMap,
+    fallbackCreamRug, fallbackRunnerRug, fallbackRugBump,
   ];
   const textures = [
     ...surfaceTextures,
-    texPlaster, plaster.bumpMap, ...prints,
-    texBlob, texContact, texSunGlow, texParticle, texPetal, texLeaf, texSnowflake, texRoomGlow,
-    texEntryShade, texShaft, texFootprints, texSunbeam, texCornerAO,
+    fallbackPlaster, plaster.bumpMap, ...fallbackPrints,
+    fallbackBlob, fallbackContact, texSunGlow, fallbackParticle, fallbackPetal, fallbackLeaf, fallbackSnowflake,
+    fallbackRoomGlow, fallbackEntryShade, fallbackShaft, fallbackFootprints, fallbackSunbeam, texCornerAO,
   ];
+  const derivedTextures = [];
+
+  // Loaded PBR maps are owned by assetLoader; kit holds references only.
+  const pbr = {
+    oakAlbedo: null, oakNormal: null, oakRough: null,
+    kitchenAlbedo: null, kitchenNormal: null, kitchenRough: null,
+    bathAlbedo: null, bathNormal: null, bathRough: null,
+    balconyAlbedo: null, balconyNormal: null, balconyRough: null,
+    plasterAlbedo: null, plasterNormal: null,
+    rugCreamAlbedo: null, rugRunnerAlbedo: null, rugNormal: null,
+    fabricAlbedo: null, fabricNormal: null,
+    woodAlbedo: null, woodNormal: null, woodRough: null,
+    turfAlbedo: null, turfNormal: null,
+    stoneAlbedo: null, stoneNormal: null,
+    plinthAlbedo: null, plinthNormal: null,
+    snowNormal: null, snowRough: null,
+  };
+  const sprite = {
+    snowflake: null,
+    petal: null,
+    leaf: null,
+    leafAlt: null,
+    particle: null,
+    frost: null,
+    footprints: null,
+    contact: null,
+    blob: null,
+    sunbeam: null,
+    entryShade: null,
+    shaft: null,
+    roomGlow: null,
+  };
+  const fallbackSwaps = new Map([
+    [fallbackSnowflake, () => sprite.snowflake ?? fallbackSnowflake],
+    [fallbackPetal, () => sprite.petal ?? fallbackPetal],
+    [fallbackLeaf, () => sprite.leaf ?? fallbackLeaf],
+    [fallbackParticle, () => sprite.particle ?? fallbackParticle],
+    [fallbackFootprints, () => sprite.footprints ?? fallbackFootprints],
+    [fallbackContact, () => sprite.contact ?? fallbackContact],
+    [fallbackBlob, () => sprite.blob ?? fallbackBlob],
+    [fallbackSunbeam, () => sprite.sunbeam ?? fallbackSunbeam],
+    [fallbackEntryShade, () => sprite.entryShade ?? fallbackEntryShade],
+    [fallbackShaft, () => sprite.shaft ?? fallbackShaft],
+    [fallbackRoomGlow, () => sprite.roomGlow ?? fallbackRoomGlow],
+    ...fallbackPrints.map((fb, idx) => [fb, () => prints[idx]]),
+  ]);
+  let detailEnabled = true;
 
   const matOakFloor = new THREE.MeshStandardMaterial({
-    map: texOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, roughness: 0.88, metalness: 0.01,
+    map: fallbackOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, roughness: 0.88, metalness: 0.01,
   });
   const matLivingFloor = new THREE.MeshStandardMaterial({
-    map: texOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, color: "#fff8ee", roughness: 0.88, metalness: 0.01,
+    map: fallbackOak, bumpMap: oak.bumpMap, bumpScale: 0.014, roughnessMap: oak.roughnessMap, color: "#fff8ee", roughness: 0.88, metalness: 0.01,
   });
   const matHallFloor = new THREE.MeshStandardMaterial({
-    map: texHallOak, bumpMap: hallOak.bumpMap, bumpScale: 0.014, roughnessMap: hallOak.roughnessMap, roughness: 0.88, metalness: 0.01,
+    map: fallbackHallOak, bumpMap: hallOak.bumpMap, bumpScale: 0.014, roughnessMap: hallOak.roughnessMap, roughness: 0.88, metalness: 0.01,
   });
   const matKitchenFloor = new THREE.MeshStandardMaterial({
-    map: texKitchenTile, bumpMap: kitchenTile.bumpMap, bumpScale: 0.012, roughnessMap: kitchenTile.roughnessMap, roughness: 0.9, metalness: 0.03,
+    map: fallbackKitchenTile, bumpMap: kitchenTile.bumpMap, bumpScale: 0.012, roughnessMap: kitchenTile.roughnessMap, roughness: 0.9, metalness: 0.03,
   });
   const matBathFloor = new THREE.MeshStandardMaterial({
-    map: texBathTile, bumpMap: bathTile.bumpMap, bumpScale: 0.012, roughnessMap: bathTile.roughnessMap, roughness: 0.88, metalness: 0.04,
+    map: fallbackBathTile, bumpMap: bathTile.bumpMap, bumpScale: 0.012, roughnessMap: bathTile.roughnessMap, roughness: 0.88, metalness: 0.04,
   });
   const matBalconyFloor = new THREE.MeshStandardMaterial({
-    map: texBalconyTile, bumpMap: balconyTile.bumpMap, bumpScale: 0.012, roughnessMap: balconyTile.roughnessMap, roughness: 0.88, metalness: 0.06,
+    map: fallbackBalconyTile, bumpMap: balconyTile.bumpMap, bumpScale: 0.012, roughnessMap: balconyTile.roughnessMap, roughness: 0.88, metalness: 0.06,
   });
   const matPlaster = new THREE.MeshStandardMaterial({
-    color: "#ffecd6", vertexColors: true, map: texPlaster, bumpMap: plaster.bumpMap, bumpScale: 0.024, roughness: 0.9, metalness: 0.0,
+    color: "#ffecd6", vertexColors: true, map: fallbackPlaster, bumpMap: plaster.bumpMap, bumpScale: 0.024, roughness: 0.9, metalness: 0.0,
   });
   const matCurtain = new THREE.MeshStandardMaterial({
-    color: "#fff2df", map: texFabric, roughness: 0.94, vertexColors: true, side: THREE.DoubleSide,
+    color: "#fff2df", map: fallbackFabric, roughness: 0.94, vertexColors: true, side: THREE.DoubleSide,
   });
   const matWallCap = new THREE.MeshStandardMaterial({ color: "#e3d4bf", roughness: 0.86 });
   const matCurb = new THREE.MeshStandardMaterial({ color: "#d9dad6", roughness: 0.88 });
   const matSlab = new THREE.MeshStandardMaterial({ color: "#8c939c", roughness: 0.84 });
-  const matTurf = new THREE.MeshStandardMaterial({ color: "#77ad64", map: texGrass, roughness: 0.9, metalness: 0.0 });
+  const matTurf = new THREE.MeshStandardMaterial({ color: "#77ad64", map: fallbackGrass, roughness: 0.9, metalness: 0.0 });
   const matPlinth = new THREE.MeshStandardMaterial({ color: "#6f4e37", roughness: 0.86 });
   const matPlinthTrim = new THREE.MeshStandardMaterial({ color: "#4a3324", roughness: 0.88 });
   const matSteppingStone = new THREE.MeshStandardMaterial({ color: "#dfd7c9", roughness: 0.76, metalness: 0.03 });
-  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", map: texWood, roughness: 0.65 });
-  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", map: texWood, roughness: 0.72 });
+  const matWoodLight = new THREE.MeshStandardMaterial({ color: "#c99a69", map: fallbackWood, roughness: 0.65 });
+  const matWoodMid = new THREE.MeshStandardMaterial({ color: "#a5774b", map: fallbackWood, roughness: 0.72 });
   const matMetalDark = new THREE.MeshStandardMaterial({ color: "#3d4550", roughness: 0.52, metalness: 0.35 });
   const matStainless = new THREE.MeshStandardMaterial({ color: "#c3c9ce", roughness: 0.32, metalness: 0.62 });
   const matSnow = new THREE.MeshStandardMaterial({ color: "#f3f8fe", roughness: 0.88 });
@@ -708,15 +929,49 @@ export function createMaterialKit(maxAnisotropy = 4) {
     depthWrite: false,
   });
 
+  // preserveRoughness keeps weather-controlled roughness (e.g. rain-wet stepping stones, turf) intact.
   const detailBindings = [
-    [matOakFloor, oak.bumpMap, oak.roughnessMap, 0.88, 0.8],
-    [matLivingFloor, oak.bumpMap, oak.roughnessMap, 0.88, 0.8],
-    [matHallFloor, hallOak.bumpMap, hallOak.roughnessMap, 0.88, 0.8],
-    [matKitchenFloor, kitchenTile.bumpMap, kitchenTile.roughnessMap, 0.9, 0.56],
-    [matBathFloor, bathTile.bumpMap, bathTile.roughnessMap, 0.88, 0.48],
-    [matBalconyFloor, balconyTile.bumpMap, balconyTile.roughnessMap, 0.88, 0.35],
-    [matPlaster, plaster.bumpMap, null, 0.9, 0.9],
+    { mat: matOakFloor, fbBump: oak.bumpMap, fbRough: oak.roughnessMap, pbrNormalKey: "oakNormal", pbrRoughKey: "oakRough", normalScale: PBR_SURFACE_SETS.oakFloor.normalScale, hiRough: 0.88, loRough: 0.8 },
+    { mat: matLivingFloor, fbBump: oak.bumpMap, fbRough: oak.roughnessMap, pbrNormalKey: "oakNormal", pbrRoughKey: "oakRough", normalScale: PBR_SURFACE_SETS.oakFloor.normalScale, hiRough: 0.88, loRough: 0.8 },
+    { mat: matHallFloor, fbBump: hallOak.bumpMap, fbRough: hallOak.roughnessMap, pbrNormalKey: "oakNormal", pbrRoughKey: "oakRough", normalScale: PBR_SURFACE_SETS.oakFloor.normalScale, hiRough: 0.88, loRough: 0.8 },
+    { mat: matKitchenFloor, fbBump: kitchenTile.bumpMap, fbRough: kitchenTile.roughnessMap, pbrNormalKey: "kitchenNormal", pbrRoughKey: "kitchenRough", normalScale: PBR_SURFACE_SETS.kitchenTile.normalScale, hiRough: 0.9, loRough: 0.56 },
+    { mat: matBathFloor, fbBump: bathTile.bumpMap, fbRough: bathTile.roughnessMap, pbrNormalKey: "bathNormal", pbrRoughKey: "bathRough", normalScale: PBR_SURFACE_SETS.bathTile.normalScale, hiRough: 0.88, loRough: 0.48 },
+    { mat: matBalconyFloor, fbBump: balconyTile.bumpMap, fbRough: balconyTile.roughnessMap, pbrNormalKey: "balconyNormal", pbrRoughKey: "balconyRough", normalScale: PBR_SURFACE_SETS.balconyTile.normalScale, hiRough: 0.88, loRough: 0.35 },
+    { mat: matPlaster, fbBump: plaster.bumpMap, fbRough: null, pbrNormalKey: "plasterNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.plaster.normalScale, hiRough: 0.9, loRough: 0.9 },
+    { mat: matCurtain, fbBump: null, fbRough: null, pbrNormalKey: "fabricNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.fabric.normalScale, preserveRoughness: true },
+    { mat: matWoodLight, fbBump: null, fbRough: null, pbrNormalKey: "woodNormal", pbrRoughKey: "woodRough", normalScale: PBR_SURFACE_SETS.wood.normalScale, hiRough: 0.88, loRough: 0.65 },
+    { mat: matWoodMid, fbBump: null, fbRough: null, pbrNormalKey: "woodNormal", pbrRoughKey: "woodRough", normalScale: PBR_SURFACE_SETS.wood.normalScale, hiRough: 0.96, loRough: 0.72 },
+    { mat: matTurf, fbBump: null, fbRough: null, pbrNormalKey: "turfNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.turf.normalScale, preserveRoughness: true },
+    { mat: matSteppingStone, fbBump: null, fbRough: null, pbrNormalKey: "stoneNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.stone.normalScale, preserveRoughness: true },
+    { mat: matSlab, fbBump: null, fbRough: null, pbrNormalKey: "stoneNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.stone.normalScale, preserveRoughness: true },
+    { mat: matCurb, fbBump: null, fbRough: null, pbrNormalKey: "stoneNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.stone.normalScale, preserveRoughness: true },
+    { mat: matPlinth, fbBump: null, fbRough: null, pbrNormalKey: "plinthNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.plinth.normalScale, preserveRoughness: true },
+    { mat: matPlinthTrim, fbBump: null, fbRough: null, pbrNormalKey: "plinthNormal", pbrRoughKey: null, normalScale: PBR_SURFACE_SETS.plinth.normalScale, preserveRoughness: true },
+    { mat: matSnow, fbBump: null, fbRough: null, pbrNormalKey: "snowNormal", pbrRoughKey: "snowRough", normalScale: PBR_SURFACE_SETS.snow.normalScale, hiRough: 1.0, loRough: 0.88 },
   ];
+
+  function applyBinding(binding) {
+    const { mat, fbBump, fbRough, pbrNormalKey, pbrRoughKey, normalScale, hiRough, loRough, preserveRoughness } = binding;
+    if (detailEnabled) {
+      const pbrNormal = pbrNormalKey ? pbr[pbrNormalKey] : null;
+      const pbrRough = pbrRoughKey ? pbr[pbrRoughKey] : null;
+      mat.normalMap = pbrNormal ?? null;
+      if (pbrNormal && mat.normalScale) mat.normalScale.set(normalScale, normalScale);
+      mat.bumpMap = pbrNormal ? null : fbBump;
+      mat.roughnessMap = pbrRough ?? fbRough;
+      if (!preserveRoughness) {
+        mat.roughness = (pbrRough || fbRough) ? hiRough : loRough;
+      }
+    } else {
+      mat.normalMap = null;
+      mat.bumpMap = null;
+      mat.roughnessMap = null;
+      if (!preserveRoughness) {
+        mat.roughness = loRough;
+      }
+    }
+    mat.needsUpdate = true;
+  }
 
   function applyAnisotropy(level) {
     for (const tex of surfaceTextures) {
@@ -726,13 +981,219 @@ export function createMaterialKit(maxAnisotropy = 4) {
   }
 
   function setDetailMapsEnabled(enabled) {
-    matPlaster.vertexColors = enabled;
-    for (const [mat, bumpMap, roughnessMap, hiRough, loRough] of detailBindings) {
-      mat.bumpMap = enabled ? bumpMap : null;
-      mat.roughnessMap = enabled ? roughnessMap : null;
-      mat.roughness = enabled ? hiRough : loRough;
-      mat.needsUpdate = true;
+    detailEnabled = Boolean(enabled);
+    matPlaster.vertexColors = detailEnabled;
+    for (const binding of detailBindings) {
+      applyBinding(binding);
     }
+  }
+
+  function applyLoadedAlbedos() {
+    if (pbr.oakAlbedo) {
+      matOakFloor.map = pbr.oakAlbedo;
+      matLivingFloor.map = pbr.oakAlbedo;
+      matHallFloor.map = pbr.oakAlbedo;
+      matHallFloor.color.set("#e5cfb8");
+      matOakFloor.needsUpdate = matLivingFloor.needsUpdate = matHallFloor.needsUpdate = true;
+    }
+    if (pbr.kitchenAlbedo) { matKitchenFloor.map = pbr.kitchenAlbedo; matKitchenFloor.needsUpdate = true; }
+    if (pbr.bathAlbedo) { matBathFloor.map = pbr.bathAlbedo; matBathFloor.needsUpdate = true; }
+    if (pbr.balconyAlbedo) { matBalconyFloor.map = pbr.balconyAlbedo; matBalconyFloor.needsUpdate = true; }
+    if (pbr.plasterAlbedo) { matPlaster.map = pbr.plasterAlbedo; matPlaster.needsUpdate = true; }
+    if (pbr.fabricAlbedo) { matCurtain.map = pbr.fabricAlbedo; matCurtain.needsUpdate = true; }
+    if (pbr.woodAlbedo) {
+      matWoodLight.map = pbr.woodAlbedo;
+      matWoodMid.map = pbr.woodAlbedo;
+      matWoodLight.needsUpdate = matWoodMid.needsUpdate = true;
+    }
+    // Preserve matTurf.map === null during snow weather.
+    if (pbr.turfAlbedo && matTurf.map !== null) {
+      matTurf.map = pbr.turfAlbedo;
+      matTurf.needsUpdate = true;
+    }
+    if (pbr.stoneAlbedo) {
+      matSteppingStone.map = pbr.stoneAlbedo;
+      matSlab.map = pbr.stoneAlbedo;
+      matCurb.map = pbr.stoneAlbedo;
+      matSteppingStone.needsUpdate = matSlab.needsUpdate = matCurb.needsUpdate = true;
+    }
+    if (pbr.plinthAlbedo) {
+      matPlinth.map = pbr.plinthAlbedo;
+      matPlinthTrim.map = pbr.plinthAlbedo;
+      matPlinth.needsUpdate = matPlinthTrim.needsUpdate = true;
+    }
+  }
+
+  // Sync dynamic materials outside kit.materials (fabric, rugs, wall prints, sprites, and decals).
+  // Never touches mat.color or mat.roughness so user finishes are preserved intact.
+  function syncDynamicMaterial(mat) {
+    if (!mat) return false;
+    if (mat.map && fallbackSwaps.has(mat.map)) {
+      const nextMap = fallbackSwaps.get(mat.map)();
+      if (nextMap && nextMap !== mat.map) {
+        mat.map = nextMap;
+        mat.needsUpdate = true;
+        return true;
+      }
+      return false;
+    }
+    if (!mat.isMeshStandardMaterial) return false;
+    if (mat.map === fallbackFabric || (pbr.fabricAlbedo && mat.map === pbr.fabricAlbedo)) {
+      const nextMap = pbr.fabricAlbedo ?? fallbackFabric;
+      const nextNormal = detailEnabled ? pbr.fabricNormal : null;
+      const changed = mat.map !== nextMap || mat.normalMap !== nextNormal;
+      mat.map = nextMap;
+      mat.normalMap = nextNormal;
+      if (nextNormal && mat.normalScale) {
+        const s = PBR_SURFACE_SETS.fabric.normalScale;
+        mat.normalScale.set(s, s);
+      }
+      if (changed) mat.needsUpdate = true;
+      return changed;
+    }
+    const isCreamRug = mat.map === fallbackCreamRug || (pbr.rugCreamAlbedo && mat.map === pbr.rugCreamAlbedo);
+    const isRunnerRug = mat.map === fallbackRunnerRug || (pbr.rugRunnerAlbedo && mat.map === pbr.rugRunnerAlbedo);
+    if (isCreamRug || isRunnerRug) {
+      const nextMap = isCreamRug
+        ? (pbr.rugCreamAlbedo ?? fallbackCreamRug)
+        : (pbr.rugRunnerAlbedo ?? fallbackRunnerRug);
+      const nextNormal = detailEnabled ? pbr.rugNormal : null;
+      const nextBump = detailEnabled ? (pbr.rugNormal ? null : fallbackRugBump) : null;
+      const changed = mat.map !== nextMap || mat.normalMap !== nextNormal || mat.bumpMap !== nextBump;
+      mat.map = nextMap;
+      mat.normalMap = nextNormal;
+      mat.bumpMap = nextBump;
+      if (nextNormal && mat.normalScale) {
+        const s = PBR_SURFACE_SETS.rugs.normalScale;
+        mat.normalScale.set(s, s);
+      }
+      if (changed) mat.needsUpdate = true;
+      return changed;
+    }
+    return false;
+  }
+
+  function loadSurfaceAssets(assetLoader, onUpdate = null) {
+    if (!assetLoader?.loadTexture) return;
+    const queue = (slot, spec, fallback = null) => {
+      assetLoader.loadTexture(spec.path, {
+        fallback,
+        colorSpace: spec.colorSpace,
+        wrapS: spec.wrapS,
+        wrapT: spec.wrapT,
+        repeat: spec.repeat ?? null,
+        isSurface: true,
+        onLoad: (tex) => {
+          pbr[slot] = tex;
+          applyLoadedAlbedos();
+          setDetailMapsEnabled(detailEnabled);
+          onUpdate?.();
+        },
+      });
+    };
+
+    const S = PBR_SURFACE_SETS;
+    queue("oakAlbedo", S.oakFloor.maps.albedo, fallbackOak);
+    queue("oakNormal", S.oakFloor.maps.normal);
+    queue("oakRough", S.oakFloor.maps.rough, oak.roughnessMap);
+
+    queue("kitchenAlbedo", S.kitchenTile.maps.albedo, fallbackKitchenTile);
+    queue("kitchenNormal", S.kitchenTile.maps.normal);
+    queue("kitchenRough", S.kitchenTile.maps.rough, kitchenTile.roughnessMap);
+
+    queue("bathAlbedo", S.bathTile.maps.albedo, fallbackBathTile);
+    queue("bathNormal", S.bathTile.maps.normal);
+    queue("bathRough", S.bathTile.maps.rough, bathTile.roughnessMap);
+
+    queue("balconyAlbedo", S.balconyTile.maps.albedo, fallbackBalconyTile);
+    queue("balconyNormal", S.balconyTile.maps.normal);
+    queue("balconyRough", S.balconyTile.maps.rough, balconyTile.roughnessMap);
+
+    queue("plasterAlbedo", S.plaster.maps.albedo, fallbackPlaster);
+    queue("plasterNormal", S.plaster.maps.normal);
+
+    queue("rugCreamAlbedo", S.rugs.maps.creamAlbedo, fallbackCreamRug);
+    queue("rugRunnerAlbedo", S.rugs.maps.runnerAlbedo, fallbackRunnerRug);
+    queue("rugNormal", S.rugs.maps.normal);
+
+    queue("fabricAlbedo", S.fabric.maps.albedo, fallbackFabric);
+    queue("fabricNormal", S.fabric.maps.normal);
+
+    queue("woodAlbedo", S.wood.maps.albedo, fallbackWood);
+    queue("woodNormal", S.wood.maps.normal);
+    queue("woodRough", S.wood.maps.rough);
+
+    queue("turfAlbedo", S.turf.maps.albedo, fallbackGrass);
+    queue("turfNormal", S.turf.maps.normal);
+
+    queue("stoneAlbedo", S.stone.maps.albedo);
+    queue("stoneNormal", S.stone.maps.normal);
+
+    queue("plinthAlbedo", S.plinth.maps.albedo);
+    queue("plinthNormal", S.plinth.maps.normal);
+
+    queue("snowNormal", S.snow.maps.normal);
+    queue("snowRough", S.snow.maps.rough);
+  }
+
+  function loadSpriteAndDecalAssets(assetLoader, onUpdate = null) {
+    if (!assetLoader?.loadTexture) return;
+
+    WALL_ART_ASSETS.forEach((spec, idx) => {
+      assetLoader.loadTexture(spec.path, {
+        fallback: fallbackPrints[idx],
+        colorSpace: spec.colorSpace,
+        wrapS: CLAMP,
+        wrapT: CLAMP,
+        isSurface: false,
+        onLoad: (tex) => {
+          prints[idx] = tex;
+          onUpdate?.();
+        },
+      });
+    });
+
+    assetLoader.loadTexture(PARTICLE_ATLAS_ASSET.path, {
+      colorSpace: PARTICLE_ATLAS_ASSET.colorSpace,
+      wrapS: CLAMP,
+      wrapT: CLAMP,
+      isSurface: false,
+      onLoad: (atlasTex) => {
+        for (const [slot, cell] of Object.entries(PARTICLE_ATLAS_ASSET.cells)) {
+          const prev = sprite[slot];
+          if (prev) {
+            const i = derivedTextures.indexOf(prev);
+            if (i >= 0) derivedTextures.splice(i, 1);
+            prev.dispose?.();
+          }
+          const sub = makeAtlasSubTexture(atlasTex, cell, PARTICLE_ATLAS_ASSET);
+          sprite[slot] = sub;
+          derivedTextures.push(sub);
+        }
+        onUpdate?.();
+      },
+    });
+
+    assetLoader.loadTexture(DECAL_ATLAS_ASSET.path, {
+      colorSpace: DECAL_ATLAS_ASSET.colorSpace,
+      wrapS: CLAMP,
+      wrapT: CLAMP,
+      isSurface: false,
+      onLoad: (atlasTex) => {
+        for (const [slot, cell] of Object.entries(DECAL_ATLAS_ASSET.cells)) {
+          const prev = sprite[slot];
+          if (prev) {
+            const i = derivedTextures.indexOf(prev);
+            if (i >= 0) derivedTextures.splice(i, 1);
+            prev.dispose?.();
+          }
+          const sub = makeAtlasSubTexture(atlasTex, cell, DECAL_ATLAS_ASSET);
+          sprite[slot] = sub;
+          derivedTextures.push(sub);
+        }
+        onUpdate?.();
+      },
+    });
   }
 
   applyAnisotropy(maxAnisotropy);
@@ -745,16 +1206,50 @@ export function createMaterialKit(maxAnisotropy = 4) {
   ];
 
   return {
-    materials, prints, texFabric, texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
-    texCreamRug, texRunnerRug, texRugBump, texBlob, texContact, texSunGlow, texParticle, texPetal, texLeaf, texSnowflake,
-    texRoomGlow, texEntryShade, texShaft, texFootprints, texSunbeam, texCornerAO,
+    materials, prints,
+    get detailMapsEnabled() { return detailEnabled; },
+    get texFabric() { return pbr.fabricAlbedo ?? fallbackFabric; },
+    get texFabricNormal() { return detailEnabled ? pbr.fabricNormal : null; },
+    get texWood() { return pbr.woodAlbedo ?? fallbackWood; },
+    get texOak() { return pbr.oakAlbedo ?? fallbackOak; },
+    get texGrass() { return pbr.turfAlbedo ?? fallbackGrass; },
+    get texGrassNormal() { return detailEnabled ? pbr.turfNormal : null; },
+    get texSnowNormal() { return detailEnabled ? pbr.snowNormal : null; },
+    get texPlaster() { return pbr.plasterAlbedo ?? fallbackPlaster; },
+    get texBathTile() { return pbr.bathAlbedo ?? fallbackBathTile; },
+    get texKitchenTile() { return pbr.kitchenAlbedo ?? fallbackKitchenTile; },
+    get texBalconyTile() { return pbr.balconyAlbedo ?? fallbackBalconyTile; },
+    get texCreamRug() { return pbr.rugCreamAlbedo ?? fallbackCreamRug; },
+    get texRunnerRug() { return pbr.rugRunnerAlbedo ?? fallbackRunnerRug; },
+    get texRugBump() { return fallbackRugBump; },
+    get texRugNormal() { return detailEnabled ? pbr.rugNormal : null; },
+    get texBlob() { return sprite.blob ?? fallbackBlob; },
+    get texContact() { return sprite.contact ?? fallbackContact; },
+    texSunGlow,
+    get texParticle() { return sprite.particle ?? fallbackParticle; },
+    get texPetal() { return sprite.petal ?? fallbackPetal; },
+    get texLeaf() { return sprite.leaf ?? fallbackLeaf; },
+    get texLeafAlt() { return sprite.leafAlt ?? fallbackLeaf; },
+    get texSnowflake() { return sprite.snowflake ?? fallbackSnowflake; },
+    get texFrost() { return sprite.frost ?? null; },
+    get texRoomGlow() { return sprite.roomGlow ?? fallbackRoomGlow; },
+    get texEntryShade() { return sprite.entryShade ?? fallbackEntryShade; },
+    get texShaft() { return sprite.shaft ?? fallbackShaft; },
+    get texFootprints() { return sprite.footprints ?? fallbackFootprints; },
+    get texSunbeam() { return sprite.sunbeam ?? fallbackSunbeam; },
+    texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matCurtain, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,
     matMetalDark, matStainless, matSnow, matGlass,
     applyAnisotropy,
     setDetailMapsEnabled,
+    syncDynamicMaterial,
+    loadSurfaceAssets,
+    loadSpriteAndDecalAssets,
     dispose() {
+      derivedTextures.forEach((t) => t.dispose());
+      derivedTextures.length = 0;
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());
     },

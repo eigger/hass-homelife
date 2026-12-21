@@ -14,7 +14,7 @@ const server = createServer(async (req, res) => {
   if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {
     const data = await readFile(file);
-    res.writeHead(200, {"content-type": ({".js":"text/javascript", ".css":"text/css", ".webp":"image/webp", ".png":"image/png", ".gltf":"model/gltf+json", ".glb":"model/gltf-binary", ".bin":"application/octet-stream"})[extname(file)] ?? "application/octet-stream"}); res.end(data);
+    res.writeHead(200, {"content-type": ({".js":"text/javascript", ".css":"text/css", ".webp":"image/webp", ".png":"image/png", ".hdr":"image/vnd.radiance", ".gltf":"model/gltf+json", ".glb":"model/gltf-binary", ".bin":"application/octet-stream"})[extname(file)] ?? "application/octet-stream"}); res.end(data);
   } catch { res.writeHead(404).end(); }
 });
 
@@ -756,7 +756,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
     });
     assert.ok(furnitureMeshCounts.sofa > 0);
     assert.ok(furnitureMeshCounts.bed > 0);
-    assert.deepEqual(assetRequests, []);
+    assert.ok(assetRequests.every((url) => /\/assets\/(textures|env|sprites|models)\/.*\.(webp|png|glb)$/.test(url)), JSON.stringify(assetRequests));
 
     const quality = page.locator("homelife-panel .camera-settings");
     await quality.locator("summary").click();
@@ -770,7 +770,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
         return {
           quilt: bed.children.some(mesh => mesh.geometry === scene.pool.getCushion(true)),
           curtains: windowGroup.getObjectsByProperty("name", "linen-curtain").length,
-          plaster: Boolean(scene.kit.matPlaster.bumpMap && scene.kit.matPlaster.vertexColors),
+          plaster: Boolean((scene.kit.matPlaster.normalMap || scene.kit.matPlaster.bumpMap) && scene.kit.matPlaster.vertexColors),
           upright: entry.scale.y === 1 && !scene.cutawayWalls.some(wall => wall.group === entry),
         };
       });
@@ -1406,7 +1406,12 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       const renderer = document.querySelector("homelife-panel").diorama.renderer;
       const machine = renderer.furnitureGroups.get("f_cm")?.group.getObjectByName("tabletop");
       const hiddenFx = [];
-      machine?.traverse((node) => { if (node.isGroup && node !== machine) hiddenFx.push(node.visible); });
+      const walkFx = (node) => {
+        if (node.userData?.glbModel) return;
+        if (node.isGroup && node !== machine) hiddenFx.push(node.visible);
+        for (const child of node.children ?? []) walkFx(child);
+      };
+      if (machine) walkFx(machine);
       const guest = renderer.residentGroups.get("p_guest");
       return { fx: hiddenFx, stage: guest?.coffeeStage, walking: Boolean(guest?.walk), sitting: guest?.sitting, furnitureId: guest?.furnitureId, prop: guest?.group.userData.rig.prop?.visible ?? null, propParts: guest?.group.userData.rig.prop?.children.length ?? 0 };
     });
@@ -1642,8 +1647,8 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     const bowlState = () => page.evaluate(() => {
       const renderer = document.querySelector("homelife-panel").diorama.renderer;
       const bowl = renderer.furnitureGroups.get("f_bowl")?.group;
-      let food = null;
-      bowl?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      let food = bowl?.userData?.glbRoles?.movable?.food ?? null;
+      if (!food) bowl?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
       const info = (id) => renderer.residentGroups.get(id);
       const facing = (id) => {
         const body = info(id)?.group;
@@ -1669,15 +1674,15 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
     await page.evaluate(() => { window.fixture.state.apartment.bowls = { f_bowl: 20 }; window.fixture.publish(); });
     await page.waitForFunction((height) => {
       const bowlGroup = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_bowl")?.group;
-      let food = null;
-      bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      let food = bowlGroup?.userData?.glbRoles?.movable?.food ?? null;
+      if (!food) bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
       return food && food.scale.y < height * 0.6;
     }, eightyPercent);
     await page.evaluate(() => { window.fixture.state.apartment.bowls = { f_bowl: 0 }; window.fixture.publish(); });
     await page.waitForFunction(() => {
       const bowlGroup = document.querySelector("homelife-panel").diorama.renderer.furnitureGroups.get("f_bowl")?.group;
-      let food = null;
-      bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
+      let food = bowlGroup?.userData?.glbRoles?.movable?.food ?? null;
+      if (!food) bowlGroup?.traverse((node) => { if (node.isMesh && node.material.color.getHexString() === "a2663a") food = node; });
       return food && !food.visible;
     });
     // A person fills the empty bowl from a bag, leaning over it; the cat has gone off to rest.
@@ -3522,7 +3527,7 @@ test("graphics keep picks, depth masks, seasonal limits and light state through 
       });
       s.setDraft(null);
       s.setEditMode(false);
-      const counts = () => [s.petals.geometry.drawRange.count, s.dust.geometry.drawRange.count,
+      const counts = () => [s.petals.geometry.drawRange.count + (s.petalsAlt?.visible ? s.petalsAlt.geometry.drawRange.count : 0), s.dust.geometry.drawRange.count,
         s.fireflyGroup.visible ? s.fireflies.filter(f => f.mesh.visible).length : 0,
         s.frostPanes.filter(f => f.visible).length, s.glows.filter(g => g.sprite.visible).length];
       const rows = [];
@@ -3690,5 +3695,1152 @@ test("wet entry prints, grounded contacts and directional sunlight survive quali
   } finally {
     await browser.close();
     await new Promise(done => server.close(done));
+  }
+});
+
+test("AST-01 asset loader handles progress pill, 404 fallback, cache deduplication, and reconnect disposal", async () => {
+  const probePng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !/404|Failed to load resource/i.test(msg.text())) {
+        errors.push(msg.text());
+      }
+    });
+
+    const routeHits = { probe: 0, missing: 0 };
+    let releaseProbe;
+    const probeGate = new Promise((resolve) => { releaseProbe = resolve; });
+
+    await page.route("**/assets/textures/__ast01_probe.png", async (route) => {
+      routeHits.probe++;
+      if (routeHits.probe === 1) await probeGate;
+      await route.fulfill({ status: 200, contentType: "image/png", body: probePng });
+    });
+    await page.route("**/assets/textures/__ast01_missing.webp", async (route) => {
+      routeHits.missing++;
+      await route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" });
+    });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+
+    const pendingState = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      const r = view.renderer;
+      const base = r.getAssetProgress();
+      const fallbackA = r.kit.texPlaster;
+      const fallbackB = r.kit.texGrass;
+      const retA = r.assets.loadTexture("textures/__ast01_probe.png", {
+        fallback: fallbackA,
+        isSurface: true,
+        onLoad: (tex) => {
+          r.kit.matWallCap.map = tex;
+          r.kit.matWallCap.needsUpdate = true;
+        },
+      });
+      const retB = r.assets.loadTexture("textures/__ast01_missing.webp", {
+        fallback: fallbackB,
+      });
+      view.updateLoadingProgress();
+      return {
+        base,
+        returnedFallbackA: retA === fallbackA,
+        returnedFallbackB: retB === fallbackB,
+        progress: r.getAssetProgress(),
+        pillVisible: !view.assetProgressEl.hidden,
+        pillLabel: view.assetProgressEl.querySelector(".asset-progress-label")?.textContent ?? "",
+      };
+    });
+
+    assert.equal(pendingState.returnedFallbackA, true);
+    assert.equal(pendingState.returnedFallbackB, true);
+    assert.equal(pendingState.progress.total, pendingState.base.total + 2);
+    assert.ok(pendingState.progress.pending >= 1);
+    assert.equal(pendingState.pillVisible, true);
+    assert.match(pendingState.pillLabel, new RegExp(`/${pendingState.progress.total}\\)`));
+
+    releaseProbe();
+
+    await page.waitForFunction(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      return view.renderer.getAssetProgress().pending === 0;
+    });
+
+    const settled = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      const r = view.renderer;
+      r.render(performance.now(), 0.016, false);
+      const texCountAfterLoad = r.renderer.info.memory.textures;
+      const hasProbeMap = Boolean(r.kit.matWallCap.map && r.kit.matWallCap.map !== r.kit.texPlaster);
+      const fallbackKept = r.assets.loadTexture("textures/__ast01_missing.webp", {
+        fallback: r.kit.texGrass,
+      }) === r.kit.texGrass;
+
+      // Repeated setRoom rebuilds must not trigger extra loads or leak textures.
+      for (let i = 0; i < 3; i++) {
+        r.assets.loadTexture("textures/__ast01_probe.png", { fallback: r.kit.texPlaster, isSurface: true });
+        r.setRoom(window.fixture.state);
+        r.render(performance.now(), 0.016, false);
+      }
+
+      return {
+        progress: r.getAssetProgress(),
+        pillHidden: view.assetProgressEl.hidden,
+        hasProbeMap,
+        fallbackKept,
+        texCountAfterLoad,
+        texCountAfterRebuild: r.renderer.info.memory.textures,
+      };
+    });
+
+    assert.deepEqual(settled.progress, {
+      loaded: pendingState.base.total + 2,
+      total: pendingState.base.total + 2,
+      pending: 0,
+      failed: pendingState.base.failed + 1,
+    });
+    assert.equal(settled.pillHidden, true);
+    assert.equal(settled.hasProbeMap, true);
+    assert.equal(settled.fallbackKept, true);
+    assert.equal(settled.texCountAfterRebuild, settled.texCountAfterLoad);
+    assert.equal(routeHits.probe, 1);
+    assert.equal(routeHits.missing, 1);
+
+    // 3 cycles of panel disconnect/reconnect must reuse cache and avoid texture accumulation.
+    const reconnectCounts = [];
+    for (let i = 0; i < 3; i++) {
+      const count = await page.evaluate(async () => {
+        const panel = document.querySelector("homelife-panel");
+        const parent = panel.parentNode;
+        panel.remove();
+        parent.appendChild(panel);
+        window.fixture.publish();
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const r = panel.diorama.renderer;
+        const tex = r.assets.loadTexture("textures/__ast01_probe.png", {
+          fallback: r.kit.texPlaster,
+          isSurface: true,
+        });
+        r.kit.matWallCap.map = tex;
+        r.kit.matWallCap.needsUpdate = true;
+        r.render(performance.now(), 0.016, false);
+        return {
+          textures: r.renderer.info.memory.textures,
+          progress: r.getAssetProgress(),
+        };
+      });
+      reconnectCounts.push(count);
+    }
+
+    assert.equal(routeHits.probe, 1, "reconnect must reuse cached valid texture without refetching");
+    assert.equal(routeHits.missing, 1, "reconnect must reuse memoized 404 without refetching");
+    for (const row of reconnectCounts) {
+      assert.equal(row.progress.pending, 0);
+      assert.equal(row.textures, reconnectCounts[0].textures);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("AST-02 loads 30 PBR textures, preserves WALL_COLORS and applyFurnitureFinish, and toggles quality without leaking", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    const textureHits = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("response", (res) => {
+      if (res.url().includes("/assets/textures/")) {
+        textureHits.push({ url: res.url().split("/").pop(), status: res.status() });
+      }
+    });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+
+    // Seed room with WALL_COLORS ("sage"), rugs, and furniture with applyFurnitureFinish ("navy"/"satin")
+    await page.evaluate(() => {
+      const s = window.fixture.state;
+      const w = s.apartment;
+      w.spaces[0].wallpaper = "sage";
+      w.furniture_sizes = { ...w.furniture_sizes, sofa: [42, 24], rug: [56, 42], runner_rug: [46, 18] };
+      w.furniture = [
+        { id: "f_rug", room_id: "home", kind: "rug", x: 50, y: 55 },
+        { id: "f_runner", room_id: "kitchen", kind: "runner_rug", x: 50, y: 55 },
+        { id: "f_sofa", room_id: "home", kind: "sofa", x: 50, y: 50, color: "navy", material: "satin" },
+      ];
+      window.fixture.publish();
+    });
+
+    const initial = await page.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      r.setQuality("balanced", window.fixture.state);
+      r.render(performance.now(), 0.016, false);
+      const sofa = r.furnitureGroups.get("f_sofa").group;
+      let sofaMat = null;
+      sofa.traverse((o) => { if (!sofaMat && o.isMesh && o.material?.isMeshStandardMaterial) sofaMat = o.material; });
+      const rug = r.furnitureGroups.get("f_rug").group.children[0].material;
+      const wallClone = r.finishMaterials[0];
+      return {
+        progress: r.getAssetProgress(),
+        oakColorSpace: r.kit.matOakFloor.map?.colorSpace,
+        oakNormalSpace: r.kit.matOakFloor.normalMap?.colorSpace,
+        oakRoughSpace: r.kit.matOakFloor.roughnessMap?.colorSpace,
+        plasterNormalScale: r.kit.matPlaster.normalScale?.x,
+        wallColor: wallClone?.color?.getHexString(),
+        wallHasNormal: Boolean(wallClone?.normalMap),
+        sofaColor: sofaMat?.color?.getHexString(),
+        sofaRough: sofaMat?.roughness,
+        sofaHasNormal: Boolean(sofaMat?.normalMap),
+        rugHasNormal: Boolean(rug?.normalMap),
+        maxAniso: r.renderer.capabilities.getMaxAnisotropy(),
+        oakAniso: r.kit.matOakFloor.map?.anisotropy,
+      };
+    });
+
+    assert.deepEqual(initial.progress, { loaded: 39, total: 39, pending: 0, failed: 0 });
+    assert.equal(textureHits.length, 30);
+    assert.ok(textureHits.every((h) => h.status === 200));
+    assert.equal(initial.oakColorSpace, "srgb");
+    assert.equal(initial.oakNormalSpace, "");
+    assert.equal(initial.oakRoughSpace, "");
+    assert.ok(initial.plasterNormalScale >= 0.2 && initial.plasterNormalScale <= 0.25);
+    assert.equal(initial.wallColor, "bed0b5");
+    assert.equal(initial.wallHasNormal, true);
+    assert.equal(initial.sofaColor, "5c7792");
+    assert.equal(initial.sofaRough, 0.4);
+    assert.equal(initial.sofaHasNormal, true);
+    assert.equal(initial.rugHasNormal, true);
+    assert.equal(initial.oakAniso, Math.min(4, initial.maxAniso));
+
+    // Cycle low -> balanced -> high -> low -> balanced and inspect detail maps, anisotropy & memory
+    const cycle = await page.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      const steps = [];
+      for (const q of ["low", "balanced", "high", "low", "balanced"]) {
+        r.setQuality(q, window.fixture.state);
+        r.render(performance.now(), 0.016, false);
+        const sofa = r.furnitureGroups.get("f_sofa").group;
+        let sofaMat = null;
+        sofa.traverse((o) => { if (!sofaMat && o.isMesh && o.material?.isMeshStandardMaterial) sofaMat = o.material; });
+        const rug = r.furnitureGroups.get("f_rug").group.children[0].material;
+        steps.push({
+          q,
+          oakNormal: Boolean(r.kit.matOakFloor.normalMap),
+          oakRough: Boolean(r.kit.matOakFloor.roughnessMap),
+          plasterNormal: Boolean(r.kit.matPlaster.normalMap),
+          plasterVertexColors: r.kit.matPlaster.vertexColors,
+          wallNormal: Boolean(r.finishMaterials[0]?.normalMap),
+          sofaNormal: Boolean(sofaMat?.normalMap),
+          sofaColor: sofaMat?.color?.getHexString(),
+          sofaRough: sofaMat?.roughness,
+          rugNormal: Boolean(rug?.normalMap),
+          snowNormal: Boolean(r.kit.matSnow.normalMap),
+          oakAniso: r.kit.matOakFloor.map?.anisotropy,
+          geometries: r.renderer.info.memory.geometries,
+          textures: r.renderer.info.memory.textures,
+        });
+      }
+      return steps;
+    });
+
+    const maxAniso = initial.maxAniso;
+    for (const s of cycle) {
+      const hi = s.q !== "low";
+      assert.equal(s.oakNormal, hi, s.q);
+      assert.equal(s.oakRough, hi, s.q);
+      assert.equal(s.plasterNormal, hi, s.q);
+      assert.equal(s.plasterVertexColors, hi, s.q);
+      assert.equal(s.wallNormal, hi, s.q);
+      assert.equal(s.sofaNormal, hi, s.q);
+      assert.equal(s.sofaColor, "5c7792", s.q);
+      assert.equal(s.sofaRough, 0.4, s.q);
+      assert.equal(s.rugNormal, hi, s.q);
+      assert.equal(s.snowNormal, hi, s.q);
+      const expectedAniso = Math.min(maxAniso, { low: 1, balanced: 4, high: 8 }[s.q]);
+      assert.equal(s.oakAniso, expectedAniso, s.q);
+    }
+    // Second balanced pass must match first balanced pass with zero leaks
+    assert.equal(cycle[4].geometries, cycle[1].geometries);
+    assert.equal(cycle[4].textures, cycle[1].textures);
+    assert.equal(textureHits.length, 30, "quality switching must not refetch cached textures");
+
+    // Reconnect panel once and verify 0 extra fetches and clean cache reuse
+    const afterReconnect = await page.evaluate(async () => {
+      const panel = document.querySelector("homelife-panel");
+      const parent = panel.parentNode;
+      panel.remove();
+      parent.appendChild(panel);
+      window.fixture.publish();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const r = panel.diorama.renderer;
+      return r.getAssetProgress();
+    });
+    assert.deepEqual(afterReconnect, { loaded: 39, total: 39, pending: 0, failed: 0 });
+    assert.equal(textureHits.length, 30, "reconnect must reuse cached textures");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("AST-03 loads studio IBL, wall art prints, particle/decal atlases, handles seasons and 404 fallback", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    const ast03Hits = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("response", (res) => {
+      const url = res.url();
+      if (url.includes("/assets/env/") || url.includes("/assets/sprites/")) {
+        ast03Hits.push({ path: url.split("/assets/")[1], status: res.status() });
+      }
+    });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+
+    assert.equal(ast03Hits.length, 7);
+    assert.ok(ast03Hits.every((h) => h.status === 200), JSON.stringify(ast03Hits));
+
+    const check = await page.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      r.setQuality("balanced", window.fixture.state);
+      r.render(performance.now(), 0.016, true);
+      const balancedEnv = Boolean(r.scene.environment && r._studioIblTexture);
+      const printMountsBalanced = r.houseRoot.getObjectsByProperty("name", "framed-prints").length;
+      const printTex = r.kit.prints[0];
+      const snowTex = r.snowNear?.material?.map;
+      const frostIsAtlas = r.frostPanes.every((f) => f.material?.isMeshBasicMaterial && f.material.map === r.kit.texFrost);
+
+      // Season switching checks
+      r.setWeather({ sky: "day", motion: "day" });
+      r.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-04-15T04:00:00Z"), sunState: { elevation: 45, azimuth: 160 } });
+      r.setSeason("spring");
+      r.render(performance.now(), 0.016, true);
+      const springPetals = r.petals.visible && !r.petalsAlt.visible;
+
+      r.setSeason("autumn");
+      r.render(performance.now(), 0.016, true);
+      const autumnTwoLeaves = r.petals.visible && r.petalsAlt.visible && r.petals.material.map === r.kit.texLeaf && r.petalsAlt.material.map === r.kit.texLeafAlt;
+
+      r.setQuality("high", window.fixture.state);
+      r.setSeason("winter");
+      r.setWeather({ sky: "snow", motion: "snow" });
+      r.render(performance.now(), 0.016, true);
+      const winterSnow = r.snowGroupFX.visible && r.frostPanes.every((f) => f.visible);
+
+      r.setSeason("summer");
+      r.setWeather({ sky: "night", motion: "night" });
+      r.setCelestial({ lat: 37.5665, lon: 126.978, date: new Date("2026-07-15T14:00:00Z"), sunState: { elevation: -20, azimuth: 300 } });
+      r.render(performance.now(), 0.016, true);
+      const summerFireflies = r.fireflyGroup.visible;
+
+      // Cycle low -> balanced -> high -> low -> balanced for leaks & quality rules
+      const cycle = [];
+      for (const q of ["low", "balanced", "high", "low", "balanced"]) {
+        r.setQuality(q, window.fixture.state);
+        r.render(performance.now(), 0.016, false);
+        cycle.push({
+          q,
+          env: Boolean(r.scene.environment),
+          printMounts: r.houseRoot.getObjectsByProperty("name", "framed-prints").length,
+          geometries: r.renderer.info.memory.geometries,
+          textures: r.renderer.info.memory.textures,
+        });
+      }
+
+      return {
+        progress: r.getAssetProgress(),
+        balancedEnv,
+        printMountsBalanced,
+        printIsLoadedImage: Boolean(printTex?.image && !(printTex.image instanceof HTMLCanvasElement)),
+        snowIsAtlas: Boolean(snowTex && snowTex === r.kit.texSnowflake && snowTex.repeat.x < 0.3),
+        frostIsAtlas,
+        springPetals,
+        autumnTwoLeaves,
+        winterSnow,
+        summerFireflies,
+        cycle,
+      };
+    });
+
+    assert.deepEqual(check.progress, { loaded: 39, total: 39, pending: 0, failed: 0 });
+    assert.equal(check.balancedEnv, true);
+    assert.ok(check.printMountsBalanced > 0);
+    assert.equal(check.printIsLoadedImage, true);
+    assert.equal(check.snowIsAtlas, true);
+    assert.equal(check.frostIsAtlas, true);
+    assert.equal(check.springPetals, true);
+    assert.equal(check.autumnTwoLeaves, true);
+    assert.equal(check.winterSnow, true);
+    assert.equal(check.summerFireflies, true);
+    for (const s of check.cycle) {
+      assert.equal(s.env, s.q !== "low", s.q);
+      if (s.q === "low") assert.equal(s.printMounts, 0);
+      else assert.ok(s.printMounts > 0);
+    }
+    assert.equal(check.cycle[4].geometries, check.cycle[1].geometries);
+    assert.equal(check.cycle[4].textures, check.cycle[1].textures);
+    assert.equal(ast03Hits.length, 7, "quality switching must not refetch cached AST-03 assets");
+
+    // Reconnect panel and confirm cache reuse
+    const afterReconnect = await page.evaluate(async () => {
+      const panel = document.querySelector("homelife-panel");
+      const parent = panel.parentNode;
+      panel.remove();
+      parent.appendChild(panel);
+      window.fixture.publish();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return panel.diorama.renderer.getAssetProgress();
+    });
+    assert.deepEqual(afterReconnect, { loaded: 39, total: 39, pending: 0, failed: 0 });
+    assert.equal(ast03Hits.length, 7, "reconnect must reuse cached AST-03 assets");
+    assert.deepEqual(errors, []);
+
+    // Verify 404 fallback on studio_ibl.png and particles_atlas.png in a fresh page
+    const fallbackPage = await browser.newPage({ reducedMotion: "reduce" });
+    const fbErrors = [];
+    fallbackPage.on("pageerror", (err) => fbErrors.push(err.message));
+    fallbackPage.on("console", (msg) => {
+      if (msg.type() === "error" && !msg.text().includes("404")) fbErrors.push(msg.text());
+    });
+    await fallbackPage.route("**/assets/env/studio_ibl.png", (route) => route.fulfill({ status: 404, body: "" }));
+    await fallbackPage.route("**/assets/sprites/particles_atlas.png", (route) => route.fulfill({ status: 404, body: "" }));
+    await fallbackPage.goto(`http://127.0.0.1:${server.address().port}/`);
+    await fallbackPage.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    });
+    const fbState = await fallbackPage.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      return {
+        progress: r.getAssetProgress(),
+        envFallbackActive: Boolean(r.scene.environment && !r._studioIblTexture),
+        texFrost: r.kit.texFrost,
+        frostFallbackActive: r.frostPanes.every((f) => f.material?.isShaderMaterial),
+      };
+    });
+    assert.deepEqual(fbState.progress, { loaded: 39, total: 39, pending: 0, failed: 2 });
+    assert.equal(fbState.envFallbackActive, true);
+    assert.equal(fbState.texFrost, null);
+    assert.equal(fbState.frostFallbackActive, true);
+    assert.deepEqual(fbErrors, []);
+    await fallbackPage.close();
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("AST-04 GLB loader supports swap, 404 fallback, finish isolation, edit ops, and leak-free reuse", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    // Build a spec-compliant GLB in Node (primary_body + move_lid + emissive_shade, linear COLOR_0)
+    const makeBox = (w, h, d, yMin, col) => {
+      const hw = w / 2, hd = d / 2, y0 = yMin, y1 = yMin + h;
+      const positions = new Float32Array([
+        -hw, y0, hd, hw, y0, hd, hw, y1, hd, -hw, y1, hd,
+        hw, y0, -hd, -hw, y0, -hd, -hw, y1, -hd, hw, y1, -hd,
+        hw, y0, hd, hw, y0, -hd, hw, y1, -hd, hw, y1, hd,
+        -hw, y0, -hd, -hw, y0, hd, -hw, y1, hd, -hw, y1, -hd,
+        -hw, y1, hd, hw, y1, hd, hw, y1, -hd, -hw, y1, -hd,
+        -hw, y0, -hd, hw, y0, -hd, hw, y0, hd, -hw, y0, hd,
+      ]);
+      const normals = new Float32Array([
+        0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+        0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1,
+        1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0,
+        -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0,
+        0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+        0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0,
+      ]);
+      const colors = new Float32Array(24 * 3);
+      for (let i = 0; i < 24; i++) colors.set(col, i * 3);
+      const indices = new Uint16Array(36);
+      for (let f = 0; f < 6; f++) {
+        const v = f * 4;
+        indices.set([v, v + 1, v + 2, v, v + 2, v + 3], f * 6);
+      }
+      return { positions, normals, colors, indices };
+    };
+    const binChunks = [];
+    const bufferViews = [];
+    const accessors = [];
+    let binOffset = 0;
+    const pushAcc = (arr, type, componentType, target) => {
+      const pad = (4 - (binOffset % 4)) % 4;
+      if (pad) { binChunks.push(new Uint8Array(pad)); binOffset += pad; }
+      const bv = bufferViews.length;
+      bufferViews.push({ buffer: 0, byteOffset: binOffset, byteLength: arr.byteLength, target });
+      binChunks.push(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
+      binOffset += arr.byteLength;
+      const count = type === "SCALAR" ? arr.length : arr.length / 3;
+      const acc = accessors.length;
+      accessors.push({ bufferView: bv, componentType, count, type });
+      return acc;
+    };
+    const addMesh = (geo, matIdx, name) => ({
+      name,
+      primitives: [{
+        attributes: {
+          POSITION: pushAcc(geo.positions, "VEC3", 5126, 34962),
+          NORMAL: pushAcc(geo.normals, "VEC3", 5126, 34962),
+          COLOR_0: pushAcc(geo.colors, "VEC3", 5126, 34962),
+        },
+        indices: pushAcc(geo.indices, "SCALAR", 5123, 34963),
+        material: matIdx,
+      }],
+    });
+    const gltf = {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0, 1, 2] }],
+      nodes: [
+        { name: "primary_body", mesh: 0 },
+        { name: "move_lid", mesh: 1, translation: [0, 0.45, 0] },
+        { name: "emissive_shade", mesh: 2, translation: [0, 0.56, 0.08] },
+      ],
+      meshes: [
+        addMesh(makeBox(0.55, 0.45, 0.5, 0, [0.9, 0.85, 0.78]), 0, "primary_body"),
+        addMesh(makeBox(0.5, 0.08, 0.46, 0, [0.5, 0.35, 0.2]), 1, "move_lid"),
+        addMesh(makeBox(0.14, 0.14, 0.14, 0, [1, 0.9, 0.7]), 2, "emissive_shade"),
+      ],
+      materials: [
+        { name: "primary", pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.75 } },
+        { name: "lid", pbrMetallicRoughness: { baseColorFactor: [0.85, 0.7, 0.5, 1], metallicFactor: 0.05, roughnessFactor: 0.65 } },
+        { name: "glow", pbrMetallicRoughness: { baseColorFactor: [1, 0.92, 0.72, 1], metallicFactor: 0, roughnessFactor: 0.4 }, emissiveFactor: [1, 0.75, 0.35], extensions: { KHR_materials_emissive_strength: { emissiveStrength: 1.2 } } },
+      ],
+      accessors,
+      bufferViews,
+      buffers: [{ byteLength: binOffset }],
+    };
+    const binPad = (4 - (binOffset % 4)) % 4;
+    const binLen = binOffset + binPad;
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(gltf));
+    const jsonPad = (4 - (jsonBytes.byteLength % 4)) % 4;
+    const jsonLen = jsonBytes.byteLength + jsonPad;
+    const glbBuf = Buffer.alloc(12 + 8 + jsonLen + 8 + binLen);
+    glbBuf.writeUInt32LE(0x46546c67, 0);
+    glbBuf.writeUInt32LE(2, 4);
+    glbBuf.writeUInt32LE(glbBuf.byteLength, 8);
+    glbBuf.writeUInt32LE(jsonLen, 12);
+    glbBuf.writeUInt32LE(0x4e4f534a, 16);
+    Buffer.from(jsonBytes).copy(glbBuf, 20);
+    glbBuf.fill(0x20, 20 + jsonBytes.byteLength, 20 + jsonLen);
+    glbBuf.writeUInt32LE(binLen, 20 + jsonLen);
+    glbBuf.writeUInt32LE(0x004e4942, 24 + jsonLen);
+    let writeOff = 28 + jsonLen;
+    for (const c of binChunks) { Buffer.from(c).copy(glbBuf, writeOff); writeOff += c.byteLength; }
+
+    const glbHits = [];
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !msg.text().includes("404")) errors.push(msg.text());
+    });
+    await page.route("**/assets/models/_test_chair.glb", (route) => {
+      glbHits.push(route.request().url());
+      route.fulfill({ status: 200, contentType: "model/gltf-binary", body: glbBuf });
+    });
+    await page.route("**/assets/models/_test_missing.glb", (route) => {
+      route.fulfill({ status: 404, body: "" });
+    });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+    await page.evaluate(() => {
+      const w = window.fixture.state.apartment;
+      w.furniture_sizes = { ...w.furniture_sizes, armchair: [20, 20], side_table: [16, 16] };
+      w.furniture = [
+        { id: "c1", kind: "armchair", room_id: "home", x: 30, y: 55, color: "sage", material: "matte" },
+        { id: "c2", kind: "armchair", room_id: "home", x: 65, y: 55 },
+        { id: "t1", kind: "side_table", room_id: "home", x: 50, y: 30 },
+      ];
+      w.rotations = {};
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.furnitureGroups.has("c1"));
+
+    await page.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      r.setGlbModelOverrides({
+        armchair: { path: "models/_test_chair.glb", category: "small" },
+        side_table: { path: "models/_test_missing.glb", category: "small" },
+      });
+      r.setRoom(window.fixture.state);
+    });
+    await page.waitForFunction(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      const p = r.getAssetProgress();
+      return p.pending === 0 && r.furnitureGroups.get("c1")?.group.userData.glbVisual && r.furnitureGroups.get("t1")?.group.userData.glbFallback === true;
+    });
+
+    const result = await page.evaluate(() => {
+      const panel = document.querySelector("homelife-panel");
+      const r = panel.diorama.renderer;
+      const c1 = r.furnitureGroups.get("c1").group;
+      const c2 = r.furnitureGroups.get("c2").group;
+      const t1 = r.furnitureGroups.get("t1").group;
+
+      const roles1 = c1.userData.glbRoles;
+      const roles2 = c2.userData.glbRoles;
+      const hasShadow1 = c1.children.some((c) => c.userData.floorShadow);
+      const hasAnchor1 = Boolean(c1.userData.residentAnchor);
+      const primaryColor1 = roles1.primary[0].material.color.getHexString();
+      const primaryRough1 = roles1.primary[0].material.roughness;
+      const primaryRough2 = roles2.primary[0].material.roughness;
+      const primaryIsolated = roles1.primary[0].material !== roles2.primary[0].material;
+      const emissiveIsolated = roles1.emissive.shade.material !== roles2.emissive.shade.material;
+      const vertexColorsOn = Boolean(roles1.primary[0].material.vertexColors);
+      const pickValid = roles1.primary[0].userData.pick?.id === "c1";
+
+      // Movable & emissive animation
+      roles1.movable.lid.rotation.y = 0.5;
+      roles1.emissive.shade.material.emissiveIntensity = 2.0;
+      const movableOk = roles1.movable.lid.rotation.y === 0.5 && roles2.movable.lid.rotation.y === 0;
+      const emissiveOk = roles1.emissive.shade.material.emissiveIntensity === 2.0 && roles2.emissive.shade.material.emissiveIntensity !== 2.0;
+
+      // Selection
+      r.setSelection({ roomId: "home", itemId: "c1" });
+      const selectedOk = r.objectSelectionMesh.visible === true;
+
+      // Move draft (ghost GLB)
+      r.setDraft({ objectId: "c1", roomId: "home", kind: "armchair", size: [20, 20], x: 35, y: 55, rotation: 90 });
+      r.render(performance.now(), 0.016, false);
+      const draftGhostOk = r.draftGroup.children.some((c) => c.userData?.glbVisual);
+      r.setDraft(null);
+
+      // Rotate 90 deg
+      window.fixture.state.apartment.rotations.c1 = 90;
+      r.setRoom(window.fixture.state);
+      const rotatedC1 = r.furnitureGroups.get("c1").group;
+      const rotatedOk = Math.abs(rotatedC1.rotation.y + Math.PI / 2) < 1e-4 && Boolean(rotatedC1.userData.glbVisual);
+
+      // Delete c2
+      window.fixture.state.apartment.furniture = window.fixture.state.apartment.furniture.filter((i) => i.id !== "c2");
+      r.setRoom(window.fixture.state);
+      const deletedOk = !r.furnitureGroups.has("c2") && r.furnitureGroups.has("c1");
+
+      // Quality cycle leak check
+      const cycle = [];
+      for (const q of ["low", "balanced", "high", "low", "balanced"]) {
+        r.setQuality(q, window.fixture.state);
+        r.render(performance.now(), 0.016, false);
+        cycle.push({
+          q,
+          geometries: r.renderer.info.memory.geometries,
+          textures: r.renderer.info.memory.textures,
+        });
+      }
+
+      return {
+        progress: r.getAssetProgress(),
+        hasShadow1,
+        hasAnchor1,
+        primaryColor1,
+        primaryRough1,
+        primaryRough2,
+        primaryIsolated,
+        emissiveIsolated,
+        vertexColorsOn,
+        pickValid,
+        movableOk,
+        emissiveOk,
+        selectedOk,
+        draftGhostOk,
+        rotatedOk,
+        deletedOk,
+        fallbackOk: t1.userData.glbFallback === true && !t1.userData.glbVisual,
+        cycle,
+      };
+    });
+
+    assert.equal(glbHits.length, 1, "chair GLB must be fetched only once across instances, rotation, draft, and quality cycle");
+    assert.equal(result.progress.pending, 0);
+    assert.equal(result.progress.failed, 1);
+    assert.equal(result.hasShadow1, true);
+    assert.equal(result.hasAnchor1, true);
+    assert.equal(result.primaryColor1, "8ca481");
+    assert.equal(result.primaryRough1, 0.95);
+    assert.equal(result.primaryRough2, 0.75);
+    assert.equal(result.primaryIsolated, true);
+    assert.equal(result.emissiveIsolated, true);
+    assert.equal(result.vertexColorsOn, true);
+    assert.equal(result.pickValid, true);
+    assert.equal(result.movableOk, true);
+    assert.equal(result.emissiveOk, true);
+    assert.equal(result.selectedOk, true);
+    assert.equal(result.draftGhostOk, true);
+    assert.equal(result.rotatedOk, true);
+    assert.equal(result.deletedOk, true);
+    assert.equal(result.fallbackOk, true);
+    assert.equal(result.cycle[4].geometries, result.cycle[1].geometries);
+    assert.equal(result.cycle[4].textures, result.cycle[1].textures);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("AST-05 loads 12 core GLB models, reduces drawcalls, preserves interactions/seasons, and does not leak", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  const errors = [];
+  const ast05Hits = [];
+  const ast05Statuses = new Map();
+  const ast05Names = [
+    "garden_tree.glb",
+    "garden_bush.glb",
+    "plant.glb",
+    "planter_box.glb",
+    "guitar.glb",
+    "piano.glb",
+    "cat_tree.glb",
+    "armchair.glb",
+    "fruit_basket.glb",
+    "bathtub.glb",
+    "toilet.glb",
+    "coffee_machine.glb",
+  ];
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
+    });
+    page.on("response", (res) => {
+      const u = res.url();
+      for (const name of ast05Names) {
+        if (u.endsWith(`/assets/models/${name}`)) {
+          ast05Hits.push(name);
+          ast05Statuses.set(name, res.status());
+        }
+      }
+    });
+
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    await page.goto(url, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    }, { timeout: 20000 });
+
+    // Place all 10 AST-05 furniture kinds + rely on yard trees/bushes.
+    await page.evaluate(() => {
+      const w = window.fixture.state.apartment;
+      w.spaces[0].width = 10;
+      w.spaces[0].height = 8;
+      w.furniture_sizes = {
+        ...w.furniture_sizes,
+        plant: [12, 12],
+        planter_box: [16, 12],
+        guitar: [10, 10],
+        piano: [20, 12],
+        cat_tree: [14, 14],
+        armchair: [20, 18],
+        fruit_basket: [10, 10],
+        bathtub: [24, 20],
+        toilet: [14, 16],
+        coffee_machine: [12, 10],
+      };
+      w.furniture = [
+        { id: "p1", kind: "plant", room_id: "home", x: 12, y: 20 },
+        { id: "pb1", kind: "planter_box", room_id: "home", x: 28, y: 20 },
+        { id: "g1", kind: "guitar", room_id: "home", x: 44, y: 20 },
+        { id: "pi1", kind: "piano", room_id: "home", x: 64, y: 20 },
+        { id: "ct1", kind: "cat_tree", room_id: "home", x: 84, y: 20 },
+        { id: "ac1", kind: "armchair", room_id: "home", x: 16, y: 65, color: "sage", material: "matte" },
+        { id: "ac2", kind: "armchair", room_id: "home", x: 38, y: 65 },
+        { id: "fb1", kind: "fruit_basket", room_id: "home", x: 54, y: 65 },
+        { id: "bt1", kind: "bathtub", room_id: "home", x: 74, y: 65 },
+        { id: "tl1", kind: "toilet", room_id: "home", x: 90, y: 65 },
+        { id: "cm1", kind: "coffee_machine", room_id: "home", x: 54, y: 42 },
+      ];
+      window.fixture.publish();
+    });
+
+    await page.waitForFunction(() => {
+      const r = document.querySelector("homelife-panel")?.diorama?.renderer;
+      if (!r) return false;
+      if (r.getAssetProgress().pending !== 0) return false;
+      const ids = ["p1", "pb1", "g1", "pi1", "ct1", "ac1", "ac2", "fb1", "bt1", "tl1", "cm1"];
+      return ids.every((id) => Boolean(r.furnitureGroups.get(id)?.group?.userData?.glbVisual));
+    }, { timeout: 20000 });
+
+    const beforeAfter = await page.evaluate(async () => {
+      const panel = document.querySelector("homelife-panel");
+      const r = panel.diorama.renderer;
+      const renderOnce = () => {
+        r.render();
+        return {
+          calls: r.renderer.info.render.calls,
+          triangles: r.renderer.info.render.triangles,
+          geometries: r.renderer.info.memory.geometries,
+          textures: r.renderer.info.memory.textures,
+        };
+      };
+
+      r.setQuality("high");
+      const glbStats = renderOnce();
+
+      // Verify runtime hooks on mounted GLB instances
+      const ac1 = r.furnitureGroups.get("ac1").group;
+      const ac2 = r.furnitureGroups.get("ac2").group;
+      const finishIsolated = ac1.userData.glbRoles.primary[0].material !== ac2.userData.glbRoles.primary[0].material
+        && ac1.userData.glbRoles.primary[0].material.color.getHexString() === "8ca481";
+
+      const tl1 = r.furnitureGroups.get("tl1").group;
+      const lid = tl1.userData.glbRoles.movable.lid;
+      const water = tl1.userData.glbRoles.movable.water;
+      const lidRest = lid.rotation.x;
+      const waterRest = water.position.y;
+      tl1.userData.setToiletState("use");
+      const toiletOpen = lid.rotation.x < lidRest - 1.0;
+      tl1.userData.setToiletState("flush");
+      const toiletFlush = water.position.y > waterRest + 0.03;
+      tl1.userData.setToiletState(null);
+
+      const cm1 = r.furnitureGroups.get("cm1").group;
+      const lamp = cm1.userData.glbRoles.emissive.lamp;
+      const hasTabletop = Boolean(cm1.getObjectByName("tabletop"));
+      cm1.userData.setBrewing(true);
+      const brewOn = lamp.material.emissiveIntensity > 1.0;
+      cm1.userData.setBrewing(false);
+      const brewOff = lamp.material.emissiveIntensity === 0;
+
+      // Seasonal tinting on garden GLBs
+      const gardenCount = r.gardenBushes.length;
+      const gardenOwnerCount = new Set(r.gardenBushes.map((b) => b.owner)).size;
+      r.setSeason("spring");
+      const springHex = r.gardenBushes[0]?.mesh?.material?.color?.getHexString?.();
+      r.setSeason("autumn");
+      const autumnHex = r.gardenBushes[0]?.mesh?.material?.color?.getHexString?.();
+      const flowersHiddenAutumn = r.flowerMeshes.every((fl) => !fl.visible);
+      r.setSeason("winter");
+      const flowersHiddenWinter = r.flowerMeshes.every((fl) => !fl.visible);
+      r.setSeason("spring");
+      const flowersShownSpring = r.flowerMeshes.every((fl) => fl.visible);
+
+      // Quality toggle leak check
+      const cycle = [];
+      for (const q of ["low", "balanced", "high", "low", "balanced", "high"]) {
+        r.setQuality(q);
+        cycle.push(renderOnce());
+      }
+
+      // Measure procedural-only baseline by disabling all 12 AST-05 GLB overrides temporarily
+      const disables = Object.fromEntries([
+        "garden_tree", "garden_bush", "plant", "planter_box", "guitar",
+        "piano", "cat_tree", "armchair", "fruit_basket", "bathtub",
+        "toilet", "coffee_machine",
+      ].map((k) => [k, null]));
+      r.setGlbModelOverrides(disables);
+      r.setRoom(window.fixture.state, true);
+      const procStats = renderOnce();
+      r.setGlbModelOverrides(null);
+      r.setRoom(window.fixture.state, true);
+
+      return {
+        glbStats,
+        procStats,
+        finishIsolated,
+        toiletOpen,
+        toiletFlush,
+        hasTabletop,
+        brewOn,
+        brewOff,
+        gardenCount,
+        gardenOwnerCount,
+        springHex,
+        autumnHex,
+        flowersHiddenAutumn,
+        flowersHiddenWinter,
+        flowersShownSpring,
+        cycle,
+      };
+    });
+
+    for (const name of ast05Names) {
+      assert.equal(ast05Statuses.get(name), 200, `expected HTTP 200 for ${name}`);
+    }
+    const uniqueHits = new Set(ast05Hits);
+    assert.equal(uniqueHits.size, 12, `expected all 12 GLBs fetched, got ${uniqueHits.size}`);
+    assert.equal(ast05Hits.length, 12, `expected each GLB fetched exactly once across rebuilds/quality switches, got ${ast05Hits.length}`);
+    assert.ok(
+      beforeAfter.glbStats.calls < beforeAfter.procStats.calls,
+      `expected drawcall reduction with AST-05 GLBs: GLB=${beforeAfter.glbStats.calls} vs proc=${beforeAfter.procStats.calls}`,
+    );
+    assert.equal(beforeAfter.finishIsolated, true);
+    assert.equal(beforeAfter.toiletOpen, true);
+    assert.equal(beforeAfter.toiletFlush, true);
+    assert.equal(beforeAfter.hasTabletop, true);
+    assert.equal(beforeAfter.brewOn, true);
+    assert.equal(beforeAfter.brewOff, true);
+    assert.equal(beforeAfter.gardenCount, beforeAfter.gardenOwnerCount, "expected 1 foliage entry per garden tree/bush GLB");
+    assert.notEqual(beforeAfter.springHex, beforeAfter.autumnHex);
+    assert.equal(beforeAfter.flowersHiddenAutumn, true);
+    assert.equal(beforeAfter.flowersHiddenWinter, true);
+    assert.equal(beforeAfter.flowersShownSpring, true);
+    assert.equal(beforeAfter.cycle[5].geometries, beforeAfter.cycle[2].geometries);
+    assert.equal(beforeAfter.cycle[5].textures, beforeAfter.cycle[2].textures);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("AST-06 loads 13 extended/hand-prop GLB models, reduces drawcalls, preserves hooks, and does not leak", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const ast06Names = [
+      "pet_bowl.glb",
+      "pet_bed.glb",
+      "scratching_post.glb",
+      "turntable.glb",
+      "board_game.glb",
+      "washbasin.glb",
+      "toaster.glb",
+      "floor_lamp.glb",
+      "fan.glb",
+      "mailbox.glb",
+      "umbrella_stand.glb",
+      "pet_ball.glb",
+      "mug_cup.glb",
+    ];
+    const ast06Hits = [];
+    const ast06Statuses = new Map();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("response", (res) => {
+      const u = res.url();
+      for (const name of ast06Names) {
+        if (u.endsWith(`/assets/models/${name}`)) {
+          ast06Hits.push(name);
+          ast06Statuses.set(name, res.status());
+        }
+      }
+    });
+
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => {
+      const d = document.querySelector("homelife-panel")?.diorama;
+      return d?.firstFrameRendered && d.renderer?.getAssetProgress().pending === 0;
+    }, { timeout: 15000 });
+
+    await page.evaluate(() => {
+      const w = window.fixture.state.apartment;
+      w.spaces[0].width = 10;
+      w.spaces[0].height = 8;
+      w.furniture_sizes = {
+        ...w.furniture_sizes,
+        pet_bowl: [10, 10],
+        pet_bed: [14, 14],
+        scratching_post: [12, 12],
+        turntable: [12, 12],
+        board_game: [20, 16],
+        washbasin: [14, 12],
+        toaster: [10, 10],
+        floor_lamp: [10, 10],
+        fan: [10, 10],
+        mailbox: [10, 10],
+        umbrella_stand: [10, 10],
+        pet_ball: [8, 8],
+      };
+      w.furniture = [
+        { id: "pbw1", kind: "pet_bowl", room_id: "home", x: 10, y: 20 },
+        { id: "pbd1", kind: "pet_bed", room_id: "home", x: 24, y: 20 },
+        { id: "sp1", kind: "scratching_post", room_id: "home", x: 40, y: 20 },
+        { id: "tt1", kind: "turntable", room_id: "home", x: 56, y: 20 },
+        { id: "bg1", kind: "board_game", room_id: "home", x: 78, y: 22 },
+        { id: "wb1", kind: "washbasin", room_id: "home", x: 14, y: 55 },
+        { id: "ts1", kind: "toaster", room_id: "home", x: 30, y: 55 },
+        { id: "fl1", kind: "floor_lamp", room_id: "home", x: 44, y: 55 },
+        { id: "fn1", kind: "fan", room_id: "home", x: 58, y: 55 },
+        { id: "mb1", kind: "mailbox", room_id: "home", x: 72, y: 55 },
+        { id: "us1", kind: "umbrella_stand", room_id: "home", x: 84, y: 55 },
+        { id: "bl1", kind: "pet_ball", room_id: "home", x: 92, y: 55 },
+      ];
+      w.residents = [
+        { id: "p1", kind: "human_1", name: "Min", current_room_id: "home", activity: "drink", x: 48, y: 76, color: "#6a9ed4", player: { bond: 0, can_interact: true } },
+        ...w.residents,
+      ];
+      window.fixture.publish();
+    });
+
+    await page.waitForFunction(() => {
+      const r = document.querySelector("homelife-panel")?.diorama?.renderer;
+      if (!r || r.getAssetProgress().pending !== 0) return false;
+      const ids = ["pbw1", "pbd1", "sp1", "tt1", "bg1", "wb1", "ts1", "fl1", "fn1", "mb1", "us1", "bl1"];
+      const furnOk = ids.every((id) => Boolean(r.furnitureGroups.get(id)?.group?.userData?.glbVisual));
+      const cupProp = r.residentGroups.get("p1")?.group?.userData?.rig?.prop;
+      const cupOk = Boolean(cupProp?.children?.some((c) => c.userData?.glbVisual));
+      return furnOk && cupOk;
+    }, { timeout: 20000 });
+
+    const stats = await page.evaluate(() => {
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      const renderOnce = () => {
+        r.render();
+        return {
+          calls: r.renderer.info.render.calls,
+          triangles: r.renderer.info.render.triangles,
+          geometries: r.renderer.info.memory.geometries,
+          textures: r.renderer.info.memory.textures,
+        };
+      };
+
+      r.setQuality("high");
+      const glbStats = renderOnce();
+
+      const pbw = r.furnitureGroups.get("pbw1").group;
+      const food = pbw.userData.glbRoles.movable.food;
+      pbw.userData.setLevel(0.4);
+      const bowlScaled = food.visible && food.scale.y < 0.5;
+      pbw.userData.setLevel(0);
+      const bowlHidden = !food.visible;
+      pbw.userData.setLevel(1);
+
+      const mb = r.furnitureGroups.get("mb1").group;
+      const flag = mb.userData.glbRoles.movable.flag;
+      mb.userData.liveTarget.setFlag(true);
+      const flagUp = flag.rotation.x === 0;
+      mb.userData.liveTarget.setFlag(false);
+      const flagDown = Math.abs(flag.rotation.x - Math.PI / 2) < 1e-4;
+
+      const wb = r.furnitureGroups.get("wb1").group;
+      wb.userData.setRunning(true);
+      const washWaterOk = wb.children.some((c) => c.userData?.preserveOnGlbSwap && c.isGroup && c.visible);
+      wb.userData.setRunning(false);
+
+      const fl = r.furnitureGroups.get("fl1").group;
+      const shadeOk = fl.userData.liveTarget.outerShadeMat === fl.userData.glbRoles.emissive.shade.material;
+
+      const tt = r.furnitureGroups.get("tt1").group;
+      const ttOk = Boolean(tt.getObjectByName("tabletop")) && tt.userData.turntableDisc === tt.userData.glbRoles.movable.disc;
+
+      const ts = r.furnitureGroups.get("ts1").group;
+      const tsOk = Boolean(ts.getObjectByName("tabletop")) && ts.userData.toast === ts.userData.glbRoles.movable.toast;
+
+      const bg = r.furnitureGroups.get("bg1").group;
+      const bgPawnsOk = bg.userData.pawns?.length === 2 && bg.userData.pawns.every((p) => p.parent === bg);
+
+      const bl = r.furnitureGroups.get("bl1").group;
+      const blOk = bl.userData.ballMesh === bl.userData.glbRoles.movable.ball;
+
+      const cupProp = r.residentGroups.get("p1")?.group?.userData?.rig?.prop;
+      const cupGlbOk = Boolean(cupProp?.children?.some((c) => c.userData?.glbVisual));
+
+      const cycle = [];
+      for (const q of ["low", "balanced", "high", "low", "balanced", "high"]) {
+        r.setQuality(q);
+        cycle.push(renderOnce());
+      }
+
+      // Measure procedural-only baseline by disabling all 13 AST-06 GLB overrides
+      const disables = Object.fromEntries([
+        "pet_bowl", "pet_bed", "scratching_post", "turntable", "board_game",
+        "washbasin", "toaster", "floor_lamp", "fan", "mailbox",
+        "umbrella_stand", "pet_ball", "mug_cup",
+      ].map((k) => [k, null]));
+      r.setGlbModelOverrides(disables);
+      r.setRoom(window.fixture.state, true);
+      const procStats = renderOnce();
+      r.setGlbModelOverrides(null);
+      r.setRoom(window.fixture.state, true);
+
+      return {
+        glbStats,
+        procStats,
+        bowlScaled,
+        bowlHidden,
+        flagUp,
+        flagDown,
+        washWaterOk,
+        shadeOk,
+        ttOk,
+        tsOk,
+        bgPawnsOk,
+        blOk,
+        cupGlbOk,
+        cycle,
+      };
+    });
+
+    for (const name of ast06Names) {
+      assert.equal(ast06Statuses.get(name), 200, `expected HTTP 200 for ${name}`);
+    }
+    assert.equal(new Set(ast06Hits).size, 13, `expected all 13 AST-06 GLBs fetched, got ${new Set(ast06Hits).size}`);
+    assert.equal(ast06Hits.length, 13, `expected each AST-06 GLB fetched exactly once, got ${ast06Hits.length}`);
+    assert.ok(
+      stats.glbStats.calls < stats.procStats.calls,
+      `expected drawcall reduction with AST-06 GLBs: GLB=${stats.glbStats.calls} vs proc=${stats.procStats.calls}`,
+    );
+    assert.equal(stats.bowlScaled, true);
+    assert.equal(stats.bowlHidden, true);
+    assert.equal(stats.flagUp, true);
+    assert.equal(stats.flagDown, true);
+    assert.equal(stats.washWaterOk, true);
+    assert.equal(stats.shadeOk, true);
+    assert.equal(stats.ttOk, true);
+    assert.equal(stats.tsOk, true);
+    assert.equal(stats.bgPawnsOk, true);
+    assert.equal(stats.blOk, true);
+    assert.equal(stats.cupGlbOk, true);
+    assert.equal(stats.cycle[5].geometries, stats.cycle[2].geometries);
+    assert.equal(stats.cycle[5].textures, stats.cycle[2].textures);
+    assert.deepEqual(errors, []);
+    console.log("AST-06 browser stats:", JSON.stringify({ glb: stats.glbStats, proc: stats.procStats }));
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
   }
 });
