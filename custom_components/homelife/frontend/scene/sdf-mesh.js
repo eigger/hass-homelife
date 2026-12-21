@@ -295,7 +295,7 @@ export function paintSurface(surface, ops) {
     let wsum = 0;
     mix.setRGB(0, 0, 0);
     for (let a = 0; a < adds.length; a++) {
-      const w = Math.exp(-(dists[a] - dmin) / (adds[a].seam ?? 0.0018));
+      const w = Math.exp(-(dists[a] - dmin) / (adds[a].colorSeam ?? 0.0018));
       if (w < 1e-4) continue;
       resolve(adds[a].color, x, y, z);
       mix.r += tmp.r * w; mix.g += tmp.g * w; mix.b += tmp.b * w;
@@ -355,3 +355,34 @@ export function joinSurfaces(list) {
 }
 
 // A plain three.js geometry as a surface with a flat shade, to join with meshed shapes.
+
+// Soften painted colour borders: each pass mixes every vertex with the mean of its mesh neighbours,
+// so a band painted vertex by vertex reads as a clean edge instead of a stair-step.
+export function smoothColors(surface, colors, passes = 2, amount = 0.6) {
+  const n = colors.length / 3, index = surface.index;
+  const start = new Uint32Array(n + 1);
+  for (let i = 0; i < index.length; i++) start[index[i] + 1] += 2;
+  for (let i = 0; i < n; i++) start[i + 1] += start[i];
+  const fill = start.slice(0, n), links = new Uint32Array(start[n]);
+  for (let t = 0; t < index.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = index[t + k];
+      links[fill[a]++] = index[t + (k + 1) % 3];
+      links[fill[a]++] = index[t + (k + 2) % 3];
+    }
+  }
+  let src = colors;
+  for (let pass = 0; pass < passes; pass++) {
+    const out = new Float32Array(src.length);
+    for (let v = 0; v < n; v++) {
+      const count = start[v + 1] - start[v];
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let l = start[v]; l < start[v + 1]; l++) sum += src[links[l] * 3 + c];
+        out[v * 3 + c] = count ? src[v * 3 + c] * (1 - amount) + (sum / count) * amount : src[v * 3 + c];
+      }
+    }
+    src = out;
+  }
+  return src;
+}

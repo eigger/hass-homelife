@@ -132,7 +132,7 @@ test("resident detail keeps custom colors, placement and mesh counts across qual
       const result = {
         placement: [group.position.toArray(), group.scale.toArray(), meshes.length],
         triangles,
-        radius: rig.eyes[0].mesh.geometry.parameters?.radius,
+        radius: rig.eyes[0].mesh.geometry?.parameters?.radius,
         colors: body?.geometry.getAttribute("color").array,
         positions: body?.geometry.getAttribute("position").array,
       };

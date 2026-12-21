@@ -48,8 +48,25 @@ test("human outfits keep the posed limbs and props and restore each model's own 
       }
       return false;
     };
-    const original = bodyColors(show("rest", "cozy"));
+    const findAccessories = (group) => {
+      const list = [];
+      group.traverse((node) => { if (node.userData?.outfitAccessory) list.push(node); });
+      return list;
+    };
+    const findTrims = (group) => {
+      const list = [];
+      group.traverse((node) => { if (node.userData?.garmentTrim) list.push(node); });
+      return list;
+    };
+    const defaultGroup = show("rest", "cozy");
+    const original = bodyColors(defaultGroup).slice();
     assert.ok(showsAccent(original));
+    assert.equal(findAccessories(defaultGroup).length, 0);
+    const defaultTrims = findTrims(defaultGroup);
+    assert.equal(defaultTrims.length, 1, `${kind}: default garmentTrim mesh`);
+    assert.equal(defaultTrims[0].parent, defaultGroup.userData.rig.spine);
+    assert.equal(defaultTrims[0].userData.ignoreSleepBounds, true);
+    const seenColors = new Set([Array.from(original, (v) => v.toFixed(3)).join(",")]);
     for (const [activity, outfit] of [["cook", "apron"], ["sleep", "pajamas"], ["read", "coat"]]) {
       const group = show(activity);
       const rig = group.userData.rig;
@@ -58,6 +75,47 @@ test("human outfits keep the posed limbs and props and restore each model's own 
       const { color, position } = torso.geometry.attributes;
       assert.equal(color.count, position.count);
       assert.ok(new Set(color.array).size > 3);
+      seenColors.add(Array.from(color.array, (v) => v.toFixed(3)).join(","));
+      assert.equal(findTrims(group).length, 0, `${kind} ${outfit}: no default garmentTrim`);
+      const accessories = findAccessories(group);
+      if (outfit === "coat") {
+        assert.equal(accessories.length, 1, `${kind}: coat scarf/lapel/button accessory`);
+        assert.equal(accessories[0].userData.outfitAccessory, "coat");
+        assert.equal(accessories[0].parent, rig.spine);
+        assert.equal(accessories[0].userData.ignoreSleepBounds, true);
+      } else if (outfit === "apron") {
+        assert.equal(accessories.length, 2, `${kind}: apron straps + bow accessories`);
+        assert.ok(accessories.every((a) => a.userData.outfitAccessory === "apron" && a.userData.ignoreSleepBounds === true));
+        assert.ok(accessories.some((a) => a.parent === rig.spine), `${kind}: apron straps on spine`);
+        assert.ok(accessories.some((a) => a.parent === rig.pelvis), `${kind}: apron bow on pelvis`);
+      } else {
+        assert.equal(accessories.length, 1, `${kind}: pajamas collar/buttons/pocket accessory`);
+        assert.equal(accessories[0].userData.outfitAccessory, "pajamas");
+        assert.equal(accessories[0].parent, rig.spine);
+        assert.equal(accessories[0].userData.ignoreSleepBounds, true);
+      }
+      if (outfit === "pajamas") {
+        // Vertical cream stripes appear across torso vertices
+        let lightVertices = 0;
+        for (let i = 0; i < position.count; i++) {
+          const y = position.getY(i);
+          if (y < 0.16 || y > 0.24) continue;
+          if (color.getX(i) > 0.7 && color.getY(i) > 0.7 && color.getZ(i) > 0.65) lightVertices++;
+        }
+        assert.ok(lightVertices > 10, `${kind}: expected pajama stripe vertices, got ${lightVertices}`);
+      }
+      if (kind === "person_active" && (outfit === "pajamas" || outfit === "coat")) {
+        // Full-length pants cover lower legs instead of exposing bare skin
+        const skin = new THREE.Color("#efc39c");
+        let skinLegVerts = 0;
+        for (let i = 0; i < position.count; i++) {
+          const y = position.getY(i);
+          if (y < 0.055 || y > 0.082) continue;
+          const r = color.getX(i), g = color.getY(i), b = color.getZ(i);
+          if (r > 0.01 && Math.abs(g / r - skin.g / skin.r) < 0.04 && Math.abs(b / r - skin.b / skin.r) < 0.04) skinLegVerts++;
+        }
+        assert.equal(skinLegVerts, 0, `${kind} ${outfit}: lower legs should not expose skin`);
+      }
       applyCharacterMotion(rig, { activity, sleeping: activity === "sleep", sitting: activity === "read", time: 1 });
       assert.equal(rig.eyes.length, 2);
       if (activity === "cook") {
@@ -87,8 +145,11 @@ test("human outfits keep the posed limbs and props and restore each model's own 
       }
       if (activity === "sleep") assert.equal(group.rotation.x, HUMAN_SLEEP_TILT);
     }
+    assert.equal(seenColors.size, 4, `${kind}: default/apron/pajamas/coat must have distinct body colors`);
     const restored = show("rest", "cozy");
     assert.equal(restored.userData.rig.outfit, null);
+    assert.equal(findAccessories(restored).length, 0);
+    assert.equal(findTrims(restored).length, 1);
     assert.deepEqual(bodyColors(restored), original);
   }
 });

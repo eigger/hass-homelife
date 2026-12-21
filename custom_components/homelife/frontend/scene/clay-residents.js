@@ -3,10 +3,11 @@
 // joints (pelvis, spine, hips, knees, shoulders and elbows for people; leg pivots for pets), so every
 // pose in character-motion.js drives it unchanged. Joint positions match the previous models so
 // props, seats and gestures still line up; a hand socket at each hand ball holds props.
+import { buildCuteHead } from "./cute-head.js";
 import * as THREE from "../vendor/three.module.min.js";
 import {
-  chain, cone, ellipsoid, fieldOf, frontZ, grow, joinSurfaces, paintSurface,
-  smax, sphere, squash, surfaceGeometry, surfaceOf, torus,
+  chain, cone, ellipsoid, fieldOf, frontZ, grow, paintSurface,
+  smax, smoothColors, sphere, squash, surfaceGeometry, surfaceOf, torus,
 } from "./sdf-mesh.js";
 
 // Grid cell per quality: about 6k / 12k / 20k triangles for a person.
@@ -55,14 +56,49 @@ function material(key, make, ctx) {
   return mat;
 }
 // Matte clay with a soft rim light that lifts the silhouette off the floor.
-function clay(ctx, roughness = 0.64, rim = 0.12) {
-  return material(`clay|${roughness}|${rim}`, () => {
+// Optional weave > 0 adds a bind-pose fabric micro-grain and matte roughness to clothing zones.
+function clay(ctx, roughness = 0.64, rim = 0.12, weave = 0) {
+  return material(`clay|${roughness}|${rim}|${weave}`, () => {
     const mat = new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness, metalness: 0 });
     const rimValue = new THREE.Vector2(rim, 3);
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRim = { value: rimValue };
+      shader.uniforms.uWeave = { value: weave };
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", "varying vec3 vClayPos;\nvoid main() {")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvClayPos = position;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("void main() {", "uniform vec2 uRim;\nvoid main() {")
+        .replace("void main() {", "uniform vec2 uRim;\nuniform float uWeave;\nvarying vec3 vClayPos;\nvoid main() {")
+        .replace("#include <color_fragment>", `#include <color_fragment>
+        float clayClothMask = 0.0;
+        float clayGrain = 0.0;
+        if (uWeave > 0.0) {
+          float yMask = smoothstep(0.048, 0.060, vClayPos.y) * (1.0 - smoothstep(0.264, 0.278, vClayPos.y));
+          float handDist = length(vec2(abs(vClayPos.x) - 0.140, vClayPos.y - 0.172));
+          float handMask = smoothstep(0.026, 0.036, handDist);
+          clayClothMask = yMask * handMask;
+          float wx = sin(vClayPos.x * 580.0 + vClayPos.z * 260.0);
+          float wy = sin(vClayPos.y * 620.0);
+          float rib = sin(vClayPos.x * 340.0) * 0.28;
+          clayGrain = (wx * wy * 0.65 + rib) * uWeave * clayClothMask;
+          diffuseColor.rgb *= (1.0 + clayGrain * 0.024);
+        }`)
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        if (uWeave > 0.0) {
+          roughnessFactor = clamp(roughnessFactor + uWeave * clayClothMask * 0.20 + clayGrain * 0.03, 0.04, 1.0);
+        }`)
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        if (uWeave > 0.0) {
+          vec3 clayDx = dFdx(vViewPosition);
+          vec3 clayDy = dFdy(vViewPosition);
+          float clayHx = dFdx(clayGrain);
+          float clayHy = dFdy(clayGrain);
+          vec3 clayGrad = cross(clayDy, normal) * clayHx + cross(normal, clayDx) * clayHy;
+          float clayDet = dot(clayDx, cross(clayDy, normal));
+          if (clayClothMask > 0.01 && abs(clayDet) > 1e-6) {
+            normal = normalize(normal - (clayGrad / clayDet) * 0.0009);
+          }
+        }`)
         .replace("#include <opaque_fragment>", `{
           float rimF = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), uRim.y);
           outgoingLight += vec3(1.0, 0.965, 0.92) * rimF * uRim.x * (0.35 + 0.65 * diffuseColor.rgb);
@@ -72,6 +108,13 @@ function clay(ctx, roughness = 0.64, rim = 0.12) {
     mat.customProgramCacheKey = () => "homelife-clay";
     return mat;
   }, ctx);
+}
+// Shared vertex-colored cloth material for sculpted 3D outfit accessories (scarf, apron bow).
+// Kept distinct from "homelife-clay" so SDF closed-manifold checks skip UV-seamed primitives.
+function accessoryMat(ctx) {
+  return material("outfit-accessory", () => new THREE.MeshStandardMaterial({
+    color: "#ffffff", vertexColors: true, roughness: 0.86, metalness: 0,
+  }), ctx);
 }
 // Glossy beads; the white glints glow a little so they read in shade.
 function beadMat(ctx) {
@@ -200,26 +243,374 @@ const bindPoint = (s, t, z = 0) => [s * (SHOULDER_X + Math.sin(BIND_SPLAY) * t),
 const armT = (x, y) => (Math.abs(x) - SHOULDER_X) * Math.sin(BIND_SPLAY) + (SHOULDER_Y - y) * Math.cos(BIND_SPLAY);
 // Weight moves across a cut over 2 * JOINT_SEAM so a bent elbow or knee folds instead of creasing.
 const JOINT_SEAM = 0.01;
+// The torso (and everything worn on it) is slimmer than the joint layout it was first built on:
+// garments are modelled at the old girth and narrowed about the spine axis.
+const SLIM_X = 0.82, SLIM_Z = 0.86;
+const slimmed = (f) => (x, y, z) => f(x / SLIM_X, y, z / SLIM_Z) * Math.min(SLIM_X, SLIM_Z);
 // Skeleton order (bone indices in humanBodyOps).
 const B = { pelvis: 1, spine: 2, hip: [3, 4], knee: [5, 6], shoulder: [7, 8], elbow: [9, 10] };
 export const HUMAN_BONES = ["root", "pelvis", "spine", "hipL", "hipR", "kneeL", "kneeR", "shoulderL", "shoulderR", "elbowL", "elbowR"];
-const EYE = { x: 0.044, y: -0.01, r: 0.0185 };
+
+const accessoryData = new Map();
+function addGeomPart(list, geo, color, { rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, tx = 0, ty = 0, tz = 0 } = {}) {
+  if (rx) geo.rotateX(rx);
+  if (ry) geo.rotateY(ry);
+  if (rz) geo.rotateZ(rz);
+  if (sx !== 1 || sy !== 1 || sz !== 1) geo.scale(sx, sy, sz);
+  if (tx || ty || tz) geo.translate(tx, ty, tz);
+  list.push(tinted(geo, color));
+}
+
+function addButtonPart(list, x, y, z, color, r = 0.0072, parentY = SPINE_Y) {
+  addGeomPart(list, new THREE.SphereGeometry(r, 9, 7), color, { sz: 0.56, tx: x, ty: y - parentY, tz: z });
+}
+
+function addShoulderStrapArch(list, side, color, zFront, zBack, topY = 0.258, halfW = 0.011, parentY = SPINE_Y) {
+  const x = side * 0.036;
+  const pts = [
+    new THREE.Vector3(x, 0.222 - parentY, zFront),
+    new THREE.Vector3(x, 0.244 - parentY, zFront * 0.85),
+    new THREE.Vector3(x, topY - parentY, 0.012),
+    new THREE.Vector3(x, topY - parentY, -0.018),
+    new THREE.Vector3(x, 0.240 - parentY, zBack * 0.84),
+    new THREE.Vector3(x, 0.172 - parentY, zBack),
+  ];
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tube = new THREE.TubeGeometry(curve, 14, halfW, 7, false);
+  tube.scale(1.0, 1.0, 0.92);
+  list.push(tinted(tube, color));
+}
+
+function torsoWidth(kind) {
+  return kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
+}
+
+function coneFrontZ(y, y0, y1, r0, r1, sz, w = 1) {
+  const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+  return (r0 + (r1 - r0) * t) * w * sz;
+}
+
+function buildCoatAccessoryData(kind) {
+  const w = torsoWidth(kind);
+  const key = `coat|${kind}`;
+  if (!accessoryData.has(key)) {
+    const list = [];
+    const cream = "#f4ead9";
+    const stripe = "#c95d46";
+    const deepCream = "#e6d8c3";
+    const btnColor = "#241c18";
+
+    // Chunky knit scarf ring wrapped around collar
+    addGeomPart(list, new THREE.TorusGeometry(0.053 * w, 0.0155, 10, 22), cream, {
+      rx: Math.PI / 2, sy: 0.94, sz: 0.92, ty: 0.255 - SPINE_Y, tz: -0.002,
+    });
+    addGeomPart(list, new THREE.TorusGeometry(0.0535 * w, 0.016, 8, 22, 0.9), stripe, {
+      rx: Math.PI / 2, ry: 0.45, sy: 0.56, sz: 0.92, ty: 0.255 - SPINE_Y, tz: -0.002,
+    });
+    addGeomPart(list, new THREE.SphereGeometry(0.0185, 10, 8), deepCream, {
+      sx: 1.15, sy: 0.9, sz: 0.85, tx: 0.022, ty: 0.243 - SPINE_Y, tz: 0.054 * w,
+    });
+    addGeomPart(list, new THREE.BoxGeometry(0.028, 0.072, 0.014), cream, {
+      rz: -0.10, rx: -0.14, tx: 0.026, ty: 0.207 - SPINE_Y, tz: 0.064 * w,
+    });
+    addGeomPart(list, new THREE.BoxGeometry(0.0295, 0.012, 0.0155), stripe, {
+      rz: -0.10, rx: -0.14, tx: 0.029, ty: 0.183 - SPINE_Y, tz: 0.068 * w,
+    });
+    addGeomPart(list, new THREE.BoxGeometry(0.026, 0.009, 0.012), deepCream, {
+      rz: -0.10, rx: -0.14, tx: 0.030, ty: 0.171 - SPINE_Y, tz: 0.070 * w,
+    });
+
+    // Two sculpted coat lapel wings emerging under the scarf
+    for (const s of [-1, 1]) {
+      addGeomPart(list, new THREE.BoxGeometry(0.018, 0.040, 0.012), cream, {
+        rz: s * -0.42, ry: s * 0.24, rx: -0.10,
+        tx: s * 0.027 * w, ty: 0.220 - SPINE_Y, tz: coneFrontZ(0.220, 0.114, 0.248, 0.086, 0.059, 0.87, w) + 0.004,
+      });
+    }
+
+    // 6 double-breasted protruding wooden buttons seated flush on flared coat front
+    for (const sx of [-0.020, 0.020]) {
+      for (const by of [0.198, 0.170, 0.142]) {
+        const bz = coneFrontZ(by, 0.114, 0.248, 0.086, 0.059, 0.87, w) + 0.002;
+        addButtonPart(list, sx * w, by, bz, btnColor, 0.0074, SPINE_Y);
+      }
+    }
+
+    accessoryData.set(key, mergeData(list));
+  }
+  return accessoryData.get(key);
+}
+
+function buildPajamaAccessoryData(kind) {
+  const w = torsoWidth(kind);
+  const key = `pajamas|${kind}`;
+  if (!accessoryData.has(key)) {
+    const list = [];
+    const cream = "#faf5ea";
+    const piping = "#dfd6c5";
+    const pocket = "#b8cbe6";
+
+    // Turned-down notched pajama collar flaps hugging the neck
+    for (const s of [-1, 1]) {
+      addGeomPart(list, new THREE.BoxGeometry(0.029, 0.013, 0.032), cream, {
+        rx: 0.42, rz: s * 0.36, ry: s * -0.35,
+        tx: s * 0.025 * w, ty: 0.246 - SPINE_Y, tz: 0.034 * w,
+      });
+      addGeomPart(list, new THREE.BoxGeometry(0.031, 0.004, 0.033), piping, {
+        rx: 0.42, rz: s * 0.36, ry: s * -0.35,
+        tx: s * 0.025 * w, ty: 0.242 - SPINE_Y, tz: 0.036 * w,
+      });
+    }
+    // 3 protruding cream buttons down the front placket
+    for (const by of [0.228, 0.198, 0.168]) {
+      const bz = coneFrontZ(by, 0.148, 0.246, 0.080, 0.057, 0.84, w) + 0.002;
+      addButtonPart(list, 0, by, bz, cream, 0.0068, SPINE_Y);
+    }
+    // Raised chest pocket with cream top trim
+    const pz = coneFrontZ(0.208, 0.148, 0.246, 0.080, 0.057, 0.84, w) + 0.002;
+    addGeomPart(list, new THREE.BoxGeometry(0.024, 0.024, 0.009), pocket, {
+      rx: -0.14, tx: 0.026 * w, ty: 0.208 - SPINE_Y, tz: pz,
+    });
+    addGeomPart(list, new THREE.BoxGeometry(0.025, 0.0055, 0.0105), cream, {
+      rx: -0.14, tx: 0.026 * w, ty: 0.219 - SPINE_Y, tz: pz - 0.001,
+    });
+
+    accessoryData.set(key, mergeData(list));
+  }
+  return accessoryData.get(key);
+}
+
+function buildApronStrapsData(kind) {
+  const w = torsoWidth(kind);
+  const key = `apron-straps|${kind}`;
+  if (!accessoryData.has(key)) {
+    const list = [];
+    const cream = "#f6efe2";
+    const brass = "#8a5c3a";
+    const zFront = 0.060 * w;
+    const zBack = -0.066 * w;
+    for (const s of [-1, 1]) {
+      addShoulderStrapArch(list, s, cream, zFront, zBack, 0.262, 0.011, SPINE_Y);
+      addButtonPart(list, s * 0.036, 0.228, zFront + 0.002, brass, 0.0066, SPINE_Y);
+    }
+    accessoryData.set(key, mergeData(list));
+  }
+  return accessoryData.get(key);
+}
+
+function buildApronBowData() {
+  if (!accessoryData.has("apron-bow")) {
+    const cream = "#f6efe2";
+    const tieShade = "#e8dcc6";
+    const zBow = -0.070;
+    const list = [];
+    addGeomPart(list, new THREE.SphereGeometry(0.013, 10, 8), tieShade, {
+      sx: 1.15, sy: 0.95, sz: 0.82, ty: 0.163 - HIP_Y, tz: zBow,
+    });
+    for (const s of [-1, 1]) {
+      addGeomPart(list, new THREE.CapsuleGeometry(0.0092, 0.026, 5, 8), cream, {
+        rz: s * -(Math.PI / 2 - 0.22), sz: 0.74, tx: s * 0.024, ty: 0.167 - HIP_Y, tz: zBow + 0.002,
+      });
+      addGeomPart(list, new THREE.CapsuleGeometry(0.007, 0.030, 4, 8), tieShade, {
+        rz: s * 0.28, sx: 1.15, sz: 0.58, tx: s * 0.014, ty: 0.139 - HIP_Y, tz: zBow + 0.001,
+      });
+    }
+    accessoryData.set("apron-bow", mergeData(list));
+  }
+  return accessoryData.get("apron-bow");
+}
+
+function buildDefaultTrimData(kind, p) {
+  const w = torsoWidth(kind);
+  const key = `trim|${kind}|${p.shirt}|${p.trim}`;
+  if (!accessoryData.has(key)) {
+    const list = [];
+    const cream = "#f6efe2";
+    const white = "#fbf7ef";
+    const brass = "#e2b857";
+    const dark = shade(p.shirt, 0.78);
+    const shirtZ = (y) => coneFrontZ(y, 0.154, 0.246, 0.077, 0.056, 0.81, w);
+
+    if (kind === "person_casual") {
+      // Sculpted folded hood resting on the upper back below HEAD_Y
+      addGeomPart(list, new THREE.TorusGeometry(0.044, 0.014, 9, 18, Math.PI * 1.18), dark, {
+        rx: Math.PI / 2 + 0.34, ry: -0.28, sy: 0.85, tx: 0, ty: 0.246 - SPINE_Y, tz: -0.020,
+      });
+      addGeomPart(list, new THREE.SphereGeometry(0.036, 12, 9), dark, {
+        sx: 1.25, sy: 0.62, sz: 0.82, tx: 0, ty: 0.236 - SPINE_Y, tz: -0.050,
+      });
+      // Two sculpted cream hoodie drawstrings hanging down the front chest
+      for (const s of [-1, 1]) {
+        const dz = shirtZ(0.226) + 0.002;
+        addGeomPart(list, new THREE.CapsuleGeometry(0.0038, 0.034, 4, 6), cream, {
+          rx: -0.14, tx: s * 0.015, ty: 0.225 - SPINE_Y, tz: dz,
+        });
+        addGeomPart(list, new THREE.SphereGeometry(0.0052, 7, 6), cream, {
+          tx: s * 0.015, ty: 0.205 - SPINE_Y, tz: dz + 0.003,
+        });
+      }
+      // Small chest patch
+      addGeomPart(list, new THREE.BoxGeometry(0.015, 0.011, 0.006), cream, {
+        rx: -0.14, tx: 0.026, ty: 0.214 - SPINE_Y, tz: shirtZ(0.214) + 0.001,
+      });
+    } else if (kind === "person_cozy") {
+      // Rounded Peter Pan collar flaps around the neckline
+      for (const s of [-1, 1]) {
+        addGeomPart(list, new THREE.SphereGeometry(0.024, 10, 8), cream, {
+          sx: 1.15, sy: 0.30, sz: 0.92, rz: s * -0.22, rx: 0.35,
+          tx: s * 0.024, ty: 0.246 - SPINE_Y, tz: 0.036,
+        });
+      }
+      // 3 protruding cardigan buttons
+      for (const by of [0.228, 0.202, 0.178]) {
+        addButtonPart(list, 0, by, coneFrontZ(by, 0.13, 0.255, 0.074, 0.054, 0.84, 1) + 0.005, cream, 0.0068, SPINE_Y);
+      }
+      // Small waist ribbon bow on front-left
+      const bowZ = 0.066;
+      const bowY = 0.168 - SPINE_Y;
+      addGeomPart(list, new THREE.SphereGeometry(0.0075, 8, 6), "#a96b54", { tx: -0.026, ty: bowY, tz: bowZ });
+      for (const s of [-1, 1]) {
+        addGeomPart(list, new THREE.CapsuleGeometry(0.005, 0.013, 4, 6), "#be7b62", {
+          rz: s * -1.35, sz: 0.7, tx: -0.026 + s * 0.012, ty: bowY + 0.002, tz: bowZ - 0.001,
+        });
+      }
+    } else if (kind === "person_glasses") {
+      // Pointed white collared shirt wings at the V-neck
+      for (const s of [-1, 1]) {
+        addGeomPart(list, new THREE.BoxGeometry(0.022, 0.014, 0.018), white, {
+          rx: 0.38, rz: s * 0.42, ry: s * -0.30,
+          tx: s * 0.020 * w, ty: 0.245 - SPINE_Y, tz: 0.038 * w,
+        });
+      }
+      // Raised chest pocket rim
+      addGeomPart(list, new THREE.BoxGeometry(0.023, 0.020, 0.008), dark, {
+        rx: -0.14, tx: 0.026 * w, ty: 0.204 - SPINE_Y, tz: shirtZ(0.204) + 0.001,
+      });
+      // Brass belt buckle
+      addGeomPart(list, new THREE.BoxGeometry(0.020, 0.014, 0.008), brass, {
+        tx: 0, ty: 0.149 - SPINE_Y, tz: 0.064 * w,
+      });
+    } else if (kind === "person_formal") {
+      const bz = (y) => coneFrontZ(y, 0.132, 0.248, 0.079, 0.057, 0.82, 1);
+      // Crisp 3D blazer lapels
+      for (const s of [-1, 1]) {
+        addGeomPart(list, new THREE.BoxGeometry(0.019, 0.048, 0.012), "#1f242c", {
+          rz: s * -0.40, ry: s * 0.24, rx: -0.10,
+          tx: s * 0.023, ty: 0.220 - SPINE_Y, tz: bz(0.220) + 0.002,
+        });
+      }
+      // Sculpted 3D red necktie (knot + tapered blade)
+      addGeomPart(list, new THREE.SphereGeometry(0.0085, 8, 6), "#b53636", {
+        sx: 1.0, sy: 0.9, sz: 0.72, tx: 0, ty: 0.238 - SPINE_Y, tz: bz(0.238) + 0.003,
+      });
+      addGeomPart(list, new THREE.BoxGeometry(0.012, 0.048, 0.007), "#c74646", {
+        rx: -0.16, tx: 0, ty: 0.210 - SPINE_Y, tz: bz(0.210) + 0.003,
+      });
+      // White pocket square peak
+      addGeomPart(list, new THREE.BoxGeometry(0.020, 0.011, 0.008), white, {
+        rz: 0.12, tx: 0.032, ty: 0.212 - SPINE_Y, tz: bz(0.212) + 0.001,
+      });
+      // Two dark suit buttons
+      for (const by of [0.184, 0.162]) {
+        addButtonPart(list, 0, by, bz(by) + 0.002, "#1c2028", 0.0066, SPINE_Y);
+      }
+    } else if (kind === "person_active") {
+      // Raised cream crew-neck collar ring
+      addGeomPart(list, new THREE.TorusGeometry(0.042, 0.0075, 8, 18), cream, {
+        rx: Math.PI / 2, sy: 0.88, ty: 0.249 - SPINE_Y, tz: 0,
+      });
+      // Small sporty chest emblem
+      addGeomPart(list, new THREE.BoxGeometry(0.018, 0.012, 0.007), cream, {
+        rx: -0.14, tx: 0.026, ty: 0.214 - SPINE_Y, tz: shirtZ(0.214) + 0.002,
+      });
+    } else if (kind === "person_classic") {
+      // Folded cardigan shawl collar
+      addGeomPart(list, new THREE.TorusGeometry(0.045, 0.010, 8, 20, Math.PI * 1.45), cream, {
+        rx: Math.PI / 2, ry: -Math.PI * 0.22, sy: 0.9, ty: 0.248 - SPINE_Y, tz: -0.002,
+      });
+      // 3 protruding pearl buttons
+      for (const by of [0.228, 0.200, 0.172]) {
+        addButtonPart(list, 0, by, shirtZ(by) + 0.001, white, 0.0068, SPINE_Y);
+      }
+      // Brass belt buckle
+      addGeomPart(list, new THREE.BoxGeometry(0.020, 0.014, 0.008), brass, {
+        tx: 0, ty: 0.149 - SPINE_Y, tz: 0.068,
+      });
+    } else if (kind === "person_relaxed") {
+      // Chunky rolled knit collar
+      addGeomPart(list, new THREE.TorusGeometry(0.044, 0.011, 9, 20), "#f5ede0", {
+        rx: Math.PI / 2, sy: 0.92, ty: 0.250 - SPINE_Y, tz: 0,
+      });
+      // Two small waist drawstring loops
+      for (const s of [-1, 1]) {
+        addGeomPart(list, new THREE.CapsuleGeometry(0.0036, 0.020, 4, 6), cream, {
+          rz: s * -0.25, tx: s * 0.010, ty: 0.144 - SPINE_Y, tz: 0.068,
+        });
+      }
+    } else if (kind === "person_maker") {
+      const denim = "#43688d";
+      const denimDark = "#345373";
+      const zFront = 0.058 * w;
+      const zBack = -0.065 * w;
+      for (const s of [-1, 1]) {
+        addShoulderStrapArch(list, s, denim, zFront, zBack, 0.261, 0.010, SPINE_Y);
+        addButtonPart(list, s * 0.036, 0.214, zFront + 0.003, brass, 0.0068, SPINE_Y);
+      }
+      // Raised front denim tool pocket
+      addGeomPart(list, new THREE.BoxGeometry(0.044, 0.028, 0.010), denimDark, {
+        rx: -0.14, tx: 0, ty: 0.192 - SPINE_Y, tz: shirtZ(0.192) + 0.005,
+      });
+    }
+
+    accessoryData.set(key, list.length ? mergeData(list) : null);
+  }
+  return accessoryData.get(key);
+}
+
+function addOutfitAccessory(ctx, kind, outfit, p, spine, pelvis) {
+  const mat = accessoryMat(ctx);
+  const attach = (parent, data, tag) => {
+    if (!data) return;
+    const mesh = new THREE.Mesh(wrap(data), mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.ignoreSleepBounds = true;
+    if (tag === "garmentTrim") mesh.userData.garmentTrim = true;
+    else mesh.userData.outfitAccessory = tag;
+    mesh.scale.set(SLIM_X, 1, SLIM_Z);
+    parent.add(mesh);
+  };
+  if (outfit === "coat") {
+    attach(spine, buildCoatAccessoryData(kind), "coat");
+  } else if (outfit === "pajamas") {
+    attach(spine, buildPajamaAccessoryData(kind), "pajamas");
+  } else if (outfit === "apron") {
+    attach(spine, buildApronStrapsData(kind), "apron");
+    attach(pelvis, buildApronBowData(), "apron");
+  } else {
+    attach(spine, buildDefaultTrimData(kind, p), "garmentTrim");
+  }
+}
 
 export function humanPalette(kind, accent, outfit) {
+  const mode = outfit ?? null;
   const shirt = new THREE.Color(accent);
-  if (outfit === "pajamas") shirt.lerp(new THREE.Color("#cedbff"), 0.55);
-  if (outfit === "coat") shirt.lerp(new THREE.Color("#355272"), 0.68);
+  if (mode === "pajamas") shirt.lerp(new THREE.Color("#b8d0ff"), 0.58);
+  if (mode === "coat") shirt.lerp(new THREE.Color("#2f4a69"), 0.72);
   const shirtHex = `#${shirt.getHexString()}`;
+  const cream = "#faf5ea";
   return {
+    outfit: mode,
     shirt: shirtHex,
-    pant: outfit === "pajamas" ? shirtHex : PANTS[kind] ?? "#3e5573",
-    shoe: outfit === "pajamas" ? hex(accent) : SHOES[kind] ?? "#8a5c42",
+    pant: mode === "pajamas" ? shirtHex : mode === "coat" ? PANTS[kind] ?? "#364559" : PANTS[kind] ?? "#3e5573",
+    shoe: mode === "pajamas" ? hex(accent) : mode === "coat" ? "#433128" : SHOES[kind] ?? "#8a5c42",
     skin: SKIN[kind] ?? "#fde0c8",
     hair: HAIR[kind] ?? "#3b2b25",
-    trim: outfit === "coat" || kind === "person_formal" || kind === "person_glasses" ? "#f8f3ea" : shade(shirtHex, 0.82),
-    longSleeve: LONG_SLEEVES.has(kind) || outfit === "coat" || outfit === "pajamas",
-    apron: outfit === "apron",
-    plain: outfit === "coat" || outfit === "pajamas",
+    trim: mode === "pajamas" || mode === "coat" ? "#f5ede0" : kind === "person_formal" || kind === "person_glasses" ? "#f8f3ea" : shade(shirtHex, 0.82),
+    stripe: mode === "pajamas" ? cream : null,
+    longSleeve: LONG_SLEEVES.has(kind) || mode === "coat" || mode === "pajamas",
+    apron: mode === "apron",
+    plain: mode === "coat" || mode === "pajamas",
   };
 }
 
@@ -232,49 +623,259 @@ const waistCut = [[B.pelvis, (x, y) => y - SPINE_Y], [B.spine]];
 export function humanBodyOps(kind, p) {
   const dress = kind === "person_cozy";
   const w = kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
+  const isPajamas = p.outfit === "pajamas";
+  const isCoat = p.outfit === "coat";
+  const isApron = Boolean(p.apron);
+  const cream = "#faf5ea";
+  const apronCloth = "#f6efe2";
+  const apronPocket = "#c96a48";
+  const apronStitch = "#a85234";
+  const denim = "#43688d";
+  const denimDark = "#345373";
+  const beltLeather = kind === "person_formal" ? "#262326" : "#5a3d2b";
+  const brass = "#e2b857";
+  const shirtDark = shade(p.shirt, 0.82);
   const shirtColor = (x, y, z, c) => {
+    const angle = Math.atan2(x, z);
     c.set(p.shirt);
-    if (p.apron && z > 0.01 && Math.abs(x) < 0.046 && y > 0.13 && y < 0.245) {
-      c.set("#f3eee4");
+    if (isPajamas) {
+      if (Math.cos(angle * 10) > 0.25) c.set(p.stripe ?? cream);
+      if (y > 0.244) c.set(p.trim);
+      if (z > 0.02 && Math.abs(x) < 0.0085 && y > 0.144 && y < 0.252) c.set(cream);
+      if (z > 0.02 && x > 0.015 && x < 0.044 && y > 0.195 && y < 0.222) {
+        c.set(y > 0.217 ? cream : shirtDark);
+      }
+      if (!dress && y < 0.146) {
+        c.set(Math.cos(angle * 10) > 0.25 ? (p.stripe ?? cream) : p.pant);
+      }
       return;
     }
-    if (!p.plain) {
-      if (kind === "person_formal" && z > 0 && y > 0.205 && Math.abs(x) < (y - 0.205) * 0.62) c.set("#fbf3e6");
-      if (kind === "person_formal" && z > 0 && y > 0.16 && y < 0.25 && Math.abs(x) < 0.0055 + (0.25 - y) * 0.05) c.set("#c74646");
-      if (kind === "person_maker" && z > 0.01 && ((Math.abs(x) < 0.04 && y < 0.215) || (Math.abs(Math.abs(x) - 0.03) < 0.007 && y >= 0.215))) c.set("#4f7398");
-      if (kind === "person_active" && Math.abs(Math.abs(x) - 0.05) < 0.006) c.set("#fbf3e6");
+    if (isCoat) {
+      if (z > 0.015 && y > 0.204 && Math.abs(x) < (y - 0.20) * 0.68) c.set(p.trim);
+      if (z > 0.01 && Math.abs(x) < 0.006 && y > 0.118 && y < 0.206) c.set("#1f2e40");
+      if (z > 0.005 && Math.abs(x) > 0.027 && Math.abs(x) < 0.059 && y > 0.135 && y < 0.152) c.set(shirtDark);
+      if (y > 0.118 && y < 0.128) c.set(shirtDark);
+      if (!dress && y < 0.118) c.set(p.pant);
+      return;
     }
-    if (!dress && y < 0.148) c.set(p.pant);
+
+    // Default garments (also show underneath apron sleeves, shoulders, and upper back)
+    if (kind === "person_casual") {
+      if (y > 0.244) c.set(shirtDark);
+      if (y >= 0.150 && y < 0.163) c.set(shirtDark);
+      if (z > 0.012 && Math.abs(x) < 0.044 && y > 0.163 && y < 0.194) c.set(shirtDark);
+      if (z > 0.02 && Math.abs(Math.abs(x) - 0.016) < 0.0058 && y > 0.205 && y < 0.248) c.set("#f6efe2");
+    } else if (kind === "person_cozy") {
+      if (Math.cos(angle * 18) > 0.48) c.multiplyScalar(0.92);
+      if (y > 0.242) c.set("#f6efe2");
+      if (y > 0.160 && y < 0.175) c.set("#a96b54");
+    } else if (kind === "person_glasses") {
+      if (z > 0.01 && y > 0.220 && Math.abs(x) < (y - 0.214) * 0.76) c.set("#faf5eb");
+      if (y >= 0.150 && y < 0.163) c.set(shirtDark);
+      if (z > 0.016 && x > 0.017 && x < 0.044 && y > 0.192 && y < 0.214) c.set(shirtDark);
+    } else if (kind === "person_formal") {
+      if (z > 0.005 && y > 0.205 && Math.abs(x) < (y - 0.205) * 0.64) c.set("#fbf3e6");
+      else if (z > 0.01 && y > 0.20 && y < 0.248 && Math.abs(Math.abs(x) - (y - 0.20) * 0.68) < 0.0085) c.set("#1f242c");
+      if (z > 0.005 && y > 0.16 && y < 0.25 && Math.abs(x) < 0.0055 + (0.25 - y) * 0.05) c.set("#c74646");
+      if (z > 0.014 && x > 0.022 && x < 0.046 && y > 0.208 && y < 0.219) c.set("#fbf3e6");
+      if (z > 0.014 && x > 0.028 && x < 0.040 && y > 0.219 && y < 0.225) c.set("#c74646");
+    } else if (kind === "person_active") {
+      if (y > 0.146 && y < 0.159) c.set(shirtDark);
+    } else if (kind === "person_classic") {
+      if (y > 0.242) c.set("#f6efe2");
+      if (z > 0.015 && Math.abs(x) < 0.013 && y > 0.154 && y < 0.248) c.set(shirtDark);
+      if (z > 0.01 && Math.abs(x) > 0.026 && Math.abs(x) < 0.052 && y > 0.166 && y < 0.174) c.set(shirtDark);
+    } else if (kind === "person_relaxed") {
+      if (Math.sin(y * 165) > 0.58 && y > 0.158 && y < 0.242) c.set("#f5ede0");
+      if (y > 0.242) c.set("#f5ede0");
+      if (y > 0.146 && y < 0.158) c.set("#d9ccb8");
+    } else if (kind === "person_maker") {
+      if (z > 0.008 && ((Math.abs(x) < 0.044 && y < 0.216) || (Math.abs(Math.abs(x) - 0.032) < 0.008 && y >= 0.212))) c.set(denim);
+      else if (z <= 0.008 && Math.abs(Math.abs(x) - 0.032) < 0.008 && y > 0.160) c.set(denim);
+      if (z > 0.014 && Math.abs(x) < 0.024 && y > 0.176 && y < 0.205) c.set(denimDark);
+      if (y > 0.144 && y < 0.156) c.set(denim);
+    }
+
+    if (!dress && y < 0.152) {
+      if (y >= 0.142 && kind !== "person_active" && kind !== "person_relaxed" && kind !== "person_maker") {
+        c.set(z > 0.02 && Math.abs(x) < 0.011 ? brass : beltLeather);
+      } else {
+        c.set(p.pant);
+      }
+    }
+
+    // Apron wraps over torso front, waist, lower skirt, and back straps
+    if (isApron) {
+      const shoulderStrap = Math.abs(Math.abs(x) - 0.035) < 0.0095 && (y >= 0.232 || (z < -0.008 && y > 0.164));
+      const bib = z > 0.006 && Math.abs(x) < 0.052 && y > 0.158 && y < 0.244;
+      const skirt = y > 0.115 && y <= 0.164 && z > -0.026;
+      const waistband = y > 0.155 && y < 0.172;
+      if (bib || skirt || waistband || shoulderStrap) c.set(apronCloth);
+      if (z > 0.014 && Math.abs(x) < 0.032 && y > 0.128 && y < 0.156) {
+        c.set(y > 0.151 ? apronStitch : apronPocket);
+      }
+    }
   };
   const ops = [
     { op: "add", f: squash(cone([0, 0.13, 0], [0, 0.255, 0], 0.074 * w, 0.054 * w), [0, 0.19, 0], 1, 1, 0.84), group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
-    { op: "add", f: ellipsoid(0, 0.15, 0, 0.068 * w, 0.04, 0.056), k: 0.02, group: TORSO, bone: B.pelvis, color: dress ? p.shirt : p.pant },
-    { op: "add", f: cone([0, 0.255, 0], [0, 0.292, 0], 0.036, 0.031), k: 0.012, group: TORSO, bone: B.spine, color: p.trim },
+    { op: "add", f: ellipsoid(0, 0.15, 0, 0.072 * w, 0.044, 0.058), k: 0.02, group: TORSO, bone: B.pelvis, color: (x, y, z, c) => {
+      if (isCoat && y > 0.114) { shirtColor(x, y, z, c); return; }
+      if (isApron || dress) { shirtColor(x, y, z, c); return; }
+      c.set(p.pant);
+    } },
+    { op: "add", f: cone([0, 0.25, 0], [0, 0.285, 0], 0.027, 0.024), k: 0.012, group: TORSO, bone: B.spine, color: isApron ? p.skin : p.trim },
   ];
-  if (dress) {
+
+  // Layered 3D SDF garment silhouettes clipped flat at their bottom hem so rounded cone
+  // endcaps never balloon down onto the legs or bleed colors across thighs.
+  const clipBottom = (f, yMin, k = 0.006) => (x, y, z) => smax(f(x, y, z), yMin - y, k);
+  const clipTopBottom = (f, yMin, yMax, k = 0.006) => (x, y, z) => smax(smax(f(x, y, z), yMin - y, k), y - yMax, k);
+
+  if (isCoat) {
+    const coatShell = clipTopBottom(squash(cone([0, 0.114, 0], [0, 0.224, 0], 0.08 * w, 0.064 * w), [0, 0.18, 0], 1, 1, 0.87), 0.114, 0.226, 0.016);
+    ops.push(
+      { op: "add", f: coatShell, k: 0.005, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+      { op: "add", f: ellipsoid(-0.044 * w, 0.144, 0.048 * w, 0.022, 0.013, 0.012), k: 0.004, group: TORSO, bone: B.pelvis, color: shirtDark },
+      { op: "add", f: ellipsoid(0.044 * w, 0.144, 0.048 * w, 0.022, 0.013, 0.012), k: 0.004, group: TORSO, bone: B.pelvis, color: shirtDark },
+    );
+  } else if (isPajamas) {
+    const pjShell = clipTopBottom(squash(cone([0, 0.146, 0], [0, 0.224, 0], 0.074 * w, 0.061 * w), [0, 0.195, 0], 1, 1, 0.84), 0.146, 0.226, 0.016);
+    ops.push(
+      { op: "add", f: pjShell, k: 0.005, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+    );
+  } else if (dress) {
     const skirt = squash(cone([0, 0.205, -0.004], [0, 0.078, -0.004], 0.058, 0.094), [0, 0.14, -0.004], 1, 1, 0.8);
-    ops.push({ op: "add", f: (x, y, z) => smax(skirt(x, y, z), 0.07 - y, 0.01), k: 0.014, group: TORSO, bone: B.pelvis, color: shirtColor });
+    ops.push(
+      { op: "add", f: (x, y, z) => smax(skirt(x, y, z), 0.07 - y, 0.01), k: 0.014, group: TORSO, bone: B.pelvis, color: shirtColor },
+      { op: "add", f: ellipsoid(0, 0.168, -0.002, 0.079, 0.011, 0.064), k: 0.005, group: TORSO, bone: B.pelvis, color: isApron ? apronCloth : "#a96b54" },
+    );
+  } else if (kind === "person_formal") {
+    const blazerShell = clipTopBottom(squash(cone([0, 0.132, 0], [0, 0.224, 0], 0.074 * w, 0.061 * w), [0, 0.19, 0], 1, 1, 0.82), 0.132, 0.226, 0.016);
+    ops.push(
+      { op: "add", f: blazerShell, k: 0.005, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+    );
+  } else {
+    const shirtShell = clipTopBottom(squash(cone([0, 0.154, 0], [0, 0.224, 0], 0.072 * w, 0.06 * w), [0, 0.20, 0], 1, 1, 0.81), 0.154, 0.226, 0.016);
+    ops.push(
+      { op: "add", f: shirtShell, k: 0.004, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor },
+    );
+    if (kind === "person_casual" && !isApron) {
+      ops.push(
+        { op: "add", f: ellipsoid(0, 0.176, 0.046, 0.043, 0.019, 0.013), k: 0.003, group: TORSO, bone: B.pelvis, color: shirtDark },
+        { op: "add", f: ellipsoid(0, 0.157, 0, 0.079, 0.009, 0.062), k: 0.003, group: TORSO, bone: B.pelvis, color: shirtDark },
+      );
+    }
+    if (kind === "person_maker" && !isApron) {
+      ops.push(
+        { op: "add", f: ellipsoid(0, 0.184, 0.046, 0.044, 0.035, 0.014), k: 0.004, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: denim },
+      );
+    }
+  }
+
+  if (isApron) {
+    const apronSkirt = clipTopBottom(
+      squash(cone([0, 0.118, 0.006], [0, 0.168, 0.004], 0.084 * w, 0.079 * w), [0, 0.142, 0.005], 1, 1, 0.85),
+      0.118, 0.170, 0.005
+    );
+    ops.push(
+      { op: "add", f: ellipsoid(0, 0.202, 0.047, 0.051, 0.043, 0.017), k: 0.004, group: TORSO, bone: B.spine, color: apronCloth },
+      { op: "add", f: apronSkirt, k: 0.004, group: TORSO, bone: B.pelvis, color: (x, y, z, c) => {
+        if (z > 0.014 && Math.abs(x) < 0.032 && y > 0.128 && y < 0.156) c.set(y > 0.151 ? apronStitch : apronPocket);
+        else c.set(z > -0.024 || y > 0.155 ? apronCloth : p.pant);
+      } },
+      { op: "add", f: ellipsoid(0, 0.164, 0, 0.083 * w, 0.010, 0.068), k: 0.004, group: TORSO, bone: B.pelvis, color: apronCloth },
+      { op: "add", f: ellipsoid(0, 0.140, 0.064, 0.032, 0.016, 0.012), k: 0.004, group: TORSO, bone: B.pelvis, color: (x, y, z, c) => c.set(y > 0.150 ? apronStitch : apronPocket) },
+    );
+  }
+  // Shoulders roll from the collar down into the sleeves instead of ending in a flat ledge.
+  ops.push({ op: "add", f: ellipsoid(0, 0.206, 0, 0.068 * w, 0.056, 0.052 * w), k: 0.02, group: TORSO, bone: B.spine, color: shirtColor });
+  for (const op of ops) {
+    if (op.group !== TORSO || op.op !== "add") continue;
+    op.f = slimmed(op.f);
+    if (typeof op.color === "function") { const paint = op.color; op.color = (x, y, z, c) => paint(x / SLIM_X, y > 0.226 ? y - 0.012 * Math.min(1, (y - 0.226) / 0.008) : y, z / SLIM_Z, c); }
+    // (the collar bands keep to the neck, not the rounded shoulder roll above the old flat top)
   }
   // A flat seat so a sitter rests on the hip line instead of sinking into the chair.
   ops.push({ op: "sub", f: (x, y) => y - (dress ? 0.07 : 0.112), k: 0.01 });
+  const isShorts = kind === "person_active" && !p.plain;
   for (const s of [-1, 1]) {
     const side = s < 0 ? 0 : 1;
     const hip = B.hip[side], knee = B.knee[side], shoulder = B.shoulder[side], elbow = B.elbow[side];
     const kneeCut = [[hip, (x, y) => KNEE_Y - y], [knee]];
     const elbowCut = [[shoulder, (x, y) => armT(x, y) - ELBOW_T], [elbow]];
-    const foreColor = (x, y, z, c) => c.set(!p.longSleeve ? p.skin : armT(x, y) > 0.071 ? p.trim : p.shirt);
+    const legColor = (x, y, z, c) => {
+      if (isShorts && y < 0.095) { c.set(p.skin); return; }
+      c.set(p.pant);
+      if (isPajamas) {
+        const legAngle = Math.atan2(x - s * HIP_X, z);
+        if (Math.cos(legAngle * 8) > 0.28) c.set(p.stripe ?? cream);
+        if (y > 0.049 && y < 0.063) c.set(p.trim);
+      } else if (kind === "person_maker" && !p.plain && y > 0.050 && y < 0.064) {
+        c.set("#f2e8d8");
+      }
+    };
+    const armColor = (x, y, z, c) => {
+      if (isPajamas) {
+        const t = armT(x, y);
+        if (t > 0.065) { c.set(p.trim); return; }
+        c.set(Math.sin(t * 220) > 0.35 ? (p.stripe ?? cream) : p.shirt);
+        return;
+      }
+      c.set(p.shirt);
+    };
+    const foreColor = (x, y, z, c) => {
+      const t = armT(x, y);
+      if (isPajamas) {
+        c.set(t > 0.065 ? p.trim : Math.sin(t * 220) > 0.35 ? (p.stripe ?? cream) : p.shirt);
+        return;
+      }
+      if (isCoat) {
+        c.set(t > 0.063 ? p.trim : p.shirt);
+        return;
+      }
+      if (!p.longSleeve) {
+        c.set(kind === "person_active" && t > 0.044 && t < 0.052 ? "#fbf3e6" : p.skin);
+        return;
+      }
+      c.set(t > 0.067 ? shirtDark : p.shirt);
+    };
+
+    if (isShorts) {
+      ops.push(
+        { op: "add", f: clipBottom(cone([s * 0.029, LEG_TOP[1], LEG_TOP[2]], [s * 0.038, 0.095, 0.002], 0.031, 0.029), 0.093, 0.004), k: 0.006, group: hip, bone: hip, color: legColor },
+        { op: "add", f: cone([s * 0.039, 0.095, 0.002], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.019, 0.018), k: 0.004, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: p.skin },
+      );
+    } else {
+      ops.push(
+        { op: "add", f: clipBottom(cone([s * 0.029, LEG_TOP[1], LEG_TOP[2]], [s * 0.036, 0.058, 0.003], 0.028, 0.0225), 0.056, 0.004), k: 0.006, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: legColor },
+        { op: "add", f: cone([s * 0.037, 0.058, 0.003], [s * 0.037, 0.040, LEG_FOOT[2]], 0.019, 0.0185), k: 0.003, group: hip, bone: knee, color: isPajamas ? p.pant : p.shoe },
+        { op: "add", f: ellipsoid(s * 0.037, 0.064, 0.003, 0.025, 0.0065, 0.025), k: 0.003, group: hip, bone: knee, color: legColor },
+      );
+    }
     ops.push(
-      { op: "add", f: cone([s * LEG_TOP[0], LEG_TOP[1], LEG_TOP[2]], [s * LEG_FOOT[0], LEG_FOOT[1], LEG_FOOT[2]], 0.034, 0.032), k: 0.012, group: hip, bones: kneeCut, seam: JOINT_SEAM, color: (x, y, z, c) => c.set(kind === "person_active" && y < 0.088 ? p.skin : p.pant) },
-      { op: "add", f: ellipsoid(s * 0.041, 0.022, 0.018, 0.033, 0.024, 0.05), k: 0.008, group: hip, bone: knee, color: p.shoe },
-      { op: "add", f: cone([s * 0.066, 0.246, 0], bindPoint(s, ELBOW_T), 0.029, 0.027), k: 0.01, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: p.shirt },
-      { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), 0.027, 0.026), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
-      { op: "add", f: sphere(...bindPoint(s, HAND_T, HAND_Z), 0.028), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
+      { op: "add", f: ellipsoid(s * 0.04, 0.02, 0.014, 0.026, 0.021, 0.044), k: 0.004, group: hip, bone: knee, color: p.shoe },
+      { op: "add", f: ellipsoid(s * 0.04, 0.028, -0.004, 0.023, 0.02, 0.026), k: 0.008, group: hip, bone: knee, color: p.shoe },
+    );
+    if (!p.longSleeve) {
+      ops.push(
+        { op: "add", f: cone([s * 0.058, 0.222, 0], bindPoint(s, ELBOW_T), 0.025, 0.023), k: 0.007, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: armColor },
+        { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), 0.0175, 0.017), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
+      );
+    } else {
+      const rUp = isCoat ? 0.026 : 0.024;
+      const rLow = isCoat ? 0.024 : 0.022;
+      ops.push(
+        { op: "add", f: cone([s * 0.058, 0.222, 0], bindPoint(s, ELBOW_T), rUp, rLow), k: 0.008, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: armColor },
+        { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), rLow, rLow - 0.001), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
+        { op: "add", f: sphere(...bindPoint(s, 0.072, 0.003), isCoat ? 0.026 : 0.0235), k: 0.004, group: shoulder, bone: elbow, color: isPajamas || isCoat ? p.trim : foreColor },
+      );
+    }
+    ops.push(
+      { op: "add", f: sphere(...bindPoint(s, HAND_T - 0.002, HAND_Z), 0.0205), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
+      { op: "add", f: sphere(...bindPoint(s, HAND_T - 0.008, HAND_Z + 0.014), 0.0085), k: 0.006, group: shoulder, bone: elbow, color: p.skin },
     );
   }
-  ops.push({ op: "paint", f: (x, y) => y - 0.0055, color: kind === "person_formal" ? "#151619" : "#f1e7d6" });
-  if ((kind === "person_classic" || kind === "person_cozy") && !p.plain) {
-    for (const by of [0.235, 0.205, 0.175]) ops.push({ op: "paint", f: sphere(0, by, 0.0625, 0.0066), color: "#fbf3e6" });
-  }
+  ops.push({ op: "paint", f: (x, y) => y - 0.007, color: kind === "person_formal" && !p.plain ? "#151619" : "#f1e7d6" });
   return ops;
 }
 
@@ -287,57 +888,6 @@ export function humanHeadOps(skin) {
     { op: "add", f: ellipsoid(0.12, -0.014, 0, 0.018, 0.026, 0.016), k: 0.014, color: skin },
     { op: "add", f: ellipsoid(0, -0.026, 0.097, 0.0105, 0.0085, 0.0075), k: 0.01, color: skin },
   ];
-}
-
-function hairOps(style, color) {
-  const base = new THREE.Color(color);
-  const hairColor = (x, y, z, c) => c.copy(base).multiplyScalar(0.9 + 0.1 * smooth(-0.06, 0.1, y));
-  const add = (f, k, c = hairColor) => ({ op: "add", f, k, color: c });
-  const face = (k = 0.014) => ({ op: "sub", f: ellipsoid(0, -0.052, 0.066, 0.102, 0.086, 0.09), k });
-  const nape = (cut) => ({ op: "sub", f: (x, y, z) => y - cut + Math.max(0, -z) * 0.65, k: 0.02 });
-  const ops = [add(ellipsoid(0, 0.016, -0.006, 0.128, 0.117, 0.113), 0)];
-  if (style === "spiky") {
-    ops.push(nape(-0.04), face());
-    for (const [x, tilt] of [[-0.066, -0.012], [-0.034, -0.004], [0, 0.003], [0.034, 0.01], [0.064, 0.016]]) ops.push(add(cone([x * 0.9, 0.08, 0.07], [x + tilt, 0.036, 0.104], 0.02, 0.006), 0.012));
-    ops.push(add(cone([0, 0.1, -0.025], [-0.022, 0.134, -0.058], 0.028, 0.006), 0.022), add(cone([0.03, 0.094, -0.05], [0.046, 0.122, -0.088], 0.024, 0.005), 0.022));
-  } else if (style === "bob") {
-    ops.push(nape(-0.085), face(0.012));
-    ops.push(add(ellipsoid(-0.1, -0.045, -0.008, 0.044, 0.068, 0.08), 0.04), add(ellipsoid(0.1, -0.045, -0.008, 0.044, 0.068, 0.08), 0.04), add(ellipsoid(0, -0.035, -0.055, 0.11, 0.072, 0.075), 0.04));
-    for (const x of [-0.064, -0.032, 0, 0.032, 0.064]) ops.push(add(cone([x * 0.92, 0.08, 0.075], [x, 0.034, 0.104], 0.019, 0.013), 0.012));
-    ops.push({ op: "sub", f: (x, y) => y + 0.088, k: 0.01 });
-  } else if (style === "swoop" || style === "slick") {
-    ops.push(nape(-0.035), face(0.016));
-    const big = style === "swoop";
-    ops.push(add(cone([-0.074, 0.088, 0.055], [0.058, big ? 0.046 : 0.058, 0.1], big ? 0.04 : 0.032, big ? 0.016 : 0.012), 0.02));
-    ops.push(add(cone([0.07, 0.07, 0.05], [0.094, 0.03, 0.065], 0.026, 0.012), 0.02));
-  } else if (style === "bun") {
-    ops.push(nape(-0.06), face(0.014));
-    ops.push(add(cone([-0.07, 0.085, 0.06], [0, 0.05, 0.1], 0.034, 0.016), 0.018), add(cone([0.07, 0.085, 0.06], [0, 0.05, 0.1], 0.034, 0.016), 0.018));
-    ops.push(add(sphere(0, 0.108, -0.072, 0.047), 0.02));
-    ops.push({ op: "paint", f: (x, y, z) => Math.abs(Math.hypot(y - 0.09, z + 0.055) - 0.05) - 0.006 + Math.max(0, Math.abs(x) - 0.06), color: "#f6efe2" });
-  } else if (style === "long") {
-    ops.push(face(0.014));
-    for (const s of [-1, 1]) ops.push(add(cone([s * 0.092, 0.03, -0.01], [s * 0.088, -0.17, -0.03], 0.052, 0.034), 0.04));
-    ops.push(add(ellipsoid(0, -0.08, -0.06, 0.112, 0.13, 0.062), 0.04));
-    for (const x of [-0.06, -0.02, 0.025, 0.065]) ops.push(add(cone([x * 0.9, 0.08, 0.075], [x * 1.05, 0.036, 0.103], 0.02, 0.012), 0.012));
-    ops.push({ op: "sub", f: (x, y) => y + 0.19, k: 0.012 });
-    ops.push({ op: "sub", f: ellipsoid(0, -0.17, 0.03, 0.07, 0.07, 0.07), k: 0.02 });
-  } else if (style === "pony") {
-    ops.push(nape(-0.05), face());
-    for (const [x, tilt] of [[-0.05, -0.01], [-0.017, 0], [0.017, 0.006], [0.05, 0.012]]) ops.push(add(cone([x * 0.9, 0.082, 0.072], [x + tilt, 0.04, 0.103], 0.022, 0.008), 0.012));
-    ops.push(add(cone([0, 0.06, -0.112], [0, -0.012, -0.15], 0.03, 0.011), 0.014));
-    ops.push({ op: "paint", f: (x, y, z) => Math.abs(y - 0.064 - z * 0.42) - 0.0085, color: "#f26d5b" });
-  } else if (style === "hat") {
-    const hat = "#eec24e";
-    ops.length = 0;
-    ops.push(add(ellipsoid(-0.098, -0.02, -0.02, 0.032, 0.05, 0.07), 0), add(ellipsoid(0.098, -0.02, -0.02, 0.032, 0.05, 0.07), 0.01), add(ellipsoid(0, -0.02, -0.07, 0.09, 0.055, 0.045), 0.02));
-    ops.push(face(0.012));
-    ops.push(add(ellipsoid(0, 0.03, -0.004, 0.13, 0.116, 0.124), 0.01, hat));
-    ops.push({ op: "sub", f: (x, y, z) => y - 0.012 + Math.max(0, -z) * 0.4, k: 0.006 });
-    ops.push(add(squash(ellipsoid(0, 0.016, 0.062, 0.122, 0.04, 0.095), [0, 0.016, 0.062], 1, 0.28, 1), 0.006, shade(hat, 0.92)));
-    ops.push(add(sphere(0, 0.146, -0.004, 0.012), 0.006, shade(hat, 0.88)));
-  }
-  return ops.map((o) => (o.f ? { ...o, f: grow(o.f, 1.05) } : o));
 }
 
 export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
@@ -372,7 +922,7 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   // sinking into the floor.
   rig.soles = Array.from({ length: 9 }, (_, i) => {
     const a = Math.PI * (i / 8);
-    return [0.022 - 0.0252 * Math.sin(a), 0.018 + 0.0525 * Math.cos(a)];
+    return [0.02 - 0.0231 * Math.sin(a), 0.014 + 0.0462 * Math.cos(a)];
   });
   for (const s of [-1, 1]) {
     const hip = joint(pelvis, "hip", s * HIP_X, 0, 0);
@@ -391,15 +941,16 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
 
   const headOps = humanHeadOps(p.skin);
   const headField = fieldOf(headOps);
-  const hairShape = hairOps(style, p.hair);
   const bodyOps = humanBodyOps(kind, p);
-  const bodySurface = surfaceFor(`human-body|v3|${kind}|${quality}`, () => surfaceOf(bodyOps, {
+  const outfitKey = outfit ?? "default";
+  const bodySurface = surfaceFor(`human-body|v4|${kind}|${outfitKey}|${quality}`, () => surfaceOf(bodyOps, {
     bounds: [-0.19, -0.02, -0.095, 0.19, 0.34, 0.105], cell, boneCount: HUMAN_BONES.length, boneBlend: 0.006,
     occluder: (x, y, z) => headField(x, y - HEAD_Y, z),
   }));
-  const bodyColors = colorsFor(`human-body|v3|${kind}|${quality}|${JSON.stringify(p)}`, () => paintSurface(bodySurface, bodyOps));
-  const body = skinTo(ctx, surfaceGeometry(bodySurface, bodyColors), [bodyRoot, pelvis, spine, ...rig.legs, ...rig.knees, ...rig.arms, ...rig.elbows], clay(ctx));
+  const bodyColors = colorsFor(`human-body|v4|${kind}|${outfitKey}|${quality}|${JSON.stringify(p)}`, () => smoothColors(bodySurface, paintSurface(bodySurface, bodyOps), 1, 0.4));
+  const body = skinTo(ctx, surfaceGeometry(bodySurface, bodyColors), [bodyRoot, pelvis, spine, ...rig.legs, ...rig.knees, ...rig.arms, ...rig.elbows], clay(ctx, 0.66, 0.12, 1.0));
   g.add(body.mesh);
+  addOutfitAccessory(ctx, kind, outfit, p, spine, pelvis);
   g.updateMatrixWorld(true);
   body.bind();
   for (const [index, arm] of rig.arms.entries()) arm.rotation.z = rig.restSplay[index];
@@ -408,66 +959,15 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
   const head = joint(spine, "head", 0, HEAD_Y - SPINE_Y, 0);
   rig.head = head;
 
-  // The face: cheeks and blush are painted into the head colors.
-  const headPaint = [...headOps];
-  for (const s of [-1, 1]) {
-    const bx = s * 0.068, by = -0.03;
-    headPaint.push({ op: "paint", f: sphere(bx, by, frontZ(headField, bx, by), 0.012), soft: 0.006, strength: 0.55, color: "#f39a96" });
-  }
-  const headSurface = surfaceFor(`human-head|${style}|${quality}`, () => surfaceOf(headOps, {
-    bounds: [-0.16, -0.14, -0.13, 0.16, 0.14, 0.13], cell: cell * 1.25, occluder: fieldOf(hairShape),
-  }));
-  const headMesh = new THREE.Mesh(surfaceGeometry(headSurface, colorsFor(`human-head|${style}|${quality}|${p.skin}`, () => paintSurface(headSurface, headPaint))), clay(ctx));
-  headMesh.castShadow = true;
-  headMesh.receiveShadow = true;
-  head.add(headMesh);
-
-  // Hair, with a sprout, ponytail or glasses joined into the same mesh.
-  const hairKey = `human-hair|${kind}|${quality}`;
-  const hairParts = surfaceFor(hairKey, () => {
-    const parts = [{ ops: hairShape, surface: surfaceOf(hairShape, {
-      bounds: [-0.18, style === "long" ? -0.23 : -0.13, style === "pony" ? -0.20 : -0.17, 0.18, 0.2, style === "hat" ? 0.18 : 0.15], cell: cell * 1.3, aoScale: 0.7,
-    }) }];
-    if (style === "spiky" || style === "bob") {
-      const sprout = [
-        { op: "add", f: cone([0.004, 0.118, 0], [0.006, 0.144, 0.006], 0.006, 0.0045), color: p.hair },
-        { op: "add", f: cone([0.006, 0.144, 0.006], [-0.012, 0.162, 0.022], 0.0045, 0.0015), k: 0.004, color: p.hair },
-      ];
-      parts.push({ ops: sprout, surface: surfaceOf(sprout, { bounds: [-0.03, 0.1, -0.015, 0.025, 0.175, 0.035], cell: 0.0024 }) });
-    }
-    if (kind === "person_glasses") {
-      const frame = "#5e4535";
-      const glasses = [
-        { op: "add", f: torus(-EYE.x, EYE.y - 0.002, 0.104, 0.029, 0.0028), color: frame },
-        { op: "add", f: torus(EYE.x, EYE.y - 0.002, 0.104, 0.029, 0.0028), color: frame },
-        { op: "add", f: cone([-0.016, EYE.y + 0.004, 0.106], [0.016, EYE.y + 0.004, 0.106], 0.0026), color: frame },
-      ];
-      parts.push({ ops: glasses, surface: surfaceOf(glasses, { bounds: [-0.08, -0.05, 0.094, 0.08, 0.025, 0.114], cell: 0.0026 }) });
-    }
-    return parts;
+  // Face, drawn eyes, mouth and soft hair (cute-head.js), baked into the head joint's frame.
+  buildCuteHead({
+    head, rig, kind, style, skin: p.skin, hair: p.hair, quality, cached: surfaceFor,
+    mats: {
+      vc: (rough) => material(`cute-vc|${rough}`, () => new THREE.MeshStandardMaterial({ color: "#ffffff", vertexColors: true, roughness: rough, metalness: 0, side: THREE.DoubleSide }), ctx),
+      plain: (color, rough) => plainMat(ctx, color, rough),
+      hair: () => clay(ctx, 0.48, 0.12),
+    },
   });
-  const hairSurface = surfaceFor(`${hairKey}|joined`, () => joinSurfaces(hairParts.map((part) => part.surface)));
-  const hairColors = colorsFor(`${hairKey}|${p.hair}`, () => {
-    const list = hairParts.map((part) => paintSurface(part.surface, part.ops));
-    const out = new Float32Array(list.reduce((n, c) => n + c.length, 0));
-    let offset = 0;
-    for (const c of list) { out.set(c, offset); offset += c.length; }
-    return out;
-  });
-  const hairMesh = new THREE.Mesh(surfaceGeometry(hairSurface, hairColors), clay(ctx, 0.52, 0.12));
-  hairMesh.castShadow = true;
-  hairMesh.receiveShadow = true;
-  hairMesh.userData.ignoreSleepBounds = true;
-  head.add(hairMesh);
-
-  for (const s of [-1, 1]) {
-    const x = s * EYE.x;
-    addBeadEye(ctx, head, rig.eyes, x, EYE.y, frontZ(headField, x, EYE.y) - EYE.r * 0.32, EYE.r, "#1a1311", quality);
-  }
-  const mouthY = -0.054, mz = frontZ(headField, 0, mouthY) + 0.0012;
-  const smile = new THREE.Mesh(curveGeo([[-0.013, mouthY + 0.0035, mz - 0.0015], [0, mouthY - 0.002, mz + 0.001], [0.013, mouthY + 0.0035, mz - 0.0015]], 0.0021), plainMat(ctx, "#a86157", 0.7));
-  head.add(smile);
-  rig.smile = smile;
 }
 
 // ------------------------------------------------------------------ pets
