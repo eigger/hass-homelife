@@ -75,7 +75,7 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }) {
+export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }, ctx = null) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -92,7 +92,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     prop.userData.served = activity === "snack";
   } else if (activity === "shared_clear") {
     part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
-    prop.add(buildCup({ lid: false }));
+    prop.add(buildCup({ lid: false, ctx }));
   } else if (activity === "shared_console") {
     part(new THREE.BoxGeometry(0.14, 0.028, 0.06), "#2f3749", 0, 0, 0);
     for (const side of [-1, 1]) {
@@ -135,7 +135,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (activity === "drink" || (activity === "coffee" && coffeeStage === "sip")) {
     // The cup is carried from the machine to the seat and sipped from.
-    prop.add(buildCup());
+    prop.add(buildCup({ ctx }));
   } else if (activity === "mirror" && (mirrorStep ?? "brush") === "brush") {
     // A hairbrush: wooden handle, a flat head with a row of bristles.
     part(new THREE.CylinderGeometry(0.0085, 0.0105, 0.075, 10), "#8a5a35", 0, 0, 0);
@@ -582,7 +582,7 @@ export class SceneCharacterMethods {
       built.mealKind = validMeal ? member.meal_kind : null;
       built.filling = filling && validLeisure;
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
-        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember);
+        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this);
       }
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);

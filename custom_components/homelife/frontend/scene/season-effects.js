@@ -34,26 +34,50 @@ function show(points, count) {
 }
 
 export function updateSeasonEffects(scene, dt, motion) {
-  const { petals, dust, season, weather, quality, bounds, daylight, morning } = scene;
+  const { petals, petalsAlt, dust, season, weather, quality, bounds, daylight, morning } = scene;
   if (!petals) return;
   const high = quality === "high";
   const dry = !["snow", "rain"].includes(weather.motion) && !["snow", "rain"].includes(weather.sky);
   const enabled = Boolean(scene._lastRoom) && quality !== "low" && dry && motion;
   const time = scene.moteTime = (scene.moteTime ?? 0) + (enabled ? THREE.MathUtils.clamp(dt, 0, 0.1) : 0);
   const leaves = season === "autumn";
-  const count = enabled && daylight && (leaves || season === "spring") ? (high ? 32 : 16) : 0;
-  const pos = show(petals, count);
-  if (count) {
-    petals.material.map = leaves ? scene.kit.texLeaf : scene.kit.texPetal;
-    petals.material.color.set(leaves ? "#e59843" : "#ffb9ca");
-    petals.material.size = leaves ? 0.19 : 0.16;
+  const totalCount = enabled && daylight && (leaves || season === "spring") ? (high ? 32 : 16) : 0;
+  const altCount = leaves && petalsAlt ? Math.floor(totalCount / 2) : 0;
+  const primaryCount = totalCount - altCount;
+
+  const placeMotes = (points, count, startIndex, texture, colorHex, size) => {
+    const pos = show(points, count);
+    if (!count) return;
+    points.material.map = texture;
+    points.material.color.set(colorHex);
+    points.material.size = size;
     for (let i = 0; i < count; i++) {
-      const phase = i * 2.4 + time;
-      const x = (i % 2 ? 1 : -1) * (bounds.width / 2 - 0.49) + 0.16 * Math.sin(phase);
-      const z = bounds.baseZ + ((i * 0.618 % 1) - 0.5) * (bounds.depth - 0.6);
-      pos.setXYZ(i, x, 1.32 * (1 - ((i * 0.37 + time * 0.17) % 1)), z + 0.09 * Math.cos(phase));
+      const idx = startIndex + i;
+      const phase = idx * 2.4 + time;
+      const x = (idx % 2 ? 1 : -1) * (bounds.width / 2 - 0.49) + 0.16 * Math.sin(phase);
+      const z = bounds.baseZ + ((idx * 0.618 % 1) - 0.5) * (bounds.depth - 0.6);
+      pos.setXYZ(i, x, 1.32 * (1 - ((idx * 0.37 + time * 0.17) % 1)), z + 0.09 * Math.cos(phase));
     }
     pos.needsUpdate = true;
+  };
+
+  placeMotes(
+    petals,
+    primaryCount,
+    0,
+    leaves ? scene.kit.texLeaf : scene.kit.texPetal,
+    leaves ? "#e59843" : "#ffb9ca",
+    leaves ? 0.19 : 0.16,
+  );
+  if (petalsAlt) {
+    placeMotes(
+      petalsAlt,
+      altCount,
+      primaryCount,
+      scene.kit.texLeafAlt ?? scene.kit.texLeaf,
+      "#d6733b",
+      0.18,
+    );
   }
 
   let n = 0;
@@ -79,8 +103,18 @@ export function updateSeasonEffects(scene, dt, motion) {
   for (const frost of scene.frostPanes) frost.visible = high && season === "winter";
 }
 
-export function addFrost(glass) {
-  const frost = new THREE.Mesh(glass.geometry, new THREE.ShaderMaterial({
+function makeFrostMaterial(texFrost) {
+  if (texFrost) {
+    return new THREE.MeshBasicMaterial({
+      map: texFrost,
+      color: "#abdcff",
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+  }
+  return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: `varying vec2 vUv;
       void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
@@ -91,7 +125,20 @@ export function addFrost(glass) {
         gl_FragColor = vec4(.67, .86, 1., .42 * (1. - smoothstep(.02, .12, d)));
         #include <colorspace_fragment>
       }`,
-  }));
+  });
+}
+
+export function syncFrostPane(frost, texFrost) {
+  if (!frost || !texFrost) return false;
+  if (frost.material?.isMeshBasicMaterial && frost.material.map === texFrost) return false;
+  const prev = frost.material;
+  frost.material = makeFrostMaterial(texFrost);
+  prev?.dispose?.();
+  return true;
+}
+
+export function addFrost(glass, texFrost = null) {
+  const frost = new THREE.Mesh(glass.geometry, makeFrostMaterial(texFrost));
   frost.visible = false;
   frost.raycast = () => {};
   glass.add(frost);

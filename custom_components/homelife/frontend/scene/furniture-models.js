@@ -624,13 +624,15 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
 
   // The cup stands under the spout only while coffee is brewing.
   const cupZ = bodyZ + bodyD / 2 + 0.065;
-  const cup = buildCup({ lid: false });
+  const cup = buildCup({ lid: false, ctx });
   cup.position.set(0, 0.012 + 0.04, cupZ);
   cup.visible = false;
+  cup.userData.preserveOnGlbSwap = true;
   g.add(cup);
 
   const steam = new THREE.Group();
   steam.visible = false;
+  steam.userData.preserveOnGlbSwap = true;
   g.add(steam);
   const puffs = [];
   for (let i = 0; i < 3; i++) {
@@ -645,6 +647,7 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx.breezeFX?.push(...puffs);
 
   const setBrewing = (on) => {
+    g.userData.lastBrewing = Boolean(on);
     cup.visible = Boolean(on);
     steam.visible = Boolean(on);
     lampMat.color.set(on ? "#ffb347" : "#3a3030");
@@ -738,6 +741,7 @@ function buildPetBowl(ctx, g, targetW, targetD, ghost) {
   const baseY = 0.018;
   const setLevel = (fraction) => {
     const level = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 1;
+    g.userData.lastBowlLevel = level;
     food.visible = level > 0.01;
     const height = Math.max(0.006, level * BOWL_FOOD_MAX);
     food.scale.set(1, height, 1);
@@ -927,10 +931,12 @@ function buildToilet(ctx, g, w, d) {
     addMesh(flush, new THREE.SphereGeometry(0.024, 10, 8), china, x, x ? 0.365 : 0.4, z);
   }
   flush.visible = false;
+  flush.userData.preserveOnGlbSwap = true;
   g.add(flush);
   return {
     ...bathroomAnchors(w, d), height: 0.745,
     setToiletState(state) {
+      g.userData.lastToiletState = state;
       flush.visible = state === "flush";
       water.position.y = flush.visible ? 0.352 : 0.304;
     },
@@ -1015,6 +1021,7 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   stream.position.set(0, counterH + 0.02 + streamH / 2, bowlZ);
   const water = new THREE.Group();
   water.visible = false;
+  water.userData.preserveOnGlbSwap = true;
   water.add(stream);
   const puffs = [];
   for (let i = 0; i < 2; i++) {
@@ -1472,7 +1479,7 @@ function buildWaterPurifier(ctx, g, targetW, targetD, ghost) {
   ctx._addBox(g, 0.065, 0.008, 0.004, 0, 0.375, 0.15, ctx._stdMat("#69d6fc", 0.2));
   addMesh(g, new THREE.CylinderGeometry(0.025, 0.016, 0.046, 14), inset, 0, 0.28, 0.09);
   const fill = new THREE.Group();
-  const cup = buildCup({ lid: false, liquid: "#7ac7f2" });
+  const cup = buildCup({ lid: false, liquid: "#7ac7f2", ctx });
   fill.add(cup);
   addMesh(fill, new THREE.CylinderGeometry(0.005, 0.005, 0.128, 8), ctx._stdMat("#7ac7f2", 0.2), 0, 0.1, 0);
   fill.position.set(0, 0.093, 0.09);
@@ -1530,7 +1537,9 @@ function buildMailbox(ctx, g, targetW, targetD, ghost) {
   ctx._addBox(flag, 0.012, 0.045, 0.07, 0, 0.095, 0.035, ctx._stdMat("#f2c14e", 0.6), false, false);
   g.add(flag);
   const setFlag = (up) => {
-    flag.rotation.x = up ? 0 : Math.PI / 2;
+    const raised = Boolean(up);
+    g.userData.lastFlagUp = raised;
+    flag.rotation.x = raised ? 0 : Math.PI / 2;
   };
   setFlag(false);
   return {
@@ -1802,6 +1811,7 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
       addMesh(pawn, new THREE.SphereGeometry(0.022, 12, 8), mat, 0, 0.055, 0);
       const lane = (index ? -1 : 1) * tile;
       pawn.position.set(2 * lane, height + 0.014, lane);
+      pawn.userData.preserveOnGlbSwap = true;
       g.add(pawn);
       return pawn;
     });
@@ -2107,6 +2117,7 @@ function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
   let liveTarget = null;
   if (!ghost) {
     const lamp = ctx._addPracticalLamp(g, 0, 0.99, 0, lightColor, 1.35, 3.6, 0.055, lit, 2);
+    if (lamp.shade) lamp.shade.userData.preserveOnGlbSwap = true;
     liveTarget = { kind: "floor_lamp", outerShadeMat: shadeMat, ...lamp, defaultColor: "#ffbe6f" };
   }
   return { liveTarget, height };

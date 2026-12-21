@@ -12,7 +12,7 @@ await mkdir(resolve(out, "_frames"), { recursive: true });
 const root = resolve("custom_components/homelife/frontend");
 const fixture = await readFile("tests/browser/fixture.html");
 const starter = JSON.parse((await readFile(process.argv[3], "utf8")).replace(/^\uFEFF/, ""));
-const types = { ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".glb": "model/gltf-binary" };
+const types = { ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".png": "image/png", ".hdr": "image/vnd.radiance", ".gltf": "model/gltf+json", ".glb": "model/gltf-binary", ".bin": "application/octet-stream" };
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   if (path === "/") { res.writeHead(200, { "content-type": "text/html" }); res.end(fixture); return; }

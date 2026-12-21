@@ -595,6 +595,10 @@ export class SceneRoomMethods {
         binding
       );
       if (group) {
+        group.userData.furnitureFinish = {
+          color: item.color ?? "default",
+          material: item.material ?? "default",
+        };
         applyFurnitureFinish(group, item, this.sharedMaterials);
         group.rotation.y = -(rotDeg * Math.PI) / 180;
         const swapped = rotDeg % 180 === 90;
@@ -770,7 +774,7 @@ export class SceneRoomMethods {
       const group = this.openingGroups.get(opening.id)?.group;
       const glass = group?.userData.animTarget?.glass;
       if (opening.kind !== "window" || !glass) continue;
-      this.frostPanes.push(addFrost(glass));
+      this.frostPanes.push(addFrost(glass, this.kit.texFrost));
       if (!windows.has(opening.room_id)) windows.set(opening.room_id, []);
       group.userData.windowSide = opening.side;
       windows.get(opening.room_id).push(group);

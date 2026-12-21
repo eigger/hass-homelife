@@ -6,11 +6,18 @@ export const OPENING_COLORS = { white: "#f2eee6", charcoal: "#2d333b", oak: "#b9
 export function applyFurnitureFinish(group, finish, sharedMaterials) {
   if (!finish || ((finish.color ?? "default") === "default" && (finish.material ?? "default") === "default")) return null;
   let original = null;
+  let fallback = null;
   group.traverse((object) => {
     const mat = object.material;
-    if (!original && object.isMesh && mat?.isMeshStandardMaterial && !mat.transparent
-      && (!mat.emissive || mat.emissive.getHex() === 0)) original = mat;
+    if (!object.isMesh || !mat?.isMeshStandardMaterial || mat.transparent
+      || (mat.emissive && mat.emissive.getHex() !== 0)) return;
+    if (!original && object.userData?.modelRole === "primary") {
+      original = mat;
+    } else if (!fallback) {
+      fallback = mat;
+    }
   });
+  original = original ?? fallback;
   if (!original) return null;
   const replacement = original.clone();
   if (COLORS[finish.color]) replacement.color.set(COLORS[finish.color]);

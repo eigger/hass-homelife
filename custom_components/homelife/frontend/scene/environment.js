@@ -593,6 +593,7 @@ export class SceneEnvironmentMethods {
       excludeInterior(system.material, this.houseHalfSize);
     }
     this.petals = makeMotes(this.weatherFxGroup, 32, this.kit.texPetal);
+    this.petalsAlt = makeMotes(this.weatherFxGroup, 16, this.kit.texLeafAlt ?? this.kit.texLeaf);
     this.dust = makeMotes(this.weatherFxGroup, 40, this.kit.texParticle);
     this.dust.material.color.set("#fff3bc");
     this.dust.material.size = 0.054;
@@ -884,6 +885,9 @@ export class SceneEnvironmentMethods {
 
     this.kit.matTurf.color.set(t.turfColor);
     this.kit.matTurf.map = this.weather.sky === "snow" ? null : this.kit.texGrass;
+    this.kit.matTurf.normalMap = this.weather.sky === "snow"
+      ? (this.kit.texSnowNormal ?? null)
+      : (this.kit.texGrassNormal ?? null);
     this.kit.matTurf.roughness = t.turfRough;
     this.kit.matTurf.metalness = t.turfMetal;
     this.kit.matTurf.needsUpdate = true;

@@ -358,6 +358,11 @@ export class DioramaView {
     if (this.root?.isConnected === false || this.renderer || this.rendererFailed || this.root.hidden || this.contextLost) return this.renderer;
     try {
       this.renderer = new Diorama3DRenderer(this.canvas);
+      this._unsubAssetProgress?.();
+      this._unsubAssetProgress = this.renderer.onAssetProgress?.(() => {
+        this.updateLoadingProgress();
+        this.wake();
+      }) ?? null;
       this.renderer.setSkyHeading(this.skyHeading);
       this.renderer.setQuality(this.quality);
       this.renderer.setAutoCutaway(this.autoCutaway);
@@ -457,6 +462,8 @@ export class DioramaView {
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotion.removeEventListener("change", this.onMotionChange);
     this.stop();
+    this._unsubAssetProgress?.();
+    this._unsubAssetProgress = null;
     this.renderer?.dispose();
     this.renderer = undefined;
     this.room = undefined;

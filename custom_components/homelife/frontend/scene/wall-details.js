@@ -167,7 +167,9 @@ export function dressWalls(ctx, walls) {
     if (sign < 0) mount.rotation.y = Math.PI;
     for (const side of pair ? [-1, 1] : [0]) {
       const x = side * 0.144;
-      const art = ctx.kit.prints[side < 0 ? 1 : side > 0 || room.kind === "kitchen" ? 2 : 0];
+      const base = room.kind === "bedroom" ? 2 : room.kind === "kitchen" ? 3 : 0;
+      const offset = side < 0 ? 0 : side > 0 ? 1 : count === 0 ? 0 : 2;
+      const art = ctx.kit.prints[(base + offset) % ctx.kit.prints.length];
       ctx._addBox(mount, width, height, 0.037, x, 0, 0.02, ctx.kit.matWoodMid);
       const picture = new THREE.Mesh(ctx.pool.unitPlane, ctx._stdMat("#ffffff", 0.91, 0, art));
       picture.scale.set(width - 0.032, height - 0.032, 1);

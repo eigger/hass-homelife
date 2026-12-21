@@ -13,9 +13,11 @@ export class ScenePropMethods {
   }
 
   _stdMat(color, roughness = 0.85, metalness = 0, map = null) {
-    return this.pool
+    const mat = this.pool
       ? this.pool.getStandardMat(color, roughness, metalness, map)
       : new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
+    this.kit?.syncDynamicMaterial?.(mat);
+    return mat;
   }
 
   _hitMat() {
@@ -87,7 +89,7 @@ export class ScenePropMethods {
       active: Boolean(lit),
     };
     this.practicalRequests?.push(request);
-    return { shadeMat, request };
+    return { shadeMat, shade, request };
   }
 
   _addExteriorSconce(parent, x, y, z, color = "#ffbf70", intensity = 1.65, distance = 3.5, radius = 0.042) {
@@ -129,7 +131,7 @@ export class ScenePropMethods {
     return room.lamp?.state === "on";
   }
 
-  _addPottedPlant(parent, x, z, scale = 1, baseY = 0, ghost = false) {
+  _addPottedPlant(parent, x, z, scale = 1, baseY = 0, ghost = false, attachGlb = true) {
     const g = new THREE.Group();
     g.position.set(x, baseY, z);
     g.scale.setScalar(scale);
@@ -215,6 +217,12 @@ export class ScenePropMethods {
       g.add(leaf);
     }
     parent.add(g);
+    if (attachGlb && !ghost) {
+      const plantCfg = this._getFurnitureGlbConfig?.("plant");
+      if (plantCfg) {
+        this._attachGlbModel?.(g, { ...plantCfg, fitMode: "native" }, { targetW: 1, targetD: 1, ghost: false });
+      }
+    }
     return g;
   }
 
@@ -469,7 +477,7 @@ export class ScenePropMethods {
       leaf.position.set(px, py, pz);
       leaf.castShadow = true;
       g.add(leaf);
-      this.gardenBushes.push({ mesh: leaf, color: col });
+      this.gardenBushes.push({ mesh: leaf, color: col, owner: g });
 
       if (hasSnow) {
         const cap = new THREE.Mesh(
@@ -483,6 +491,8 @@ export class ScenePropMethods {
       }
     }
     parent.add(g);
+    this._attachGardenGlb(g, "garden_tree");
+    return g;
   }
 
   _addGardenBush(parent, x, z, scale = 1, hasFlowers = true) {
@@ -508,7 +518,7 @@ export class ScenePropMethods {
       bush.position.set(px, py, pz);
       bush.castShadow = true;
       g.add(bush);
-      this.gardenBushes.push({ mesh: bush, color: col });
+      this.gardenBushes.push({ mesh: bush, color: col, owner: g });
 
       if (hasSnow) {
         const cap = new THREE.Mesh(
@@ -563,10 +573,36 @@ export class ScenePropMethods {
         if (this.pool) center.scale.setScalar(0.011);
         center.position.y = 0.01;
         fl.add(center);
+        fl.userData.preserveOnGlbSwap = true;
         g.add(fl);
         this.flowerMeshes.push(fl);
       });
     }
     parent.add(g);
+    this._attachGardenGlb(g, "garden_bush");
+    return g;
+  }
+
+  _attachGardenGlb(group, kind) {
+    const config = this._getFurnitureGlbConfig?.(kind);
+    if (!config || !this._attachGlbModel) return;
+    const baseColor = config.baseColor ?? "#64a456";
+    this._attachGlbModel(group, {
+      ...config,
+      fitMode: "native",
+      onMount: ({ roles }) => {
+        if (this.gardenBushes) {
+          this.gardenBushes = this.gardenBushes.filter((entry) => entry.owner !== group);
+        }
+        const foliageMeshes = new Set(Object.values(roles?.foliage ?? {}));
+        for (const foliageMesh of foliageMeshes) {
+          if (!foliageMesh?.isMesh || !foliageMesh.material || Array.isArray(foliageMesh.material)) continue;
+          // Clone foliage material per instance so seasonal tinting never mutates the shared GLB template.
+          foliageMesh.material = foliageMesh.material.clone();
+          this.gardenBushes?.push({ mesh: foliageMesh, color: baseColor, owner: group });
+        }
+        this.updateGarden?.();
+      },
+    }, { targetW: 1, targetD: 1, ghost: false });
   }
 }
