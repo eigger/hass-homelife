@@ -95,6 +95,10 @@ export class SceneInteractionMethods {
   }
 
   setEditMode(enabled) {
+    if (this.editMode !== Boolean(enabled)) {
+      this.hoverHit = null;
+      this.liveLightHit = null;
+    }
     this.editMode = Boolean(enabled);
     if (this.selectionMesh) {
       this.selectionMesh.visible = this.editMode && Boolean(this.interactiveFloors.length);
@@ -194,6 +198,7 @@ export class SceneInteractionMethods {
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.025;
       this.draftGroup.add(ring);
+      this.draftOutline = ring;
       const grabDisc = new THREE.Mesh(
         new THREE.CylinderGeometry(0.42, 0.42, 1.25, 14),
         this._hitMat()

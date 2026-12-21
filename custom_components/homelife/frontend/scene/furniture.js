@@ -17,7 +17,7 @@ function fitFurnitureFootprint(group, width, depth, breezeGroup) {
     if (!node.isMesh || node.userData.floorShadow || node.parent === breezeGroup) return;
     if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
     transform.multiplyMatrices(inverse, node.matrixWorld);
-    bounds.union(part.copy(node.geometry.boundingBox).applyMatrix4(transform));
+    bounds.union(part.copy(node.isInstancedMesh ? node.boundingBox : node.geometry.boundingBox).applyMatrix4(transform));
   });
   if (bounds.isEmpty()) return;
   const halfWidth = Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x));

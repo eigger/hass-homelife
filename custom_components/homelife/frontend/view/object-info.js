@@ -228,6 +228,14 @@ export class ViewObjectMethods {
   }
 
   updateEntityBadge() {
+    if (this.renderer) {
+      const hit = this.liveEntityTarget;
+      const highlight = !this.editing && hit?.key && this.world?.bindings?.[hit.key] ? hit : null;
+      if (this.renderer.liveHighlight !== highlight) {
+        this.renderer.liveHighlight = highlight;
+        this.wake();
+      }
+    }
     if (!this.entityBadgeEl) return;
     if (this.editing || !this.liveEntityTarget || !this.copy) {
       this.entityBadgeEl.hidden = true;

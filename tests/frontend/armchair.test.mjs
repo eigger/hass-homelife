@@ -58,10 +58,16 @@ test("armchair model has one front seat anchor inside its footprint and disposes
   assert.ok(bounds.max.x <= 0.39 + 0.01 && bounds.min.x >= -0.39 - 0.01, "inside the width");
   const g = new THREE.Group();
   buildFurnitureModel(ctx, g, "armchair", 0.78, 0.72, {});
-  let disposed = 0;
-  g.traverse((node) => node.geometry && !ctx.sharedGeometries.has(node.geometry) && node.geometry.addEventListener("dispose", () => disposed++));
+  const legs = g.children.find(node => node.isInstancedMesh);
+  assert.equal(legs.count, 4);
+  assert.ok(legs.castShadow && legs.receiveShadow);
+  const owned = new Set([legs]);
+  g.traverse(node => {
+    if (node.geometry && !ctx.sharedGeometries.has(node.geometry)) owned.add(node.geometry);
+  });
+  for (const resource of owned) resource.addEventListener("dispose", () => owned.delete(resource));
   disposeObjectTree(g, ctx.sharedMaterials, ctx.sharedGeometries);
-  assert.ok(disposed > 3);
+  assert.equal(owned.size, 0);
 });
 
 test("blanket prop shows on a seated lap, hides while walking and is disposed with the resident", () => {

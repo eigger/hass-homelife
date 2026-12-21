@@ -1,3 +1,4 @@
+import { addInstances } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
 import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
@@ -79,20 +80,9 @@ function addMesh(parent, geometry, material, x = 0, y = 0, z = 0, opts = {}) {
 }
 
 function addTaperedLegs(parent, positions, topR, botR, height, material, splay = 0.08) {
-  for (const [lx, lz] of positions) {
-    const leg = addMesh(
-      parent,
-      new THREE.CylinderGeometry(topR, botR, height, 10),
-      material,
-      lx,
-      height / 2,
-      lz
-    );
-    if (splay > 0) {
-      leg.rotation.z = lx < 0 ? -splay : lx > 0 ? splay : 0;
-      leg.rotation.x = lz < 0 ? splay : lz > 0 ? -splay : 0;
-    }
-  }
+  const angle = Math.max(0, splay);
+  addInstances(parent, new THREE.CylinderGeometry(topR, botR, height, 10), material,
+    positions.map(([x, z]) => [x, height / 2, z, 1, 1, 1, -Math.sign(z) * angle, Math.sign(x) * angle]));
 }
 
 function addCushion(ctx, g, w, h, d, x, y, z, mat, radius, quilt = false) {
@@ -555,27 +545,32 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
   screen.position.set(0, monY, monZ + 0.0135);
   g.add(screen);
   const glow = (color) => new THREE.MeshBasicMaterial({ color });
-  const layer = (name, base) => {
+  const layer = (name, base, accent) => {
     const layerGroup = new THREE.Group();
     layerGroup.name = `screen_${name}`;
     layerGroup.visible = false;
     screen.add(layerGroup);
-    ctx._addBox(layerGroup, screenW, screenH, 0.002, 0, 0, 0, glow(base), false, false);
+    const face = glow(base);
+    ctx._addBox(layerGroup, screenW, screenH, 0.002, 0, 0, 0, face, false, false);
+    if (accent && !ghost) {
+      g.userData.screenLights ??= [];
+      g.userData.screenLights.push({ layer: layerGroup, face, accent });
+    }
     return layerGroup;
   };
   const bar = (parent, bw, bh, x, y, color) => ctx._addBox(parent, bw, bh, 0.002, x, y, 0.002, glow(color), false, false);
   const off = layer("off", "#1b222b");
-  const type = layer("type", "#e9eff6");
+  const type = layer("type", "#e9eff6", "#5877a3");
   for (const [row, ratio] of [0.85, 0.65, 0.78, 0.4].entries()) {
     bar(type, (screenW - 0.05) * ratio, 0.011, -(screenW - 0.05) * (1 - ratio) / 2, screenH / 2 - 0.035 - row * 0.03, "#5877a3");
   }
   bar(type, 0.008, 0.016, -screenW / 2 + 0.035 + (screenW - 0.05) * 0.4, screenH / 2 - 0.035 - 3 * 0.03, "#222831");
-  const game = layer("game", "#15122e");
+  const game = layer("game", "#15122e", "#e0408f");
   bar(game, 0.06, 0.04, -screenW * 0.25, screenH * 0.18, "#e0408f");
   bar(game, 0.05, 0.05, screenW * 0.2, screenH * 0.1, "#37d0e0");
   bar(game, 0.08, 0.025, screenW * 0.05, -screenH * 0.2, "#f2c744");
   bar(game, 0.03, 0.03, -screenW * 0.3, -screenH * 0.18, "#5be37a");
-  const video = layer("video", "#08080c");
+  const video = layer("video", "#08080c", "#c9824a");
   bar(video, screenW * 0.86, screenH * 0.66, 0, 0.012, "#c9824a");
   bar(video, 0.05, 0.05, 0, 0.012, "#fff4e4");
   bar(video, screenW * 0.86, 0.007, 0, -screenH / 2 + 0.018, "#4a4a56");

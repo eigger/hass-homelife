@@ -181,6 +181,7 @@ export class ViewRefreshMethods {
     viewingToggle.hidden = this.editing || this.rendererFailed;
     viewingToggle.textContent = copy[this.viewingMode ? "exitViewingMode" : "viewingMode"];
     viewingToggle.setAttribute("aria-pressed", String(this.viewingMode));
+    if (this.renderer) this.renderer.viewingMode = this.viewingMode;
     this.renderer?.setEditMode(this.editing);
     for (const tabBtn of this.root.querySelectorAll("[data-edit-tab]")) {
       tabBtn.setAttribute("aria-selected", String(tabBtn.dataset.editTab === this.editTab));

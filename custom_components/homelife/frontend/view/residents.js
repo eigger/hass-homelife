@@ -48,6 +48,13 @@ export class ViewResidentMethods {
     if (!residents.some((r) => r.id === this.selectedResidentId)) {
       this.selectedResidentId = residents[0]?.id ?? null;
     }
+    if (this.renderer) {
+      const id = this.residentCardOpen ? this.selectedResidentId : null;
+      if (id !== this.renderer.highlightResidentId) {
+        this.renderer.highlightResidentId = id;
+        this.wake();
+      }
+    }
     const portraits = this.find(".resident-portraits");
     const members = residents.map((member) => ({ ...member, name: this.residentName(member) }));
     const ids = new Set(members.map((item) => item.id));

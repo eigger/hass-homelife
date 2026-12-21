@@ -52,6 +52,7 @@ _SNAPSHOT_ATTRIBUTES = (
     "friendly_name",
     "brightness",
     "rgb_color",
+    "color_temp_kelvin",
     "current_temperature",
     "temperature",
     "target_temp_low",

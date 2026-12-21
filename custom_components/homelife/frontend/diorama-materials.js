@@ -375,6 +375,23 @@ function makeSunGlowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+function makePetalTexture(leaf) {
+  const canvas = makeCanvas(64, 64, g => {
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.moveTo(10, 54);
+    if (leaf) {
+      g.bezierCurveTo(5, 22, 32, 14, 55, 8);
+      g.bezierCurveTo(51, 39, 40, 55, 10, 54);
+    } else {
+      g.bezierCurveTo(-4, 12, 41, -4, 41, 17);
+      g.bezierCurveTo(67, 15, 52, 59, 10, 54);
+    }
+    g.fill();
+  });
+  return new THREE.CanvasTexture(canvas);
+}
+
 function makeSoftParticleTexture() {
   const canvas = makeCanvas(64, 64, (g) => {
     const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
@@ -415,6 +432,50 @@ function makeRoomGlowTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function makeEntryShadeTexture() {
+  return new THREE.CanvasTexture(makeCanvas(128, 128, g => {
+    const edge = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    edge.addColorStop(0, "rgba(51,32,24,.46)");
+    edge.addColorStop(.68, "rgba(51,32,24,.34)");
+    edge.addColorStop(1, "rgba(51,32,24,0)");
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 128, 128);
+  }));
+}
+
+function makeShaftTexture() {
+  return new THREE.CanvasTexture(makeCanvas(128, 128, g => {
+    const panes = g.createLinearGradient(0, 0, 128, 0);
+    for (const [offset, alpha] of [[0, 0], [.18, .8], [.4, 1], [.5, .18], [.62, .9], [.82, .7], [1, 0]]) {
+      panes.addColorStop(offset, `rgba(255,255,255,${alpha})`);
+    }
+    g.fillStyle = panes;
+    g.fillRect(0, 0, 128, 128);
+    g.globalCompositeOperation = "destination-in";
+    const fade = g.createLinearGradient(0, 0, 0, 128);
+    fade.addColorStop(0, "transparent");
+    fade.addColorStop(.25, "white");
+    fade.addColorStop(1, "transparent");
+    g.fillStyle = fade;
+    g.fillRect(0, 0, 128, 128);
+  }));
+}
+
+function makeFootprintTexture() {
+  return new THREE.CanvasTexture(makeCanvas(128, 64, g => {
+    g.fillStyle = "#fff";
+    const pad = (x, y, w, h) => {
+      g.beginPath();
+      g.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+      g.fill();
+    };
+    pad(32, 21, 17, 16);
+    pad(32, 47, 13, 10);
+    pad(96, 40, 17, 13);
+    for (const x of [-20, -7, 7, 20]) pad(96 + x, Math.abs(x) > 10 ? 23 : 14, 5, 7);
+  }));
 }
 
 function makeSunbeamTexture() {
@@ -575,8 +636,13 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const texFabric = makeFurnitureTexture(false);
   const texSunGlow = makeSunGlowTexture();
   const texParticle = makeSoftParticleTexture();
+  const texPetal = makePetalTexture(false);
+  const texLeaf = makePetalTexture(true);
   const texSnowflake = makeSnowflakeTexture();
   const texRoomGlow = makeRoomGlowTexture();
+  const texEntryShade = makeEntryShadeTexture();
+  const texShaft = makeShaftTexture();
+  const texFootprints = makeFootprintTexture();
   const texSunbeam = makeSunbeamTexture();
   const texCornerAO = makeCornerAOTexture();
 
@@ -592,8 +658,8 @@ export function createMaterialKit(maxAnisotropy = 4) {
   const textures = [
     ...surfaceTextures,
     texPlaster, plaster.bumpMap, ...prints,
-    texBlob, texContact, texSunGlow, texParticle, texSnowflake, texRoomGlow,
-    texSunbeam, texCornerAO,
+    texBlob, texContact, texSunGlow, texParticle, texPetal, texLeaf, texSnowflake, texRoomGlow,
+    texEntryShade, texShaft, texFootprints, texSunbeam, texCornerAO,
   ];
 
   const matOakFloor = new THREE.MeshStandardMaterial({
@@ -680,8 +746,8 @@ export function createMaterialKit(maxAnisotropy = 4) {
 
   return {
     materials, prints, texFabric, texOak, texGrass, texPlaster, texBathTile, texKitchenTile, texBalconyTile,
-    texCreamRug, texRunnerRug, texRugBump, texBlob, texContact, texSunGlow, texParticle, texSnowflake,
-    texRoomGlow, texSunbeam, texCornerAO,
+    texCreamRug, texRunnerRug, texRugBump, texBlob, texContact, texSunGlow, texParticle, texPetal, texLeaf, texSnowflake,
+    texRoomGlow, texEntryShade, texShaft, texFootprints, texSunbeam, texCornerAO,
     matOakFloor, matLivingFloor, matHallFloor, matKitchenFloor, matBathFloor,
     matBalconyFloor, matPlaster, matCurtain, matWallCap, matCurb, matSlab, matTurf,
     matPlinth, matPlinthTrim, matSteppingStone, matWoodLight, matWoodMid,

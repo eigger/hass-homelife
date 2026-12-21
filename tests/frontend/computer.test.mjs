@@ -3,6 +3,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
+import { buildGlows, updateGlows } from "../../custom_components/homelife/frontend/scene/glow.js";
 import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
@@ -68,6 +69,24 @@ test("computer model has a front stool anchor and a screen layer per mode, dispo
   g.traverse((node) => node.material && !ctx.sharedMaterials.has(node.material) && node.material.addEventListener("dispose", () => disposed++));
   disposeObjectTree(g, ctx.sharedMaterials, ctx.sharedGeometries);
   assert.ok(disposed > 0);
+});
+
+test("only the active monitor layer contributes a halo and off clears it", () => {
+  const ctx = context();
+  ctx.kit.texParticle = new THREE.Texture();
+  const group = new THREE.Group();
+  const built = buildFurnitureModel(ctx, group, "computer", 0.9, 0.54, {});
+  ctx.fixtureStates = new Map();
+  ctx.furnitureGroups = new Map([["computer", { group }]]);
+  ctx.glows = buildGlows(ctx);
+  for (const mode of ["type", "game", "video", null]) {
+    built.setScreenMode(mode);
+    updateGlows(ctx);
+    assert.deepEqual(ctx.glows.filter(g => g.sprite.visible).map(g => g.sprite.parent.name),
+      mode ? [`screen_${mode}`] : []);
+  }
+  disposeObjectTree(group, ctx.sharedMaterials, ctx.sharedGeometries);
+  ctx.pool.dispose();
 });
 
 test("labels and thoughts follow the computer mode", () => {

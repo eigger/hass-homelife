@@ -37,7 +37,7 @@ export function liveStateSignature(room) {
   // ``changed_age`` (seconds since a vacuum changed) grows every snapshot; ``last_changed`` says when.
   return JSON.stringify([
     (world.spaces ?? []).map((s) => [s.id, Boolean(s.lit)]),
-    (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null]),
+    (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null, light.color_temp_kelvin ?? null]),
     room.events ?? null,
     world.throw ?? null,
     world.bindings ?? null,

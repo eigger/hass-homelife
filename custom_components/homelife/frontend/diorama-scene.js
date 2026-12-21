@@ -230,6 +230,8 @@ export class Diorama3DRenderer {
   }
 
   rebuildEnvironment() {
+    this.outlineMask?.dispose();
+    this.outlineMask = null;
     this._buildStudioEnvironment();
     this.setWeather(this.weather);
   }

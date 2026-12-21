@@ -118,7 +118,16 @@ export class ViewInputMethods {
       }
     };
 
+    const hover = hit => {
+      if (!this.renderer) return;
+      const old = this.renderer.hoverHit;
+      if (old?.type === hit?.type && old?.id === hit?.id) return;
+      this.renderer.hoverHit = hit;
+      this.wake();
+    };
+    this.canvas.addEventListener("pointerleave", () => hover(null));
     this.canvas.addEventListener("pointerdown", (event) => {
+      hover(null);
       if (!this.renderer || event.button !== 0) return;
       if (this.draft || this.openingDraftKind || this.isPlacingRoom()) event.preventDefault();
       if (pointers.size === 0) {
@@ -166,6 +175,14 @@ export class ViewInputMethods {
     });
 
     this.canvas.addEventListener("pointermove", (event) => {
+      if (this.renderer && !pointers.size && event.pointerType === "mouse" && !event.buttons) {
+        const hit = this.renderer.pickAt(event.clientX, event.clientY);
+        const eligible = this.editing
+          ? ["fixture", "lamp", "furniture", "opening"].includes(hit?.type)
+          : !this.viewingMode && (["resident", "fixture", "lamp"].includes(hit?.type)
+            || this.world?.bindings?.[`${hit?.type}:${hit?.id}`]);
+        hover(eligible ? hit : null);
+      }
       const prev = pointers.get(event.pointerId);
       if (!prev || !this.renderer) return;
       const dx = event.clientX - prev.x;
@@ -387,6 +404,13 @@ export class ViewInputMethods {
     const hit = this.renderer.pickAt(clientX, clientY);
     // A moving or removed prop must never release onto a linked device.
     if (pressedEvent && (hit?.type !== pressedEvent.type || hit.id !== pressedEvent.id)) return;
+    if (!this.editing) {
+      const light = ["lamp", "fixture"].includes(hit?.type) ? hit : null;
+      if (this.renderer.liveLightHit || light) {
+        this.renderer.liveLightHit = light;
+        this.wake();
+      }
+    }
     if (this.editing && hit && hit.type !== "book") this.objectCatalogOpen = false;
     if (!this.editing && this.residentCardOpen && hit?.type !== "resident") {
       this.residentCardOpen = false;

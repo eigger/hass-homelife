@@ -141,7 +141,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 
 #### 다음 그래픽 개선 계획
 
-[디오라마 그래픽 설계](GRAPHICS-DESIGN.md)와 [구현 에이전트 지침서](GRAPHICS-AGENT.md)에 작업별 범위와 검증 방법을 정리했다. GFX는 기존 그래픽 1~6단계 이후의 작업 ID다. 기존 7단계 후보인 외부 바닥과 입구 음영은 GFX-06에서 함께 검증한다.
+[디오라마 그래픽 설계](GRAPHICS-DESIGN.md)와 [구현 에이전트 지침서](GRAPHICS-AGENT.md)에 작업별 범위와 검증 방법을 정리했다. GFX는 기존 그래픽 1~6단계 이후의 작업 ID다. 기존 7단계 후보인 외부 바닥과 입구 음영은 GFX-06에서 함께 검증했다.
 
 <a id="parallel-development"></a>
 
@@ -160,8 +160,8 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | LIFE-04 오늘의 장면, LIFE-05 의상, LIFE-06 공간 특성, LIFE-07 직접 놀이 완료. |
 | 8 | 장기 확장 | 성장 P4~5, O-10·12, LIFE-08~11 |
 | 9 | [주민 동작 개선 MOT-01~06](RESIDENT-MOTION-DESIGN.md) | MOT-01 자세 전환 블렌드, MOT-02 리그 확장(골반·허리·무릎·팔꿈치, 손 소켓, `attachProp`), MOT-03 자세 표·박자·IK(15항목), MOT-04 나머지 활동 이전(67항목, 삼항 분기 삭제, 펜·아령·공 손 소켓), MOT-05 작업 시 서는 각도와 손 위치 조정, MOT-06 동작 박자에 맞춘 오브제 반응·활동 아이콘 완료. 다음은 8번 장기 확장의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)(요리·원예). |
-| 10 | [디오라마 그래픽 GFX-01~04](GRAPHICS-DESIGN.md#first) | 계획. 반복 메시 최적화 → 선택·호버 윤곽선 → 계절과 햇살 입자 → 조명·기기 선택적 발광 |
-| 11 | [디오라마 그래픽 GFX-05~06](GRAPHICS-DESIGN.md#follow-up) | 계획. 일시적인 생활 흔적 → 입구·가구 접촉 음영과 창문 햇살 개선 |
+| 10 | [디오라마 그래픽 GFX-01~04](GRAPHICS-DESIGN.md#first) | 완료. 반복 메시 최적화, 선택·호버 윤곽선, 계절과 햇살 입자, 조명·기기 빛무리. [성능 비교와 검증](GRAPHICS-DESIGN.md#gfx-results) |
+| 11 | [디오라마 그래픽 GFX-05~06](GRAPHICS-DESIGN.md#follow-up) | 완료. 비 오는 현관의 발자국, 디딤돌·우편함 접촉 음영과 창 방향에 맞춘 햇살. [측정과 검증](GRAPHICS-DESIGN.md#gfx-entry-results) 후 다음 작업은 8번의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)다. |
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 

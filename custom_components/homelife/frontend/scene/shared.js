@@ -77,8 +77,29 @@ export function makeEdgesGeometry(sourceGeo) {
   return edges;
 }
 
+// Each batch belongs to a single moving/visible parent. Only its geometry may be pooled.
+export function addInstances(parent, geometry, material, transforms, shadows = true) {
+  const mesh = new THREE.InstancedMesh(geometry, material, transforms.length);
+  mesh.castShadow = mesh.receiveShadow = shadows;
+  const transform = new THREE.Object3D();
+  transforms.forEach(([x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0], i) => {
+    transform.position.set(x, y, z);
+    transform.scale.set(sx, sy, sz);
+    transform.rotation.set(rx, 0, rz);
+    transform.updateMatrix();
+    mesh.setMatrixAt(i, transform.matrix);
+  });
+  mesh.computeBoundingSphere();
+  mesh.computeBoundingBox();
+  parent.add(mesh);
+  return mesh;
+}
+
 export function disposeObjectTree(root, sharedMaterials, sharedGeometries = null) {
   root.traverse((obj) => {
+    if (obj.isInstancedMesh) obj.dispose();
+    // Clay residents create a private skeleton with a GPU bone texture per skin.
+    if (obj.isSkinnedMesh) obj.skeleton?.dispose();
     if (!obj.isSprite && obj.geometry && !sharedGeometries?.has(obj.geometry)) obj.geometry.dispose();
     if (obj.material) {
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
