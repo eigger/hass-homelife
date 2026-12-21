@@ -263,3 +263,72 @@ test("attention renews only on interaction and resumes the latest plan once", (t
   t.mock.timers.tick(15000);
   assert.deepEqual(seen, ["latest", "wake"]);
 });
+
+test("pet walking lifts swinging paws, keeps paws separated, keeps rump stable, and keeps tail attached", () => {
+  const renderer = Object.create(Diorama3DRenderer.prototype);
+  renderer.kit = { matMetalDark: new THREE.MeshStandardMaterial(), texBlob: new THREE.Texture() };
+  renderer.animatedTails = [];
+  renderer.houseRoot = new THREE.Group();
+  renderer.residentRoot = new THREE.Group();
+
+  const cat = renderer._buildCharacterGroup("cat", "#e5a365", 0, 0, false, false, false, renderer.residentRoot);
+  const rig = cat.group.userData.rig;
+  const body = cat.group.children.find((part) => part.isSkinnedMesh);
+  const pos = body.geometry.getAttribute("position");
+  const si = body.geometry.getAttribute("skinIndex");
+  const sw = body.geometry.getAttribute("skinWeight");
+  cat.group.updateMatrixWorld(true);
+  const rest = Array.from({ length: pos.count }, (_, i) => body.getVertexPosition(i, new THREE.Vector3()));
+
+  // At gaitPhase = 0, cos(0) = 1: directions are [1, -1, -1, 1], so FR (1) and BL (2) swing/lift.
+  applyCharacterMotion(rig, { walking: true, motion: true, gaitPhase: 0, gaitStrength: 1, residentKind: "cat" });
+  assert.equal(rig.legs[0].position.y, 0.068);
+  assert.ok(rig.legs[1].position.y > 0.068);
+  assert.ok(rig.legs[2].position.y > 0.068);
+  assert.equal(rig.legs[3].position.y, 0.068);
+
+  // At gaitPhase = PI/2, walk peak: FL/BL paws stay separated and rump moves smoothly without shearing.
+  applyCharacterMotion(rig, { walking: true, motion: true, gaitPhase: Math.PI / 2, gaitStrength: 1, residentKind: "cat" });
+  cat.group.updateMatrixWorld(true);
+  let flMinZ = Infinity, blMaxZ = -Infinity, maxRumpMove = 0;
+  const tmp = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const p = body.getVertexPosition(i, tmp);
+    if (si.getX(i) === 1 && sw.getX(i) > 0.8 && rest[i].y < 0.04) flMinZ = Math.min(flMinZ, p.z);
+    if (si.getX(i) === 3 && sw.getX(i) > 0.8 && rest[i].y < 0.04) blMaxZ = Math.max(blMaxZ, p.z);
+    if (rest[i].y > 0.095 && rest[i].z < -0.05) {
+      maxRumpMove = Math.max(maxRumpMove, rest[i].distanceTo(rig.petPose.body.worldToLocal(cat.group.localToWorld(p.clone()))));
+    }
+  }
+  assert.ok(flMinZ > blMaxZ, `front/back paws overlapped: FL=${flMinZ} BL=${blMaxZ}`);
+  assert.ok(maxRumpMove < 0.006, `rump sheared: ${maxRumpMove}`);
+  assert.ok(Math.abs(rig.petPose.body.rotation.z) > 0.01, "subtle body roll during walk");
+
+  // Tail stays attached to body across posed actions.
+  assert.equal(rig.petPose.tailPivot.parent, rig.petPose.body);
+  for (const opts of [
+    { activity: "rest", petBedStep: "stretch", motion: false },
+    { activity: "rest", catTreeStep: "climb", motion: false },
+    { activity: "rest", catTreeStep: "descend", motion: false },
+    { activity: "sleep", petBedStep: "circle", motion: false },
+    { activity: "flee_vacuum", motion: false },
+  ]) {
+    applyCharacterMotion(rig, { residentKind: "cat", ...opts });
+    assert.equal(rig.petPose.tailPivot.parent, rig.petPose.body);
+  }
+
+  // Stationary / reduced motion resets paw lift and body roll cleanly.
+  applyCharacterMotion(rig, { walking: true, motion: false, gaitPhase: 0, gaitStrength: 1, residentKind: "cat" });
+  assert.ok(rig.legs.every((leg) => leg.position.y === 0.068));
+  assert.equal(rig.petPose.body.rotation.z, 0);
+
+  // Fox keeps its wagging tail visible while walking and tucks only when curled/sleeping.
+  const fox = renderer._buildCharacterGroup("fox", "#d97343", 0, 0, false, false, false, renderer.residentRoot);
+  const foxRig = fox.group.userData.rig;
+  applyCharacterMotion(foxRig, { walking: true, motion: true, gaitPhase: 0.7, gaitStrength: 1, residentKind: "fox" });
+  assert.equal(foxRig.petPose.tailPivot.visible, true);
+  assert.equal(foxRig.petPose.tuckedTail.visible, false);
+  applyCharacterMotion(foxRig, { sleeping: true, motion: false, residentKind: "fox" });
+  assert.equal(foxRig.petPose.tailPivot.visible, false);
+  assert.equal(foxRig.petPose.tuckedTail.visible, true);
+});

@@ -441,8 +441,11 @@ export class SceneCameraRenderMethods {
         const curledAfterCircle = info.petBedStep === "circle" && (info.bedCircleTime ?? 0) >= 3.7;
         if (info.walk && selected) {
           info.group.position.y = 0.02;
+          info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
-          info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * 0.035 * (info.gaitStrength ?? 0);
+          const hop = info.group.userData.rig?.pet ? 0.005 : info.residentKind === "mori" ? 0.032 : 0.015;
+          info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
+          info.group.scale.setScalar(info.baseScale);
         } else if (info.sleeping || curledAfterCircle) {
           info.group.position.y = info.baseY;
           info.group.scale.setScalar(info.baseScale * (1 + Math.sin(t * 2.0 + idx) * 0.03));

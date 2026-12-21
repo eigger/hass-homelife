@@ -69,7 +69,7 @@ export const AST05_GLB_SPECS = Object.freeze([
   { kind: "armchair", registry: "furniture", path: "models/armchair.glb", category: "medium", fitMode: "stretch" },
   { kind: "fruit_basket", registry: "furniture", path: "models/fruit_basket.glb", category: "small", fitMode: "uniform" },
   { kind: "bathtub", registry: "furniture", path: "models/bathtub.glb", category: "large", fitMode: "stretch" },
-  { kind: "toilet", registry: "furniture", path: "models/toilet.glb", category: "medium", fitMode: "stretch" },
+  { kind: "toilet", registry: "furniture", path: "models/toilet.glb", category: "medium", fitMode: "native" },
   { kind: "coffee_machine", registry: "furniture", path: "models/coffee_machine.glb", category: "medium", fitMode: "stretch" },
 ]);
 

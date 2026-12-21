@@ -764,3 +764,97 @@ test("idle breathing keeps the feet planted and swells the body in one rhythm", 
     assert.ok(hop.lift >= 0 && hop.lift <= 0.03);
   }
 });
+
+test("sleeping characters rest flush on bed, sofa, pet_bed, and floor without levitating", async () => {
+  const { PROCEDURAL_CHARACTER_KINDS } = await import("../../custom_components/homelife/frontend/scene/character-models.js");
+  const ctx = makeRoomRenderer();
+  ctx.renderer.shadowMap = { enabled: false, needsUpdate: false };
+  const room = {
+    id: "home",
+    lamp: null,
+    onboarding: { state: "done" },
+    event_time: 0,
+    apartment: {
+      spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 5, height: 5 }],
+      doors: [],
+      openings: [],
+      furniture: [
+        { id: "bed1", kind: "bed", room_id: "home", x: 25, y: 25 },
+        { id: "sofa1", kind: "sofa", room_id: "home", x: 75, y: 25 },
+        { id: "petbed1", kind: "pet_bed", room_id: "home", x: 25, y: 75 },
+      ],
+      furniture_sizes: { bed: [17, 25], sofa: [25, 14], pet_bed: [9, 9] },
+      rotations: {},
+      lights: [],
+      bindings: {},
+      residents: [],
+    },
+  };
+  ctx.setRoom(room);
+  delete ctx.setResidents;
+
+  const skinnedMinY = (group, { ignoreHair = true } = {}) => {
+    group.updateMatrixWorld(true);
+    let minY = Infinity;
+    const v = new THREE.Vector3();
+    group.traverseVisible((node) => {
+      if (!node.isMesh || node.material?.visible === false || node.userData.floorShadow) return;
+      if (ignoreHair && node.userData.ignoreSleepBounds) return;
+      const pos = node.geometry.getAttribute("position");
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        if (node.isSkinnedMesh) node.getVertexPosition(i, v);
+        else v.fromBufferAttribute(pos, i);
+        v.applyMatrix4(node.matrixWorld);
+        if (v.y < minY) minY = v.y;
+      }
+    });
+    return minY;
+  };
+
+  const bedAnchorY = ctx.furnitureGroups.get("bed1").group.userData.residentAnchor.y;
+  const sofaAnchorY = ctx.furnitureGroups.get("sofa1").group.userData.residentAnchor.y;
+  const petBedAnchorY = ctx.furnitureGroups.get("petbed1").group.userData.residentAnchor.y;
+
+  // All 15 procedural characters rest flush on bed and floor when built in sleeping pose.
+  for (const kind of PROCEDURAL_CHARACTER_KINDS) {
+    const built = ctx._buildCharacterGroup(kind, "#6c92b8", 0, 0, false, true, false, ctx.residentRoot);
+    const floorMin = skinnedMinY(built.group);
+    assert.ok(Math.abs(floorMin - 0.02) < 0.005, `${kind} floor minY=${floorMin}`);
+    built.group.position.y = bedAnchorY + built.sleepBaseY;
+    const bedMin = skinnedMinY(built.group);
+    const tolerance = kind.startsWith("person_") ? 0.015 : 0.005;
+    assert.ok(Math.abs(bedMin - bedAnchorY) < tolerance, `${kind} bed minY=${bedMin} vs ${bedAnchorY}`);
+    if (kind.startsWith("person_")) {
+      const body = built.group.children.find((node) => node.isSkinnedMesh);
+      body.updateMatrixWorld(true);
+      const bodyBox = new THREE.Box3().setFromObject(body, true);
+      assert.ok(bodyBox.min.y - bedAnchorY < 0.015, `${kind} body floating: ${bodyBox.min.y - bedAnchorY}`);
+    }
+    ctx._disposeResident(built);
+  }
+
+  // setResidents places person_active (ponytail) and cat (curled SkinnedMesh head) flush on furniture and warm_floor.
+  room.apartment.residents = [
+    { id: "p_bed", kind: "person_active", current_room_id: "home", activity: "sleep", furniture_id: "bed1", furniture_kind: "bed", x: 25, y: 25 },
+    { id: "p_sofa", kind: "person_active", current_room_id: "home", activity: "nap", furniture_id: "sofa1", furniture_kind: "sofa", x: 75, y: 25 },
+    { id: "p_floor", kind: "person_active", current_room_id: "home", activity: "warm_floor", x: 60, y: 75 },
+    { id: "c_bed", kind: "cat", current_room_id: "home", activity: "sleep", furniture_id: "petbed1", furniture_kind: "pet_bed", pet_bed_step: "curl", x: 25, y: 75 },
+    { id: "c_floor", kind: "cat", current_room_id: "home", activity: "warm_floor", x: 80, y: 75 },
+  ];
+  ctx.setResidents(room);
+
+  const expectations = [
+    ["p_bed", bedAnchorY],
+    ["p_sofa", sofaAnchorY],
+    ["p_floor", 0.02],
+    ["c_bed", petBedAnchorY],
+    ["c_floor", 0.02],
+  ];
+  for (const [id, surfaceY] of expectations) {
+    const info = ctx.residentGroups.get(id);
+    assert.ok(info, `expected resident ${id}`);
+    const minY = skinnedMinY(info.group);
+    assert.ok(Math.abs(minY - surfaceY) < 0.005, `${id} minY=${minY} vs surfaceY=${surfaceY}`);
+  }
+});

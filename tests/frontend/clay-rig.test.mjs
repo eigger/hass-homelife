@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { buildClayHuman, HUMAN_BONES, humanBodyOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
-import { surfaceOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
+import { fieldOf, surfaceOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
 import { buildCharacterModel } from "../../custom_components/homelife/frontend/scene/character-models.js";
 import { attachProp, handSocket, heightIn } from "../../custom_components/homelife/frontend/scene/character-rig.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
@@ -252,4 +252,86 @@ test("pose blending covers the new joints and carries between clay people", () =
   buildCharacterModel({ quality: "low", sharedMaterials: new Set() }, robot, "robot", "#6bb7d8");
   carryPoseBlend(rig, robot.userData.rig);
   assert.equal(robot.userData.rig.poseBlend, undefined);
+});
+
+test("all clay character SDF meshes are closed with consistent outward winding across qualities", () => {
+  const PETS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
+  for (const quality of ["low", "balanced", "high"]) {
+    for (const kind of [...PEOPLE, ...PETS]) {
+      const g = new THREE.Group();
+      const isPet = PETS.includes(kind);
+      g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: isPet, root: g };
+      buildCharacterModel({ quality, sharedMaterials: new Set(), animatedTails: [] }, g, kind, "#6c92b8", {});
+      let meshIndex = 0;
+      g.traverse((node) => {
+        if (!node.isMesh || node.material?.customProgramCacheKey?.() !== "homelife-clay") return;
+        const pos = node.geometry.getAttribute("position");
+        const nor = node.geometry.getAttribute("normal");
+        const arr = node.geometry.getIndex().array;
+        const edgeCount = new Map();
+        const dirEdges = new Map();
+        let aligned = 0;
+        const totalTris = arr.length / 3;
+        const addEdge = (a, b) => {
+          const lo = Math.min(a, b), hi = Math.max(a, b);
+          const key = lo * 1000000 + hi;
+          edgeCount.set(key, (edgeCount.get(key) || 0) + 1);
+          const dkey = a * 1000000 + b;
+          dirEdges.set(dkey, (dirEdges.get(dkey) || 0) + 1);
+        };
+        for (let t = 0; t < arr.length; t += 3) {
+          const a = arr[t], b = arr[t + 1], c = arr[t + 2];
+          addEdge(a, b); addEdge(b, c); addEdge(c, a);
+          const ux = pos.getX(b) - pos.getX(a), uy = pos.getY(b) - pos.getY(a), uz = pos.getZ(b) - pos.getZ(a);
+          const vx = pos.getX(c) - pos.getX(a), vy = pos.getY(c) - pos.getY(a), vz = pos.getZ(c) - pos.getZ(a);
+          const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+          const dot = fx * (nor.getX(a) + nor.getX(b) + nor.getX(c))
+            + fy * (nor.getY(a) + nor.getY(b) + nor.getY(c))
+            + fz * (nor.getZ(a) + nor.getZ(b) + nor.getZ(c));
+          if (dot > 0) aligned++;
+        }
+        let boundary = 0, manifoldFlips = 0;
+        for (const count of edgeCount.values()) if (count === 1) boundary++;
+        for (const [dkey, count] of dirEdges) {
+          if (count <= 1) continue;
+          const a = Math.floor(dkey / 1000000), b = dkey % 1000000;
+          if (edgeCount.get(Math.min(a, b) * 1000000 + Math.max(a, b)) === 2) manifoldFlips++;
+        }
+        const label = `${kind} ${quality} mesh#${meshIndex++}`;
+        assert.equal(boundary, 0, `${label}: open boundary edges`);
+        assert.equal(manifoldFlips, 0, `${label}: flipped manifold edges`);
+        assert.ok(aligned / totalTris > 0.99, `${label}: normal alignment ${aligned}/${totalTris}`);
+      });
+    }
+  }
+});
+
+test("human shoes stay separated across the midline without stretching webs while walking", () => {
+  for (const kind of ["person_casual", "person_maker", "person_active"]) {
+    const field = fieldOf(humanBodyOps(kind, humanPalette(kind, "#6c92b8", null)));
+    for (let y = 0; y <= 0.05; y += 0.005) {
+      for (let z = -0.05; z <= 0.08; z += 0.005) {
+        assert.ok(field(0, y, z) > 0, `${kind} shoes fused at y=${y}, z=${z}`);
+      }
+    }
+    const { g, rig, body } = person(kind, "balanced");
+    const pos = body.geometry.getAttribute("position");
+    const index = body.geometry.index.array;
+    const rest = Array.from({ length: pos.count }, (_, i) => body.getVertexPosition(i, new THREE.Vector3()));
+    applyCharacterMotion(rig, { walking: true, motion: true, gaitPhase: Math.PI / 2, gaitStrength: 1, residentKind: kind });
+    g.updateMatrixWorld(true);
+    const walked = Array.from({ length: pos.count }, (_, i) => body.getVertexPosition(i, new THREE.Vector3()));
+    let maxShoeStretch = 0;
+    for (let t = 0; t < index.length; t += 3) {
+      const tri = [index[t], index[t + 1], index[t + 2]];
+      for (const [a, b] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]]) {
+        const y = (rest[a].y + rest[b].y) / 2;
+        if (y >= 0.05) continue;
+        const d0 = rest[a].distanceTo(rest[b]);
+        if (d0 <= 0.002) continue;
+        maxShoeStretch = Math.max(maxShoeStretch, walked[a].distanceTo(walked[b]) / d0);
+      }
+    }
+    assert.ok(maxShoeStretch < 2.5, `${kind} shoe stretch ${maxShoeStretch.toFixed(2)}x`);
+  }
 });

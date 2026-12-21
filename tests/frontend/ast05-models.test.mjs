@@ -68,8 +68,11 @@ function countVisualMeshes(group) {
   return count;
 }
 
-function flushMicrotasks() {
-  return new Promise((resolve) => setTimeout(resolve, 15));
+async function waitUntil(pred, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!pred() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 function createAst05Context(assetLoader) {
@@ -193,7 +196,7 @@ test("AST-05 mounts furniture GLBs with reduced meshes, preserved hooks, and fin
     procMeshCounts.set(spec.kind, countVisualMeshes(target));
     built.set(spec.kind, g);
   }
-  await flushMicrotasks();
+  await waitUntil(() => [...built.values()].every((g) => g.userData.glbVisual));
 
   for (const spec of AST05_GLB_SPECS.filter((s) => s.registry === "furniture")) {
     const g = built.get(spec.kind);
@@ -299,7 +302,7 @@ test("AST-05 garden tree and bush GLBs tint seasonally and preserve flowers with
   const bushA = ctx._addGardenBush(ctx.houseRoot, -1, 2, 1.1, true);
   const procFlowerCount = ctx.flowerMeshes.length;
   assert.ok(procFlowerCount > 0);
-  await flushMicrotasks();
+  await waitUntil(() => treeA.userData.glbVisual && bushA.userData.glbVisual);
 
   assert.ok(treeA.userData.glbVisual && bushA.userData.glbVisual);
   assert.equal(ctx.gardenBushes.length, 2, "gardenBushes should hold 1 foliage entry per GLB tree/bush");
@@ -349,7 +352,7 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
 
   // Warm the cache with one armchair
   const firstChair = ctx._buildFurnitureItem(ctx.houseRoot, "armchair", 0, 0, 0.72, 0.66, true, false);
-  await flushMicrotasks();
+  await waitUntil(() => firstChair.userData.glbVisual);
   assert.ok(firstChair.userData.glbVisual);
 
   // Warm-cache attach must invoke onMount strictly once
@@ -365,7 +368,7 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
 
   // Coffee machine ghost preview must keep translucent green ghost material on emissive_lamp
   const ghostCoffee = ctx._buildFurnitureItem(ctx.houseRoot, "coffee_machine", 0, 0, 0.36, 0.30, true, true);
-  await flushMicrotasks();
+  await waitUntil(() => ghostCoffee.userData.glbVisual);
   const lamp = ghostCoffee.userData.glbRoles?.emissive?.lamp;
   assert.ok(lamp, "ghost coffee_machine should expose emissive.lamp");
   assert.equal(lamp.material.color.getHexString(), "b6eb7a");
@@ -375,6 +378,66 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
   disposeObjectTree(firstChair, ctx.sharedMaterials, ctx.sharedGeometries);
   disposeObjectTree(secondChair, ctx.sharedMaterials, ctx.sharedGeometries);
   disposeObjectTree(ghostCoffee, ctx.sharedMaterials, ctx.sharedGeometries);
+  assetLoader.dispose();
+  pool.dispose();
+  for (const mat of [kit.matWoodLight, kit.matWoodMid, kit.matMetalDark, kit.matStainless, kit.matSnow]) {
+    mat.dispose();
+  }
+  kit.texBlob.dispose();
+  kit.texContact.dispose();
+});
+
+test("toilet.glb keeps non-stretched proportions on square stall footprints and has zero degenerate triangles", async () => {
+  const raw = await readFile(join(ASSETS_DIR, "models/toilet.glb"));
+  const parsed = await parseGLB(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  let degenerate = 0;
+  parsed.scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+    const pos = obj.geometry.attributes.position;
+    const idx = obj.geometry.index;
+    const count = idx ? idx.count : pos.count;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    for (let i = 0; i < count; i += 3) {
+      const i0 = idx ? idx.getX(i) : i;
+      const i1 = idx ? idx.getX(i + 1) : i + 1;
+      const i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, i0);
+      b.fromBufferAttribute(pos, i1);
+      c.fromBufferAttribute(pos, i2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      if (ab.cross(ac).length() * 0.5 <= 1e-9) degenerate++;
+    }
+  });
+  assert.equal(degenerate, 0, "toilet.glb must have 0 degenerate triangles");
+
+  const modelLoader = {
+    async loadBuffer(url) {
+      const name = url.split("/").pop();
+      const buf = await readFile(join(ASSETS_DIR, "models", name));
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  };
+  const assetLoader = createAssetLoader({
+    baseUrl: "http://localhost/homelife_frontend/latest/asset-loader.js",
+    modelLoader,
+  });
+  const { ctx, pool, kit } = createAst05Context(assetLoader);
+  const toilet = ctx._buildFurnitureItem(ctx.houseRoot, "toilet", 0, 0, 0.72, 0.72, true, false);
+  await waitUntil(() => toilet.userData.glbVisual);
+  const visual = toilet.userData.glbVisual;
+  assert.ok(visual, "toilet should mount GLB visual");
+  visual.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(visual).getSize(new THREE.Vector3());
+  assert.ok(size.x < 0.48, `toilet should not stretch across 0.72 stall width, got ${size.x}`);
+  assert.ok(size.z > size.x, `toilet depth (${size.z}) should exceed width (${size.x})`);
+  assert.ok(size.y < 0.70, `toilet height (${size.y}) should stay below 0.70m`);
+
+  disposeObjectTree(toilet, ctx.sharedMaterials, ctx.sharedGeometries);
   assetLoader.dispose();
   pool.dispose();
   for (const mat of [kit.matWoodLight, kit.matWoodMid, kit.matMetalDark, kit.matStainless, kit.matSnow]) {
