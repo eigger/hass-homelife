@@ -2,6 +2,7 @@ import { messages } from "./strings.js";
 import { DioramaView, dioramaLayout } from "./diorama.js";
 import { lightingEntityType } from "./lighting.js";
 import { rankAreaMatches } from "./ha-area.js";
+import { loadingOverlayStyles, loadingStageLabel } from "./loading-progress.js";
 
 const moduleVersion = import.meta.url.match(
   /\/homelife_frontend\/([^/]+)\//,
@@ -10,28 +11,26 @@ const moduleVersion = import.meta.url.match(
 const layout = `
   <link rel="stylesheet" href="${new URL("./room.css", import.meta.url)}">
   <link rel="stylesheet" href="${new URL("./diorama.css", import.meta.url)}">
-  <div class="panel-startup" role="status">
-    <style>
-      :host {
-        display: block;
-        height: var(--homelife-panel-height, 100dvh);
-        overflow: hidden;
-        background: var(--primary-background-color, #242922);
-      }
-      .bar, .room-content { display: none; }
-      .panel-startup {
-        height: 100%;
-        display: grid;
-        place-content: center;
-        justify-items: center;
-        gap: 8px;
-        color: var(--primary-text-color, #f2ebda);
-        font: 15px/1.5 system-ui, sans-serif;
-      }
-      .panel-startup progress { width: min(252px, 75vw); height: 7px; accent-color: #cde09c; }
-    </style>
-    <strong data-text="loadingHome"></strong>
-    <progress></progress>
+  <style>
+    :host { position: relative; }
+    .bar { position: relative; z-index: 21; }
+    ${loadingOverlayStyles}
+  </style>
+  <style class="panel-startup">
+    :host {
+      display: block;
+      height: var(--homelife-panel-height, 100dvh);
+      overflow: hidden;
+      background: var(--primary-background-color, #242922);
+    }
+    .bar, .room-content { display: none; }
+  </style>
+  <div class="panel-loading" role="status" aria-live="polite">
+    <div class="loading-card">
+      <strong class="loading-title" data-text="loadingHome"></strong>
+      <progress class="loading-bar" max="100" value="10"></progress>
+      <span class="loading-label" data-text="loadingConnecting"></span>
+    </div>
   </div>
   <header class="bar">
     <ha-menu-button></ha-menu-button>
@@ -81,16 +80,23 @@ class HomeLifePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = layout;
     this.find = (selector) => this.shadowRoot.querySelector(selector);
-    // Shadow DOM stylesheets do not block paint. Keep the startup UI until
-    // both settle, including failures so the panel cannot stay masked.
+    // Shadow DOM stylesheets do not block paint. Hide the layout until both
+    // settle, including failures so the panel cannot stay masked. The same
+    // loader card then stays in place until the diorama's first frame.
     const startup = this.find(".panel-startup");
+    this.startupLoader = this.find(".panel-loading");
+    this.stylesReady = false;
     const styles = this.shadowRoot.querySelectorAll('link[rel="stylesheet"]');
     Promise.all(Array.from(styles, (link) => new Promise((resolve) => {
       link.onload = link.onerror = () => {
         link.onload = link.onerror = null;
         resolve();
       };
-    }))).then(() => startup.remove());
+    }))).then(() => {
+      startup.remove();
+      this.stylesReady = true;
+      this.diorama.updateLoadingProgress();
+    });
     this.lightDialog = this.find(".light-dialog");
     this.lightChoice = this.lightDialog.querySelector("select");
     this.lightSubmit = this.lightDialog.querySelector("[type=submit]");
@@ -111,6 +117,7 @@ class HomeLifePanel extends HTMLElement {
         }),
       openLampDialog: () => this.chooseLight(),
       onHeadingChange: () => this.render(),
+      onLoadingState: (state) => this.showStartupLoading(state),
     });
     this.connectRoom = () => this.subscribe();
     this.disconnectRoom = () => {
@@ -129,6 +136,23 @@ class HomeLifePanel extends HTMLElement {
         if (ok) this.lightDialog.close();
       });
     });
+  }
+
+  // Returns true while the panel-wide startup loader owns the loading UI.
+  showStartupLoading(state) {
+    const loader = this.startupLoader;
+    if (!loader) return false;
+    // Hand off once the first frame is up or loading stops on an error.
+    if (!state.showOverlay && this.stylesReady) {
+      loader.remove();
+      this.startupLoader = null;
+      return false;
+    }
+    if (state.showOverlay) {
+      loader.querySelector(".loading-bar").value = state.percent;
+      if (this.copy) loader.querySelector(".loading-label").textContent = loadingStageLabel(state.stage, this.copy);
+    }
+    return true;
   }
 
   _hassVisualKey(hass) {
@@ -263,6 +287,7 @@ class HomeLifePanel extends HTMLElement {
       node.textContent = this.copy[node.dataset.text];
     });
     this.find(".view-switch").setAttribute("aria-label", this.copy.view);
+    this.diorama?.updateLoadingProgress();
     if (shouldRender) this.render();
   }
 

@@ -17,7 +17,7 @@ import { ViewJournalMethods } from "./view/journal.js";
 import { ViewRequestMethods } from "./view/requests.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { installMixin } from "./class-mixin.js";
-import { computeLoadingState } from "./loading-progress.js";
+import { computeLoadingState, loadingStageLabel } from "./loading-progress.js";
 export { dioramaLayout } from "./view/layout.js";
 
 const hasWeather = (state) => state && !["unknown", "unavailable", ""].includes(state.state);
@@ -29,7 +29,7 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, listLights, listEntities, listAreas, openLampDialog, onHeadingChange }) {
+  constructor(root, { request, requestError, awaySummary, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
@@ -46,6 +46,8 @@ export class DioramaView {
     this.roomAreaRows = new Map();
     this.openLampDialog = openLampDialog;
     this.onHeadingChange = onHeadingChange;
+    // A host that shows its own loader returns true to keep the stage overlay hidden.
+    this.onLoadingState = onLoadingState;
 
     this.roomId = "home";
     this.lightId = undefined;
@@ -399,20 +401,17 @@ export class DioramaView {
       hasError: this.loadError,
       assetProgress: this.renderer?.getAssetProgress?.(),
     });
+    const hostHandled = this.onLoadingState?.(state) === true;
     if (this.loadingEl) {
-      this.loadingEl.hidden = !state.showOverlay;
-      if (state.showOverlay) {
+      this.loadingEl.hidden = hostHandled || !state.showOverlay;
+      if (!this.loadingEl.hidden) {
         const title = this.loadingEl.querySelector(".loading-title");
         const bar = this.loadingEl.querySelector(".loading-bar");
         const label = this.loadingEl.querySelector(".loading-label");
         const copy = this.copy;
         if (title && copy?.loadingHome) title.textContent = copy.loadingHome;
         if (bar) bar.value = state.percent;
-        if (label) {
-          label.textContent = state.stage === "connecting"
-            ? (copy?.loadingConnecting ?? "Connecting…")
-            : (copy?.loadingScene ?? "Preparing 3D diorama…");
-        }
+        if (label) label.textContent = loadingStageLabel(state.stage, copy);
       }
     }
     if (this.assetProgressEl) {
