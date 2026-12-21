@@ -68,8 +68,11 @@ function countVisualMeshes(group) {
   return count;
 }
 
-function flushMicrotasks() {
-  return new Promise((resolve) => setTimeout(resolve, 15));
+async function waitUntil(pred, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!pred() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 function createAst05Context(assetLoader) {
@@ -193,7 +196,7 @@ test("AST-05 mounts furniture GLBs with reduced meshes, preserved hooks, and fin
     procMeshCounts.set(spec.kind, countVisualMeshes(target));
     built.set(spec.kind, g);
   }
-  await flushMicrotasks();
+  await waitUntil(() => [...built.values()].every((g) => g.userData.glbVisual));
 
   for (const spec of AST05_GLB_SPECS.filter((s) => s.registry === "furniture")) {
     const g = built.get(spec.kind);
@@ -299,7 +302,7 @@ test("AST-05 garden tree and bush GLBs tint seasonally and preserve flowers with
   const bushA = ctx._addGardenBush(ctx.houseRoot, -1, 2, 1.1, true);
   const procFlowerCount = ctx.flowerMeshes.length;
   assert.ok(procFlowerCount > 0);
-  await flushMicrotasks();
+  await waitUntil(() => treeA.userData.glbVisual && bushA.userData.glbVisual);
 
   assert.ok(treeA.userData.glbVisual && bushA.userData.glbVisual);
   assert.equal(ctx.gardenBushes.length, 2, "gardenBushes should hold 1 foliage entry per GLB tree/bush");
@@ -349,7 +352,7 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
 
   // Warm the cache with one armchair
   const firstChair = ctx._buildFurnitureItem(ctx.houseRoot, "armchair", 0, 0, 0.72, 0.66, true, false);
-  await flushMicrotasks();
+  await waitUntil(() => firstChair.userData.glbVisual);
   assert.ok(firstChair.userData.glbVisual);
 
   // Warm-cache attach must invoke onMount strictly once
@@ -365,7 +368,7 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
 
   // Coffee machine ghost preview must keep translucent green ghost material on emissive_lamp
   const ghostCoffee = ctx._buildFurnitureItem(ctx.houseRoot, "coffee_machine", 0, 0, 0.36, 0.30, true, true);
-  await flushMicrotasks();
+  await waitUntil(() => ghostCoffee.userData.glbVisual);
   const lamp = ghostCoffee.userData.glbRoles?.emissive?.lamp;
   assert.ok(lamp, "ghost coffee_machine should expose emissive.lamp");
   assert.equal(lamp.material.color.getHexString(), "b6eb7a");
@@ -425,7 +428,7 @@ test("toilet.glb keeps non-stretched proportions on square stall footprints and 
   });
   const { ctx, pool, kit } = createAst05Context(assetLoader);
   const toilet = ctx._buildFurnitureItem(ctx.houseRoot, "toilet", 0, 0, 0.72, 0.72, true, false);
-  await flushMicrotasks();
+  await waitUntil(() => toilet.userData.glbVisual);
   const visual = toilet.userData.glbVisual;
   assert.ok(visual, "toilet should mount GLB visual");
   visual.updateMatrixWorld(true);

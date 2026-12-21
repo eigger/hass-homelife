@@ -73,8 +73,11 @@ function countVisualMeshes(group, breezeGroup = null) {
   return count;
 }
 
-function flushMicrotasks() {
-  return new Promise((resolve) => setTimeout(resolve, 15));
+async function waitUntil(pred, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!pred() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 async function folderBytes(dir) {
@@ -213,7 +216,7 @@ test("AST-06 mounts furniture GLBs with reduced meshes, preserved FX/anchors, an
     built.set(spec.kind, g);
     ctx.furnitureGroups.set(spec.kind, { group: g });
   }
-  await flushMicrotasks();
+  await waitUntil(() => [...built.values()].every((g) => g.userData.glbVisual));
 
   for (const spec of AST06_GLB_SPECS.filter((s) => s.registry === "furniture")) {
     const g = built.get(spec.kind);
@@ -320,7 +323,7 @@ test("AST-06 mug_cup.glb mounts in buildCup with lid/liquid isolation and clean 
   const liddedCup = buildCup({ lid: true, ctx });
   const openCup = buildCup({ lid: false, liquid: "#7ac7f2", ctx });
   ctx.houseRoot.add(liddedCup, openCup);
-  await flushMicrotasks();
+  await waitUntil(() => liddedCup.userData.glbVisual && openCup.userData.glbVisual);
 
   assert.ok(liddedCup.userData.glbVisual, "lidded cup should mount mug_cup.glb");
   assert.ok(openCup.userData.glbVisual, "open cup should mount mug_cup.glb");
