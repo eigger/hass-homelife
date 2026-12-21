@@ -913,32 +913,36 @@ function bathroomAnchors(w, d) {
 
 function buildToilet(ctx, g, w, d) {
   const china = ctx._stdMat("#f5f6f4", 0.24);
-  const z = d * 0.09;
-  ctx._addRoundedBox(g, w * 0.55, 0.72, d * 0.24, 0, 0.36, -d * 0.34, china, 0.045);
-  ctx._addRoundedBox(g, w * 0.57, 0.035, d * 0.26, 0, 0.72, -d * 0.34, china, 0.012);
-  ctx._addRoundedBox(g, 0.075, 0.009, 0.035, 0, 0.74, -d * 0.34, ctx.kit.matStainless, 0.004);
-  addOval(g, china, w * 0.6, d * 0.73, 0, z, [
-    [0, 0], [0.68, 0], [0.64, 0.12], [0.92, 0.24], [1, 0.33],
-    [1, 0.38], [0.78, 0.38], [0.55, 0.26], [0, 0.22],
+  const tw = Math.min(w, 0.56);
+  const td = Math.min(d, 0.56);
+  const z = td * 0.11;
+  ctx._addRoundedBox(g, tw * 0.42, 0.22, td * 0.34, 0, 0.11, -td * 0.22, china, 0.028);
+  ctx._addRoundedBox(g, tw * 0.46, 0.14, td * 0.24, 0, 0.27, -td * 0.27, china, 0.026);
+  ctx._addRoundedBox(g, tw * 0.58, 0.27, td * 0.22, 0, 0.465, -td * 0.30, china, 0.032);
+  ctx._addRoundedBox(g, tw * 0.60, 0.028, td * 0.24, 0, 0.604, -td * 0.30, china, 0.01);
+  ctx._addRoundedBox(g, 0.056, 0.009, 0.028, 0, 0.622, -td * 0.30, ctx.kit.matStainless, 0.004);
+  addOval(g, china, tw * 0.58, td * 0.62, 0, z, [
+    [0, 0], [0.64, 0], [0.62, 0.13], [0.90, 0.24], [1, 0.31],
+    [1, 0.345], [0.76, 0.345], [0.52, 0.24], [0, 0.22],
   ]);
-  addOval(g, ctx._stdMat("#ffffff", 0.35), w * 0.63, d * 0.75, 0.385, z, [
-    [0.69, 0], [0.97, 0], [1, 0.018], [0.96, 0.039], [0.71, 0.039], [0.67, 0.02], [0.69, 0],
+  addOval(g, ctx._stdMat("#ffffff", 0.30), tw * 0.57, td * 0.61, 0.346, z, [
+    [0.68, 0], [0.97, 0], [1, 0.012], [0.95, 0.022], [0.70, 0.022], [0.66, 0.012], [0.68, 0],
   ]);
-  const water = addMesh(g, new THREE.CircleGeometry(1, 28), ctx._stdMat("#88cadc", 0.2),
-    0, 0.304, z, { rx: -Math.PI / 2, sx: w * 0.193, sy: d * 0.235 });
+  const water = addMesh(g, new THREE.CircleGeometry(1, 24), ctx._stdMat("#88cadc", 0.2),
+    0, 0.265, z, { rx: -Math.PI / 2, sx: tw * 0.175, sy: td * 0.195 });
   const flush = new THREE.Group();
-  for (const x of [-0.06, 0, 0.06]) {
-    addMesh(flush, new THREE.SphereGeometry(0.024, 10, 8), china, x, x ? 0.365 : 0.4, z);
+  for (const x of [-0.055, 0, 0.055]) {
+    addMesh(flush, new THREE.SphereGeometry(0.022, 10, 8), china, x, x ? 0.34 : 0.37, 0.064);
   }
   flush.visible = false;
   flush.userData.preserveOnGlbSwap = true;
   g.add(flush);
   return {
-    ...bathroomAnchors(w, d), height: 0.745,
+    ...bathroomAnchors(w, d), height: 0.63,
     setToiletState(state) {
       g.userData.lastToiletState = state;
       flush.visible = state === "flush";
-      water.position.y = flush.visible ? 0.352 : 0.304;
+      water.position.y = flush.visible ? 0.313 : 0.265;
     },
   };
 }
@@ -979,26 +983,33 @@ function buildShower(ctx, g, w, d, ghost) {
 function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.36, targetW);
   const d = Math.max(0.28, targetD);
-  const counterH = 0.8;
-  const topT = 0.035;
+  const counterH = 0.58;
+  const topT = 0.032;
   const bowlZ = d * 0.06;
 
   if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
   const ceramic = ctx._stdMat("#faf9f6", 0.26);
-  const sage = ctx._stdMat("#8ba8a0", 0.62);
-  ctx._addRoundedBox(g, w * 0.95, 0.43, d * 0.91, 0, 0.55, 0, sage, 0.024);
-  ctx._addBox(g, w * 0.91, 0.012, 0.006, 0, 0.55, d * 0.455, ctx.kit.matMetalDark);
-  ctx._addRoundedBox(g, w, topT, d, 0, counterH - topT / 2, 0, ctx.kit.matWoodLight, 0.01);
-  addOval(g, ceramic, w * 0.85, d * 0.66, counterH, bowlZ, [
-    [0, 0], [0.76, 0], [0.92, 0.03], [1, 0.088], [0.99, 0.098],
-    [0.92, 0.098], [0.84, 0.05], [0.65, 0.02], [0, 0.016],
+  const sage = ctx._stdMat("#8ba8a0", 0.68);
+  const chrome = ctx.kit.matStainless;
+  for (const lx of [-w * 0.40, w * 0.40]) {
+    for (const lz of [-d * 0.37, d * 0.37]) {
+      addMesh(g, new THREE.CylinderGeometry(0.022, 0.016, 0.12, 8), sage, lx, 0.06, lz);
+    }
+  }
+  ctx._addRoundedBox(g, w * 0.96, 0.43, d * 0.94, 0, 0.335, 0, sage, 0.012);
+  ctx._addBox(g, w * 0.90, 0.008, 0.006, 0, 0.335, d * 0.47, ctx.kit.matMetalDark);
+  ctx._addBox(g, w * 0.27, 0.010, 0.012, 0, 0.435, d * 0.482, chrome, false, false);
+  ctx._addBox(g, w * 0.27, 0.010, 0.012, 0, 0.225, d * 0.482, chrome, false, false);
+  ctx._addRoundedBox(g, w, topT, d, 0, counterH - topT / 2, 0, ceramic, 0.008);
+  addOval(g, ceramic, w * 0.78, d * 0.66, counterH, bowlZ, [
+    [0, 0], [0.76, 0], [0.92, 0.03], [1, 0.085], [0.99, 0.095],
+    [0.92, 0.095], [0.84, 0.048], [0.65, 0.02], [0, 0.016],
   ]);
   addMesh(g, new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12), ctx.kit.matMetalDark, 0, counterH + 0.018, bowlZ);
 
   // The mixer tap: a base, a neck and a spout reaching over the bowl, one lever.
   const tapZ = -d * 0.39;
-  const neckH = 0.14;
-  const chrome = ctx.kit.matStainless;
+  const neckH = 0.15;
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.03, 14), chrome);
   base.position.set(0, counterH + 0.015, tapZ);
   g.add(base);
@@ -1011,7 +1022,7 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
   spout.rotation.x = Math.PI / 2;
   spout.position.set(0, spoutY, tapZ + spoutLength / 2);
   g.add(spout);
-  ctx._addBox(g, 0.05, 0.012, 0.014, 0.034, counterH + 0.075, tapZ, chrome, false, false);
+  ctx._addBox(g, 0.05, 0.012, 0.014, 0.034, counterH + 0.06, tapZ, chrome, false, false);
 
   // The running water: a thin clear stream from the spout into the bowl, and two splash puffs
   // that the scene animates like other wisps (reduced motion keeps them still).

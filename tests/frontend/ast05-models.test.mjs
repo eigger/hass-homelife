@@ -383,3 +383,63 @@ test("AST-05 warm-cache GLB mounts once and coffee_machine ghost preserves green
   kit.texBlob.dispose();
   kit.texContact.dispose();
 });
+
+test("toilet.glb keeps non-stretched proportions on square stall footprints and has zero degenerate triangles", async () => {
+  const raw = await readFile(join(ASSETS_DIR, "models/toilet.glb"));
+  const parsed = await parseGLB(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  let degenerate = 0;
+  parsed.scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+    const pos = obj.geometry.attributes.position;
+    const idx = obj.geometry.index;
+    const count = idx ? idx.count : pos.count;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    for (let i = 0; i < count; i += 3) {
+      const i0 = idx ? idx.getX(i) : i;
+      const i1 = idx ? idx.getX(i + 1) : i + 1;
+      const i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, i0);
+      b.fromBufferAttribute(pos, i1);
+      c.fromBufferAttribute(pos, i2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      if (ab.cross(ac).length() * 0.5 <= 1e-9) degenerate++;
+    }
+  });
+  assert.equal(degenerate, 0, "toilet.glb must have 0 degenerate triangles");
+
+  const modelLoader = {
+    async loadBuffer(url) {
+      const name = url.split("/").pop();
+      const buf = await readFile(join(ASSETS_DIR, "models", name));
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  };
+  const assetLoader = createAssetLoader({
+    baseUrl: "http://localhost/homelife_frontend/latest/asset-loader.js",
+    modelLoader,
+  });
+  const { ctx, pool, kit } = createAst05Context(assetLoader);
+  const toilet = ctx._buildFurnitureItem(ctx.houseRoot, "toilet", 0, 0, 0.72, 0.72, true, false);
+  await flushMicrotasks();
+  const visual = toilet.userData.glbVisual;
+  assert.ok(visual, "toilet should mount GLB visual");
+  visual.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(visual).getSize(new THREE.Vector3());
+  assert.ok(size.x < 0.48, `toilet should not stretch across 0.72 stall width, got ${size.x}`);
+  assert.ok(size.z > size.x, `toilet depth (${size.z}) should exceed width (${size.x})`);
+  assert.ok(size.y < 0.70, `toilet height (${size.y}) should stay below 0.70m`);
+
+  disposeObjectTree(toilet, ctx.sharedMaterials, ctx.sharedGeometries);
+  assetLoader.dispose();
+  pool.dispose();
+  for (const mat of [kit.matWoodLight, kit.matWoodMid, kit.matMetalDark, kit.matStainless, kit.matSnow]) {
+    mat.dispose();
+  }
+  kit.texBlob.dispose();
+  kit.texContact.dispose();
+});

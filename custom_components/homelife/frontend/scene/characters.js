@@ -38,6 +38,7 @@ function faceWork(info, scene) {
 
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
+export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
 const TABLES = new Set(["dining_table", "tea_table", "board_game"]);
 const SEAT_KINDS = new Set(["chair", "armchair", "sofa", ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
@@ -221,7 +222,7 @@ export class SceneCharacterMethods {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null) {
     const g = new THREE.Group();
     const isPet = PET_KINDS.has(kind);
-    const sleepTilt = sleeping && !isPet ? -Math.PI / 2 : 0;
+    const sleepTilt = sleeping && !isPet ? (kind.startsWith("person_") ? HUMAN_SLEEP_TILT : -Math.PI / 2) : 0;
     const baseScale = isPet || kind === "mori" ? COMPANION_SCALE : HUMAN_SCALE;
     g.scale.setScalar(baseScale);
     g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: isPet };
@@ -265,15 +266,17 @@ export class SceneCharacterMethods {
 
     // Measure the posed model before adding the invisible interaction target.
     let baseY = 0.02;
+    let sleepBaseY = 0;
     let centeredSleepZ = 0;
     if (sleeping) {
       const bounds = new THREE.Box3();
       const part = new THREE.Box3();
-      g.updateWorldMatrix(true, true);
+      g.updateMatrixWorld(true);
       g.traverseVisible((node) => {
-        if (node.isMesh) bounds.union(part.setFromObject(node, true));
+        if (node.isMesh && !node.userData.ignoreSleepBounds) bounds.union(part.setFromObject(node, true));
       });
-      baseY -= bounds.min.y;
+      sleepBaseY = -bounds.min.y;
+      baseY = 0.02 + sleepBaseY;
       centeredSleepZ = -(bounds.min.z + bounds.max.z) / 2;
     } else if (sitting && !isPet) {
       const hip = g.userData.rig.legs[0];
@@ -289,7 +292,7 @@ export class SceneCharacterMethods {
     g.add(hitPad);
     parent.add(g);
     const labelHeight = (sleeping ? (isPet ? 0.27 : 0.24) : isPet ? 0.34 : 0.48) * baseScale;
-    return { group: g, contactShadow, baseY, baseScale, poseBaseY: baseY, centeredSleepZ, sleeping, sleepTilt, labelHeight };
+    return { group: g, contactShadow, baseY, baseScale, poseBaseY: baseY, sleepBaseY, centeredSleepZ, sleeping, sleepTilt, labelHeight };
   }
 
   setResidents(room, previousResidents = new Map()) {
@@ -640,7 +643,10 @@ export class SceneCharacterMethods {
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
-      built.baseY = target.y + (built.poseBaseY ?? built.baseY) + (built.group.userData.rig?.lift ?? 0);
+      const poseOffset = built.sleeping && target.y > 0 && built.sleepBaseY != null
+        ? built.sleepBaseY
+        : (built.poseBaseY ?? built.baseY);
+      built.baseY = target.y + poseOffset + (built.group.userData.rig?.lift ?? 0);
       // A changed pose can rebuild the model mid-stride. Always validate the
       // new route, but keep the gait and forward speed for the same destination.
       const previousWalk = existing?.walk;
@@ -784,7 +790,8 @@ export class SceneCharacterMethods {
       if (distance > remaining) {
         info.group.position.x += dx * remaining / distance;
         info.group.position.z += dz * remaining / distance;
-        info.gaitPhase = (info.gaitPhase ?? 0) + initialRemaining * (9 / 0.85);
+        const gaitRate = info.group.userData.rig?.pet ? 14 / 0.85 : 9 / 0.85;
+        info.gaitPhase = (info.gaitPhase ?? 0) + initialRemaining * gaitRate;
         return true;
       }
       info.group.position.x = point.x - cx;
@@ -800,7 +807,8 @@ export class SceneCharacterMethods {
     if (animateMotion && info.furnitureId &&
         yieldToResident(this, info, walk.goal, dt)) return true;
     info.walk = null;
-    if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * (9 / 0.85);
+    const gaitRate = info.group.userData.rig?.pet ? 14 / 0.85 : 9 / 0.85;
+    if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * gaitRate;
     info.privacyHeld = false;
     const rig = info.group.userData.rig;
     info.arrivalPose = animateMotion && (info.sitting || info.sleeping) ? {

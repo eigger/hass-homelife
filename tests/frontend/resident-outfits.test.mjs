@@ -5,6 +5,7 @@ import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/dio
 import { PROCEDURAL_CHARACTER_KINDS } from "../../custom_components/homelife/frontend/scene/character-models.js";
 import { planResidentUpdates, residentOutfit } from "../../custom_components/homelife/frontend/resident-diff.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { HUMAN_SLEEP_TILT } from "../../custom_components/homelife/frontend/scene/characters.js";
 
 test("cold only invalidates the pose when it changes the garment", () => {
   for (const kind of PROCEDURAL_CHARACTER_KINDS) {
@@ -84,7 +85,7 @@ test("human outfits keep the posed limbs and props and restore each model's own 
         assert.ok(legTop > -Infinity && legTop < cover.min.y, `${kind}: legs ${legTop} cover ${cover.min.y}`);
         renderer._disposeResident(seated);
       }
-      if (activity === "sleep") assert.equal(group.rotation.x, -Math.PI / 2);
+      if (activity === "sleep") assert.equal(group.rotation.x, HUMAN_SLEEP_TILT);
     }
     const restored = show("rest", "cozy");
     assert.equal(restored.userData.rig.outfit, null);

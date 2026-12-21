@@ -139,8 +139,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   const treadmill = !walking && !focused && !sleeping && (activity === "exercise_walk" || activity === "exercise_run");
   const running = activity === "exercise_run";
+  const walkPhase = walking ? (gaitPhase ?? (time * 9 + phase)) : null;
   const swing = !motion ? 0
-    : walking ? Math.sin(gaitPhase ?? (time * 9 + phase)) * gaitStrength
+    : walking ? Math.sin(walkPhase) * gaitStrength
     : treadmill ? Math.sin(time * (running ? 11 : 6) + phase) * (running ? 1 : 0.55) : 0;
   const curled = rig.pet && !walking && (sleeping || (active && rig.parcelPose === "curl"));
   // At a pet bed a pet circles before lying down (awake, turning on the spot) and stretches after
@@ -164,7 +165,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const waiting = !rig.pet && ballPlay === "wait";
   for (const [index, leg] of (rig.legs ?? []).entries()) {
     const direction = rig.pet ? ([1, -1, -1, 1][index] ?? 1) : (index === 0 ? 1 : -1);
-    leg.rotation.x = walking || treadmill ? swing * 0.55 * direction
+    leg.rotation.x = walking || treadmill ? swing * (rig.pet ? 0.40 : 0.55) * direction
       : active && rig.parcelPose === "paw" && index === 0 ? -.85 + (motion ? Math.sin(time * 7) * .44 : 0)
       : curled ? (index < 2 ? 1.35 : -1.25)
       : stretching ? (index < 2 ? -1.15 : 0.12)
@@ -178,7 +179,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : circling ? (motion ? Math.sin(time * 7 + phase) * 0.4 * direction : (index % 2 ? 0.3 : -0.3))
       : active && legacy?.legs !== undefined && !rig.pet ? legacy.legs
       : sitting && !rig.pet ? -Math.PI / 2 : 0;
-    if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068;
+    const pawLift = walking && motion ? Math.max(0, -Math.cos(walkPhase) * direction) * 0.008 * gaitStrength : 0;
+    if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068 + pawLift;
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
@@ -189,7 +191,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : chasing ? -0.12 : rolling ? 0.22 : 0,
       circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55)
         : fleeing && motion ? Math.sin(time * 30 + phase) * 0.05 : 0,
-      0,
+      walking && motion ? swing * 0.035 : 0,
     );
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
     head.rotation.set(curled ? 0.20 : 0, curled ? -0.78 : 0, curled ? 0.16 : 0);
@@ -239,9 +241,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       }
       else head.rotation.set(pitch + nod + idle * (residentKind === "cat" ? 0.1 : 0.2), turn, focused ? 0.2 : 0);
     }
-    tailPivot.visible = !curled && !(fox && walking);
-    tuckedTail.visible = !tailPivot.visible;
-    tuckedTail.position.y = fox && walking ? 0.036 : 0;
+    tailPivot.visible = !curled;
+    tuckedTail.visible = curled;
+    tuckedTail.position.y = 0;
   }
   const greeting = motion && !sleeping && ["greet", "play"].includes(reaction);
   for (const [index, arm] of (rig.arms ?? []).entries()) {

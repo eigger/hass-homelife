@@ -40,7 +40,7 @@ function channelsOf(rig) {
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");
   const pet = rig.petPose;
   if (pet) {
-    add(pet.body.position, "y"); add(pet.body.rotation, "xy");
+    add(pet.body.position, "y"); add(pet.body.rotation, "xyz");
     add(pet.head.position, "xyz"); add(pet.head.rotation, "xyz");
   }
   return channels;

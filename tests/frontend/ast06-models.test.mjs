@@ -347,3 +347,37 @@ test("AST-06 mug_cup.glb mounts in buildCup with lid/liquid isolation and clean 
   kit.texBlob.dispose();
   kit.texContact.dispose();
 });
+
+test("washbasin.glb is grounded, well-proportioned, and has zero degenerate triangles", async () => {
+  const raw = await readFile(join(ASSETS_DIR, "models/washbasin.glb"));
+  const parsed = await parseGLB(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+  let degenerate = 0;
+  parsed.scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+    const pos = obj.geometry.attributes.position;
+    const idx = obj.geometry.index;
+    const count = idx ? idx.count : pos.count;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const ab = new THREE.Vector3();
+    const ac = new THREE.Vector3();
+    for (let i = 0; i < count; i += 3) {
+      const i0 = idx ? idx.getX(i) : i;
+      const i1 = idx ? idx.getX(i + 1) : i + 1;
+      const i2 = idx ? idx.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, i0);
+      b.fromBufferAttribute(pos, i1);
+      c.fromBufferAttribute(pos, i2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      if (ab.cross(ac).length() * 0.5 <= 1e-9) degenerate++;
+    }
+  });
+  assert.equal(degenerate, 0, "washbasin.glb must have 0 degenerate triangles");
+
+  parsed.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(parsed.scene);
+  assert.ok(Math.abs(box.min.y) < 1e-4, `washbasin.glb must be grounded at y=0, got ${box.min.y}`);
+  assert.ok(box.max.y > 0.72 && box.max.y < 0.85, `washbasin.glb height (${box.max.y}) out of expected range`);
+});

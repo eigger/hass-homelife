@@ -135,14 +135,22 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
   }
   const cid = (i, j, k) => cellVert[i + nx * j + nx * ny * k];
   const index = [];
-  const quad = (a, b, c, d) => {
-    if (a >= 0 && b >= 0 && c >= 0 && d >= 0) index.push(a, b, c, a, c, d);
+  const quad = (a, b, c, d, flip) => {
+    if (a < 0 || b < 0 || c < 0 || d < 0) return;
+    if (flip) index.push(a, d, c, a, c, b);
+    else index.push(a, b, c, a, c, d);
   };
-  for (let k = 1; k < nz; k++) for (let j = 1; j < ny; j++) for (let i = 1; i < nx; i++) {
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const v0 = vals[i + sx * j + sxy * k] < 0;
-    if (v0 !== (vals[i + 1 + sx * j + sxy * k] < 0)) quad(cid(i, j - 1, k - 1), cid(i, j, k - 1), cid(i, j, k), cid(i, j - 1, k));
-    if (v0 !== (vals[i + sx * (j + 1) + sxy * k] < 0)) quad(cid(i - 1, j, k - 1), cid(i, j, k - 1), cid(i, j, k), cid(i - 1, j, k));
-    if (v0 !== (vals[i + sx * j + sxy * (k + 1)] < 0)) quad(cid(i - 1, j - 1, k), cid(i, j - 1, k), cid(i, j, k), cid(i - 1, j, k));
+    if (j > 0 && k > 0 && v0 !== (vals[i + 1 + sx * j + sxy * k] < 0)) {
+      quad(cid(i, j - 1, k - 1), cid(i, j, k - 1), cid(i, j, k), cid(i, j - 1, k), !v0);
+    }
+    if (i > 0 && k > 0 && v0 !== (vals[i + sx * (j + 1) + sxy * k] < 0)) {
+      quad(cid(i - 1, j, k - 1), cid(i, j, k - 1), cid(i, j, k), cid(i - 1, j, k), v0);
+    }
+    if (i > 0 && j > 0 && v0 !== (vals[i + sx * j + sxy * (k + 1)] < 0)) {
+      quad(cid(i - 1, j - 1, k), cid(i, j - 1, k), cid(i, j, k), cid(i - 1, j, k), !v0);
+    }
   }
 
   // Project the vertices onto the surface and take normals from the field gradient.
@@ -168,19 +176,6 @@ export function surfaceOf(ops, { bounds, cell, boneCount = 0, boneBlend = 0.01, 
     grad(x, y, z);
     positions[n * 3] = x; positions[n * 3 + 1] = y; positions[n * 3 + 2] = z;
     normals[n * 3] = g[0]; normals[n * 3 + 1] = g[1]; normals[n * 3 + 2] = g[2];
-  }
-  // Wind every triangle to face along the gradient.
-  for (let t = 0; t < index.length; t += 3) {
-    const a = index[t] * 3, b = index[t + 1] * 3, c = index[t + 2] * 3;
-    const ux = positions[b] - positions[a], uy = positions[b + 1] - positions[a + 1], uz = positions[b + 2] - positions[a + 2];
-    const vx = positions[c] - positions[a], vy = positions[c + 1] - positions[a + 1], vz = positions[c + 2] - positions[a + 2];
-    const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
-    const sum = fx * (normals[a] + normals[b] + normals[c]) + fy * (normals[a + 1] + normals[b + 1] + normals[c + 1]) + fz * (normals[a + 2] + normals[b + 2] + normals[c + 2]);
-    if (sum < 0) {
-      const swap = index[t + 1];
-      index[t + 1] = index[t + 2];
-      index[t + 2] = swap;
-    }
   }
 
   // Occlusion and sky light depend only on the shape, so they are baked here.

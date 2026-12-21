@@ -1308,9 +1308,9 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       };
       const bed = renderer.residentGroups.get("p_casual").group;
       const visibleBounds = new Box3();
-      bed.updateWorldMatrix(true, true);
+      bed.updateMatrixWorld(true);
       bed.traverse((node) => {
-        if (node.isMesh && node.material.visible) visibleBounds.union(new Box3().setFromObject(node, true));
+        if (node.isMesh && node.material.visible && !node.userData.ignoreSleepBounds) visibleBounds.union(new Box3().setFromObject(node, true));
       });
       return {
         outfit: bed.userData.rig.outfit,
@@ -1323,9 +1323,9 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       };
     });
     assert.equal(positions.outfit, "pajamas");
-    assert.ok(positions.sleepingHeight > 0.28 && positions.sleepingHeight < 0.33, JSON.stringify(positions));
+    assert.ok(positions.sleepingHeight > 0.28 && positions.sleepingHeight < 0.30, JSON.stringify(positions));
     assert.ok(Math.abs(positions.sleepingCenter[0]) < 0.03 && Math.abs(positions.sleepingCenter[2]) < 0.05, JSON.stringify(positions));
-    assert.ok(positions.headDirection[0] > 0.99);
+    assert.ok(positions.headDirection[0] > 0.98 && positions.headDirection[1] > 0.1, JSON.stringify(positions));
     assert.ok(positions.sofa[0] < -0.18 && positions.sofa[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.dining[0] > 0.34 && positions.dining[1] > 0.10, JSON.stringify(positions));
     assert.ok(positions.desk[0] < -0.35 && positions.desk[1] < 0.03, JSON.stringify(positions));
