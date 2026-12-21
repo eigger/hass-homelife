@@ -1,6 +1,6 @@
 import { witnessedEvent } from "../resident-thought.js";
 import { updateLeisureEffects, updateTap } from "./leisure-effects.js";
-import { addDish } from "./kitchen.js";
+import { addDish, addSpoon } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -183,6 +183,10 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
   } else return;
+  if (activity === "snack" && (!mealKind || ["rice_cooker", "induction", "microwave"].includes(mealKind))
+    && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth) {
+    addSpoon(prop, Boolean(mealKind));
+  }
   if (activity === "cook" && (!mealKind || mealKind === "induction")) {
     const steam = new THREE.Group();
     const mist = new THREE.MeshBasicMaterial({ color: "#fffaf0", transparent: true, opacity: 0.65, depthWrite: false });
