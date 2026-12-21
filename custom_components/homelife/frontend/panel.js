@@ -10,6 +10,29 @@ const moduleVersion = import.meta.url.match(
 const layout = `
   <link rel="stylesheet" href="${new URL("./room.css", import.meta.url)}">
   <link rel="stylesheet" href="${new URL("./diorama.css", import.meta.url)}">
+  <div class="panel-startup" role="status">
+    <style>
+      :host {
+        display: block;
+        height: var(--homelife-panel-height, 100dvh);
+        overflow: hidden;
+        background: var(--primary-background-color, #242922);
+      }
+      .bar, .room-content { display: none; }
+      .panel-startup {
+        height: 100%;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 8px;
+        color: var(--primary-text-color, #f2ebda);
+        font: 15px/1.5 system-ui, sans-serif;
+      }
+      .panel-startup progress { width: min(252px, 75vw); height: 7px; accent-color: #cde09c; }
+    </style>
+    <strong data-text="loadingHome"></strong>
+    <progress></progress>
+  </div>
   <header class="bar">
     <ha-menu-button></ha-menu-button>
     <div class="bar-title">
@@ -58,6 +81,16 @@ class HomeLifePanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" }).innerHTML = layout;
     this.find = (selector) => this.shadowRoot.querySelector(selector);
+    // Shadow DOM stylesheets do not block paint. Keep the startup UI until
+    // both settle, including failures so the panel cannot stay masked.
+    const startup = this.find(".panel-startup");
+    const styles = this.shadowRoot.querySelectorAll('link[rel="stylesheet"]');
+    Promise.all(Array.from(styles, (link) => new Promise((resolve) => {
+      link.onload = link.onerror = () => {
+        link.onload = link.onerror = null;
+        resolve();
+      };
+    }))).then(() => startup.remove());
     this.lightDialog = this.find(".light-dialog");
     this.lightChoice = this.lightDialog.querySelector("select");
     this.lightSubmit = this.lightDialog.querySelector("[type=submit]");

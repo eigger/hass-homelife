@@ -1,5 +1,9 @@
+// Rounded animation timestamps can land just before a frame boundary.
+// Use the same tolerance when accepting a frame and advancing its deadline.
+const FRAME_TOLERANCE_MS = 0.5;
+
 export function frameDue(time, lastRendered, fps) {
-  return lastRendered == null || time - lastRendered >= 1000 / fps - 0.001;
+  return lastRendered == null || time - lastRendered >= 1000 / fps - FRAME_TOLERANCE_MS;
 }
 
 // Keep the fractional remainder so refresh rates that are not multiples of
@@ -7,7 +11,7 @@ export function frameDue(time, lastRendered, fps) {
 export function advanceFrameTime(time, lastRendered, fps) {
   if (lastRendered == null || time < lastRendered) return time;
   const interval = 1000 / fps;
-  return lastRendered + Math.floor((time - lastRendered + 0.001) / interval) * interval;
+  return lastRendered + Math.floor((time - lastRendered + FRAME_TOLERANCE_MS) / interval) * interval;
 }
 
 export function bubbleFits(x, y, width, height, stageWidth, stageHeight, obstacles) {
