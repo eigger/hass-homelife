@@ -3218,6 +3218,60 @@ test("kitchen stations, carried meals and water on panel and card", async () => 
       assert.ok(frames[3].gap > 0.04 && frames[4].gap < 0.005);
       assert.ok(frames.every(frame => frame.y === frames[0].y));
     }
+    // Two owners at a rotated table, then one leaves and finally the table disappears.
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture = [{ id: "dining_table", kind: "dining_table", room_id: "home", x: 50, y: 50 }];
+      world.rotations.dining_table = 90;
+      world.residents = ["toaster", "rice_cooker"].map((meal_kind, seat_index) => ({
+        ...world.residents[0], id: "diner" + seat_index, meal_kind, seat_index,
+        furniture_id: "dining_table", furniture_kind: "dining_table",
+      }));
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(({ renderer }) => [0, 1].every(i => renderer.residentGroups.get("diner" + i)?.group.userData.rig.mealTable === 1)),
+    null, { timeout: 8000 });
+    const seats = await page.evaluate(() => {
+      const { renderer } = document.querySelector("homelife-panel").diorama;
+      const table = renderer.furnitureGroups.get("dining_table").group;
+      renderer.viewerGreeting = null;
+      const diners = [0, 1].map(i => renderer.residentGroups.get("diner" + i));
+      for (const diner of diners) diner.idlePhase = 0;
+      return [1.2, 2.4, 4].flatMap(time => {
+        renderer.render(time * 1000, 0.016, true);
+        return diners.map(({ group }, i) => {
+          const { rig } = group.userData, bowl = rig.prop;
+          const item = bowl.userData.handFood ?? bowl.userData.spoon;
+          const point = (node, xyz) => node.localToWorld(group.position.clone().fromArray(xyz));
+          const base = point(bowl, [0, -bowl.userData.contacts.base, 0]);
+          const tip = point(item, item.userData.contacts.tip);
+          return { time, seated: bowl.parent === group && item.parent === bowl,
+            gap: tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)),
+            offset: base.distanceTo(point(table, table.userData.contacts.meals[i])) };
+        });
+      });
+    });
+    assert.ok(seats.every(s => s.seated && s.offset < 0.001 && (s.time !== 2.4 || s.gap < 0.005)), JSON.stringify(seats));
+    await page.evaluate(() => {
+      window.fixture.state.apartment.residents.shift();
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const { residentGroups } = document.querySelector("homelife-panel").diorama.renderer;
+      return !residentGroups.has("diner0") && residentGroups.get("diner1")?.group.userData.rig.mealTable === 1;
+    });
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture = [];
+      Object.assign(world.residents[0], { seat_index: null, furniture_id: null, furniture_kind: null, meal_kind: "fruit_basket" });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const chef = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("diner1");
+      const rig = chef?.group.userData.rig;
+      return chef?.mealKind === "fruit_basket" && !chef.walk && !rig.mealTable && rig.prop.userData.handFood?.children.length === 2;
+    });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

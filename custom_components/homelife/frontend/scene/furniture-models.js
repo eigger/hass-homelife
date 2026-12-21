@@ -1851,7 +1851,11 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
     }
   }
   const residentSeats = [1, -1].map(side => ({ x: side * chairOffset, y: chairSeatH + 0.02, z: 0, yaw: -side * Math.PI / 2 }));
-  return { liveTarget: null, height, residentAnchor: residentSeats[0], residentSeats };
+  // Place dishes just inside each edge, clear of the shared centre bowl.
+  const contacts = kind === "dining_table" && tableW >= 0.59 ? {
+    meals: [1, -1].map(side => [side * (tableW / 2 - 0.105), height + (ctx.quality === "low" ? 0 : 0.006), 0]),
+  } : null;
+  return { liveTarget: null, height, residentAnchor: residentSeats[0], residentSeats, contacts };
 }
 
 function buildSideTable(ctx, g, targetW, targetD, lit, ghost) {
