@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { structureSignature, liveStateSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
-import { disposeObjectTree, makeEdgesGeometry } from "../../custom_components/homelife/frontend/scene/shared.js";
+import { lightTint, updateGlows } from "../../custom_components/homelife/frontend/scene/glow.js";
+import { outlineTarget } from "../../custom_components/homelife/frontend/scene/outline.js";
+import { addInstances, disposeObjectTree, makeEdgesGeometry } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { ScenePropMethods } from "../../custom_components/homelife/frontend/scene/props.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
@@ -120,4 +122,62 @@ test("furniture shadows clear rugs and pooled materials distinguish texture maps
   assert.equal(textile, scene._stdMat("#fff", 0.9, 0, fabric));
   assert.equal(scene._stdMat("#fff", 0.9).map, null);
   scene.pool.dispose();
+});
+
+test("instances preserve translated bounds and release buffers without disposing pooled boxes", () => {
+  const pool = createResourcePool();
+  const root = new THREE.Group();
+  const batch = addInstances(root, pool.unitBox, pool.matInvisibleHit, [[-3, 0, 0], [4, 0, 0, 2, 1, 1]]);
+  assert.equal(batch.boundingBox.min.x, -3.5);
+  assert.equal(batch.boundingBox.max.x, 5);
+  assert.ok(batch.boundingSphere.containsPoint(new THREE.Vector3(5, 0, 0)));
+  let released = 0;
+  batch.addEventListener("dispose", () => released++);
+  pool.unitBox.addEventListener("dispose", () => released += 10);
+  disposeObjectTree(root, pool.sharedMaterials, pool.sharedGeometries);
+  assert.equal(released, 1);
+  pool.dispose();
+  assert.equal(released, 11);
+});
+
+test("outline uses placement, selection then hover, and drops removed targets", () => {
+  const sofa = new THREE.Group();
+  const scene = { editMode: true, furnitureGroups: new Map([["s", { group: sofa }]]),
+    fixtureGroups: new Map(), openingGroups: new Map(), residentGroups: new Map(),
+    hoverHit: { type: "furniture", id: "s" } };
+  assert.equal(outlineTarget(scene).color, "#fffefa");
+  scene.selectedItemId = "s";
+  assert.equal(outlineTarget(scene).color, "#ffcf65");
+  scene.activeDraft = {};
+  scene.draftGroup = new THREE.Group();
+  scene.draftOutline = { material: { color: new THREE.Color("#b6eb7a") } };
+  assert.equal(outlineTarget(scene).group, scene.draftGroup);
+  assert.equal(outlineTarget(scene).color, scene.draftOutline.material.color);
+  scene.activeDraft = null;
+  scene.furnitureGroups.clear();
+  assert.equal(outlineTarget(scene), null);
+  scene.editMode = false;
+  scene.highlightResidentId = "cat";
+  const cat = new THREE.Group();
+  scene.residentGroups.set("cat", { group: cat });
+  assert.equal(outlineTarget(scene).group, cat);
+});
+
+test("temperature updates stay live, RGB wins and low quality suppresses extra light", () => {
+  const room = sampleRoom();
+  const before = liveStateSignature(room);
+  const light = room.apartment.lights[0];
+  light.color_temp_kelvin = 2200;
+  assert.notEqual(liveStateSignature(room), before);
+  assert.equal(lightTint(light), "#ffdcb4");
+  delete light.rgb_color;
+  assert.equal(lightTint(light), "#ffb366");
+  const sprite = new THREE.Sprite();
+  const scene = { quality: "low", glows: [{ sprite, active: () => 0.15, tint: () => lightTint(light) }] };
+  updateGlows(scene);
+  assert.equal(sprite.visible, false);
+  scene.quality = "balanced";
+  updateGlows(scene);
+  assert.equal(sprite.visible, true);
+  assert.equal(sprite.material.color.getHexString(), "ffb366");
 });

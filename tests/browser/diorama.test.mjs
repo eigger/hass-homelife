@@ -3424,3 +3424,271 @@ test("panel and card show one activity icon on arrival and yield to selection, s
     await new Promise((done) => server.close(done));
   }
 });
+
+test("graphics keep picks, depth masks, seasonal limits and light state through rebuilds", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama?.firstFrameRendered);
+    const result = await page.evaluate(async () => {
+      const { outlineTarget } = await import("/scene/outline.js");
+      const view = document.querySelector("homelife-panel").diorama;
+      const s = view.renderer;
+      const room = structuredClone(fixture.state);
+      const world = room.apartment;
+      world.residents[0].color = "#ffffff";
+      world.openings = [{ id: "w", room_id: "home", kind: "window", side: "north", offset: 1 }];
+      world.furniture_sizes = { sofa: [36, 22], tv: [34, 15] };
+      world.furniture = ["sofa", "tv"].map((kind, i) => ({ id: kind, kind, room_id: "home", x: 28 + 45 * i, y: 35 }));
+      world.bindings["furniture:tv"] = { entity_id: "media_player.tv", domain: "media_player", state: "playing" };
+      world.lights = ["a", "b"].map((id, i) => ({ id, room_id: "kitchen", x: 25 + 50 * i, y: 50,
+        state: "on", entity_id: "light." + id, brightness: 180, color_temp_kelvin: 3000 }));
+      const frame = (motion = false) => s.render(5000, 0.016, motion);
+      s.setRoom(room);
+      s.setQuality("balanced", room);
+      s.setWeather({ sky: "day", motion: "day" });
+      s.setCelestial({ sunState: { attributes: { elevation: 30, azimuth: 95 } } });
+      s.setEditMode(true);
+      s.setSelection({});
+      frame();
+      const idle = !s.outlineMask;
+      const clouds = s.cloudMeshes.map(c => c.mesh.children[0].count);
+      const sofa = s.furnitureGroups.get("sofa").group;
+      const point = sofa.position.clone();
+      point.y += 0.25;
+      point.project(s.camera);
+      const rect = view.canvas.getBoundingClientRect();
+      const clientX = rect.left + (point.x + 1) * rect.width / 2;
+      const clientY = rect.top + (1 - point.y) * rect.height / 2;
+      view.editing = true;
+      const move = pointerType => view.canvas.dispatchEvent(new PointerEvent("pointermove", { pointerType, clientX, clientY }));
+      move("touch");
+      const touch = !s.hoverHit;
+      move("mouse");
+      const hover = s.hoverHit?.id;
+      s.setSelection({ itemId: "sofa" });
+      frame();
+      const selected = outlineTarget(s).group === sofa && s.pickAt(clientX, clientY)?.id === "sofa";
+      // Read pixels only in the correctness test, outside the timed frame samples.
+      const THREE = await import("/vendor/three.module.min.js");
+      const gl = s.renderer.getContext();
+      const pixels = new Uint8Array(view.canvas.width * view.canvas.height * 4);
+      const outlinedPixels = () => {
+        frame();
+        gl.readPixels(0, 0, view.canvas.width, view.canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let n = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] === 255 && pixels[i + 1] === 207 && pixels[i + 2] === 101) n++;
+        }
+        return n;
+      };
+      const firstMask = s.outlineMask.previous;
+      const beforeWall = outlinedPixels();
+      const reused = firstMask === s.outlineMask.previous;
+      sofa.position.x += 0.1;
+      frame();
+      const moved = firstMask !== s.outlineMask.previous;
+      sofa.position.x -= 0.1;
+      frame();
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(5, 5), new THREE.MeshBasicMaterial());
+      wall.quaternion.copy(s.camera.quaternion);
+      wall.position.copy(s.camera.position);
+      wall.translateZ(-1);
+      s.scene.add(wall);
+      const behindWall = outlinedPixels();
+      wall.removeFromParent();
+      wall.geometry.dispose();
+      wall.material.dispose();
+      const mask = s.outlineMask.target.width === view.canvas.width && s.renderer.getRenderTarget() === null;
+      s.setDraft({ kind: "sofa", size: [36, 22], objectId: "sofa", roomId: "home", x: 40, y: 45 });
+      s.setDraftValidity(false);
+      frame();
+      const invalid = outlineTarget(s).color.getHexString();
+      s.setDraft(null);
+      s.setSelection({ lightId: "a" });
+      frame();
+      const fixtureSelected = outlineTarget(s).group === s.fixtureGroups.get("a");
+      s.setDraft({ objectId: "a", roomId: "kitchen", x: 40, y: 45 });
+      const fixtureDraft = [false, true].map(valid => {
+        s.setDraftValidity(valid);
+        frame();
+        const target = outlineTarget(s);
+        return target.group === s.draftGroup && target.color.getHexString();
+      });
+      s.setDraft(null);
+      s.setEditMode(false);
+      const counts = () => [s.petals.geometry.drawRange.count, s.dust.geometry.drawRange.count,
+        s.fireflyGroup.visible ? s.fireflies.filter(f => f.mesh.visible).length : 0,
+        s.frostPanes.filter(f => f.visible).length, s.glows.filter(g => g.sprite.visible).length];
+      const rows = [];
+      const sample = (season, sky, motion = true) => {
+        s.setSeason(season);
+        s.setWeather({ sky, motion: sky });
+        frame(motion);
+        rows.push(counts());
+      };
+      sample("spring", "day");
+      sample("autumn", "rain");
+      sample("summer", "night");
+      sample("spring", "day", false);
+      s.setQuality("high", room);
+      // A grazing sun can no longer illuminate the floor through a high-quality window.
+      s.setCelestial({ sunState: { attributes: { elevation: 30, azimuth: 165 } } });
+      sample("autumn", "day");
+      sample("winter", "snow");
+      world.lights[0].state = "off";
+      world.lights[1].state = "unavailable";
+      delete world.bindings["furniture:tv"];
+      s.updateLiveState(room);
+      sample("winter", "night");
+      const memory = [];
+      for (let round = 0; round < 3; round++) {
+        for (const quality of ["low", "balanced", "high", "low"]) {
+          s.setQuality(quality, room);
+          s.renderer.setSize(300 + (quality === "high" ? 50 : 0), 220, false);
+          s.setRoom(room);
+          s.setEditMode(true);
+          s.setSelection({ itemId: "sofa" });
+          frame();
+        }
+        memory.push({ ...s.renderer.info.memory });
+      }
+      world.furniture.shift();
+      s.setRoom(room);
+      frame();
+      return { reused, moved, beforeWall, behindWall, idle, clouds, touch, hover, selected, mask, invalid, fixtureSelected, fixtureDraft, rows, memory,
+        removed: !outlineTarget(s), gl: s.renderer.getContext().getError() };
+    });
+    assert.deepEqual(errors, []);
+    assert.ok(result.reused && result.moved);
+    assert.ok(result.beforeWall > 0);
+    assert.equal(result.behindWall, 0);
+    assert.deepEqual(result.clouds, [5, 5, 5, 5]);
+    assert.equal(result.hover, "sofa");
+    assert.equal(result.invalid, "ff715e");
+    assert.deepEqual(result.fixtureDraft, ["ff715e", "b6eb7a"]);
+    for (const key of ["idle", "touch", "selected", "mask", "fixtureSelected", "removed"]) assert.ok(result[key], key);
+    assert.deepEqual(result.rows, [
+      [16, 5, 0, 0, 3], [0, 0, 0, 0, 3], [0, 0, 7, 0, 3], [0, 0, 0, 0, 3],
+      [32, 10, 0, 0, 3], [0, 0, 0, 1, 3], [0, 0, 0, 1, 0],
+    ]);
+    assert.deepEqual(result.memory[2], result.memory[1]);
+    assert.equal(result.gl, 0);
+
+    await page.evaluate(() => {
+      document.querySelector("homelife-panel").remove();
+      const card = document.querySelector("homelife-card");
+      card.setConfig({ type: "custom:homelife-card", mini: true });
+    });
+    const cards = [];
+    for (let i = 0; i < 3; i++) {
+      await page.waitForFunction(() => document.querySelector("homelife-card")?.firstFrameRendered);
+      cards.push(await page.evaluate(() => {
+        const card = document.querySelector("homelife-card");
+        const scene = card.renderer;
+        const memory = { ...scene.renderer.info.memory };
+        card.remove();
+        document.body.append(card);
+        return { memory, disposed: scene._disposed, quality: scene.quality, mask: Boolean(scene.outlineMask) };
+      }));
+    }
+    assert.deepEqual(cards[1], cards[2]);
+    assert.ok(cards.every(c => c.disposed && c.quality === "balanced" && !c.mask));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("wet entry prints, grounded contacts and directional sunlight survive quality changes", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const result = await page.evaluate(() => {
+      const s = document.querySelector("homelife-panel").diorama.renderer;
+      const room = structuredClone(fixture.state);
+      room.apartment.openings = [
+        { id: "w", room_id: "home", kind: "window", side: "north", offset: 1 },
+        { id: "e", room_id: "home", kind: "entry_door", side: "west", offset: 1 },
+        { id: "p", room_id: "kitchen", kind: "patio_door", side: "north", offset: 0 },
+      ];
+      room.apartment.furniture_sizes.runner_rug = [18, 32];
+      room.apartment.furniture.push({ id: "runner", kind: "runner_rug", room_id: "home", x: 20, y: 50 });
+      room.apartment.rotations.runner = 90;
+      let now = 5000;
+      const draw = (motion = false) => s.render(now += 50, .05, motion);
+      const samples = [];
+      for (let i = 0; i < 3; i++) {
+        s.setRoom(room);
+        s.setQuality("balanced", room);
+        s.setWeather({ sky: "rain", motion: "rain" });
+        draw();
+        const cat = s.residentGroups.get("cat1");
+        const goal = { x: 1.55, y: 1.5, roomId: "home" };
+        cat.group.position.set(.25 - s.worldOrigin.cx, .02, 1.5 - s.worldOrigin.cz);
+        cat.walk = { points: [goal], index: 0, goal };
+        for (let frame = 0; frame < 12; frame++) draw(true);
+        const prints = s.footprints?.marks.length;
+        const onRug = s.footprints?.marks.some(mark => mark.height === .018);
+        draw();
+        const cleared = !s.footprints?.mesh.visible;
+        s.setQuality("high", room);
+        const sun = (azimuth, elevation) => {
+          s.setWeather({ sky: "day", motion: "day" });
+          s.setCelestial({ sunState: { attributes: { azimuth, elevation } } });
+          draw();
+          const { beam, shaft } = s.windowBeams[0];
+          return shaft?.visible && beam.visible ? beam.position.x : null;
+        };
+        const morning = sun(155, 25);
+        const sunset = sun(205, 4);
+        const facingAway = sun(0, 20);
+        sun(155, 25);
+        const shadows = s.entryShadows;
+        const contact = shadows.mesh.visible && !shadows.mailbox.visible && shadows.mesh.count === 4;
+        s.theta = s.targetTheta = Math.PI;
+        draw();
+        const cut = !s.windowBeams[0].shaft.visible;
+        s.theta = s.targetTheta = 0;
+        s.setWeather({ sky: "night" });
+        draw();
+        const dark = !s.windowBeams[0].shaft.visible && !s.windowBeams[0].beam.visible;
+        s.setWeather({ sky: "snow", motion: "snow" });
+        cat.baseY += .25;
+        draw();
+        const grounded = Math.abs(cat.contactShadow.matrixWorld.elements[13] - .018) < .001;
+        const snow = !shadows.mesh.visible && shadows.mailbox.visible;
+        s.setQuality("low", room);
+        draw();
+        samples.push({ prints, onRug, cleared, morning, sunset, facingAway, contact, cut, dark, grounded, snow,
+          reset: !s.footprints && !s.entryShadows.mesh, memory: { ...s.renderer.info.memory } });
+      }
+      room.apartment.openings = [];
+      s.setRoom(room);
+      draw();
+      return { samples, removed: !s.entryFloor && !s.entryShadows && !s.footprints,
+        manual: !s.renderer.shadowMap.autoUpdate, gl: s.renderer.getContext().getError() };
+    });
+    assert.ok(result.removed && result.manual);
+    assert.equal(result.gl, 0);
+    for (const row of result.samples) {
+      assert.ok(row.prints > 0 && row.prints <= 12);
+      assert.ok(Number.isFinite(row.morning) && Number.isFinite(row.sunset) && row.morning > row.sunset);
+      assert.equal(row.facingAway, null);
+      for (const key of ["onRug", "cleared", "contact", "cut", "dark", "grounded", "snow", "reset"]) assert.ok(row[key], key);
+    }
+    assert.deepEqual(result.samples[2].memory, result.samples[1].memory);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

@@ -1,3 +1,8 @@
+import { updateGlows } from "./glow.js";
+import { updateEntryLighting } from "./entry-lighting.js";
+import { recordStep, updateFootprints } from "./footprints.js";
+import { updateSeasonEffects } from "./season-effects.js";
+import { drawOutline } from "./outline.js";
 import { chooseViewerResident, viewerGreeting, applyViewerGreeting } from "./viewer-greeting.js";
 import { updateLeisureEffects } from "./leisure-effects.js";
 import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
@@ -372,7 +377,11 @@ export class SceneCameraRenderMethods {
         cleaning.path = [...points].reverse();
         cleaning.delay = 4;
       }
-      if (info.walk) this.advanceResidentWalk(info, dt, animateMotion);
+      if (info.walk) {
+        const { x, z } = info.group.position;
+        this.advanceResidentWalk(info, dt, animateMotion);
+        if (this.entryFloor) recordStep(this, info, x, z, now, dt, animateMotion);
+      }
       if (!info.walk && info.arrivalTurning) {
         const diff = Math.atan2(Math.sin(info.finalRotation - info.group.rotation.y), Math.cos(info.finalRotation - info.group.rotation.y));
         if (!animateMotion || Math.abs(diff) < 0.002) { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
@@ -545,16 +554,19 @@ export class SceneCameraRenderMethods {
         stepSnow(this.snowNear, 1.65, 0.42);
         stepSnow(this.snowFar, 1.15, 0.28);
       }
-
-      if (this.fireflyGroup.visible) {
-        for (const f of this.fireflies) {
-          f.mesh.position.set(
-            f.bx + Math.sin(t * 0.9 + f.phase) * 0.22,
-            f.by + Math.sin(t * 1.6 + f.phase) * 0.09,
-            f.bz + Math.cos(t * 0.8 + f.phase) * 0.22
-          );
-          f.mat.opacity = 0.35 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3.1 + f.phase));
-        }
+    }
+    if (this.footprints) updateFootprints(this, now, animateMotion);
+    updateEntryLighting(this);
+    updateSeasonEffects(this, dt, animateMotion);
+    if (animateMotion && this.fireflyGroup.visible) {
+      const t = this.moteTime;
+      for (const f of this.fireflies) {
+        f.mesh.position.set(
+          f.bx + Math.sin(t * 0.9 + f.phase) * 0.22,
+          f.by + Math.sin(t * 1.6 + f.phase) * 0.09,
+          f.bz + Math.cos(t * 0.8 + f.phase) * 0.22
+        );
+        f.mat.opacity = 0.35 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3.1 + f.phase));
       }
     }
 
@@ -562,13 +574,17 @@ export class SceneCameraRenderMethods {
     for (const { group, contactShadow } of this.residentGroups.values()) {
       if (contactShadow) contactShadow.position.y = (CONTACT_Y - group.position.y) / group.scale.y;
     }
+    updateGlows(this);
     this.renderer.render(this.scene, this.camera);
+    drawOutline(this);
   }
 
   dispose() {
     clearTimeout(this.focusTimer);
     this.deferredResidentRoom = null;
     this._disposed = true;
+    this.outlineMask?.dispose();
+    this.outlineBox?.dispose();
     this._lastRoom = null;
     if (this.dirLight?.shadow?.map) {
       this.dirLight.shadow.map.dispose();

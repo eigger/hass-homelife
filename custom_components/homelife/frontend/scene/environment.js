@@ -1,3 +1,5 @@
+import { excludeInterior, makeMotes } from "./season-effects.js";
+import { addInstances } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { makeRoundedPlateGeo, makeSkyTexture, makeMoonPhaseTexture } from "../diorama-materials.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
@@ -279,6 +281,7 @@ export class SceneEnvironmentMethods {
       const stepDx = entranceOutDx;
       const stepDz = entranceOutDz;
 
+      const contacts = [];
       for (let i = 0; i < 3; i++) {
         const dist = 0.58 + i * 0.31;
         const sx = ex + stepDx * dist + (stepDz ? (i % 2 ? 0.05 : -0.05) : 0);
@@ -288,6 +291,10 @@ export class SceneEnvironmentMethods {
         st.position.set(sx, YARD_Y + 0.015, sz);
         st.receiveShadow = true;
         this.houseRoot.add(st);
+        // Trim the outer stone's footprint where the path reaches the plinth edge.
+        const left = Math.max(-baseW / 2, sx - 0.295);
+        const right = Math.min(baseW / 2, sx + 0.295);
+        contacts.push([(left + right) / 2, sz, right - left, 0.44]);
 
         const stSnow = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.024, 14), this.kit.matSnow);
         stSnow.scale.set(1.18, 1, 0.86);
@@ -297,7 +304,9 @@ export class SceneEnvironmentMethods {
 
       const mbX = ex + stepDx * 0.68 + (stepDz ? 0.55 : 0);
       const mbZ = ez + stepDz * 0.68 + (stepDx ? 0.55 : 0);
-      this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
+      const mailbox = this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
+      contacts.push([mbX, mbZ, 0.23, 0.23]);
+      this.entryShadows = { mailbox, contacts };
       this._addBox(this.houseRoot, 0.08, 0.025, 0.08, mbX, YARD_Y + 0.012, mbZ, this.kit.matMetalDark);
       this._addBox(this.houseRoot, 0.055, 0.3, 0.055, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
       const mbMat = this._stdMat("#d66857", 0.72);
@@ -336,6 +345,7 @@ export class SceneEnvironmentMethods {
     }
 
     // Low miniature timber garden fences along outer rear corners.
+    const posts = [], rails = [];
     const rearFenceZ = baseZ - baseD / 2 + 0.26;
     for (const side of [-1, 1]) {
       const fStart = side < 0 ? -baseW / 2 + 0.34 : baseW / 2 - 1.14;
@@ -345,12 +355,17 @@ export class SceneEnvironmentMethods {
         const span = Math.abs(fEnd - fStart);
         for (let p = 0; p < 3; p++) {
           const px = fStart + (span * p) / 2;
-          this._addBox(this.houseRoot, 0.045, 0.23, 0.045, px, YARD_Y + 0.115, rearFenceZ, this.kit.matWoodMid);
+          posts.push([px, YARD_Y + 0.115, rearFenceZ, 0.045, 0.23, 0.045]);
         }
-        this._addBox(this.houseRoot, span + 0.04, 0.032, 0.024, fMid, YARD_Y + 0.18, rearFenceZ, this.kit.matWoodLight);
-        this._addBox(this.houseRoot, span + 0.04, 0.032, 0.024, fMid, YARD_Y + 0.095, rearFenceZ, this.kit.matWoodLight);
+        rails.push([fMid, YARD_Y + 0.18, rearFenceZ, span + 0.04, 0.032, 0.024]);
+        rails.push([fMid, YARD_Y + 0.095, rearFenceZ, span + 0.04, 0.032, 0.024]);
         this._addBox(this.snowGroup, span + 0.04, 0.022, 0.032, fMid, YARD_Y + 0.205, rearFenceZ, this.kit.matSnow);
       }
+    }
+
+    if (posts.length) {
+      addInstances(this.houseRoot, this.pool?.unitBox ?? new THREE.BoxGeometry(), this.kit.matWoodMid, posts);
+      addInstances(this.houseRoot, this.pool?.unitBox ?? new THREE.BoxGeometry(), this.kit.matWoodLight, rails);
     }
 
     // Accent garden pebbles near yard corners & trees + two path bollard lanterns
@@ -472,12 +487,10 @@ export class SceneEnvironmentMethods {
       cg.scale.setScalar(spec.s);
       const cMat = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#d8e4f0", emissiveIntensity: 0.42, roughness: 0.9 });
       this.cloudMats.push(cMat);
-      for (const [px, py, pz, r] of puffOffsets) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), cMat);
-        puff.scale.set(1.2, 0.85, 0.95);
-        puff.position.set(px, py, pz);
-        cg.add(puff);
-      }
+      const sphere = this.pool?.getDetailGeometry("cloud", () => new THREE.SphereGeometry(1, 14, 12))
+        ?? new THREE.SphereGeometry(1, 14, 12);
+      addInstances(cg, sphere, cMat, puffOffsets.map(([x, y, z, r]) =>
+        [x, y, z, 1.2 * r, 0.85 * r, 0.95 * r]), false);
       this.cloudGroup.add(cg);
       this.cloudMeshes.push({ mesh: cg, speed: spec.speed, baseY: spec.y, offsetX: spec.x });
     }
@@ -575,6 +588,15 @@ export class SceneEnvironmentMethods {
     this.constellationLines.renderOrder = -11;
     this.weatherFxGroup.add(this.constellationLines);
 
+    this.houseHalfSize = new THREE.Vector2();
+    for (const system of [this.rainSystem, this.snowNear, this.snowFar]) {
+      excludeInterior(system.material, this.houseHalfSize);
+    }
+    this.petals = makeMotes(this.weatherFxGroup, 32, this.kit.texPetal);
+    this.dust = makeMotes(this.weatherFxGroup, 40, this.kit.texParticle);
+    this.dust.material.color.set("#fff3bc");
+    this.dust.material.size = 0.054;
+
     // Night garden fireflies
     this.fireflyGroup = new THREE.Group();
     for (let i = 0; i < 14; i++) {
@@ -589,8 +611,8 @@ export class SceneEnvironmentMethods {
 
   _positionFireflies() {
     this.fireflies.forEach((f, i) => {
-      f.bx = ((i * 1.9) % this.bounds.width) - this.bounds.width / 2;
-      f.bz = ((i * 1.5) % this.bounds.depth) - this.bounds.depth / 2 + this.bounds.baseZ;
+      f.bx = (i % 2 ? 1 : -1) * (this.bounds.width / 2 - 0.53);
+      f.bz = ((i * 1.5) % (this.bounds.depth - 0.6)) - this.bounds.depth / 2 + 0.3 + this.bounds.baseZ;
       f.by = 0.05 + (i % 4) * 0.12;
       f.mesh.position.set(f.bx, f.by, f.bz);
     });
@@ -781,6 +803,7 @@ export class SceneEnvironmentMethods {
     }
     this._assignPracticalLightPool?.();
 
+    this.windowLight = lightVec;
     for (const sb of this.sunbeams) {
       sb.opacity = !isNightSky && this.weather?.sky === "day" && sun.altitudeDeg > 0 ? 0.24 * (0.4 + 0.6 * tw.daylight) : 0.0;
     }
@@ -789,7 +812,9 @@ export class SceneEnvironmentMethods {
     const showStars = this.quality !== "low" && (explicitNight || sun.altitudeDeg < -3);
     this.starSystem.visible = showStars;
     this.constellationLines.visible = showStars;
-    this.fireflyGroup.visible = this.quality === "high" && isNightSky;
+    this.daylight = !isNightSky && sun.altitudeDeg > 0;
+    this.morning = this.daylight && sun.azimuthDeg < 180 && sun.altitudeDeg < 55;
+    this.summerEvening = isNightSky || (isTwilight && sun.azimuthDeg >= 180);
 
     if (showStars) {
       const fade = explicitNight ? 1 : Math.max(0, Math.min(1, (-3 - sun.altitudeDeg) / 7));

@@ -531,17 +531,27 @@ async def test_fixture_appearance_updates_and_stale_move(hass, entry, hass_ws_cl
     assert light["brightness"] == 128
     assert light["rgb_color"] == [20, 90, 210]
     hass.states.async_set(
+        LIGHT, STATE_ON, {"brightness": 128, "color_temp_kelvin": 3200}
+    )
+    await hass.async_block_till_done()
+    light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
+    assert light["color_temp_kelvin"] == 3200
+    assert light["rgb_color"] is None
+    hass.states.async_set(
         LIGHT, STATE_ON, {"brightness": 40, "rgb_color": (240, 30, 10)}
     )
     await hass.async_block_till_done()
     light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
     assert (light["brightness"], light["rgb_color"]) == (40, [240, 30, 10])
     hass.states.async_set(
-        LIGHT, STATE_ON, {"brightness": 999, "rgb_color": (1, 2, 999)}
+        LIGHT,
+        STATE_ON,
+        {"brightness": 999, "rgb_color": (1, 2, 999), "color_temp_kelvin": -1},
     )
     await hass.async_block_till_done()
     light = (await watcher.receive_json())["event"]["apartment"]["lights"][0]
     assert light["brightness"] is None and light["rgb_color"] is None
+    assert "color_temp_kelvin" not in light
     assert (
         await _command(
             client,

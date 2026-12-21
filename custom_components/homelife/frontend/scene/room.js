@@ -1,6 +1,8 @@
+import { buildGlows, lightTint } from "./glow.js";
+import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, rgbToHex, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -51,6 +53,7 @@ export class SceneRoomMethods {
     }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
+    this.glows = [];
     this.windowEvents?.clear();
     this.paper = null;
     this.parcel = null;
@@ -83,7 +86,13 @@ export class SceneRoomMethods {
     this.flowerMeshes = [];
     this.gardenBushes = [];
     this.splashInstances = [];
+    this.footprints = null;
+    this.entryFloor = null;
+    this.entryShadows = null;
     this.sunbeams = [];
+    this.windowBeams = [];
+    this.frostPanes = [];
+    this.hoverHit = null;
     this.breezeFX = [];
     this.pulseFX = [];
     this.animatedTails = [];
@@ -141,6 +150,7 @@ export class SceneRoomMethods {
           axis: cell.axis,
           cellKey,
         };
+        this.entryFloor = { ...entrySpec, space: sp, rugs: [] };
       }
       if (op.kind === "patio_door" && !balcony && op.side === "north") {
         const matchingEdge = edges.find((e) => `${e.axis},${e.fixed},${e.along}` === cellKey);
@@ -165,6 +175,7 @@ export class SceneRoomMethods {
     const cx = (minX + maxX) / 2;
     const cz = (minY + maxY) / 2;
     this.worldOrigin = { cx, cz };
+    this.houseHalfSize?.set((maxX - minX) / 2 + 0.24, (maxY - minY) / 2 + 0.24);
 
     this.snowGroup = new THREE.Group();
     this.puddleGroup = new THREE.Group();
@@ -569,7 +580,7 @@ export class SceneRoomMethods {
       const effectiveLit = powerBound
         ? ["on", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(binding.state)
         : this._roomIsLit(world, room, space);
-      const lightColor = binding?.rgb_color ? rgbToHex(binding.rgb_color, "#ffbe6f") : "#ffbe6f";
+      const lightColor = lightTint(binding, "#ffbe6f");
       const rotDeg = rotation;
       const group = this._buildFurnitureItem(
         this.houseRoot,
@@ -621,6 +632,9 @@ export class SceneRoomMethods {
         if (group.userData.liveTarget) {
           this.furnitureLiveTargets.set(item.id, { item, space, target: group.userData.liveTarget });
         }
+        if (this.entryFloor?.space.id === item.room_id && ["rug", "runner_rug"].includes(item.kind)) {
+          this.entryFloor.rugs.push({ x: fx, z: fz, w: effW, d: effD });
+        }
         this.furnitureGroups.set(item.id, {
           group,
           width: effW,
@@ -657,7 +671,7 @@ export class SceneRoomMethods {
       const lz = space.y + (space.height * light.y) / 100 - cz;
       const on = light.state === "on";
       const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
-      const col = rgbToHex(light.rgb_color, "#ffd396");
+      const col = lightTint(light, "#ffd396");
       const litInRoom = Math.max(1, litFixturesByRoom.get(space.id) ?? 1);
 
       const { intensity, wash: washOpacity } = ceilingOutput(strength, litInRoom);
@@ -746,10 +760,21 @@ export class SceneRoomMethods {
       this.fixtureGroups.set(light.id, fg);
     }
 
+    this.glows = buildGlows(this);
     this._syncFurnitureLiveEffects(world, room);
     this.setResidents(room, previousResidents);
     this._syncBowls(world);
 
+    const windows = new Map();
+    for (const opening of world.openings ?? []) {
+      const group = this.openingGroups.get(opening.id)?.group;
+      const glass = group?.userData.animTarget?.glass;
+      if (opening.kind !== "window" || !glass) continue;
+      this.frostPanes.push(addFrost(glass));
+      if (!windows.has(opening.room_id)) windows.set(opening.room_id, []);
+      group.userData.windowSide = opening.side;
+      windows.get(opening.room_id).push(group);
+    }
     // Sunny window sunbeam planes
     for (const s of spaces.filter((sp) => sp.kind === "bedroom" || sp.kind === "living")) {
       const beamMat = new THREE.MeshBasicMaterial({
@@ -768,6 +793,10 @@ export class SceneRoomMethods {
       beam.position.set(s.x - cx + s.width * 0.55, 0.012, s.y - cz + s.height * 0.45);
       this.houseRoot.add(beam);
       this.sunbeams.push(beamMat);
+      this.windowBeams.push({
+        beam, windows: windows.get(s.id) ?? [], space: s,
+        position: beam.position.clone(), scale: beam.scale.clone(),
+      });
     }
 
     // Flat selection border (selected room + selected fixture/furniture)
@@ -843,7 +872,7 @@ export class SceneRoomMethods {
       const effectiveLit = powerBound
         ? ["on", "playing", "cool", "heat", "heat_cool", "auto", "fan_only", "dry"].includes(binding.state)
         : this._roomIsLit(world, room, space);
-      const lightColor = binding?.rgb_color ? rgbToHex(binding.rgb_color, target.defaultColor || "#ffbe6f") : (target.defaultColor || "#ffbe6f");
+      const lightColor = lightTint(binding, target.defaultColor || "#ffbe6f");
 
       if (target.kind === "tv") {
         const tvActive = Boolean(binding && ["on", "playing", "paused"].includes(binding.state));
@@ -942,7 +971,7 @@ export class SceneRoomMethods {
       if (!st) continue;
       const on = light.state === "on";
       const strength = light.brightness == null ? 0.85 : 0.28 + light.brightness / 340;
-      const col = rgbToHex(light.rgb_color, "#ffd396");
+      const col = lightTint(light, "#ffd396");
       const litInRoom = Math.max(1, litFixturesByRoom.get(st.space.id) ?? 1);
       st.diffuserMat.color.set(on ? "#fff9eb" : light.state === "unavailable" ? "#6d7278" : "#9ba3ab");
       st.diffuserMat.emissive.set(col);

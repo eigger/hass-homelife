@@ -1133,6 +1133,12 @@ def _claim_ball_pets(pets, people, balls, views) -> None:
             break
 
 
+def _add_light_temperature(item: dict[str, Any], value: Any) -> None:
+    """Forward the optional light color for rendering without persisting it."""
+    if type(value) is int and 0 < value <= 100_000:
+        item["color_temp_kelvin"] = value
+
+
 class SnapshotMixin:
     """Building the state snapshot sent to the frontend."""
 
@@ -4773,6 +4779,7 @@ class SnapshotMixin:
                 brightness=brightness,
                 rgb_color=rgb,
             )
+            _add_light_temperature(item, attributes.get("color_temp_kelvin"))
         for space in data["spaces"]:
             space["lit"] = space["id"] in lit_rooms
             space.pop("area_unlinked", None)
@@ -4808,6 +4815,10 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            if domain == LIGHT_DOMAIN:
+                _add_light_temperature(
+                    enriched_bindings[key], attributes.get("color_temp_kelvin")
+                )
             if domain == "climate":
                 enriched_bindings[key]["hvac_action"] = attributes.get("hvac_action")
             if domain == "vacuum":
