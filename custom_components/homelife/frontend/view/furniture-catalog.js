@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -62,6 +62,9 @@ const OBJECT_SVG = {
   ice_cream_freezer: '<path d="M2 11h20v10H2zM2 15h20M9 7a3 3 0 0 1 6 0M8.5 7h7L12 11zM12 11v4"/>',
   blender: '<path d="M7 3h10l-1.5 11h-7zM6 3h12M8 14h8l1.5 7h-11zM11 18h2M8 8h8"/>',
   food_waste_bin: '<path d="M4 8h16l-2 13H6zM3 8h18M10 5h4v3M12 18c-3-1-3-4 0-6 3 2 3 5 0 6zM12 14v5"/>',
+  ironing_board: '<path d="M2 11h17c2 0 3 1 3 2H5c-2 0-3-1-3-2zM7 13l9 8M16 13l-9 8M9 11V8a3 3 0 0 1 3-3h4l2 6"/>',
+  cleaning_cabinet: '<path d="M4 9h16v12H4zM12 9v12M10 14v2M14 14v2M7 9V5h4v4M7 3h5M14 7h4v2"/>',
+  storage_box: '<path d="M3 10h18v11H3zM3 10l2-6h14l2 6M10 14h4M8 10V8M16 10V8"/>',
   vacuum_stand: '<path d="M4 21h16M7 18h10v3H7zM12 18V3h4v5h-4M5 21V5"/>',
   laundry_basket: '<path d="M3 8h18l-3 13H6zM7 8a5 5 0 0 1 10 0M9 12v5M15 12v5"/>',
   drying_rack: '<path d="M2 5h20M5 5v16M19 5v16M8 5v10h8V5M8 12h8"/>',

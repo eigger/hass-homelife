@@ -15,7 +15,7 @@ import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "ironing_board", "cleaning_cabinet", "storage_box"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
@@ -31,7 +31,7 @@ test("human leisure objects and steps have localized catalog and thoughts", () =
     assert.ok(OBJECT_CATEGORIES.furniture.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose", "booth_pose", "booth_heart", "booth_print", "booth_look", "popcorn", "popcorn_share", "popcorn_take", "movie", "movie_laugh", "movie_scare", "movie_clap", "dart_throw", "dart_watch", "dart_bull", "puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done", "karaoke_sing", "karaoke_clap", "karaoke_duet", "karaoke_bow"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest", "comic", "comic_laugh", "focus_scope", "stargaze", "point_star", "cut_cloth", "sew", "show_sewing", "frame_shot", "take_photo", "check_photo", "headphones_pick", "headphones", "headphones_groove", "pick_ice_cream", "ice_cream", "blend", "juice", "scrape_plate"]]]) {
+  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose", "booth_pose", "booth_heart", "booth_print", "booth_look", "popcorn", "popcorn_share", "popcorn_take", "movie", "movie_laugh", "movie_scare", "movie_clap", "dart_throw", "dart_watch", "dart_bull", "puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done", "karaoke_sing", "karaoke_clap", "karaoke_duet", "karaoke_bow"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest", "comic", "comic_laugh", "focus_scope", "stargaze", "point_star", "cut_cloth", "sew", "show_sewing", "frame_shot", "take_photo", "check_photo", "headphones_pick", "headphones", "headphones_groove", "pick_ice_cream", "ice_cream", "blend", "juice", "scrape_plate", "lay_shirt", "iron", "show_shirt", "take_cloth", "wipe", "return_cloth", "search_box", "found_item", "take_dustbin", "empty_dustbin"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
@@ -316,6 +316,75 @@ test("the freezer, blender and food waste bin open and run only while in use", (
   assert.ok(bin.cover.rotation.x < -1.5 && bin.scraps.every((scrap) => !scrap.visible));
   show("food_waste_bin", null, 1);
   assert.ok(bin.cover.rotation.x === 0 && bin.scraps.every((scrap) => !scrap.visible));
+});
+
+test("the ironing board, cleaning cabinet, storage box and robot follow their user and reset", () => {
+  const mat = () => new THREE.MeshStandardMaterial();
+  const ctx = Object.assign(Object.create(Diorama3DRenderer.prototype), { quality: "low", _stdMat: mat, kit: { matWoodLight: mat(), matWoodMid: mat(), matMetalDark: mat(), texBlob: new THREE.Texture() } });
+  const kinds = ["ironing_board", "cleaning_cabinet", "storage_box", "robot_vacuum", "trash_bin"];
+  const furnitureGroups = new Map(kinds.map((kind) => {
+    const group = new THREE.Group();
+    const built = buildFurnitureModel(ctx, group, kind, 0.6, 0.36);
+    assert.ok(Object.values(built.residentAnchor).every(Number.isFinite), kind);
+    return [kind, { group }];
+  }));
+  const residentGroups = new Map();
+  const renderer = { furnitureGroups, residentGroups, routingWorld: { furniture: kinds.map((id) => ({ id, room_id: "den" })) } };
+  const show = (kind, step, time = 1, motion = true, extra = {}) => {
+    residentGroups.clear();
+    if (step) residentGroups.set("a", { walk: null, currentRoomId: "den", householdId: kind, householdStep: step, ...extra });
+    updateLeisureEffects(renderer, time, motion);
+  };
+  const upkeep = (kind) => furnitureGroups.get(kind).group.userData.upkeep;
+
+  const board = upkeep("ironing_board"), parked = () => board.iron.position.toArray().every((v, i) => v === board.park[i]);
+  show();
+  assert.ok(parked() && !board.shirt.visible);
+  show("ironing_board", "lay_shirt");
+  assert.ok(parked() && board.shirt.visible);
+  show("ironing_board", "iron", 1);
+  const at = board.iron.position.x;
+  show("ironing_board", "iron", 2);
+  assert.ok(at !== board.iron.position.x && board.steam.every((puff) => puff.visible));
+  // Reduced motion shows one still.
+  show("ironing_board", "iron", 1, false);
+  const still = board.iron.position.x;
+  show("ironing_board", "iron", 2.3, false);
+  assert.ok(!parked() && board.iron.position.x === still && board.steam.every((puff) => !puff.visible));
+  show("ironing_board", "show_shirt");
+  assert.ok(parked() && !board.shirt.visible);
+
+  const cabinet = upkeep("cleaning_cabinet"), open = () => cabinet.doors.every((door) => door.rotation.y !== 0);
+  show("cleaning_cabinet", "take_cloth");
+  assert.ok(open() && cabinet.cloth.visible);
+  // The cloth is gone while somebody wipes the dresser with it, but not the one of another cabinet.
+  show("dresser", "wipe", 1, true, { householdSource: "cleaning_cabinet" });
+  assert.ok(!open() && !cabinet.cloth.visible);
+  show("dresser", "wipe", 1, true, { householdSource: "other_cabinet" });
+  assert.ok(cabinet.cloth.visible);
+  // On the way back it is still in the hand.
+  show("cleaning_cabinet", "return_cloth", 1, true, { walk: {} });
+  assert.ok(!open() && !cabinet.cloth.visible);
+  show("cleaning_cabinet", "return_cloth");
+  assert.ok(open() && !cabinet.cloth.visible);
+
+  const chest = upkeep("storage_box");
+  show("storage_box", "search_box");
+  assert.ok(chest.cover.rotation.x < -1.5 && chest.bear.visible);
+  show("storage_box", "found_item");
+  assert.ok(chest.cover.rotation.x < -1.5 && !chest.bear.visible);
+
+  const { flap } = furnitureGroups.get("robot_vacuum").group.userData.robotVacuum;
+  const { trashLid } = furnitureGroups.get("trash_bin").group.userData;
+  show("robot_vacuum", "take_dustbin");
+  assert.ok(flap.rotation.x < -1.5 && trashLid.rotation.z === 0);
+  show("trash_bin", "empty_dustbin", 1, true, { householdSource: "robot_vacuum" });
+  assert.ok(flap.rotation.x < -1.5 && trashLid.rotation.z < 0);
+
+  show();
+  assert.ok(parked() && !board.shirt.visible && !open() && cabinet.cloth.visible && chest.bear.visible);
+  assert.ok(chest.cover.rotation.x === 0 && flap.rotation.x === 0 && trashLid.rotation.z === 0);
+  assert.ok(chest.things.every((thing, i) => thing.position.y === chest.thingY[i]));
 });
 
 test("the juice shows through its cup", () => {

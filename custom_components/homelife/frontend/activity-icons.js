@@ -5,7 +5,7 @@ const icons = new Map();
 for (const [icon, activities] of Object.entries({
   drop: "wash wash_dishes shower bathe refill_water empty_tank water_plant household_water",
   bowl: "refill_bowl eat_bowl snack shared_meal household_pick_ice_cream household_ice_cream household_scrape_plate",
-  shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit household_cut_cloth household_sew household_show_sewing",
+  shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit household_cut_cloth household_sew household_show_sewing household_lay_shirt household_iron household_show_shirt",
   pot: "cook peek_fridge",
   cup: "coffee drink shared_tea household_blend household_juice",
   display: "computer tv shared_console shared_popcorn shared_popcorn_share shared_popcorn_take shared_movie shared_movie_laugh shared_movie_scare shared_movie_clap",

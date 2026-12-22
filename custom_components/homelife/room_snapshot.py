@@ -27,6 +27,7 @@ from .apartment import (
 )
 from .appliances import (
     CLEANING,
+    DOCKED,
     DONE,
     ERROR,
     FRIDGE_PEEK_WINDOW,
@@ -430,6 +431,10 @@ def _cat_tree_step(slot: int) -> str | None:
     return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
 
 
+# When in a 53-tick cycle a person uses each object, and what they do. Objects may share
+# their ticks, but only all of them: then a run is never cut in two by the other one, and
+# in a room that has both they take turns, one cycle each (``_occasional_leisure``). An
+# object that is closed at times (the telescope, the freezer) shares with nobody.
 HUMAN_LEISURE_SCHEDULE = {
     "dumbbells": {8: "lift", 9: "lift", 10: "rest"},
     "treadmill": {1: "walk", 2: "run", 3: "walk", 4: "rest"},
@@ -454,7 +459,35 @@ HUMAN_LEISURE_SCHEDULE = {
     "ice_cream_freezer": {15: "pick_ice_cream", 16: "ice_cream"},
     "blender": {46: "blend", 47: "juice"},
     "food_waste_bin": {11: "scrape_plate", 36: "scrape_plate"},
+    "ironing_board": {40: "lay_shirt", 41: "iron", 42: "show_shirt"},
+    "cleaning_cabinet": {28: "take_cloth", 29: "wipe", 30: "return_cloth"},
+    "storage_box": {34: "search_box", 35: "found_item"},
+    ROBOT_VACUUM: {25: "take_dustbin", 26: "empty_dustbin"},
 }
+EXERCISE_KINDS = ("dumbbells", "exercise_mat", "treadmill")
+# Steps that settle as rest. Every other step of the schedule settles as play.
+RESTFUL_STEPS = frozenset(
+    (
+        "rest",
+        "shoes",
+        "bag",
+        "scrape_plate",
+        *HUMAN_LEISURE_SCHEDULE["ironing_board"].values(),
+        *HUMAN_LEISURE_SCHEDULE["cleaning_cabinet"].values(),
+        *HUMAN_LEISURE_SCHEDULE["storage_box"].values(),
+        *HUMAN_LEISURE_SCHEDULE[ROBOT_VACUUM].values(),
+    )
+)
+# Steps done at another piece of the room while one is free, else at the object itself.
+WIPE_KINDS = ("table", "side_table", "console", "dresser")
+STEP_PLACES = {"wipe": WIPE_KINDS, "empty_dustbin": ("trash_bin",)}
+# Objects that lend something out for such a step. They stay reserved until the run ends,
+# and a later step is only taken by whoever took the one before it.
+LENDING_KINDS = tuple(
+    kind
+    for kind, steps in HUMAN_LEISURE_SCHEDULE.items()
+    if STEP_PLACES.keys() & set(steps.values())
+)
 # Weather that hides the stars. Unknown weather counts as a clear sky.
 STARLESS_WEATHER = (
     *feelings.WET_WEATHER,
@@ -480,18 +513,52 @@ def _ice_cream_weather(month: int, reading) -> bool:
     return 6 <= month <= 9
 
 
-def _occasional_leisure(items, seats, member, slot, schedule, *, closed=()):
-    """Choose an available object and its scheduled leisure step."""
-    phase = (slot + sum(ord(ch) for ch in member.id)) % 53
-    for kind, phases in schedule.items():
-        if phase in phases and kind not in closed:
-            item = next(
-                (i for i in items if i.kind == kind and not seats.full(i, member.id)),
-                None,
-            )
-            if item is not None:
-                return item, phases[phase]
-    return None, None
+def _occasional_leisure(
+    items, seats, member, slot, schedule, *, closed=(), busy=(), errand=None
+):
+    """Choose where to go, the scheduled leisure step there and the object it belongs to.
+
+    Objects of the room that share this tick take turns, one cycle each. Whose turn it
+    is depends on what stands in the room, not on who is using it, so it holds for a
+    whole run; an object in use is not replaced by the other one. ``closed`` holds kinds
+    and IDs that cannot be used now, ``busy`` the IDs of furniture somebody is at, and
+    ``errand`` the member's step of the tick before at an object that lends things out.
+    """
+    cycle, phase = divmod(slot + sum(ord(ch) for ch in member.id), 53)
+    here = {item.kind for item in items}
+    kinds = [
+        kind for kind, steps in schedule.items() if phase in steps and kind in here
+    ]
+    if not kinds:
+        return None, None, None
+    kind = kinds[cycle % len(kinds)]
+    if kind in closed:
+        return None, None, None
+
+    def free(*wanted):
+        return [
+            i
+            for i in items
+            if i.kind in wanted and i.id not in closed and not seats.full(i, member.id)
+        ]
+
+    options = free(kind)
+    step = schedule[kind][phase]
+    if kind in LENDING_KINDS and (before := schedule[kind].get(phase - 1)):
+        options = [
+            i
+            for i in options
+            if errand and (errand["source"], errand["step"]) == (i.id, before)
+        ]
+    if not options:
+        return None, None, None
+    item = options[0]
+    places = sorted(
+        (i for i in free(*STEP_PLACES.get(step, ())) if i.id not in busy),
+        key=lambda place: place.id,
+    )
+    turn = cycle // len(kinds)
+    return (places[turn % len(places)] if places else item), step, item
 
 
 def _pet_spot(items, seats, member, own_bed=None, blankets=frozenset()):
@@ -653,6 +720,7 @@ class _Seats:
     def __init__(self, memory: dict[str, tuple[str, int]] | None = None) -> None:
         self._used: dict[str, set[int]] = {}
         self._memory = dict(memory or {})
+        self._lent: dict[str, str] = {}
         self.decision: Decision | None = None
 
     @staticmethod
@@ -670,10 +738,15 @@ class _Seats:
     def done(self, who: str) -> None:
         """The resident is planned: their remembered seat is no longer held."""
         self._memory.pop(who, None)
+        self._lent = {item: rid for item, rid in self._lent.items() if rid != who}
+
+    def lend(self, item_id: str, who: str) -> None:
+        """Keep an object for whoever has its cloth or dustbin, until they are planned."""
+        self._lent[item_id] = who
 
     def full(self, item, who: str | None = None) -> bool:
         taken = self._used.get(item.id, set()) | self._held(item, who)
-        full = len(taken) >= self.count(item)
+        full = len(taken) >= self.count(item) or (self._lent.get(item.id, who) != who)
         if full and self.decision:
             self.decision.record("seats_full", target_id=item.id)
         return full
@@ -1629,6 +1702,20 @@ class SnapshotMixin:
                 return item, state
         return None
 
+    def _dustbin_in_reach(self, item) -> bool:
+        """Whether an object can be used now: a robot vacuum only while it stands in its dock.
+
+        One that follows a real vacuum is there when that says so; without a usable
+        state nobody knows where it is.
+        """
+        if item.kind != ROBOT_VACUUM:
+            return True
+        entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+        if not entity_id:
+            return True
+        state = self.hass.states.get(entity_id)
+        return bool(state) and vacuum_phase(state.domain, state.state) == DOCKED
+
     def _pet_vacuum_reaction(self, member, room_items, seats, now: float):
         """What a pet does while a robot vacuum of its room cleans, as
         (activity, item, spot, tree) or None: cats and foxes keep away (a cat tree for a
@@ -2065,6 +2152,27 @@ class SnapshotMixin:
             if entry and entry["tree"] in trees:
                 return entry
             return None
+
+        # Cloths and dustbins that are out. ``errand_log`` (not saved) keeps each person's
+        # last step at an object that lends something: {person ID: {"source", "step",
+        # "slot", "prev"}}, read and frozen like ``tree_log``.
+        errand_log = getattr(self, "_errand_log", None)
+        if errand_log is None:
+            errand_log = self._errand_log = {}
+        errands = {}
+        for who, entry in errand_log.items():
+            if entry["slot"] == slot_base:
+                entry = entry["prev"]
+            if entry and entry["slot"] == slot_base - 1:
+                errands[who] = entry
+                source = self.apartment.furniture.get(entry["source"])
+                if (
+                    source
+                    and who in self.apartment.residents
+                    and entry["step"]
+                    != [*HUMAN_LEISURE_SCHEDULE[source.kind].values()][-1]
+                ):
+                    seats.lend(source.id, who)
 
         def tree_due(res) -> str | None:
             """The step of a turn at the tree this cat is due, if it can take it."""
@@ -3088,6 +3196,7 @@ class SnapshotMixin:
             if decision:
                 decision.choice(reason, activity, target_item)
             leisure_step = None
+            leisure_source = None
             chore = None
             if (
                 member.kind.startswith("person_")
@@ -3124,31 +3233,31 @@ class SnapshotMixin:
                         leisure_step = "open_shade" if hour == 7 else "close_shade"
                         break
                 if leisure_item is None and activity != "laundry":
-                    closed = set()
+                    closed = {i.id for i in room_items if not self._dustbin_in_reach(i)}
                     if not _stars_out(hour, weather):
                         closed.add("telescope")
                     if not _ice_cream_weather(
                         local_clock.month, temp_readings.get(current_room_id)
                     ):
                         closed.add("ice_cream_freezer")
-                    leisure_item, leisure_step = _occasional_leisure(
+                    leisure_item, leisure_step, leisure_source = _occasional_leisure(
                         room_items,
                         seats,
                         member,
                         slot_base,
                         HUMAN_LEISURE_SCHEDULE,
                         closed=closed,
+                        busy={view["furniture_id"] for view in result},
+                        errand=errands.get(member.id),
                     )
                 if leisure_item is not None:
-                    activity = (
-                        "rest"
-                        if leisure_step in ("rest", "shoes", "bag", "scrape_plate")
-                        else "play"
-                    )
+                    activity = "rest" if leisure_step in RESTFUL_STEPS else "play"
                     if chore or leisure_item.kind in housework.SHADES:
                         activity = "rest"
                     target_item = leisure_item
                     seats.take(leisure_item, member.id)
+                    if leisure_source not in (None, leisure_item):
+                        seats.take(leisure_source, member.id)
             if decision:
                 decision.choice("housework", activity, target_item)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
@@ -4113,6 +4222,19 @@ class SnapshotMixin:
                     shades[target_item.id] = (local_day, hour, slot_base, member.id)
                 else:
                     leisure_step = None
+            elif leisure_source is not None and leisure_source.kind in LENDING_KINDS:
+                if target_item is not leisure_item:
+                    leisure_step = leisure_source = None
+                elif update_plan:
+                    written = errand_log.get(member.id)
+                    if written is None or written["slot"] != slot_base:
+                        errand_log[member.id] = {
+                            "source": leisure_source.id,
+                            "step": leisure_step,
+                            "slot": slot_base,
+                            "prev": errands.get(member.id)
+                            and {**errands[member.id], "prev": None},
+                        }
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -4253,8 +4375,7 @@ class SnapshotMixin:
                     "cat_tree_step": cat_tree_step,
                     "cat_prop_step": cat_prop_step,
                     "exercise_step": leisure_step
-                    if target_item
-                    and target_item.kind in ("dumbbells", "exercise_mat", "treadmill")
+                    if target_item and target_item.kind in EXERCISE_KINDS
                     else None,
                     "household_step": leisure_step
                     if target_item
@@ -4262,23 +4383,14 @@ class SnapshotMixin:
                     in (
                         *housework.OBJECTS,
                         "washer",
-                        "shoe_cabinet",
-                        "trash_bin",
-                        "turntable",
-                        "piano",
-                        "guitar",
-                        "easel",
-                        "aquarium",
-                        "planter_box",
-                        "comic_shelf",
-                        "sewing_machine",
-                        "telescope",
-                        "camera",
-                        "headphone_stand",
-                        "ice_cream_freezer",
-                        "blender",
-                        "food_waste_bin",
+                        *HUMAN_LEISURE_SCHEDULE,
+                        *STEP_PLACES.get(leisure_step, ()),
                     )
+                    and target_item.kind not in EXERCISE_KINDS
+                    else None,
+                    # Whose cloth or dustbin it is, when used at another piece.
+                    "household_source_id": leisure_source.id
+                    if leisure_step and leisure_source not in (None, target_item)
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,
@@ -4559,6 +4671,12 @@ class SnapshotMixin:
                 or entry["slot"] < slot_base - 1
             ]:
                 del tree_log[cat_id]
+            for who in [
+                key
+                for key, entry in errand_log.items()
+                if key not in self.apartment.residents or entry["slot"] < slot_base - 1
+            ]:
+                del errand_log[who]
             self._activity_input = (now, turns, seat_input)
             self._activity_turns = pacing.commit(
                 turns, result, ordinary, now, decisions

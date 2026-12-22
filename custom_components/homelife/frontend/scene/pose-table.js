@@ -92,6 +92,10 @@ export const USE_BEATS = {
   whirr: { wave: 9, arm: 0.06, elbow: 0.2, spine: 0.02, head: 0.03 },
   slurp: { wave: 2, head: 0.03, spine: 0.02 },
   scrape: { wave: 6, arm1: 0.1, elbow1: 0.18, prop: 0.1, head: 0.02 },
+  smooth_out: { wave: 2.6, alternate: true, arm: 0.07, armZ: 0.12, head: 0.02 },
+  press_down: { wave: 1.6, spine: 0.06, head: 0.14 },
+  polish: { wave: 5, arm1: 0.1, elbow1: 0.14, armZ: 0.1, spine: 0.015 },
+  shake_out: { wave: 9, prop: 0.16, spine: 0.02, head: 0.02 },
   sway: { wave: 3, arm0: 0.2, elbow0: 0.25, head: 0.09, spine: 0.04 },
 };
 
@@ -711,6 +715,76 @@ export const POSES = {
     reach: [{ hand: 0, on: "prop", at: [-0.046, 0, 0] }, { hand: 1, on: "prop", at: [0.03, 0.022, 0] }],
     cycle: { beats: [["reach", 0.5], ["scrape", 1.8], ["settle", 0.5], ["hold", 0.6]] },
     simple: simple(0.32, [-1.0, -1.1], [0, 0.22], { rate: 6, busy: true, prop: { at: [0, 0.18, 0.15], turn: [0.5, 0, 0] } }),
+  },
+  // Housework: a shirt smoothed on the board, ironed with the hand on the moving iron and held up; a
+  // cloth taken from the cabinet, rubbed over furniture and folded away; both hands deep in a box, then
+  // an old bear held up; the dustbin pulled out of a robot vacuum and shaken out.
+  household_lay_shirt: {
+    pose: pose([0.22, 0, 0], [0.36, 0.2, 0], [[-1.0, 0], [-1.0, 0]], [-0.3, -0.3]),
+    reach: [{ hand: 1, on: "furniture", contact: "board", at: [0.045, 0.2, 0.13], spread: 0.045 }, { hand: 0, on: "furniture", contact: "board", at: [-0.045, 0.2, 0.13], spread: -0.045 }],
+    cycle: { beats: [["reach", 0.6], ["smooth_out", 2.4], ["settle", 0.6], ["hold", 0.8]] },
+    simple: simple(0.26, both(-1.15), both(0.12), { rate: 2.6, shift: ALT, busy: true }),
+  },
+  household_iron: {
+    pose: pose([0.18, 0, 0], [0.3, 0, 0], [[-0.7, 0], [-0.9, 0]], [-0.5, -0.6]),
+    reach: [{ hand: 1, on: "furniture", contact: "iron", at: [0.04, 0.23, 0.13] }, { hand: 0, on: "furniture", contact: "hem", at: [-0.07, 0.2, 0.12] }],
+    cycle: { beats: [["press_down", 4], ["hold", 0.5]] },
+    simple: simple(0.3, [-1.0, -1.25], [0, 0.2], { rate: 1.6, busy: true }),
+  },
+  household_show_shirt: {
+    pose: pose([-0.04, 0, 0], [0, 0, 0.1], [[-1.1, 0], [-1.1, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.2, 0.125], lowered: [0, 0.18, 0.12] },
+    reach: [{ hand: 1, on: "prop", at: [0.05, 0.03, 0] }, { hand: 0, on: "prop", at: [-0.05, 0.03, 0] }],
+    cycle: { beats: [["reach", 0.7], ["present", 1.8], ["settle", 0.7], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(0, both(-1.4), both(0.08), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.15] } }),
+  },
+  household_take_cloth: {
+    pose: pose([0.12, 0, 0], [0.24, 0, 0], [[-0.3, 0], [-0.9, 0]], [-0.4, -0.5]),
+    reach: [{ hand: 1, on: "furniture", contact: "cloth", at: [0.04, 0.21, 0.13] }],
+    cycle: { beats: [["reach", 0.7], ["rummage", 1.2], ["settle", 0.7], ["hold", 0.9]] },
+    simple: simple(0.24, [-0.3, -1.2], [0, 0.15], { rate: 3, busy: true }),
+  },
+  household_wipe: {
+    pose: pose([0.22, 0, 0], [0.34, -0.18, 0], [[-0.2, -0.05], [-0.9, 0]], [-0.4, -0.6]),
+    prop: { hand: 1, upright: true, offset: [0, -0.012, 0.012] },
+    reach: [{ hand: 1, on: "furniture", contact: "wipe", at: [0.03, 0.21, 0.14] }],
+    cycle: { beats: [["reach", 0.4], ["polish", 2.8], ["settle", 0.4], ["hold", 0.6]] },
+    simple: simple(0.26, [-0.2, -1.2], [0, 0.25], { rate: 5, busy: true, prop: { at: [0.05, 0.19, 0.15] } }),
+  },
+  household_return_cloth: {
+    pose: pose([0.02, 0, 0], [0.3, 0, 0.08], [[-0.98, 0], [-0.98, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.185, 0.115] },
+    reach: [{ hand: 1, on: "prop", at: [0.034, 0, 0] }, { hand: 0, on: "prop", at: [-0.034, 0, 0] }],
+    cycle: { beats: [["reach", 0.7], ["tidy", 1.4], ["settle", 0.7], ["hold", 0.8]] },
+    simple: simple(0.3, both(-1.05), both(0.2), { busy: true, prop: { at: [0, 0.18, 0.145], spin: [0.5, 0, 0] } }),
+  },
+  household_search_box: {
+    pose: pose([0.42, 0, 0], [0.24, 0.1, 0], [[-0.8, 0], [-0.9, 0]], [-0.3, -0.3]),
+    reach: [{ hand: 1, on: "furniture", contact: "inside", at: [0.04, 0.15, 0.15], spread: 0.04 }, { hand: 0, on: "furniture", contact: "inside", at: [-0.04, 0.15, 0.15], spread: -0.04 }],
+    cycle: { beats: [["reach", 0.6], ["stir_pieces", 2.4], ["settle", 0.6], ["hold", 0.7]] },
+    simple: simple(0.34, both(-1.0), both(0.2), { rate: 5, shift: ALT, busy: true }),
+  },
+  household_found_item: {
+    pose: pose([-0.04, 0, 0], [0.04, 0, -0.12], [[-1.1, 0], [-1.1, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.21, 0.14], lowered: [0, 0.18, 0.135], rotation: [0, 2.6, 0] },
+    reach: [{ hand: 1, on: "prop", at: [-0.034, -0.012, 0] }, { hand: 0, on: "prop", at: [0.034, -0.012, 0] }],
+    cycle: { beats: [["reach", 0.7], ["present", 1.8], ["settle", 0.7], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(0, both(-1.4), both(0.08), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.15] } }),
+  },
+  household_take_dustbin: {
+    pose: pose([0.4, 0, 0], [0.32, 0, 0.1], [[-0.75, 0], [-0.75, 0]], [-0.75, -0.75], { crouch: 0.026 }),
+    reach: [{ hand: 1, on: "furniture", contact: "dustbin", at: [0.03, 0.06, 0.18], spread: 0.024 }, { hand: 0, on: "furniture", contact: "dustbin", at: [-0.03, 0.06, 0.18], spread: -0.024 }],
+    cycle: { beats: [["reach", 0.7], ["tug", 1.6], ["settle", 0.6], ["hold", 0.8]] },
+    simple: simple(0.34, both(-1.05), sides(0.06), { legs: -0.75, busy: true }),
+  },
+  household_empty_dustbin: {
+    pose: pose([0.24, 0, 0], [0.3, 0, 0.08], [[-0.7, 0], [-0.7, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.19, 0.135], rotation: [0.5, 0, -0.5] },
+    reach: [{ hand: 1, on: "prop", at: [0.05, 0, 0] }, { hand: 0, on: "prop", at: [-0.05, 0, 0] }],
+    cycle: { beats: [["reach", 0.5], ["shake_out", 1.8], ["settle", 0.5], ["hold", 0.7]] },
+    simple: simple(0.3, both(-1.1), both(0.1), { rate: 9, busy: true, prop: { at: [0, 0.19, 0.15], turn: [0.5, 0, -0.5] } }),
   },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {

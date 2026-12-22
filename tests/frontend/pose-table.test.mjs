@@ -72,7 +72,8 @@ test("the pose table covers every activity pose and holds only data", () => {
     "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap",
     "shared_dart_throw", "shared_dart_watch", "shared_dart_bull", "shared_puzzle_sort", "shared_puzzle_place", "shared_puzzle_find", "shared_puzzle_done",
     "shared_karaoke_sing", "shared_karaoke_clap", "shared_karaoke_duet", "shared_karaoke_bow", "household_headphones_pick", "household_headphones", "household_headphones_groove",
-    "household_pick_ice_cream", "household_ice_cream", "household_blend", "household_juice", "household_scrape_plate"];
+    "household_pick_ice_cream", "household_ice_cream", "household_blend", "household_juice", "household_scrape_plate",
+    "household_lay_shirt", "household_iron", "household_show_shirt", "household_take_cloth", "household_wipe", "household_return_cloth", "household_search_box", "household_found_item", "household_take_dustbin", "household_empty_dustbin"];
   assert.deepEqual([...KEYS].sort(), expected.sort());
   // Entries without a clay pose only describe the simple motion.
   for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);
@@ -646,6 +647,9 @@ const MEMBERS = {
   household_headphones_groove: { activity: "household_headphones_groove" },
   household_ice_cream: { activity: "household_ice_cream" }, household_juice: { activity: "household_juice" },
   household_scrape_plate: { activity: "household_scrape_plate" },
+  household_show_shirt: { activity: "household_show_shirt" }, household_wipe: { activity: "household_wipe" },
+  household_return_cloth: { activity: "household_return_cloth" }, household_found_item: { activity: "household_found_item" },
+  household_empty_dustbin: { activity: "household_empty_dustbin" },
   household_check_photo: { activity: "household_check_photo" }, shared_booth_pose: { activity: "shared_booth_pose" },
   shared_booth_heart: { activity: "shared_booth_heart" }, shared_booth_print: { activity: "shared_booth_print" }, shared_popcorn: { activity: "shared_popcorn" },
   shared_popcorn_share: { activity: "shared_popcorn_share" }, shared_popcorn_take: { activity: "shared_popcorn_take" },
