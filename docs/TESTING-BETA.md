@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.6` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.7-beta.1` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.6`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.7-beta.1`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -34,14 +34,16 @@
 28. Inspect human residents (especially `person_cozy`) around their shoes for intact meshes without holes, watch them sleep to confirm they rest directly on the bed without floating, and observe cats/pets walking for natural leg, paw lift, body roll and fox tail motion. Check the updated toilet (natural proportions inside its stall, clean hollow bowl with water when the lid opens) and washbasin (grounded 4-leg vanity, crisp drawers, curved gooseneck faucet with centered running water).
 29. Look at the redesigned human residents on Low, Balanced and High: drawn eyes, small mouths, soft hair, rounded shoulders and slimmer clothes. Check blinking, happy ^^ eyes while greeting or playing, and the coat, apron and pajama outfits. Watch them sit, crouch, cook, read and sleep, and check that props stay in their hands, feet stay on the floor and hair or hats do not lift a sleeping resident. On a phone, check that frame rate stays acceptable with several residents in view.
 30. Open the HomeLife sidebar panel after a fresh browser reload. Check that one loading card stays in the same spot from the start until the 3D home appears, with its bar moving forward instead of a second loader appearing elsewhere. Watch a cat or other resident walk across a room on Balanced and High and check that its shading and steps look smooth without flicker.
+31. Watch human residents eat, drink, cook, brush their teeth, read, clean, do laundry, exercise and open a parcel in the panel and card. Check that cups, spoons, books and tools stay in their hands and that selecting a resident pauses the action cleanly. With two residents, check that they take turns talking and listening while eating or chatting, and that a hand follows the dog's back while petting.
+32. With an indoor garden and a cooking appliance, check over several days that a crop grows, is harvested, used in a dish and eaten, and that the resident card and diary name the grower and cook. With close friends at home, look for joint picture books, gifts, lessons and long-term dreams. These take days or weeks to appear. Restart Home Assistant and check that goals, works and stored food remain without duplicates.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.6`는 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.7-beta.1`은 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.6` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.7-beta.1` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -71,5 +73,7 @@ Reactions depend on residents being in the same room at the right time, so some 
 28. 사람형 주민(특히 `person_cozy`)의 발과 신발 메시에 구멍이 없는지, 침대에서 잠들 때 공중 부양 없이 매트리스에 닿는지, 고양이 등 반려동물의 걷기(다리·발 들기·몸통 롤링·꼬리)가 자연스러운지 확인하세요. 개편된 변기(정사각 욕실 칸에서도 늘어나지 않는 비율, 뚜껑을 열었을 때 내부 볼과 수면)와 세면대(4개 다리 접지 하부장, 곡선 거위목 수전과 볼 중앙 물줄기 정렬)도 함께 살펴보세요.
 29. 낮음·균형·높음 품질에서 새로 바뀐 사람 주민(그린 눈, 작은 입, 부드러운 머리카락, 둥근 어깨와 날씬한 옷)을 확인하세요. 눈 깜박임, 인사·놀이 중 ^^ 눈, 코트·앞치마·잠옷 의상을 확인하세요. 앉기·쪼그려 앉기·요리·읽기·수면 때 소품이 손에 남는지, 발이 바닥에 닿는지, 머리카락이나 모자 때문에 잠든 주민이 떠 있지 않은지 살펴보세요. 휴대폰에서 주민 여러 명이 보일 때 프레임이 괜찮은지도 확인하세요.
 30. 브라우저를 새로고침한 뒤 HomeLife 사이드바 패널을 여세요. 처음부터 3D 집이 나타날 때까지 로딩 카드 하나가 같은 자리에 머물고, 다른 위치에 두 번째 로더가 뜨지 않고 진행 막대만 이어서 차오르는지 확인하세요. 균형·높음 품질에서 고양이 등 주민이 방을 가로질러 걸을 때 몸 음영이 깜박이지 않고 걸음이 끊기지 않는지 살펴보세요.
+31. 패널과 카드에서 사람 주민의 식사, 음료, 조리, 양치, 독서, 청소, 빨래, 운동, 택배 열기를 살펴보세요. 컵, 숟가락, 책과 도구가 손에 붙어 있는지, 주민을 선택하면 동작이 자연스럽게 멈추는지 확인하세요. 주민 두 명이 함께 식사하거나 대화할 때 번갈아 말하고 듣는지, 강아지를 쓰다듬는 손이 등을 따라가는지도 확인하세요.
+32. 실내 텃밭과 조리 기구를 두고 며칠 동안 작물이 자라 수확되고 요리에 쓰인 뒤 식사로 이어지는지, 주민 카드와 일지에 재배자와 요리사가 남는지 확인하세요. 친한 주민이 함께 살면 그림책, 선물, 수업과 장기 목표인 꿈도 살펴보세요. 나타나기까지 며칠에서 몇 주가 걸릴 수 있습니다. Home Assistant를 재시작한 뒤 목표, 작품과 보관한 음식이 중복 없이 유지되는지 확인하세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
