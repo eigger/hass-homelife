@@ -2234,6 +2234,53 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
   }
 });
 
+test("a dog follows a cleaning robot vacuum and a cat keeps away from it between server updates", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture = [{ id: "f_vac", kind: "robot_vacuum", room_id: "home", x: 20, y: 20 }];
+      state.furniture_sizes.robot_vacuum = [14, 14];
+      state.bindings = { "furniture:f_vac": { entity_id: "vacuum.robot", domain: "vacuum", name: "Robot", state: "cleaning", last_changed: 100, changed_age: 4 } };
+      const base = { current_room_id: "home", color: "#99cbe4", player: { bond: 0, can_interact: true } };
+      state.residents = [
+        { ...base, id: "dog9", name: "Dog", kind: "dog", activity: "chase_vacuum", furniture_id: "f_vac", furniture_kind: "robot_vacuum", x: 20, y: 34 },
+        { ...base, id: "cat9", name: "Cat", kind: "cat", activity: "flee_vacuum", furniture_id: null, furniture_kind: null, x: 85, y: 85 },
+      ];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("dog9")?.vacuumPet === "chase");
+    // One published state; everything after this is the scene on its own.
+    const samples = await page.evaluate(async () => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const out = [];
+      for (let i = 0; i < 24; i++) {
+        await new Promise((done) => setTimeout(done, 500));
+        const { body } = renderer.furnitureGroups.get("f_vac").group.userData.robotVacuum;
+        const robot = body.getWorldPosition(new body.position.constructor());
+        const gap = (id) => { const p = renderer.residentGroups.get(id).group.position; return Math.hypot(p.x - robot.x, p.z - robot.z); };
+        out.push({ x: robot.x, z: robot.z, dog: gap("dog9"), cat: gap("cat9") });
+      }
+      return out;
+    });
+    const settled = samples.slice(6);
+    const driven = Math.max(...settled.map((s) => Math.hypot(s.x - settled[0].x, s.z - settled[0].z)));
+    assert.ok(driven > 1, `the robot drove ${driven}`);
+    assert.ok(settled.every((s) => s.dog < 1.5), JSON.stringify(settled));
+    assert.ok(settled.every((s) => s.cat > 0.4), JSON.stringify(settled));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("the panel and card place residents at their leisure objects and release them on removal", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

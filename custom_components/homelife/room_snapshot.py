@@ -239,7 +239,8 @@ ROBOT_VACUUM = "robot_vacuum"
 # ("vacuum_help") from VACUUM_HELP_DELAY until VACUUM_HELP_WINDOW seconds after the error began:
 # an episode is the state's ``last_changed``, so help happens at most once per error and nothing
 # is saved. The backend cannot know where the body is (the scene draws the path), so these
-# activities target the dock and the scene stands the resident next to the body.
+# activities target the dock and the scene stands the resident next to the body, keeps a dog
+# with it and moves a fleeing pet to the corner farthest from it (frontend vacuum-pets.js).
 FLEE_VACUUM = "flee_vacuum"
 CHASE_VACUUM = "chase_vacuum"
 VACUUM_HELP = "vacuum_help"

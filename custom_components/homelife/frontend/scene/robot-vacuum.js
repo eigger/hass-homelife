@@ -283,12 +283,15 @@ export function syncRobotVacuums(renderer, world, room, nowMs = Date.now()) {
 // Where the robot body is right now in world metres, written into ``out`` ({x, y, yaw}), for
 // residents that go to it (a dog following, a person helping). It is the same path pose the
 // body is drawn at (``poseAt`` at the time since the state began), the held spot of a stopped
-// robot, or the dock. False before the robot has been synced.
-export function robotBodyPose(ctl, nowMs, out) {
+// robot, or the dock. Without motion it is the still spot tickRobot draws. False before the robot
+// has been synced.
+export function robotBodyPose(ctl, nowMs, out, motion = true) {
   if (!ctl?.synced) return false;
   const pose = { ...POSE_SCRATCH };
   if ((ctl.mode === "cleaning" || ctl.mode === "returning") && ctl.plan) {
-    poseAt(ctl.plan, (nowMs - ctl.startMs) / 1000, pose);
+    if (motion) poseAt(ctl.plan, (nowMs - ctl.startMs) / 1000, pose);
+    else if (ctl.mode === "cleaning") restingPose(ctl.plan, pose);
+    else pose.finished = true;
     if (pose.finished && ctl.mode === "returning") Object.assign(pose, ctl.dock);
   } else if (ctl.mode === "hold" && ctl.hold) Object.assign(pose, ctl.hold);
   else Object.assign(pose, ctl.dock);
