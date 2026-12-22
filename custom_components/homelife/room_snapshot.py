@@ -44,7 +44,13 @@ from .paper import plan_paper
 from .parcel import plan_parcel
 from .resident_spacing import separate_targets
 from .room_perception import normalize_temperature, normalize_weather
-from .routine import choose_activity, habit_slot, resident_room, watch_weather
+from .routine import (
+    choose_activity,
+    connected,
+    habit_slot,
+    resident_room,
+    watch_weather,
+)
 from .signals import (
     alarm_ringing,
     calendar_phase,
@@ -377,6 +383,15 @@ CAT_TREE_STEPS = ("climb", "perch", "descend")
 # ticks per unit of the cat's seed so housemates do not all want it together. Both are
 # chosen so the three ticks keep the phase of the cat's own slot modulo 4 and never meet
 # the room-visit tick (``slot % 4 == 1``), as the mirror's turn does.
+# Saved bookkeeping of a work that no screen needs.
+WORK_INTERNALS = (
+    "sequence",
+    "skill_after",
+    "coauthor_skill_after",
+    "extra_skill",
+    "sources",
+    "booked",
+)
 CAT_TREE_PERIOD = 20
 CAT_TREE_SPREAD = 41
 # Picks a climb never replaces: the cat sleeps when it is sleepy.
@@ -909,13 +924,6 @@ def _bird_spots(home, space, win, lamp):
     return spots
 
 
-def _friends(member, peer):
-    return all(
-        a.affinity.get(b.id, 0) >= (1800 if a.personality == "social" else 3600)
-        for a, b in ((member, peer), (peer, member))
-    )
-
-
 def _shared_leisure(home, slot, candidates, views, update_plan):
     """Replace only idle plans, once both people's higher priorities are known."""
     cycle, tick = divmod(slot, 53)
@@ -933,7 +941,7 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 [a, b]
                 for n, a in enumerate(people)
                 for b in people[n + 1 :]
-                if _friends(a[0], b[0])
+                if connected(a[0], b[0])
             ),
             None,
         )
@@ -1035,7 +1043,7 @@ def _pair_friends(awake):
             if (
                 other["social_peer_id"] is None
                 and view["current_room_id"] == other["current_room_id"]
-                and _friends(member, peer)
+                and connected(member, peer)
             ):
                 view["social_peer_id"] = peer.id
                 other["social_peer_id"] = member.id
@@ -1680,6 +1688,27 @@ class SnapshotMixin:
                 )
                 break
 
+    def _project_places(self, room_id, room_items, member):
+        """Desks of this room, then planters and stoves here before other rooms."""
+        desks = [i for i in room_items if i.kind == "desk"]
+        rooms = self._visit_rooms()
+        others = sorted(
+            (
+                i
+                for i in self.apartment.furniture.values()
+                if i.kind != "desk" and i.room_id in rooms
+                if i.room_id == room_id or not member.refuge
+            ),
+            key=lambda i: (i.room_id != room_id, i.room_id, i.id),
+        )
+        wanted = {
+            kind
+            for task in creativity.TASKS.values()
+            if task.field not in creativity.GALLERY
+            for kind in task.furniture
+        }
+        return desks + [i for i in others if i.kind in wanted]
+
     def _plan_residents(self, now: float) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
         return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
@@ -1696,6 +1725,8 @@ class SnapshotMixin:
             return []
         self._advance_world(now)
         plans = self._evaluate_residents(now, lit_rooms, update_plan=False)
+        for plan in plans:
+            creativity.scene_view(self.apartment, plan)
         if throw:
             self._throw = throw_site(
                 self.apartment,
@@ -1781,6 +1812,9 @@ class SnapshotMixin:
         runs = {}
         cooking = {}
         previous_meals = getattr(self, "_cooking", {})
+        served = getattr(self, "_served", None)
+        if served is None:
+            served = self._served = {}
         previous_runs = getattr(self, "_housework", {})
         shades = dict(getattr(self, "_shades", {}))
         occupied: dict[str, set[tuple[int, int]]] = {}
@@ -3170,9 +3204,12 @@ class SnapshotMixin:
                 decision.choice("bath", activity, target_item)
             # Only ordinary leisure can yield to a project. A view replays the
             # committed desk without drawing a goal or calculating a new turn.
+            if update_plan and creativity.expire(self.apartment, member, now):
+                self._world_dirty = True
             goal = member.creative.goal
             working = goal is not None and goal.since_us is not None
             pause = None
+            drawn = None
             if (
                 leisure_pick
                 and not urgent_fun
@@ -3194,31 +3231,93 @@ class SnapshotMixin:
                     )
                 )
             ):
-                desks = [i for i in room_items if i.kind == "desk"]
+                # A desk is used where the resident is; a planter or a stove is
+                # worth walking to, unless the resident is sheltering in a room.
+                places = self._project_places(current_room_id, room_items, member)
+
+                def usable(room_id, lit_rooms=lit_rooms, hour=hour):
+                    """Whether there is enough light to work in this room."""
+                    if self._room_context(room_id, lit_rooms)[2]:
+                        return True
+                    # An unconnected starter home still has daytime light. A real
+                    # reading or a configured light takes precedence over that.
+                    lux = lux_readings.get(room_id)
+                    if lux is not None:
+                        return not feelings.darkness(lux)
+                    return (
+                        7 <= hour < 18
+                        and self.light == "unavailable"
+                        and not self.onboarding.light_id
+                        and not any(
+                            light.room_id == room_id
+                            for light in self.apartment.lights.values()
+                        )
+                        and not self._furniture_light_sources(room_id)
+                    )
+
+                if not goal and update_plan:
+                    # Only places that can really be used now are drawn from, so
+                    # a dark kitchen never holds back a lit desk.
+                    drawn = creativity.draw(
+                        self.apartment,
+                        member,
+                        now,
+                        places={
+                            i.kind
+                            for i in places
+                            if not seats.full(i, member.id) and usable(i.room_id)
+                        },
+                        season=self._season(now)[0],
+                        weather=weather if room_windows else None,
+                    )
+                project = goal or drawn
+                kinds = (
+                    creativity.TASKS[project.kind].furniture if project else ("desk",)
+                )
+                desks = [i for i in places if i.kind in kinds]
                 free = [i for i in desks if not seats.full(i, member.id)]
                 desk = next((i for i in free if goal and i.id == goal.desk), None)
-                # An unconnected starter home still has daytime light. A real
-                # reading or a configured light takes precedence over that fallback.
-                lux = lux_readings.get(current_room_id)
-                daylight = (
-                    not feelings.darkness(lux)
-                    if lux is not None
-                    else 7 <= hour < 18
-                    and self.light == "unavailable"
-                    and not self.onboarding.light_id
-                    and not any(
-                        light.room_id == current_room_id
-                        for light in self.apartment.lights.values()
+                spot = desk
+                if not desk or (update_plan and not usable(desk.room_id)):
+                    # A second stove in a lit room is as good as the goal's own.
+                    # A view replays the committed spot and never picks another.
+                    spot = next(
+                        (i for i in free if usable(i.room_id)),
+                        desk or (free[0] if free else None),
                     )
-                    and not self._furniture_light_sources(current_room_id)
+                # A garden or kitchen in another room is dark only if a free spot
+                # there is; with none free it is busy, whatever this room is like.
+                elsewhere = project is not None and project.field not in (
+                    creativity.GALLERY
                 )
-                if not room_lit and not daylight:
+                dark = (
+                    not usable(spot.room_id)
+                    if spot
+                    else not (elsewhere and desks) and not usable(current_room_id)
+                )
+                if dark:
                     pause = "dark"
-                elif not free:
-                    pause = "busy" if desks else "missing_desk"
+                elif not spot:
+                    if desks:
+                        pause = "busy" if kinds == ("desk",) else "busy_place"
+                    elif project:
+                        pause = creativity.missing_reason(project.kind)
+                    else:
+                        pause = "missing_desk"
                 elif update_plan or desk:
-                    activity, target_item = "create", desk or free[0]
+                    activity, target_item = "create", spot
+                    if spot.room_id != current_room_id:
+                        current_room_id = spot.room_id
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
 
+            if update_plan and goal and (pause == "dark" or activity == "create"):
+                # Held by darkness for a day, a garden or kitchen goal is given up.
+                if creativity.shade(member, now, pause == "dark"):
+                    self._world_dirty = True
+                if member.creative.goal is None:
+                    goal, working = None, False
             if decision:
                 decision.choice("creative_project", activity, target_item)
             if (
@@ -3490,7 +3589,7 @@ class SnapshotMixin:
                 "sleep": ("bed",),
                 "sit": ("armchair", "chair", "sofa", "dining_table"),
                 "read": ("desk", "bookcase", "armchair"),
-                "create": ("desk",),
+                "create": (target_item.kind,) if target_item else ("desk",),
                 "admire": ("desk",),
                 "computer": ("computer",),
                 "cook": ("kitchen_counter", "fridge", "dining_table"),
@@ -3837,7 +3936,11 @@ class SnapshotMixin:
                 old_skill = member.creative.skill[goal.field] if goal else None
                 if activity == "create":
                     if not goal:
-                        goal = creativity.choose(self.apartment, member, now)
+                        goal = (
+                            creativity.start(member, drawn)
+                            if drawn
+                            else creativity.choose(self.apartment, member, now)
+                        )
                         self._log_journal(
                             now,
                             resident_id=member.id,
@@ -3865,9 +3968,10 @@ class SnapshotMixin:
                     # The final tick may settle work completed in an earlier turn.
                     # Repeated panel reads must not start another goal this turn.
                     self._completed_turns[member.id] = slot // 2
-                    self._record_work(
-                        self.apartment.works[goal.id], current_room_id, old_skill, now
-                    )
+                    if work := self.apartment.works.get(goal.id):
+                        self._record_work(work, current_room_id, old_skill, now)
+                    elif row := self.apartment.pantry.get(goal.id):
+                        self._record_produce(row, current_room_id, old_skill, now)
             if chore:
                 if target_item is chore[0]:
                     runs[member.id] = run
@@ -3970,6 +4074,25 @@ class SnapshotMixin:
                 if self._observed_at is not None
                 else None
             )
+            # The eating step of a cooked meal takes at most one dish, and only a
+            # committed plan takes it. Reads show what that meal was given.
+            dish = None
+            if human and activity == "snack" and meal_kind:
+                meal = cooking[member.id]
+                had = served.get(member.id)
+                # A basket meal is the fruit on screen, not somebody's cooking.
+                if (
+                    update_plan
+                    and meal.kind != "fruit_basket"
+                    and meal.slot == slot_base - 1
+                    and (not had or had[0] != meal)
+                ):
+                    had = served[member.id] = (meal, creativity.serve(self.apartment))
+                    if had[1]:
+                        self._world_dirty = True
+                        self._record_eaten(had[1], member, current_room_id, now)
+                if had and had[0] == meal:
+                    dish = had[1]
             seats.done(member.id)
             result.append(
                 {
@@ -3983,6 +4106,7 @@ class SnapshotMixin:
                     "opening_id": opening_id,
                     "seat_index": seat_index,
                     "meal_kind": meal_kind,
+                    **({"dish": dict(dish)} if dish else {}),
                     "computer_mode": _computer_mode(member, slot)
                     if activity == "computer"
                     else None,
@@ -4251,6 +4375,7 @@ class SnapshotMixin:
                 self._watch_bird(scene, awake, urgent, result, update_plan)
             checkpoint(decisions, scene.kind + "_event", result)
         separate_targets(self.apartment, result, self._placed_lamp())
+        self._share_growth(awake, urgent, result, now, update_plan)
         if update_plan:
             for bowl_id in meals.keys() | pours.keys():
                 entry = logged(bowl_id)
@@ -4856,10 +4981,11 @@ class SnapshotMixin:
         data["throw"] = self._throw
         # The plan may have finished a work or changed a bowl on this tick.
         data["works"] = [
-            {k: v for k, v in work.items() if k not in ("sequence", "skill_after")}
+            {k: v for k, v in work.items() if k not in WORK_INTERNALS}
             for work in self.apartment.works.values()
         ]
         data["display_slots"] = creativity.display_slots(self.apartment)
+        data.pop("pantry", None)
         data["bowls"] = dict(self.apartment.bowls)
         eligible = self._request_eligible()
         data["request_eligible"] = eligible

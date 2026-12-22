@@ -323,6 +323,8 @@ class Apartment:
     bowls: dict[str, int] = field(default_factory=dict)
     auto_display: bool = True
     works: dict[str, dict] = field(default_factory=dict)
+    # Harvests and dishes waiting to be used (see creativity.py).
+    pantry: dict[str, dict] = field(default_factory=dict)
 
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
@@ -452,7 +454,7 @@ class Apartment:
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
         apartment.auto_display = data.get("auto_display") is not False
-        creativity.restore_works(apartment, data.get("works"))
+        creativity.restore_works(apartment, data.get("works"), data.get("pantry"))
         return apartment
 
     @staticmethod
@@ -591,6 +593,7 @@ class Apartment:
             "bowls": dict(self.bowls),
             "auto_display": self.auto_display,
             "works": {key: dict(work) for key, work in self.works.items()},
+            "pantry": {key: dict(row) for key, row in self.pantry.items()},
             "labels": dict(self.labels),
             "residents": [asdict(member) for member in self.residents.values()],
             "requestable": {

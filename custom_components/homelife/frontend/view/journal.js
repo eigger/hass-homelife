@@ -2,6 +2,7 @@ import { ALBUM_LIMIT, readAlbum, savePhoto } from "../memory-album.js";
 import { journalParticipants, matchesParticipant, todayHighlights } from "../journal-filter.js";
 import { frameFeather } from "./auto-camera.js";
 import { refreshWorks } from "./works.js";
+import { mealVariant } from "../resident-thought.js";
 import { options } from "./catalog.js";
 
 export class ViewJournalMethods {
@@ -17,12 +18,22 @@ export class ViewJournalMethods {
 
   formatJournalEvent(entry, { fallbackToEvent = true } = {}) {
     if (!entry || !this.copy) return null;
-    const template = this.copy[`journal_${entry.event}`];
+    const meal = entry.event === "resident_ate_homegrown" ? mealVariant(entry.resident_id, entry.cook, entry.grower)
+      : entry.event === "resident_ate_dish" && entry.cook === entry.resident_id ? "_ownDish" : "";
+    const template = this.copy[`journal_${entry.event}${meal}`];
     if (!template) return fallbackToEvent ? entry.event : null;
     let text = template;
     if (text.includes("{work}")) text = text.replace("{work}", this.copy["project_" + entry.detail] ?? entry.detail);
+    if (text.includes("{field}")) text = text.replace("{field}", this.copy["project" + String(entry.detail).replace(/^./, c => c.toUpperCase())] ?? entry.detail);
+    if (text.includes("{ambition}")) text = text.replace("{ambition}", this.copy["ambition_" + entry.detail] ?? entry.detail);
+    // Harvests and dishes name who grew and who cooked, as recorded at the time.
+    const person = (id, name) => id === "mori" && (!name || name === "Mori") ? this.copy.residentName : name;
+    text = text.replace("{dish}", () => this.copy["dish_" + entry.detail] ?? entry.detail)
+      .replace("{crop}", () => this.copy["crop_" + (entry.crop ?? entry.detail)] ?? entry.crop ?? entry.detail)
+      .replace("{grower}", () => person(entry.grower, entry.grower_name) ?? "")
+      .replace("{cook}", () => person(entry.cook, entry.cook_name) ?? "");
     if (entry.event === "habit_memory") text = text.replace("{habit}", this.copy[`habit_${entry.detail}`] ?? entry.detail);
-    if (entry.event === "friend_memory") {
+    if (text.includes("{friend}")) {
       const peer = entry.peer_id === "mori" && (!entry.peer_name || entry.peer_name === "Mori")
         ? this.copy.residentName
         : (entry.peer_name || entry.detail);

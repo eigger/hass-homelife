@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
 import { addDoorLoad, buildBathtub, buildFurnitureModel } from "./furniture-models.js";
 import { getFurnitureGlbModel, getPropGlbModel, mountGlbToFurnitureGroup } from "./model-contract.js";
+import { syncPlanterPlants } from "./projects.js";
 
 // An optional turn from the normal working direction, including floor targets
 // (coffee machine, counter and fridge) that have no fixed resident anchor.
@@ -364,6 +365,7 @@ export class SceneFurnitureMethods {
         targetD,
         ghost,
       });
+      syncPlanterPlants(group);
     };
     const fail = () => {
       if (this._disposed) return;

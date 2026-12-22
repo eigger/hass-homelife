@@ -39,6 +39,12 @@ export function refreshWorks(view) {
   if (!work) return;
 
   const name = w => w.author === "mori" && w.name === "Mori" ? copy.residentName : w.name;
+  const person = (id, who) => name({ author: id, name: who });
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
+  const credits = w => [
+    w.coauthor && fill(copy.worksCredits, { writer: name(w), friend: person(w.coauthor, w.coauthor_name) }),
+    w.given && fill(copy.worksGiven, { from: person(w.given.from, w.given.from_name), to: person(w.given.to, w.given.to_name) }),
+  ].filter(Boolean);
   const title = w => name(w) + " · " + copy["project_" + w.kind] + " 〈" + copy["project_" + w.topic] + "〉";
   const select = document.createElement("select");
   select.setAttribute("aria-label", copy.worksTitle);
@@ -46,7 +52,8 @@ export function refreshWorks(view) {
   select.onchange = () => view.openWork(select.value);
   const metadata = document.createElement("div");
   const created = new Date(work.created_at * 1000).toLocaleString(view.language, { dateStyle: "medium", timeStyle: "short" });
-  metadata.textContent = [title(work), created, work.cause === "daily" ? copy.worksDaily : null,
+  metadata.textContent = [title(work), ...credits(work), created, work.topic === "harvest" ? copy.worksHarvest
+    : { daily: copy.worksDaily, season: copy.worksSeason, weather: copy.worksWeather }[work.cause] ?? null,
     labels.get(work.display) ?? copy.worksStored, work.first ? copy.worksFirst : null].filter(Boolean).join(" · ");
   gallery.append(select, workArt(work), metadata);
   if (!manageWorks) return;

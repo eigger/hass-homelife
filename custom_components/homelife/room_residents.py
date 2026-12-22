@@ -9,15 +9,23 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play
+from . import creativity, direct_play, together
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
+from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
-from .routine import advance_needs, advance_social
+from .routine import advance_needs, advance_social, connected
 
 MAX_JOURNAL_ENTRIES = 100
 MAX_MEMORIES = 100
 INTERACTION_COOLDOWN = 60
 REACTION_SECONDS = 15
+
+
+def _at_leisure(view, urgent):
+    """Free to talk, or reading quietly: a lesson or a present can interrupt that."""
+    if view["activity"] != "read" or view.get("event_id"):
+        return free_to_talk(view, urgent)
+    return view["id"] not in urgent and not view.get("player", {}).get("reaction")
 
 
 class ResidentsMixin:
@@ -207,26 +215,173 @@ class ResidentsMixin:
         author = dict(
             resident_id=work["author"], resident_name=work["name"], room_id=room_id
         )
+        friend = work.get("coauthor")
         self._log_journal(
             work["created_at"],
             **author,
-            event="resident_work_finished",
+            event="resident_picture_book" if friend else "resident_work_finished",
             detail=work["kind"],
             work_id=work["id"],
+            peer_id=friend,
+            peer_name=work.get("coauthor_name"),
         )
         if work["first"]:
             self._retain_milestone(self.journal[-1], "first_work", now)
+        self._record_learned(work, author, old_skill, now)
+        self._tidy_works(now)
+
+    @callback
+    def _record_produce(self, row, room_id, old_skill, now):
+        """Journal a harvest or a dish; neither is a gallery work."""
+        author = dict(
+            resident_id=row["author"], resident_name=row["name"], room_id=room_id
+        )
+        if row["result"] == "harvest":
+            event, extra = "resident_harvested", {}
+        elif row["crop"]:
+            event = (
+                "resident_dish_own_crop"
+                if row["grower"] == row["author"]
+                else "resident_dish_homegrown"
+            )
+            extra = {
+                "crop": row["crop"],
+                "grower": row["grower"],
+                "grower_name": row["grower_name"],
+            }
+        else:
+            event, extra = "resident_dish_finished", {}
+        self._log_journal(
+            row["created_at"], **author, event=event, detail=row["kind"], extra=extra
+        )
+        self._record_learned(row, author, old_skill, now)
+
+    @callback
+    def _record_eaten(self, dish, member, room_id, now):
+        other = dish["cook"] != member.id
+        extra = {"cook": dish["cook"], "cook_name": dish["cook_name"]}
+        if dish["crop"]:
+            extra |= {k: dish[k] for k in ("crop", "grower", "grower_name")}
+        self._log_journal(
+            now,
+            resident_id=member.id,
+            resident_name=member.name,
+            room_id=room_id,
+            event="resident_ate_homegrown" if dish["crop"] else "resident_ate_dish",
+            detail=dish["kind"],
+            peer_id=dish["cook"] if other else None,
+            peer_name=dish["cook_name"] if other else None,
+            extra=extra,
+        )
+
+    @callback
+    def _record_learned(self, work, author, old_skill, now):
         field = creativity.TASKS[work["kind"]].field
         for kind, task in creativity.TASKS.items():
-            if task.field == field and old_skill < task.minimum <= work["skill_after"]:
+            if (
+                task.field == field
+                and not task.book
+                and old_skill < task.minimum <= work["skill_after"]
+            ):
                 self._log_journal(
                     now,
                     **author,
                     event="resident_work_learned",
                     detail=kind,
-                    work_id=work["id"],
+                    work_id=work["id"]
+                    if work["result"] in ("text", "picture")
+                    else None,
                 )
-        self._tidy_works(now)
+
+    def _share_growth(self, awake, urgent, views, now, update_plan):
+        """Lessons, presents and ambitions, decided after everyone's plan is known.
+
+        Only a committed plan changes anything; a view replays running lessons.
+        """
+        home = self.apartment
+        day = dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
+        free = [
+            (member, view)
+            for member, view in awake
+            if together.eligible(member) and _at_leisure(view, urgent)
+        ]
+        pairs = [
+            (member, peer)
+            for index, (member, view) in enumerate(free)
+            for peer, other in free[index + 1 :]
+            if view["current_room_id"] == other["current_room_id"]
+            and connected(member, peer)
+        ]
+        lessons = getattr(self, "_lessons", None)
+        if lessons is None:
+            lessons = self._lessons = {}
+        talk = self.conversations.active
+        if talk:
+            talkers = {talk.fact.who, talk.listener}
+            pairs = [p for p in pairs if not talkers & {p[0].id, p[1].id}]
+        if not update_plan:
+            together.show_lessons(lessons, pairs, views)
+            return
+        rooms = {view["id"]: view["current_room_id"] for view in views}
+        for teacher, learner, area, before in together.teach(
+            lessons, pairs, now, day, creativity.FIELDS
+        ):
+            author = dict(
+                resident_id=learner.id,
+                resident_name=learner.name,
+                room_id=rooms[learner.id],
+            )
+            self._log_journal(
+                now,
+                **author,
+                event="resident_lesson",
+                detail=area,
+                peer_id=teacher.id,
+                peer_name=teacher.name,
+            )
+            skill = learner.creative.skill[area]
+            for kind, task in creativity.TASKS.items():
+                if (
+                    task.field == area
+                    and not task.book
+                    and before < task.minimum <= skill
+                ):
+                    self._log_journal(
+                        now, **author, event="resident_work_learned", detail=kind
+                    )
+            self._world_dirty = True
+        together.show_lessons(lessons, pairs, views)
+        for giver, friend, work in together.give(home, pairs, now, day):
+            self._log_journal(
+                now,
+                resident_id=giver.id,
+                resident_name=giver.name,
+                room_id=rooms[giver.id],
+                event="resident_gift",
+                detail=work["kind"],
+                work_id=work["id"],
+                peer_id=friend.id,
+                peer_name=friend.name,
+            )
+            self._remember(friend, "gift", now, rooms[friend.id], partner=giver.id)
+            self._world_dirty = True
+        for member in home.residents.values():
+            if self._onboarding_pinned(member):
+                continue
+            room_id = rooms.get(member.id, member.room_id)
+            if name := together.fulfil(member):
+                self._log_journal(
+                    now,
+                    resident_id=member.id,
+                    resident_name=member.name,
+                    room_id=room_id,
+                    event="resident_ambition",
+                    detail=name,
+                )
+                self._remember(member, f"ambition_{name}", now, room_id)
+                self._world_dirty = True
+            if together.hope(member):
+                self._world_dirty = True
 
     def _tidy_works(self, now):
         for work in creativity.tidy_works(self.apartment):
@@ -252,6 +407,7 @@ class ResidentsMixin:
         peer_id: str | None = None,
         peer_name: str | None = None,
         work_id: str | None = None,
+        extra: dict | None = None,
     ) -> None:
         self.journal.append(
             {
@@ -261,6 +417,7 @@ class ResidentsMixin:
                 "room_id": room_id,
                 "event": event,
                 "detail": detail,
+                **(extra or {}),
                 **({"work_id": work_id} if work_id else {}),
                 **({"peer_id": peer_id, "peer_name": peer_name} if peer_id else {}),
             }

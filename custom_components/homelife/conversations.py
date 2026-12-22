@@ -72,11 +72,10 @@ def _rows(saved, key, cls, limit):
                 yield entry
 
 
-def _pairs(plans, urgent):
-    free = {
-        p["id"]: p
-        for p in plans
-        if p["id"] not in urgent
+def free_to_talk(p, urgent):
+    """An ordinary leisure plan that nothing else has a claim on."""
+    return bool(
+        p["id"] not in urgent
         and p["activity"] in ("rest", "sit", "window", "groom", "play")
         and not (
             p.get("event_id")
@@ -89,7 +88,11 @@ def _pairs(plans, urgent):
             not p.get("furniture_id")
             or p["furniture_kind"] in ("sofa", "chair", "armchair", "rug", "runner_rug")
         )
-    }
+    )
+
+
+def _pairs(plans, urgent):
+    free = {p["id"]: p for p in plans if free_to_talk(p, urgent)}
     for who, p in free.items():
         other = free.get(p.get("social_peer_id"))
         if (

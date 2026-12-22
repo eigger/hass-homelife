@@ -11,6 +11,12 @@ from custom_components.homelife.apartment import Apartment
 from custom_components.homelife.room import RoomRuntime
 
 DESK = "starter_desk"
+# Books need more than one resident or skill; test_together.py covers them.
+GALLERY_TASKS = [
+    kind
+    for kind, task in art.TASKS.items()
+    if task.field in art.GALLERY and not task.book
+]
 
 
 def start(home):
@@ -140,7 +146,12 @@ def test_bad_optional_data():
     data["works"] = {"broken": {"kind": []}, "x": 2}
     restored = Apartment.restore(data)
     member = restored.residents["mori"]
-    assert member.creative.skill == {"writing": 100, "art": 0}
+    assert member.creative.skill == {
+        "writing": 100,
+        "art": 0,
+        "gardening": 0,
+        "cooking": 0,
+    }
     assert not restored.works and not member.creative.goal
     assert restored.furniture == home.furniture
     assert art.choose(restored, member, 200)
@@ -179,9 +190,9 @@ def test_unlocks_without_events():
         art.commit(home, member, now + goal.required_us / 2e6, goal.id, DESK)
         assert goal.stage == art.TASKS[goal.kind].stages[1]
         art.commit(home, member, now + goal.required_us / 1e6)
-    assert min(member.creative.skill.values()) >= 30
+    assert min(member.creative.skill[area] for area in art.GALLERY) >= 30
     assert len(member.creative.recent) == art.HISTORY
-    assert {row[0] for row in art.candidates(home, member, now)} == set(art.TASKS)
+    assert {row[0] for row in art.candidates(home, member, now)} == set(GALLERY_TASKS)
     assert len(home.works) == 50
     assert Apartment.restore(home.dump()).residents["mori"].creative == member.creative
 
@@ -213,7 +224,7 @@ def find_work(runtime, now=43200):
     pytest.fail("no work scheduled")
 
 
-@pytest.mark.parametrize("kind", art.TASKS)
+@pytest.mark.parametrize("kind", GALLERY_TASKS)
 def test_planned_projects(hass, kind):
     runtime, member = creative_home(hass)
     home = runtime.apartment
