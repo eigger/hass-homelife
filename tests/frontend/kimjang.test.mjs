@@ -130,6 +130,11 @@ test("each step has its own props, and nothing is left when the two get up", () 
   show(pair("rub"), 142);
   show([], 143);
   assert.ok(!data.work.visible);
+  // The still that a sync draws first does not start the clock.
+  show(pair("rub"), 0, false);
+  show(pair("pack"), 0, false);
+  show(pair("pack"), 900);
+  assert.equal(packed(), 1);
   // Still pictures are complete: red cabbages and a full box.
   show(pair("pack"), 0, false);
   assert.equal(packed(), 3);

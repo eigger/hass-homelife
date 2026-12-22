@@ -80,6 +80,19 @@ def test_reads_change_nothing(hass):
     runtime = _runtime(hass, friends(), kinds=KINDS)
     for n in range(len(pyeongsang.STEPS)):
         _evaluate(runtime, at() + n * TICK)
+    # Before and after the plan of a tick, a read shows the same as the plan.
+    planned = _runtime(hass, friends(), kinds=KINDS)
+    for n in range(len(pyeongsang.STEPS) + 1):
+        shown = [
+            {
+                who: (v["activity"], v["furniture_id"], v.get("shared_step"))
+                for who, v in _evaluate(
+                    planned, at() + n * TICK + m, update_plan=m == 1
+                ).items()
+            }
+            for m in range(3)
+        ]
+        assert shown[0] == shown[1] == shown[2]
     assert not events(runtime) and getattr(runtime, "_pyeongsang_day", None) is None
 
 
@@ -176,19 +189,23 @@ def test_a_hot_day(hass, axis):
         assert bool(steps(hold(runtime, now, 1)[0])) is held
 
 
-def test_a_house_that_stays_hot(hass, monkeypatch):
+@pytest.mark.parametrize("humidity", [50.0, 85.0])
+def test_a_house_that_stays_hot(hass, monkeypatch, humidity):
     """Without any cooling, the breaks between cooling off still leave room for it."""
     runtime = _runtime(hass, friends(), kinds=KINDS)
     reading = Reading(31.0, "sensor", None, True)
     monkeypatch.setattr(
         runtime, "_room_temperature_readings", lambda now: {"home": reading}
     )
+    damp = Reading(humidity, "sensor", None, True)
+    monkeypatch.setattr(runtime, "_room_humidity_readings", lambda now: {"home": damp})
     start = at(hour=11)
     for n in range(-60, 8 * 65):
         for member in runtime.apartment.residents.values():
             member.energy = member.hunger = member.fun = 80
         _evaluate(runtime, start + n * TICK, update_plan=True)
-    assert "hot" in runtime.apartment.residents["a"].discomfort
+    felt = runtime.apartment.residents["a"].discomfort
+    assert "hot" in felt and ("humid" in felt) is (humidity > 80)
     assert len(events(runtime)) == 1
 
 

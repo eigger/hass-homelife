@@ -2553,15 +2553,13 @@ class SnapshotMixin:
             """Whether no discomfort keeps somebody from the event.
 
             On a hot day the bench is for those who have just cooled off and carry on.
+            As everywhere, humidity waits while the temperature is felt.
             """
-            axes = (
-                feelings.active_temperature_axis(who),
-                feelings.active_humidity_axis(who),
-            )
-            return all(
-                not axis
-                or (event is pyeongsang and feelings.coping_paused(who, axis, now))
-                for axis in axes
+            axis = feelings.active_temperature_axis(
+                who
+            ) or feelings.active_humidity_axis(who)
+            return not axis or (
+                event is pyeongsang and feelings.coping_paused(who, axis, now)
             )
 
         def kimchi_left(who) -> bool:

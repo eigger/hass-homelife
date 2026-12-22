@@ -1,6 +1,7 @@
 // The dartboard, puzzle table, karaoke machine and headphone stand (O-10): models, what residents
 // hold and the parts that move while somebody uses them. The poses are in pose-table.js.
 import * as THREE from "../vendor/three.module.min.js";
+import { stepSeconds } from "./step-clock.js";
 import { POSES, beatAt } from "./pose-table.js";
 
 export const PARTY_KINDS = ["dartboard", "puzzle_table", "karaoke", "headphone_stand"];
@@ -168,10 +169,10 @@ function animatePuzzle(data, users, time, motion) {
   const steps = users.map((info) => info.sharedStep);
   const placer = users.find((info) => info.sharedStep === "puzzle_place");
   const step = steps.includes("puzzle_done") ? "done" : placer ? `place${placer.seatIndex ? 1 : 0}` : steps[0] ?? null;
-  if (data.step !== step) { data.step = step; data.since = time; }
+  const seconds = stepSeconds(data, step, time, motion);
   // Each turn adds up to three pieces; left alone, the puzzle waits as it was started.
   const [base, most] = step === "done" ? [12, 12] : step === "place1" ? [8, 11] : step ? [5, step === "place0" ? 8 : 5] : [5, 5];
-  showPuzzle(data, motion ? Math.min(most, base + Math.floor(Math.max(0, time - data.since) / PIECE_SECONDS)) : base);
+  showPuzzle(data, Math.min(most, base + Math.floor((seconds ?? 0) / PIECE_SECONDS)));
 }
 
 function animateDarts(data, users, time, motion) {

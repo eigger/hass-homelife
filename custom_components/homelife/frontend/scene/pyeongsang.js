@@ -1,6 +1,7 @@
 // The pyeongsang (O-12): a low wooden bench where two friends share a watermelon, fan each other and
 // nap in summer. The model, what the two hold and what lies between them. The poses are in pose-table.js.
 import * as THREE from "../vendor/three.module.min.js";
+import { stepSeconds } from "./step-clock.js";
 
 export const PYEONGSANG = "pyeongsang";
 
@@ -127,11 +128,11 @@ const SLICE_SECONDS = 7, EAT_SECONDS = 18;
 export function animatePyeongsang(data, users, time, motion) {
   const name = (info) => info.sharedStep.slice("pyeongsang_".length);
   const phase = users.length ? PHASES[name(users[0])] ?? null : null;
-  if (data.phase !== phase) { data.phase = phase; data.since = time; }
+  const seconds = stepSeconds(data, phase, time, motion);
   data.work.visible = Boolean(phase);
   if (!phase) return;
   // A still picture shows a step half done.
-  const spent = motion ? Math.max(0, time - data.since) : 25;
+  const spent = seconds ?? 25;
   const slicing = phase === "slice", eating = phase === "eat";
   const cut = slicing ? Math.min(6, Math.floor(spent / SLICE_SECONDS)) : 6;
   // Two slices at a time, one for each.

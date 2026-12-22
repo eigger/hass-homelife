@@ -1,6 +1,7 @@
 // The ice cream freezer, blender and food waste bin (O-10): models, what residents hold and the parts
 // that move while somebody uses them. The poses are in pose-table.js.
 import * as THREE from "../vendor/three.module.min.js";
+import { stepSeconds } from "./step-clock.js";
 
 export const TREAT_KINDS = ["ice_cream_freezer", "blender", "food_waste_bin"];
 
@@ -122,8 +123,8 @@ export function animateTreat(data, step, time, motion) {
     data.fruit.visible = !done;
     data.juice.visible = running;
     // It fills up over the first seconds; a still shows it full.
-    if (data.step !== step) { data.step = step; data.since = time; }
-    const level = motion ? Math.min(1, 0.25 + Math.max(0, time - data.since) / 8) : 1;
+    const seconds = stepSeconds(data, step, time, motion);
+    const level = seconds === null ? 1 : Math.min(1, 0.25 + seconds / 8);
     data.juice.scale.y = level;
     data.juice.position.y = 0.051 + 0.031 * level;
     data.button.position.z = running ? 0.043 : 0.046;

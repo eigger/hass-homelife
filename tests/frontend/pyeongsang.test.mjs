@@ -62,6 +62,7 @@ test("the bench is in the catalog and every step and record has its words", () =
     const member = { id: "a", kind: "person_casual", activity: "play", shared_step: `pyeongsang_${step}` };
     assert.equal(residentActivityKey(member), `act_shared_pyeongsang_${step}`);
     assert.equal(residentThought(member), `shared_pyeongsang_${step}`);
+    assert.equal(residentThought({ ...member, comfort: "hot" }), `shared_pyeongsang_${step}`);
     for (const part of ["act", "emotion", "thought"]) has(`${part}_shared_pyeongsang_${step}`);
   }
   has("furniture_pyeongsang");
@@ -107,6 +108,18 @@ test("the melon is cut, eaten down to the rinds and cleared away", () => {
   assert.ok(!data.work.visible);
   show([], 223);
   assert.ok(!data.work.visible);
+});
+
+test("a step starts from its beginning although a sync draws a still first", () => {
+  const { data, show, rig } = scene();
+  show(["slice", "wait"], 900);
+  // As setResidents does when the step changes.
+  show(["eat", "eat"], 0, false);
+  show(["eat", "eat"], 955);
+  assert.deepEqual([shown(data.slices), shown(data.rinds), shown(rig(0).prop.userData.bites)], [4, 0, 3]);
+  show(["eat", "eat"], 0, false);
+  show(["eat", "eat"], 975);
+  assert.deepEqual([shown(data.slices), shown(data.rinds)], [2, 2], "a sync within the step keeps its time");
 });
 
 test("hands stay over the bench, slices reach the mouth and fans stay in the hand", () => {
