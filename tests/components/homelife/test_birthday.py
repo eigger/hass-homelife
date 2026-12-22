@@ -5,7 +5,14 @@ from datetime import date, datetime, timedelta
 import pytest
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import birthday, holidays, kimjang, pyeongsang, yutnori
+from custom_components.homelife import (
+    birthday,
+    holidays,
+    kimjang,
+    pyeongsang,
+    yutnori,
+)
+from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import (
     HUMAN_LEISURE_SCHEDULE,
     SEAT_COUNTS,
@@ -116,6 +123,7 @@ def test_whole_party(hass, party):
         views = look(runtime, now + (count - 1) * TICK + m, update_plan=m % 2 == 0)
         assert steps(views) == dict(zip("ab", party.STEPS[-1], strict=True))
     [entry] = events(runtime)
+    assert runtime._world_dirty
     assert (
         entry["event"],
         entry["resident_id"],
@@ -334,6 +342,62 @@ def test_a_missed_start_stays_missed(hass, party, monkeypatch):
     # Alone with nobody asleep to wait for they would simply have it.
     monkeypatch.setattr(birthday, "friends_of", lambda home, who: others(home, who))
     assert_no_second_thoughts(hass, birthday.MAT, at(party))
+
+
+@BOTH
+def test_another_helps_the_robot_at_home(hass, party):
+    """Whoever stays at home takes over from those at a party in another room."""
+    rooms = {"bedroom": ("sofa", "robot_vacuum"), "living": KINDS}
+    runtime = _home(hass, guests("a", "b", "c"), rooms)
+    hold(runtime, at(party), 1)
+    now = at(party) + TICK
+    signal(hass, runtime, "robot_vacuum", now)
+    for update in (False, True, False):
+        views = look(runtime, now, update_plan=update)
+        assert steps(views) == dict(zip("ab", party.STEPS[1], strict=True))
+        assert views["c"]["activity"] == "vacuum_help"
+
+
+@BOTH
+@pytest.mark.parametrize("value", [12, 23, 35])
+def test_nobody_is_called_into_the_cold_or_heat(hass, party, value, monkeypatch):
+    """A table in a comfortable room is used instead."""
+    rooms = {"bedroom": ("sofa",), "a_porch": KINDS, "living": KINDS}
+    runtime = _home(hass, guests(), rooms)
+    readings = {
+        room: Reading(degrees, "sensor", None, True)
+        for room, degrees in (("bedroom", 23), ("a_porch", value), ("living", 23))
+    }
+    monkeypatch.setattr(runtime, "_room_temperature_readings", lambda now: readings)
+    views = hold(runtime, at(party), len(party.STEPS))
+    room = "a_porch" if value == 23 else "living"
+    assert all({v["current_room_id"] for v in one.values()} == {room} for one in views)
+    assert len(events(runtime)) == 1
+
+
+@BOTH
+@pytest.mark.parametrize("own", [False, True])
+def test_work_of_a_friend_elsewhere_is_finished(hass, party, own):
+    """Only a birthday of one's own is worth leaving a turn half done."""
+    kept = []
+    names = "abcdefghijklmnopqrstuvwxyz"
+    for name, other in zip(names, names[1:] + "a", strict=True):
+        for cycle in range(2):
+            now = at(party) + cycle * 53 * TICK
+            if (int(now // TICK) + ord(name)) % 2 == 0:
+                continue
+            people = guests(name, other, hosts=name if own else other)
+            rooms = {"bedroom": ("desk", "easel", "sofa"), "living": KINDS}
+            runtime = _home(hass, people, rooms)
+            before = hold(runtime, now - 6 * TICK, 6)[-1]
+            if before[name]["activity"] != "create":
+                continue
+            seen = [look(runtime, now, update_plan=u) for u in (True, False, True)]
+            kept.append({v[name]["activity"] == "create" for v in seen})
+    assert len(kept) > 2
+    # A piece of work may also be complete by then.
+    assert ({True} in kept) is not own
+    assert {True, False} not in kept
 
 
 def min_id(home):

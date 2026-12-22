@@ -1304,8 +1304,8 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
 
     ``people`` are free for it and ``run`` is the one under way. A later step needs the
     same two at the same mat; the first one takes the first pair by room and ID. For a
-    birthday ``party`` holds who may sit down (one alone, too) and the rooms of tables
-    that people may come to from elsewhere.
+    birthday ``party`` holds who may sit down (one alone, too) and whether they may come
+    to a room from elsewhere.
     """
     phase = event.phase_of(slot)
     if phase is None:
@@ -1336,7 +1336,7 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
                 for item in sorted(
                     mats, key=lambda i: i.room_id != pair[0][1]["current_room_id"]
                 )
-                if item.room_id in party[1]
+                if party[1](item.room_id, pair)
                 or all(view["current_room_id"] == item.room_id for _, view in pair)
             ),
             None,
@@ -2605,6 +2605,13 @@ class SnapshotMixin:
         def error_helper(room_id: str) -> str | None:
             """The person who helps a robot vacuum in error in this room: the lowest ID of
             those who are in the room, awake and in no urgent need."""
+            # Those at a party in another room are not here to help. On its first tick
+            # that is still open, for the plan as for later looks.
+            gone = (
+                event_run["pair"]
+                if event_run and event_phase and event_mat.room_id != room_id
+                else ()
+            )
             if room_id not in error_helpers:
                 error_helpers[room_id] = min(
                     (
@@ -2615,6 +2622,7 @@ class SnapshotMixin:
                         and res.energy >= 25
                         and res.hunger >= 30
                         and res.fun >= 20
+                        and res.id not in gone
                         and base_room(res)[0] == room_id
                     ),
                     default=None,
@@ -2630,6 +2638,7 @@ class SnapshotMixin:
         event_rooms = set()
         # Those who come to it from other rooms: for a birthday, whose it is and friends.
         event_guests = set()
+        event_hosts = set()
         event_people = []
         last_run = getattr(self, "_event_run", None)
         if last_run and last_run["slot"] not in (slot_base, slot_base - 1):
@@ -2663,8 +2672,10 @@ class SnapshotMixin:
                 event_wait = wait
                 event_rooms = {i.room_id for i in mats.values()}
                 event_guests = set()
+                event_hosts = set()
                 if one in birthday.PARTIES:
                     for host in self._birthdays_due(one, key):
+                        event_hosts.add(host.id)
                         event_guests.add(host.id)
                         event_guests.update(
                             who.id for who in birthday.friends_of(self.apartment, host)
@@ -2920,7 +2931,20 @@ class SnapshotMixin:
                 event_free
                 and not at_event
                 and event_phase == 0
-                and (current_room_id in event_rooms or member.id in event_guests)
+                and (
+                    current_room_id in event_rooms
+                    or member.id in event_hosts
+                    # A friend elsewhere finishes a turn of work already under way. The
+                    # cycle is odd, so the next one starts between two turns.
+                    or (
+                        member.id in event_guests
+                        and not (
+                            slot % 2 == 1
+                            and member.creative.goal
+                            and member.creative.goal.since_us is not None
+                        )
+                    )
+                )
             )
             if at_event:
                 current_room_id = event_mat.room_id
@@ -5069,6 +5093,25 @@ class SnapshotMixin:
                 or self._notice_reaction(who, items, _Seats(), notices)
             )
 
+        def welcoming(room_id, due, pair) -> bool:
+            """Whether these can come to the room and stay: it is quiet, and neither too
+            hot, cold, humid nor dry for any of them."""
+            return (
+                room_id in self.apartment.spaces
+                and quiet(room_id, due)
+                and all(
+                    pressure < feelings.ACTIVE_ON
+                    for who, _ in pair
+                    for felt, readings in (
+                        (feelings.temperature_pressures, temp_readings),
+                        (feelings.humidity_pressures, humidity_readings),
+                    )
+                    for pressure in felt(
+                        readings.get(room_id), who.preferences, who.traits
+                    ).values()
+                )
+            )
+
         if event_phase is not None and not event_missed:
             free = [(m, v) for m, v in event_people if not v["ball_step"]]
             party = None
@@ -5077,11 +5120,7 @@ class SnapshotMixin:
                 last_chance = local_hour(now) == event.HOURS[-1]
                 party = (
                     birthday.tables(self.apartment, free, due, last_chance),
-                    {
-                        room
-                        for room in event_rooms
-                        if room in self.apartment.spaces and quiet(room, due)
-                    },
+                    lambda room, pair: welcoming(room, due, pair),
                 )
             run = _shared_event(
                 self.apartment,

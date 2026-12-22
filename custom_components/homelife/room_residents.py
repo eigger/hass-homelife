@@ -374,6 +374,7 @@ class ResidentsMixin:
             peer_id=friend.id if friend else None,
             peer_name=friend.name if friend else None,
         )
+        self._world_dirty = True
 
     @callback
     def _record_kimjang(self, row, room_id):
