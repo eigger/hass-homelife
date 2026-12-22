@@ -16,6 +16,7 @@ _PLAN_FIELDS = (
     "shared_peer_id",
     "pet_step",
     "pet_partner_id",
+    "pet_care_step",
     "social_peer_id",
     "event_id",
     "event_role",

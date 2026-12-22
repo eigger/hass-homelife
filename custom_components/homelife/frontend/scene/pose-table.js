@@ -779,6 +779,14 @@ export const POSES = {
     cycle: { beats: [["reach", 0.7], ["tug", 1.6], ["settle", 0.6], ["hold", 0.8]] },
     simple: simple(0.34, both(-1.05), sides(0.06), { legs: -0.75, busy: true }),
   },
+  // Crouched at the litter box: the scoop goes through the sand with the right hand.
+  household_scoop_litter: {
+    pose: pose([0.46, 0, 0], [0.22, -0.14, 0], [[-0.35, -0.08], [-0.85, 0]], [-0.7, -0.5], { crouch: 0.028 }),
+    prop: { hand: 1, upright: true, offset: [0, -0.004, 0.012] },
+    reach: [{ hand: 1, on: "furniture", contact: "sand", at: [0.03, 0.08, 0.17] }],
+    cycle: { beats: [["reach", 0.5], ["polish", 2], ["settle", 0.6], ["hold", 0.6]] },
+    simple: simple(0.4, [-0.25, -1.0], [0, 0.22], { rate: 3, busy: true, legs: -0.75, prop: { at: [0.05, 0.12, 0.17] } }),
+  },
   household_empty_dustbin: {
     pose: pose([0.24, 0, 0], [0.3, 0, 0.08], [[-0.7, 0], [-0.7, 0]], [-0.6, -0.6]),
     prop: { hand: null, offset: [0, 0.19, 0.135], rotation: [0.5, 0, -0.5] },

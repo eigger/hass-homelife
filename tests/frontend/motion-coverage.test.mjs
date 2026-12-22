@@ -52,7 +52,8 @@ const GAPS = {};
 const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar"];
 // Motions this bare person cannot show: they need a partner, a seat, a station, a book or the scene.
 const ELSEWHERE = {
-  "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke"],
+  "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke", "pet_brush", "pet_clip_leash"],
+  "a leash in the hand (pet-care.test.mjs)": ["pet_show_leash"],
   "a board and its box (play-motion.test.mjs)": ["shared_pack"],
   "a seat (seat-motion.js, below)": ["sit"],
   "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "warm_floor"],
@@ -64,7 +65,7 @@ const ELSEWHERE = {
   "the step it is sent with": ["wash"],
 };
 // Only pets, or only the robot, do these.
-const OTHERS = /^(cat_|dog_|pet_(wave|pounce|nuzzle|bed|alert)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;
+const OTHERS = /^(cat_|dog_|pet_(wave|pounce|nuzzle|bed|alert|care_|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;
 
 test("every named activity has a motion of its own, or is a known gap", () => {
   const calm = CALM.map((key) => key.replace(":", "_"));

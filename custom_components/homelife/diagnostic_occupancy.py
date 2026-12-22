@@ -60,10 +60,12 @@ def _shared_pair(claims, kind):
     steps = {a.get("step"), b.get("step")}
     if kind == "pet_ball":
         return steps in ({"chase", "throw"}, {"fetch", "wait"})
-    return steps == {
-        "cat_wand": {"wave", "pounce"},
-        "dog_cushion": {"stroke", "nuzzle"},
-    }.get(kind)
+    return steps in {
+        "cat_wand": ({"wave", "pounce"},),
+        "dog_cushion": ({"stroke", "nuzzle"},),
+        "pet_brush": ({"brush", "brushed"},),
+        "leash_stand": ({"show_leash", "leash_wag"}, {"clip_leash", "leash_sit"}),
+    }.get(kind, ())
 
 
 def inspect_occupancy(views):

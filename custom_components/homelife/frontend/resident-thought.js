@@ -20,6 +20,7 @@ export function residentActivityKey(member) {
   if (member?.activity === "wash" && member.wash_step) return `act_wash_${member.wash_step}`;
   if (member?.activity === "fresh_air" && member.furniture_kind === "air_purifier") return "act_clean_air";
   if (member?.pet_step) return `act_pet_${member.pet_step}`;
+  if (member?.pet_care_step) return `act_pet_care_${member.pet_care_step}`;
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_${sharedKey(member)}`;
@@ -129,6 +130,8 @@ export function residentThought(member) {
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";
   if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
+  // Pet supplies, a meal of the feeder included.
+  if (member.pet_care_step) return `pet_care_${member.pet_care_step}`;
   // A meal at the bowl and a refill are what they are doing; hunger is being dealt with.
   if (member.activity === "eat_bowl" || member.activity === "refill_bowl") return member.activity;
   // Keeping away from the vacuum on a cat tree is still keeping away, not looking out from the top.

@@ -8,6 +8,7 @@ import { buildPastime, PASTIME_KINDS } from "./pastimes.js";
 import { PARTY_KINDS, buildParty, buildPuzzle } from "./party.js";
 import { TREAT_KINDS, buildTreat } from "./treats.js";
 import { UPKEEP_KINDS, buildUpkeep } from "./upkeep.js";
+import { PET_CARE_KINDS, buildPetCare } from "./pet-care.js";
 import { addCell } from "./chore-props.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
@@ -61,6 +62,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   ...PARTY_KINDS,
   ...TREAT_KINDS,
   ...UPKEEP_KINDS,
+  ...PET_CARE_KINDS,
   "cat_tree",
   "pet_ball",
   "table",
@@ -2307,6 +2309,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (PASTIME_KINDS.includes(kind)) return buildPastime(ctx, g, kind, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
   if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);
+  if (PET_CARE_KINDS.includes(kind)) return buildPetCare(ctx, g, kind, targetW, targetD);
   if (PARTY_KINDS.includes(kind) && kind !== "puzzle_table") return buildParty(ctx, g, kind, targetW, targetD);
   if (kind === "turntable") {
     const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);

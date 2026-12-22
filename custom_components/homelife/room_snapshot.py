@@ -18,7 +18,7 @@ from homeassistant.core import (
 from homeassistant.util import dt as dt_util
 
 from . import activity as pacing
-from . import creativity, feelings, housework
+from . import creativity, feelings, housework, pet_care
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -463,6 +463,7 @@ HUMAN_LEISURE_SCHEDULE = {
     "cleaning_cabinet": {28: "take_cloth", 29: "wipe", 30: "return_cloth"},
     "storage_box": {34: "search_box", 35: "found_item"},
     ROBOT_VACUUM: {25: "take_dustbin", 26: "empty_dustbin"},
+    "litter_box": {20: "scoop_litter"},
 }
 EXERCISE_KINDS = ("dumbbells", "exercise_mat", "treadmill")
 # Steps that settle as rest. Every other step of the schedule settles as play.
@@ -476,6 +477,7 @@ RESTFUL_STEPS = frozenset(
         *HUMAN_LEISURE_SCHEDULE["cleaning_cabinet"].values(),
         *HUMAN_LEISURE_SCHEDULE["storage_box"].values(),
         *HUMAN_LEISURE_SCHEDULE[ROBOT_VACUUM].values(),
+        *HUMAN_LEISURE_SCHEDULE["litter_box"].values(),
     )
 )
 # Steps done at another piece of the room while one is free, else at the object itself.
@@ -666,6 +668,7 @@ SEAT_COUNTS = {
     "dartboard": 2,
     "karaoke": 2,
     "puzzle_table": 2,
+    pet_care.PET_FEEDER: 3,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
 HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
@@ -905,6 +908,7 @@ def _leisure_target(
             "cat_wand",
             "scratching_post",
             "cardboard_box",
+            *pet_care.SUPPLIES,
             *HUMAN_LEISURE_SCHEDULE,
             *housework.OBJECTS,
             CAT_TREE,
@@ -1244,26 +1248,35 @@ def _pair_friends(awake):
                 break
 
 
+IDLE_PET = ("play", "rest", "groom")
+
+
 def _pet_play_candidate(member, activity, furniture_kind, cat_phase) -> bool:
     """Only interrupt unoccupied floor time, rug play or a dog's cushion rest."""
-    if member.kind in BALL_FETCHERS:
-        return furniture_kind == "dog_cushion"
+    if member.kind in BALL_FETCHERS and furniture_kind == "dog_cushion":
+        return True
     if furniture_kind is not None and furniture_kind not in RUG_KINDS:
         return False
+    if pet_care.pair_step(member.kind, cat_phase) and activity in IDLE_PET:
+        return True
     if member.kind == "cat":
-        return cat_phase in (2, 3, 10, 18) and activity in ("play", "rest", "groom")
+        return cat_phase in (2, 3, 10, 18) and activity in IDLE_PET
     return member.kind.startswith("person_") and activity in ("play", "rest", "sweep")
 
 
-def _pair_pet_play(apartment, candidates, update_plan) -> None:
-    """Match an idle person to one cushion dog or cat, after shared activities."""
+def _pair_pet_play(apartment, candidates, slot, update_plan) -> None:
+    """Match an idle person to one idle pet, after shared activities.
+
+    A dog on its cushion is stroked. Otherwise a brush or leash whose tick it is comes
+    first, and a cat without one plays with a wand.
+    """
     if len(candidates) < 2:
         return
     people = {}
-    wands = {}
+    toys = {}
     for item in sorted(apartment.furniture.values(), key=lambda item: item.id):
-        if item.kind == "cat_wand":
-            wands.setdefault(item.room_id, []).append(item)
+        if item.kind in ("cat_wand", "pet_brush", "leash_stand"):
+            toys.setdefault((item.room_id, item.kind), []).append(item)
     pets = []
     for member, view in sorted(candidates, key=lambda pair: pair[0].id):
         if view["ball_step"] or view.get("shared_step"):
@@ -1276,14 +1289,18 @@ def _pair_pet_play(apartment, candidates, update_plan) -> None:
         room = pet["current_room_id"]
         if not people.get(room):
             continue
-        if pet["kind"] == "cat":
-            if not wands.get(room):
-                continue
-            item = wands[room].pop(0)
-            person_step, pet_step = "wave", "pounce"
-        else:
+        care = pet_care.pair_step(pet["kind"], pet_care.phase_of(slot, pet["id"]))
+        if pet["furniture_kind"] == "dog_cushion":
             item = apartment.furniture[pet["furniture_id"]]
             person_step, pet_step = "stroke", "nuzzle"
+        elif care and toys.get((room, care[0])):
+            item = toys[room, care[0]].pop(0)
+            _, person_step, pet_step = care
+        elif pet["kind"] == "cat" and toys.get((room, "cat_wand")):
+            item = toys[room, "cat_wand"].pop(0)
+            person_step, pet_step = "wave", "pounce"
+        else:
+            continue
         person = people[room].pop(0)
         for view, partner, step in (
             (person, pet, person_step),
@@ -2312,6 +2329,9 @@ class SnapshotMixin:
             dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
         )
         local_clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        feeding = pet_care.feeding_step(
+            dt_util.as_local(datetime.fromtimestamp(slot_base * MOVEMENT_SECONDS, UTC))
+        )
         notices = self._notice_context(
             now, weather, local_day, local_clock.hour * 60 + local_clock.minute
         )
@@ -3291,7 +3311,7 @@ class SnapshotMixin:
             else:
                 tree_turn = None
             cat_prop_step = None
-            cat_phase = (slot_base + sum(ord(ch) for ch in member.id)) % 23
+            cat_phase = pet_care.phase_of(slot_base, member.id)
             cat_kind = (
                 "scratching_post"
                 if cat_phase in (6, 7)
@@ -3364,6 +3384,42 @@ class SnapshotMixin:
                     activity, target_item = "play", ball_role[0]
             if decision:
                 decision.choice("ball_target", activity, target_item)
+            # Pet supplies, for a pet with nothing else to do. Only what it does on the
+            # floor or a rug is replaced, and the activity stays what it was.
+            care_step = None
+            care_seat = None
+            # The stretch after a sleep in a pet bed comes first.
+            woke = sleeping_run(member) if member.kind in PET_KINDS else None
+            if (
+                member.kind in PET_KINDS
+                and not (woke and woke["last"] == slot_base - 1)
+                and leisure_pick
+                and activity in IDLE_PET
+                and (target_item is None or target_item.kind in RUG_KINDS)
+                and tree_turn is None
+                and cat_prop_step is None
+                and ball_role is None
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+            ):
+                offers = [pet_care.solo_step(member.kind, cat_phase)]
+                if feeding:
+                    offers.insert(0, (pet_care.PET_FEEDER, feeding))
+                for kind, step in filter(None, offers):
+                    supply = next(
+                        (
+                            item
+                            for item in room_items
+                            if item.kind == kind and not seats.full(item, member.id)
+                        ),
+                        None,
+                    )
+                    if supply is not None:
+                        target_item, care_step = supply, step
+                        care_seat = seats.take(supply, member.id)
+                        break
+            if decision:
+                decision.choice("pet_care", activity, target_item)
             # The booth takes an ordinary bath choice, without adding another daily
             # clock. A towel follows only a shower planned on the previous tick.
             # The first plan of a slot freezes its stage, including no stage.
@@ -3564,6 +3620,7 @@ class SnapshotMixin:
                 leisure_pick
                 and leisure_step is None
                 and cat_prop_step is None
+                and care_step is None
                 and tree_turn is None
                 and ball_role is None
                 and activity in ("rest", "sit", "window", "play")
@@ -3595,7 +3652,7 @@ class SnapshotMixin:
                         conversation_turn.offered[member.id] = interest
                     break
 
-            seat_index: int | None = None
+            seat_index: int | None = care_seat
             if activity == "tv" and target_item:
                 tv_id = target_item.id
                 target_item = next(
@@ -3737,9 +3794,20 @@ class SnapshotMixin:
                 and reaction is None
                 and coping is None
             ):
-                # A hungry pet eats at a bowl that has food and is not in use;
-                # without one it eats the way it always did (hunger recovers alike).
-                bowl = next(
+                # A hungry pet joins a meal of the feeder, else eats at a bowl that has
+                # food and is not in use; without one it eats the way it always did
+                # (hunger recovers alike).
+                feeder = next(
+                    (
+                        item
+                        for item in room_items
+                        if feeding == "feed"
+                        and item.kind == pet_care.PET_FEEDER
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                bowl = feeder or next(
                     (
                         item
                         for item in room_items
@@ -3751,7 +3819,10 @@ class SnapshotMixin:
                 )
                 if bowl is not None:
                     activity, target_item = EAT_BOWL, bowl
-                    seats.take(bowl, member.id)
+                    seat = seats.take(bowl, member.id)
+                if feeder is not None:
+                    seat_index, care_step = seat, feeding
+                elif bowl is not None:
                     if member.id not in logged(bowl.id)["eaters"]:
                         levels[bowl.id] = max(0, levels[bowl.id] - BOWL_BITE)
                     meals.setdefault(bowl.id, set()).add(member.id)
@@ -4108,6 +4179,8 @@ class SnapshotMixin:
                         }
             if target_item is None or target_item.kind != cat_kind:
                 cat_prop_step = None
+            if target_item is None or target_item.kind not in pet_care.SUPPLIES:
+                care_step = None
             wash_step = None
             if (
                 wash is not None
@@ -4238,7 +4311,13 @@ class SnapshotMixin:
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
-                member.planned_activity = activity
+                # Play with an object is a game: plain play would become urgent when fun is
+                # low, and the reads of this slot would then drop the step.
+                member.planned_activity = (
+                    "shared_game"
+                    if activity == "play" and (care_step or cat_prop_step)
+                    else activity
+                )
 
             opening_id = None
             if target_item is not None:
@@ -4374,6 +4453,7 @@ class SnapshotMixin:
                     else None,
                     "cat_tree_step": cat_tree_step,
                     "cat_prop_step": cat_prop_step,
+                    "pet_care_step": care_step,
                     "exercise_step": leisure_step
                     if target_item and target_item.kind in EXERCISE_KINDS
                     else None,
@@ -4438,6 +4518,7 @@ class SnapshotMixin:
                 and pet_bed_step != "stretch"
                 and cat_tree_step is None
                 and cat_prop_step is None
+                and care_step is None
                 and leisure_step is None
                 and ball_role is None
             ):
@@ -4561,7 +4642,7 @@ class SnapshotMixin:
                 else None
             )
         checkpoint(decisions, "shared_leisure", result)
-        _pair_pet_play(self.apartment, pet_candidates, update_plan)
+        _pair_pet_play(self.apartment, pet_candidates, slot_base, update_plan)
         awake = [
             (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
         ]

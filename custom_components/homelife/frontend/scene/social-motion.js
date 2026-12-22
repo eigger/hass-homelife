@@ -13,7 +13,9 @@ const mix = (x, y, u) => x + (y - x) * u;
 const own = (time, phase, cycle) => mod(time + phase * 1.913, cycle);
 
 // ------------------------------------------------------------------ partners
-const settled = (info) => !info.walk && !info.arrivalPose && !info.arrivalTurning;
+export const settled = (info) => !info.walk && !info.arrivalPose && !info.arrivalTurning;
+
+const STROKES = new Set(["stroke", "brush", "clip_leash"]);
 
 // Who acts with whom right now. Both must have arrived, and both must name the other: a partner who
 // is still walking, has left or was interrupted leaves the resident to the ordinary solo motion.
@@ -28,7 +30,12 @@ export function linkPartners(residents) {
     rig.pairPhase = together ? (info.idlePhase ?? 0) + (mate.idlePhase ?? 0) : 0;
     const peer = info.socialPeer != null ? residents.get(info.socialPeer) : null;
     rig.peerAway = Boolean(peer?.walk);
-    const pet = info.petStep === "stroke" ? residents.get(info.petPartner) : null;
+    const other = info.petStep ? residents.get(info.petPartner) : null;
+    // A pair with a brush or a leash (pet-care.js).
+    rig.carePair = Boolean(other && other.petPartner === id && other.petStep && other.furnitureId === info.furnitureId
+      && settled(info) && settled(other));
+    rig.strokeStep = info.petStep;
+    const pet = STROKES.has(info.petStep) ? other : null;
     rig.strokePet = pet && pet.petPartner === id && pet.petStep && pet.furnitureId === info.furnitureId
       && settled(info) && settled(pet) && pet.group.userData.rig?.petPose ? pet.group : null;
   }
@@ -196,7 +203,16 @@ export function strokePoint(pet, u, lift, out) {
 
 function stroke(rig, pet, motion, time) {
   const t = strokeTime(time);
-  const u = motion ? along(t) : 0.15, lift = motion ? lifted(t) : 0;
+  let u = motion ? along(t) : 0.15, lift = motion ? lifted(t) : 0;
+  if (rig.strokeStep === "brush") {
+    // The brush works down the back, held clear of the coat.
+    u = motion ? 0.25 + 0.75 * along(t) : 0.6;
+    lift = 0.6 + 0.8 * lift;
+  } else if (rig.strokeStep === "clip_leash") {
+    // Both hands stay at the collar, feeling for the ring.
+    u = 0.42 + (motion ? 0.04 * Math.sin(time * 3) : 0);
+    lift = 0.2;
+  }
   pet.updateWorldMatrix(true, true);
   // Step up to the middle of the back once; from there the shoulders turn after the hand.
   rig.root.worldToLocal(strokePoint(pet, 0.5, 0, goal));

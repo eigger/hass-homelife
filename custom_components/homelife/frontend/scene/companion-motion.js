@@ -3,7 +3,7 @@
 // and the resident's phase. It runs on top of the ordinary pose, which stays as it was for walking,
 // greetings, held props and every other activity. Positions are in resident units (+z in front).
 import * as THREE from "../vendor/three.module.min.js";
-import { FEELINGS, eyelids, watchVacuum } from "./social-motion.js";
+import { FEELINGS, eyelids, poseEating, watchVacuum } from "./social-motion.js";
 import { pulse, ramp } from "./work-motion.js";
 
 const mod = (x, n) => ((x % n) + n) % n;
@@ -154,6 +154,115 @@ function wary(rig, t, motion) {
   for (const eye of rig.eyes) eye.mesh.scale.y *= 1 + 0.12 * flinch;
   tailPivot.rotation.x = -0.95;
   rig.tailSway = [3, 0.07];
+}
+
+// ------------------------------------------------------------------ pet supplies (O-10)
+// Lying down with the chew between the front paws, grinding it on one side and then the other.
+function gnaw(rig, t, motion) {
+  const { body, head } = rig.petPose;
+  const way = motion ? Math.sin(t * TAU / 6) : 0.8, bite = motion ? Math.sin(t * TAU * 1.5) : 0;
+  lie(rig, 1, 0, 0.3);
+  head.position.set(0, 0.136 + 0.004 * bite, 0.118);
+  head.rotation.set(0.3 + 0.07 * bite, 0.12 * way, 0.3 * way);
+  body.rotation.z = 0.03 * way;
+  ears(rig, 0.1 + 0.06 * bite);
+  eyelids(rig, 0.65);
+  rig.tailSway = [5, 0.35];
+}
+
+// Sitting up, it flicks the chew into the air and catches it.
+const TOSS = 3.4;
+export function tossAt(time, phase) {
+  // How far the chew has flown, 0 to 1. Reduced motion shows it at the top of its flight.
+  if (time === null) return 0.5;
+  return Math.max(0, Math.min(1, (mod(time + phase * 1.913, TOSS) - 0.9) / 0.9));
+}
+function toss(rig, t) {
+  const { head } = rig.petPose;
+  const dip = pulse(t, 0.35, 0.7, 0.75, 0.95), up = pulse(t, 0.75, 1, 1.75, 2.2), catching = pulse(t, 1.7, 1.8, 1.9, 2.1);
+  lie(rig, 0, 1);
+  for (const index of [0, 1]) rig.legs[index].rotation.x = -0.35 * up;
+  head.position.set(0, 0.222 - 0.02 * dip, 0.074);
+  head.rotation.set(0.3 * dip - 0.55 * up + 0.2 * catching, 0, 0.08 * up);
+  ears(rig, 0.35 * up);
+  rig.tailSway = [9, 0.55];
+}
+
+// Digging in the sand with both front paws in turn, nose close to it.
+function dig(rig, t, motion) {
+  const { body, head } = rig.petPose;
+  const work = motion ? pulse(t, 0, 0.5, 2.9, 3.4) : 1;
+  for (const index of [0, 1]) rig.legs[index].rotation.x = -0.45 * work + (motion ? 0.55 : 0.4) * work * (motion ? Math.sin(t * 11) : 1) * side(index);
+  for (const index of [2, 3]) rig.legs[index].rotation.x = 0.16;
+  body.position.y = -0.012;
+  body.rotation.set(0.2 * work, 0, motion ? 0.04 * Math.sin(t * 11) * work : 0);
+  head.position.set(0, 0.214 - 0.036 * work, 0.084 + 0.016 * work);
+  head.rotation.set(0.5 * work - 0.1 * (1 - work), 0, 0);
+  ears(rig, 0.15);
+  rig.tailSway = [2.5, 0.12];
+}
+
+// Covering it up: one slow paw rakes the sand over while the head is turned to look.
+function cover(rig, t, motion) {
+  const { body, head } = rig.petPose;
+  const rake = motion ? Math.sin(t * TAU / 1.25) : 0.4, sniff = motion ? pulse(t, 3.7, 4, 4.6, 5) : 0;
+  rig.legs[1].rotation.x = -0.75 + 0.45 * rake * (1 - sniff);
+  rig.legs[0].rotation.x = 0.1;
+  body.position.y = -0.014;
+  body.rotation.set(0.06, 0.12, -0.07);
+  head.position.set(0.012, 0.196 - 0.03 * sniff, 0.088 + 0.014 * sniff);
+  head.rotation.set(0.36 + 0.3 * sniff, -0.4 * (1 - sniff), 0.16);
+  eyelids(rig, 0.8);
+  rig.tailSway = [2, 0.2];
+}
+
+// Before a meal: sits, looks up at the feeder with a tilted head, treads and licks its lips.
+function awaitMeal(rig, t, motion) {
+  const tilt = motion ? pulse(t, 0.6, 1, 2.2, 2.6) - pulse(t, 3, 3.4, 4.6, 5) : 0.8, lick = motion ? pulse(t, 5, 5.2, 5.6, 5.8) : 0;
+  lie(rig, 0, 1);
+  for (const index of [0, 1]) rig.legs[index].rotation.x = motion ? -0.3 * Math.max(0, side(index) * Math.sin(t * TAU)) : 0;
+  rig.petPose.head.position.set(0, 0.226, 0.07);
+  rig.petPose.head.rotation.set(-0.3, 0, 0.26 * tilt);
+  tongue(rig, 0.7 * lick, 0);
+  rig.tailSway = [8, 0.5];
+}
+
+// Being brushed: leans into the strokes with the chin up and the eyes nearly shut.
+function brushed(rig, t, motion) {
+  const lean = motion ? Math.sin(t * TAU / 4.2) : 0.7;
+  const { body, head } = rig.petPose;
+  body.rotation.set(-0.04, 0, 0.05 + 0.05 * lean);
+  body.position.y = -0.006;
+  head.position.set(0, 0.226, 0.068);
+  head.rotation.set(-0.3 - 0.06 * lean, 0, 0.14 + 0.12 * lean);
+  ears(rig, 0.35);
+  eyelids(rig, 0.22);
+  rig.tailSway = [2.2, 0.3];
+}
+
+// The leash is out: hops on the hind legs, tail going as fast as it can.
+function walkies(rig, t, motion) {
+  const hop = motion ? Math.max(0, Math.sin(t * TAU / 0.8)) : 0.7;
+  const { body, head } = rig.petPose;
+  for (const [index, leg] of rig.legs.entries()) {
+    leg.rotation.x = index < 2 ? -0.85 * hop : 0.25 * hop;
+    leg.position.y = 0.068 + (index < 2 ? 0.024 * hop : 0);
+  }
+  body.position.y = 0.012 * hop;
+  body.rotation.set(-0.3 * hop, 0, 0);
+  head.position.set(0, 0.22 + 0.02 * hop, 0.07);
+  head.rotation.set(-0.3 - 0.15 * hop, 0, 0.12 * Math.sin(t * TAU * 0.75) * (motion ? 1 : 0));
+  tongue(rig, 0.8, motion ? Math.sin(t * 15) : 0);
+  rig.tailSway = [15, 0.7];
+}
+
+// Holding still for the clip: sits tall and looks ahead, only the tail cannot wait.
+function holdStill(rig, t, motion) {
+  const peek = motion ? pulse(t, 2.4, 2.8, 3.6, 4) : 0;
+  lie(rig, 0, 1);
+  rig.petPose.head.position.set(0, 0.228, 0.07);
+  rig.petPose.head.rotation.set(-0.12, -0.35 * peek, 0);
+  rig.tailSway = [11, 0.4];
 }
 
 // Wag a tail at `rate` (radians per second) and `amount`. A new rate carries on from where the tail
@@ -435,10 +544,15 @@ const mori = {
 };
 
 // ------------------------------------------------------------------ entry points
-const PET_FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired" };
+const PET_FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
+  pet_care_gnaw: "gnaw", pet_care_toss: "toss", pet_care_dig: "dig", pet_care_cover: "cover", pet_care_wait_meal: "wait", pet_care_feed: "feed" };
+// With a person who holds the brush or the leash; only while both are there.
+const PET_PAIRS = { pet_care_brushed: "brushed", pet_care_leash_wag: "walkies", pet_care_leash_sit: "still" };
 // The cycle of an act in seconds and the moment reduced motion holds. Without a moment (idle) reduced
 // motion keeps the ordinary pose.
-const PET_ACTS = { hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0] };
+const PET_ACTS = { hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
+  gnaw: [gnaw, 6, 1], toss: [toss, TOSS, 1.35], dig: [dig, 4, 1], cover: [cover, 5, 1], wait: [awaitMeal, 6, 1], feed: [(rig, t, motion) => poseEating(rig, motion, t, 0), 6, 1],
+  brushed: [brushed, 4.2, 1], walkies: [walkies, 4, 0.2], still: [holdStill, 5, 0] };
 const CYCLES = { hot: [7.6, 2], cold: [9, 1], tired: [10, 4.6], win: [4, 2.8], lose: [5, 2], breeze: [10, 3], groove: [8, 0.4], follow: [8, 0],
   inhale: [9, 2.3], gaze: [14, 9.4], warm: [8, 0], idle: [16, null], sit: [10, 0] };
 
@@ -448,7 +562,7 @@ function petPoseOf(rig, activity, { active, walking, sleeping, cleaning, focused
   if (activity === "chase_vacuum") return walking ? "gallop" : "eager";
   if (activity === "flee_vacuum") return walking ? "sneak" : "wary";
   if (!active || reaction || rig.talking || rig.watchingBird) return null;
-  return PET_FEELINGS[activity] ?? null;
+  return PET_FEELINGS[activity] ?? (rig.carePair ? PET_PAIRS[activity] : null) ?? null;
 }
 
 // The pose this pet, robot or Mori acts out itself now, or null. `busy` is a step of its own (a pet
