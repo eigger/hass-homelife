@@ -147,7 +147,24 @@ export function addDish(prop, part, kind, cooking, eating = false) {
     }
   } else {
     part(new THREE.SphereGeometry(0.042, 12, 8), "#fff6dd", 0, 0.017, 0);
-    if (kind !== "rice_cooker") {
+    if (kind === "kimchi_fridge") {
+      // Kimchi over rice; at a table more of it on a plate of its own beside the bowl.
+      const topping = prop.userData.topping = new THREE.Group();
+      topping.add(part(new THREE.SphereGeometry(0.02, 12, 8), "#e2643c", 0.014, 0.05, -0.004), part(new THREE.SphereGeometry(0.014, 10, 8), "#a8542c", 0.002, 0.054, 0.01));
+      prop.add(topping);
+      if (!cooking) {
+        const side = prop.userData.side = new THREE.Group();
+        side.add(part(new THREE.CylinderGeometry(0.05, 0.036, 0.012, 18), "#e6f0ee", 0, 0, 0));
+        for (const [x, z, color] of [[-0.014, 0.006, "#e2643c"], [0.014, -0.004, "#d4502f"], [0.002, -0.016, "#a8542c"], [0.008, 0.016, "#e2643c"]]) {
+          const piece = part(new THREE.SphereGeometry(0.015, 10, 8), color, x, 0.012, z);
+          piece.scale.set(1.1, 0.7, 0.9);
+          side.add(piece);
+        }
+        side.position.set(-0.128, -0.005, 0.03);
+        side.visible = false;
+        prop.add(side);
+      }
+    } else if (kind !== "rice_cooker") {
       for (const side of [-1, 1]) part(new THREE.SphereGeometry(0.021, 8, 6), side < 0 ? "#73af41" : "#ed773a", side * 0.038, 0.033, 0);
     }
   }
@@ -181,6 +198,15 @@ export function addDish(prop, part, kind, cooking, eating = false) {
     paddle.userData.shaft = handle;
     paddle.userData.contacts = { grip: [0.05, 0.032, 0.016], tip: [0.05, 0.109, -0.02] };
     prop.userData.paddle = paddle;
+  }
+  if (cooking && kind === "kimchi_fridge") {
+    const tongs = prop.userData.tongs = new THREE.Group();
+    for (const side of [-1, 1]) tongs.add(part(new THREE.BoxGeometry(0.005, 0.11, 0.008), "#bacbd6", side * 0.006, 0.055, 0));
+    const bite = tongs.userData.bite = part(new THREE.SphereGeometry(0.017, 10, 8), "#e2643c", 0, 0.002, 0);
+    tongs.add(bite);
+    tongs.userData.contacts = { grip: [0, 0.095, 0], tip: [0, 0, 0] };
+    tongs.visible = false;
+    prop.add(tongs);
   }
   if (cooking && ["toaster", "microwave"].includes(kind)) {
     const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.072), new THREE.MeshStandardMaterial({ color: "#7fd5cc" }));

@@ -4,6 +4,7 @@ import { animateHobby } from "./hobby.js";
 import { animatePastime, sharedPastimeStep } from "./pastimes.js";
 import { animateParty, partySinging } from "./party.js";
 import { animateTreat } from "./treats.js";
+import { animateKimjang } from "./kimjang.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
@@ -132,6 +133,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
           pawn.position.x = pawn.position.z * (2 - 2 * progress);
         });
       }
+    }
+    if (data?.kimjang) {
+      const users = data.kimjang.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && (info.sharedStep || info.mealKind)) users.push(info);
+      }
+      animateKimjang(data.kimjang, id, users, renderer.residentGroups.values(), time, motion);
+      continue;
     }
     if (data?.party) {
       const users = data.party.users ??= [];

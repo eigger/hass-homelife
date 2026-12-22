@@ -29,6 +29,7 @@ export function poseMeal(rig, motion, time, phase, carrying, furniture) {
   // Raise the dish while turning into a chair, then release the carrying hand.
   rig.mealRaise = carrying && furniture?.userData.contacts?.meals?.[rig.mealSeat] ? 1 : 0;
   rig.mealTable = !carrying && tablePlace(rig, furniture) ? 1 : 0;
+  if (prop.userData.side) prop.userData.side.visible = Boolean(rig.mealTable);
   prop.quaternion.identity();
   if (motion) {
     const look = name === "look" ? smooth(u) : name === "chew" ? 1 - smooth(u) : name === "swallow" ? 0 : 1;

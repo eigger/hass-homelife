@@ -5,6 +5,7 @@ import { addGuitar } from "./hobby.js";
 import { addPastimeProp, PASTIME_KINDS } from "./pastimes.js";
 import { addPartyProp, PARTY_KINDS, PARTY_STANDS } from "./party.js";
 import { addTreatProp, TREAT_KINDS } from "./treats.js";
+import { addGloves, addKimjangProp } from "./kimjang.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
@@ -52,8 +53,8 @@ const COMPANION_SCALE = 1.25;
 export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find"]);
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", ...TABLES]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -151,7 +152,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -243,7 +244,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.135, 0.025, 0.09), "#f2acaa", 0, 0.065, 0);
   } else return;
   if (eating) {
-    if (!mealKind || ["rice_cooker", "induction", "microwave"].includes(mealKind)) addSpoon(prop, Boolean(mealKind));
+    if (!mealKind || ["rice_cooker", "induction", "microwave", "kimchi_fridge"].includes(mealKind)) addSpoon(prop, Boolean(mealKind));
     if (prop.userData.spoon || prop.userData.handFood) {
       prop.userData.meal = true;
       prop.userData.contacts = {
@@ -561,7 +562,7 @@ export class SceneCharacterMethods {
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
         || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box"].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
-        || (member.shared_step && ["photo_booth", ...PARTY_STANDS].includes(furniture?.kind))
+        || (member.shared_step && ["photo_booth", "kimchi_fridge", ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -750,6 +751,7 @@ export class SceneCharacterMethods {
       // Wiping off the sweat on the mat.
       if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
+      addGloves(built.group.userData.rig, sharedPose);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       const rig = built.group.userData.rig;
       if (member.activity === "cold_rest") addBreath(rig);

@@ -9,7 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play, together
+from . import creativity, direct_play, kimjang, together
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
@@ -272,6 +272,22 @@ class ResidentsMixin:
             peer_id=dish["cook"] if other else None,
             peer_name=dish["cook_name"] if other else None,
             extra=extra,
+        )
+
+    @callback
+    def _record_kimjang(self, row, room_id):
+        first, second = row["makers"]
+        self._log_journal(
+            row["created_at"],
+            resident_id=first["id"],
+            resident_name=first["name"],
+            room_id=room_id,
+            event="resident_kimjang_homegrown" if row["crop"] else "resident_kimjang",
+            peer_id=second["id"],
+            peer_name=second["name"],
+            extra={k: row[k] for k in ("crop", "grower", "grower_name")}
+            if row["crop"]
+            else None,
         )
 
     @callback
@@ -538,6 +554,11 @@ class ResidentsMixin:
         # December and the following January/February form one season.
         year = local.year + (1 if local.month == 12 else 0)
         return season, f"{year}:{season}"
+
+    def _kimjang_year(self, now: float) -> int | None:
+        """The year of the kimjang that may be held now, or None."""
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        return kimjang.year_of(local, (self.hass.config.latitude or 0) < 0)
 
     def _record_season(self, now: float, *, schedule_save: bool = True) -> str:
         season, marker = self._season(now)
