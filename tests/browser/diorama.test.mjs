@@ -3001,6 +3001,61 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
   }
 });
 
+test("birthday soup and a first birthday are celebrated, also alone and without motion", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const page = await browser.newPage({ reducedMotion });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+        && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture_sizes.dol_table = [40, 34];
+        world.furniture = [{ id: "table", kind: "dol_table", room_id: "home", x: 50, y: 60 }];
+        // The steps of one or two, or null for two who stand about.
+        window.show = (steps) => {
+          world.residents = (steps ?? [null, null]).map((step, i, all) => ({ id: "friend" + i, name: "Friend " + i, kind: i ? "person_cozy" : "person_casual", color: "#99cbe4", current_room_id: "home",
+            player: { bond: 0, can_interact: true }, ...(step
+              ? { activity: step === "birthday_soup" ? "snack" : "play", x: 50, y: 60, furniture_id: "table", furniture_kind: "dol_table", seat_index: i, shared_step: step, shared_id: "table",
+                shared_peer_id: all.length > 1 ? "friend" + (1 - i) : null, ...(step.startsWith("dol") ? { dol_pick: "ball" } : {}) }
+              : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
+          window.fixture.publish();
+        };
+        window.settled = (steps) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const friends = (steps ?? [null, null]).map((_, i) => renderer.residentGroups.get("friend" + i));
+          if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
+          const data = renderer.furnitureGroups.get("table").group.userData.birthday, rigs = friends.map((friend) => friend.group.userData.rig);
+          if (!steps) return !data.work.visible && friends.every((friend) => !friend.sharedStep && !friend.sitting) && rigs.every((rig) => !rig.prop && !rig.outfit);
+          const first = steps[0].startsWith("dol"), clearing = /_(clear|wipe)$/.test(steps[0]);
+          return data.work.visible && data.breakfast.visible === (!clearing && !first) && data.feast.visible === (!clearing && first)
+            && rigs.every((rig) => (rig.outfit === "hanbok") === first)
+            // The ball is in the hands or on the table.
+            && (steps[0] !== "dol_raise" || (rigs[0].prop.userData.birthday.thing.visible && !data.things[4].visible))
+            && friends.every((friend, i) => friend.sitting && friend.sharedStep === steps[i] && rigs[i].knees.every((knee) => knee.rotation.x > 2)
+              && Boolean(rigs[i].prop?.visible) === !/wait|look|offer|cheer|clap|taste/.test(steps[i]))
+            && (friends.length === 1 || Math.cos(friends[0].finalRotation - friends[1].finalRotation) < -0.99);
+        });
+      });
+      const day = [["birthday_wait", "birthday_serve"], ["birthday_soup", "birthday_soup"], ["birthday_wipe", "birthday_clear"], null,
+        ["dol_look", "dol_offer"], ["dol_pick", "dol_cheer"], ["dol_raise", "dol_clap"], ["dol_taste", "dol_feed"], ["dol_wipe", "dol_clear"], null,
+        ["birthday_serve"], ["birthday_soup"], ["birthday_clear"], ["dol_look"], ["dol_pick"], ["dol_raise"], ["dol_eat"], ["dol_clear"], null];
+      for (const steps of day) {
+        await page.evaluate((steps) => window.show(steps), steps);
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

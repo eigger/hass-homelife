@@ -36,6 +36,7 @@ const priorities = new Map([
   ["resident_ambition", 0], ["resident_gift", 1], ["memory_gift", 1], ["resident_picture_book", 1],
   ["resident_lesson", 2], ["resident_kimjang", 0], ["resident_kimjang_homegrown", 0], ["resident_ate_kimchi", 2], ["resident_pyeongsang", 2],
   ["resident_seollal", 0], ["resident_chuseok", 0], ["resident_yutnori", 1],
+  ["resident_dol", 0], ["resident_dol_alone", 0], ["resident_birthday_soup", 0], ["resident_birthday_soup_alone", 0],
   ...["exhibition", "author", "garden", "chef"].map((name) => ["memory_ambition_" + name, 0]),
 ]);
 
