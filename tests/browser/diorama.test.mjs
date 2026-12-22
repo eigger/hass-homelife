@@ -4333,6 +4333,10 @@ test("players think, steer the controller and put the game and the tea things aw
               pawn: board && from(1, board.pawns[seatIndex], board.pawnGrip), cloth: data?.tea && from(1, data.tea.cloth) };
           };
           const frames = [];
+          // Only the poses count. A software renderer would still be drawing these frames when the
+          // next case waits for the page, so step without drawing.
+          const gl = r.renderer, draw = gl.render;
+          gl.render = () => {};
           for (let i = 0, next = 0; next < times.length; i++) {
             r.render(i * 1000 / 30, 1 / 30, true);
             if (i / 30 < times[next] - 1e-6) continue;
@@ -4341,6 +4345,7 @@ test("players think, steer the controller and put the game and the tea things aw
             frames.push({ actors: actors.map(look), board: board && { box: board.box.visible, lid: board.lid.rotation.x, clock: board.elapsed,
               fold: board.halves.map((half) => Math.abs(half.rotation.z)), clear: station.getObjectByName("board-right").parent === station } });
           }
+          gl.render = draw;
           const screen = game && r.furnitureGroups.get("tv").group;
           const facing = game && actors.map(({ group }) => {
             const { head } = group.userData.rig, to = world(screen).sub(world(head)).setY(0).normalize();
