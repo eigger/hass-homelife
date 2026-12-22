@@ -56,7 +56,7 @@ test("all procedural furniture models build synchronously, recolor cleanly, and 
     const size = new THREE.Vector3();
     box.getSize(size);
     // A bowl, a cushion, a kitchen caddy or a blanket on the floor are the only models that are not a piece of standing furniture.
-    const minHeight = ["game_console", "pet_bowl", "pet_bed", "dog_cushion", "dumbbells", "exercise_mat", "pet_ball", "electric_blanket", "robot_vacuum", "food_waste_bin", "dog_chew", "pet_brush", "litter_box", "kimjang_mat", "pyeongsang"].includes(kind) ? 0.05 : 0.25;
+    const minHeight = ["game_console", "pet_bowl", "pet_bed", "dog_cushion", "dumbbells", "exercise_mat", "pet_ball", "electric_blanket", "robot_vacuum", "food_waste_bin", "dog_chew", "pet_brush", "litter_box", "kimjang_mat", "pyeongsang", "yut_mat"].includes(kind) ? 0.05 : 0.25;
     assert.ok(size.y > minHeight, `expected height > ${minHeight}m for ${kind}, got ${size.y}`);
 
     if (kind === "side_table" || kind === "console") {

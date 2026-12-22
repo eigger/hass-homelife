@@ -111,6 +111,7 @@ FURNITURE_SIZES = {
     "kimjang_mat": (34, 26),
     "pyeongsang": (40, 30),
     "holiday_table": (42, 34),
+    "yut_mat": (40, 30),
     "game_console": (12, 8),
     "bookcase": (30, 15),
     "dresser": (25, 19),

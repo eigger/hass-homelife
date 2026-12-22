@@ -2888,6 +2888,51 @@ test("the holidays show hanbok, the bow and the table on panel and card and end 
   }
 });
 
+test("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes.yut_mat = [40, 30];
+      world.furniture = [{ id: "mat", kind: "yut_mat", room_id: "home", x: 50, y: 60 }];
+      window.show = (steps) => {
+        world.residents = [0, 1].map((i) => ({ id: "friend" + i, name: "Friend " + i, kind: i ? "person_cozy" : "person_casual", color: "#99cbe4", current_room_id: "home", comfort: "cold",
+          player: { bond: 0, can_interact: true }, ...(steps
+            ? { activity: "play", x: 50, y: 60, furniture_id: "mat", furniture_kind: "yut_mat", seat_index: i, shared_step: steps[i], shared_id: "mat", shared_peer_id: "friend" + (1 - i) }
+            : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
+        window.fixture.publish();
+      };
+      window.both = (check) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const friends = [0, 1].map((i) => renderer.residentGroups.get("friend" + i));
+        if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
+        return check({ friends, rigs: friends.map((friend) => friend.group.userData.rig), data: renderer.furnitureGroups.get("mat").group.userData.yut });
+      });
+    });
+    const steps = [["yut_throw", "yut_watch"], ["yut_watch", "yut_throw"], ["yut_move", "yut_point"], ["yut_cheer", "yut_groan"], ["yut_groan", "yut_cheer"], ["yut_gather", "yut_tidy"]];
+    for (const pair of steps) {
+      await page.evaluate((pair) => window.show(pair), pair);
+      // The sticks are in somebody's hands or on the blanket, and so is the pouch.
+      await page.waitForFunction((pair) => window.both(({ friends, rigs, data }) => friends.every((friend, i) => friend.sitting && friend.sharedStep === pair[i])
+        && Math.cos(friends[0].finalRotation - friends[1].finalRotation) < -0.99 && rigs.every((rig) => rig.outfit === "hanbok" && rig.knees.every((knee) => knee.rotation.x > 2))
+        && data.sticks[0].visible === !pair.some((step) => step === "yut_throw" || step === "yut_gather") && data.pouch.visible === !pair.includes("yut_tidy")), pair, { timeout: 8000 });
+    }
+    await page.evaluate(() => window.show(null));
+    await page.waitForFunction(() => window.both(({ friends, rigs, data }) => friends.every((friend) => !friend.sharedStep && !friend.sitting)
+      && rigs.every((rig) => !rig.prop && rig.outfit === "coat") && data.pouch.visible && [...data.sticks, ...data.pieces.flat()].every((one) => one.visible)), null, { timeout: 8000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("Mori notices the viewer on the sofa before a separate local selection", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

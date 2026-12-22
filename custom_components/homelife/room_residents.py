@@ -9,7 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play, holidays, kimjang, pyeongsang, together
+from . import creativity, direct_play, holidays, kimjang, pyeongsang, together, yutnori
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
@@ -283,6 +283,8 @@ class ResidentsMixin:
             return self._kimjang_year(now)
         if event in holidays.HOLIDAYS:
             return local.date().isoformat() if self._holiday(now) is event else None
+        if event is yutnori:
+            return local.date().isoformat() if self._holiday(now) else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
         return None
@@ -293,6 +295,8 @@ class ResidentsMixin:
             return kimjang.made(self.apartment, key)
         if event in holidays.HOLIDAYS:
             return getattr(self, "_holiday_day", None) == key
+        if event is yutnori:
+            return getattr(self, "_yutnori_day", None) == key
         return getattr(self, "_pyeongsang_day", None) == key
 
     @callback
@@ -300,18 +304,18 @@ class ResidentsMixin:
         """Record an event whose last step has just been planned."""
         if event is not kimjang:
             if event is pyeongsang:
-                self._pyeongsang_day = key
+                name, self._pyeongsang_day = "pyeongsang", key
+            elif event is yutnori:
+                name, self._yutnori_day = "yutnori", key
             else:
-                self._holiday_day = key
+                name, self._holiday_day = event.name, key
             first, second = pair
             self._log_journal(
                 now,
                 resident_id=first.id,
                 resident_name=first.name,
                 room_id=room_id,
-                event="resident_pyeongsang"
-                if event is pyeongsang
-                else f"resident_{event.name}",
+                event=f"resident_{name}",
                 peer_id=second.id,
                 peer_name=second.name,
             )
