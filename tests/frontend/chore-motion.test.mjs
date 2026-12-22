@@ -108,7 +108,8 @@ test("hands stay on what they hold for two cycles", () => {
       const when = grips.map(() => 0);
       for (const time of steps(0, 12)) {
         show(time);
-        if (time > 6 && ["household_shoes", "household_hang", "household_choose_outfit"].includes(activity)) break;
+        if (time > 6 && ["household_shoes", "household_hang", "household_choose_outfit", "unload_laundry"].includes(activity)) break;
+        if (time > 11.95) break;
         grips.forEach(([hand, part, point, start, end], i) => {
           const t = time % 6;
           if (t < start || t > end) return;
@@ -219,6 +220,7 @@ test("plates go into the dishwasher and out of it one by one, over an open door"
     const onPile = () => data.pile.filter((plate) => plate.visible).length;
     const seen = [];
     let worst = 0;
+    show(0);
     for (const time of steps(0.05, 11.95, 0.05)) {
       show(time);
       seen.push(inRack());
@@ -270,6 +272,7 @@ test("a machine that starts while its door is open is shut again", () => {
     for (const time of [3, null]) {
       const { contacts, show } = working(activity);
       const machine = contacts.dishes ?? contacts.washer;
+      show(0);
       show(time);
       assert.ok(machine.door.rotation.x + machine.door.rotation.y > 1.4, `${activity} open at ${time}`);
       machine.load.visible = true;
@@ -285,11 +288,13 @@ test("clothes leave the washer for the basket and the drum empties", () => {
   const { door, pile } = contacts.washer;
   const count = (list) => list.filter((cloth) => cloth.visible).length;
   const drum = [], heap = [];
+  show(0);
   for (const time of steps(0.9, 4.5, 0.05)) { show(time); drum.push(count(pile.children)); heap.push(count(data.heap)); assert.ok(door.rotation.y > 1.4); }
   assert.deepEqual([...new Set(drum)], [3, 1, 0]);
   assert.deepEqual([...new Set(heap)], [0, 1, 3]);
   show(8);
   assert.equal(count(data.heap), 3, "the basket stays full");
+  assert.ok(door.rotation.y < 0.01 && !pile.visible, "and the door shut");
   ctx.residentGroups.clear();
   updateLeisureEffects(ctx, 9, true);
   assert.ok(door.rotation.y === 0 && !pile.visible && count(pile.children) === 3);
@@ -324,6 +329,36 @@ test("appliance work moves smoothly", () => {
     }
     if (process.env.SHOW_GAPS) console.log(activity, "step", worst.toFixed(3), when.toFixed(2));
     assert.ok(worst < 0.8, `${activity} ${worst} at ${when}`);
+  }
+});
+
+test("work with an end is done once on arrival, and the hands stay empty for the rest of the turn", () => {
+  const LASTS = { load_dishwasher: 12, unload_dishes: 12, unload_laundry: 6, household_load: 12, check_batteries: 18, household_fold: 24 };
+  for (const [activity, seconds] of Object.entries(LASTS)) {
+    const { rig, station, contacts, parts, show } = working(activity);
+    const machine = contacts.dishes ?? contacts.washer;
+    const open = () => (machine ? Math.abs(machine.door.rotation.x) + Math.abs(machine.door.rotation.y) > 0.05
+      : contacts.battery ? contacts.battery.drawer.position.z > contacts.battery.in + 0.005 : parts.cloth?.visible);
+    // The walk there takes as long as it takes: the work starts from the beginning when it is over.
+    for (const time of steps(100, 104.3)) show(time, { walking: true });
+    let opened = 0, was = false;
+    let previous = null, worst = 0;
+    for (const time of steps(104.4, 155, 1 / 30)) {
+      show(time);
+      const now = open();
+      if (now && !was) opened++;
+      was = now;
+      if (time - 104.4 > seconds + 0.05) {
+        assert.ok(!now, `${activity} is over at ${(time - 104.4).toFixed(1)}`);
+        for (const [name, piece] of Object.entries(parts)) assert.equal(piece.visible, name === "basket" || name === "stack", `${activity} ${name}`);
+      }
+      const joints = [rig.head, rig.spine, ...rig.arms].map(({ quaternion }) => quaternion.clone());
+      if (previous) joints.forEach((q, i) => { worst = Math.max(worst, q.angleTo(previous[i]) / (i ? 1 : 0.5)); });
+      previous = joints;
+    }
+    assert.equal(opened, Math.round(seconds / 6), `${activity}: rounds`);
+    assert.ok(worst < 1.2, `${activity} moves smoothly: ${worst}`);
+    assert.ok(station);
   }
 });
 
@@ -374,9 +409,10 @@ test("the mailbox opens once, hands over its letter and shuts, then the letter i
 test("a battery leaves its place in the drawer and goes back, another one each cycle", () => {
   const { ctx, rig, contacts, parts, show } = working("check_batteries");
   const { drawer, inside, cells, slots, handle } = contacts.battery;
+  show(0);
   show(0.02);
   assert.ok(Math.abs(drawer.position.z - contacts.battery.in) < 1e-3);
-  for (const cycle of [0, 1, 2, 3]) {
+  for (const cycle of [0, 1, 2]) {
     const start = cycle * 6;
     for (const when of [0.44, 1, 5]) { show(start + when); near(`drawer handle ${when}`, gap(rig, 0, drawer, handle), 0.035); }
     show(start + 1.6);

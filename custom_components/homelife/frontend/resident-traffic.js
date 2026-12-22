@@ -1,7 +1,22 @@
-import { crossesResident, residentRadius, residentRoute } from "./resident-routing.js";
+import { crossesResident, finishRoute, residentRadius, residentRoute } from "./resident-routing.js";
+
+// The piece a body is at or on: also on the first steps off it and the last ones up to it, where
+// it is inside the clearance that routes keep from furniture.
+export function onFurniture(info) {
+  const { walk } = info;
+  if (!walk) return info.furnitureId;
+  if (onFirstLeg(walk)) return walk.leaving;
+  return onLastLeg(walk) ? info.furnitureId : undefined;
+}
+const onFirstLeg = (walk) => Boolean(walk.leaving) && walk.index === 0;
+export const onLastLeg = (walk) => Boolean(walk.finish) && walk.index >= walk.points.length - 1;
+
+// Where someone will be once a walk or a sitting down is over.
+export const settlesAt = (info) => info.walk?.goal ?? info.arrivalPose?.at ?? null;
 
 function position(scene, info) {
   return {
+    furnitureId: onFurniture(info),
     roomId: info.currentRoomId,
     x: info.group.position.x + scene.worldOrigin.cx,
     y: info.group.position.z + scene.worldOrigin.cz,
@@ -13,7 +28,7 @@ export function destinations(scene, pending, id, furnitureId) {
   for (const [key, peer] of scene.residentGroups) {
     // Authored seats on the same piece (and paired toy poses) have their own spacing.
     if (key === id || pending.has(key) || (furnitureId && peer.furnitureId === furnitureId)) continue;
-    const point = peer.walk?.goal ?? position(scene, peer);
+    const point = settlesAt(peer) ?? position(scene, peer);
     reserved.push({ ...point, id: key, fixed: Boolean(peer.furnitureId || scene.residentFocus?.id === key), radius: residentRadius(peer.residentKind) });
   }
   return reserved;
@@ -29,14 +44,14 @@ function detour(scene, info, start, blockers) {
   } : scene.routingWorld;
   const opts = walk.cleaning
     ? { radius: routeOptions.radius, lamp: routeOptions.lamp, blockers }
-    : { ...routeOptions, blockers };
+    : { ...routeOptions, blockers, departure: onFirstLeg(walk) ? walk.departure : undefined };
   const path = residentRoute(world, start, walk.goal, opts);
   if (!path?.length) return null;
   // A peer may be standing on our destination while leaving it. Never snap
   // from an alternative floor node onto that peer.
   const end = path.at(-1);
   if (!opts.goalFurnitureId && Math.hypot(end.x - walk.goal.x, end.y - walk.goal.y) > 1e-6) return null;
-  return path;
+  return walk.finish ? finishRoute(world, path, walk.goal, walk.finish) : path;
 }
 
 // At a one-person doorway there is no through route around an oncoming
@@ -53,7 +68,7 @@ function stepAside(scene, info, start, peer, blockers) {
     const pocket = { x: start.x - dx * 0.65 + dy * side, y: start.y - dy * 0.65 - dx * side, roomId: start.roomId };
     // Only the destination is reserved: the walker may already be in the
     // doorway. Actual steps are still checked against every moving body.
-    const out = residentRoute(scene.routingWorld, start, pocket, { radius, lamp, reserved: blockers });
+    const out = residentRoute(scene.routingWorld, start, pocket, { radius, lamp, reserved: blockers, departure: onFirstLeg(walk) ? walk.departure : undefined });
     if (!out?.length) continue;
     const stop = out.at(-1);
     if (Math.abs((stop.x - start.x) * dy - (stop.y - start.y) * dx) < 0.6) continue;
@@ -61,7 +76,7 @@ function stepAside(scene, info, start, peer, blockers) {
     if (!back?.length) continue;
     walk.pauseAt = out.length;
     walk.pauseSeconds = 2;
-    return out.concat(back);
+    return out.concat(walk.finish ? finishRoute(scene.routingWorld, back, walk.goal, walk.finish) : back);
   }
   return null;
 }
@@ -88,6 +103,8 @@ export function yieldToResident(scene, info, end, dt) {
          (info.seatIndex != null && peer.seatIndex != null && info.seatIndex !== peer.seatIndex)) &&
         info.walk.index >= info.walk.points.length - 1 &&
         (!peer.walk || peer.walk.index >= peer.walk.points.length - 1)) continue;
+    // Getting up beside someone on the same sofa or at the same table.
+    if (onFirstLeg(info.walk) && info.walk.leaving === p.furnitureId) continue;
     p.radius = residentRadius(peer.residentKind);
     if (crossesResident(start, start, p, radius) &&
         (end.x - start.x) * (start.x - p.x) + (end.y - start.y) * (start.y - p.y) >= 0) continue;
@@ -110,7 +127,9 @@ export function yieldToResident(scene, info, end, dt) {
   walk.speed = 0;
   info.gaitStrength = 0;
   walk.retry = (walk.retry ?? 0) - dt;
-  if (walk.retry <= 0) {
+  // A step away from the furniture there is nothing to go round: wait, then go past.
+  // And a booth has one door: no way round through its walls.
+  if (walk.retry <= 0 && !onLastLeg(walk) && !(onFirstLeg(walk) && walk.oneDoor)) {
     walk.retry = 0.4;
     const direct = detour(scene, info, start, blockers);
     const path = direct ?? stepAside(scene, info, start, collision, blockers);
@@ -118,6 +137,7 @@ export function yieldToResident(scene, info, end, dt) {
       if (direct) walk.pauseAt = null;
       walk.points = path;
       walk.index = 0;
+      walk.leaving = start.furnitureId ?? null;
       walk.remainingLengths = null;
     }
   }

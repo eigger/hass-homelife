@@ -426,11 +426,17 @@ export class SceneCameraRenderMethods {
       if (rig?.spine) rig.parcelBox = rig.parcelPose === "open" && this.parcel ? this.parcel : null;
     }
     linkPartners(this.residentGroups);
+    this.updateFadingResidents(dt, animateMotion);
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig, info);
         info.group.position.y = info.walk ? 0.02 : info.baseY;
-        info.arrivalPose = null;
+        if (info.arrivalPose && !info.walk) {
+          const { at } = info.arrivalPose;
+          info.group.position.x = at.x - this.worldOrigin.cx;
+          info.group.position.z = at.y - this.worldOrigin.cz;
+        }
+        info.arrivalPose = info.departPose = info.appearing = null;
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
         info.group.scale.setScalar(info.baseScale);
         // Reduced motion shows the pet mid-turn rather than spinning.
@@ -465,6 +471,17 @@ export class SceneCameraRenderMethods {
           info.group.scale.set(info.baseScale * breath.width, info.baseScale * breath.height, info.baseScale * breath.width);
           info.group.position.y = info.baseY + breath.lift;
         }
+        if (info.departPose) {
+          const pose = info.departPose;
+          // Someone picked while getting up stays as they are, like their walk.
+          if (!selected) pose.elapsed += dt;
+          const left = 1 - smoothProgress(pose.elapsed, 0.45);
+          if (info.walk) {
+            info.group.position.y += (pose.y - 0.02) * left;
+            info.group.rotation.x = pose.tilt * left;
+          }
+          if (left === 0 || !info.walk) info.departPose = null;
+        }
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);
         const greeting = this.viewerGreeting?.id === id;
@@ -478,8 +495,7 @@ export class SceneCameraRenderMethods {
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
-          pose.elapsed += dt;
-          const blend = smoothProgress(pose.elapsed, 0.55);
+          const blend = this.settleResident(info, dt);
           info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
           info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
           for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
@@ -490,6 +506,12 @@ export class SceneCameraRenderMethods {
         // Blending, gestures and seating can all move the socket after the pose.
         if (rig?.prop?.userData?.meal && info.activity === "snack" && !info.sleeping) alignMeal(rig);
         if (rig?.prop?.userData?.contacts?.grip && rig.prop.parent === rig.hands?.[1]) alignCup(rig);
+        if (info.appearing != null) {
+          info.appearing += dt;
+          const grown = smoothProgress(info.appearing - 0.15, 0.3);
+          info.group.scale.multiplyScalar(Math.max(0.02, grown));
+          if (grown === 1) info.appearing = null;
+        }
       }
       updateBallEffects(this, t, true);
       updateLeisureEffects(this, t);

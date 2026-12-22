@@ -1,4 +1,4 @@
-import { destinations } from "../resident-traffic.js";
+import { destinations, onFurniture } from "../resident-traffic.js";
 import { residentRadius, residentRoute } from "../resident-routing.js";
 import { vacuumPhase } from "../appliance-state.js";
 import { ROBOT_RADIUS, roomAt } from "./robot-vacuum-path.js";
@@ -102,7 +102,7 @@ export function updateVacuumPet(renderer, id, info, now, motion, wallMs = Date.n
   // The robot also cleans other rooms; the pet stays in this one until it comes back.
   if (roomAt(world, BODY)?.id !== space.id) return;
   const { cx, cz } = renderer.worldOrigin;
-  const here = { x: info.group.position.x + cx, y: info.group.position.z + cz, roomId: info.currentRoomId };
+  const here = { x: info.group.position.x + cx, y: info.group.position.z + cz, roomId: info.currentRoomId, furnitureId: onFurniture(info) };
   const goal = info.walk?.goal ?? here;
   const chase = info.vacuumPet === "chase";
   const distance = gap(goal, BODY);
@@ -127,12 +127,12 @@ export function updateVacuumPet(renderer, id, info, now, motion, wallMs = Date.n
     const end = route?.at(-1);
     if (stalled && !end) {
       // No way round: stay here for now rather than walk on the spot.
-      info.walk = { points: [here], index: 0, goal: here };
+      info.walk = { points: [here], index: 0, goal: here, leaving: here.furnitureId };
       info.vacuumAt = null;
       info.vacuumCheckAt = now + BLOCKED_MS;
     } else if (!end || (!chase && !stalled && gap(end, BODY) < distance + FLEE_GAIN)) info.vacuumCheckAt = now + (chase && !info.walk ? BLOCKED_MS : CHECK_MS);
     else if (gap(end, here) > 0.02) {
-      info.walk = { points: route, index: 0, goal: end, speed: info.walk?.speed,
+      info.walk = { points: route, index: 0, goal: end, leaving: here.furnitureId, speed: info.walk?.speed,
         ...(coming && { blocked: info.walk?.blocked, passing: info.walk?.passing }) };
       info.arrivalTurning = false;
     }

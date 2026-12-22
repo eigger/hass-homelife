@@ -130,6 +130,8 @@ test("two residents on one sofa stand on different seats, and a missing seat kee
       residents, spaces: [...renderer.spacesById.values()], rotations, furniture_sizes: {},
       furniture: [{ id: "sofa", room_id: "home", kind: "sofa", x: 50, y: 50 }],
     } });
+    // Moving over to another seat takes a moment.
+    for (const info of renderer.residentGroups.values()) while (info.walk) renderer.advanceResidentWalk(info, 0, false);
     return (id) => renderer.residentGroups.get(id).group.position;
   };
   let at = place([{ ...base, id: "a", seat_index: 0 }, { ...base, id: "b", seat_index: 1 }]);
@@ -189,11 +191,19 @@ test("resident updates reuse the house and dispose replaced character resources"
   // No door leads there: stand in the planned room, as after a reload, instead of staying behind.
   assert.equal(renderer.residentGroups.get("a").currentRoomId, "next");
   assert.equal(renderer.residentGroups.get("a").walk, null);
-  assert.equal(renderer.residentGroups.get("a").group, playing);
-  assert.ok(Math.abs(playing.position.x - 4.2) < 0.001);
+  // The old body fades where it was while a new one appears there.
+  const appeared = renderer.residentGroups.get("a").group;
+  assert.notEqual(appeared, playing);
+  assert.ok(Math.abs(appeared.position.x - 4.2) < 0.001 && Math.abs(playing.position.x - 1.8) < 0.001);
+  assert.deepEqual(renderer.pickResidentTargets, [appeared]);
+  renderer.updateFadingResidents(0.1, true);
+  assert.ok(playing.parent && playing.scale.x < 1);
+  renderer.updateFadingResidents(0.2, true);
+  assert.equal(playing.parent, null);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, activity: "sleep" }] } });
-  assert.equal(created, 3); assert.equal(disposed, 4);
+  renderer.updateFadingResidents(0, false);
+  assert.equal(created, 4); assert.equal(disposed, 6);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [] } });
-  assert.equal(disposed, 6); assert.equal(renderer.pickResidentTargets.length, 0);
+  assert.equal(disposed, 8); assert.equal(renderer.pickResidentTargets.length, 0);
   assert.equal(renderer.houseRoot.children[0], house);
 });
