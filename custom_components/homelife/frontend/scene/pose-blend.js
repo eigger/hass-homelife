@@ -10,7 +10,7 @@ const smooth = (x) => x * x * (3 - 2 * x);
 
 // The motion inputs that pick a pose. Time, phase and speech only animate within one. Written into
 // a reused array so a steady frame allocates nothing.
-const KEY_LENGTH = 20;
+const KEY_LENGTH = 23;
 const scratch = new Array(KEY_LENGTH);
 function writeKey(values, info, rig, sleeping) {
   scratch[0] = info.activity; scratch[1] = Boolean(info.walk); scratch[2] = Boolean(info.sitting);
@@ -21,6 +21,8 @@ function writeKey(values, info, rig, sleeping) {
   scratch[15] = Boolean(rig.talking); scratch[16] = Boolean(info.filling); scratch[17] = Boolean(rig.cupFocused || rig.mealFocused);
   scratch[18] = rig.mealRaise ? "arriving" : rig.mealCarry ? "carry" : rig.mealTable ? "table" : null;
   scratch[19] = rig.choreReady ?? null;
+  // A change of speaker, partner or feeling (social-motion.js).
+  scratch[20] = rig.speaking ?? null; scratch[21] = rig.social ?? null; scratch[22] = rig.pairRole ?? null;
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }
@@ -35,11 +37,11 @@ function channelsOf(rig) {
   if (rig.head) add(rig.head.rotation, "xyz");
   if (rig.root) add(rig.root.rotation, "z");
   for (const arm of rig.arms ?? []) add(arm.rotation, "xz");
-  for (const leg of rig.legs ?? []) { add(leg.rotation, "x"); add(leg.position, "y"); }
+  for (const leg of rig.legs ?? []) { add(leg.rotation, "xz"); add(leg.position, "y"); }
   if (rig.pelvis) { add(rig.pelvis.rotation, "xyz"); add(rig.pelvis.position, "xyz"); }
   if (rig.spine) {
     add(rig.spine.rotation, "xyz");
-    add(rig, ["cupTip", "cupYaw", "mealLift", "mealDip", "mealCarry", "mealRaise", "mealTable"]);
+    add(rig, ["cupTip", "cupYaw", "mealLift", "mealDip", "mealCarry", "mealRaise", "mealTable", "mealTalk", "cupToast"]);
   }
   for (const knee of rig.knees ?? []) add(knee.rotation, "x");
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");

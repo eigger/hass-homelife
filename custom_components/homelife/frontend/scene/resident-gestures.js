@@ -1,9 +1,15 @@
 // Elapsed seconds only. Frame count and snapshot cadence never advance a gesture.
 import { heightIn } from "./character-rig.js";
+import { poseExcerpt } from "./social-motion.js";
+
+const LENGTH = 2.4;
+const EXCERPTS = new Set(["fan", "rub", "yawn", "sigh"]);
 
 export function handsFree(rig) {
   return !rig.prop && !rig.book && !rig.instrument && !rig.weights;
 }
+
+const periodOf = (phase) => 45 + Math.abs(Math.floor(phase * 31)) % 76;
 
 function recent(time, at) {
   return Number.isFinite(at) && time >= at && time - at < 2.4;
@@ -21,11 +27,13 @@ export function gestureKind(info, time, focused = false, listening = false, serv
   if ((resting || reading || info.activity === "create") && info.work?.id &&
       recent(serverTime, info.work.created_at)) return "proud";
   if (!resting && !reading && info.activity !== "cold_rest") return null;
+  // Acted out in full already (social-motion.js).
+  if (rig.social === "cold") return null;
   const phase = info.idlePhase ?? 0;
   if (human && listening && resting && handsFree(rig) && (time + phase) % 9 < 1.8) return "applause";
-  const period = 45 + Math.abs(Math.floor(phase * 31)) % 76;
+  const period = periodOf(phase);
   const clock = time + phase * 17;
-  if (clock % period >= 2.4) return null;
+  if (clock % period >= LENGTH) return null;
   // Vary every third beat even when the same need persists.
   const alternate = Math.floor(clock / period) % 3 === 2;
   const calm = info.mood?.valence > 0 && info.mood.arousal < 0.45;
@@ -34,6 +42,11 @@ export function gestureKind(info, time, focused = false, listening = false, serv
     if (alternate) return "heavy_eyes";
     if (!human || !handsFree(rig)) return "squint";
     return info.comfort === "hot" ? "fan" : "rub";
+  }
+  if (human && resting && handsFree(rig)) {
+    // Below the levels where the thought bubble says so.
+    if (info.needs?.energy < 30) return "yawn";
+    if (info.mood?.valence < -0.5) return "sigh";
   }
   if (resting && info.needs?.fun < 35) {
     if (!human) return alternate ? "soft_eyes" : "glance";
@@ -69,7 +82,9 @@ function react(info, kind, serverTime, motion) {
     if (!proud && motion) eye.mesh.position.x += (eye.x + yaw * 0.012 - eye.mesh.position.x) * blend;
   }
   if (!motion) return;
-  if (head) {
+  // A finished work deserves a clap and a hop when the hands are free.
+  if (proud && rig.spine && ["rest", "sit"].includes(info.activity) && handsFree(rig)) poseExcerpt(rig, "proud", age, LENGTH, Boolean(info.sitting));
+  else if (head) {
     head.rotation.x += (pitch - head.rotation.x) * blend;
     head.rotation.y += (yaw - head.rotation.y) * blend;
   }
@@ -92,6 +107,11 @@ export function applyResidentGesture(info, time, focused = false, listening = fa
     const turn = Math.sin(time * 3);
     if (rig.head) rig.head.rotation.y += turn * 0.26;
     else for (const eye of rig.eyes) eye.mesh.position.x += turn * 0.006;
+  }
+  if (rig.spine && EXCERPTS.has(kind)) {
+    const phase = info.idlePhase ?? 0;
+    poseExcerpt(rig, kind, (time + phase * 17) % periodOf(phase), LENGTH, Boolean(info.sitting));
+    return kind;
   }
   const wave = Math.sin(time * 8);
   if (kind === "applause") {

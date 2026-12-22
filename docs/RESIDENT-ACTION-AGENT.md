@@ -45,7 +45,7 @@
 
 - **ACT-10~18**의 접촉·박자는 [작업 동작](../custom_components/homelife/frontend/scene/work-motion.js)과 가구의 `userData.contacts`를 참고한다. **ACT-19~23**은 [일과와 휴식](../custom_components/homelife/frontend/scene/rest-motion.js)의 책장·리모컨·입력 장치·이불과 기존 좌석·침대 전환을 함께 확인한다.
 - **ACT-24~36**은 [가사와 취미 동작](../custom_components/homelife/frontend/scene/chore-motion.js)과 [손 소품](../custom_components/homelife/frontend/scene/chore-props.js)을 참고한다. 가구 효과는 `choreTime`으로 같은 시각을 쓴다. 가동부가 없으면 지원 가능한 손동작과 모델 보완 범위를 구분한다.
-- **ACT-37~46**은 [생활 연출 지시서](LIFE-DIRECTION-AGENT.md)의 발화·표정과 기존 반응 입력을 따른다. 반려동물은 전용 리그로 검증한다. 표현을 위해 행동 선택이나 감정 수치를 변경하지 않는다.
+- **ACT-37~46**은 [상호작용과 감정 동작](../custom_components/homelife/frontend/scene/social-motion.js)을 참고한다. [생활 연출 지시서](LIFE-DIRECTION-AGENT.md)의 발화·표정과 기존 반응 입력을 따른다. 반려동물은 전용 리그로 검증한다. 표현을 위해 행동 선택이나 감정 수치를 변경하지 않는다.
 - 공통으로 매 프레임 형상·재질·임시 벡터 생성을 피한다. 소품을 손에 옮겼다면 행동 종료 시 원래 소유권과 변환을 복구한다. 공유 모델이나 재질을 주민별로 직접 수정하지 않는다.
 
 <a id="checks"></a>

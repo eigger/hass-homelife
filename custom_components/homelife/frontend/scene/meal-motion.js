@@ -96,6 +96,9 @@ export function alignMeal(rig) {
     spoon.position.fromArray(contacts.surface);
     spoon.position.x += 0.019 * (1 - dip);
     spoon.position.y += 0.012 * (1 - dip);
+    // Put down to talk, the hand moves with the words.
+    spoon.position.x += 0.012 * rig.mealTalk;
+    spoon.position.y += 0.03 * rig.mealTalk;
     spoon.position.lerp(mouth, lift);
     // Flatten the raised handle at a high table so the wrist stays above the top.
     const scoopAngle = 0.04 - 0.46 * table, biteAngle = -0.58 + 0.43 * table;

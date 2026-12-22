@@ -6,6 +6,7 @@ import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts } from "./chore-props.js";
+import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, yieldToResident } from "../resident-traffic.js";
 import { crossesResident, residentRadius, residentRoute } from "../resident-routing.js";
@@ -429,15 +430,20 @@ export class SceneCharacterMethods {
           if (work.id && work.author === member.id && Number.isFinite(work.created_at) &&
               work.created_at <= room.event_time && (!info.work || work.created_at > info.work.created_at)) info.work = work;
         }
+        info.socialPeer = member.social_peer_id ?? null;
+        // Someone at the same table or board is company too, without being a conversation.
+        info.sharedPeer = info.sharedStep ? member.shared_peer_id ?? null : null;
+        info.sharedId = member.shared_id ?? null;
         const peer = this.residentGroups.get(member.social_peer_id);
         rig.talking = Boolean(peer);
         rig.lineSpeaker = member.conversation ? member.conversation.speaker === member.id : null;
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
         const screen = this.furnitureGroups?.get(member.tv_id)?.group;
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
-        const target = peer?.group ?? screen;
+        const mate = peer ?? (screen ? null : this.residentGroups.get(info.sharedPeer));
+        const target = mate?.group ?? screen;
         const destination = info.walk?.goal;
-        const other = peer?.walk?.goal;
+        const other = mate?.walk?.goal;
         const dx = (other ? other.x - this.worldOrigin.cx : target?.position.x)
           - (destination ? destination.x - this.worldOrigin.cx : info.group.position.x);
         const dz = (other ? other.y - this.worldOrigin.cz : target?.position.z)
@@ -678,6 +684,8 @@ export class SceneCharacterMethods {
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       const rig = built.group.userData.rig;
+      if (member.activity === "cold_rest") addBreath(rig);
+      if (member.activity === "eat_bowl") addTongue(rig);
       if (rig?.spine) {
         rig.sofaSeat = seated && validLeisure && furniture.kind === "sofa";
         if (member.activity === "tv" && !rig.remote) {
