@@ -117,6 +117,9 @@ export const USE_BEATS = {
   pinch: { wave: 5, alternate: true, elbow: 0.12, armZ: 0.05, prop: 0.12, head: 0.02 },
   toss: { pulse: true, lift: 0.075, spine: -0.1, head: -0.3 },
   tap: { wave: 9, arm1: 0.05, elbow1: 0.07, head: 0.02 },
+  ladle: { wave: 3.4, arm1: 0.05, elbow1: 0.08, armZ: 0.05, head: 0.02 },
+  sniff: { pulse: true, spine: 0.14, head: 0.12 },
+  skyward_look: { pulse: true, head: -0.6, spine: -0.06 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -806,6 +809,21 @@ export const POSES = {
     reach: [{ hand: 1, on: "furniture", contact: "sand", at: [0.03, 0.08, 0.17] }],
     cycle: { beats: [["reach", 0.5], ["polish", 2], ["settle", 0.6], ["hold", 0.6]] },
     simple: simple(0.4, [-0.25, -1.0], [0, 0.22], { rate: 3, busy: true, legs: -0.75, prop: { at: [0.05, 0.12, 0.17] } }),
+  },
+  // At the jar stand (O-12): the ladle goes round in the open jar with one hand on its rim, and one
+  // bends over it to smell; then the lid put on with both hands, and pressed down.
+  household_check_jars: {
+    pose: pose([0.26, 0, 0], [0.3, 0, 0.05], [[-0.7, -0.05], [-0.9, 0]], [-0.6, -0.6]),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [-0.3, 0, 0.12] },
+    reach: [{ hand: 1, on: "furniture", contact: "stir", at: [0.02, 0.23, 0.15] }, { hand: 0, on: "furniture", contact: "rim", at: [-0.045, 0.17, 0.14] }],
+    cycle: { beats: [["reach", 1.2], ["ladle", 2.6], ["sniff", 1.6], ["ladle", 1.6], ["settle", 0.7], ["hold", 0.8]] },
+    simple: simple(0.34, [-0.8, -1.1], [0, 0.14], { rate: 3, busy: true, prop: { at: [0.05, 0.2, 0.17] } }),
+  },
+  household_cover_jars: {
+    pose: pose([0.38, 0, 0], [0.2, 0, -0.08], [[-1, 0.06], [-1, -0.06]], [-0.3, -0.3]),
+    reach: [{ hand: 1, on: "furniture", contact: "lid", at: [0.035, 0.25, 0.14], spread: 0.045 }, { hand: 0, on: "furniture", contact: "lid", at: [-0.035, 0.25, 0.14], spread: -0.045 }],
+    cycle: { beats: [["reach", 0.4], ["press_down", 2.8], ["settle", 0.8], ["skyward_look", 1.4], ["hold", 0.8]] },
+    simple: simple(0.32, both(-1.0), both(0.08), { rate: 2, busy: true }),
   },
   household_empty_dustbin: {
     pose: pose([0.24, 0, 0], [0.3, 0, 0.08], [[-0.7, 0], [-0.7, 0]], [-0.6, -0.6]),

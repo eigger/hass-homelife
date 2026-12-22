@@ -2067,6 +2067,7 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "pyeongsang",
         "holiday_table",
         "yut_mat",
+        "jangdokdae",
         "kimchi_fridge",
     ],
 )

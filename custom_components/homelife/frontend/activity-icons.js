@@ -4,7 +4,7 @@ import { overlayRect, thoughtPosition } from "./render-policy.js";
 const icons = new Map();
 for (const [icon, activities] of Object.entries({
   drop: "wash wash_dishes shower bathe refill_water empty_tank water_plant household_water",
-  bowl: "refill_bowl eat_bowl snack shared_meal household_pick_ice_cream household_ice_cream household_scrape_plate shared_kimjang_feed shared_kimjang_taste shared_pyeongsang_slice shared_pyeongsang_wait shared_pyeongsang_eat shared_pyeongsang_tidy shared_seollal_eat shared_chuseok_fill shared_chuseok_shape shared_chuseok_show shared_chuseok_laugh shared_chuseok_feed shared_chuseok_taste shared_holiday_clear shared_holiday_wipe pet_care_wait_meal pet_care_feed",
+  bowl: "refill_bowl eat_bowl snack shared_meal household_pick_ice_cream household_ice_cream household_scrape_plate household_check_jars household_cover_jars shared_kimjang_feed shared_kimjang_taste shared_pyeongsang_slice shared_pyeongsang_wait shared_pyeongsang_eat shared_pyeongsang_tidy shared_seollal_eat shared_chuseok_fill shared_chuseok_shape shared_chuseok_show shared_chuseok_laugh shared_chuseok_feed shared_chuseok_taste shared_holiday_clear shared_holiday_wipe pet_care_wait_meal pet_care_feed",
   shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit household_cut_cloth household_sew household_show_sewing household_lay_shirt household_iron household_show_shirt shared_seollal_bow shared_seollal_receive shared_seollal_give shared_seollal_thank",
   pot: "cook peek_fridge shared_kimjang_salt shared_kimjang_season shared_kimjang_rub shared_kimjang_pack shared_kimjang_store shared_kimjang_tidy",
   cup: "coffee drink shared_tea household_blend household_juice",

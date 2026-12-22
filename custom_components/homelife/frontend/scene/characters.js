@@ -9,6 +9,7 @@ import { addGloves, addKimjangProp } from "./kimjang.js";
 import { addPyeongsangProp } from "./pyeongsang.js";
 import { addHolidayProp } from "./holiday.js";
 import { addYutProp } from "./yutnori.js";
+import { addJangdokProp, JANGDOKDAE } from "./jangdok.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
@@ -155,7 +156,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addJangdokProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -438,6 +439,10 @@ export class SceneCharacterMethods {
     }
     for (const item of world.furniture ?? []) {
       if (item.shade_open != null) this.furnitureGroups?.get(item.id)?.group.userData.shade?.(item.shade_open);
+      if (item.lid_open != null) {
+        const jars = this.furnitureGroups?.get(item.id)?.group.userData.jangdok;
+        if (jars) jars.lidOpen = item.lid_open;
+      }
     }
     syncDisplays(this, world.works);
     syncProjects(this, world.residents ?? []);
@@ -565,7 +570,7 @@ export class SceneCharacterMethods {
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
       const usesFurniturePose = Boolean(member.pet_step || member.pet_care_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket", "pyeongsang"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box", JANGDOKDAE].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
         || (member.shared_step && ["photo_booth", "kimchi_fridge", ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed

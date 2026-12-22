@@ -23,6 +23,7 @@ from . import (
     feelings,
     holidays,
     housework,
+    jangdok,
     kimjang,
     pet_care,
     pyeongsang,
@@ -476,6 +477,7 @@ HUMAN_LEISURE_SCHEDULE = {
     "storage_box": {34: "search_box", 35: "found_item"},
     ROBOT_VACUUM: {25: "take_dustbin", 26: "empty_dustbin"},
     "litter_box": {20: "scoop_litter"},
+    jangdok.JARS: {jangdok.PHASE: jangdok.CHECK},
 }
 EXERCISE_KINDS = ("dumbbells", "exercise_mat", "treadmill")
 # Steps that settle as rest. Every other step of the schedule settles as play.
@@ -490,6 +492,7 @@ RESTFUL_STEPS = frozenset(
         *HUMAN_LEISURE_SCHEDULE["storage_box"].values(),
         *HUMAN_LEISURE_SCHEDULE[ROBOT_VACUUM].values(),
         *HUMAN_LEISURE_SCHEDULE["litter_box"].values(),
+        jangdok.CHECK,
     )
 )
 # Steps done at another piece of the room while one is free, else at the object itself.
@@ -1255,6 +1258,10 @@ EVENTS = (kimjang, pyeongsang, *holidays.HOLIDAYS, yutnori)
 EVENT_LEAVES = frozenset(
     ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
 )
+
+
+# What somebody in the middle of something with a friend was planned to do.
+SHARED_PLANS = ("shared_game", "shared_meal", "drink")
 
 
 def _shared_event(home, slot, event, run, people, views, update_plan):
@@ -2147,6 +2154,7 @@ class SnapshotMixin:
             served = self._served = {}
         previous_runs = getattr(self, "_housework", {})
         shades = dict(getattr(self, "_shades", {}))
+        lids = dict(getattr(self, "_lids", {}))
         occupied: dict[str, set[tuple[int, int]]] = {}
         # Replay the same seat inputs during a shared turn. A freed sofa seat
         # can otherwise turn an armchair reader into an invitee on a panel read.
@@ -2434,6 +2442,36 @@ class SnapshotMixin:
             dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().toordinal()
         )
         local_clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        # The first plan of a tick settles the day, whether the jars stand open and who
+        # covers them, for its reads and replans too.
+        settled = getattr(self, "_lids_seen", None)
+        if settled and settled[0] == slot_base:
+            _, airing, lid_day = settled
+        else:
+            settled = None
+            airing = jangdok.airing(local_clock.hour, weather in feelings.WET_WEATHER)
+            lid_day = local_day
+            if update_plan:
+                self._lids_seen = (slot_base, airing, lid_day)
+
+        def jar_to_cover(who, room_id):
+            """An open jar this person can put the lid on now, one of this room first."""
+            if airing:
+                return None
+            rule = jangdok.covered_by if settled else jangdok.to_cover
+            return min(
+                (
+                    item
+                    for item in self.apartment.furniture.values()
+                    if item.kind == jangdok.JARS
+                    and item.room_id in self.apartment.spaces
+                    and rule(lids.get(item.id), slot_base, lid_day, who)
+                    and not seats.full(item, who)
+                ),
+                key=lambda item: (item.room_id != room_id, item.id),
+                default=None,
+            )
+
         feeding = pet_care.feeding_step(
             dt_util.as_local(datetime.fromtimestamp(slot_base * MOVEMENT_SECONDS, UTC))
         )
@@ -3157,6 +3195,7 @@ class SnapshotMixin:
             activity = "rest"
             # Whether the activity is a leisure pick (a cat tree may take its place).
             leisure_pick = False
+            cover_jar = None
             # The step of a calendar glance ("special" when the event lasts all day).
             calendar_step = None
             # The pet bed this pet has been sleeping in, which it keeps while it can.
@@ -3480,6 +3519,8 @@ class SnapshotMixin:
                     closed = {i.id for i in room_items if not self._dustbin_in_reach(i)}
                     if not _stars_out(hour, weather):
                         closed.add("telescope")
+                    if not airing:
+                        closed.add(jangdok.JARS)
                     if not _ice_cream_weather(
                         local_clock.month, temp_readings.get(current_room_id)
                     ):
@@ -3732,6 +3773,36 @@ class SnapshotMixin:
                     activity = "rest"
             if decision:
                 decision.choice("bath", activity, target_item)
+            # Rain or evening at open jars. Whoever is free puts the lid on, from another
+            # room too; a reaction to the home, a chore, a game, a meal or work under way
+            # is not cut off for it, as the lid can wait for the next tick.
+            meal_before = previous_meals.get(member.id)
+            if (
+                human
+                and reason in ("leisure", "weather", "travel_hold", "minimum_duration")
+                and activity in EVENT_LEAVES
+                and leisure_step is None
+                and not event_start
+                and not (pinned or reaction or coping or climate_axis)
+                and not (member.refuge or refuge_ended)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+                and member.planned_activity not in SHARED_PLANS
+                and not (meal_before and meal_before.slot == slot_base - 1)
+                and not (
+                    member.creative.goal and member.creative.goal.since_us is not None
+                )
+                and (cover_jar := jar_to_cover(member.id, current_room_id))
+            ):
+                activity, target_item = "rest", cover_jar
+                leisure_step = jangdok.COVER
+                seats.take(cover_jar, member.id)
+                if cover_jar.room_id != current_room_id:
+                    current_room_id = cover_jar.room_id
+                    room_items, room_windows, room_lit = self._room_context(
+                        current_room_id, lit_rooms
+                    )
+            if decision:
+                decision.choice("jars", activity, target_item)
             # Only ordinary leisure can yield to a project. A view replays the
             # committed desk without drawing a goal or calculating a new turn.
             if update_plan and creativity.expire(self.apartment, member, now):
@@ -4537,6 +4608,17 @@ class SnapshotMixin:
                     shades[target_item.id] = (local_day, hour, slot_base, member.id)
                 else:
                     leisure_step = None
+            elif leisure_step in (jangdok.CHECK, jangdok.COVER):
+                if target_item is (cover_jar or leisure_item):
+                    lids[target_item.id] = jangdok.after(
+                        lids.get(target_item.id),
+                        slot_base,
+                        lid_day,
+                        member.id,
+                        leisure_step,
+                    )
+                else:
+                    leisure_step = leisure_source = None
             elif leisure_source is not None and leisure_source.kind in LENDING_KINDS:
                 if target_item is not leisure_item:
                     leisure_step = leisure_source = None
@@ -4845,6 +4927,9 @@ class SnapshotMixin:
                 key: stamp
                 for key, stamp in shades.items()
                 if key in self.apartment.furniture
+            }
+            self._lids = {
+                key: lid for key, lid in lids.items() if key in self.apartment.furniture
             }
             self._toilet_slot = slot_base
             for who in list(toilet_log):
@@ -5501,6 +5586,14 @@ class SnapshotMixin:
                     stamp[1] == 7
                     if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour)
                     else 8 <= clock.hour <= 19
+                )
+            elif piece["kind"] == jangdok.JARS:
+                seen = getattr(self, "_lids_seen", None)
+                piece["lid_open"] = jangdok.is_open(
+                    getattr(self, "_lids", {}).get(piece["id"]),
+                    seen[2]
+                    if seen and seen[0] == int(now // MOVEMENT_SECONDS)
+                    else clock.date().toordinal(),
                 )
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
