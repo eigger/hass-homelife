@@ -17,14 +17,14 @@ import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
-import { addChoreParts, STOOLS } from "./chore-props.js";
+import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
-import { destinations, yieldToResident } from "../resident-traffic.js";
-import { crossesResident, residentRadius, residentRoute } from "../resident-routing.js";
+import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
+import { crossesResident, finishRoute, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { applyCharacterMotion } from "../character-motion.js";
-import { residentPace, residentPhase } from "./resident-animation.js";
+import { residentPace, residentPhase, smoothProgress } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
 import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
@@ -57,6 +57,9 @@ function faceWork(info, scene) {
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
 export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
+const FADE_SECONDS = 0.25;
+// Seats with a back and nothing in front.
+const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
 const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe"]);
@@ -486,8 +489,8 @@ export class SceneCharacterMethods {
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
         const mate = peer ?? (screen || LOOKS_AHEAD.has(info.sharedStep) ? null : this.residentGroups.get(info.sharedPeer));
         const target = mate?.group ?? screen;
-        const destination = info.walk?.goal;
-        const other = mate?.walk?.goal;
+        const destination = settlesAt(info);
+        const other = mate ? settlesAt(mate) : null;
         const dx = (other ? other.x - this.worldOrigin.cx : target?.position.x)
           - (destination ? destination.x - this.worldOrigin.cx : info.group.position.x);
         const dz = (other ? other.y - this.worldOrigin.cz : target?.position.z)
@@ -515,9 +518,10 @@ export class SceneCharacterMethods {
         next.set(change.id, this.residentVisuals.get(change.id));
         continue;
       }
+      const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
       const oldPosition = existing ? {
         x: existing.group.position.x + cx, y: existing.group.position.z + cz,
-        roomId: existing.currentRoomId, furnitureId: existing.walk ? undefined : existing.furnitureId,
+        roomId: existing.currentRoomId, furnitureId: onFurniture(existing),
       } : previousResidents.get(change.id);
       if (change.kind === "remove") {
         if (existing) this._disposeResident(existing);
@@ -638,9 +642,12 @@ export class SceneCharacterMethods {
       const radius = residentRadius(member.kind);
       let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
       const wantedFurniture = anchor ? furniture.id : undefined;
-      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture
+      // Sitting down, one is as good as there.
+      const settling = existing?.arrivalPose?.at ?? null;
+      const here = settling ?? start;
+      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
-        && (Math.hypot(start.x - goal.x, start.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping)));
+        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping)));
       // A booth's doorway is measured in the scaled and rotated model's coordinates.
       const boothFront = (group) => {
         const front = group?.userData.showerApproach;
@@ -652,13 +659,17 @@ export class SceneCharacterMethods {
       const enteringBooth = wantedFurniture && ["shower_booth", "toilet"].includes(furniture.kind);
       const approach = enteringBooth ? boothFront(model)
         : wantedFurniture && (furniture.kind === "computer" || TABLES.has(furniture.kind))
-          ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 } : undefined;
+          ? { x: goal.x - Math.sin(yaw) * 0.4, y: goal.y - Math.cos(yaw) * 0.4 }
+          // Up to the front of a seat, not over its back.
+          : wantedFurniture && sitting && OPEN_SEATS.has(furniture.kind)
+            ? { x: goal.x + Math.sin(yaw) * 0.75, y: goal.y + Math.cos(yaw) * 0.75 } : undefined;
       // Leave on the same side as the chair or computer stool.
       const startKind = (world.furniture ?? []).find((item) => item.id === start?.furnitureId)?.kind;
       const leavingBooth = ["shower_booth", "toilet"].includes(startKind);
       const leaving = TABLES.has(startKind) && existing ? existing.finalRotation : startKind === "computer"
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
-      const departure = leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
+      const rising = existing?.sitting && !existing.walk && OPEN_SEATS.has(startKind) ? existing.finalRotation : null;
+      const departure = rising !== null ? { x: start.x + Math.sin(rising) * 0.75, y: start.y + Math.cos(rising) * 0.75 } : leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
       const claims = destinations(this, pending, change.id, wantedFurniture);
       // A newly occupied fixed seat can displace a floor target even when
@@ -667,7 +678,13 @@ export class SceneCharacterMethods {
       const reserved = claims.filter(peer => !displaced.includes(peer));
       const routeOptions = { radius, goalFurnitureId: wantedFurniture, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
       const pastRobot = awayFromRobot && bodySpot ? [{ x: robotBody.x, y: robotBody.y, radius: ROBOT_RADIUS }] : null;
+      // Another step or seat of the piece one is at already: straight there, not out and back in.
+      const near = start ? Math.hypot(start.x - goal.x, start.y - goal.y) : Infinity;
+      const sameTrip = existing?.walk && onLastLeg(existing.walk) && Math.hypot(existing.walk.goal.x - goal.x, existing.walk.goal.y - goal.y) < 0.02;
+      const straight = wantedFurniture && start?.furnitureId === wantedFurniture && !enteringBooth
+        && (sameTrip || near < (TABLES.has(furniture.kind) ? 0.35 : 0.7));
       let route = atSamePose ? [goal]
+        : straight ? [{ x: start.x, y: start.y, roomId: start.roomId }]
         // A pet keeping away goes round the robot, not over it, when it can.
         : (pastRobot && residentRoute(world, start, goal, { ...routeOptions, reserved, blockers: pastRobot }))
         ?? residentRoute(world, start, goal, { ...routeOptions, reserved, departure, strictDeparture: leavingBooth })
@@ -740,10 +757,21 @@ export class SceneCharacterMethods {
           yaw = Math.atan2(windowX - goal.x, windowY - goal.y);
         }
       }
+      const finish = route && wantedFurniture ? { furnitureId: wantedFurniture, raised: seated || sleeping || target.y > 0.05 } : null;
+      if (finish && start && !atSamePose) steps = finishRoute(world, steps, goal, finish);
+      const walks = Boolean(start && steps && !atSamePose && (finish || steps.length > 1 || Math.hypot(steps[0].x - start.x, steps[0].y - start.y) > 0.02));
+      // No way there on foot: the old body shrinks away while a new one grows at the destination.
+      const appears = Boolean(existing) && !walks && !atSamePose && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
+      if (appears && built === existing) {
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member));
+      }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
-      if (existing && built !== existing) this._disposeResident(existing);
+      if (existing && built !== existing) {
+        if (appears) (this.fadingResidents ??= []).push({ info: existing, elapsed: 0 });
+        else this._disposeResident(existing);
+      }
       const validLeisure = Boolean(anchor && furnitureId);
       const householdStep = validLeisure ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
@@ -857,6 +885,7 @@ export class SceneCharacterMethods {
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
+      resumeChore(built, chore);
       const poseOffset = built.sleeping && target.y > 0 && built.sleepBaseY != null
         ? built.sleepBaseY
         : (built.poseBaseY ?? built.baseY);
@@ -865,7 +894,7 @@ export class SceneCharacterMethods {
       // new route, but keep the gait and forward speed for the same destination.
       const previousWalk = existing?.walk;
       built.routeOptions = routeOptions;
-      built.walk = start && steps?.length > 1 ? { points: steps, index: 0, goal } : null;
+      built.walk = walks ? { points: steps, index: 0, goal, finish, leaving: start.furnitureId, departure, oneDoor: leavingBooth } : null;
       if (built.walk && previousWalk && !previousWalk.cleaning) {
         built.gaitPhase = existing.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
@@ -876,11 +905,17 @@ export class SceneCharacterMethods {
           built.walk.passing = previousWalk.passing;
         }
       }
-      built.arrivalTurning = false;
-      built.arrivalPose = null;
-      const initial = built.walk ? (start.furnitureId ? steps[0] : start) : goal;
+      const turning = atSamePose && settling && existing.arrivalTurning;
+      built.arrivalTurning = Boolean(turning);
+      built.arrivalPose = atSamePose && settling ? existing.arrivalPose : null;
+      built.appearing = appears ? 0 : existing?.appearing ?? null;
+      const initial = built.walk || built.arrivalPose ? start : goal;
       built.currentRoomId = initial.roomId;
-      built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
+      // Off a seat, a bed or a platform the body comes down on the first steps.
+      const body = existing?.group;
+      built.departPose = built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
+        ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
+      built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
       built.finalRotation = yaw;
       const angle = model?.userData.viewYaw;
       const working = route && angle && !seated && (
@@ -895,7 +930,7 @@ export class SceneCharacterMethods {
         turn: !built.walk && previousWork?.id === furniture.id ? previousWork.turn : null } : null;
       if (built.group.userData.rig) built.group.userData.rig.workTurn = 0;
       if (!built.walk) faceWork(built, this);
-      built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
+      built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, filling: built.filling, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
       // A quiet wake-up has no server step. Only stretch when the next pose leaves both hands free.
@@ -930,7 +965,7 @@ export class SceneCharacterMethods {
     this.updateShowerEffects();
     updateGaze();
     this.residentVisuals = next;
-    this.pickResidentTargets = [...this.residentRoot.children];
+    this.pickResidentTargets = this.residentRoot.children.filter((group) => !this.fadingResidents?.some(({ info }) => info.group === group));
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -938,6 +973,29 @@ export class SceneCharacterMethods {
     this.residentRoot.remove(info.group);
     disposeObjectTree(info.group, this.sharedMaterials, this.sharedGeometries);
     this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== info.group);
+  }
+
+  // The last bit of the way, while sitting down. Returns how far it is, 0..1.
+  settleResident({ group, arrivalPose: pose }, dt) {
+    const { cx, cz } = this.worldOrigin;
+    pose.elapsed += dt;
+    const blend = smoothProgress(pose.elapsed, pose.seconds);
+    group.position.x = pose.x + (pose.at.x - cx - pose.x) * blend;
+    group.position.z = pose.z + (pose.at.y - cz - pose.z) * blend;
+    return blend;
+  }
+
+  // Someone who could not walk to the new place leaves the old one within a moment.
+  updateFadingResidents(dt, animateMotion) {
+    if (!this.fadingResidents?.length) return;
+    this.fadingResidents = this.fadingResidents.filter((fading) => {
+      fading.elapsed += dt;
+      const left = animateMotion ? 1 - smoothProgress(fading.elapsed, FADE_SECONDS) : 0;
+      if (left > 0) fading.info.group.scale.setScalar(fading.info.baseScale * Math.max(0.02, left));
+      else this._disposeResident(fading.info);
+      return left > 0;
+    });
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   // Drive privacy and water from the visual arrival, not merely the plan.
@@ -1033,13 +1091,16 @@ export class SceneCharacterMethods {
     if (animateMotion) info.gaitPhase = (info.gaitPhase ?? 0) + (initialRemaining - remaining) * gaitRate;
     info.privacyHeld = false;
     const rig = info.group.userData.rig;
-    info.arrivalPose = animateMotion && (info.sitting || info.sleeping) ? {
-      elapsed: 0, y: info.group.position.y, tilt: info.group.rotation.x,
+    // The rest of the way onto a seat, a bed or a platform is part of sitting down.
+    const slide = Math.hypot(walk.goal.x - cx - info.group.position.x, walk.goal.y - cz - info.group.position.z);
+    info.departPose = null;
+    info.arrivalPose = animateMotion && (info.sitting || info.sleeping || slide > 0.02) ? {
+      elapsed: 0, seconds: Math.max(0.55, slide / 0.85), at: walk.goal, x: info.group.position.x, z: info.group.position.z, y: info.group.position.y, tilt: info.group.rotation.x,
       legs: (rig?.legs ?? []).map((leg) => leg.rotation.x),
       arms: (rig?.arms ?? []).map((arm) => arm.rotation.x),
     } : null;
     if (!info.arrivalPose) info.group.rotation.x = info.sleepTilt;
-    info.group.position.set(walk.goal.x - cx, info.arrivalPose ? info.arrivalPose.y : info.baseY, walk.goal.y - cz);
+    if (!info.arrivalPose) info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     faceWork(info, this);
     if (walk.cleaning) info.finalRotation = info.group.rotation.y;
     if (animateMotion && !walk.cleaning) info.arrivalTurning = true;

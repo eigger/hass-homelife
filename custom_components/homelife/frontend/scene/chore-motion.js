@@ -698,6 +698,38 @@ export function poseParcel(rig, box, motion, time) {
   for (const eye of rig.eyes) if (eye.happy) { eye.happy.visible = true; eye.mesh.visible = false; }
 }
 
+// ------------------------------------------------------------------ once is enough
+// Work that has an end, in cycles. The server keeps an activity for most of a minute: starting over
+// would refill the rack or the drum out of nowhere. These run on a clock that starts on arrival.
+const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4 };
+
+const standing = ({ pelvis, spine, head }) => [[pelvis.position, "x"], [pelvis.position, "z"], [spine.rotation, "x"], [spine.rotation, "y"],
+  [spine.rotation, "z"], [head.rotation, "x"], [head.rotation, "y"], [head.rotation, "z"]];
+function keepStand(rig, data) {
+  if (data) data.stand = standing(rig).map(([target, axis]) => target[axis]);
+}
+
+// Done: the clothes are straightened, then the resident stands there and looks at the work now and then.
+function finished(rig, elapsed, { parts, stand }, station) {
+  for (const [name, piece] of Object.entries(parts)) piece.visible = name === "basket" || name === "stack";
+  // Out of the last pose of the work without a jump.
+  const left = 1 - ramp(elapsed, 0, 0.8);
+  if (stand) {
+    standing(rig).forEach(([target, axis], i) => { target[axis] += (stand[i] - target[axis]) * left; });
+  }
+  const t = elapsed % 17;
+  tidyClothes(rig, t, elapsed < 17 ? pulse(t, 0.4, 1, 2.2, 2.8) : 0);
+  rig.spine.rotation.z += 0.03 * Math.sin(elapsed * 0.7) * (1 - left);
+  const glance = pulse(t, 4, 4.8, 7, 7.8) + pulse(t, 11.5, 12.3, 13.6, 14.4);
+  if (glance > 0) {
+    const { x, y } = rig.head.rotation;
+    if (station) lookAt(rig, inRoot(rig, station, [0, 0.25, 0], from), 0.7);
+    else rig.head.rotation.x += 0.25;
+    rig.head.rotation.x = mix(x, rig.head.rotation.x, glance);
+    rig.head.rotation.y = mix(y, rig.head.rotation.y, glance);
+  }
+}
+
 // ------------------------------------------------------------------ dispatch
 // The still moment for reduced motion, for a resident being looked after and before the turn ends.
 const STILL = { load: 1.55, unload: 1.75, dishes: 2.2, watch_machine: 0, hang: 1.75, fold: 0.85, water: 2, feed: 2.4, fish: 2.2, paint: 2, wipe: 2.4,
@@ -707,7 +739,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   const { prop, root } = rig;
   const data = prop?.userData;
   const contacts = station?.userData.contacts;
-  const t = moving ? choreTime(time, phase) : STILL[chore] ?? HOME_STILL[chore];
+  let t = moving ? choreTime(time, phase) : STILL[chore] ?? HOME_STILL[chore];
   if (chore === "exercise_walk" || chore === "exercise_run") {
     const run = chore === "exercise_run";
     rig.spine.rotation.x = run ? 0.13 : 0.05;
@@ -734,8 +766,15 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
     if (data.stream) data.stream.visible = false;
     if (data.parts.basket) data.parts.basket.visible = true;
   }
-  const turn = choreTurn(time, phase);
-  if (moving && data) data.start = Math.min(data.start ?? (t < 1 ? turn : turn + 1), Math.max(turn, data.start ?? turn));
+  let turn = choreTurn(time, phase);
+  const rounds = moving && data && !away ? ROUNDS[chore] : 0;
+  if (rounds) {
+    data.began = Math.min(data.began ?? time, time);
+    const elapsed = time - data.began;
+    t = elapsed % CYCLE;
+    turn = Math.floor(elapsed / CYCLE);
+    data.start = 0;
+  } else if (moving && data) data.start = Math.min(data.start ?? (t < 1 ? turn : turn + 1), Math.max(turn, data.start ?? turn));
   const done = moving && data ? turn - data.start : 0;
   const worker = root.userData.pick?.id ?? root;
   if (chore === "sweep") return sweep(rig, t, data, away, carried, waving);
@@ -746,10 +785,16 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   }
   // Everything but the basket may have been put away for the walk.
   if (data) for (const piece of Object.values(data.parts)) piece.visible = true;
+  if (rounds && turn >= rounds) return finished(rig, time - data.began - rounds * CYCLE, data, station);
+  // The bowl and the fish are served on the shared clock, which the level in the bowl follows.
+  if ((chore === "feed" || chore === "fish") && done >= 2) {
+    data.doneAt = Math.min(data.doneAt ?? time, time);
+    return finished(rig, time - data.doneAt, data, station);
+  }
   // Nobody opens a running machine. One that starts with its door open is left to be reset (shut).
   const running = (chore === "unload" || chore === "dishes") && (contacts?.washer ?? contacts?.dishes)?.load.visible;
   if (station && !running) station.userData.working = true;
-  if (poseHome(rig, chore, t, { data, contacts, station, turn, moving })) return;
+  if (poseHome(rig, chore, t, { data, contacts, station, turn, moving })) return keepStand(rig, data);
   if (chore === "load") load(rig, t, data, contacts?.washer);
   else if (chore === "unload") unload(rig, t, data, contacts?.washer, done > 0);
   else if (chore === "dishes") dishes(rig, t, data, contacts?.dishes, Math.max(0, done) % 2, moving);
@@ -769,4 +814,5 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   else if (chore === "wipe") wipe(rig, t, data);
   else if (chore === "shoes") shoes(rig, t, data, moving && done <= 0);
   else if (chore === "bag") bag(rig, t, data, contacts?.bin, moving && done <= 0);
+  keepStand(rig, data);
 }

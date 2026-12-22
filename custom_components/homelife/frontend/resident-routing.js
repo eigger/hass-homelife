@@ -64,6 +64,33 @@ export function roomDoors(world, spaces) {
   return doors;
 }
 
+// The last leg, from the floor beside a piece of furniture to the place on it. Someone who stands
+// there walks all the way. A seat, a bed or a platform (``raised``) is walked up to; the body
+// settles from there (arrivalPose).
+const STEP_UP = 0.1;
+export function finishRoute(world, path, goal, { furnitureId, raised }) {
+  const from = path.at(-1);
+  const dx = goal.x - from.x, dy = goal.y - from.y;
+  let along = 1;
+  const item = raised && (world.furniture ?? []).find((entry) => entry.id === furnitureId);
+  const room = item && (world.spaces ?? []).find((space) => space.id === item.room_id);
+  const size = item && world.furniture_sizes?.[item.kind];
+  if (room && size) {
+    const rect = furnitureRect(room, size, item.x, item.y, world.rotations?.[item.id]);
+    const halves = { x: rect.halfWidth + STEP_UP, y: rect.halfDepth + STEP_UP };
+    let enter = 0, exit = 1;
+    for (const [axis, delta] of [["x", dx], ["y", dy]]) {
+      const lo = rect[axis] - halves[axis] - from[axis], hi = rect[axis] + halves[axis] - from[axis];
+      if (Math.abs(delta) < 1e-9) { if (lo > 0 || hi < 0) exit = -1; continue; }
+      enter = Math.max(enter, Math.min(lo / delta, hi / delta));
+      exit = Math.min(exit, Math.max(lo / delta, hi / delta));
+    }
+    if (enter <= exit) along = enter;
+  }
+  if (along * Math.hypot(dx, dy) < 1e-3) return path;
+  return [...path, { x: from.x + dx * along, y: from.y + dy * along, roomId: goal.roomId }];
+}
+
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
 export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp, reserved = [], blockers = [] } = {}) {

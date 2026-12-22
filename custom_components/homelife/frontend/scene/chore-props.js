@@ -245,3 +245,18 @@ export function addChoreParts(rig, prop, activity, id) {
   }
   return true;
 }
+
+// How far a chore has come. A coat put on or a home built anew replaces the model and its prop, but
+// the plates already in the rack stay there; the same chore at another piece starts over.
+const PROGRESS = ["began", "start", "first", "doneAt", "stand"];
+export function choreProgress(info) {
+  const data = info?.group.userData.rig?.prop?.userData;
+  if (!data?.chore) return null;
+  return { activity: info.activity, furnitureId: info.furnitureId, values: PROGRESS.map((key) => data[key]) };
+}
+export function resumeChore(info, progress) {
+  const data = info.group.userData.rig?.prop?.userData;
+  if (!data?.chore || !progress) return;
+  const same = progress.activity === info.activity && progress.furnitureId === info.furnitureId;
+  PROGRESS.forEach((key, i) => { data[key] = same ? progress.values[i] : undefined; });
+}

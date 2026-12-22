@@ -1,3 +1,5 @@
+import { onFurniture } from "../resident-traffic.js";
+import { choreProgress } from "./chore-props.js";
 import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -49,7 +51,8 @@ export class SceneRoomMethods {
       x: info.group.position.x + this.worldOrigin.cx,
       y: info.group.position.z + this.worldOrigin.cz,
       roomId: info.currentRoomId,
-      furnitureId: info.walk ? undefined : info.furnitureId,
+      furnitureId: onFurniture(info),
+      chore: choreProgress(info),
     }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
@@ -77,6 +80,7 @@ export class SceneRoomMethods {
     this.doorGroups.clear();
     this.bindingIndicators.clear();
     this.residentGroups.clear();
+    this.fadingResidents = [];
     this.cutawayWalls = [];
     this._lastCutawayKey = "";
     this._cutawayAnimating = false;
