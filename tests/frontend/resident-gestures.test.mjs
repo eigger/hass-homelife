@@ -79,7 +79,7 @@ test("confirmed bird sightings track the actual target and reset with the model"
   const { applyCharacterMotion } = await import("../../custom_components/homelife/frontend/character-motion.js");
   for (const kind of ["cat", "dog_shiba", "robot", "person_casual", "mori"]) {
     const group = new THREE.Group();
-    const rig = group.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: ["cat", "dog_shiba"].includes(kind) };
+    const rig = group.userData.rig = { root: group, legs: [], arms: [], eyes: [], leaves: [], pet: ["cat", "dog_shiba"].includes(kind) };
     buildCharacterModel({ animatedTails: [] }, group, kind, "#987654");
     const target = new THREE.Group();
     new THREE.Group().add(target);
