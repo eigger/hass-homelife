@@ -1,5 +1,6 @@
 import { lightingEntityType } from "../lighting.js";
 import { rankAreaMatches } from "../ha-area.js";
+import { vacuumPhase } from "../appliance-state.js";
 import { TOGGLEABLE_DOMAINS, options } from "./catalog.js";
 
 const LINK_DOMAINS = [
@@ -59,6 +60,18 @@ function toggleActionLabel(binding, copy) {
   }
   const active = ["on", "playing", "paused"].includes(binding.state);
   return copy[active ? "turnOffCeiling" : "turnOnCeiling"];
+}
+
+// The controls a linked vacuum supports, each with whether it does anything right now.
+export function vacuumControls(binding) {
+  if (binding?.domain !== "vacuum" || !binding.actions?.length) return null;
+  const phase = vacuumPhase(binding.domain, binding.state);
+  const usable = {
+    start: phase !== "cleaning",
+    pause: ["cleaning", "returning"].includes(phase),
+    return: !["docked", "returning"].includes(phase),
+  };
+  return Object.fromEntries(binding.actions.filter((action) => action in usable).map((action) => [action, usable[action]]));
 }
 
 export class ViewObjectMethods {
@@ -165,6 +178,7 @@ export class ViewObjectMethods {
         canLink: true,
         hasLink: Boolean(binding),
         canUnlink: Boolean(binding),
+        vacuumActions: vacuumControls(binding),
         canToggle,
         toggleLabel: toggleActionLabel(binding, copy),
         toggleDisabled: !binding || ["unavailable", "unknown"].includes(binding.state),
@@ -562,6 +576,13 @@ export class ViewObjectMethods {
     } else if (this.opening) {
       await this.request("toggle_object", { target_type: "opening", target_id: this.opening.id });
     }
+  }
+
+  async controlVacuum(action) {
+    const item = this.furniture;
+    const binding = item && this.world?.bindings?.[`furniture:${item.id}`];
+    if (this.pending || !vacuumControls(binding)?.[action]) return;
+    await this.request("control_vacuum", { item_id: item.id, entity_id: binding.entity_id, control: action });
   }
 
   async renameSelectedObject(event) {

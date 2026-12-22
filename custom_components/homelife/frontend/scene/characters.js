@@ -26,6 +26,7 @@ import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
+import { roomAt } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 import { addYawn } from "./companion-motion.js";
 
@@ -585,14 +586,18 @@ export class SceneCharacterMethods {
       const awayFromRobot = member.activity === "flee_vacuum" && !member.furniture_id;
       let robotBody = null;
       let bodySpot = null;
+      // The robot also cleans other rooms: a helper goes there, pets react only in their own room.
+      let goalSpace = space;
       if (besideRobot || awayFromRobot) {
         const body = { x: 0, y: 0, yaw: 0 };
         const ctl = besideRobot ? model?.userData.robotVacuum : cleaningRobot(this, world, space.id);
-        if (robotBodyPose(ctl, Date.now(), body)) {
+        const seen = robotBodyPose(ctl, Date.now(), body) && (roomAt(world, body) ?? space);
+        if (seen && (seen.id === space.id || member.activity === "vacuum_help")) {
           robotBody = body;
+          goalSpace = seen;
           const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
           const options = { radius: residentRadius(member.kind), lamp: room.lamp, reserved: destinations(this, pending, change.id) };
-          const path = besideRobot ? routeBeside(world, space, from, body, options, member.activity === "chase_vacuum")
+          const path = besideRobot ? routeBeside(world, goalSpace, from, body, options, member.activity === "chase_vacuum")
             : routeAway(world, space, from, body, options);
           bodySpot = path?.at(-1) ?? (besideRobot ? sideSpots(body, from, bodyDistance(options.radius))[0] : null);
         }
@@ -616,7 +621,7 @@ export class SceneCharacterMethods {
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
         yaw = !sleeping && Math.hypot(dx, dz) > 0.01 ? Math.atan2(dx, dz) : furnitureYaw;
       }
-      let goal = { x: target.x + cx, y: target.z + cz, roomId: space.id };
+      let goal = { x: target.x + cx, y: target.z + cz, roomId: goalSpace.id };
       const radius = residentRadius(member.kind);
       let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
       const wantedFurniture = anchor ? furniture.id : undefined;
@@ -673,7 +678,7 @@ export class SceneCharacterMethods {
       if (!route) {
         // The spot itself is taken or closed off. Waiting is fine in the planned room, but
         // someone still elsewhere goes there and stands on the nearest free floor.
-        const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== space.id;
+        const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== goalSpace.id;
         if (built !== existing) this._disposeResident(built);
         if (existing && !elsewhere && !existing.petStep && !existing.careStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && existing.furnitureId && !existing.walk) {
@@ -686,7 +691,7 @@ export class SceneCharacterMethods {
         }
         next.delete(change.id);
         const floor = { radius, lamp: room.lamp, reserved };
-        const away = Boolean(start) && start.roomId !== space.id;
+        const away = Boolean(start) && start.roomId !== goalSpace.id;
         steps = away ? residentRoute(world, start, goal, floor) : null;
         const fallback = steps ?? residentRoute(world, null, away ? goal : start ?? goal, floor);
         if (!fallback) {

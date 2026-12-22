@@ -24,6 +24,7 @@ from . import safety
 from .apartment import (
     CeilingLight,
 )
+from .appliances import VACUUM_ACTIONS, vacuum_actions
 from .const import (
     ENTITY_LINK_DOMAINS,
     LIGHT_CONTROL_DOMAINS,
@@ -59,6 +60,7 @@ _SNAPSHOT_ATTRIBUTES = (
     "target_temp_high",
     "current_humidity",
     "hvac_action",
+    "supported_features",
 )
 
 
@@ -115,6 +117,28 @@ class LightingMixin:
             service = "unlock" if state.state in ("locked", "locking") else "lock"
         else:
             raise HomeAssistantError("invalid_entity")
+        await self._async_call_bound(domain, service, entity_id, context)
+
+    async def async_control_vacuum(
+        self, item_id: str, entity_id: str, action: str, *, context: Context
+    ) -> None:
+        """Start, pause or send home the vacuum the user sees linked to a furniture item."""
+        # The link may have changed since the user's screen was drawn.
+        if self.apartment.bindings.get(f"furniture:{item_id}") != entity_id:
+            raise HomeAssistantError("invalid_entity")
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unavailable", "unknown"):
+            raise HomeAssistantError("entity_unavailable")
+        if action not in vacuum_actions(state):
+            raise HomeAssistantError("unsupported_action")
+        await self._async_call_bound(
+            "vacuum", VACUUM_ACTIONS[action][0], entity_id, context
+        )
+
+    async def _async_call_bound(
+        self, domain: str, service: str, entity_id: str, context: Context
+    ) -> None:
+        """Call one action for a linked entity, one at a time per entity."""
         if entity_id in self._toggling_entities:
             raise HomeAssistantError("light_busy")
         self._toggling_entities.add(entity_id)

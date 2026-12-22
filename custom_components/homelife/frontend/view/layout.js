@@ -227,6 +227,9 @@ export const dioramaLayout = `
                   <button type="button" data-diorama-action="link-entity"></button>
                   <button type="button" data-diorama-action="unlink-entity" data-diorama-text="haUnlink" hidden></button>
                   <button type="button" data-diorama-action="toggle-linked" hidden></button>
+                  <button type="button" data-diorama-action="control-vacuum" data-vacuum-action="start" data-diorama-text="vacuumStart" hidden></button>
+                  <button type="button" data-diorama-action="control-vacuum" data-vacuum-action="pause" data-diorama-text="vacuumPause" hidden></button>
+                  <button type="button" data-diorama-action="control-vacuum" data-vacuum-action="return" data-diorama-text="vacuumReturn" hidden></button>
                 </div>
               </div>
               <label class="object-requestable" hidden><input type="checkbox" name="requestable"><span data-diorama-text="requestableToggle"></span></label>

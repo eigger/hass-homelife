@@ -814,8 +814,10 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
       await settings.locator(".quality-select").selectOption("high");
       assert.equal(await moriShaded(), true);
       phase = "reload";
-      await page.reload();
-      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer);
+      // The saved high quality makes the first frames slow in software WebGL, and on a busy CI runner
+      // they held the load event back for over 30 s. Only the restored renderer matters here.
+      await page.reload({ waitUntil: "commit" });
+      await page.waitForFunction(() => document.querySelector("homelife-panel")?.diorama?.renderer, null, { timeout: 90_000 });
       assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").diorama.renderer.quality), "high");
       await page.evaluate(() => { document.querySelector("homelife-card").style.display = "none"; });
       await page.waitForFunction(() => window.fixture.callbacks.size === 1);
@@ -2228,6 +2230,46 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
     }, null, { timeout: 15000 });
     const docked = await away();
     assert.ok(docked.distance < 0.02 && !docked.moving, JSON.stringify(docked));
+
+    // Later in the same clean it is in the next room, reached through the door.
+    await page.evaluate(async () => {
+      const { planCleaning, poseAt } = await import("/scene/robot-vacuum-path.js");
+      const world = window.fixture.state.apartment, plan = planCleaning(world, "f_vac"), pose = {};
+      let age = 0;
+      while (age < plan.preamble && !(poseAt(plan, age, pose).x > 3.8 && pose.cleaning)) age += 1;
+      document.querySelector("homelife-panel").diorama.renderer.robotVacuumMemory.delete("f_vac");
+      world.bindings["furniture:f_vac"] = { entity_id: "vacuum.robot", domain: "vacuum", name: "Robot", state: "cleaning", last_changed: 300, changed_age: age, actions: ["start", "pause", "return"], clean_rooms: null };
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => {
+      const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const body = renderer.furnitureGroups.get("f_vac").group.userData.robotVacuum.body;
+      return body.getWorldPosition(new body.position.constructor()).x + renderer.worldOrigin.cx > 3.3;
+    });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kitchen.png` });
+
+    // The controls sit beside the link of the selected vacuum and send one checked command.
+    await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.setEditing(true);
+      view.selectRoom("home");
+      view.itemId = "f_vac";
+      view.refresh();
+      view.find(".object-details").open = true;
+    });
+    const control = (name) => page.locator(`homelife-panel [data-vacuum-action="${name}"]`);
+    await control("pause").waitFor();
+    assert.equal(await control("start").isDisabled(), true);
+    if (process.env.SHOT) { await control("pause").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}/controls.png` }); }
+    await control("pause").click();
+    assert.deepEqual(await page.evaluate(() => window.fixture.calls.filter(({ type }) => type === "homelife/control_vacuum")),
+      [{ type: "homelife/control_vacuum", item_id: "f_vac", entity_id: "vacuum.robot", control: "pause" }]);
+    await page.evaluate(() => {
+      window.fixture.state.apartment.bindings["furniture:f_vac"].actions = ["start"];
+      window.fixture.publish();
+    });
+    await control("pause").waitFor({ state: "hidden" });
+    assert.equal(await control("start").isVisible(), true);
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

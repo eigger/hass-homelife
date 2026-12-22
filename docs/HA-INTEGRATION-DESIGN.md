@@ -240,7 +240,7 @@
 | `media_player` | 재생/일시정지, 음량 | `media_play`, `media_pause`, `volume_set` |
 | `fan` | 풍속 | `fan.set_percentage` |
 | `humidifier` | 목표 습도 | `humidifier.set_humidity` |
-| `vacuum` | 청소 시작, 일시정지, 복귀 | `vacuum.start`, `vacuum.pause`, `vacuum.return_to_base` |
+| `vacuum` ([O-10에서 구현](OBJECT-INTERACTION-ROADMAP.md#o10-vacuum-rooms)) | 청소 시작, 일시정지, 복귀 | `vacuum.start`, `vacuum.pause`, `vacuum.return_to_base` |
 
 - 서버가 `supported_features`와 범위를 다시 검사하고 사용자 컨텍스트로 호출한다. 클라이언트가 액션 이름을 보내지 않는다. 조작 종류와 값만 받아 위 표로 변환한다.
 - 슬라이더는 손을 뗄 때 한 번만 보낸다. 표시값은 HA가 알려 준 상태를 따른다.

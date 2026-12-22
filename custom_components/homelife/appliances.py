@@ -8,8 +8,15 @@ cycle is in progress" is ``running`` and only ``end`` is ``done``; anything else
 ``power_fail``, unavailable, unknown or a word nobody has heard of) is ``None``.
 """
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from collections.abc import Mapping
+
+from homeassistant.const import (
+    ATTR_SUPPORTED_FEATURES,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 RUNNING = "running"
@@ -37,7 +44,7 @@ RUNNING_STATES = frozenset(
 )
 DONE_STATES = frozenset({"end"})
 
-# A robot vacuum's ``vacuum.*`` state. Read-only: only a state that clearly says what the robot is
+# A robot vacuum's ``vacuum.*`` state. Only a state that clearly says what the robot is
 # doing is classified; anything else (unavailable, unknown, a word nobody has heard of) is ``None``.
 CLEANING = "cleaning"
 RETURNING = "returning"
@@ -82,6 +89,41 @@ def vacuum_phase(domain: str, value: str) -> str | None:
     if domain != "vacuum":
         return None
     return VACUUM_PHASES.get(value.strip().lower())
+
+
+# What the user can tell a bound vacuum to do from its object: the ``vacuum`` action to call and
+# the ``VacuumEntityFeature`` bit the vacuum needs for it.
+VACUUM_ACTIONS = {
+    "start": ("start", 8192),
+    "pause": ("pause", 4),
+    "return": ("return_to_base", 16),
+}
+
+
+def vacuum_actions(state: State | None) -> list[str]:
+    """The ``VACUUM_ACTIONS`` a bound vacuum supports; none while its state is not known."""
+    if (
+        state is None
+        or state.domain != "vacuum"
+        or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+    ):
+        return []
+    features = state.attributes.get(ATTR_SUPPORTED_FEATURES)
+    if not isinstance(features, int):
+        return []
+    return [action for action, (_, bit) in VACUUM_ACTIONS.items() if features & bit]
+
+
+def vacuum_areas(hass: HomeAssistant, entity_id: str) -> set[str]:
+    """The HA areas the user mapped to the robot's own map (vacuum entity settings).
+
+    Empty when nothing is mapped. An area without any map segment does not count.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    mapping = entry.options.get("vacuum", {}).get("area_mapping") if entry else None
+    if not isinstance(mapping, Mapping):
+        return set()
+    return {area_id for area_id, segments in mapping.items() if segments}
 
 
 def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
@@ -137,7 +179,10 @@ __all__ = [
     "ERROR",
     "IDLE",
     "RETURNING",
+    "VACUUM_ACTIONS",
     "VACUUM_PHASES",
+    "vacuum_actions",
+    "vacuum_areas",
     "vacuum_mopping",
     "vacuum_phase",
     "DOOR_OPEN_STATES",

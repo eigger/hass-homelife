@@ -141,7 +141,9 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   const phase = binding ? vacuumPhase(binding.domain, binding.state) : null;
   const stamp = binding?.last_changed ?? null;
   const mopping = Boolean(binding?.mopping);
-  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${mopping}|${robotLayoutKey(world, item.id, lamp)}`;
+  // The rooms the real robot is set up to clean in HA, or null when that is not known.
+  const allowed = binding?.clean_rooms ?? null;
+  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${mopping}|${robotLayoutKey(world, item.id, lamp, allowed)}`;
   if (ctl.synced && key === ctl.key) return;
   ctl.key = key;
   ctl.phase = phase;
@@ -164,7 +166,7 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   ctl.hold = null;
   ctl.mode = "docked";
   if (phase === "cleaning") {
-    ctl.plan = planCleaning(world, item.id, { lamp, from: away });
+    ctl.plan = planCleaning(world, item.id, { lamp, from: away, allowed });
     if (ctl.plan) ctl.mode = "cleaning";
   } else if (phase === "returning") {
     ctl.plan = planReturn(world, item.id, { lamp, from: away });
@@ -172,7 +174,7 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   } else if (binding && phase !== "docked") {
     // Paused, errored or unavailable: stop where it is. Found stopped on a fresh load, it is
     // somewhere on its cleaning path, the same for everyone.
-    const fresh = phase ? planCleaning(world, item.id, { lamp }) : null;
+    const fresh = phase ? planCleaning(world, item.id, { lamp, allowed }) : null;
     const resting = current ?? (fresh ? restingPose(fresh, { x: 0, y: 0, yaw: 0 }) : null);
     if (resting) { ctl.mode = "hold"; ctl.hold = { x: resting.x, y: resting.y, yaw: resting.yaw }; }
   }

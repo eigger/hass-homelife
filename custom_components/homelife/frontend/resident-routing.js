@@ -42,6 +42,28 @@ function intersects(a, b, box) {
   return true;
 }
 
+// Every doorway between two of ``spaces``: the plan's own doors and door openings placed on a wall
+// that another room shares.
+export function roomDoors(world, spaces) {
+  const doors = [...(world.doors ?? [])];
+  for (const opening of world.openings ?? []) {
+    if (opening.kind !== "door") continue;
+    const home = spaces.find(({ id }) => id === opening.room_id);
+    if (!home) continue;
+    const cell = wallCellOf(home, opening.side, opening.offset);
+    const horizontal = cell.axis === "horizontal";
+    const x = horizontal ? cell.along + 0.5 : cell.fixed;
+    const y = horizontal ? cell.fixed : cell.along + 0.5;
+    const other = spaces.find((room) =>
+      room.id !== home.id &&
+      (horizontal
+        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
+        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
+    if (other) doors.push({ x, y, axis: cell.axis, rooms: [home.id, other.id] });
+  }
+  return doors;
+}
+
 // Route to safe floor positions. A furniture pose is applied after arriving at
 // the edge of that piece, so the walking animation never enters its footprint.
 export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp, reserved = [], blockers = [] } = {}) {
@@ -134,22 +156,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
     return distance(start, target) < 0.001 ? [asPoint(target)] : [asPoint(start), asPoint(target)];
   }
 
-  const doors = [...(world.doors ?? [])];
-  for (const opening of world.openings ?? []) {
-    if (opening.kind !== "door") continue;
-    const graph = rooms.get(opening.room_id);
-    if (!graph) continue;
-    const cell = wallCellOf(graph.room, opening.side, opening.offset);
-    const horizontal = cell.axis === "horizontal";
-    const x = horizontal ? cell.along + 0.5 : cell.fixed;
-    const y = horizontal ? cell.fixed : cell.along + 0.5;
-    const other = [...rooms.values()].find(({ room }) =>
-      room.id !== graph.room.id &&
-      (horizontal
-        ? (y === room.y || y === room.y + room.height) && x > room.x && x < room.x + room.width
-        : (x === room.x || x === room.x + room.width) && y > room.y && y < room.y + room.height));
-    if (other) doors.push({ x, y, axis: cell.axis, rooms: [graph.room.id, other.room.id] });
-  }
+  const doors = roomDoors(world, [...rooms.values()].map(({ room }) => room));
   for (const door of doors) {
     if (door.rooms?.length !== 2 || radius + 0.02 >= DOOR_HALF_WIDTH) continue;
     const a = rooms.get(door.rooms[0]);

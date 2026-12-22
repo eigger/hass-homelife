@@ -329,6 +329,11 @@ export class ViewRefreshMethods {
       toggleBtn.hidden = !info.canToggle;
       toggleBtn.textContent = info.toggleLabel ?? "";
       toggleBtn.disabled = this.pending || Boolean(info.toggleDisabled);
+      for (const control of this.root.querySelectorAll("[data-diorama-action=control-vacuum]")) {
+        const usable = info.vacuumActions?.[control.dataset.vacuumAction];
+        control.hidden = usable === undefined;
+        control.disabled = this.pending || !usable;
+      }
     } else {
       renameForm.hidden = true;
     }
