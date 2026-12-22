@@ -146,3 +146,13 @@ test("the drink activity has a label, a thought and an emotion in both languages
     for (const key of ["act_drink", "thought_drink", "emotion_drink"]) assert.ok(messages[lang][key]?.trim(), `${lang}.${key}`);
   }
 });
+
+test("a resident is travelling only while the body is in another room than the plan", async () => {
+  const { travellingResidents } = await import("../../custom_components/homelife/frontend/resident-thought.js");
+  const world = { spaces: [{ id: "a" }, { id: "b" }], residents: [
+    { id: "far", current_room_id: "b" }, { id: "there", current_room_id: "b" }, { id: "gone", current_room_id: "x" }, { id: "unbuilt", current_room_id: "b" }] };
+  const renderer = { residentGroups: new Map([["far", { currentRoomId: "a" }], ["there", { currentRoomId: "b" }], ["gone", { currentRoomId: "a" }]]) };
+  assert.deepEqual([...travellingResidents(renderer, world)], ["far"]);
+  assert.equal(travellingResidents(null, world).size, 0);
+  assert.equal(travellingResidents(renderer, undefined).size, 0);
+});

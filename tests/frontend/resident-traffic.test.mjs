@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { BLOCKED_LIMIT } from "../../custom_components/homelife/frontend/resident-traffic.js";
 import { residentRadius, RESIDENT_GAP, residentRoute } from "../../custom_components/homelife/frontend/resident-routing.js";
 
 function scene() {
@@ -148,4 +149,75 @@ test("the camera chooses the working side on arrival and keeps it across wash st
   publish([50, 86]);
   arrive(renderer.residentGroups.get("0"));
   assert.equal(arrive(wash("hands")), Math.PI - Math.PI / 6);
+});
+
+const twoRooms = [{ id: "a", x: 0, y: 0, width: 3, height: 3 }, { id: "b", x: 3, y: 0, width: 3, height: 3 }];
+function twoRoomScene(furniture = []) {
+  const { renderer } = scene();
+  renderer.spacesById = new Map(twoRooms.map((s) => [s.id, s]));
+  const publish = (...spots) => renderer.setResidents({ id: "a", apartment: {
+    spaces: twoRooms, doors: [{ x: 3, y: 1.5, rooms: ["a", "b"] }], furniture, furniture_sizes: { block: [20, 100] },
+    residents: spots.map(([room, x, y, activity = "rest"], i) => ({
+      id: String(i), kind: "person_casual", activity, x, y, current_room_id: room })),
+  } });
+  return { renderer, publish };
+}
+
+test("someone standing in the only doorway holds a walker up for a moment, not for good", () => {
+  const { renderer, publish } = twoRoomScene();
+  publish(["a", 30, 50], ["a", 84, 50]);
+  publish(["b", 60, 50, "play"], ["a", 84, 50]);
+  const [walker, still] = renderer.residentGroups.values();
+  const spot = still.group.position.clone();
+  let frames = 0, waited = 0;
+  while (walker.walk && frames++ < 900) {
+    const before = walker.group.position.clone();
+    renderer.advanceResidentWalk(walker, 1 / 30, true);
+    if (walker.walk && before.distanceTo(walker.group.position) < 1e-9) waited += 1 / 30;
+  }
+  assert.ok(!walker.walk);
+  assert.equal(walker.currentRoomId, "b");
+  assert.ok(waited > BLOCKED_LIMIT - 0.5, "yields first");
+  assert.ok(still.group.position.equals(spot));
+});
+
+test("a plan behind a blocked door moves the resident there as a reload would", () => {
+  const { renderer, publish } = twoRoomScene([{ id: "block", kind: "block", room_id: "a", x: 88, y: 50 }]);
+  publish(["a", 30, 50]);
+  publish(["b", 60, 50, "play"]);
+  const info = renderer.residentGroups.get("0");
+  assert.equal(info.walk, null);
+  assert.equal(info.activity, "play");
+  assert.equal(info.currentRoomId, "b");
+  const { renderer: reloaded, publish: load } = twoRoomScene([{ id: "block", kind: "block", room_id: "a", x: 88, y: 50 }]);
+  load(["b", 60, 50, "play"]);
+  assert.ok(info.group.position.distanceTo(reloaded.residentGroups.get("0").group.position) < 1e-9);
+});
+
+test("a taken or closed-off spot in another room still brings the resident to that room", () => {
+  const { renderer, publish } = twoRoomScene();
+  publish(["a", 30, 50]);
+  const fixture = new THREE.Group();
+  fixture.position.set(5 - 2.5, 0, 1.5 - 2.5);
+  // Its front lies outside the room, so nobody can enter it.
+  Object.assign(fixture.userData, { residentAnchor: { x: 0, y: 0, z: 0, yaw: 0 }, showerApproach: { x: 0, z: 9 } });
+  renderer.furnitureGroups = new Map([["wc", { group: fixture }]]);
+  const plan = { id: "a", apartment: {
+    spaces: twoRooms, doors: [{ x: 3, y: 1.5, rooms: ["a", "b"] }],
+    furniture: [{ id: "wc", kind: "toilet", room_id: "b", x: 66.7, y: 50 }], furniture_sizes: { toilet: [24, 24] },
+    residents: [{ id: "0", kind: "person_casual", activity: "toilet", toilet_step: "use",
+      x: 66.7, y: 50, current_room_id: "b", furniture_id: "wc", furniture_kind: "toilet" }],
+  } };
+  renderer.setResidents(plan);
+  assert.ok(renderer.residentGroups.get("0").walk, "walks over instead of jumping");
+  // The next snapshots retry while the walk goes on.
+  for (let i = 0; i < 600 && renderer.residentGroups.get("0").walk; i++) {
+    if (i % 60 === 30) renderer.setResidents(plan);
+    renderer.advanceResidentWalk(renderer.residentGroups.get("0"), 1 / 30, true);
+  }
+  const info = renderer.residentGroups.get("0");
+  assert.ok(!info.walk);
+  assert.equal(info.currentRoomId, "b");
+  assert.equal(info.furnitureId, undefined);
+  assert.ok(info.group.visible);
 });

@@ -29,6 +29,15 @@ export function residentActivityKey(member) {
   return `act_${member?.activity}`;
 }
 
+// Residents whose body is still in another room than their plan, which changes at once.
+export function travellingResidents(renderer, world) {
+  return new Set((world?.residents ?? []).filter((member) => {
+    const room = renderer?.residentGroups?.get(member.id)?.currentRoomId;
+    return room != null && room !== member.current_room_id
+      && world.spaces?.some(({ id }) => id === member.current_room_id);
+  }).map(({ id }) => id));
+}
+
 // The stories a resident can tell about today (the backend sends only {kind, key, params}).
 export const STORY_KEYS = [
   "memory_first_snow", "memory_rain_window", "memory_tropical_night", "memory_first_music",

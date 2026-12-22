@@ -582,7 +582,7 @@ export class SceneCharacterMethods {
       }
       let goal = { x: target.x + cx, y: target.z + cz, roomId: space.id };
       const radius = residentRadius(member.kind);
-      const start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+      let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
       const wantedFurniture = anchor ? furniture.id : undefined;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture
         && Math.hypot(start.x - goal.x, start.y - goal.y) < 0.02;
@@ -612,12 +612,19 @@ export class SceneCharacterMethods {
       const reserved = claims.filter(peer => !displaced.includes(peer));
       const routeOptions = { radius, goalFurnitureId: wantedFurniture, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
       const pastRobot = awayFromRobot && bodySpot ? [{ x: robotBody.x, y: robotBody.y, radius: ROBOT_RADIUS }] : null;
-      const route = atSamePose ? [goal]
+      let route = atSamePose ? [goal]
         // A pet keeping away goes round the robot, not over it, when it can.
         : (pastRobot && residentRoute(world, start, goal, { ...routeOptions, reserved, blockers: pastRobot }))
         ?? residentRoute(world, start, goal, { ...routeOptions, reserved, departure, strictDeparture: leavingBooth })
           // The preferred side is only a preference: a pocket there must not strand the resident.
           ?? ((approach || departure) && !enteringBooth && !leavingBooth ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp, reserved }) : null);
+      if (!route && start) {
+        // Nothing leads there on foot (furniture in front of the door, a spot that got boxed in).
+        // Stand at the destination, as a reload would, rather than act in the wrong room.
+        // A destination that is itself taken or closed off still fails here.
+        route = residentRoute(world, null, goal, { ...routeOptions, reserved });
+        if (route) start = null;
+      }
       if (route) {
         for (const { id } of displaced) {
           pending.add(id);
@@ -626,9 +633,13 @@ export class SceneCharacterMethods {
       }
       let furnitureId = wantedFurniture;
       let seated = sitting;
+      let steps = route;
       if (!route) {
+        // The spot itself is taken or closed off. Waiting is fine in the planned room, but
+        // someone still elsewhere goes there and stands on the nearest free floor.
+        const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== space.id;
         if (built !== existing) this._disposeResident(built);
-        if (existing && !existing.petStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
+        if (existing && !elsewhere && !existing.petStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
@@ -638,7 +649,9 @@ export class SceneCharacterMethods {
           continue;
         }
         next.delete(change.id);
-        const fallback = residentRoute(world, null, start ?? goal, { radius, lamp: room.lamp, reserved });
+        const floor = { radius, lamp: room.lamp, reserved };
+        steps = elsewhere && start ? residentRoute(world, start, goal, floor) : null;
+        const fallback = steps ?? residentRoute(world, null, elsewhere ? goal : start ?? goal, floor);
         if (!fallback) {
           if (existing) {
             this._disposeResident(existing);
@@ -647,7 +660,7 @@ export class SceneCharacterMethods {
           continue;
         }
         next.set(change.id, {});
-        goal = fallback[0];
+        goal = fallback.at(-1);
         target.y = 0;
         furnitureId = undefined;
         seated = false;
@@ -787,17 +800,20 @@ export class SceneCharacterMethods {
       // new route, but keep the gait and forward speed for the same destination.
       const previousWalk = existing?.walk;
       built.routeOptions = routeOptions;
-      built.walk = start && route?.length > 1 ? { points: route, index: 0, goal } : null;
+      built.walk = start && steps?.length > 1 ? { points: steps, index: 0, goal } : null;
       if (built.walk && previousWalk && !previousWalk.cleaning) {
         built.gaitPhase = existing.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
             Math.hypot(previousWalk.goal.x - goal.x, previousWalk.goal.y - goal.y) < 0.02) {
           built.walk.speed = previousWalk.speed;
+          // Re-planning the same trip does not restart the wait behind someone.
+          built.walk.blocked = previousWalk.blocked;
+          built.walk.passing = previousWalk.passing;
         }
       }
       built.arrivalTurning = false;
       built.arrivalPose = null;
-      const initial = built.walk ? (start.furnitureId ? route[0] : start) : goal;
+      const initial = built.walk ? (start.furnitureId ? steps[0] : start) : goal;
       built.currentRoomId = initial.roomId;
       built.group.position.set(initial.x - cx, built.walk ? 0.02 : built.baseY, initial.y - cz);
       built.finalRotation = yaw;
