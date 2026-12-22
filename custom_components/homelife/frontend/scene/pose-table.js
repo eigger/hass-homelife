@@ -1169,7 +1169,7 @@ export const POSES = {
     pose: pose([-0.04, 0, 0], [-0.08, 0, 0.1], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8], { kneel: true }),
     prop: { hand: null, offset: [0, 0.224, 0.112], lowered: [0, 0.18, 0.125] },
     reach: [{ hand: 1, on: "prop", at: [0.028, -0.006, -0.004] }, { hand: 0, on: "prop", at: [-0.028, -0.006, -0.004] }],
-    cycle: { beats: [["reach", 0.9], ["munch", 2.2], ["settle", 0.9], ["look_up", 1.1], ["hold", 0.7]] },
+    cycle: { beats: [["reach", 0.9], ["munch", 2.2], ["look_up", 1.1], ["settle", 0.9], ["hold", 0.7]] },
     glad: true,
     simple: simple(0.1, both(-1.2), both(0.08), { rate: 5, busy: true, prop: { at: [0, 0.2, 0.13] } }),
   },
