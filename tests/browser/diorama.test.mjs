@@ -2912,22 +2912,33 @@ test("a jar is opened, left open and covered again without building the room ane
           keeper: renderer.residentGroups.get("keeper"), model: renderer.furnitureGroups.get("jars")?.group }));
         // Where the lid is: 0 on the jar, 1 beside it.
         window.lid = (model) => { const { lid, shut, aside } = model.userData.jangdok; return lid.position.distanceTo(shut) / aside.distanceTo(shut); };
+        // Shows a step and notes the lid in every frame until the keeper is there. It starts in the
+        // same task as the step, so a slow machine cannot finish the walk before the first look.
+        window.showAndWatch = (step, open) => {
+          window.show(step, open);
+          window.onTheWay = window.views().map(() => []);
+          const look = () => {
+            const walking = window.views().map(({ keeper, model }, i) => keeper.walk && window.onTheWay[i].push(window.lid(model)));
+            if (walking.some(Boolean)) requestAnimationFrame(look);
+          };
+          look();
+        };
         window.show(null, false, 80, 85);
       });
       const settled = (step, at, tool) => page.waitForFunction(([step, at, tool]) => window.views().every(({ keeper, model }) => model && keeper && !keeper.walk && !keeper.arrivalTurning
         && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: 15000 });
       await settled(null, 0, false);
-      await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.show("check_jars", true); });
-      // The lid waits for whoever is still on the way.
-      const early = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
-      assert.ok(early.length && early.every((at) => at === 0), JSON.stringify(early));
+      await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.showAndWatch("check_jars", true); });
       await settled("check_jars", 1, true);
+      // The lid waited for whoever was still on the way, on panel and card.
+      const early = await page.evaluate(() => window.onTheWay);
+      assert.ok(early.every((seen) => seen.length && seen.every((at) => at === 0)), JSON.stringify(early));
       await page.evaluate(() => window.show(null, true, 80, 85));
       await settled(null, 1, false);
-      await page.evaluate(() => window.show("cover_jars", false));
-      const waiting = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
-      assert.ok(waiting.length && waiting.every((at) => Math.abs(at - 1) < 1e-6), JSON.stringify(waiting));
+      await page.evaluate(() => window.showAndWatch("cover_jars", false));
       await settled("cover_jars", 0, false);
+      const waiting = await page.evaluate(() => window.onTheWay);
+      assert.ok(waiting.every((seen) => seen.length && seen.every((at) => Math.abs(at - 1) < 1e-6)), JSON.stringify(waiting));
       assert.ok(await page.evaluate(() => window.views().every(({ model }, i) => model === window.models[i])), "the room was built again");
       assert.deepEqual(errors, []);
       await page.close();
