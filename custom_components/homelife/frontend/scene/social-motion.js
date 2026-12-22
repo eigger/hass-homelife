@@ -1,5 +1,5 @@
-// Meals and tea for two, talk, stroking a pet and feelings of clay people (ACT-37..46), and a pet
-// at its bowl. Every pose is a function of the scene clock and the residents' phases, so the same
+// Meals and tea for two, talk, stroking a pet and feelings of clay people (ACT-37..46), a pet at its
+// bowl, and what people do about a device or a window beside them (ACT-47..52). Every pose is a function of the scene clock and the residents' phases, so the same
 // inputs give the same picture. Partners share one clock: the sum of both phases is the same
 // number seen from either side. Positions are in resident units (+z in front, y up from the feet).
 import * as THREE from "../vendor/three.module.min.js";
@@ -424,8 +424,118 @@ function sigh(rig, t, sitting) {
   }
 }
 
+// ------------------------------------------------------------------ ACT-47
+// Facing a fan or an air conditioner: chin up, arms a little open, then the hair is brushed back.
+function breeze(rig, t, sitting) {
+  const open = pulse(t, 0.2, 1.3, 4.6, 5.7), brush = pulse(t, 5.9, 6.7, 8.7, 9.5);
+  const sway = Math.sin(t * Math.PI * 2 / 5);
+  rig.spine.rotation.set(-0.09 * open, 0, 0.03 * sway);
+  rig.head.rotation.x += -0.22 * open + 0.06 * brush;
+  rig.head.rotation.z += 0.05 * sway - 0.1 * brush;
+  eyelids(rig, 1 - 0.7 * open - 0.25 * brush);
+  mouth(rig, 1 + 0.2 * open, 1);
+  bring(rig, 0, sitting, -0.124, 0.18 + 0.006 * sway, 0.034, open);
+  if (t < 5.8) bring(rig, 1, sitting, 0.124, 0.18 - 0.006 * sway, 0.034, open);
+  else {
+    const back = 0.5 - 0.5 * Math.cos((t - 6.7) * Math.PI * 2);
+    bringToHead(rig, 1, sitting, 0.092, -0.034 - 0.014 * back, 0.074 - 0.02 * back, brush);
+  }
+}
+
+// ------------------------------------------------------------------ ACT-48
+// Ten beats to a round: the hips and the hands swing along, then a few claps on the beat.
+const BEAT = 0.8;
+function groove(rig, t, sitting) {
+  const swing = Math.sin(t * Math.PI / BEAT), beat = Math.cos(t * Math.PI * 2 / BEAT);
+  const clap = pulse(t, 4.4, 5, 7, 7.6);
+  if (!sitting) shiftWeight(rig, 0.9 * swing);
+  rig.spine.rotation.x = 0.04 + 0.02 * beat;
+  rig.spine.rotation.y = 0.12 * swing * (1 - clap);
+  rig.head.rotation.x += 0.09 * beat;
+  rig.head.rotation.z += 0.09 * swing;
+  mouth(rig, 1.2, 1.15);
+  const open = 0.5 - 0.5 * beat;
+  for (let hand = 0; hand < 2; hand++) {
+    const s = side(hand), x = rig.pelvis.position.x;
+    goal.set(s * 0.078 + x, 0.196 + 0.022 * s * swing, 0.078)
+      .lerp(point.set(s * (0.015 + 0.032 * open) + x, 0.222, 0.074), clap);
+    reach(rig, hand, goal);
+  }
+}
+
+// ------------------------------------------------------------------ ACT-49
+// The eyes stay on the robot vacuum's body while it drives; without one in the scene they sweep the
+// floor. Straight behind the resident the look fades out, so it never snaps from side to side.
+function follow(rig, t, sitting, furniture) {
+  const body = furniture?.userData.contacts?.top?.node;
+  let yaw = 0.6 * Math.sin(t * Math.PI / 4), pitch = 0.26;
+  if (body) {
+    body.updateWorldMatrix(true, false);
+    rig.root.updateWorldMatrix(true, false);
+    rig.root.worldToLocal(body.getWorldPosition(goal));
+    const angle = Math.atan2(goal.x, goal.z);
+    yaw = Math.max(-1.2, Math.min(1.2, angle)) * (1 - ramp(Math.abs(angle), 1.7, 2.9));
+    pitch = Math.max(0.12, Math.min(0.42, Math.atan2(0.2, Math.hypot(goal.x, goal.z))));
+  }
+  const think = pulse(t, 4.2, 5, 6.8, 7.6);
+  rig.spine.rotation.set(0.08 + 0.04 * think, 0.35 * yaw, 0);
+  rig.head.rotation.x += pitch;
+  rig.head.rotation.y = 0.65 * yaw;
+  rig.head.rotation.z += 0.08 * think;
+  bringToHead(rig, 1, sitting, 0.026, -0.09, 0.112, think);
+  reach(rig, 0, loose(rig, 0, sitting, goal));
+}
+
+// ------------------------------------------------------------------ ACT-50
+// Two deep breaths of fresh air: the arms open and the chest rises, then everything sinks again.
+function inhale(rig, t, sitting) {
+  const air = pulse(t, 0.4, 2, 2.6, 4.2) + pulse(t, 4.9, 6.5, 7.1, 8.7);
+  const out = pulse(t, 2.7, 3.1, 3.7, 4.2) + pulse(t, 7.2, 7.6, 8.2, 8.7);
+  rig.spine.rotation.set(0.05 - 0.15 * air, 0, 0);
+  rig.head.rotation.x += 0.04 - 0.22 * air;
+  eyelids(rig, 1 - 0.85 * air);
+  mouth(rig, 1 - 0.3 * out, 1 + 0.3 * out);
+  for (let hand = 0; hand < 2; hand++) bring(rig, hand, sitting, side(hand) * 0.13, 0.205, 0.036, air);
+}
+
+// ------------------------------------------------------------------ ACT-51
+// Looking out: the gaze wanders along the view, the weight changes over, and a hand shades the eyes.
+function gaze(rig, t, sitting) {
+  const look = pulse(t, 0.3, 1.5, 2.6, 3.6) - pulse(t, 3.4, 4.6, 5.8, 6.8), shade = pulse(t, 8, 8.9, 11.6, 12.6);
+  if (!sitting) shiftWeight(rig, pulse(t, 1, 2.2, 6, 7.2));
+  rig.spine.rotation.x = 0.03 + 0.09 * shade;
+  rig.spine.rotation.y = 0.1 * look;
+  rig.head.rotation.x -= 0.06;
+  rig.head.rotation.y += 0.38 * look + 0.2 * shade * Math.sin((t - 8) * 1.6);
+  eyelids(rig, 1 - 0.3 * shade);
+  bringToHead(rig, 1, sitting, 0.084, -0.028, 0.08, shade);
+  reach(rig, 0, loose(rig, 0, sitting, goal));
+}
+
+// ------------------------------------------------------------------ ACT-52
+// Palms held out to the heater, then rubbed together and held out again.
+function warm(rig, t) {
+  const rub = pulse(t, 3.6, 4.3, 6.4, 7.1);
+  const slide = Math.sin(t * 12) * 0.015 * rub, drift = Math.sin(t * Math.PI / 2) * (1 - rub);
+  rig.spine.rotation.set(0.17 - 0.05 * rub, 0, 0.02 * drift);
+  rig.head.rotation.x += 0.16 + 0.08 * rub;
+  rig.head.rotation.z += 0.05 * drift;
+  eyelids(rig, 0.75);
+  mouth(rig, 1.15, 1);
+  for (let hand = 0; hand < 2; hand++) {
+    const s = side(hand);
+    goal.set(s * 0.042, 0.202 + s * 0.008 * drift, 0.1)
+      .lerp(point.set(s * 0.017, 0.21 + s * slide, 0.092 + s * slide * 0.6), rub);
+    reach(rig, hand, goal);
+  }
+}
+
 // ------------------------------------------------------------------ entry points
-const FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", shared_win: "win", shared_lose: "lose", rest: "idle", "": "idle" };
+const FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", shared_win: "win", shared_lose: "lose", rest: "idle", "": "idle",
+  airflow: "breeze", music: "groove", vacuum: "follow", fresh_air: "inhale", window: "gaze", warm_hands: "warm" };
+// What people do about something beside them: the act, its cycle and the moment reduced motion holds.
+// Warm hands have their still pose in the pose table.
+const REACTIONS = { breeze: [breeze, 10, 3], groove: [groove, 8, 0.4], follow: [follow, 8, 0], inhale: [inhale, 9, 2.3], gaze: [gaze, 14, 10], warm: [warm, 8, null] };
 
 // The pose this resident acts out itself now, or null. `quiet` (a greeting) and reactions keep the
 // hands free for the answer.
@@ -438,7 +548,15 @@ export function socialPose(rig, activity, { active, quiet, arriving, reaction, s
   return kind === "idle" && sitting ? null : kind;
 }
 
-export function poseSocial(rig, kind, { motion, time, phase, sitting, speaking, personality }) {
+export function poseSocial(rig, kind, { motion, time, phase, sitting, speaking, personality, furniture = null }) {
+  const reaction = REACTIONS[kind];
+  if (reaction) {
+    const [act, cycle, still] = reaction;
+    if (!motion && still === null) return;
+    rig.head.rotation.x = rig.head.rotation.z = 0;
+    act(rig, motion ? own(time, phase, cycle) : still, sitting, furniture);
+    return;
+  }
   // Feelings bring their own head; talk and idle add to where it already looks.
   if (kind !== "talk" && kind !== "idle" && (motion || kind === "cold" || kind === "tired")) rig.head.rotation.x = rig.head.rotation.z = 0;
   if (kind === "stroke") stroke(rig, rig.strokePet, motion, time);

@@ -366,7 +366,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
-  if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality });
+  if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality, furniture: station });
   if (rig.spine) rig.choreReady = null;
   if (job && !focused && (active || rig.prop?.visible)) {
     // Busy hands keep on through a greeting, except that a sweeper waves with the free one.

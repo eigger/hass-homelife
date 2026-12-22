@@ -756,7 +756,7 @@ export class SceneCharacterMethods {
       built.reaction = member.player?.reaction ?? null;
       // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
       // real machine keeps its door shut.
-      built.nearbyId = !anchor && furniture && ((member.activity === "water_plant" && furniture.kind === "plant") ||
+      built.nearbyId = !anchor && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (member.activity === "water_plant" && furniture.kind === "plant") ||
         (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";

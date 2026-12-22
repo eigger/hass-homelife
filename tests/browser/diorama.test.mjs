@@ -3843,6 +3843,12 @@ test("partners, talk, pets and feelings reach the panel and the card", async () 
       [null, null, [{ id: "a", activity: "cold_rest" }], [2, 7]],
       [null, null, [{ id: "a", activity: "tired_rest" }], [0.3, 6.7]],
       [null, null, [{ id: "a", activity: "rest" }], [3, 7.5]],
+      ["fan", [14, 14], [{ id: "a", activity: "airflow", ...at("fan") }], [3, 7.7]],
+      ["speaker", [14, 14], [{ id: "a", activity: "music", ...at("speaker") }], [0.4, 1.2]],
+      ["robot_vacuum", [14, 14], [{ id: "a", activity: "vacuum", ...at("robot_vacuum") }], [1, 6]],
+      ["air_purifier", [14, 14], [{ id: "a", activity: "fresh_air", ...at("air_purifier") }], [0.2, 2.3]],
+      ["heater", [14, 14], [{ id: "a", activity: "warm_hands", ...at("heater") }], [1, 5]],
+      [null, null, [{ id: "a", activity: "window" }], [3, 10]],
     ];
     for (const [kind, size, people, times] of cases) {
       await page.evaluate(([kind, size, people]) => {
@@ -3868,7 +3874,7 @@ test("partners, talk, pets and feelings reach the panel and the card", async () 
           for (const actor of actors) actor.idlePhase = 0;
           const look = ({ group }) => {
             const rig = group.userData.rig, head = rig.petPose?.head ?? rig.head;
-            return { role: rig.pairRole, social: rig.social, speaking: rig.speaking, away: rig.lookYaw, toast: rig.cupToast,
+            return { watched: Boolean(r._reachFurniture(r.residentGroups.get(ids[0]))?.userData.contacts?.top), role: rig.pairRole, social: rig.social, speaking: rig.speaking, away: rig.lookYaw, toast: rig.cupToast,
               talk: rig.mealTalk, tip: rig.cupTip, tongue: Boolean(rig.tongue?.visible), breath: Boolean(rig.breath?.visible),
               head: [...head.rotation.toArray().slice(0, 3), head.position.y], hands: (rig.hands ?? []).map((hand) =>
                 group.worldToLocal(hand.getWorldPosition(group.position.clone())).toArray()) };
@@ -3899,10 +3905,19 @@ test("partners, talk, pets and feelings reach the panel and the card", async () 
         } else if (kind === "dog_cushion") {
           assert.equal(a.social, "stroke", label);
           assert.ok(Math.hypot(...a.hands[1].map((v, i) => v - a2.hands[1][i])) > 0.03, label);
+        } else if (kind === "robot_vacuum") {
+          assert.equal(a.social, "follow", label);
+          assert.ok(a.watched, label);
+        } else if (kind === "heater") {
+          assert.equal(a.social, "warm", label);
+          // Held out side by side, then rubbed together.
+          const apart = ({ hands }) => hands[1][0] - hands[0][0];
+          assert.ok(apart(a) > apart(a2) + 0.03, label);
         } else if (kind === "pet_bowl") {
           assert.ok(!a.tongue && a2.tongue && a2.head[3] > a.head[3] + 0.05, label);
         } else {
-          assert.equal(a.social, { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", rest: "idle" }[activity], label);
+          assert.equal(a.social, { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", rest: "idle",
+            airflow: "breeze", music: "groove", vacuum: "follow", fresh_air: "inhale", window: "gaze" }[activity], label);
           assert.equal(a2.breath, activity === "cold_rest", label);
           assert.ok(Math.max(...a.head.map((v, i) => Math.abs(v - a2.head[i]))) > 0.08, label);
         }
