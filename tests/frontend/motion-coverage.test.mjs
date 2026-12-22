@@ -48,7 +48,6 @@ const MOVES = 0.25;
 
 // Known gaps and the item of docs/RESIDENT-ACTION-DESIGN.md that closes each one.
 const GAPS = {
-  load_dishwasher: "ACT-56", unload_dishes: "ACT-57", unload_laundry: "ACT-58", watch_machine: "ACT-59",
   admire: "ACT-60", household_admire: "ACT-60", household_fish: "ACT-61", check_mail: "ACT-62", check_batteries: "ACT-63",
   household_collect: "ACT-64", household_choose_outfit: "ACT-65", household_clean_tank: "ACT-66",
   shared_think: "ACT-67", shared_console: "ACT-68", shared_clear: "ACT-69",

@@ -310,7 +310,7 @@ export class SceneFurnitureMethods {
         g.add(drum);
         const pile = addDoorLoad(this, g, 0.29, 0.262, 0.11);
         for (const cloth of pile.children) cloth.scale.z = 0.25;
-        g.userData.contacts = { washer: { model: g, door, pile, drum: [0, 0.31, 0.27], knob: [-0.29, 0, 0.03] } };
+        g.userData.contacts = { glass: [0, 0.31, 0.29], washer: { model: g, door, pile, drum: [0, 0.31, 0.27], knob: [-0.29, 0, 0.03] } };
         // The door glass tints, a status light glows and a load shows while a bound cycle runs.
         const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
         const glassDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16), glassMat);
@@ -321,6 +321,7 @@ export class SceneFurnitureMethods {
         const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
         this._addBox(g, 0.05, 0.016, 0.01, 0.17, 0.59, 0.277, ledMat, false, false);
         const load = addDoorLoad(this, g, 0.31, 0.294, 0.11);
+        g.userData.contacts.washer.load = load;
         liveTarget = { kind: "appliance", ledMat, glassMat, load, rotatingLoad: true };
         g.scale.set(targetW / 0.58, 1, targetD / 0.56);
       }

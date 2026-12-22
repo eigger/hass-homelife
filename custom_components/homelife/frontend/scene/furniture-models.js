@@ -1412,7 +1412,7 @@ function buildChargingStation(ctx, g, targetW, targetD, ghost) {
 // Household appliances (O-11b). Each has a status light, a door glass that tints while a cycle
 // runs and a small "load" (clothes or plates) that shows behind it only then; the scene drives
 // them with applyAppliancePhase() from the bound entity. Nothing here is ever switched by a
-// resident. The washer keeps its inline model in furniture.js and shares addDoorLoad.
+// resident; hands only open the drawn door, and never while a cycle runs (ACT-56..58). The washer keeps its inline model in furniture.js and shares addDoorLoad.
 export function addDoorLoad(ctx, parent, y, z, radius) {
   const load = new THREE.Group();
   load.visible = false;
@@ -1453,37 +1453,66 @@ function buildDryer(ctx, g, targetW, targetD, ghost) {
   for (let i = -2; i <= 2; i++) ctx._addBox(g, 0.05, 0.008, 0.006, i * 0.07, 0.07, 0.262, ctx.kit.matMetalDark, false, false);
   const load = addDoorLoad(ctx, g, 0.3, 0.294, 0.12);
   return {
+    contacts: { glass: [0, 0.3, 0.29] },
     liveTarget: { kind: "appliance", ledMat, glassMat, load, rotatingLoad: true },
     height: 0.68,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
   };
 }
 
+const RACK_IN = 0.12;
 function buildDishwasher(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.58, 0.54, 0, 0, 0.62);
   ctx._addRoundedBox(g, 0.5, 0.62, 0.46, 0, 0.31, 0, ctx.kit.matStainless, 0.035);
   ctx._addBox(g, 0.5, 0.02, 0.466, 0, 0.62, 0, ctx.kit.matMetalDark);
-  ctx._addRoundedBox(g, 0.36, 0.022, 0.026, 0, 0.5, 0.245, ctx.kit.matMetalDark, 0.008);
   const ledMat = applianceLight(ctx, g, 0.16, 0.575, 0.236);
+  // The door folds down on its lower edge over a dark tub (ACT-56, ACT-57).
+  ctx._addBox(g, 0.42, 0.23, 0.004, 0, 0.29, 0.231, ctx._stdMat("#26303a", 0.9), false, false);
+  const door = new THREE.Group();
+  door.position.set(0, 0.17, 0.236);
+  g.add(door);
+  ctx._addRoundedBox(door, 0.46, 0.24, 0.02, 0, 0.12, 0, ctx._stdMat("#dfe5e8", 0.4), 0.008);
+  ctx._addRoundedBox(door, 0.36, 0.02, 0.026, 0, 0.214, 0.018, ctx.kit.matMetalDark, 0.008);
   const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
-  const window = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.012), glassMat);
-  window.position.set(0, 0.3, 0.236);
-  g.add(window);
+  const window = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.155, 0.012), glassMat);
+  window.position.set(0, 0.105, 0.007);
+  door.add(window);
+  // The rack rides out over the open door. Its plates are the ones put in or taken out by hand.
+  const rack = new THREE.Group();
+  rack.position.set(0, 0.195, RACK_IN);
+  rack.visible = false;
+  g.add(rack);
+  for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.3, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
+  for (let i = -2; i <= 2; i++) ctx._addBox(rack, 0.006, 0.03, 0.14, i * 0.066, 0.015, 0, ctx.kit.matMetalDark, false, false);
+  // On the side of the right hand; the left one keeps the pile over the other half.
+  const slots = [-0.128, -0.09, -0.052, -0.014].map((x) => [x, 0.085, 0]);
+  const plates = slots.map((at) => {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.012, 18), ctx._stdMat("#f4efe6", 0.4));
+    plate.rotation.z = Math.PI / 2;
+    plate.position.fromArray(at);
+    plate.visible = false;
+    rack.add(plate);
+    return plate;
+  });
   // The plates behind the window: a rack of upright discs.
   const load = new THREE.Group();
   load.visible = false;
   for (let i = -2; i <= 2; i++) {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.008, 14), ctx._stdMat("#f4efe6", 0.4));
     plate.rotation.z = Math.PI / 2;
-    plate.position.set(i * 0.055, 0.3, 0.245);
+    plate.position.set(i * 0.055, 0.105, 0.009);
     plate.castShadow = false;
     load.add(plate);
   }
-  g.add(load);
+  door.add(load);
   return {
     liveTarget: { kind: "appliance", ledMat, glassMat, load },
     height: 0.62,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
+    contacts: {
+      glass: [0, 0.275, 0.25],
+      dishes: { model: g, door, rack, plates, slots, load, handle: [-0.12, 0.214, 0.034], rim: [-0.12, 0.045, 0.075], in: RACK_IN, out: 0.39 },
+    },
   };
 }
 

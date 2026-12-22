@@ -3702,6 +3702,60 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
   }
 });
 
+test("appliances open for the hands, stay shut while they run and are watched", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const work = async (id, kind, size, activity, state) => {
+      await page.evaluate(([id, kind, size, activity, state]) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [{ id: "machine", room_id: "home", kind, x: 50, y: 30 }];
+        world.furniture_sizes[kind] = size;
+        world.bindings = state ? { "furniture:machine": { entity_id: "sensor.machine", domain: "sensor", name: "Machine", state } } : {};
+        world.residents = [{ id, name: "Dae", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
+          furniture_id: "machine", furniture_kind: kind, x: 50, y: 56, player: { bond: 0, can_interact: true } }];
+        window.fixture.publish();
+      }, [id, kind, size, activity, state]);
+      await settled(page, id);
+      return page.evaluate(id => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id), rig = actor.group.userData.rig;
+        actor.idlePhase = 0;
+        const model = r.furnitureGroups.get("machine").group;
+        const { dishes, washer } = model.userData.contacts;
+        return [1200, 1202, 1204.2, 1205.95].map(time => {
+          r.render(time * 1000, 0.016, true);
+          r.render(time * 1000 + 1, 0.001, true);
+          return {
+            door: (dishes ?? washer).door.rotation[dishes ? "x" : "y"], spine: rig.spine.rotation.x, yaw: rig.head.rotation.y,
+            plates: dishes?.plates.filter(plate => plate.visible).length,
+          };
+        });
+      }, id);
+    };
+    const load = await work("load", "dishwasher", [20, 20], "load_dishwasher", null);
+    assert.ok(load[0].door < 0.05 && load[1].door > 1.5 && load[2].door > 1.5 && load[3].door < 0.05, JSON.stringify(load));
+    assert.ok(load[2].plates === load[1].plates + 2);
+    const unload = await work("unload", "dishwasher", [20, 20], "unload_dishes", "end");
+    assert.ok(unload[1].door > 1.5 && unload[2].plates === unload[1].plates - 1 && unload[3].door < 0.05, JSON.stringify(unload));
+    const busy = await work("busy", "dishwasher", [20, 20], "load_dishwasher", "running");
+    assert.ok(busy.every(({ door }) => door === 0), JSON.stringify(busy));
+    const clothes = await work("clothes", "washer", [22, 22], "unload_laundry", "end");
+    assert.ok(clothes[1].door > 1.8 && clothes[3].door < 0.05, JSON.stringify(clothes));
+    const watched = await work("watch", "washer", [22, 22], "watch_machine", "running");
+    assert.ok(watched.every(({ door, spine }) => door === 0 && spine > 0.3) && watched[2].spine > watched[1].spine + 0.05, JSON.stringify(watched));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
