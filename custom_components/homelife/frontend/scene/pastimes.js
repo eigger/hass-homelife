@@ -75,9 +75,10 @@ function telescope(ctx, group, w, d, data) {
     if (side > 0) data.knob = grip;
   }
   // Stars that show over the telescope while somebody has one in sight.
-  const stars = data.stars = new THREE.Group();
+  // They stay within the footprint, which is measured with hidden parts too.
+  const stars = data.stars = new THREE.Group(), reach = Math.min(1, w / 0.34);
   for (const [x, y, z, r] of [[-0.13, 0, 0, 0.02], [0.02, 0.07, -0.05, 0.028], [0.15, 0.01, 0.02, 0.018]]) {
-    add(new THREE.OctahedronGeometry(r), "#ffd766", x, y, z, stars).scale.z = 0.5;
+    add(new THREE.OctahedronGeometry(r), "#ffd766", x * reach, y, z, stars).scale.z = 0.5;
   }
   stars.position.set(0, 0.96, -0.12);
   stars.visible = false;

@@ -147,6 +147,7 @@ def test_stars_need_darkness_and_open_sky():
         (19, None, False),
         (22, "rainy", False),
         (22, "cloudy", False),
+        (22, "windy-variant", False),
     ):
         assert _stars_out(hour, weather) is out
 

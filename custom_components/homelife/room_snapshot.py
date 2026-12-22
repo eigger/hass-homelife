@@ -448,7 +448,13 @@ HUMAN_LEISURE_SCHEDULE = {
     "camera": {5: "frame_shot", 6: "take_photo", 7: "check_photo"},
 }
 # Weather that hides the stars. Unknown weather counts as a clear sky.
-STARLESS_WEATHER = (*feelings.WET_WEATHER, "cloudy", "fog", "lightning")
+STARLESS_WEATHER = (
+    *feelings.WET_WEATHER,
+    "cloudy",
+    "windy-variant",
+    "fog",
+    "lightning",
+)
 
 
 def _stars_out(hour: int, weather: str | None) -> bool:
