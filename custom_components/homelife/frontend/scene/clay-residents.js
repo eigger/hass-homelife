@@ -1174,6 +1174,8 @@ export function buildClayPet(ctx, g, kind, accentColor, x, z) {
       lines.push(curveGeo([a, c, b], whisker.r));
     }
   }
+  // Where a tongue comes out (social-motion.js), in the head's frame.
+  head.userData.contacts = { mouth: on(0, my - 0.004).map((v) => v * HEAD_SCALE) };
   face.add(new THREE.Mesh(wrap(mergeData(lines)), plainMat(ctx, "#4a3330", 0.6)));
 
   const tailPivot = new THREE.Group();

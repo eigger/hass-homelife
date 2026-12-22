@@ -2,6 +2,8 @@ import * as THREE from "../vendor/three.module.min.js";
 import { reachArm } from "./arm-ik.js";
 import { attachProp } from "./character-rig.js";
 
+// Held out to a friend across the table before the first sip.
+const TOAST = new THREE.Vector3(0.036, 0.246, 0.134);
 const target = new THREE.Vector3(), grip = new THREE.Vector3(), rest = new THREE.Vector3();
 const rotation = new THREE.Quaternion(), rootRotation = new THREE.Quaternion();
 const angles = new THREE.Euler(0, 0, 0, "YXZ");
@@ -46,7 +48,11 @@ export function poseCup(rig, beat, coffee, filling, spout) {
     target.sub(grip.fromArray(data.contacts.rim).applyQuaternion(rotation));
     target.z += gap + (blow ? Math.sin(beat.u * Math.PI) * 0.004 : 0);
     target.lerp(rest, 1 - lift);
-  } else target.copy(rest);
+  } else {
+    target.copy(rest).lerp(TOAST, rig.cupToast);
+    head.rotation.x -= 0.1 * rig.cupToast;
+    rig.spine.rotation.x += 0.06 * rig.cupToast;
+  }
   rotation.setFromEuler(angles.set(rig.cupTip, rig.cupYaw, 0));
   target.add(grip.fromArray(data.contacts.grip).applyQuaternion(rotation));
   reachArm(rig, 1, root.localToWorld(target));

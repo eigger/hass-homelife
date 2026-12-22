@@ -17,6 +17,7 @@ import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
 import { applyCharacterMotion, idleBreath } from "../character-motion.js";
 import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
+import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
 import { smoothProgress } from "./resident-animation.js";
@@ -421,6 +422,7 @@ export class SceneCameraRenderMethods {
       const rig = group.userData.rig;
       if (rig?.spine) rig.parcelBox = rig.parcelPose === "open" && this.parcel ? this.parcel : null;
     }
+    linkPartners(this.residentGroups);
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig, info);
@@ -468,7 +470,7 @@ export class SceneCameraRenderMethods {
         const pause = ((selected || greeting) && Boolean(resting))
           || (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
           || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));
-        applyCharacterMotion(rig, { focused: pause, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+        applyCharacterMotion(rig, { focused: pause, quiet: greeting, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
         blendPose(rig, info, t, info.sleeping || curledAfterCircle);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {

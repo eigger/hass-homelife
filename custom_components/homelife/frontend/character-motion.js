@@ -6,6 +6,7 @@ import { choreOf, chorePropShown, poseChore, poseParcel } from "./scene/chore-mo
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
+import { listenNod, mealTogether, poseEating, poseSocial, poseTableTalk, resetFace, socialPose, teaTogether } from "./scene/social-motion.js";
 
 // The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
 function simpleWave(spec, index, live, time, phase) {
@@ -29,9 +30,12 @@ export function idleBreath(time, phase = 0, hopping = false) {
 }
 
 // Update existing joints only; no allocations, timers, or independent animation loop.
-export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false } = {}) {
+export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;
   if (rig.drops) rig.drops.visible = false;
+  if (rig.breath) rig.breath.visible = false;
+  if (rig.tongue) rig.tongue.visible = false;
+  resetFace(rig);
   if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
@@ -56,13 +60,19 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
   if (rig.stool) rig.stool.visible = !walking;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
-  const speaking = active && rig.talking && motion && (rig.lineSpeaker ?? Math.sin(time * 1.7 + rig.speakerOffset) > 0);
+  // Without a spoken line the two take turns, four seconds each (the length of a line). Nobody
+  // talks to a friend who is still on the way.
+  const talking = active && rig.talking && !rig.peerAway && motion;
+  const speaking = talking && (rig.lineSpeaker ?? Math.sin(time * Math.PI / 4 + rig.speakerOffset) > 0);
+  rig.speaking = talking ? speaking : null;
+  const social = articulated && !ballStep ? socialPose(rig, activity, { active, quiet, arriving, reaction, sitting }) : null;
+  rig.social = social;
   const idleTime = ((time + phase * 2.7) % 19 + 19) % 19;
-  const idle = motion && active && !sitting && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
+  const idle = motion && active && !sitting && social !== "idle" && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
     ? Math.sin(idleTime * Math.PI / 3) : 0;
   const direction = focused ? focusYaw : active ? (rig.lookYaw || 0) + idle * (personality === "playful" ? 0.3 : 0.18) : 0;
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
-  const nod = speaking ? (personality === "social" ? 0.16 : 0.1) * Math.sin(time * 6) : 0;
+  const nod = speaking ? (personality === "social" ? 0.16 : 0.1) * Math.sin(time * 6) : talking ? listenNod(time) : 0;
   const computing = activity === "computer";
   // Playing with a toy ball: a dog chases it and brings it back in its mouth, a pet alone nudges it
   // along with its nose; a person throws it with a raised arm and then waits with a hand out.
@@ -107,6 +117,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     if (rig.pelvisY !== undefined) rig.pelvis.position.y = rig.pelvisY;
     for (const [index, arm] of rig.arms.entries()) arm.rotation.z = rig.restSplay?.[index] ?? arm.rotation.z;
     rig.spine.rotation.set(0, 0, 0);
+    for (const leg of rig.legs) leg.rotation.z = 0;
     for (const knee of rig.knees) knee.rotation.x = 0;
     for (const elbow of rig.elbows) elbow.rotation.x = 0;
   }
@@ -282,9 +293,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         // Looking back over the shoulder at the spot it is turning around.
         head.rotation.set(0.25, motion ? Math.sin(time * 3.2 + phase + 0.6) * 0.75 : 0.75, 0);
       } else if (active && activity === "eat_bowl") {
-        // The head goes down to the bowl and bobs a little with each mouthful.
-        head.position.set(0, 0.125, 0.118);
-        head.rotation.set(0.95 + chore * 0.08, 0, 0);
+        // Down to the bowl for some mouthfuls, then up to lick the muzzle.
+        poseEating(rig, motion, time, phase);
       }
       else head.rotation.set(pitch + nod + idle * (residentKind === "cat" ? 0.1 : 0.2), turn, focused ? 0.2 : 0);
     }
@@ -341,9 +351,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (entry && !(social && motion) && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
   if (rig.spine) {
-    rig.cupTip = rig.cupYaw = 0;
+    rig.cupTip = rig.cupYaw = rig.cupToast = rig.mealTalk = 0;
     rig.cupFocused = Boolean(heldCup && focused);
     rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = 0;
     rig.mealFocused = Boolean(meal && focused);
@@ -356,6 +366,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
+  if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality });
   if (rig.spine) rig.choreReady = null;
   if (job && !focused && (active || rig.prop?.visible)) {
     // Busy hands keep on through a greeting, except that a sweeper waves with the free one.
@@ -365,11 +376,19 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
-    poseMeal(rig, live && !greeting && !arriving, time, phase, walking || arriving, sitting ? furniture : null);
+    const eating = live && !greeting && !arriving;
+    // Two at a table share one clock: bites for a while, then the spoons rest while they talk.
+    const together = eating && rig.pairRole != null ? mealTogether(rig, time) : null;
+    if (together) {
+      poseMeal(rig, together.bite !== null, together.bite ?? 0, 0, false, sitting ? furniture : null);
+      poseTableTalk(rig, together, time);
+    } else poseMeal(rig, eating, time, phase, walking || arriving, sitting ? furniture : null);
     if (!deferMeal) alignMeal(rig);
   }
   if (heldCup) {
-    const beat = entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null;
+    const tea = entry && motion && !filling && activity === "drink" && !arriving && rig.pairRole != null ? teaTogether(rig, time) : null;
+    if (tea) rig.cupToast = tea.toast;
+    const beat = tea ?? (entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null);
     poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null);
   }
 }

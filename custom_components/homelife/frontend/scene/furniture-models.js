@@ -2354,7 +2354,8 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     g.add(seam);
     const dog = { x: 0, y: radius * 0.4, z: 0, yaw: 0 };
     return { liveTarget: null, height: radius * 0.42, residentAnchor: dog,
-      residentSeats: [dog, { x: .11, y: 0, z: .28, yaw: Math.PI }] };
+      // Being stroked it stands across the person, back within reach of the right hand.
+      residentSeats: [{ ...dog, yaw: -Math.PI / 2 }, { x: .11, y: 0, z: .28, yaw: Math.PI }] };
   }
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);

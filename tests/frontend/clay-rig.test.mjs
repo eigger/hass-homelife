@@ -119,7 +119,7 @@ test("existing joints keep their places and new joints rest straight", () => {
     // splay from a table pose) is cleared.
     for (const info of [
       { activity: "sweep", focused: true, time: 1.3, phase: 2 }, { activity: "walk", walking: true, time: 0.4 },
-      { activity: "tv", sitting: true, motion: false }, { activity: "rest", time: 2 },
+      { activity: "tv", sitting: true, motion: false }, { activity: "rest", motion: false },
       { activity: "cook", walking: true, time: 0.7 },
     ]) {
       rig.elbows[1].rotation.x = 0.8;

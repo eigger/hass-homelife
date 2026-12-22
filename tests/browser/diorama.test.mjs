@@ -3817,6 +3817,104 @@ test("chores, hobbies and parcels move the pieces and the furniture together", a
   }
 });
 
+test("partners, talk, pets and feelings reach the panel and the card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    const at = (kind) => ({ furniture_id: "item", furniture_kind: kind });
+    const shared = (kind, activity, steps) => ["a", "b"].map((id, i) => ({ id, activity, ...at(kind), seat_index: i,
+      shared_step: steps[i], shared_id: "s", shared_peer_id: i ? "a" : "b" }));
+    const talking = ["a", "b"].map((id, i) => ({ id, activity: "sit", ...at("sofa"), seat_index: i, social_peer_id: i ? "a" : "b" }));
+    const cases = [
+      ["dining_table", [34, 26], shared("dining_table", "snack", ["meal", "meal"]), [9.5, 21.5]],
+      ["tea_table", [34, 26], shared("tea_table", "drink", ["tea", "tea"]), [1.2, 4.4, 7.7]],
+      ["board_game", [34, 26], shared("board_game", "play", ["win", "lose"]), [1, 2.8]],
+      ["sofa", [42, 24], talking, [1, 5]],
+      ["dog_cushion", [14, 14], [{ id: "a", activity: "play", ...at("dog_cushion"), pet_step: "stroke", pet_partner_id: "b" },
+        { id: "b", kind: "dog_shiba", activity: "play", ...at("dog_cushion"), pet_step: "nuzzle", pet_partner_id: "a" }], [0.4, 1.8]],
+      ["pet_bowl", [10, 8], [{ id: "a", kind: "cat", activity: "eat_bowl", ...at("pet_bowl") }], [2, 4.75]],
+      [null, null, [{ id: "a", activity: "hot_rest" }], [2, 5.8]],
+      [null, null, [{ id: "a", activity: "cold_rest" }], [2, 7]],
+      [null, null, [{ id: "a", activity: "tired_rest" }], [0.3, 6.7]],
+      [null, null, [{ id: "a", activity: "rest" }], [3, 7.5]],
+    ];
+    for (const [kind, size, people, times] of cases) {
+      await page.evaluate(([kind, size, people]) => {
+        const world = window.fixture.state.apartment;
+        world.residents = [];
+        window.fixture.publish();
+        world.furniture = kind ? [{ id: "item", room_id: "home", kind, x: 50, y: 50 }] : [];
+        if (kind) world.furniture_sizes[kind] = size;
+        world.residents = people.map((person) => ({ name: person.id, kind: "person_casual", color: "#99cbe4", current_room_id: "home",
+          x: 50, y: 55, player: { bond: 0, can_interact: true }, ...person }));
+        window.fixture.publish();
+      }, [kind, size, people]);
+      const ids = people.map(({ id }) => id);
+      await page.waitForFunction((ids) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .every((r) => {
+          const ready = ids.every((id) => { const a = r.residentGroups.get(id); return a && !a.walk && !a.arrivalTurning && !a.arrivalPose; });
+          if (ready) { r.viewerGreeting = null; r.noticeViewer = () => true; }
+          return ready;
+        }), ids);
+      const views = await page.evaluate(([ids, times]) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .map((r) => {
+          const actors = ids.map((id) => r.residentGroups.get(id));
+          for (const actor of actors) actor.idlePhase = 0;
+          const look = ({ group }) => {
+            const rig = group.userData.rig, head = rig.petPose?.head ?? rig.head;
+            return { role: rig.pairRole, social: rig.social, speaking: rig.speaking, away: rig.lookYaw, toast: rig.cupToast,
+              talk: rig.mealTalk, tip: rig.cupTip, tongue: Boolean(rig.tongue?.visible), breath: Boolean(rig.breath?.visible),
+              head: [...head.rotation.toArray().slice(0, 3), head.position.y], hands: (rig.hands ?? []).map((hand) =>
+                group.worldToLocal(hand.getWorldPosition(group.position.clone())).toArray()) };
+          };
+          // Let the blend between poses finish before each picture.
+          const frames = times.map((time) => { for (const t of [time - 0.35, time - 0.1, time]) r.render(t * 1000, 0.016, true); return actors.map(look); });
+          r.render(1000, 0.016, false); // drops the breathing scale of the last moving frame
+          const still = [1, 4].map((time) => { r.render(time * 1000, 0.016, false); return actors.map(look); });
+          return { frames, still };
+        }), [ids, times]);
+      for (const { frames, still } of views) {
+        const label = JSON.stringify({ kind, frames });
+        const [[a, b], [a2, b2], third] = frames;
+        const activity = people[0].activity;
+        assert.deepEqual(still[0], still[1], label);
+        if (kind === "dining_table") {
+          assert.deepEqual([a.role, b.role], [0, 1], label);
+          // One speaks in the first pause, the other in the second.
+          assert.ok((a.talk > 0) !== (b.talk > 0) && (a.talk > 0) !== (a2.talk > 0) && (b.talk > 0) !== (b2.talk > 0), label);
+        } else if (kind === "tea_table") {
+          assert.ok(a.toast > 0.9 && b.toast > 0.9, label);
+          assert.ok(a2.tip < -0.1 && Math.abs(b2.tip) < 0.05 && Math.abs(third[0].tip) < 0.05 && third[1].tip < -0.1, label);
+        } else if (kind === "board_game") {
+          assert.deepEqual([a.social, b.social], ["win", "lose"], label);
+          assert.ok(a2.hands[1][1] > a.hands[1][1] + 0.04 && b.head[0] > 0.15, label);
+        } else if (kind === "sofa") {
+          assert.ok(a.social === "talk" && a.speaking !== b.speaking && a.speaking !== a2.speaking && b.speaking !== b2.speaking, label);
+        } else if (kind === "dog_cushion") {
+          assert.equal(a.social, "stroke", label);
+          assert.ok(Math.hypot(...a.hands[1].map((v, i) => v - a2.hands[1][i])) > 0.03, label);
+        } else if (kind === "pet_bowl") {
+          assert.ok(!a.tongue && a2.tongue && a2.head[3] > a.head[3] + 0.05, label);
+        } else {
+          assert.equal(a.social, { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", rest: "idle" }[activity], label);
+          assert.equal(a2.breath, activity === "cold_rest", label);
+          assert.ok(Math.max(...a.head.map((v, i) => Math.abs(v - a2.head[i]))) > 0.08, label);
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("wall activities turn toward the camera without moving the working spot", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

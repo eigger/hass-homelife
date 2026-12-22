@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { handSocket } from "./character-rig.js";
+import { enjoyStroke } from "./social-motion.js";
 
 // The toy ball moves independently of its anchor: in the thrower's hand,
 // flying to where it lands, in a dog's mouth on the way back, or nudged along by a pet's nose.
@@ -88,8 +89,8 @@ function updatePetPairs(renderer, time, motion) {
     const rig = pet.group.userData.rig;
     const beat = motion ? Math.sin(time * 4) : -.45;
     if (person.petStep === "stroke") {
-      arm.rotation.x = -1.65 + .24 * beat;
-      rig.petPose.head.rotation.set(-.18, .12 * beat, .18 + .12 * beat);
+      // The person's hand is posed with the rest of the body (social-motion.js).
+      enjoyStroke(rig, motion, time);
       continue;
     }
     const model = renderer.furnitureGroups.get(person.furnitureId)?.group;
