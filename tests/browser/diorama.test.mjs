@@ -2401,6 +2401,16 @@ test("the panel and card place residents at their leisure objects and release th
         ["robot_vacuum", [14, 14], "person_relaxed", "rest", {"household_step":"take_dustbin"}],
         ["dresser", [25, 19], "person_active", "rest", {"household_step":"wipe","household_source_id":"cleaning_cabinet"}],
       ],
+      [
+        ["dog_chew", [10, 8], "dog_shiba", "play", {"pet_care_step":"toss"}],
+        ["pet_feeder", [14, 14], "dog_husky", "eat_bowl", {"pet_care_step":"feed"}],
+        ["litter_box", [18, 14], "cat", "play", {"pet_care_step":"cover"}],
+      ],
+      [
+        ["litter_box", [18, 14], "person_casual", "rest", {"household_step":"scoop_litter"}],
+        ["pet_brush", [8, 8], "cat", "play", {"pet_step":"brushed"}, ["person_active", "brush"]],
+        ["leash_stand", [10, 10], "dog_shiba", "play", {"pet_step":"leash_sit"}, ["person_relaxed", "clip_leash"]],
+      ],
     ];
     for (const batch of scenes) {
       await page.evaluate((batch) => {
@@ -2408,7 +2418,7 @@ test("the panel and card place residents at their leisure objects and release th
         world.furniture = [];
         world.residents = [];
         world.spaces[0].lit = true;
-        for (const [index, [kind, size, species, activity, extra]] of batch.entries()) {
+        for (const [index, [kind, size, species, activity, extra, partner]] of batch.entries()) {
           const x = index % 2 ? 73 : 25;
           const y = index < 2 ? 23 : 69;
           world.furniture.push({ id: kind, room_id: "home", kind, x, y,
@@ -2417,7 +2427,10 @@ test("the panel and card place residents at their leisure objects and release th
           world.rotations[kind] = index % 2 ? 90 : 0;
           world.residents.push({ id: "user_" + kind, name: kind, kind: species, current_room_id: "home",
             activity, furniture_id: kind, furniture_kind: kind, x, y, color: "#99cbe4",
-            player: { bond: 0, can_interact: true }, ...extra });
+            player: { bond: 0, can_interact: true }, ...extra, ...(partner ? { pet_partner_id: "with_" + kind } : {}) });
+          if (partner) world.residents.push({ id: "with_" + kind, name: kind, kind: partner[0], current_room_id: "home",
+            activity: "play", furniture_id: kind, furniture_kind: kind, x, y, color: "#e4b199",
+            player: { bond: 0, can_interact: true }, pet_step: partner[1], pet_partner_id: "user_" + kind });
         }
         window.fixture.publish();
       }, batch);
@@ -2480,6 +2493,22 @@ test("the panel and card place residents at their leisure objects and release th
             && !data("cleaning_cabinet").upkeep.cloth.visible && data("robot_vacuum").robotVacuum.flap.rotation.x < -1.5;
         }));
       }
+      if (batch.some(([kind]) => kind === "pet_feeder")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const data = (kind) => renderer.furnitureGroups.get(kind).group.userData.petCare;
+          return data("dog_chew").chew.position.y > 0.3 && data("pet_feeder").food.visible && data("litter_box").mound.visible;
+        }));
+      }
+      if (batch.some(([kind]) => kind === "pet_brush")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const data = (kind) => renderer.furnitureGroups.get(kind).group.userData.petCare;
+          const rig = (id) => renderer.residentGroups.get(id).group.userData.rig;
+          return !data("litter_box").scoop.visible && rig("user_litter_box").prop?.visible
+            && data("pet_brush").brush.position.distanceTo({ x: data("pet_brush").rest[0], y: data("pet_brush").rest[1], z: data("pet_brush").rest[2] }) > 0.1
+            && data("leash_stand").grip.position.distanceTo(data("leash_stand").pegs[0]) > 0.1
+            && rig("user_pet_brush").social === "brushed" && rig("user_leash_stand").social === "still";
+        }));
+      }
       const poses = await page.evaluate((batch) => {
         const renderer = document.querySelector("homelife-panel").diorama.renderer;
         return batch.map(([kind]) => {
@@ -2503,7 +2532,7 @@ test("the panel and card place residents at their leisure objects and release th
       await page.evaluate(() => {
         const world = window.fixture.state.apartment;
         world.furniture = [];
-        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null, household_step: null });
+        for (const member of world.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, cat_prop_step: null, exercise_step: null, household_step: null, pet_care_step: null, pet_step: null, pet_partner_id: null });
         window.fixture.publish();
       });
       await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>

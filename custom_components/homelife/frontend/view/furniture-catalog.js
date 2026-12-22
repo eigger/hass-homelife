@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -41,6 +41,11 @@ const OBJECT_SVG = {
   smart_panel: '<rect x="4" y="3.5" width="16" height="12" rx="2"/><path d="M8 7.5h2M12 7.5h2M8 11h8"/>',
   pet_bowl: '<path d="M4 11h16l-2 7a2 2 0 0 1-2 1.5H8A2 2 0 0 1 6 18z"/><path d="M7 11c0-2 2-3.5 5-3.5s5 1.5 5 3.5M9.5 14.5h.01M12.5 15.5h.01M14.5 13.5h.01"/>',
   cat_wand: '<path d="M3 21L15 3q6 1 5 9M20 12q-7 1-4 7 6-1 4-7Z"/>',
+  dog_chew: '<path d="M8 13.5l5.5-5.5a2.5 2.5 0 1 1 4-1.5 2.5 2.5 0 1 1-1.5 4L10.5 16a2.5 2.5 0 1 1-4 1.5A2.5 2.5 0 1 1 8 13.5z"/>',
+  pet_feeder: '<path d="M7 3h10v11H7zM9 3v5h6V3M12 14v2M4 17h16l-2 4H6z"/>',
+  pet_brush: '<path d="M3 8h11v4H3zM14 10h7M5 12v4M8 12v4M11 12v4"/>',
+  litter_box: '<path d="M3 11h18l-2 9H5zM6 14.5h.01M10 15.5h.01M14 14.5h.01M13 11l5-7 2 1-4 6"/>',
+  leash_stand: '<path d="M12 21V4M8 21h8M8 5h8M8 5c-1 9 8 9 8 0M15.5 12l2 3a2 2 0 1 1-2 1.5"/>',
   scratching_post: '<path d="M6 21h12M9 20V5h6v15M8 5h8M10 8l4 2M10 12l4 2M10 16l4 2"/>',
   cardboard_box: '<path d="M3 9l3-4h12l3 4-3 3v8H6v-8zM3 9h18M6 12l6 3 6-3M12 15v5"/>',
   piano: '<path d="M2 5h20v13H2zM6 10v8m4-8v8m4-8v8m4-8v8M2 10h20"/>',

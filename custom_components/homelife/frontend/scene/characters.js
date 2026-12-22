@@ -6,6 +6,7 @@ import { addPastimeProp, PASTIME_KINDS } from "./pastimes.js";
 import { addPartyProp, PARTY_KINDS, PARTY_STANDS } from "./party.js";
 import { addTreatProp, TREAT_KINDS } from "./treats.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
+import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
@@ -149,7 +150,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -555,9 +556,9 @@ export class SceneCharacterMethods {
       }
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
-      const usesFurniturePose = Boolean(member.pet_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
+      const usesFurniturePose = Boolean(member.pet_step || member.pet_care_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box"].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
         || (member.shared_step && ["photo_booth", ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
@@ -596,7 +597,7 @@ export class SceneCharacterMethods {
           bodySpot = path?.at(-1) ?? (besideRobot ? sideSpots(body, from, bodyDistance(options.radius))[0] : null);
         }
       }
-      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step ? (PET_KINDS.has(member.kind) ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
+      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
@@ -674,7 +675,7 @@ export class SceneCharacterMethods {
         // someone still elsewhere goes there and stands on the nearest free floor.
         const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== space.id;
         if (built !== existing) this._disposeResident(built);
-        if (existing && !elsewhere && !existing.petStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
+        if (existing && !elsewhere && !existing.petStep && !existing.careStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
           if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && existing.furnitureId && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
@@ -747,7 +748,10 @@ export class SceneCharacterMethods {
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       const rig = built.group.userData.rig;
       if (member.activity === "cold_rest") addBreath(rig);
-      if (["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
+      // What a pet does with its supplies has poses of its own (companion-motion.js).
+      const careStep = validLeisure && rig?.petPose ? member.pet_care_step ?? null : null;
+      const petCare = careStep ?? (validLeisure && rig?.petPose && ["pet_brush", "leash_stand"].includes(furniture.kind) ? member.pet_step : null);
+      if (petCare || ["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
       if (member.activity === "tired_rest") addYawn(rig);
       if (rig?.spine) {
         rig.seat = seated && validLeisure ? furniture.kind : null;
@@ -788,7 +792,7 @@ export class SceneCharacterMethods {
       }
       built.sharedStep = sharedStep;
       built.gameScreen = sharedStep ? member.tv_id : null;
-      built.activity = sharedPose ?? leisureActivity ?? (toiletVisible ? member.activity : "rest");
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (toiletVisible ? member.activity : "rest");
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -815,6 +819,7 @@ export class SceneCharacterMethods {
       built.coping = member.coping;
       built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step) : null;
       built.petStep = validLeisure ? member.pet_step : null;
+      built.careStep = careStep;
       built.petPartner = member.pet_partner_id;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;

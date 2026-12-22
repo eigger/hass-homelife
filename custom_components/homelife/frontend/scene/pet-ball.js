@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { handSocket } from "./character-rig.js";
+import { updatePetCare } from "./pet-care.js";
 import { enjoyStroke } from "./social-motion.js";
 
 // The toy ball moves independently of its anchor: in the thrower's hand,
@@ -112,6 +113,7 @@ function updatePetPairs(renderer, time, motion) {
 
 export function updateBallEffects(renderer, time, motion) {
   if (!renderer.furnitureGroups) return;
+  updatePetCare(renderer, time, motion);
   for (const [id, entry] of renderer.furnitureGroups) {
     const group = entry.group;
     const wand = group?.userData?.wand;

@@ -2058,6 +2058,11 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "ironing_board",
         "cleaning_cabinet",
         "storage_box",
+        "dog_chew",
+        "pet_feeder",
+        "pet_brush",
+        "litter_box",
+        "leash_stand",
     ],
 )
 async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
