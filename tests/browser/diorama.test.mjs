@@ -3528,6 +3528,104 @@ test("wall fixture placement snaps the preview and saved model to the same wall"
   }
 });
 
+test("reading, TV, computer, sofa and sleep follow the resident clock", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+
+    const cases = [
+      ["armchair", [26, 24], "read", {}, 0],
+      ["bookcase", [30, 15], "read", {}, 0],
+      ["sofa", [42, 24], "tv", { tv_id: "screen", seat_index: 0 }, 0],
+      ...["type", "game", "video"].map(computer_mode => ["computer", [30, 18], "computer", { computer_mode }, 0]),
+      ["sofa", [42, 24], "sit", { seat_index: 1 }, 0],
+      ["bed", [28, 42], "sleep", {}, 0],
+      ["alarm_clock", [8, 8], "wake_alarm", {}, 0],
+    ];
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const entry of cases) {
+      const [kind] = entry;
+      await page.evaluate(([kind, size, activity, extra, rotation]) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 35 }];
+        if (extra.tv_id) {
+          world.furniture.push({ id: "screen", kind: "tv", room_id: "home", x: 55, y: 80 });
+          world.furniture_sizes.tv = [26, 10];
+        }
+        world.furniture_sizes[kind] = size;
+        world.rotations[kind] = rotation;
+        world.residents = [{ id: kind, name: "Dae", kind: "person_casual", color: "#99cbe4",
+          activity, current_room_id: "home", furniture_id: kind, furniture_kind: kind,
+          x: 50, y: 49, player: { bond: 0, can_interact: true }, ...extra }];
+        window.fixture.publish();
+      }, entry);
+      await page.waitForFunction(([id, , action, extra]) => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id);
+        return actor && !actor.walk && actor.activity === action &&
+          (!extra.computer_mode || actor.computerMode === extra.computer_mode);
+      }, entry);
+      const frames = await page.evaluate(id => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id);
+        const { group } = actor, rig = group.userData.rig;
+        actor.idlePhase = 0;
+        const position = node => node.getWorldPosition(group.position.clone());
+        const station = r.furnitureGroups.get(id).group;
+        return [0.6, 1.6, 3.6, 4.6, 5.6].map(time => {
+          r.render(time * 1000, 0.016, true);
+          const hand = position(rig.hands[1]);
+          const target = rig.tvScreen?.localToWorld(hand.clone().fromArray(rig.tvScreen.userData.tvCenter));
+          const mouse = station.userData.contacts?.mouse;
+          return {
+            leaf: rig.book?.userData.leaf.visible, yaw: rig.head.rotation.y,
+            aim: target && rig.remote.getWorldDirection(hand.clone()).dot(target.sub(hand).normalize()),
+            mouse: mouse && hand.distanceTo(station.localToWorld(hand.clone().fromArray(mouse))),
+            lean: rig.spine.rotation.x, arm: rig.arms[1].rotation.x,
+            leg: rig.knees[1].rotation.x, seat: [group.position.x, group.position.z],
+            roll: rig.pelvis.rotation.y, quilt: rig.quilt?.morphTargetInfluences[0],
+          };
+        });
+      }, kind);
+      const [start, use, middle, late, end] = frames;
+      if (entry[2] === "read") {
+        assert.ok(start.leaf && !use.leaf && use.yaw !== middle.yaw);
+      } else if (entry[2] === "tv") {
+        assert.ok(start.aim > 0.999 && late.lean < -0.15);
+        await page.evaluate(() => {
+          const world = window.fixture.state.apartment;
+          world.furniture = world.furniture.filter(item => item.id !== "screen");
+          window.fixture.publish();
+        });
+        await page.waitForFunction(() => {
+          const r = document.querySelector("homelife-panel").diorama.renderer;
+          const rig = r.residentGroups.get("sofa")?.group.userData.rig;
+          return !r.furnitureGroups.has("screen") && rig?.remote && !rig.remote.visible;
+        });
+      } else if (kind === "computer") {
+        if (entry[3].computer_mode === "type") assert.ok(middle.mouse < 0.015 && start.mouse > 0.06);
+        if (entry[3].computer_mode === "game") assert.ok(use.lean > start.lean + 0.07);
+        if (entry[3].computer_mode === "video") assert.ok(middle.arm < -2.7 && late.arm > -1.6);
+      } else if (kind === "sofa") {
+        assert.deepEqual(start.seat, end.seat);
+        assert.ok(middle.lean < -0.2 && middle.arm < -1 && end.leg > 0.5);
+      } else if (kind === "bed") {
+        assert.ok(use.roll > 0 && use.quilt > 0 && end.roll < 0 && end.quilt < 0);
+      } else {
+        assert.ok(start.arm < -2 && end.arm > -0.1);
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

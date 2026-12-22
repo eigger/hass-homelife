@@ -254,6 +254,42 @@ export function addBlanket(group) {
   rig.blanket = blanket;
 }
 
+// Cross sections from the foot to the folded cuff. The two hems stay on the
+// mattress while the raised part shifts with the sleeper, even on a tilted rig.
+function buildQuilt(ctx, built) {
+  const base = -built.sleepBaseY / built.baseScale;
+  const positions = [], roll = [], indices = [];
+  const rows = [[-0.05, base], [-0.04, 0.055], [-0.012, 0.085], [0.04, 0.087],
+    [0.1, 0.1], [0.16, 0.109], [0.185, 0.11], [0.19, 0.12], [0.218, 0.123],
+    [0.23, 0.11], [0.235, base]];
+  const segments = 20;
+  for (const [row, [y, top]] of rows.entries()) {
+    for (let i = 0; i <= segments; i++) {
+      const u = 2 * i / segments - 1;
+      const arch = Math.sqrt(1 - u ** 4);
+      const lift = (top - base) * arch;
+      positions.push(0.18 * u, y, base + lift * (1 + 0.018 * Math.cos(12 * u)));
+      roll.push(lift * 0.11, 0, -lift * u * 0.17);
+      if (!row || !i) continue;
+      const b = row * (segments + 1) + i, a = b - segments - 1;
+      indices.push(a - 1, a, b, a - 1, b, b - 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.morphTargetsRelative = true;
+  geometry.morphAttributes.position = [new THREE.Float32BufferAttribute(roll, 3)];
+  const seam = 6 * segments * 6;
+  geometry.addGroup(0, seam, 0);
+  geometry.addGroup(seam, indices.length - seam, 1);
+  const quilt = new THREE.Mesh(geometry, [ctx._stdMat("#759fb9"), ctx._stdMat("#f7e6cf")]);
+  quilt.rotation.x = -Math.PI / 2 - built.sleepTilt;
+  quilt.castShadow = quilt.receiveShadow = true;
+  return quilt;
+}
+
 export class SceneCharacterMethods {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null) {
     const g = new THREE.Group();
@@ -294,6 +330,15 @@ export class SceneCharacterMethods {
           this._addBox(page, 0.062, 0.002, 0.006, side * 0.047, 0.018, line, ink);
         }
         book.add(page);
+      }
+      if (g.userData.rig.spine) {
+        if (!seatedReader) book.position.y = 0.205;
+        const leaf = new THREE.Group();
+        leaf.position.y = 0.02;
+        this._addBox(leaf, 0.092, 0.002, 0.116, 0.046, 0, 0, paper);
+        leaf.visible = false;
+        book.add(leaf);
+        book.userData.leaf = leaf;
       }
       g.add(book);
       g.userData.rig.book = book;
@@ -385,7 +430,9 @@ export class SceneCharacterMethods {
         rig.talking = Boolean(peer);
         rig.lineSpeaker = member.conversation ? member.conversation.speaker === member.id : null;
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
-        const target = peer?.group ?? this.furnitureGroups?.get(member.tv_id)?.group;
+        const screen = this.furnitureGroups?.get(member.tv_id)?.group;
+        rig.tvScreen = screen?.userData.tvCenter ? screen : null;
+        const target = peer?.group ?? screen;
         const destination = info.walk?.goal;
         const other = peer?.walk?.goal;
         const dx = (other ? other.x - this.worldOrigin.cx : target?.position.x)
@@ -625,6 +672,21 @@ export class SceneCharacterMethods {
       }
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
+      const rig = built.group.userData.rig;
+      if (rig?.spine) {
+        rig.sofaSeat = seated && validLeisure && furniture.kind === "sofa";
+        if (member.activity === "tv" && !rig.remote) {
+          const remote = rig.remote = new THREE.Group();
+          this._addRoundedBox(remote, 0.034, 0.021, 0.098, 0, 0.012, 0.018, this._stdMat("#243446"), 0.006);
+          this._addBox(remote, 0.013, 0.004, 0.012, 0, 0.023, 0.05, this._stdMat("#ff7755"));
+          this._addBox(remote, 0.022, 0.004, 0.017, 0, 0.023, 0.024, this._stdMat("#b7cedc"));
+          rig.hands[1].add(remote);
+        }
+        if (built.sleeping && validLeisure && ["bed", "sofa"].includes(furniture.kind) && !rig.quilt) {
+          rig.quilt = buildQuilt(this, built);
+          built.group.add(rig.quilt);
+        }
+      }
       // Reuse a short collision-checked path for repeated cleaning passes.
       // Constrain it to this room even if a shortcut through a door exists.
       built.cleaning = null;
@@ -720,6 +782,10 @@ export class SceneCharacterMethods {
       built.group.rotation.set(built.walk ? 0 : built.sleepTilt, built.walk && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(built.walk), sitting: seated, sleeping: built.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, filling: built.filling, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
+      // A quiet wake-up has no server step. Only stretch when the next pose leaves both hands free.
+      if (rig?.spine && existing?.sleeping && !existing.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
+        rig.waking = true;
+      }
       if (existing && built !== existing) carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);

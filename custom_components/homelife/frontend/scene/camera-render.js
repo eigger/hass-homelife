@@ -1,3 +1,4 @@
+import { aimRemote } from "./rest-motion.js";
 import { updateGlows } from "./glow.js";
 import { updateEntryLighting } from "./entry-lighting.js";
 import { recordStep, updateFootprints } from "./footprints.js";
@@ -458,7 +459,10 @@ export class SceneCameraRenderMethods {
         const rig = info.group.userData.rig;
         resetGestureAxes(rig, info);
         const greeting = this.viewerGreeting?.id === id;
-        const pause = (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
+        const resting = rig?.spine && (rig.remote || rig.book || rig.waking ||
+          (rig.sofaSeat && info.activity === "sit") || info.activity === "computer" || info.activity === "wake_alarm");
+        const pause = ((selected || greeting) && Boolean(resting))
+          || (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
           || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));
         applyCharacterMotion(rig, { focused: pause, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
         blendPose(rig, info, t, info.sleeping || curledAfterCircle);
@@ -473,6 +477,7 @@ export class SceneCameraRenderMethods {
           for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
           if (blend === 1) info.arrivalPose = null;
         }
+        if (rig?.remote) aimRemote(rig);
         // Blending, gestures and seating can all move the socket after the pose.
         if (rig?.prop?.userData?.meal && info.activity === "snack" && !info.sleeping) alignMeal(rig);
         if (rig?.prop?.userData?.contacts?.grip && rig.prop.parent === rig.hands?.[1]) alignCup(rig);

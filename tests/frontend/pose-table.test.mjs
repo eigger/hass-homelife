@@ -702,3 +702,43 @@ test("side-on work reaches the near side of the station with either camera direc
     }
   }
 });
+
+test("rest props reset on interruption, loss of screen and reduced motion", () => {
+  const { scene, g, rig } = person();
+  rig.remote = new THREE.Group();
+  rig.hands[1].add(rig.remote);
+  rig.tvScreen = new THREE.Group();
+  rig.tvScreen.position.set(1, 0.4, 2);
+  rig.tvScreen.userData.tvCenter = [0, 0.64, -0.018];
+  scene.add(rig.tvScreen);
+  rig.quilt = new THREE.Group();
+  rig.quilt.morphTargetInfluences = [0];
+  g.add(rig.quilt);
+  rig.sofaSeat = true;
+  const pose = (activity, time, options) => {
+    applyCharacterMotion(rig, { activity, time, sitting: activity !== "sleep", sleeping: activity === "sleep", ...options });
+    return [...joints(rig), ...rig.remote.quaternion.toArray(), rig.quilt.morphTargetInfluences[0]];
+  };
+  for (const t of [0, 8]) {
+    pose("tv", t + 1);
+    const target = rig.tvScreen.localToWorld(new THREE.Vector3(...rig.tvScreen.userData.tvCenter));
+    assert.ok(rig.remote.getWorldDirection(new THREE.Vector3()).dot(target.sub(worldOf(rig.remote)).normalize()) > 0.999);
+    pose("tv", t + 1, { reaction: "greet" });
+    assert.equal(rig.remote.visible, false);
+    pose("sleep", t + 1.6);
+    assert.ok(rig.quilt.visible && rig.quilt.morphTargetInfluences[0] > 0);
+    pose("sleep", t + 5.6);
+    assert.ok(rig.quilt.morphTargetInfluences[0] < 0);
+    pose("sleep", t + 5.6, { walking: true });
+    assert.equal(rig.quilt.visible, false);
+    for (const activity of ["tv", "sleep", "sit", "computer", "wake_alarm"]) {
+      const still = pose(activity, t + 1, { motion: false });
+      pose(activity, t + 3.6);
+      assert.deepEqual(pose(activity, t + 4, { motion: false }), still);
+    }
+  }
+  rig.tvScreen = null;
+  pose("tv", 1);
+  assert.equal(rig.remote.visible, false);
+  assert.equal(rig.quilt.visible, false);
+});

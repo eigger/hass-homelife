@@ -1,3 +1,4 @@
+import { poseRest } from "./scene/rest-motion.js";
 import { poseWork } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
@@ -318,7 +319,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : leaf.baseRotZ;
   }
   for (const weight of rig.weights ?? []) weight.visible = !walking && activity === "exercise_lift";
-  if (rig.book) rig.book.visible = !walking;
+  if (rig.book) rig.book.visible = !walking && !(arriving && rig.spine);
   if (rig.blanket) rig.blanket.visible = !walking;
   const blink = motion && !sleeping && ((time + phase * 0.37) % 4.7 < 0.13);
   const gaze = motion && !sleeping && !walking ? Math.sin(time * 0.65 + phase) * 0.004 : 0;
@@ -339,6 +340,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     rig.cupFocused = Boolean(heldCup && focused);
     rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = 0;
     rig.mealFocused = Boolean(meal && focused);
+  }
+  if (articulated) {
+    const ready = !arriving && !focused && !walking && reaction !== "greet" && reaction !== "play";
+    poseRest(rig, activity, station, computerMode ?? "type", ready && !sleeping, ready && sleeping, motion, time, phase);
   }
   if (articulated && contacts && (cooking || brushing || activity === "peek_fridge" ||
     activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
