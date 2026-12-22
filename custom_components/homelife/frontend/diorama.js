@@ -1058,6 +1058,7 @@ export class DioramaView {
     }
     this.visit?.frame(this.renderer, this.firstFrameRendered && this.live && !this.editing && !this.viewingMode &&
       !this.cameraPointers?.size && !this.cameraInputs?.size && !this.residentCardOpen, this.reducedMotion.matches);
+    this.refreshTravelling();
     this.updateFloatingOverlays(time);
     if (this.cameraInputs?.size || !this.reducedMotion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) {
       this.frame = requestAnimationFrame(this.renderFrame);

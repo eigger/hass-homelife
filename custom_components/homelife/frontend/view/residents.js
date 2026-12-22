@@ -1,4 +1,4 @@
-import { witnessedEvent, projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText } from "../resident-thought.js";
+import { witnessedEvent, projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText, travellingResidents } from "../resident-thought.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
 
@@ -26,6 +26,14 @@ export class ViewResidentMethods {
     this.visit?.consume();
     this.renderer?.focusResident?.(this.selectedResidentId, () => this.wake());
     this.wake();
+  }
+
+  // The label follows the body, so it also changes when a walk ends between two snapshots.
+  refreshTravelling() {
+    const key = [...travellingResidents(this.renderer, this.world)].join();
+    if (key === (this.travellingKey ?? "")) return;
+    this.travellingKey = key;
+    this.refreshLiveResident();
   }
 
   refreshLiveResident() {
@@ -94,8 +102,10 @@ export class ViewResidentMethods {
     this.find(".diorama-stage").toggleAttribute("data-resident-open", cardOpen);
     const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
-    const action = member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
-    const activity = member?.social_peer_id && member.activity !== "social"
+    const travelling = Boolean(member) && travellingResidents(this.renderer, world).has(member.id);
+    const action = travelling ? copy.residentTravelling.replace("{room}", this.roomName(space))
+      : member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
+    const activity = !travelling && member?.social_peer_id && member.activity !== "social"
       ? [action, copy.act_social].join(" · ") : action;
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;

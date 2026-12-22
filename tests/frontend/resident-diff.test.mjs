@@ -186,8 +186,11 @@ test("resident updates reuse the house and dispose replaced character resources"
   renderer.setResidents({ ...room, apartment: {
     ...room.apartment, spaces: [...renderer.spacesById.values()], residents: [{ ...member, activity: "play", current_room_id: nextRoom.id }],
   } });
-  assert.equal(renderer.residentGroups.get("a").currentRoomId, "home");
-  assert.ok(Math.abs(playing.position.x - 1.8) < 0.001);
+  // No door leads there: stand in the planned room, as after a reload, instead of staying behind.
+  assert.equal(renderer.residentGroups.get("a").currentRoomId, "next");
+  assert.equal(renderer.residentGroups.get("a").walk, null);
+  assert.equal(renderer.residentGroups.get("a").group, playing);
+  assert.ok(Math.abs(playing.position.x - 4.2) < 0.001);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [{ ...member, activity: "sleep" }] } });
   assert.equal(created, 3); assert.equal(disposed, 4);
   renderer.setResidents({ ...room, apartment: { ...room.apartment, residents: [] } });
