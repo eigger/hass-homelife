@@ -101,6 +101,7 @@ PASTIMES = {
     "sewing_machine": ["cut_cloth", "sew", "show_sewing"],
     "telescope": ["focus_scope", "stargaze", "point_star"],
     "camera": ["frame_shot", "take_photo", "check_photo"],
+    "headphone_stand": ["headphones_pick", "headphones", "headphones_groove"],
 }
 
 

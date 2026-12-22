@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { resetStation, workTime } from "./work-motion.js";
 import { animateHobby } from "./hobby.js";
 import { animatePastime, sharedPastimeStep } from "./pastimes.js";
+import { animateParty, partySinging } from "./party.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
@@ -121,6 +122,13 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
           pawn.position.x = pawn.position.z * (2 - 2 * progress);
         });
       }
+    }
+    if (data?.party) {
+      const users = [...renderer.residentGroups.values()].filter((info) => !info.walk
+        && (info.householdId === id || (info.sharedStep && info.furnitureId === id)));
+      animateParty(data.party, users, time, motion);
+      if (motion && partySinging(data.party, users)) (musicRooms ??= new Set()).add(users[0].currentRoomId);
+      continue;
     }
     if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.pastime || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
     let resident = null;

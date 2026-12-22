@@ -10,7 +10,7 @@ for (const [icon, activities] of Object.entries({
   cup: "coffee drink shared_tea",
   display: "computer tv shared_console shared_popcorn shared_popcorn_share shared_popcorn_take shared_movie shared_movie_laugh shared_movie_scare shared_movie_clap",
   camera: "household_frame_shot household_take_photo household_check_photo shared_booth_pose shared_booth_heart shared_booth_print shared_booth_look",
-  note: "music household_music household_piano household_guitar",
+  note: "music household_music household_piano household_guitar household_headphones_pick household_headphones household_headphones_groove shared_karaoke_sing shared_karaoke_clap shared_karaoke_duet shared_karaoke_bow",
   moon: "nap sleep doze",
   journal: "read create household_paint household_comic household_comic_laugh look_calendar",
 })) {

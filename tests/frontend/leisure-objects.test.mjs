@@ -5,13 +5,16 @@ import { updateLeisureEffects } from "../../custom_components/homelife/frontend/
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { applyResidentGesture, resetGestureAxes } from "../../custom_components/homelife/frontend/scene/resident-gestures.js";
 import { animatePastime, buildPastime, sharedPastimeStep } from "../../custom_components/homelife/frontend/scene/pastimes.js";
+import { buildFurnitureModel } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
+import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { POSES } from "../../custom_components/homelife/frontend/scene/pose-table.js";
 import { animateHobby } from "../../custom_components/homelife/frontend/scene/hobby.js";
 import { OBJECT_CATEGORIES } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
@@ -19,9 +22,11 @@ test("human leisure objects and steps have localized catalog and thoughts", () =
     assert.ok(OBJECT_CATEGORIES.furniture.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  assert.ok(OBJECT_CATEGORIES.furniture.includes("home_theater"));
-  for (const lang of ["en", "ko"]) assert.ok(messages[lang].furniture_home_theater);
-  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose", "booth_pose", "booth_heart", "booth_print", "booth_look", "popcorn", "popcorn_share", "popcorn_take", "movie", "movie_laugh", "movie_scare", "movie_clap"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest", "comic", "comic_laugh", "focus_scope", "stargaze", "point_star", "cut_cloth", "sew", "show_sewing", "frame_shot", "take_photo", "check_photo"]]]) {
+  for (const kind of ["home_theater", "puzzle_table"]) {
+    assert.ok(OBJECT_CATEGORIES.furniture.includes(kind));
+    for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
+  }
+  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose", "booth_pose", "booth_heart", "booth_print", "booth_look", "popcorn", "popcorn_share", "popcorn_take", "movie", "movie_laugh", "movie_scare", "movie_clap", "dart_throw", "dart_watch", "dart_bull", "puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done", "karaoke_sing", "karaoke_clap", "karaoke_duet", "karaoke_bow"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest", "comic", "comic_laugh", "focus_scope", "stargaze", "point_star", "cut_cloth", "sew", "show_sewing", "frame_shot", "take_photo", "check_photo", "headphones_pick", "headphones", "headphones_groove"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
@@ -185,6 +190,68 @@ test("the photo booth and the home theater follow the people who arrived and res
   residentGroups.clear();
   updateLeisureEffects(renderer, 3, true);
   assert.equal(shown(), "");
+});
+
+test("darts, a puzzle, karaoke and headphones follow their users and reset when free", () => {
+  const mat = () => new THREE.MeshStandardMaterial();
+  const ctx = Object.assign(Object.create(Diorama3DRenderer.prototype), { quality: "low", _stdMat: mat, kit: { matWoodLight: mat(), matWoodMid: mat(), matMetalDark: mat(), texBlob: new THREE.Texture() } });
+  const furnitureGroups = new Map(["dartboard", "puzzle_table", "karaoke", "headphone_stand"].map((kind) => {
+    const group = new THREE.Group();
+    const built = buildFurnitureModel(ctx, group, kind, 0.95, 0.72);
+    assert.ok(Object.values(built.residentAnchor).every(Number.isFinite), kind);
+    return [kind, { group }];
+  }));
+  const residentGroups = new Map(), renderer = { furnitureGroups, residentGroups };
+  const party = (kind) => furnitureGroups.get(kind).group.userData.party;
+  const show = (kind, steps, time, motion = true, extra = {}) => {
+    residentGroups.clear();
+    steps.forEach((step, seatIndex) => residentGroups.set(String(seatIndex), { walk: null, idlePhase: 0, currentRoomId: "den", furnitureId: kind, seatIndex,
+      ...(kind === "headphone_stand" ? { householdId: kind, householdStep: step } : { sharedStep: step }), ...extra }));
+    updateLeisureEffects(renderer, time, motion);
+  };
+  const darts = party("dartboard"), stuck = () => darts.darts.filter((one) => one.visible).length;
+  show("dartboard", [], 1);
+  assert.equal(stuck(), 0);
+  // Each round of the throw puts one more dart in the board, by way of the air.
+  const total = POSES.shared_dart_throw.cycle.beats.reduce((sum, [, length]) => sum + length, 0);
+  const seen = [];
+  let flew = 0;
+  for (let time = 0; time < total * 6; time += 0.05) {
+    show("dartboard", ["dart_throw", "dart_watch"], time);
+    if (seen.at(-1) !== stuck()) seen.push(stuck());
+    if (darts.flying.visible) flew++;
+  }
+  assert.ok(seen.every((count, i) => !i || count === seen[i - 1] + 1 || count === 0) && Math.max(...seen) === 3 && flew > 6);
+  show("dartboard", ["lose", "win"], 1);
+  assert.deepEqual(darts.lamps.map((lamp) => lamp.visible), [false, true]);
+  show("dartboard", ["dart_throw", "dart_watch"], 1, true, { walk: {} });
+  assert.equal(stuck(), 0);
+
+  const puzzle = party("puzzle_table");
+  show("puzzle_table", ["puzzle_place", "puzzle_find"], 100);
+  assert.equal(puzzle.count, 5);
+  show("puzzle_table", ["puzzle_place", "puzzle_find"], 150);
+  assert.equal(puzzle.count, 8);
+  show("puzzle_table", ["puzzle_find", "puzzle_place"], 160);
+  assert.equal(puzzle.count, 8);
+  show("puzzle_table", ["puzzle_done", "puzzle_done"], 200);
+  assert.ok(puzzle.count === 12 && puzzle.pieces.every(({ piece, home }) => piece.position.equals(home)));
+  show("puzzle_table", [], 201);
+  assert.equal(puzzle.count, 5);
+
+  const stage = party("karaoke");
+  show("karaoke", ["karaoke_sing", "karaoke_clap"], 1);
+  assert.ok(stage.song.visible && stage.notes.every((note) => note.visible) && renderer.musicRooms.has("den"));
+  show("karaoke", ["karaoke_bow", "karaoke_bow"], 1);
+  assert.ok(stage.song.visible && stage.notes.every((note) => !note.visible) && !renderer.musicRooms);
+  show("karaoke", [], 1);
+  assert.ok(!stage.song.visible && stage.ball.rotation.y === 0);
+
+  const stand = party("headphone_stand");
+  show("headphone_stand", ["headphones"], 1);
+  assert.ok(!stand.headset.visible && stand.light.visible);
+  show("headphone_stand", [], 1);
+  assert.ok(stand.headset.visible && !stand.light.visible);
 });
 
 test("equipment restores at rest and record turns only while occupied", () => {

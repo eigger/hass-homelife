@@ -446,6 +446,11 @@ HUMAN_LEISURE_SCHEDULE = {
     "sewing_machine": {40: "cut_cloth", 41: "sew", 42: "show_sewing"},
     "telescope": {51: "focus_scope", 52: "stargaze", 0: "point_star"},
     "camera": {5: "frame_shot", 6: "take_photo", 7: "check_photo"},
+    "headphone_stand": {
+        31: "headphones_pick",
+        32: "headphones",
+        33: "headphones_groove",
+    },
 }
 # Weather that hides the stars. Unknown weather counts as a clear sky.
 STARLESS_WEATHER = (
@@ -530,9 +535,45 @@ SHARED_WINDOWS = {
     "game_console": (39, 3),
     "photo_booth": (8, 3),
     "home_theater": (46, 4),  # the last one is the applause at the end
+    "dartboard": (3, 3),
+    "karaoke": (17, 4),
+    "puzzle_table": (30, 4),
+}
+# What each of two people does tick by tick. "win" stands for the result, which alternates.
+SHARED_STEPS = {
+    "photo_booth": (
+        ("booth_pose", "booth_pose"),
+        ("booth_heart", "booth_heart"),
+        # One holds the strip of pictures, the other looks at it.
+        ("booth_print", "booth_look"),
+    ),
+    "dartboard": (
+        ("dart_throw", "dart_watch"),
+        ("dart_watch", "dart_throw"),
+        ("win", "win"),
+    ),
+    "karaoke": (
+        ("karaoke_sing", "karaoke_clap"),
+        ("karaoke_clap", "karaoke_sing"),
+        ("karaoke_duet", "karaoke_duet"),
+        ("karaoke_bow", "karaoke_bow"),
+    ),
+    "puzzle_table": (
+        ("puzzle_sort", "puzzle_sort"),
+        ("puzzle_place", "puzzle_find"),
+        ("puzzle_find", "puzzle_place"),
+        ("puzzle_done", "puzzle_done"),
+    ),
+}
+# The same without company.
+SOLO_STEPS = {
+    "photo_booth": ("booth_pose", "booth_heart", "booth_print"),
+    "dartboard": ("dart_throw", "dart_throw", "dart_bull"),
+    "karaoke": ("karaoke_sing", "karaoke_sing", "karaoke_sing", "karaoke_bow"),
+    "puzzle_table": ("puzzle_sort", "puzzle_place", "puzzle_place", "puzzle_done"),
 }
 # What one person can also enjoy without company.
-SOLO_SHARED = ("game_console", "photo_booth", "home_theater")
+SOLO_SHARED = ("game_console", "home_theater", *SOLO_STEPS)
 # What is watched from the seats of the room instead of having its own.
 SCREEN_KINDS = ("game_console", "home_theater")
 # Furniture kinds with more than one seat. Every other kind has a single place.
@@ -542,6 +583,9 @@ SEAT_COUNTS = {
     "tea_table": 2,
     "board_game": 2,
     "photo_booth": 2,
+    "dartboard": 2,
+    "karaoke": 2,
+    "puzzle_table": 2,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
 HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
@@ -1046,12 +1090,14 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 activity, step = "snack", "meal"
             elif kind == "tea_table":
                 activity, step = ("drink", "tea") if phase < 2 else ("sit", "clear")
-            elif kind == "photo_booth":
+            elif kind in SHARED_STEPS:
                 activity = "play"
-                # One holds the strip of pictures, the other looks at it.
-                step = ("booth_pose", "booth_heart", ("booth_print", "booth_look")[n])[
-                    phase
-                ]
+                if len(players) == 1:
+                    step = SOLO_STEPS[kind][phase]
+                else:
+                    step = SHARED_STEPS[kind][phase][n]
+                    if step == "win" and cycle % 2 != n:
+                        step = "lose"
             elif kind == "home_theater":
                 activity = "play"
                 if phase == 0:
@@ -4206,6 +4252,7 @@ class SnapshotMixin:
                         "sewing_machine",
                         "telescope",
                         "camera",
+                        "headphone_stand",
                     )
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,

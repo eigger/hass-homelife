@@ -5,6 +5,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife.room_snapshot import (
+    SEAT_COUNTS,
+    SHARED_STEPS,
+    SHARED_WINDOWS,
+    SOLO_STEPS,
+)
+
 from .test_pet_bed import TICK, _at, _evaluate, _person, _runtime
 
 
@@ -24,6 +31,15 @@ def friends():
         (
             ("photo_booth",),
             {"booth_pose", "booth_heart", "booth_print", "booth_look"},
+        ),
+        (("dartboard",), {"dart_throw", "dart_watch", "win", "lose"}),
+        (
+            ("karaoke",),
+            {"karaoke_sing", "karaoke_clap", "karaoke_duet", "karaoke_bow"},
+        ),
+        (
+            ("puzzle_table",),
+            {"puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done"},
         ),
     ],
 )
@@ -133,15 +149,26 @@ def test_no_film_without_a_seat(hass):
     assert not _cinema(hass, friends(), ("home_theater",))
 
 
-def test_one_person_uses_the_booth_alone(hass):
-    runtime = _runtime(hass, [_person("a", energy=90)], kinds=("photo_booth",))
+def test_shared_scripts_fill_their_windows():
+    used = []
+    for kind, (start, ticks) in SHARED_WINDOWS.items():
+        used += range(start, start + ticks)
+        if kind in SHARED_STEPS:
+            assert len(SHARED_STEPS[kind]) == len(SOLO_STEPS[kind]) == ticks
+            assert SEAT_COUNTS[kind] == 2
+    assert len(used) == len(set(used)) and max(used) < 53
+
+
+@pytest.mark.parametrize("kind", SOLO_STEPS)
+def test_one_person_uses_a_shared_object_alone(hass, kind):
+    runtime = _runtime(hass, [_person("a", energy=90)], kinds=(kind,))
     steps = []
     for tick in range(53):
         view = _evaluate(runtime, _at(10) + tick * TICK, update_plan=True)["a"]
         if view.get("shared_step"):
             assert view["shared_peer_id"] is None and view["tv_id"] is None
             steps.append(view["shared_step"])
-    assert steps == ["booth_pose", "booth_heart", "booth_print"]
+    assert steps == list(SOLO_STEPS[kind])
 
 
 @pytest.mark.parametrize("kinds", [("photo_booth",), ("home_theater", "sofa", "chair")])
