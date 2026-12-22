@@ -137,7 +137,8 @@ function buildRobot(g, accentColor, detailed) {
   addPart(g, new THREE.LatheGeometry(bodyProfile, 22), shellMat);
   addPart(g, new THREE.TorusGeometry(0.05, 0.009, 8, 18), accentMat, 0, 0.232, 0, { rx: Math.PI / 2 });
   addPart(g, new THREE.SphereGeometry(0.03, 12, 10), accentMat, 0, 0.162, 0.078, { sz: 0.45 });
-  addPart(g, new THREE.SphereGeometry(0.014, 10, 8), new THREE.MeshBasicMaterial({ color: "#8ff2be" }), 0, 0.162, 0.088, { sz: 0.45, cast: false });
+  // The chest light and the antenna change color with what the robot feels (companion-motion.js).
+  rig.lamps = [addPart(g, new THREE.SphereGeometry(0.014, 10, 8), new THREE.MeshBasicMaterial({ color: "#8ff2be" }), 0, 0.162, 0.088, { sz: 0.45, cast: false })];
 
   for (const ax of [-0.094, 0.094]) {
     const shoulder = new THREE.Group();
@@ -161,7 +162,7 @@ function buildRobot(g, accentColor, detailed) {
     addPart(g, new THREE.SphereGeometry(0.028, 12, 10), accentMat, ex * 2.95, headY, 0, { sx: 0.55, sy: 1.05, sz: 0.95 });
   }
   addPart(g, new THREE.CapsuleGeometry(0.008, 0.052, 4, 8), darkMat, 0, headY + 0.11, 0);
-  addPart(g, new THREE.SphereGeometry(0.022, 12, 10), new THREE.MeshBasicMaterial({ color: "#8ff2be" }), 0, headY + 0.15, 0, { cast: false });
+  rig.lamps.push(addPart(g, new THREE.SphereGeometry(0.022, 12, 10), new THREE.MeshBasicMaterial({ color: "#8ff2be" }), 0, headY + 0.15, 0, { cast: false }));
   pivotHead(g, rig, firstHeadPart, headY);
 }
 
@@ -170,18 +171,21 @@ function buildMori(g, accentColor, readingBook, detailed) {
   const moriMat = stdMat(accentColor, 0.76);
   const darkMat = stdMat("#253022", 0.2);
 
-  const face = addPart(g, new THREE.SphereGeometry(0.145, 24, 18), moriMat, 0, 0.14, 0, { sx: 1.0, sy: 1.08, sz: 0.95 });
+  // Body, face and leaves lean together from the ground; a book, a tool or a prop stays on the group.
+  const trunk = rig.trunk = new THREE.Group();
+  g.add(trunk);
+  const face = addPart(trunk, new THREE.SphereGeometry(0.145, 24, 18), moriMat, 0, 0.14, 0, { sx: 1.0, sy: 1.08, sz: 0.95 });
   if (detailed) shadeFace(face);
   for (const ex of [-0.045, 0.045]) {
-    addEye(g, rig.eyes, ex, detailed ? 0.176 : 0.16, 0.132, { radius: detailed ? 0.019 : 0.015, eyeMat: darkMat, sx: 0.95, sy: 1.1, sz: 0.7 });
-    addCheek(g, ex * 1.6, 0.13, 0.128, ex < 0 ? -0.25 : 0.25, 0.02, "#f39d89");
+    addEye(trunk, rig.eyes, ex, detailed ? 0.176 : 0.16, 0.132, { radius: detailed ? 0.019 : 0.015, eyeMat: darkMat, sx: 0.95, sy: 1.1, sz: 0.7 });
+    addCheek(trunk, ex * 1.6, 0.13, 0.128, ex < 0 ? -0.25 : 0.25, 0.02, "#f39d89");
   }
-  rig.smile = addSmile(g, 0.127, 0.138, 0.018, "#594636", 0.003);
+  rig.smile = addSmile(trunk, 0.127, 0.138, 0.018, "#594636", 0.003);
   rig.smile.visible = false;
-  addPart(g, new THREE.CylinderGeometry(0.01, 0.013, 0.085, 10), stdMat("#5e8744", 0.7), 0, 0.31, 0);
+  addPart(trunk, new THREE.CylinderGeometry(0.01, 0.013, 0.085, 10), stdMat("#5e8744", 0.7), 0, 0.31, 0);
   const leafMat = detailed ? stdMat(moriMat.color.clone().multiplyScalar(0.23)) : moriMat;
   for (const [lx, rot] of [[-0.042, 0.45], [0.042, -0.45]]) {
-    const leaf = addPart(g, new THREE.SphereGeometry(0.04, 12, 10), leafMat, lx, 0.35, 0, { sx: 1.3, sy: detailed ? 0.52 : 0.38, sz: 0.75, rz: rot });
+    const leaf = addPart(trunk, new THREE.SphereGeometry(0.04, 12, 10), leafMat, lx, 0.35, 0, { sx: 1.3, sy: detailed ? 0.52 : 0.38, sz: 0.75, rz: rot });
     rig.leaves.push({ mesh: leaf, baseRotZ: rot });
   }
   if (readingBook) {

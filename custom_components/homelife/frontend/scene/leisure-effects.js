@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { resetStation, workTime } from "./work-motion.js";
 import { animateHobby } from "./hobby.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
+import { tickBoard } from "./board-game.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
 
 export function updateTap(renderer, id, data, time, motion) {
@@ -98,6 +99,18 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         ball.position.x = motion ? Math.sin(time * 3) * 0.3 : 0;
         ball.position.y = 0.64 + (motion ? Math.sin(time * 5) * 0.14 : 0);
       } else {
+        const board = data.contacts?.board;
+        if (board) {
+          // Whoever packs the game here, also on the way to the seat, and the partner even if that one
+          // still shows the step before (a selected resident). Only clay people have the hands.
+          let seats = 0;
+          const seat = (r) => r?.furnitureId === id && r.group?.userData.rig?.spine ? 1 << (r.seatIndex ? 1 : 0) : 0;
+          for (const r of renderer.residentGroups.values()) {
+            if (r.sharedStep === "clear" && seat(r)) seats |= seat(r) | seat(renderer.residentGroups.get(r.sharedPeer));
+          }
+          tickBoard(board, seats, time, motion);
+          if (board.packing) continue;
+        }
         const turn = players.length === 2 ? players.find(r => r.sharedStep === "move")?.seatIndex : null;
         const finished = players.length === 2 && players.some(r => r.sharedStep === "win");
         data.pawns.forEach((pawn, index) => {

@@ -808,7 +808,7 @@ test("real Chromium renders panel and card, preserves quality and cleans up", as
       // The fixture has residents but no furniture to trigger a model rebuild.
       const moriShaded = () => page.evaluate(() => {
         const scene = document.querySelector("homelife-panel").diorama.renderer;
-        return scene.residentGroups.get("mori").group.children.some(child => child.material?.vertexColors);
+        return scene.residentGroups.get("mori").group.userData.rig.trunk.children.some(child => child.material?.vertexColors);
       });
       assert.equal(await moriShaded(), false);
       await settings.locator(".quality-select").selectOption("high");
@@ -4118,6 +4118,181 @@ test("partners, talk, pets and feelings reach the panel and the card", async () 
         }
       }
     }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("pets, the robot and Mori act out feelings, rest and the robot vacuum on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(({ renderer }) => renderer?.residentGroups.has("cat1")));
+    // Furniture, activity, the acts of [cat, dog, robot, Mori] and two moments of them.
+    const cases = [
+      [null, "hot_rest", ["hot", "hot", "hot", "hot"], [2, 6]],
+      [null, "cold_rest", ["cold", "cold", "cold", "cold"], [1, 6]],
+      [null, "tired_rest", ["tired", "tired", "tired", "tired"], [2, 10]],
+      [null, "window", [null, null, "gaze", "gaze"], [2, 10]],
+      ["sofa", "sit", [null, null, "sit", "sit"], [2.5, 14]],
+      ["robot_vacuum", "chase_vacuum", ["eager", "eager"], [1.3, 5.5]],
+      [null, "flee_vacuum", ["wary", "wary"], [1, 5.2]],
+    ];
+    for (const [kind, activity, acts, times] of cases) {
+      await page.evaluate(([kind, activity, count]) => {
+        const world = window.fixture.state.apartment;
+        world.residents = [];
+        window.fixture.publish();
+        world.furniture = kind ? [{ id: "item", room_id: "home", kind, x: 50, y: 50 }] : [];
+        Object.assign(world.furniture_sizes, { sofa: [42, 24], robot_vacuum: [14, 14] });
+        world.residents = ["cat", "dog", "robot", "mori"].slice(0, count).map((species, i) => ({ id: species, name: species, kind: species, color: "#99cbe4",
+          current_room_id: "home", activity, x: 20 + 20 * i, y: 60, player: { bond: 0, can_interact: true },
+          ...(kind && (activity !== "sit" || i > 1) ? { furniture_id: "item", furniture_kind: kind, seat_index: i % 2 } : {}) }));
+        window.fixture.publish();
+      }, [kind, activity, acts.length]);
+      const ids = ["cat", "dog", "robot", "mori"].slice(0, acts.length);
+      await page.waitForFunction((ids) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .every((r) => {
+          const ready = ids.every((id) => { const a = r.residentGroups.get(id); return a && !a.walk && !a.arrivalTurning && !a.arrivalPose; });
+          if (ready) { r.viewerGreeting = null; r.noticeViewer = () => true; }
+          return ready;
+        }), ids);
+      const views = await page.evaluate(([ids, times]) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .map((r) => {
+          const actors = ids.map((id) => r.residentGroups.get(id));
+          for (const actor of actors) actor.idlePhase = 0;
+          const look = ({ group }) => {
+            const rig = group.userData.rig, pet = rig.petPose, body = pet?.body ?? rig.trunk;
+            return { social: rig.social, tongue: Boolean(rig.tongue?.visible), maw: Boolean(rig.maw?.visible), tucked: Boolean(pet?.tuckedTail.visible),
+              lamp: rig.lamps?.[0].material.color.getHexString() ?? null, tail: pet?.tailPivot.rotation.z,
+              pose: [...(pet?.head ?? rig.head ?? body).rotation.toArray().slice(0, 3), pet?.head.position.y ?? 0, ...(body?.rotation.toArray().slice(0, 3) ?? []),
+                ...rig.arms.map((arm) => arm.rotation.x), ...rig.legs.map((leg) => leg.rotation.x), ...rig.leaves.map(({ mesh }) => mesh.rotation.z)] };
+          };
+          const frames = times.map((time) => { for (const t of [time - 0.35, time - 0.1, time]) r.render(t * 1000, 0.016, true); return actors.map(look); });
+          r.render(1000, 0.016, false);
+          const still = [1, 4].map((time) => { r.render(time * 1000, 0.016, false); return actors.map(look); });
+          return { frames, still };
+        }), [ids, times]);
+      for (const { frames: [first, second], still } of views) {
+        const label = JSON.stringify({ kind, activity, first, second });
+        assert.deepEqual(still[0], still[1], label);
+        assert.deepEqual(first.map(({ social }) => social), acts, label);
+        for (const [i, act] of acts.entries()) {
+          if (act) assert.ok(Math.max(...first[i].pose.map((v, j) => Math.abs(v - second[i].pose[j]))) > 0.05, `${ids[i]} ${label}`);
+        }
+        const pets = first.slice(0, 2), later = second.slice(0, 2);
+        if (activity === "hot_rest") assert.ok(pets.every(({ tongue }) => tongue) && later.every(({ tongue }) => !tongue) && first[2].lamp !== "8ff2be", label);
+        if (activity === "cold_rest") assert.ok(pets.every(({ tucked }) => tucked), label);
+        if (activity === "tired_rest") assert.ok(pets.every(({ maw }) => maw) && later.every(({ maw }) => !maw), label);
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("players think, steer the controller and put the game and the tea things away on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    // The clock below belongs to the test: the page's own loop shows stills and would pause the packing.
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")]
+      .every(({ renderer }) => renderer?.residentGroups.has("cat1")));
+    const cases = [
+      ["board_game", [34, 26], "play", ["think", "move"], [0.5, 6.4]],
+      ["board_game", [34, 26], "sit", ["clear", "clear"], [2.95, 7.4, 9.7, 13]],
+      ["tea_table", [34, 26], "sit", ["clear", "clear"], [1, 1.5]],
+      ["sofa", [42, 24], "play", ["console", "console"], [1.3, 6.2]],
+      ["armchair", [24, 22], "play", ["console"], [1.3, 6.2]],
+      ["chair", [18, 18], "play", ["console"], [1.3, 6.2]],
+    ];
+    for (const [kind, size, activity, steps, times] of cases) {
+      const game = steps[0] === "console";
+      await page.evaluate(({ kind, size, activity, steps, game }) => {
+        const world = window.fixture.state.apartment;
+        world.residents = [];
+        window.fixture.publish();
+        Object.assign(world.furniture_sizes, { [kind]: size, tv: [30, 12], game_console: [12, 8] });
+        world.furniture = [{ id: "item", kind, room_id: "home", x: 50, y: 50 }];
+        if (game) world.furniture.push({ id: "tv", kind: "tv", room_id: "home", x: 50, y: 83 }, { id: "gc", kind: "game_console", room_id: "home", x: 15, y: 80 });
+        world.residents = steps.map((step, i) => ({ id: "ab"[i], name: "Player " + i, kind: "person_casual", color: "#99cbe4", activity,
+          x: 50, y: 50, current_room_id: "home", furniture_id: "item", furniture_kind: kind, seat_index: i, shared_step: step, shared_id: "s",
+          shared_peer_id: steps[1] ? "ba"[i] : null, tv_id: game ? "tv" : null, player: { bond: 0, can_interact: true } }));
+        window.fixture.publish();
+      }, { kind, size, activity, steps, game });
+      const ids = steps.map((_, i) => "ab"[i]);
+      await page.waitForFunction(({ ids, kind }) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .every((r) => {
+          const ready = ids.every((id) => { const a = r.residentGroups.get(id); return a?.sitting && !a.walk && !a.arrivalTurning && !a.arrivalPose; })
+            && (kind !== "board_game" || r.furnitureGroups.get("item").group.userData.glbVisual);
+          if (ready) { r.viewerGreeting = null; r.noticeViewer = () => true; }
+          return ready;
+        }), { ids, kind });
+      const views = await page.evaluate(({ ids, times, game }) => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer]
+        .map((r) => {
+          const actors = ids.map((id) => r.residentGroups.get(id));
+          const station = r.furnitureGroups.get("item").group, board = station.userData.contacts?.board;
+          const world = (node, point = [0, 0, 0]) => { node.updateWorldMatrix(true, false); return node.localToWorld(r.camera.position.clone().fromArray(point)); };
+          for (const actor of actors) actor.idlePhase = 0;
+          const look = ({ group, seatIndex }) => {
+            const rig = group.userData.rig, data = rig.prop?.userData;
+            const from = (hand, node, point) => world(rig.hands[hand]).distanceTo(world(node, point)) / 1.55;
+            return { play: rig.choreReady, spine: rig.spine.rotation.toArray().slice(0, 3), prop: Boolean(rig.prop),
+              thumbs: data?.thumbs?.map((thumb) => thumb.position.y), chin: from(1, rig.head, [0.028, -0.092, 0.086]),
+              grips: game ? [-1, 1].map((side) => from(side > 0 ? 1 : 0, rig.prop, [side * 0.066, -0.01, -0.012])) : null,
+              pawn: board && from(1, board.pawns[seatIndex], board.pawnGrip), cloth: data?.tea && from(1, data.tea.cloth) };
+          };
+          const frames = [];
+          for (let i = 0, next = 0; next < times.length; i++) {
+            r.render(i * 1000 / 30, 1 / 30, true);
+            if (i / 30 < times[next] - 1e-6) continue;
+            next++;
+            /*SHOT*/
+            frames.push({ actors: actors.map(look), board: board && { box: board.box.visible, lid: board.lid.rotation.x, clock: board.elapsed,
+              fold: board.halves.map((half) => Math.abs(half.rotation.z)), clear: station.getObjectByName("board-right").parent === station } });
+          }
+          const screen = game && r.furnitureGroups.get("tv").group;
+          const facing = game && actors.map(({ group }) => {
+            const { head } = group.userData.rig, to = world(screen).sub(world(head)).setY(0).normalize();
+            return world(head, [0, 0, 1]).sub(world(head)).setY(0).normalize().dot(to);
+          });
+          return { frames, facing, game: Boolean(screen && screen.userData.game.visible) };
+        }), { ids, times, game });
+      for (const { frames, facing, game: on } of views) {
+        const label = JSON.stringify({ kind, steps, frames, facing, on });
+        const [first, second, third, last] = frames;
+        const [a] = first.actors, [a2] = second.actors;
+        if (steps[0] === "think") {
+          assert.ok(a.play === "think" && a.chin < 0.02 && a2.chin > 0.035, label);
+        } else if (game) {
+          assert.ok(on && facing.every((dot) => dot > 0.8), label);
+          for (const { actors } of frames) for (const actor of actors) assert.ok(actor.play === "console" && actor.grips.every((gap) => gap < 0.014), label);
+          assert.ok(a2.spine[0] > a.spine[0] + 0.15 && a.thumbs.some((y, i) => y !== a2.thumbs[i]), label);
+        } else if (kind === "tea_table") {
+          for (const { actors } of frames) for (const actor of actors) assert.ok(actor.play === "tea" && actor.cloth < 0.03, label);
+        } else {
+          assert.ok(first.board.box && first.actors[0].pawn < 0.025 && !first.actors[0].prop, label);
+          assert.ok(second.board.lid < 0.05 && second.board.fold[0] === 0, label);
+          assert.ok(third.board.fold[0] > 0.5 && third.board.fold[0] < 2.6, label);
+          assert.ok(Math.abs(last.board.fold[0] - Math.PI) < 1e-6 && last.board.fold[1] === 0, label);
+        }
+      }
+    }
+    // The next game starts with the board laid out again.
+    await page.evaluate(() => { window.fixture.state.apartment.residents = []; window.fixture.publish(); });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

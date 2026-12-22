@@ -19,7 +19,7 @@ def friends():
     [
         (("dining_table",), {"meal"}),
         (("tea_table",), {"tea", "clear"}),
-        (("board_game",), {"move", "think", "win", "lose"}),
+        (("board_game",), {"move", "think", "win", "lose", "clear"}),
         (("game_console", "tv", "sofa"), {"console", "win", "lose"}),
     ],
 )
@@ -48,6 +48,32 @@ def test_pair(hass, kinds, steps):
         assert _evaluate(runtime, now)["a"].get("shared_step") == a["shared_step"]
         seen.update([a["shared_step"], b["shared_step"]])
     assert seen == steps
+
+
+def test_players_put_the_board_game_away_after_the_result(hass):
+    runtime = _runtime(hass, friends(), kinds=("board_game",))
+    steps = []
+    for tick in range(106):
+        views = _evaluate(runtime, _at(10) + tick * TICK, update_plan=True)
+        pair = [views[who] for who in "ab"]
+        if not pair[0].get("shared_step"):
+            continue
+        steps.append((tick, *(v["shared_step"] for v in pair)))
+        if pair[0]["shared_step"] == "clear":
+            assert all(v["activity"] == "sit" for v in pair)
+            assert all(v["furniture_kind"] == "board_game" for v in pair)
+    # Two whole games, four ticks in a row each; the winner changes.
+    assert len(steps) == 8
+    winners = set()
+    for game in (steps[:4], steps[4:]):
+        start = game[0][0]
+        assert [tick - start for tick, *_ in game] == [0, 1, 2, 3]
+        moves = [tuple(pair) for _, *pair in game]
+        assert moves[:2] == [("move", "think"), ("think", "move")]
+        assert sorted(moves[2]) == ["lose", "win"]
+        assert moves[3] == ("clear", "clear")
+        winners.add(moves[2].index("win"))
+    assert winners == {0, 1}
 
 
 def test_decline_and_departure(hass):

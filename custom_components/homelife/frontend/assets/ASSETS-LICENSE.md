@@ -90,7 +90,7 @@ AST-05 adds 12 original low-poly glTF 2.0 binary (`.glb`) models (total **344.4 
 
 ## Selective Extended & Hand/Dynamic Prop GLB Models (AST-06)
 
-AST-06 adds 13 original low-poly glTF 2.0 binary (`.glb`) models (total **242.0 KB**, **6,859 tris**; cumulative GLB 25종 **586.4 KB**, 전체 바이너리 에셋 **759.5 KB / 1.5 MB 예산 이내**). All models were synthesized deterministically with Python + `numpy` (`y = 0.0`, meters, front `+Z`, linear RGB Uint8 normalized `COLOR_0`, neutral achromatic AO on `primary_*` meshes for tint compatibility).
+AST-06 adds 13 original low-poly glTF 2.0 binary (`.glb`) models (total **223.7 KB**, **6,547 tris**; cumulative GLB 25종 **573.1 KB**, 전체 바이너리 에셋 **746.3 KB / 1.5 MB 예산 이내**). All models were synthesized deterministically with Python + `numpy` (`y = 0.0`, meters, front `+Z`, linear RGB Uint8 normalized `COLOR_0`, neutral achromatic AO on `primary_*` meshes for tint compatibility).
 
 | File | Category | Meshes | Triangles | Size | Source | License | Key Nodes |
 |---|---|---|---|---|---|---|---|
@@ -98,7 +98,7 @@ AST-06 adds 13 original low-poly glTF 2.0 binary (`.glb`) models (total **242.0 
 | `models/pet_bed.glb` | small | 2 | 448 | 11.9 KB | HomeLife original procedural synthesis | MIT | `primary_bolster`, `cushion_pad` |
 | `models/scratching_post.glb` | small | 2 | 440 | 13.7 KB | HomeLife original procedural synthesis | MIT | `primary_base`, `rope_post` |
 | `models/turntable.glb` | small | 2 | 468 | 19.7 KB | HomeLife original procedural synthesis | MIT | `primary_cabinet`, `move_disc` (platter pivot) |
-| `models/board_game.glb` | medium | 2 | 788 | 40.0 KB | HomeLife original procedural synthesis | MIT | `primary_table`, `chairs_board` (2 chairs + 5×5 board) |
+| `models/board_game.glb` | medium | 2 | 476 | 21.7 KB | HomeLife original procedural synthesis | MIT | `primary_table`, `chairs` (the folding board, pawns and box are procedural: `scene/board-game.js`) |
 | `models/washbasin.glb` | medium | 3 | 712 | 24.5 KB | HomeLife original procedural synthesis | MIT | `primary_cabinet`, `ceramic_basin`, `chrome_faucet` |
 | `models/toaster.glb` | small | 2 | 480 | 18.2 KB | HomeLife original procedural synthesis | MIT | `primary_body`, `move_toast` (`restY` preserved) |
 | `models/floor_lamp.glb` | medium | 3 | 444 | 17.4 KB | HomeLife original procedural synthesis | MIT | `primary_pole`, `metal_base`, `emissive_shade` (`DoubleSide`) |

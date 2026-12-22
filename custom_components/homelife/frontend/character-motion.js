@@ -2,6 +2,8 @@ import { poseRest } from "./scene/rest-motion.js";
 import { poseWork } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
+import { playPose, posePlay, resetPlay } from "./scene/play-motion.js";
+import { companionPose, poseCompanion, resetCompanion } from "./scene/companion-motion.js";
 import { choreOf, chorePropShown, poseChore, poseParcel } from "./scene/chore-motion.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
@@ -36,6 +38,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.breath) rig.breath.visible = false;
   if (rig.tongue) rig.tongue.visible = false;
   resetFace(rig);
+  if (!rig.spine) resetCompanion(rig);
   if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
@@ -66,9 +69,15 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const speaking = talking && (rig.lineSpeaker ?? Math.sin(time * Math.PI / 4 + rig.speakerOffset) > 0);
   rig.speaking = talking ? speaking : null;
   const social = articulated && !ballStep ? socialPose(rig, activity, { active, quiet, arriving, reaction, sitting }) : null;
-  rig.social = social;
+  // Pets, the robot and Mori (ACT-70..73).
+  const companion = rig.spine ? null : companionPose(rig, activity, { active, walking, sleeping, cleaning, focused, quiet, arriving, reaction, sitting,
+    busy: Boolean(ballStep || petBedStep || catTreeStep) });
+  rig.social = social ?? companion;
+  // Thinking at the board, the controller and tidying up (ACT-67..69).
+  const play = articulated && active && !arriving && reaction !== "greet" && reaction !== "play" ? playPose(rig, activity, station, motion) : null;
+  resetPlay(rig);
   const idleTime = ((time + phase * 2.7) % 19 + 19) % 19;
-  const idle = motion && active && !sitting && social !== "idle" && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
+  const idle = motion && active && !sitting && rig.social !== "idle" && !rig.prop && !rig.talking && !reaction && (!activity || activity === "rest") && idleTime < 3
     ? Math.sin(idleTime * Math.PI / 3) : 0;
   const direction = focused ? focusYaw : active ? (rig.lookYaw || 0) + idle * (personality === "playful" ? 0.3 : 0.18) : 0;
   const turn = Math.max(-0.88, Math.min(0.88, Math.atan2(Math.sin(direction), Math.cos(direction))));
@@ -213,10 +222,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const climbing = treeStep === "climb" || treeStep === "scratch";
   const perching = treeStep === "perch" || treeStep === "peek";
   const descending = treeStep === "descend";
-  // A pet keeping away from a cleaning robot vacuum crouches low and shivers; a dog following it
-  // runs after it like it does after a ball.
-  const fleeing = rig.pet && active && activity === "flee_vacuum" && !perching;
-  const chasing = rig.pet && (ballPlay === "chase" || (active && activity === "chase_vacuum"));
+  const chasing = rig.pet && ballPlay === "chase";
   const fetching = rig.pet && ballPlay === "fetch";
   const rolling = rig.pet && ballPlay === "roll";
   const throwing = !rig.pet && ballPlay === "throw";
@@ -230,7 +236,6 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : climbing ? (index < 2 ? -1.3 + (motion ? Math.sin(time * 5 + phase) * 0.2 * direction : 0) : 0.3)
       : perching ? (index < 2 ? 0 : -0.9)
       : descending ? (index < 2 ? -0.55 : 0.3)
-      : fleeing ? (index < 2 ? 0.45 : -0.4)
       : chasing ? (index < 2 ? -0.9 : 0.9) * (motion ? Math.sin(time * 11 + phase) : 1)
       : fetching ? (motion ? Math.sin(time * 8 + phase) * 0.35 * direction : (index % 2 ? 0.2 : -0.2))
       : rolling ? (index < 2 ? -0.35 : 0.1)
@@ -242,13 +247,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
-    body.position.y = curled ? -0.03 : fleeing ? -0.03 : stretching ? -0.012 : perching ? -0.035 : 0;
+    body.position.y = curled ? -0.03 : stretching ? -0.012 : perching ? -0.035 : 0;
     // The body twists as the pet turns round; a stretch tips it nose down, back up.
     body.rotation.set(
       stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0)
         : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : chasing ? -0.12 : rolling ? 0.22 : 0,
-      circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55)
-        : fleeing && motion ? Math.sin(time * 30 + phase) * 0.05 : 0,
+      circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55) : 0,
       walking && motion ? swing * 0.035 : 0,
     );
     head.position.set(curled ? -0.032 : 0, curled ? 0.131 : 0.218, curled ? 0.045 : 0.072);
@@ -264,10 +268,6 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       else if (stretching) {
         head.position.set(0, 0.165, 0.105);
         head.rotation.set(0.55, 0, 0);
-      } else if (fleeing) {
-        // Head low and pulled in, ears back.
-        head.position.set(0, 0.17, 0.05);
-        head.rotation.set(0.45, 0, 0);
       } else if (chasing) {
         head.position.set(0, 0.21, 0.09);
         head.rotation.set(0.2, 0, 0);
@@ -351,7 +351,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry && !(social && motion) && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (entry && !(social && motion) && !play && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = rig.cupToast = rig.mealTalk = 0;
     rig.cupFocused = Boolean(heldCup && focused);
@@ -367,7 +367,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
   if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality, furniture: station });
-  if (rig.spine) rig.choreReady = null;
+  if (companion) poseCompanion(rig, companion, { motion, time, phase, sitting, reclined, furniture: station, gait: walkPhase, strength: gaitStrength });
+  if (rig.spine) rig.choreReady = play;
+  if (play) posePlay(rig, play, { furniture: station, moving: motion, time, phase });
   if (job && !focused && (active || rig.prop?.visible)) {
     // Busy hands keep on through a greeting, except that a sweeper waves with the free one.
     rig.choreReady = arriving ? "arriving" : "work";

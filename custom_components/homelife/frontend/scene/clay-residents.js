@@ -937,6 +937,7 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
     const elbow = joint(shoulder, "elbow", 0, -ELBOW_T, 0);
     rig.elbows.push(elbow);
     rig.hands.push(joint(elbow, "hand", 0, ELBOW_T - HAND_T, HAND_Z));
+    rig.hands.at(-1).userData.skin = p.skin;
   }
 
   const headOps = humanHeadOps(p.skin);
@@ -1205,7 +1206,7 @@ export function buildClayPet(ctx, g, kind, accentColor, x, z) {
   tuckedTail.visible = false;
   g.add(tuckedTail);
 
-  rig.petPose = { body, head, tailPivot, tuckedTail, fox: t.isFox };
+  rig.petPose = { body, head, tailPivot, tuckedTail, ears, fox: t.isFox };
   ctx.animatedTails.push({ pivot: tailPivot, phase: x * 1.7 + z, owner: g });
 }
 

@@ -505,13 +505,14 @@ CHORES = {
 }
 
 
-# Furniture kinds with more than one seat. Every other kind has a single place.
+# Shared leisure: first tick in the 53-tick cycle and how many ticks it lasts.
 SHARED_WINDOWS = {
-    "dining_table": 0,
-    "tea_table": 13,
-    "board_game": 26,
-    "game_console": 39,
+    "dining_table": (0, 3),
+    "tea_table": (13, 3),
+    "board_game": (26, 4),  # the last one puts the game away
+    "game_console": (39, 3),
 }
+# Furniture kinds with more than one seat. Every other kind has a single place.
 SEAT_COUNTS = {"sofa": 2, "dining_table": 2, "tea_table": 2, "board_game": 2}
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
 HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
@@ -929,11 +930,16 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
     """Replace only idle plans, once both people's higher priorities are known."""
     cycle, tick = divmod(slot, 53)
     kind = next(
-        (k for k, start in SHARED_WINDOWS.items() if start <= tick < start + 3), None
+        (
+            k
+            for k, (start, ticks) in SHARED_WINDOWS.items()
+            if start <= tick < start + ticks
+        ),
+        None,
     )
     if not kind or not candidates:
         return
-    phase = tick - SHARED_WINDOWS[kind]
+    phase = tick - SHARED_WINDOWS[kind][0]
     for room in {v["current_room_id"] for _, v in candidates}:
         items = [i for i in home.furniture.values() if i.room_id == room]
         people = [(m, v) for m, v in candidates if v["current_room_id"] == room]
@@ -1006,6 +1012,8 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 activity, step = "snack", "meal"
             elif kind == "tea_table":
                 activity, step = ("drink", "tea") if phase < 2 else ("sit", "clear")
+            elif phase == 3:
+                activity, step = "sit", "clear"
             else:
                 activity = "play"
                 if phase == 2:
