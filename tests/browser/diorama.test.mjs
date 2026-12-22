@@ -2256,16 +2256,35 @@ test("a dog follows a cleaning robot vacuum and a cat keeps away from it between
       window.fixture.publish();
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("dog9")?.vacuumPet === "chase");
-    // One published state; everything after this is the scene on its own.
-    const samples = await page.evaluate(async () => {
+    // One published state; everything after this is the scene on its own. The robot follows the
+    // wall clock, but a frame moves a pet by 0.1 s at most, so a slow software renderer would
+    // leave the dog behind. Step both clocks together, without drawing: 12 s in 0.1 s frames.
+    const samples = await page.evaluate(() => {
       const renderer = document.querySelector("homelife-panel").diorama.renderer;
+      const ctl = renderer.furnitureGroups.get("f_vac").group.userData.robotVacuum;
+      const { body } = ctl;
       const out = [];
-      for (let i = 0; i < 24; i++) {
-        await new Promise((done) => setTimeout(done, 500));
-        const { body } = renderer.furnitureGroups.get("f_vac").group.userData.robotVacuum;
-        const robot = body.getWorldPosition(new body.position.constructor());
-        const gap = (id) => { const p = renderer.residentGroups.get(id).group.position; return Math.hypot(p.x - robot.x, p.z - robot.z); };
-        out.push({ x: robot.x, z: robot.z, dog: gap("dog9"), cat: gap("cat9") });
+      const wallNow = Date.now;
+      const gl = renderer.renderer;
+      const draw = gl.render;
+      const start = performance.now();
+      let elapsed = 0;
+      // ``changed_age``: it had been cleaning for 4 s when the state was published.
+      Date.now = () => ctl.startMs + 4000 + elapsed;
+      gl.render = () => {};
+      try {
+        for (let i = 0; i < 24; i++) {
+          for (let step = 0; step < 5; step++) {
+            elapsed += 100;
+            renderer.render(start + elapsed, 0.1, true);
+          }
+          const robot = body.getWorldPosition(new body.position.constructor());
+          const gap = (id) => { const p = renderer.residentGroups.get(id).group.position; return Math.hypot(p.x - robot.x, p.z - robot.z); };
+          out.push({ x: robot.x, z: robot.z, dog: gap("dog9"), cat: gap("cat9") });
+        }
+      } finally {
+        Date.now = wallNow;
+        gl.render = draw;
       }
       return out;
     });
