@@ -857,4 +857,25 @@ test("sleeping characters rest flush on bed, sofa, pet_bed, and floor without le
     const minY = skinnedMinY(info.group);
     assert.ok(Math.abs(minY - surfaceY) < 0.005, `${id} minY=${minY} vs surfaceY=${surfaceY}`);
   }
+  for (const id of ["p_bed", "p_sofa"]) {
+    const rig = ctx.residentGroups.get(id).group.userData.rig;
+    assert.ok(rig.quilt.visible);
+    const hem = new THREE.Vector3();
+    for (const time of [1.6, 5.6]) {
+      applyCharacterMotion(rig, { sleeping: true, activity: "nap", time });
+      for (const vertex of [0, 20]) {
+        rig.quilt.getVertexPosition(vertex, hem);
+        rig.quilt.localToWorld(hem);
+        assert.ok(Math.abs(hem.y - (id === "p_bed" ? bedAnchorY : sofaAnchorY)) < 0.005);
+      }
+    }
+  }
+  const sleeper = room.apartment.residents.find(member => member.id === "p_floor");
+  sleeper.activity = "rest";
+  ctx.setResidents(room);
+  const awake = ctx.residentGroups.get(sleeper.id).group.userData.rig;
+  for (const time of [10, 11.1, 12.3, 14.1]) {
+    applyCharacterMotion(awake, { activity: "rest", time });
+    assert.equal(awake.arms.every(arm => arm.rotation.x < -2.5), time === 11.1);
+  }
 });

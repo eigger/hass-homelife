@@ -538,8 +538,15 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
   ctx._addBox(g, 0.14, 0.012, 0.1, 0, height + 0.006, monZ, ctx.kit.matMetalDark);
   ctx._addBox(g, 0.03, 0.1, 0.03, 0, height + 0.06, monZ - 0.005, ctx.kit.matMetalDark);
   ctx._addRoundedBox(g, screenW + 0.03, screenH + 0.03, 0.024, 0, monY, monZ, ctx.kit.matMetalDark, 0.008);
-  ctx._addRoundedBox(g, screenW * 0.9, 0.012, 0.07, 0, height + 0.008, monZ + 0.13, ctx._stdMat("#2f3640", 0.5), 0.004);
-  ctx._addRoundedBox(g, 0.035, 0.014, 0.05, screenW * 0.65, height + 0.008, monZ + 0.13, ctx._stdMat("#2f3640", 0.5), 0.006);
+  // A slide-out shelf keeps the controls within reach even on a deep desk.
+  const stoolZ = d / 2 - 0.12;
+  const keysZ = stoolZ - 0.13;
+  const shelfBack = Math.min(keysZ - 0.05, deskZ + dd / 2 - 0.02);
+  const shelfFront = keysZ + 0.05;
+  ctx._addRoundedBox(g, 0.5, 0.02, shelfFront - shelfBack, 0, height - 0.011,
+    (shelfFront + shelfBack) / 2, ctx.kit.matWoodMid, 0.006);
+  ctx._addRoundedBox(g, 0.32, 0.012, 0.07, 0.035, height + 0.008, keysZ, ctx._stdMat("#2f3640", 0.5), 0.004);
+  ctx._addRoundedBox(g, 0.042, 0.014, 0.058, -0.165, height + 0.008, keysZ, ctx._stdMat("#2f3640", 0.5), 0.006);
 
   const screen = new THREE.Group();
   screen.position.set(0, monY, monZ + 0.0135);
@@ -585,7 +592,6 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
 
   // Stool in front of the monitor
   const seatH = 0.3;
-  const stoolZ = d / 2 - 0.12;
   const stoolMat = ctx._stdMat("#59708a", 0.85);
   ctx._addRoundedBox(g, 0.24, 0.04, 0.22, 0, seatH - 0.02, stoolZ, stoolMat, 0.014);
   ctx._addRoundedBox(g, 0.22, 0.14, 0.02, 0, seatH + 0.09, stoolZ + 0.1, stoolMat, 0.01);
@@ -597,6 +603,7 @@ function buildComputer(ctx, g, targetW, targetD, ghost) {
     liveTarget: null,
     height,
     setScreenMode,
+    contacts: { keys: [0, height + 0.04, keysZ], mouse: [-0.165, height + 0.04, keysZ] },
     residentAnchor: { x: 0, y: seatH + 0.02, z: stoolZ, yaw: Math.PI },
   };
 }

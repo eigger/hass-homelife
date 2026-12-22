@@ -178,6 +178,7 @@ export class SceneFurnitureMethods {
         this._addRoundedBox(g, 0.96, 0.34, 0.34, 0, 0.17, 0, this.kit.matWoodLight, 0.028);
         this._addBox(g, 0.06, 0.1, 0.06, 0, 0.39, -0.04, this.kit.matMetalDark);
         this._addRoundedBox(g, 0.86, 0.48, 0.035, 0, 0.64, -0.04, this.kit.matMetalDark, 0.014);
+        g.userData.tvCenter = [0, 0.64, -0.018];
         const tvActive = Boolean(binding && ["on", "playing", "paused"].includes(binding.state));
         const screenMat = new THREE.MeshStandardMaterial({
           color: tvActive ? "#356c9c" : "#1c2430",

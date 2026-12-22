@@ -63,7 +63,7 @@ export const USE_BEATS = {
   warm: { wave: 2.5, alternate: true, arm: 0.03, armZ: 0.03 },
   yawn: { pulse: true, arm: -0.2, head: -0.1, spine: -0.05 },
   point: { pulse: true, arm1: -0.12, elbow1: 0.1 },
-  page: { pulse: true, arm1: -0.1, elbow1: -0.2, head: 0.03 },
+  page: { pulse: true, head: 0.03 },
   draw: { stroke: true, head: 0.01 },
 };
 

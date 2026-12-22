@@ -224,7 +224,9 @@ test("household props stay with a focused resident and are replaced on release",
   assert.equal(getRig(), rig);
   renderer.focusResident(null);
   assert.deepEqual(disposed, ["vacuum"]);
-  assert.equal(getRig().book.children.length, 2);
+  const { book } = getRig();
+  assert.equal(book.children.filter(page => page !== book.userData.leaf).length, 2);
+  assert.equal(book.userData.leaf.visible, false);
   for (const activity of ["water_plant", "wash_dishes", "laundry", "cook", "snack", "drink"]) {
     member.activity = activity;
     renderer.setResidents(room);

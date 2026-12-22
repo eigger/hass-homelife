@@ -76,6 +76,40 @@ test("a seated reader holds the book by its near corners", () => {
   assert.ok(rig.arms.every((arm) => Math.abs(arm.rotation.x + 1.08) < 1e-9));
 });
 
+test("one hand turns the page while the other supports the book through two cycles", () => {
+  for (const seated of [false, true]) {
+    const g = renderer()._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, seated, false, true).group;
+    g.rotation.y = 1.25;
+    g.scale.setScalar(1.3);
+    const rig = g.userData.rig;
+    const leaf = rig.book.userData.leaf;
+    const pose = (time, options) => {
+      applyCharacterMotion(rig, { activity: "read", sitting: seated, time, ...options });
+      return rig.head.rotation.y;
+    };
+    pose(0);
+    const support = worldOf(rig.hands[0]), corner = worldOf(rig.hands[1]);
+    for (const t of [0, 9.2]) {
+      pose(t + 0.3);
+      assert.ok(leaf.visible);
+      const grip = leaf.localToWorld(new THREE.Vector3(0.077, 0, -0.051));
+      assert.ok(worldOf(rig.hands[1]).distanceTo(grip) < 0.01);
+      pose(t + 0.65);
+      assert.ok(leaf.rotation.z > 1.5 && worldOf(rig.hands[1]).distanceTo(corner) > 0.02);
+      assert.ok(worldOf(rig.hands[0]).distanceTo(support) < 1e-6);
+      assert.ok(pose(t + 1.21) < pose(t + 1.98));
+      assert.equal(leaf.visible, false);
+      assert.ok(worldOf(rig.hands[1]).distanceTo(corner) < 1e-6);
+    }
+    for (const options of [{ walking: true }, { arriving: true }, { focused: true }, { reaction: "greet" }, { motion: false }]) {
+      pose(0.6);
+      pose(0.6, options);
+      assert.equal(leaf.visible, false);
+      assert.equal(rig.book.visible, !(options.walking || options.arriving));
+    }
+  }
+});
+
 test("the pen and the dumbbells ride the hand sockets and follow the elbows", () => {
   const r = renderer();
   const g = r._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, false).group;
