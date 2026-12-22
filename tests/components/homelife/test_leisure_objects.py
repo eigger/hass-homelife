@@ -1,5 +1,9 @@
 """Exercise leisure object interactions."""
 
+import pytest
+
+from custom_components.homelife.room_snapshot import _stars_out
+
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 
 
@@ -90,3 +94,76 @@ def test_hobby_steps_are_available_to_people_only(hass):
         "clean_tank",
         "feed_fish",
     }
+
+
+PASTIMES = {
+    "comic_shelf": ["comic", "comic_laugh"],
+    "sewing_machine": ["cut_cloth", "sew", "show_sewing"],
+    "telescope": ["focus_scope", "stargaze", "point_star"],
+    "camera": ["frame_shot", "take_photo", "check_photo"],
+}
+
+
+def _pastime_steps(hass, kinds, hour, ticks=53, who=("a", "b")):
+    """Steps by object over one cycle, keeping needs level so nobody goes to bed."""
+    people = [_person(name, energy=90) for name in who]
+    runtime = _runtime(hass, [*people, _pet("cat", "cat", 90)], kinds=kinds)
+    seen = {}
+    for tick in range(ticks):
+        for person in people:
+            person.energy = person.hunger = person.fun = 90
+        views = _evaluate(runtime, _at(hour) + TICK * tick, update_plan=True)
+        used = [view for view in views.values() if view["household_step"]]
+        assert len({view["furniture_id"] for view in used}) == len(used)
+        for view in used:
+            assert view["kind"].startswith("person_")
+            seen.setdefault(view["furniture_kind"], []).append(
+                (view["id"], view["household_step"])
+            )
+    return seen
+
+
+@pytest.mark.parametrize("kind", PASTIMES)
+def test_pastime_steps_run_in_order(hass, kind):
+    seen = _pastime_steps(hass, (kind, "chair"), 21, ticks=159, who=("a",))[kind]
+    steps = [step for _, step in seen]
+    assert set(steps) == set(PASTIMES[kind])
+    first = steps.index(PASTIMES[kind][0])
+    assert steps[first : first + len(PASTIMES[kind])] == PASTIMES[kind]
+
+
+def test_telescope_waits_for_a_clear_night(hass):
+    assert "telescope" not in _pastime_steps(hass, ("telescope", "chair"), 12)
+    hass.states.async_set("weather.home", "clear-night")
+    assert "telescope" in _pastime_steps(hass, ("telescope", "chair"), 21)
+
+
+def test_stars_need_darkness_and_open_sky():
+    for hour, weather, out in (
+        (20, None, True),
+        (4, "clear-night", True),
+        (23, "partlycloudy", True),
+        (5, None, False),
+        (19, None, False),
+        (22, "rainy", False),
+        (22, "cloudy", False),
+        (22, "windy-variant", False),
+    ):
+        assert _stars_out(hour, weather) is out
+
+
+def test_pastime_ends_when_its_object_is_removed(hass):
+    person = _person("a", energy=90)
+    runtime = _runtime(hass, [person], kinds=("sewing_machine", "chair"))
+    for tick in range(106):
+        person.energy = person.hunger = person.fun = 90
+        now = _at(12) + TICK * tick
+        view = _evaluate(runtime, now, update_plan=True)["a"]
+        if view["household_step"] == "cut_cloth":
+            break
+    else:
+        raise AssertionError("nobody sewed")
+    del runtime.apartment.furniture[view["furniture_id"]]
+    after = _evaluate(runtime, now + TICK, update_plan=True)["a"]
+    assert after["household_step"] is None
+    assert after["furniture_kind"] != "sewing_machine"

@@ -2380,6 +2380,14 @@ test("the panel and card place residents at their leisure objects and release th
         ["trash_bin", [8, 8], "person_active", "play", {"household_step":"bag"}],
         ["turntable", [12, 10], "person_relaxed", "play", {"household_step":"music"}],
       ],
+      [
+        ["comic_shelf", [16, 10], "person_casual", "play", {"household_step":"comic"}],
+        ["telescope", [12, 12], "person_active", "play", {"household_step":"stargaze"}],
+        ["sewing_machine", [18, 12], "person_relaxed", "play", {"household_step":"sew"}],
+      ],
+      [
+        ["camera", [16, 18], "person_casual", "play", {"household_step":"take_photo"}],
+      ],
     ];
     for (const batch of scenes) {
       await page.evaluate((batch) => {
@@ -2444,6 +2452,13 @@ test("the panel and card place residents at their leisure objects and release th
         assert.equal(motion[2].angle, motion[3].angle);
         assert.ok(motion.some((frame) => frame.held));
       }
+      if (batch.some(([kind]) => kind === "telescope")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const data = (kind) => renderer.furnitureGroups.get(kind).group.userData.pastime;
+          return !data("comic_shelf").book.visible && data("telescope").stars.visible && data("sewing_machine").cloth.visible
+            && renderer.residentGroups.get("user_comic_shelf").group.userData.rig.prop?.visible;
+        }));
+      }
       const poses = await page.evaluate((batch) => {
         const renderer = document.querySelector("homelife-panel").diorama.renderer;
         return batch.map(([kind]) => {
@@ -2473,6 +2488,68 @@ test("the panel and card place residents at their leisure objects and release th
       await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
         !renderer.furnitureGroups.size && [...renderer.residentGroups.values()].every((entry) => !entry.furnitureId && !entry.group.userData.rig.weights)));
     }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("friends pose in the photo booth and watch a film together on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    // Kind, the steps of the two, who holds something and what the object shows.
+    for (const [kind, steps, held, shows] of [
+      ["photo_booth", ["booth_pose", "booth_pose"], [true, true], "lights"],
+      ["photo_booth", ["booth_heart", "booth_heart"], [true, true], "strip"],
+      ["photo_booth", ["booth_print", "booth_look"], [true, false], "lights"],
+      ["home_theater", ["popcorn_share", "popcorn_take"], [true, true], "title"],
+      ["home_theater", ["movie", "movie"], [false, false], "movie"],
+      ["home_theater", ["movie_scare", "movie_scare"], [false, false], "scare"],
+      ["home_theater", ["movie_clap", "movie_clap"], [false, false], "end"],
+    ]) {
+      await page.evaluate(({ kind, steps }) => {
+        const world = window.fixture.state.apartment;
+        const film = kind === "home_theater", seat = film ? "sofa" : kind;
+        Object.assign(world.furniture_sizes, { photo_booth: [32, 24], home_theater: [32, 12], sofa: [42, 24] });
+        world.furniture = [{ id: seat, kind: seat, room_id: "home", x: 50, y: 40 }];
+        if (film) world.furniture.push({ id: kind, kind, room_id: "home", x: 50, y: 85 });
+        world.rotations[kind] = film ? 180 : 0;
+        world.rotations.sofa = 0;
+        world.residents = steps.map((step, i) => ({
+          id: "friend" + i, name: "Friend " + i, kind: "person_casual", color: "#99cbe4", activity: "play",
+          x: 50, y: 40, current_room_id: "home", shared_step: step, shared_id: kind, shared_peer_id: "friend" + (1 - i),
+          furniture_id: seat, furniture_kind: seat, seat_index: i, tv_id: film ? kind : null,
+          player: { bond: 0, can_interact: true },
+        }));
+        window.fixture.publish();
+      }, { kind, steps });
+      await page.waitForFunction(({ kind, steps, held, shows }) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const pair = steps.map((_, i) => renderer.residentGroups.get("friend" + i));
+        if (!pair.every((r, i) => r && !r.walk && r.activity === "shared_" + steps[i] && r.sitting === (kind === "home_theater")
+          && Boolean(r.group.userData.rig.prop?.visible) === held[i])) return false;
+        if (pair[0].group.position.distanceTo(pair[1].group.position) < 0.25) return false;
+        const data = renderer.furnitureGroups.get(kind).group.userData.pastime;
+        if (data.film) return Object.entries(data.film).every(([name, layer]) => layer.visible === (name === shows));
+        return data.bulbs.visible && !data.flash.visible && data.strip.visible === (shows === "strip");
+      }), { kind, steps, held, shows }, { timeout: 8000 });
+    }
+    // Everybody gets up: the screen goes dark and nothing stays in a hand.
+    await page.evaluate(() => {
+      for (const member of window.fixture.state.apartment.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null,
+        shared_step: null, shared_id: null, shared_peer_id: null, seat_index: null, tv_id: null });
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+      Object.values(renderer.furnitureGroups.get("home_theater").group.userData.pastime.film).every((layer) => !layer.visible)
+        && [...renderer.residentGroups.values()].every((r) => !r.sharedStep && !r.group.userData.rig.prop)));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -4256,6 +4333,10 @@ test("players think, steer the controller and put the game and the tea things aw
               pawn: board && from(1, board.pawns[seatIndex], board.pawnGrip), cloth: data?.tea && from(1, data.tea.cloth) };
           };
           const frames = [];
+          // Only the poses count. A software renderer would still be drawing these frames when the
+          // next case waits for the page, so step without drawing.
+          const gl = r.renderer, draw = gl.render;
+          gl.render = () => {};
           for (let i = 0, next = 0; next < times.length; i++) {
             r.render(i * 1000 / 30, 1 / 30, true);
             if (i / 30 < times[next] - 1e-6) continue;
@@ -4264,6 +4345,7 @@ test("players think, steer the controller and put the game and the tea things aw
             frames.push({ actors: actors.map(look), board: board && { box: board.box.visible, lid: board.lid.rotation.x, clock: board.elapsed,
               fold: board.halves.map((half) => Math.abs(half.rotation.z)), clear: station.getObjectByName("board-right").parent === station } });
           }
+          gl.render = draw;
           const screen = game && r.furnitureGroups.get("tv").group;
           const facing = game && actors.map(({ group }) => {
             const { head } = group.userData.rig, to = world(screen).sub(world(head)).setY(0).normalize();

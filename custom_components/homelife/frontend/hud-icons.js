@@ -6,6 +6,7 @@ const paths = {
   pot: '<path d="M5 10v7q0 3 3 3h8q3 0 3-3v-7M2 10h20M9 7q-2-2 0-4m6 4q-2-2 0-4"/>',
   cup: '<path d="M4 7h12v6a6 6 0 0 1-12 0ZM16 8h2a3 3 0 0 1 0 6h-2M3 21h16"/>',
   display: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>',
+  camera: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
   note: '<path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/>',
   moon: '<path d="M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12Z"/>',
   spark: '<path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3Z"/>',
