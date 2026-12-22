@@ -746,7 +746,9 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   }
   // Everything but the basket may have been put away for the walk.
   if (data) for (const piece of Object.values(data.parts)) piece.visible = true;
-  if (station) station.userData.working = true;
+  // Nobody opens a running machine. One that starts with its door open is left to be reset (shut).
+  const running = (chore === "unload" || chore === "dishes") && (contacts?.washer ?? contacts?.dishes)?.load.visible;
+  if (station && !running) station.userData.working = true;
   if (poseHome(rig, chore, t, { data, contacts, station, turn, moving })) return;
   if (chore === "load") load(rig, t, data, contacts?.washer);
   else if (chore === "unload") unload(rig, t, data, contacts?.washer, done > 0);
