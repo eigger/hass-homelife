@@ -8,6 +8,7 @@ import { animateKimjang } from "./kimjang.js";
 import { animatePyeongsang } from "./pyeongsang.js";
 import { animateHolidayTable } from "./holiday.js";
 import { animateYut } from "./yutnori.js";
+import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
@@ -171,6 +172,12 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animateYut(data.yut, users, time, motion);
+      continue;
+    }
+    if (data?.jangdok) {
+      let user = null;
+      for (const info of renderer.residentGroups.values()) if (info.householdId === id) { user = info; break; }
+      animateJangdok(data.jangdok, user, time, motion);
       continue;
     }
     if (data?.party) {

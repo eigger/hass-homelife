@@ -2888,6 +2888,56 @@ test("the holidays show hanbok, the bow and the table on panel and card and end 
   }
 });
 
+test("a jar is opened, left open and covered again without building the room anew, also without motion", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const page = await browser.newPage({ reducedMotion });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+        && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture_sizes.jangdokdae = [30, 20];
+        window.show = (step, open, x = 50, y = 45) => {
+          world.furniture = [{ id: "jars", kind: "jangdokdae", room_id: "home", x: 50, y: 45, lid_open: open }];
+          world.residents = [{ id: "keeper", name: "Keeper", kind: "person_casual", color: "#99cbe4", current_room_id: "home", activity: "rest",
+            player: { bond: 0, can_interact: true }, x, y, ...(step ? { furniture_id: "jars", furniture_kind: "jangdokdae", household_step: step } : { furniture_id: null }) }];
+          window.fixture.publish();
+        };
+        window.views = () => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].map(({ renderer }) => ({
+          keeper: renderer.residentGroups.get("keeper"), model: renderer.furnitureGroups.get("jars")?.group }));
+        // Where the lid is: 0 on the jar, 1 beside it.
+        window.lid = (model) => { const { lid, shut, aside } = model.userData.jangdok; return lid.position.distanceTo(shut) / aside.distanceTo(shut); };
+        window.show(null, false, 80, 85);
+      });
+      const settled = (step, at, tool) => page.waitForFunction(([step, at, tool]) => window.views().every(({ keeper, model }) => model && keeper && !keeper.walk && !keeper.arrivalTurning
+        && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: 15000 });
+      await settled(null, 0, false);
+      await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.show("check_jars", true); });
+      // The lid waits for whoever is still on the way.
+      const early = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
+      assert.ok(early.length && early.every((at) => at === 0), JSON.stringify(early));
+      await settled("check_jars", 1, true);
+      await page.evaluate(() => window.show(null, true, 80, 85));
+      await settled(null, 1, false);
+      await page.evaluate(() => window.show("cover_jars", false));
+      const waiting = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
+      assert.ok(waiting.length && waiting.every((at) => Math.abs(at - 1) < 1e-6), JSON.stringify(waiting));
+      await settled("cover_jars", 0, false);
+      assert.ok(await page.evaluate(() => window.views().every(({ model }, i) => model === window.models[i])), "the room was built again");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

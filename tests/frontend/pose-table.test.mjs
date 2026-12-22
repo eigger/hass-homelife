@@ -82,7 +82,7 @@ test("the pose table covers every activity pose and holds only data", () => {
     "shared_kimjang_salt", "shared_kimjang_season", "shared_kimjang_rub", "shared_kimjang_feed", "shared_kimjang_taste", "shared_kimjang_pack", "shared_kimjang_tidy", "shared_kimjang_store",
     "shared_pyeongsang_slice", "shared_pyeongsang_wait", "shared_pyeongsang_eat", "shared_pyeongsang_fan", "shared_pyeongsang_cool", "shared_pyeongsang_lull", "shared_pyeongsang_stretch", "shared_pyeongsang_tidy",
     "shared_seollal_bow", "shared_seollal_receive", "shared_seollal_give", "shared_seollal_thank", "shared_seollal_eat", "shared_chuseok_fill", "shared_chuseok_shape", "shared_chuseok_show", "shared_chuseok_laugh", "shared_chuseok_feed", "shared_chuseok_taste", "shared_holiday_clear", "shared_holiday_wipe",
-    "shared_yut_throw", "shared_yut_watch", "shared_yut_move", "shared_yut_point", "shared_yut_cheer", "shared_yut_groan", "shared_yut_gather", "shared_yut_tidy"];
+    "shared_yut_throw", "shared_yut_watch", "shared_yut_move", "shared_yut_point", "shared_yut_cheer", "shared_yut_groan", "shared_yut_gather", "shared_yut_tidy", "household_check_jars", "household_cover_jars"];
   assert.deepEqual([...KEYS].sort(), expected.sort());
   // Entries without a clay pose only describe the simple motion.
   for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);
