@@ -1,6 +1,6 @@
 """Residents, player interaction, memories and seasons."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from homeassistant.core import (
@@ -9,7 +9,16 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play, holidays, kimjang, pyeongsang, together, yutnori
+from . import (
+    birthday,
+    creativity,
+    direct_play,
+    holidays,
+    kimjang,
+    pyeongsang,
+    together,
+    yutnori,
+)
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
@@ -285,6 +294,10 @@ class ResidentsMixin:
             return local.date().isoformat() if self._holiday(now) is event else None
         if event is yutnori:
             return local.date().isoformat() if self._holiday(now) else None
+        if event in birthday.PARTIES:
+            day = local.date()
+            theirs = birthday.celebrants(self.apartment, event, day)
+            return day.isoformat() if theirs else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
         return None
@@ -297,11 +310,27 @@ class ResidentsMixin:
             return getattr(self, "_holiday_day", None) == key
         if event is yutnori:
             return getattr(self, "_yutnori_day", None) == key
+        if event in birthday.PARTIES:
+            return not self._birthdays_due(event, key)
         return getattr(self, "_pyeongsang_day", None) == key
+
+    def _birthdays_due(self, party, key: str) -> list:
+        """Whose birthday it is on the day of this key and who has not had the party."""
+        day, held = getattr(self, "_birthdays_held", None) or (None, ())
+        return [
+            member
+            for member in birthday.celebrants(
+                self.apartment, party, date.fromisoformat(key)
+            )
+            if day != key or (party.name, member.id) not in held
+        ]
 
     @callback
     def _finish_event(self, event, key, pair, room_id, now):
         """Record an event whose last step has just been planned."""
+        if event in birthday.PARTIES:
+            self._finish_birthday(event, key, pair, room_id, now)
+            return
         if event is not kimjang:
             if event is pyeongsang:
                 name, self._pyeongsang_day = "pyeongsang", key
@@ -324,6 +353,27 @@ class ResidentsMixin:
             self.apartment, key, pair, now, creativity.seasoning(self.apartment)
         )
         self._record_kimjang(row, room_id)
+        self._world_dirty = True
+
+    @callback
+    def _finish_birthday(self, party, key, people, room_id, now):
+        """Record a birthday once, though the last step may be planned several times."""
+        host, friend = (*people, None)[:2]
+        day, held = getattr(self, "_birthdays_held", None) or (None, frozenset())
+        held = held if day == key else frozenset()
+        if (party.name, host.id) in held:
+            return
+        self._birthdays_held = (key, held | {(party.name, host.id)})
+        self._log_journal(
+            now,
+            resident_id=host.id,
+            resident_name=host.name,
+            room_id=room_id,
+            event=f"resident_{party.name}" + ("" if friend else "_alone"),
+            detail=birthday.pick_of(host.id) if party is birthday.DOL else None,
+            peer_id=friend.id if friend else None,
+            peer_name=friend.name if friend else None,
+        )
         self._world_dirty = True
 
     @callback
