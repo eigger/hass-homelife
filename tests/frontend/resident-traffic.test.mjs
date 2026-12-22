@@ -3,6 +3,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { BLOCKED_LIMIT } from "../../custom_components/homelife/frontend/resident-traffic.js";
+import { updateVacuumPet } from "../../custom_components/homelife/frontend/scene/vacuum-pets.js";
 import { residentRadius, RESIDENT_GAP, residentRoute } from "../../custom_components/homelife/frontend/resident-routing.js";
 
 function scene() {
@@ -220,4 +221,56 @@ test("a taken or closed-off spot in another room still brings the resident to th
   assert.equal(info.currentRoomId, "b");
   assert.equal(info.furnitureId, undefined);
   assert.ok(info.group.visible);
+  for (let i = 0; i < 3; i++) {
+    renderer.setResidents(plan);
+    assert.ok(renderer.residentGroups.get("0").group.visible, "nobody hides without reaching the toilet");
+    assert.equal(renderer.residentGroups.get("0").currentRoomId, "b");
+  }
+});
+
+for (const activity of ["chase_vacuum", "flee_vacuum"]) {
+  test(`a pet with ${activity} gets past someone in the only doorway`, () => {
+    const { renderer } = twoRoomScene();
+    const group = new THREE.Group();
+    group.userData.robotVacuum = { synced: true, mode: "hold", hold: { x: 5, y: 1.5, yaw: 0 } };
+    renderer.furnitureGroups = new Map([["v", { group }]]);
+    const publish = (dog) => renderer.setResidents({ id: "a", apartment: {
+      spaces: twoRooms, doors: [{ x: 3, y: 1.5, rooms: ["a", "b"] }],
+      furniture: [{ id: "v", kind: "robot_vacuum", room_id: "b", x: 90, y: 90 }], furniture_sizes: { robot_vacuum: [1, 1] },
+      bindings: { "furniture:v": { domain: "vacuum", state: "cleaning" } },
+      residents: [{ id: "d", kind: "dog", ...dog },
+        { id: "p", kind: "person_casual", activity: "rest", x: 84, y: 50, current_room_id: "a" }],
+    } });
+    publish({ activity: "rest", x: 30, y: 50, current_room_id: "a" });
+    publish({ activity, x: 60, y: 50, current_room_id: "b",
+      ...(activity === "chase_vacuum" && { furniture_id: "v", furniture_kind: "robot_vacuum" }) });
+    const dog = renderer.residentGroups.get("d");
+    assert.ok(dog.vacuumPet);
+    for (let t = 0; t < 20 && dog.currentRoomId !== "b"; t += 1 / 30) {
+      updateVacuumPet(renderer, "d", dog, t * 1000, true, 1e6);
+      if (dog.walk) renderer.advanceResidentWalk(dog, 1 / 30, true);
+    }
+    assert.equal(dog.currentRoomId, "b");
+  });
+}
+
+test("a meal spot lost mid-walk does not stop the resident in the old room", () => {
+  const { renderer, publish } = twoRoomScene();
+  publish(["a", 30, 50]);
+  const group = new THREE.Group();
+  group.position.set(2.5, 0, -1);
+  group.userData.residentAnchor = { x: 0, y: 0, z: 0, yaw: 0 };
+  renderer.furnitureGroups = new Map([["m", { group }]]);
+  const eat = (coffee_stage) => renderer.setResidents({ id: "a", apartment: {
+    spaces: twoRooms, doors: [{ x: 3, y: 1.5, rooms: ["a", "b"] }],
+    furniture: [{ id: "m", kind: "fridge", room_id: "b", x: 66.7, y: 50 }], furniture_sizes: { fridge: [24, 24] },
+    residents: [{ id: "0", kind: "person_casual", activity: "snack", meal_kind: "fridge", coffee_stage,
+      x: 66.7, y: 50, current_room_id: "b", furniture_id: "m", furniture_kind: "fridge" }],
+  } });
+  eat();
+  for (let i = 0; i < 20; i++) renderer.advanceResidentWalk(renderer.residentGroups.get("0"), 1 / 30, true);
+  assert.equal(renderer.residentGroups.get("0").currentRoomId, "a");
+  group.position.x = 20;
+  eat("changed");
+  assert.equal(renderer.residentGroups.get("0").walk?.goal.roomId, "b");
 });

@@ -640,7 +640,7 @@ export class SceneCharacterMethods {
         const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== space.id;
         if (built !== existing) this._disposeResident(built);
         if (existing && !elsewhere && !existing.petStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
-          if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && !existing.walk) {
+          if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && existing.furnitureId && !existing.walk) {
             existing.privacyHeld = true;
             existing.showerStep = null;
             existing.toiletStep = null;
@@ -650,8 +650,9 @@ export class SceneCharacterMethods {
         }
         next.delete(change.id);
         const floor = { radius, lamp: room.lamp, reserved };
-        steps = elsewhere && start ? residentRoute(world, start, goal, floor) : null;
-        const fallback = steps ?? residentRoute(world, null, elsewhere ? goal : start ?? goal, floor);
+        const away = Boolean(start) && start.roomId !== space.id;
+        steps = away ? residentRoute(world, start, goal, floor) : null;
+        const fallback = steps ?? residentRoute(world, null, away ? goal : start ?? goal, floor);
         if (!fallback) {
           if (existing) {
             this._disposeResident(existing);
