@@ -1,4 +1,4 @@
-// Meals, tea and talk for two, stroking, a pet at its bowl, and feelings (ACT-37..46): partners take
+// Meals, tea and talk for two, stroking, a pet at its bowl, and feelings (ACT-37..46), and reactions to devices (ACT-47..52): partners take
 // turns on one clock, hands stay where they belong, and nothing is left over afterwards.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -192,7 +192,8 @@ test("a pet eats, then looks up and licks its muzzle", () => {
   }
 });
 
-const FEELINGS = { hot_rest: 7.6, cold_rest: 9, tired_rest: 10, rest: 48, shared_win: 4, shared_lose: 5 };
+const DEVICES = { airflow: 10, music: 8, vacuum: 8, fresh_air: 9, window: 14, warm_hands: 8 };
+const FEELINGS = { hot_rest: 7.6, cold_rest: 9, tired_rest: 10, rest: 48, shared_win: 4, shared_lose: 5, ...DEVICES };
 
 test("feelings move without jumps for two cycles and leave nothing behind", () => {
   for (const [activity, cycle] of Object.entries(FEELINGS)) {
@@ -218,7 +219,7 @@ test("feelings move without jumps for two cycles and leave nothing behind", () =
 });
 
 test("standing feelings keep the shoes in place", () => {
-  for (const activity of ["hot_rest", "cold_rest", "tired_rest", "rest"]) {
+  for (const activity of ["hot_rest", "cold_rest", "tired_rest", "rest", ...Object.keys(DEVICES)]) {
     const info = resident(context(), "p");
     const feet = () => info.group.userData.rig.legs.map((leg) => at(leg, [0, -0.108, 0]));
     act(info, activity, null);
@@ -252,6 +253,41 @@ test("a greeting, attention and rigs without a spine keep the ordinary motion", 
     addBreath(rig);
     assert.equal(rig.breath, undefined);
   }
+});
+
+test("each device reaction has a pose of its own, also with reduced motion", () => {
+  const names = ["rest", ...Object.keys(DEVICES)];
+  const people = Object.fromEntries(names.map((name) => [name, resident(context(), name)]));
+  const range = (activity, time) => joints(act(people[activity], activity, time));
+  for (const [i, a] of names.entries()) for (const b of names.slice(i + 1)) {
+    assert.ok(furthest(range(a, null), range(b, null)) > 0.1, `${a} and ${b} look alike when still`);
+    const most = Math.max(...steps(0, 14, 0.5).map((time) => furthest(range(a, time), range(b, time))));
+    assert.ok(most > 0.3, `${a} and ${b} look alike: ${most}`);
+  }
+});
+
+test("someone watching the robot vacuum keeps the eyes on its body, wherever it drives", () => {
+  const info = resident(context(), "p");
+  const furniture = new THREE.Group(), body = new THREE.Group();
+  furniture.add(body);
+  furniture.userData.contacts = { top: { node: body, at: [0, 0.07, 0] } };
+  const look = (angle) => {
+    body.position.set(Math.sin(angle) * 1.5, 0, Math.cos(angle) * 1.5);
+    const rig = act(info, "vacuum", 1, { furniture });
+    return rig.head.rotation.y + rig.spine.rotation.y;
+  };
+  for (const angle of [-1, -0.4, 0, 0.4, 1]) assert.ok(Math.abs(look(angle) - angle) < 0.01, `${angle} ${look(angle)}`);
+  // All the way round, also behind the back, the look never snaps.
+  let before = look(-Math.PI);
+  for (const angle of steps(-Math.PI, Math.PI, 0.02)) {
+    const now = look(angle);
+    assert.ok(Math.abs(now - before) < 0.06, `snaps at ${angle}`);
+    before = now;
+  }
+  // Without motion too, and without a robot in the scene the resident still looks at the floor.
+  body.position.set(1.5, 0, 1.5);
+  assert.ok(act(info, "vacuum", null, { furniture }).head.rotation.y > 0.3);
+  assert.ok(act(info, "vacuum", 1).head.rotation.x > 0.1);
 });
 
 test("short gestures ease in and out of the pose that is there", () => {
