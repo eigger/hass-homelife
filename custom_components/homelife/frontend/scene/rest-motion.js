@@ -2,6 +2,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { reachArm } from "./arm-ik.js";
 import { beatAt, POSES } from "./pose-table.js";
+import { poseSeat } from "./seat-motion.js";
 
 const point = new THREE.Vector3(), edge = new THREE.Vector3();
 const parentRotation = new THREE.Quaternion(), aimed = new THREE.Quaternion();
@@ -123,6 +124,7 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
   if (active && activity === "computer" && (motion || mode === "type")) {
     computer(rig, mode, station, motion ? time : 0, motion ? phase : 0);
   }
+  if (active && activity === "sit" && !rig.talking && !rig.prop) poseSeat(rig, station, motion, time, phase);
   if (!active || !motion) return;
   if (activity === "wake_alarm") {
     // Ease into the existing overhead pose, then bring both arms down between stretches.
@@ -132,17 +134,5 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
     rig.spine.rotation.x *= lift;
     for (const arm of rig.arms) arm.rotation.x *= lift;
     for (const elbow of rig.elbows) elbow.rotation.x *= lift;
-  }
-  if (activity === "sit" && rig.sofaSeat && !rig.talking) {
-    const lean = pulse(t, 0, 7.8);
-    const yawn = pulse(t, 2.3, 4.9);
-    rig.spine.rotation.x = -0.24 * lean;
-    rig.head.rotation.x += 0.12 * lean - 0.24 * yawn;
-    rig.knees[0].rotation.x = 0.64 * pulse(t, 0, 3.8);
-    rig.knees[1].rotation.x = 0.64 * pulse(t, 3.8, 7.6);
-    rig.arms[1].rotation.x = -1.12 * yawn;
-    rig.elbows[1].rotation.x = -1.42 * yawn;
-    rig.arms[1].rotation.z -= 0.7 * yawn;
-    for (const eye of rig.eyes) eye.mesh.scale.y *= 1 - 0.9 * yawn;
   }
 }

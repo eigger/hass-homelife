@@ -82,7 +82,7 @@ export function teaTogether(rig, time) {
 // Gestures in the air stop a little short of a straight arm, softly, so that the elbow never snaps.
 const BENT = 0.082, SLACK = 0.01;
 const shoulder = new THREE.Vector3();
-function reach(rig, hand, target) {
+export function reach(rig, hand, target) {
   rig.root.worldToLocal(rig.arms[hand].getWorldPosition(shoulder));
   world.copy(target).sub(shoulder);
   const far = world.length();
@@ -99,14 +99,14 @@ function loose(rig, hand, sitting, out) {
 }
 // Bring one hand from its loose place to a point, by weight. The way there bows forward, past the
 // shoulder: straight up beside the body the elbow would have to fold shut and snap open.
-const bow = (weight) => 0.015 * Math.sin(Math.PI * weight) ** 2;
+export const bow = (weight) => 0.015 * Math.sin(Math.PI * weight) ** 2;
 function bring(rig, hand, sitting, x, y, z, weight) {
   loose(rig, hand, sitting, goal).lerp(point.set(x + rig.pelvis.position.x, y, z), weight);
   goal.z += bow(weight);
   reach(rig, hand, goal);
 }
 // A point on the head, in the resident's frame: it follows the bow and the turn.
-function onHead(rig, x, y, z) {
+export function onHead(rig, x, y, z) {
   rig.head.updateWorldMatrix(true, false);
   return rig.root.worldToLocal(rig.head.localToWorld(point.set(x, y, z)));
 }
@@ -120,7 +120,7 @@ function bringToHead(rig, hand, sitting, x, y, z, weight) {
 
 // How much of a face shows: less than 1 only while a short gesture eases in or out.
 let share = 1;
-function eyelids(rig, open) {
+export function eyelids(rig, open) {
   for (const eye of rig.eyes) eye.mesh.scale.y *= mix(1, open, share);
 }
 

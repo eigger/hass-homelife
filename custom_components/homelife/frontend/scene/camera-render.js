@@ -468,7 +468,7 @@ export class SceneCameraRenderMethods {
         resetGestureAxes(rig, info);
         const greeting = this.viewerGreeting?.id === id;
         const resting = rig?.spine && (rig.remote || rig.book || rig.waking ||
-          (rig.sofaSeat && info.activity === "sit") || info.activity === "computer" || info.activity === "wake_alarm");
+          (rig.seat && info.activity === "sit") || info.activity === "computer" || info.activity === "wake_alarm");
         const pause = ((selected || greeting) && Boolean(resting))
           || (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
           || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));

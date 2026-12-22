@@ -302,7 +302,8 @@ function buildChair(ctx, g, targetW, targetD, ghost) {
   );
   lumbar.rotation.x = -0.22;
 
-  return { liveTarget: null, height, residentAnchor: { x: 0, y: seatY + 0.085 / 2, z: seatZ, yaw: 0 } };
+  const armrests = [-1, 1].map((side) => [side * (w / 2 - armW + 0.015), legH + 0.33, 0.07]);
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: seatY + 0.085 / 2, z: seatZ, yaw: 0 }, contacts: { armrests } };
 }
 
 // A deep, softly reclined armchair: thicker than the plain chair, with a tall
@@ -343,7 +344,8 @@ function buildArmchair(ctx, g, targetW, targetD, ghost) {
     0.1
   );
 
-  return { liveTarget: null, height: 0.7, residentAnchor: { x: 0, y: seatY + 0.05, z: seatZ, yaw: 0 } };
+  const armrests = [-1, 1].map((side) => [side * (w / 2 - armW + 0.015), legH + 0.385, 0.1]);
+  return { liveTarget: null, height: 0.7, residentAnchor: { x: 0, y: seatY + 0.05, z: seatZ, yaw: 0 }, contacts: { armrests } };
 }
 
 function buildBed(ctx, g, targetW, targetD, ghost) {
@@ -1860,9 +1862,13 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
   }
   const residentSeats = [1, -1].map(side => ({ x: side * chairOffset, y: chairSeatH + 0.02, z: 0, yaw: -side * Math.PI / 2 }));
   // Place dishes just inside each edge, clear of the shared centre bowl.
-  const contacts = kind === "dining_table" && tableW >= 0.59 ? {
-    meals: [1, -1].map(side => [side * (tableW / 2 - 0.105), height + (ctx.quality === "low" ? 0 : 0.006), 0]),
-  } : null;
+  const contacts = {
+    // Where a sitter's hands rest on the top.
+    edges: [1, -1].map(side => [side * (tableW / 2 - 0.03), height + 0.018, 0]),
+  };
+  if (kind === "dining_table" && tableW >= 0.59) {
+    contacts.meals = [1, -1].map(side => [side * (tableW / 2 - 0.105), height + (ctx.quality === "low" ? 0 : 0.006), 0]);
+  }
   return { liveTarget: null, height, residentAnchor: residentSeats[0], residentSeats, contacts };
 }
 

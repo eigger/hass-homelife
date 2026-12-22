@@ -700,7 +700,7 @@ export class SceneCharacterMethods {
       if (member.activity === "cold_rest") addBreath(rig);
       if (member.activity === "eat_bowl") addTongue(rig);
       if (rig?.spine) {
-        rig.sofaSeat = seated && validLeisure && furniture.kind === "sofa";
+        rig.seat = seated && validLeisure ? furniture.kind : null;
         if (member.activity === "tv" && !rig.remote) {
           const remote = rig.remote = new THREE.Group();
           this._addRoundedBox(remote, 0.034, 0.021, 0.098, 0, 0.012, 0.018, this._stdMat("#243446"), 0.006);
