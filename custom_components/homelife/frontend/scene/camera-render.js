@@ -21,6 +21,7 @@ import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
 import { updateVacuumPet } from "./vacuum-pets.js";
+import { wagTail } from "./companion-motion.js";
 import { smoothProgress } from "./resident-animation.js";
 
 export class SceneCameraRenderMethods {
@@ -500,7 +501,8 @@ export class SceneCameraRenderMethods {
         const reacting = ["pet_cat", "pet_dog", "pet_fox", "pet_play"].includes(owner?.reaction)
           || (owner && greeting?.id === ownerId && !greeting.automatic && !greeting.repeat &&
             !owner.sleeping && !owner.walk && owner.activity !== "nap");
-        tail.pivot.rotation.z = Math.sin(t * (reacting ? 7 : 4.5) + tail.phase) * (reacting ? 0.55 : 0.36);
+        const mood = reacting ? null : tail.owner?.userData?.rig?.tailSway;
+        wagTail(tail, t, dt, mood?.[0] ?? (reacting ? 7 : 4.5), mood?.[1] ?? (reacting ? 0.55 : 0.36));
       }
       for (const fx of this.breezeFX) {
         const p = (t * 0.9 + fx.phase) % 1;

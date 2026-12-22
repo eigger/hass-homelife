@@ -1,5 +1,6 @@
 import { addInstances } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
+import { buildBoardGame } from "./board-game.js";
 import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
 import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
 import { buildHobby } from "./hobby.js";
@@ -1893,23 +1894,10 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
     }
   }
 
+  let board = null;
   if (kind === "board_game") {
     const tile = Math.min(tableW, tableD) * 0.19;
-    const colors = ["#437979", "#f6dbad"].map(c => ctx._stdMat(c, 0.8));
-    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
-      ctx._addBox(g, tile, 0.013, tile, x * tile, height + 0.007, z * tile, colors[(x + z + 4) % 2]);
-    }
-    g.userData.pawns = ["#ff815d", "#5274d7"].map((color, index) => {
-      const pawn = new THREE.Group();
-      const mat = ctx._stdMat(color, 0.48);
-      addMesh(pawn, new THREE.CylinderGeometry(0.012, 0.027, 0.046, 12), mat, 0, 0.023, 0);
-      addMesh(pawn, new THREE.SphereGeometry(0.022, 12, 8), mat, 0, 0.055, 0);
-      const lane = (index ? -1 : 1) * tile;
-      pawn.position.set(2 * lane, height + 0.014, lane);
-      pawn.userData.preserveOnGlbSwap = true;
-      g.add(pawn);
-      return pawn;
-    });
+    board = buildBoardGame(ctx, g, height, tile, chairOffset);
   } else {
     const ceramic = ctx._stdMat("#f3ede2", 0.65);
     if (ctx.quality === "low") {
@@ -1938,6 +1926,7 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
     // Where a sitter's hands rest on the top.
     edges: [1, -1].map(side => [side * (tableW / 2 - 0.03), height + 0.018, 0]),
   };
+  if (board) contacts.board = board;
   if (kind === "dining_table" && tableW >= 0.59) {
     contacts.meals = [1, -1].map(side => [side * (tableW / 2 - 0.105), height + (ctx.quality === "low" ? 0 : 0.006), 0]);
   }

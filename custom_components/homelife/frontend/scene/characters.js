@@ -22,6 +22,7 @@ import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
+import { addYawn } from "./companion-motion.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 // Choose once at arrival. The camera may not have rendered its first frame yet.
@@ -80,7 +81,7 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }, ctx = null, inPlace = true) {
+export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -114,13 +115,31 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     prop.userData.contacts = { fruitGrip: [0, -0.018, -0.022] };
     prop.visible = false;
   } else if (activity === "shared_clear") {
-    part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
-    prop.add(buildCup({ lid: false, ctx }));
+    // The board game has its own pieces and box (board-game.js).
+    if (rig.spine && furnitureKind === "board_game") return;
+    const saucer = part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
+    const cup = buildCup({ lid: false, ctx });
+    prop.add(cup);
+    if (rig.spine) {
+      const cloth = part(new THREE.BoxGeometry(0.056, 0.012, 0.044), "#75b7cb", 0, 0, 0);
+      cloth.visible = false;
+      prop.userData.tea = { saucer, cup, cloth };
+    }
   } else if (activity === "shared_console") {
     part(new THREE.BoxGeometry(0.14, 0.028, 0.06), "#2f3749", 0, 0, 0);
     for (const side of [-1, 1]) {
       part(new THREE.SphereGeometry(0.032, 12, 8), "#2f3749", side * 0.066, -0.01, -0.012);
       part(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 8), side < 0 ? "#62d9ec" : "#ff936e", side * 0.05, 0.02, 0);
+    }
+    if (rig.spine) {
+      // A stick on each side and the thumb that works it (play-motion.js).
+      const skin = rig.hands[0].userData.skin;
+      prop.userData.sticks = [-1, 1].map((side) => part(new THREE.CylinderGeometry(0.006, 0.004, 0.018, 8), "#c9d0d4", side * 0.028, 0.02, 0.006));
+      prop.userData.thumbs = [-1, 1].map((side) => {
+        const thumb = part(new THREE.CapsuleGeometry(0.0075, 0.018, 3, 8), skin, side * 0.05, 0.028, -0.004);
+        thumb.geometry.rotateX(Math.PI / 2);
+        return thumb;
+      });
     }
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -716,7 +735,8 @@ export class SceneCharacterMethods {
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       const rig = built.group.userData.rig;
       if (member.activity === "cold_rest") addBreath(rig);
-      if (member.activity === "eat_bowl") addTongue(rig);
+      if (["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
+      if (member.activity === "tired_rest") addYawn(rig);
       if (rig?.spine) {
         rig.seat = seated && validLeisure ? furniture.kind : null;
         if (member.activity === "tv" && !rig.remote) {
@@ -906,7 +926,8 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
-    const maxSpeed = (walk.cleaning ? 0.33 : 0.85) * residentPace(info.personality);
+    // A pet runs after the robot vacuum or away from it.
+    const maxSpeed = (walk.cleaning ? 0.33 : info.vacuumPet ? 1.15 : 0.85) * residentPace(info.personality);
     if (!walk.remainingLengths) {
       walk.remainingLengths = new Array(walk.points.length).fill(0);
       for (let i = walk.points.length - 2; i >= 0; i--) {

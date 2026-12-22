@@ -17,6 +17,12 @@ test("residentThought and localizedHabit prioritize comfort, needs, reactions an
   assert.equal(localizedHabit({ act_music: "음악 듣기", liveResidentUnknown: "알 수 없음" }, "music"), "음악 듣기");
   assert.equal(localizedHabit({ liveResidentUnknown: "알 수 없음" }, "unexpected"), "알 수 없음");
   assert.equal(residentThought({ activity: "nap" }), "sleepy");
+  // The same step puts away the cups or the game.
+  for (const [furniture_kind, key] of [["tea_table", "shared_clear"], ["board_game", "shared_pack"]]) {
+    const member = { activity: "sit", shared_step: "clear", furniture_kind };
+    assert.deepEqual([residentThought(member), residentActivityKey(member)], [key, `act_${key}`]);
+    for (const copy of Object.values(messages)) assert.ok(copy[`act_${key}`] && copy[`thought_${key}`] && copy[`emotion_${key}`]);
+  }
   assert.equal(residentThought({ activity: "snack" }), "snack");
   assert.equal(residentThought({ activity: "drink" }), "drink");
   assert.equal(residentThought({ activity: "drink", coping: { kind: "water_drink" } }), "coping_water_drink");

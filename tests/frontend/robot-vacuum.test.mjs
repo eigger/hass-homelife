@@ -631,6 +631,7 @@ test("the vacuum reaction poses differ from standing, even without motion", () =
   applyCharacterMotion(ball, { activity: "play", ballStep: "chase", motion: false });
   assert.ok(flee.petPose.body.position.y < rest.petPose.body.position.y);
   assert.ok(flee.petPose.head.rotation.x > rest.petPose.head.rotation.x);
-  assert.equal(chase.legs[0].rotation.x, ball.legs[0].rotation.x, "a dog follows the robot as it chases a ball");
-  assert.notEqual(chase.legs[0].rotation.x, rest.legs[0].rotation.x);
+  // A dog runs only on the way (companion-motion.test.mjs); beside the robot it stands and watches.
+  assert.ok(Math.abs(chase.legs[0].rotation.x) < 0.1 && Math.abs(ball.legs[0].rotation.x) > 0.5);
+  assert.ok(chase.petPose.head.rotation.x > rest.petPose.head.rotation.x);
 });

@@ -6,6 +6,9 @@ function activeDiscomfort(member, axis) {
 // it, and a person helping when it reports an error. Each is its own thought (act_/emotion_/thought_).
 export const VACUUM_ACTIVITIES = ["flee_vacuum", "chase_vacuum", "vacuum_help"];
 
+// The game table and the tea table share the last step; only what is put away differs.
+const sharedKey = ({ shared_step: step, furniture_kind: kind }) => `shared_${step === "clear" && kind === "board_game" ? "pack" : step}`;
+
 // The label for what a resident is doing: the way they cope, else the activity.
 export function residentActivityKey(member) {
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
@@ -19,7 +22,7 @@ export function residentActivityKey(member) {
   if (member?.pet_step) return `act_pet_${member.pet_step}`;
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
-  if (member?.shared_step) return `act_shared_${member.shared_step}`;
+  if (member?.shared_step) return `act_${sharedKey(member)}`;
   if (member?.household_step) return `act_household_${member.household_step}`;
   if (member?.exercise_step) return `act_exercise_${member.exercise_step}`;
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
@@ -133,7 +136,7 @@ export function residentThought(member) {
   // Circling, curling up and stretching at a pet bed are what the pet is doing right now.
   if (member.pet_step) return `pet_${member.pet_step}`;
   if (member.furniture_kind === "dog_cushion") return "dog_cushion";
-  if (member.shared_step) return `shared_${member.shared_step}`;
+  if (member.shared_step) return sharedKey(member);
   if (member.household_step) return `household_${member.household_step}`;
   if (member.exercise_step) return `exercise_${member.exercise_step}`;
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;

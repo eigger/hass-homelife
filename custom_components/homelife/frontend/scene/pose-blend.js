@@ -49,7 +49,12 @@ function channelsOf(rig) {
   if (pet) {
     add(pet.body.position, "y"); add(pet.body.rotation, "xyz");
     add(pet.head.position, "xyz"); add(pet.head.rotation, "xyz");
+    add(pet.tailPivot.rotation, "x");
+    for (const ear of pet.ears ?? []) add(ear.rotation, "x");
   }
+  // Mori leans with its whole body and moves its leaves (companion-motion.js).
+  if (rig.trunk) { add(rig.trunk.position, "y"); add(rig.trunk.rotation, "xyz"); add(rig.trunk.scale, "xyz"); }
+  for (const leaf of rig.leaves ?? []) add(leaf.mesh.rotation, "z");
   return channels;
 }
 

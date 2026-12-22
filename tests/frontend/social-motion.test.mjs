@@ -241,7 +241,7 @@ test("reduced motion holds one pose whatever the time", () => {
   }
 });
 
-test("a greeting, attention and rigs without a spine keep the ordinary motion", () => {
+test("a greeting and attention keep the ordinary motion, rigs without a spine have their own", () => {
   const info = resident(context(), "p");
   assert.equal(act(info, "hot_rest", 1).social, "hot");
   for (const options of [{ quiet: true }, { focused: true }, { arriving: true }, { reaction: "greet" }, { walking: true }]) {
@@ -249,7 +249,7 @@ test("a greeting, attention and rigs without a spine keep the ordinary motion", 
   }
   for (const kind of ["robot", "cat"]) {
     const rig = act(resident(context(), "r", kind), "hot_rest", 1);
-    assert.equal(rig.social, null, kind);
+    assert.equal(rig.social, "hot", kind); // companion-motion.js
     addBreath(rig);
     assert.equal(rig.breath, undefined);
   }

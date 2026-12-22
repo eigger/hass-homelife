@@ -466,17 +466,23 @@ function groove(rig, t, sitting) {
 // ------------------------------------------------------------------ ACT-49
 // The eyes stay on the robot vacuum's body while it drives; without one in the scene they sweep the
 // floor. Straight behind the resident the look fades out, so it never snaps from side to side.
-function follow(rig, t, sitting, furniture) {
+const watched = { yaw: 0, pitch: 0 };
+export function watchVacuum(rig, furniture, t) {
   const body = furniture?.userData.contacts?.top?.node;
-  let yaw = 0.6 * Math.sin(t * Math.PI / 4), pitch = 0.26;
+  watched.yaw = 0.6 * Math.sin(t * Math.PI / 4);
+  watched.pitch = 0.26;
   if (body) {
     body.updateWorldMatrix(true, false);
     rig.root.updateWorldMatrix(true, false);
     rig.root.worldToLocal(body.getWorldPosition(goal));
     const angle = Math.atan2(goal.x, goal.z);
-    yaw = Math.max(-1.2, Math.min(1.2, angle)) * (1 - ramp(Math.abs(angle), 1.7, 2.9));
-    pitch = Math.max(0.12, Math.min(0.42, Math.atan2(0.2, Math.hypot(goal.x, goal.z))));
+    watched.yaw = Math.max(-1.2, Math.min(1.2, angle)) * (1 - ramp(Math.abs(angle), 1.7, 2.9));
+    watched.pitch = Math.max(0.12, Math.min(0.42, Math.atan2(0.2, Math.hypot(goal.x, goal.z))));
   }
+  return watched;
+}
+function follow(rig, t, sitting, furniture) {
+  const { yaw, pitch } = watchVacuum(rig, furniture, t);
   const think = pulse(t, 4.2, 5, 6.8, 7.6);
   rig.spine.rotation.set(0.08 + 0.04 * think, 0.35 * yaw, 0);
   rig.head.rotation.x += pitch;
@@ -531,7 +537,7 @@ function warm(rig, t) {
 }
 
 // ------------------------------------------------------------------ entry points
-const FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", shared_win: "win", shared_lose: "lose", rest: "idle", "": "idle",
+export const FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired", shared_win: "win", shared_lose: "lose", rest: "idle", "": "idle",
   airflow: "breeze", music: "groove", vacuum: "follow", fresh_air: "inhale", window: "gaze", warm_hands: "warm" };
 // What people do about something beside them: the act, its cycle and the moment reduced motion holds.
 // Warm hands have their still pose in the pose table.

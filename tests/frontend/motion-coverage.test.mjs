@@ -47,14 +47,13 @@ function travel(key) {
 const MOVES = 0.25;
 
 // Known gaps and the item of docs/RESIDENT-ACTION-DESIGN.md that closes each one.
-const GAPS = {
-  shared_think: "ACT-67", shared_console: "ACT-68", shared_clear: "ACT-69",
-};
+const GAPS = {};
 // Poses of their own that move only a little.
 const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar"];
 // Motions this bare person cannot show: they need a partner, a seat, a station, a book or the scene.
 const ELSEWHERE = {
   "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke"],
+  "a board and its box (play-motion.test.mjs)": ["shared_pack"],
   "a seat (seat-motion.js, below)": ["sit"],
   "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "warm_floor"],
   "a dish or a station (work-motion.js, meal-motion.js)": ["meal_induction", "meal_rice_cooker", "meal_oven", "meal_toaster", "meal_microwave", "meal_fruit_basket", "meal_eat", "wash_dishes"],

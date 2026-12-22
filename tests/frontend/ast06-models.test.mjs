@@ -246,9 +246,11 @@ test("AST-06 mounts furniture GLBs with reduced meshes, preserved FX/anchors, an
   assert.ok(tt.getObjectByName("tabletop"));
   assert.equal(tt.userData.turntableDisc, tt.userData.glbRoles.movable.disc);
 
-  // board_game: huge mesh reduction + preserved pawns
+  // board_game: the GLB brings the table and the chairs, the code the board, the pawns and the box
   const bg = built.get("board_game");
-  assert.ok(procMeshCounts.get("board_game") >= 35, `expected high procedural count, got ${procMeshCounts.get("board_game")}`);
+  const { board } = bg.userData.contacts;
+  for (const part of [...board.halves, ...board.pawns, board.box]) assert.equal(part.parent, bg);
+  assert.ok(board.halves.every((half) => half.visible) && !board.box.visible);
   assert.equal(bg.userData.pawns?.length, 2);
   assert.ok(bg.userData.pawns.every((p) => p.parent === bg));
   assert.equal(bg.userData.residentSeats?.length, 2);
