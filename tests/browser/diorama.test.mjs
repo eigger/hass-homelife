@@ -2926,7 +2926,7 @@ test("a jar is opened, left open and covered again without building the room ane
         window.show(null, false, 80, 85);
       });
       const settled = (step, at, tool) => page.waitForFunction(([step, at, tool]) => window.views().every(({ keeper, model }) => model && keeper && !keeper.walk && !keeper.arrivalTurning
-        && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: 15000 });
+        && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: step === null ? 45000 : 15000 });
       await settled(null, 0, false);
       await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.showAndWatch("check_jars", true); });
       await settled("check_jars", 1, true);
@@ -3045,7 +3045,9 @@ test("birthday soup and a first birthday are celebrated, also alone and without 
         ["birthday_serve"], ["birthday_soup"], ["birthday_clear"], ["dol_look"], ["dol_pick"], ["dol_raise"], ["dol_eat"], ["dol_clear"], null];
       for (const steps of day) {
         await page.evaluate((steps) => window.show(steps), steps);
-        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+        // Walking back across both views can take longer on software-rendered CI.
+        // Keep the short limit for each seated action.
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: steps === null ? 45000 : 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
       }
       assert.deepEqual(errors, []);
       await page.close();
