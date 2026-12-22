@@ -6,7 +6,7 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 import { disposeObjectTree, furnitureRect } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
 import {
-  ROBOT_RADIUS, ROBOT_SPEED, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey,
+  ROBOT_RADIUS, ROBOT_SPEED, cleaningRooms, roomAt, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey,
 } from "../../custom_components/homelife/frontend/scene/robot-vacuum-path.js";
 import { robotBodyPose, sideSpots, syncRobotVacuums, trailStyle, updateRobotVacuumEffects } from "../../custom_components/homelife/frontend/scene/robot-vacuum.js";
 import { cleaningRobot, routeAway, routeBeside, updateVacuumPet } from "../../custom_components/homelife/frontend/scene/vacuum-pets.js";
@@ -14,6 +14,7 @@ import { vacuumPhase } from "../../custom_components/homelife/frontend/appliance
 import { shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
 import { liveStateSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
+import { vacuumControls } from "../../custom_components/homelife/frontend/view/object-info.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { VACUUM_ACTIVITIES, residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
@@ -634,4 +635,150 @@ test("the vacuum reaction poses differ from standing, even without motion", () =
   // A dog runs only on the way (companion-motion.test.mjs); beside the robot it stands and watches.
   assert.ok(Math.abs(chase.legs[0].rotation.x) < 0.1 && Math.abs(ball.legs[0].rotation.x) > 0.5);
   assert.ok(chase.petPose.head.rotation.x > rest.petPose.head.rotation.x);
+});
+
+// Home (dock) - kitchen - bath in a row, and a closed-off store without a door.
+function house(extra = []) {
+  const w = world([SOFA, { id: "table", room_id: "kitchen", kind: "table", x: 50, y: 60 }, ...extra]);
+  w.spaces.push({ id: "kitchen", kind: "kitchen", x: 4, y: 0, width: 3, height: 3 },
+    { id: "bath", kind: "bathroom", x: 7, y: 0, width: 2, height: 3 }, { id: "store", kind: "bedroom", x: 0, y: 3, width: 3, height: 2 });
+  w.doors = [{ rooms: ["home", "kitchen"], x: 4, y: 0.6, axis: "vertical" }];
+  w.openings = [{ id: "o", kind: "door", room_id: "kitchen", side: "east", offset: 1 }];
+  return w;
+}
+function sweep(w, plan, from = 0, to = plan.duration) {
+  const pose = {}, rooms = new Set();
+  let last = null;
+  for (let t = from; t < to; t += 0.1) {
+    poseAt(plan, t, pose);
+    const room = roomAt(w, pose);
+    assert.ok(room, "inside the house");
+    if (pose.cleaning) rooms.add(room.id);
+    if (last) {
+      assert.ok(Math.hypot(pose.x - last.x, pose.y - last.y) < ROBOT_SPEED * 0.1 + 1e-6, "no jump");
+      if (last.room !== room.id) {
+        const door = [[4, 0.6], [7, 1.5]].find(([x]) => Math.abs(pose.x - x) < 0.05);
+        assert.ok(door && Math.abs(pose.y - door[1]) < 0.34 - ROBOT_RADIUS, `through a door at ${pose.x},${pose.y}`);
+      }
+    }
+    for (const item of w.furniture) {
+      if (item.id === "dock") continue;
+      const rect = furnitureRect(w.spaces.find(({ id }) => id === item.room_id), SIZES[item.kind], item.x, item.y, 0);
+      assert.ok(Math.abs(pose.x - rect.x) > rect.halfWidth + ROBOT_RADIUS - 0.01 || Math.abs(pose.y - rect.y) > rect.halfDepth + ROBOT_RADIUS - 0.01, item.id);
+    }
+    last = { x: pose.x, y: pose.y, room: room.id };
+  }
+  return rooms;
+}
+
+test("the robot cleans every room it can reach, through the doors, and loops without a jump", () => {
+  const w = house();
+  assert.deepEqual(cleaningRooms(w, "home", "home"), ["home", "kitchen", "bath"]);
+  const plan = planCleaning(w, "dock");
+  assert.deepEqual([...sweep(w, plan, 0, plan.preamble)], ["home", "kitchen", "bath"], "the dock's room first");
+  assert.deepEqual([...sweep(w, plan, plan.preamble, plan.duration + 5)].sort(), ["bath", "home", "kitchen"]);
+  assert.deepEqual(planCleaning(w, "dock"), plan);
+});
+
+test("rooms mapped in HA limit the cleaning; the others are only driven through", () => {
+  const w = house();
+  assert.deepEqual(cleaningRooms(w, "home", "home", ["bath"]), ["home", "bath"]);
+  const plan = planCleaning(w, "dock", { allowed: ["bath"] });
+  assert.deepEqual([...sweep(w, plan)].sort(), ["bath", "home"]);
+  assert.notEqual(robotLayoutKey(w, "dock", null, ["bath"]), robotLayoutKey(w, "dock", null));
+  const moved = house();
+  moved.doors[0].y = 1.6;
+  assert.notEqual(robotLayoutKey(moved, "dock"), robotLayoutKey(w, "dock"));
+});
+
+test("a room blocked by furniture is left out", () => {
+  const w = house();
+  w.furniture_sizes = { ...SIZES, wall: [30, 100] };
+  w.furniture.push({ id: "wall", room_id: "bath", kind: "wall", x: 12, y: 50 });
+  const plan = planCleaning(w, "dock");
+  const pose = {};
+  for (let t = 0; t < plan.duration; t += 0.2) { poseAt(plan, t, pose); assert.notEqual(roomAt(w, pose)?.id, "bath"); }
+});
+
+test("the way home and a resumed clean lead back through the doors, even from a doorway", () => {
+  const w = house();
+  const dock = dockedPose(w, "dock");
+  for (const from of [{ x: 8.4, y: 2.4, yaw: 1 }, { x: 4, y: 0.6, yaw: 0 }]) {
+    const home = planReturn(w, "dock", { from });
+    sweep(w, home);
+    const end = poseAt(home, home.duration, {});
+    assert.ok(Math.hypot(end.x - dock.x, end.y - dock.y) < 1e-6);
+    const resumed = planCleaning(w, "dock", { from });
+    assert.ok(Math.hypot(resumed.segments[0].x0 - from.x, resumed.segments[0].y0 - from.y) < 1e-6);
+    assert.deepEqual([...sweep(w, resumed)].sort(), ["bath", "home", "kitchen"]);
+  }
+});
+
+test("a pet does not leave its room after a robot that went to clean another one", () => {
+  const w = house();
+  const { ctx, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  syncRobotVacuums(ctx, w, {}, 0);
+  let away = 0;
+  const pose = {};
+  while (roomAt(w, poseAt(ctl.plan, away, pose)).id !== "kitchen" || pose.x < 4.5) away += 1;
+  ctx.routingWorld = w;
+  ctx.spacesById = new Map(w.spaces.map((space) => [space.id, space]));
+  ctx.residentGroups = new Map();
+  for (const vacuumPet of ["chase", "flee"]) {
+    const info = { vacuumPet, vacuumRoomId: "home", vacuumCheckAt: 0, currentRoomId: "home", routeOptions: { radius: 0.24 }, group: new THREE.Group() };
+    info.group.position.set(3.5, 0, 0.6);
+    updateVacuumPet(ctx, "pet", info, 1000, true, away * 1000);
+    assert.equal(info.walk, undefined);
+  }
+});
+
+test("vacuum controls follow what the vacuum supports and what it is doing", () => {
+  const binding = (state, actions = ["start", "pause", "return"]) => ({ domain: "vacuum", state, actions });
+  assert.deepEqual(vacuumControls(binding("docked")), { start: true, pause: false, return: false });
+  assert.deepEqual(vacuumControls(binding("cleaning")), { start: false, pause: true, return: true });
+  assert.deepEqual(vacuumControls(binding("returning")), { start: true, pause: true, return: false });
+  assert.deepEqual(vacuumControls(binding("error", ["start"])), { start: true });
+  assert.equal(vacuumControls(binding("unavailable", [])), null);
+  assert.equal(vacuumControls({ domain: "switch", state: "on" }), null);
+  for (const language of Object.keys(messages)) {
+    for (const key of ["vacuumStart", "vacuumPause", "vacuumReturn", "docked", "unsupported_action"]) assert.ok(messages[language][key], `${language} ${key}`);
+  }
+});
+
+test("a room is entered beside its door even when the middle is cut off", () => {
+  const w = house();
+  w.furniture_sizes = { ...SIZES, counter: [80, 16] };
+  w.furniture = w.furniture.filter(({ id }) => id !== "table");
+  for (const y of [40, 45, 50]) {
+    const at = { ...w, furniture: [...w.furniture, { id: "counter", room_id: "kitchen", kind: "counter", x: 50, y }] };
+    at.furniture_sizes = w.furniture_sizes;
+    const pose = {}, rooms = new Set(), plan = planCleaning(at, "dock");
+    for (let t = 0; t < plan.duration; t += 0.2) rooms.add(roomAt(at, poseAt(plan, t, pose)).id);
+    assert.ok(rooms.has("kitchen"), `counter at ${y}`);
+  }
+});
+
+test("without a way home there is no path through the wall", () => {
+  const w = house();
+  const from = { x: 6, y: 2.5, yaw: 0 };
+  w.doors = [];
+  assert.equal(planReturn(w, "dock", { from }), null);
+  const gone = { ...w, spaces: w.spaces.filter(({ id }) => id !== "kitchen") };
+  assert.equal(planReturn(gone, "dock", { from }), null);
+  assert.deepEqual(planCleaning(gone, "dock", { from }), planCleaning(gone, "dock"));
+  const stay = planCleaning(w, "dock", { from });
+  assert.ok(!sweep(w, stay).has("home"), "cut off, it keeps to the rooms it can reach");
+});
+
+test("pausing and starting again right beside the dock, or under new furniture, still cleans", () => {
+  const w = house();
+  const fresh = planCleaning(w, "dock");
+  for (const seconds of [0, 0.3, 0.5, 1, 1.3, 1.5, 3]) {
+    const { x, y, yaw } = poseAt(fresh, seconds, {});
+    const plan = planCleaning(w, "dock", { from: { x, y, yaw } });
+    assert.ok(plan.loopLength > 60, `after ${seconds}s`);
+    assert.ok(planReturn(w, "dock", { from: { x, y, yaw } }));
+  }
+  const covered = planCleaning(w, "dock", { from: { x: 2.3, y: 1.2, yaw: 0 } });
+  assert.ok(covered.loopLength > 60);
 });

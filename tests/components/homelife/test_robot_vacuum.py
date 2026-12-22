@@ -1,6 +1,7 @@
 """The robot vacuum object: a dock with a bound ``vacuum.*`` that is only ever read."""
 
 import pytest
+from homeassistant.core import Event
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -344,3 +345,73 @@ def test_a_vacuum_without_a_device_or_a_state_is_not_mopping(hass, monkeypatch):
     runtime.apartment.bindings = {"furniture:dock": "vacuum.missing"}
     binding = runtime._apartment_snapshot(NOW)["bindings"]["furniture:dock"]
     assert binding["mopping"] is False
+
+
+@pytest.mark.parametrize(
+    ("features", "state", "actions"),
+    [
+        (8192 | 4 | 16, "docked", ["start", "pause", "return"]),
+        (8192, "docked", ["start"]),
+        (0, "docked", []),
+        (None, "docked", []),
+        (8192 | 4 | 16, "unavailable", []),
+        (8192 | 4 | 16, "unknown", []),
+    ],
+)
+def test_the_binding_lists_only_supported_controls(
+    hass, monkeypatch, features, state, actions
+):
+    runtime = _runtime(hass, monkeypatch)
+    hass.states.async_set("vacuum.robot", state, {"supported_features": features})
+    binding = runtime._apartment_snapshot(NOW)["bindings"]["furniture:dock"]
+    assert binding["actions"] == actions
+
+
+@pytest.mark.parametrize(
+    ("mapping", "rooms"),
+    [
+        (None, None),
+        ({}, None),
+        ({"area_kitchen": ["3"]}, ["kitchen"]),
+        ({"area_kitchen": []}, None),
+        ({"somewhere": ["1"]}, None),
+    ],
+)
+def test_mapped_areas_become_the_rooms_the_robot_cleans(
+    hass, monkeypatch, mapping, rooms
+):
+    entity_id = _vacuum_device(hass)
+    if mapping is not None:
+        er.async_get(hass).async_update_entity_options(
+            entity_id, "vacuum", {"area_mapping": mapping}
+        )
+    runtime = _runtime(hass, monkeypatch)
+    kitchen = RoomRuntime(hass).apartment.spaces["kitchen"]
+    kitchen.area_id = "area_kitchen"
+    runtime.apartment.spaces["kitchen"] = kitchen
+    runtime.apartment.bindings = {"furniture:dock": entity_id}
+    binding = runtime._apartment_snapshot(NOW)["bindings"]["furniture:dock"]
+    assert binding["clean_rooms"] == rooms
+
+
+def test_a_changed_area_mapping_is_published(hass, monkeypatch):
+    runtime = _runtime(hass, monkeypatch)
+    runtime.apartment.spaces["home"].area_id = "area_home"
+    published = []
+    monkeypatch.setattr(runtime, "_throttle_publish", lambda: published.append(1))
+    monkeypatch.setattr(runtime, "_find_sensor_sources", lambda: (1, 1))
+    runtime._room_sensor_sources = runtime._area_sensor_sources = 1
+
+    def update(entity_id, changes):
+        runtime._room_sensor_registry_changed(
+            Event(
+                "entity_registry_updated",
+                {"action": "update", "entity_id": entity_id, "changes": changes},
+            )
+        )
+
+    update("vacuum.other", {"options": {}})
+    update("vacuum.robot", {"name": None})
+    assert published == []
+    update("vacuum.robot", {"options": {}})
+    assert published == [1]

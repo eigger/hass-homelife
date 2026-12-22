@@ -28,6 +28,7 @@ from .apartment import (
     SIDES,
     WALL_FINISHES,
 )
+from .appliances import VACUUM_ACTIONS
 from .const import (
     DOMAIN,
     ENTITY_LINK_DOMAINS,
@@ -505,6 +506,27 @@ async def websocket_toggle_object(hass, connection, msg) -> None:
     """Toggle the Home Assistant entity linked to a diorama object."""
     await _runtime(hass).async_toggle_object(
         msg["target_type"], msg["target_id"], context=connection.context(msg)
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/control_vacuum",
+        vol.Required("item_id"): str,
+        vol.Required("entity_id"): str,
+        vol.Required("control"): vol.In(tuple(VACUUM_ACTIONS)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_control_vacuum(hass, connection, msg) -> None:
+    """Start, pause or send home the vacuum linked to a furniture item."""
+    await _runtime(hass).async_control_vacuum(
+        msg["item_id"],
+        msg["entity_id"],
+        msg["control"],
+        context=connection.context(msg),
     )
     connection.send_result(msg["id"])
 
@@ -1088,6 +1110,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_entities,
         websocket_bind_object,
         websocket_toggle_object,
+        websocket_control_vacuum,
         websocket_rotate_furniture,
         websocket_rename_object,
         websocket_set_room_finishes,

@@ -1,7 +1,7 @@
 import { destinations } from "../resident-traffic.js";
 import { residentRadius, residentRoute } from "../resident-routing.js";
 import { vacuumPhase } from "../appliance-state.js";
-import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
+import { ROBOT_RADIUS, roomAt } from "./robot-vacuum-path.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 
 // How pets react to where a cleaning robot vacuum's body really is. The backend decides that a pet
@@ -99,6 +99,8 @@ export function updateVacuumPet(renderer, id, info, now, motion, wallMs = Date.n
   const space = renderer.spacesById?.get(info.vacuumRoomId);
   const ctl = space && cleaningRobot(renderer, world, space.id);
   if (!ctl || !robotBodyPose(ctl, wallMs, BODY, motion)) return;
+  // The robot also cleans other rooms; the pet stays in this one until it comes back.
+  if (roomAt(world, BODY)?.id !== space.id) return;
   const { cx, cz } = renderer.worldOrigin;
   const here = { x: info.group.position.x + cx, y: info.group.position.z + cz, roomId: info.currentRoomId };
   const goal = info.walk?.goal ?? here;

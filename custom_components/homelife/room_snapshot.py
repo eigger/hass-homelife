@@ -35,6 +35,8 @@ from .appliances import (
     UNLOAD_WINDOW,
     appliance_phase,
     door_open,
+    vacuum_actions,
+    vacuum_areas,
     vacuum_mopping,
     vacuum_phase,
 )
@@ -230,7 +232,8 @@ WARM_KINDS = (HEATER, ELECTRIC_BLANKET, CHARGING_STATION)
 NO_REAL_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 # A robot vacuum's dock is where the placed object stands; the robot body is drawn by the scene.
 # It is never a seat or a leisure destination, and a bound ``vacuum.*`` that is cleaning makes
-# residents watch it ("vacuum", an ordinary device reaction). Only ever read, never controlled.
+# residents watch it ("vacuum", an ordinary device reaction). Residents never control it; only the
+# user's own button does (async_control_vacuum).
 ROBOT_VACUUM = "robot_vacuum"
 # Stage 2: while the bound vacuum cleans, cats and foxes of the same room keep away from it
 # ("flee_vacuum": a cat tree, a pet bed, else the room corner farthest from the dock) and dogs
@@ -5294,6 +5297,15 @@ class SnapshotMixin:
                 enriched_bindings[key]["mopping"] = (
                     vacuum_mopping(self.hass, entity_id) if entity else False
                 )
+                enriched_bindings[key]["actions"] = vacuum_actions(entity)
+                # The rooms the robot cleans, from the areas mapped to its own map in HA. None
+                # when that is not set up or matches no room: then it is any room it can reach.
+                areas = vacuum_areas(self.hass, entity_id)
+                enriched_bindings[key]["clean_rooms"] = [
+                    space.id
+                    for space in self.apartment.spaces.values()
+                    if space.area_id in areas
+                ] or None
                 if entity:
                     changed = entity.last_changed.timestamp()
                     enriched_bindings[key]["last_changed"] = round(changed, 3)

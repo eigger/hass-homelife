@@ -532,6 +532,9 @@ export class ViewActionMethods {
       case "toggle-linked":
         void this.toggleLinkedEntity();
         return;
+      case "control-vacuum":
+        void this.controlVacuum(button.dataset.vacuumAction);
+        return;
       case "cancel":
         this.preserveScroll(() => {
           const movingRoom = this.mode === "move-space";

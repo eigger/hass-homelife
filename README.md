@@ -56,6 +56,7 @@ Residents gradually adapt their preferred temperature to fresh, real room readin
 - Use **Edit** to add or rearrange rooms, doors, windows, lights, and furniture in the 3D scene. Pick wallpaper and flooring for each room and customize furniture colors and finishes. Ordinary furniture supports duplication, edge snapping, and undo/redo during the editing session.
 - Link a virtual room to a Home Assistant area to use its name and get entity suggestions. Device and sensor links can show real state, including temperature, open windows, airflow, or a playing TV. Use **Sensors** to display linked readings and long-press a linked object in **Live** to open its Home Assistant details.
 - Tapping a linked controllable object in **Live** can operate a real device, including lights, switches, fans, humidifiers, media players, covers, and locks.
+- A linked robot vacuum also cleans from room to room in the diorama. Select it in **Edit** to start, pause, or send it back to its dock.
 
 ## Residents and memories
 

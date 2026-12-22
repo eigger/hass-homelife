@@ -244,6 +244,10 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
             },
         ),
         ("toggle_object", {"target_type": "furniture", "target_id": "starter_chair"}),
+        (
+            "control_vacuum",
+            {"item_id": "starter_chair", "entity_id": "vacuum.r", "control": "start"},
+        ),
         ("rotate_furniture", {"item_id": "starter_chair"}),
         (
             "rename_object",
@@ -823,6 +827,58 @@ async def test_toggle_object_covers_all_domains_and_errors(hass, entry, hass_ws_
     assert resp["error"]["message"] == "light_busy"
     gate.set()
     await first
+
+
+async def test_control_vacuum_calls_only_supported_actions(hass, entry, hass_ws_client):
+    """The buttons map to vacuum actions; stale links and unsupported ones are refused."""
+    client = await hass_ws_client()
+    calls = []
+
+    @callback
+    def _handler(call):
+        calls.append((call.service, call.data["entity_id"], call.context.user_id))
+
+    for service in ("start", "pause", "return_to_base"):
+        hass.services.async_register("vacuum", service, _handler)
+    hass.states.async_set("vacuum.robot", "docked", {"supported_features": 8192 | 16})
+    assert (
+        await _command(
+            client,
+            "bind_object",
+            target_type="furniture",
+            target_id="starter_desk",
+            entity_id="vacuum.robot",
+        )
+    )["success"]
+
+    async def control(action, entity_id="vacuum.robot", item_id="starter_desk"):
+        return await _command(
+            client,
+            "control_vacuum",
+            item_id=item_id,
+            entity_id=entity_id,
+            control=action,
+        )
+
+    assert (await control("start"))["success"]
+    assert (await control("return"))["success"]
+    assert [call[:2] for call in calls] == [
+        ("start", "vacuum.robot"),
+        ("return_to_base", "vacuum.robot"),
+    ]
+    assert all(user_id for *_, user_id in calls)
+    calls.clear()
+    assert (await control("pause"))["error"]["message"] == "unsupported_action"
+    assert (await control("locate"))["error"]["code"] == "invalid_format"
+    assert (await control("start", "vacuum.other"))["error"]["message"] == (
+        "invalid_entity"
+    )
+    assert (await control("start", item_id="starter_rug"))["error"]["message"] == (
+        "invalid_entity"
+    )
+    hass.states.async_set("vacuum.robot", "unavailable", {"supported_features": 8192})
+    assert (await control("start"))["error"]["message"] == "entity_unavailable"
+    assert calls == []
 
 
 async def test_weather_selection_is_sorted_and_watched(hass, entry, hass_ws_client):

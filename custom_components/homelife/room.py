@@ -221,6 +221,13 @@ class RoomRuntime(
         """Refresh watched sensors when HA changes room membership."""
         if not any(space.area_id for space in self.apartment.spaces.values()):
             return
+        # A vacuum's own map was matched to other areas: the rooms it cleans change with it.
+        if (
+            _event.data.get("action") == "update"
+            and "options" in _event.data.get("changes", ())
+            and _event.data.get("entity_id") in self.apartment.bindings.values()
+        ):
+            self._throttle_publish()
         if self._find_sensor_sources() != (
             self._room_sensor_sources,
             self._area_sensor_sources,

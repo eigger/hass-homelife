@@ -1,5 +1,5 @@
 import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering } from "./shared.js";
-import { residentRoute } from "../resident-routing.js";
+import { residentRoute, roomDoors } from "../resident-routing.js";
 
 // The robot vacuum's path planner. Everything here is pure: given the layout (metres, the same
 // coordinates as residentRoute) it builds a deterministic timeline of straight moves and turns in
@@ -48,8 +48,7 @@ function slabHit(a, b, box) {
   return true;
 }
 
-// The dock's room, the dock's position and which way it faces. The dock never moves; the robot
-// only ever uses the room the dock stands in.
+// The dock's room, the dock's position and which way it faces. The dock never moves.
 export function dockGeometry(world, dockId) {
   const item = (world?.furniture ?? []).find((entry) => entry.id === dockId);
   const room = item && (world.spaces ?? []).find((space) => space.id === item.room_id);
@@ -62,15 +61,38 @@ export function dockGeometry(world, dockId) {
   return { item, room, x: rect.x, y: rect.y, halfWidth: rect.halfWidth, halfDepth: rect.halfDepth, yaw };
 }
 
+// The room a point of the plan is in; one on a shared wall (a doorway) is in the first of them.
+export function roomAt(world, point) {
+  return (world?.spaces ?? []).find((room) => point.x >= room.x && point.x <= room.x + room.width
+    && point.y >= room.y && point.y <= room.y + room.height) ?? null;
+}
+
+// The rooms the robot cleans, in order: from ``startId`` through the doors, each room before the
+// ones behind it. ``allowed`` (room IDs) limits it to those the real robot is known to clean; the
+// others are only driven through. The dock's own room always counts.
+export function cleaningRooms(world, startId, dockRoomId, allowed = null) {
+  const rooms = new Set((world.spaces ?? []).map(({ id }) => id));
+  const doors = roomDoors(world, world.spaces ?? []).filter((door) => door.rooms?.length === 2 && door.rooms.every((id) => rooms.has(id)));
+  const order = [];
+  const visit = (id) => {
+    order.push(id);
+    const next = doors.filter((door) => door.rooms.includes(id))
+      .map((door) => door.rooms[door.rooms[0] === id ? 1 : 0]).sort();
+    for (const other of next) if (!order.includes(other)) visit(other);
+  };
+  visit(startId);
+  return order.filter((id) => id === dockRoomId || !allowed || allowed.includes(id));
+}
+
 // Everything the plan depends on, as one string: when it changes the plan is rebuilt.
-export function robotLayoutKey(world, dockId, lamp) {
+export function robotLayoutKey(world, dockId, lamp, allowed = null) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return "";
   const rows = furnitureIncludingPlacedLamp(world, lamp)
-    .filter((item) => item.room_id === dock.room.id)
-    .map((item) => [item.id, item.kind, item.x, item.y, world.rotations?.[item.id] ?? 0]);
+    .map((item) => [item.id, item.kind, item.room_id, item.x, item.y, world.rotations?.[item.id] ?? 0]);
   const sizes = world.furniture_sizes ?? {};
-  return JSON.stringify([dockId, dock.room.id, dock.room.x, dock.room.y, dock.room.width, dock.room.height, rows,
+  return JSON.stringify([dockId, allowed, world.spaces.map((room) => [room.id, room.x, room.y, room.width, room.height]),
+    roomDoors(world, world.spaces).map((door) => [door.x, door.y, door.axis, door.rooms]), rows,
     rows.map(([, kind]) => sizes[kind] ?? null)]);
 }
 
@@ -103,8 +125,7 @@ class Timeline {
   }
 }
 
-function buildContext(world, dock, lamp) {
-  const room = dock.room;
+function buildContext(world, room, lamp) {
   const inset = WALL_T / 2 + ROBOT_RADIUS + 0.02;
   const bounds = { minX: room.x + inset, maxX: room.x + room.width - inset, minY: room.y + inset, maxY: room.y + room.height - inset };
   const items = furnitureIncludingPlacedLamp(world, lamp).filter((item) => item.room_id === room.id);
@@ -152,12 +173,106 @@ function dockFront(ctx, dock) {
 function goTo(tl, ctx, x, y, clean) {
   const here = { x: tl.x, y: tl.y };
   const there = { x, y };
+  // In a doorway a straight line would cut through the wall (enterRoom gets it out).
+  if (!ctx.inside(here)) return false;
   const steps = ctx.route(here, there);
   // A target that the router could only get near (it is inside furniture) is not reached at all.
   if (!steps || Math.hypot(steps.at(-1).x - x, steps.at(-1).y - y) > 0.02) return false;
   for (const step of steps.slice(1)) tl.moveTo(step.x, step.y, { clean });
   tl.moveTo(x, y, { clean });
   return true;
+}
+
+// Shortest way from corner to corner of the furniture and through the doors, for gaps that are
+// too narrow for the router's floor grid but not for the robot. Null when there is none.
+function cornerRoute(world, lamp, here, goal) {
+  const contexts = new Map(world.spaces.map((room) => [room.id, buildContext(world, room, lamp)]));
+  const nodes = new Map([...contexts].map(([id, ctx]) => [id, ctx.obstacles.flatMap((box) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => (
+    { x: box.x + sx * (box.halfWidth + 0.006), y: box.y + sy * (box.halfDepth + 0.006), roomId: id })))).filter((p) => ctx.pointFree(p))]));
+  const start = { ...here, roomId: null, links: [] };
+  for (const door of roomDoors(world, world.spaces)) {
+    const sides = (door.rooms ?? []).map((id) => contexts.get(id)).filter(Boolean).map((ctx) => ({
+      x: Math.min(ctx.bounds.maxX, Math.max(ctx.bounds.minX, door.x)), y: Math.min(ctx.bounds.maxY, Math.max(ctx.bounds.minY, door.y)),
+      roomId: ctx.room.id, links: [],
+    }));
+    const [a, b] = sides;
+    // Straight across, or furniture or a corner is in the way.
+    if (sides.length !== 2 || (a.x !== b.x && a.y !== b.y) || !sides.every((p) => contexts.get(p.roomId).pointFree(p))) continue;
+    a.links.push(b); b.links.push(a);
+    for (const side of sides) nodes.get(side.roomId).push(side);
+    const between = Math.hypot(here.x - a.x, here.y - a.y) + Math.hypot(here.x - b.x, here.y - b.y) - Math.hypot(a.x - b.x, a.y - b.y);
+    if (between < 1e-6) start.links.push(a, b);
+  }
+  if (!contexts.get(goal.roomId)?.pointFree(goal)) return null;
+  nodes.get(goal.roomId).push(goal);
+  for (const [id, ctx] of contexts) if (ctx.pointFree(here)) start.roomId = id;
+  const cost = new Map([[start, 0]]), previous = new Map(), closed = new Set();
+  while (true) {
+    let node = null;
+    for (const [candidate, value] of cost) if (!closed.has(candidate) && (!node || value < cost.get(node))) node = candidate;
+    if (!node) return null;
+    if (node === goal) break;
+    closed.add(node);
+    const ctx = contexts.get(node.roomId);
+    const next = [...(node.links ?? []), ...(ctx ? nodes.get(node.roomId).filter((p) => !closed.has(p) && ctx.segmentFree(node, p)) : [])];
+    for (const other of next) {
+      const value = cost.get(node) + Math.hypot(other.x - node.x, other.y - node.y);
+      if (value < (cost.get(other) ?? Infinity)) { cost.set(other, value); previous.set(other, node); }
+    }
+  }
+  const steps = [];
+  for (let node = goal; node; node = previous.get(node)) steps.unshift(node);
+  return steps;
+}
+
+// The way to ``goal`` through the house, ending on it, or null. In a doorway the robot is in both
+// rooms at once and only one of them may lead on.
+function houseRoute(tl, world, lamp, goal) {
+  const here = { x: tl.x, y: tl.y };
+  for (const from of world.spaces.filter((space) => roomAt({ spaces: [space] }, here))) {
+    try {
+      const steps = residentRoute(world, { ...here, roomId: from.id }, goal, { radius: ROBOT_RADIUS, lamp });
+      if (steps && Math.hypot(steps.at(-1).x - goal.x, steps.at(-1).y - goal.y) < 0.02) return steps;
+    } catch { /* no way from this side */ }
+  }
+  return cornerRoute(world, lamp, here, goal);
+}
+
+// Drive through the doors until the robot is inside the room of ``ctx``; false when there is no way.
+function enterRoom(tl, ctx, world, lamp) {
+  if (ctx.inside(tl)) return true;
+  const { room, bounds } = ctx;
+  // Aim just inside each of its doors first: the middle may be furnished or cut off from them.
+  const goals = roomDoors(world, world.spaces).filter((door) => door.rooms?.includes(room.id))
+    .concat({ x: room.x + room.width / 2, y: room.y + room.height / 2 })
+    .map(({ x, y }) => ({
+      x: Math.min(bounds.maxX, Math.max(bounds.minX, x)), y: Math.min(bounds.maxY, Math.max(bounds.minY, y)), roomId: room.id,
+    }));
+  for (const goal of goals) {
+    const steps = houseRoute(tl, world, lamp, goal);
+    const end = steps?.findIndex((step) => step.roomId === room.id && ctx.inside(step)) ?? -1;
+    if (end < 0) continue;
+    for (const step of steps.slice(0, end + 1)) tl.moveTo(step.x, step.y);
+    return true;
+  }
+  return false;
+}
+
+// A robot that stopped where it could not start from drives straight clear first: out of the dock
+// to its front, or out from under furniture that was put on it. False when there is nowhere to go.
+function driveClear(tl, world, dock, front, lamp) {
+  const ctx = buildContext(world, roomAt(world, tl), lamp);
+  const box = ctx.obstacles.find((entry) => slabHit(tl, tl, entry));
+  if (!box) return true;
+  const pad = 0.006;
+  const exits = box.id === dock.item.id ? [front] : [
+    { x: box.x - box.halfWidth - pad, y: tl.y }, { x: box.x + box.halfWidth + pad, y: tl.y },
+    { x: tl.x, y: box.y - box.halfDepth - pad }, { x: tl.x, y: box.y + box.halfDepth + pad },
+  ];
+  const near = (p) => Math.hypot(p.x - tl.x, p.y - tl.y);
+  const exit = exits.filter((p) => ctx.pointFree(p)).sort((a, b) => near(a) - near(b))[0];
+  if (exit) tl.moveTo(exit.x, exit.y);
+  return Boolean(exit);
 }
 
 function edgePass(tl, ctx, seed) {
@@ -236,23 +351,29 @@ function finish(tl) {
 export function dockedPose(world, dockId) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return null;
-  const front = dockFront(buildContext(world, dock), dock);
+  const front = dockFront(buildContext(world, dock.room), dock);
   return { x: dock.x, y: dock.y, yaw: front.yaw };
 }
 
 // The cleaning plan. ``from`` is where the robot is when it starts: null for the dock (back out,
 // turn, go); otherwise it resumes from there. The plan is a preamble (undock or resume, the edge
-// pass when leaving the dock, the first rows) and then a loop of two perpendicular row patterns
-// that repeats.
-export function planCleaning(world, dockId, { lamp, from = null } = {}) {
+// pass when leaving the dock, the first rows), the same in every other room it can reach through
+// the doors, and then a loop of two perpendicular row patterns over all of them that repeats.
+// ``allowed`` limits the rooms (cleaningRooms).
+export function planCleaning(world, dockId, { lamp, from = null, allowed = null } = {}) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return null;
-  const ctx = buildContext(world, dock, lamp);
-  const front = dockFront(ctx, dock);
+  const front = dockFront(buildContext(world, dock.room, lamp), dock);
   const seed = hash(dockId);
   const alongX = (seed >> 1 & 1) === 0;
   const flip = (seed >> 2 & 1) === 1;
   const tl = new Timeline(from?.x ?? dock.x, from?.y ?? dock.y, from?.yaw ?? front.yaw);
+  // Its room is gone, or it cannot get out of where it is: start over from the dock.
+  const fromDock = () => planCleaning(world, dockId, { lamp, allowed });
+  if (from && (!roomAt(world, from) || !driveClear(tl, world, dock, front, lamp))) return fromDock();
+  const startRoom = from ? roomAt(world, tl) : dock.room;
+  const contexts = cleaningRooms(world, startRoom.id, dock.room.id, allowed)
+    .map((id) => buildContext(world, world.spaces.find((space) => space.id === id), lamp));
   if (!from) {
     // Pull out of the dock (it sits there facing out, as if it had reversed in), then turn in
     // place and start.
@@ -260,25 +381,43 @@ export function planCleaning(world, dockId, { lamp, from = null } = {}) {
     tl.moveTo(front.x, front.y);
     const out = tl.t - t0;
     if (out < UNDOCK_SECONDS) tl.hold(UNDOCK_SECONDS - out);
-    edgePass(tl, ctx, seed);
   }
-  const pattern = (pass) => zigzag(tl, ctx, pass === 0 ? alongX : !alongX, pass === 0 ? flip : !flip);
-  pattern(0);
-  const preamble = tl.t;
-  // The loop runs the other pattern and then the first again; both end at the same spot (the
-  // last row's end), which is where the preamble ended, so it repeats without a jump.
-  pattern(1);
-  pattern(0);
-  const plan = { segments: tl.segments, duration: tl.t, preamble, loopLength: Math.max(0, tl.t - preamble), dock, front };
+  const pattern = (ctx, pass) => zigzag(tl, ctx, pass === 0 ? alongX : !alongX, pass === 0 ? flip : !flip);
+  const reached = [];
+  for (const ctx of contexts) {
+    // The room the robot starts in is always cleaned; one it cannot get into is left out.
+    const starting = ctx.room.id === startRoom.id;
+    if ((!starting || from) && !enterRoom(tl, ctx, world, lamp) && !starting) continue;
+    if (!from || !starting) edgePass(tl, ctx, seed);
+    pattern(ctx, 0);
+    reached.push(ctx);
+  }
+  // The loop runs the other pattern in every room and then the first again. It normally ends where
+  // the preamble ended (the last row's end in the last room), so it repeats without a jump. In a
+  // room that furniture cuts in two the first round can end in the other part; the next round then
+  // starts there, so it becomes part of the preamble.
+  let preamble = tl.t;
+  let closed = false;
+  for (let round = 0; round < 3 && !closed; round++) {
+    preamble = tl.t;
+    const start = { x: tl.x, y: tl.y };
+    for (const pass of [1, 0]) {
+      for (const ctx of reached) if (reached.length === 1 || enterRoom(tl, ctx, world, lamp)) pattern(ctx, pass);
+    }
+    closed = Math.hypot(tl.x - start.x, tl.y - start.y) < 1e-3;
+  }
+  const plan = { segments: tl.segments, duration: tl.t, preamble, loopLength: closed ? tl.t - preamble : 0, dock, front };
   if (plan.loopLength < 1) plan.loopLength = 0;
+  if (from && closed && !plan.loopLength) return fromDock();
   return plan;
 }
 
-// The way home: route to the front of the dock, turn so the tail points at it and reverse in.
+// The way home: route to the front of the dock, turn so the tail points at it and reverse in. Null
+// when there is no way.
 export function planReturn(world, dockId, { lamp, from = null } = {}) {
   const dock = dockGeometry(world, dockId);
   if (!dock) return null;
-  const ctx = buildContext(world, dock, lamp);
+  const ctx = buildContext(world, dock.room, lamp);
   const front = dockFront(ctx, dock);
   let start = from;
   if (!start) {
@@ -290,7 +429,14 @@ export function planReturn(world, dockId, { lamp, from = null } = {}) {
     start = far ? { ...far, yaw: front.yaw } : { x: front.x, y: front.y, yaw: front.yaw };
   }
   const tl = new Timeline(start.x, start.y, start.yaw ?? front.yaw);
-  goTo(tl, ctx, front.x, front.y, false);
+  // No way home (its room or a door is gone): no plan, and the robot is shown on the dock.
+  if (from && (!roomAt(world, from) || !driveClear(tl, world, dock, front, lamp))) return null;
+  if (!goTo(tl, ctx, front.x, front.y, false) && from) {
+    const steps = houseRoute(tl, world, lamp, { x: front.x, y: front.y, roomId: dock.room.id });
+    if (!steps) return null;
+    for (const step of steps) tl.moveTo(step.x, step.y);
+    tl.moveTo(front.x, front.y);
+  }
   tl.turnTo(front.yaw);
   tl.moveTo(dock.x, dock.y, { reverse: true });
   tl.hold(0.4);
