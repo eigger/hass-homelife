@@ -209,7 +209,11 @@ function animateKaraoke(data, users, time, motion) {
   data.song.visible = on;
   data.ball.rotation.y = on && motion ? time * 0.8 : 0;
   const line = motion ? Math.floor(time / 2) % 3 : 0;
-  data.lines.forEach((mesh, i) => mesh.material.color.set(singing && i === line ? "#ffd766" : "#fff7ea"));
+  const lit = singing ? line : -1;
+  if (data.lit !== lit) {
+    data.lit = lit;
+    data.lines.forEach((mesh, i) => mesh.material.color.set(i === lit ? "#ffd766" : "#fff7ea"));
+  }
   data.notes.forEach((note, i) => {
     note.visible = singing;
     note.position.y = 0.72 + (motion ? Math.sin(time * 2.4 + i * 2) * 0.035 : 0);

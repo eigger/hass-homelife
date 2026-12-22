@@ -55,6 +55,8 @@ def test_pair(hass, kinds, steps):
             continue
         assert a["shared_peer_id"] == "b" and b["shared_peer_id"] == "a"
         assert not a["social_peer_id"] and not b["social_peer_id"]
+        if "win" in (pair := {a["shared_step"], b["shared_step"]}) or "lose" in pair:
+            assert pair == {"win", "lose"}
         assert a["shared_id"] == b["shared_id"] == kinds[0] + "0"
         assert [a["seat_index"], b["seat_index"]] == [0, 1]
         assert a["furniture_id"] == b["furniture_id"] == kinds[-1] + str(len(kinds) - 1)
@@ -171,8 +173,17 @@ def test_one_person_uses_a_shared_object_alone(hass, kind):
     assert steps == list(SOLO_STEPS[kind])
 
 
-@pytest.mark.parametrize("kinds", [("photo_booth",), ("home_theater", "sofa", "chair")])
-def test_leaving_or_removal_ends_the_booth_and_the_film(hass, kinds):
+@pytest.mark.parametrize(
+    "kinds",
+    [
+        ("photo_booth",),
+        ("home_theater", "sofa", "chair"),
+        ("dartboard",),
+        ("puzzle_table",),
+        ("karaoke",),
+    ],
+)
+def test_leaving_or_removal_ends_the_shared_activity(hass, kinds):
     a, b = friends()
     runtime = _runtime(hass, [a, b], kinds=kinds)
     now = next(

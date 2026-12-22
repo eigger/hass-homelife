@@ -226,12 +226,19 @@ test("darts, a puzzle, karaoke and headphones follow their users and reset when 
   assert.deepEqual(darts.lamps.map((lamp) => lamp.visible), [false, true]);
   show("dartboard", ["dart_throw", "dart_watch"], 1, true, { walk: {} });
   assert.equal(stuck(), 0);
+  // Reduced motion shows one still, whatever the time.
+  for (const time of [1, 2.1, 9]) {
+    show("dartboard", ["dart_throw", "dart_watch"], time, false);
+    assert.ok(stuck() === 3 && !darts.flying.visible);
+  }
 
   const puzzle = party("puzzle_table");
   show("puzzle_table", ["puzzle_place", "puzzle_find"], 100);
   assert.equal(puzzle.count, 5);
   show("puzzle_table", ["puzzle_place", "puzzle_find"], 150);
   assert.equal(puzzle.count, 8);
+  show("puzzle_table", ["puzzle_place", "puzzle_find"], 155, false);
+  assert.equal(puzzle.count, 5);
   show("puzzle_table", ["puzzle_find", "puzzle_place"], 160);
   assert.equal(puzzle.count, 8);
   show("puzzle_table", ["puzzle_done", "puzzle_done"], 200);
@@ -242,6 +249,11 @@ test("darts, a puzzle, karaoke and headphones follow their users and reset when 
   const stage = party("karaoke");
   show("karaoke", ["karaoke_sing", "karaoke_clap"], 1);
   assert.ok(stage.song.visible && stage.notes.every((note) => note.visible) && renderer.musicRooms.has("den"));
+  const still = () => JSON.stringify([stage.ball.rotation.y, stage.notes.map((note) => [note.position.y, note.rotation.z])]);
+  show("karaoke", ["karaoke_sing", "karaoke_clap"], 1, false);
+  const first = still();
+  show("karaoke", ["karaoke_sing", "karaoke_clap"], 4.3, false);
+  assert.ok(still() === first && !renderer.musicRooms);
   show("karaoke", ["karaoke_bow", "karaoke_bow"], 1);
   assert.ok(stage.song.visible && stage.notes.every((note) => !note.visible) && !renderer.musicRooms);
   show("karaoke", [], 1);

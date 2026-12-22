@@ -124,8 +124,11 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
       }
     }
     if (data?.party) {
-      const users = [...renderer.residentGroups.values()].filter((info) => !info.walk
-        && (info.householdId === id || (info.sharedStep && info.furnitureId === id)));
+      const users = data.party.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && (info.householdId === id || (info.sharedStep && info.furnitureId === id))) users.push(info);
+      }
       animateParty(data.party, users, time, motion);
       if (motion && partySinging(data.party, users)) (musicRooms ??= new Set()).add(users[0].currentRoomId);
       continue;
