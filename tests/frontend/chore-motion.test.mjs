@@ -34,6 +34,7 @@ const WORK = {
   water_plant: ["plant", 0.5, 0.5], refill_bowl: ["pet_bowl", 0.33, 0.26], household_feed_fish: h("aquarium", 0.6, 0.33, "feed_fish"),
   household_paint: h("easel", 0.46, 0.33, "paint"), household_piano: h("piano", 0.66, 0.33, "piano"),
   household_guitar: h("guitar", 0.33, 0.33, "guitar"), exercise_lift: ["dumbbells", 0.4, 0.4], exercise_rest: ["exercise_mat", 0.6, 0.4],
+  load_dishwasher: ["dishwasher", 0.6, 0.6], unload_dishes: ["dishwasher", 0.6, 0.6], unload_laundry: ["washer", 0.6, 0.58],
   household_shoes: h("shoe_cabinet", 0.46, 0.26, "shoes"), household_bag: h("trash_bin", 0.26, 0.26, "bag"),
 };
 
@@ -83,6 +84,9 @@ const GRIPS = {
   household_feed_fish: [[0, "can", (c) => c.grip, 0, 6]],
   household_paint: [[0, "palette", (c) => c.grip, 0, 6], [1, "brush", (c) => c.grip, 0, 6]],
   exercise_rest: [[1, "towel", (c) => c.grip, 0, 6]],
+  load_dishwasher: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
+  unload_dishes: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
+  unload_laundry: [[1, "first", (c) => c.grip, 1.4, 2], [1, "second", (c) => c.grip, 3.15, 3.75]],
   household_shoes: [[0, "left", (c) => c.grip, 0.35, 1.1], [1, "right", (c) => c.grip, 2.35, 3.1]],
   household_bag: [[1, "bag", (c) => c.neck, 0, 6]],
 };
@@ -197,6 +201,106 @@ test("the washer door follows the hands and shuts when its user leaves", () => {
   ctx.residentGroups.clear();
   updateLeisureEffects(ctx, 9, true);
   assert.equal(door.rotation.y, 0);
+});
+
+test("plates go into the dishwasher and out of it one by one, over an open door", () => {
+  for (const [activity, first, last] of [["load_dishwasher", 0, 4], ["unload_dishes", 4, 0]]) {
+    const { ctx, rig, contacts, parts, data, show } = working(activity);
+    const { door, rack, rim, handle, plates, slots } = contacts.dishes;
+    const inRack = () => plates.filter((plate) => plate.visible).length;
+    const onPile = () => data.pile.filter((plate) => plate.visible).length;
+    const seen = [];
+    let worst = 0;
+    for (const time of steps(0.05, 11.95, 0.05)) {
+      show(time);
+      seen.push(inRack());
+      assert.equal(inRack() + onPile() + (parts.plate.visible ? 1 : 0), 4, `${activity}: four plates at ${time.toFixed(2)}`);
+      if (parts.plate.visible || rack.position.z > contacts.dishes.in + 0.01) assert.ok(door.rotation.x > 1.4, `${activity}: open at ${time.toFixed(2)}`);
+      // Where the hand lets go of a plate, or takes it, the rack has its place.
+      const t = time % 6, edge = first < last ? [2.4, 3.6] : [1.98, 3.18];
+      if (parts.plate.visible && edge.some((when) => Math.abs(t - when) < 0.03)) {
+        worst = Math.max(worst, at(parts.plate).distanceTo(at(rack, slots[inRack()])) / rig.root.scale.y);
+      }
+    }
+    if (process.env.SHOW_GAPS) console.log(activity, "slot", worst.toFixed(4));
+    assert.ok(worst < 0.03, `${activity}: plate to slot ${worst}`);
+    assert.deepEqual([...new Set(seen)], first < last ? [0, 1, 2, 3, 4] : [4, 3, 2, 1, 0]);
+    show(0.32);
+    assert.ok(gap(rig, 1, door, handle) < 0.04, `handle ${gap(rig, 1, door, handle)}`);
+    show(0.85);
+    assert.ok(gap(rig, 1, door, handle) < 0.05, `handle down ${gap(rig, 1, door, handle)}`);
+    show(1.3);
+    assert.ok(gap(rig, 1, rack, rim) < 0.05, `rim ${gap(rig, 1, rack, rim)}`);
+    show(2);
+    show(5.9);
+    assert.ok(door.rotation.x < 0.01 && !rack.visible, "shut at the end");
+    show(2);
+    ctx.residentGroups.clear();
+    updateLeisureEffects(ctx, 3, true);
+    assert.ok(door.rotation.x === 0 && !rack.visible && inRack() === 0, "shut when its user is gone");
+  }
+});
+
+test("a running machine is never opened by hand", () => {
+  for (const activity of ["load_dishwasher", "unload_dishes", "unload_laundry"]) {
+    const { contacts, show } = working(activity);
+    const machine = contacts.dishes ?? contacts.washer;
+    machine.load.visible = true;
+    for (const time of steps(0, 6)) {
+      show(time);
+      assert.ok(machine.door.rotation.x === 0 && machine.door.rotation.y === 0, `${activity} at ${time}`);
+    }
+    machine.load.visible = false;
+    show(3);
+    assert.ok(machine.door.rotation.x + machine.door.rotation.y > 1.4, activity);
+  }
+});
+
+test("clothes leave the washer for the basket and the drum empties", () => {
+  const { ctx, contacts, data, show } = working("unload_laundry");
+  const { door, pile } = contacts.washer;
+  const count = (list) => list.filter((cloth) => cloth.visible).length;
+  const drum = [], heap = [];
+  for (const time of steps(0.9, 4.5, 0.05)) { show(time); drum.push(count(pile.children)); heap.push(count(data.heap)); assert.ok(door.rotation.y > 1.4); }
+  assert.deepEqual([...new Set(drum)], [3, 1, 0]);
+  assert.deepEqual([...new Set(heap)], [0, 1, 3]);
+  show(8);
+  assert.equal(count(data.heap), 3, "the basket stays full");
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 9, true);
+  assert.ok(door.rotation.y === 0 && !pile.visible && count(pile.children) === 3);
+});
+
+test("a watcher bends to the glass, follows the drum and leaves the machine alone", () => {
+  for (const kind of ["washer", "dryer", "dishwasher"]) {
+    WORK.watch_machine = [kind, 0.6, 0.58];
+    const { rig, contacts, show } = working("watch_machine");
+    delete WORK.watch_machine;
+    const yaws = [], bends = [];
+    for (const time of steps(0, 6)) { show(time); yaws.push(rig.head.rotation.y); bends.push(rig.spine.rotation.x); }
+    assert.ok(Math.max(...yaws) - Math.min(...yaws) > 0.25 && Math.max(...bends) - Math.min(...bends) > 0.1 && Math.min(...bends) > 0.3, kind);
+    show(4.2);
+    assert.ok(rig.hands[1].getWorldPosition(new THREE.Vector3()).distanceTo(at(rig.head)) / rig.root.scale.y < 0.16, `${kind} hand at the brow`);
+    const machine = contacts.dishes ?? contacts.washer;
+    if (machine) assert.ok(machine.door.rotation.x === 0 && machine.door.rotation.y === 0);
+  }
+});
+
+test("appliance work moves smoothly", () => {
+  for (const activity of ["load_dishwasher", "unload_dishes", "unload_laundry"]) {
+    const { rig, show } = working(activity);
+    const joints = () => [rig.head, rig.spine, ...rig.arms, ...rig.elbows].flatMap(({ quaternion }) => [quaternion.clone()]);
+    show(0);
+    let previous = joints(), worst = 0, when = 0;
+    for (let time = 1 / 60; time < 12; time += 1 / 60) {
+      show(time);
+      const now = joints();
+      now.forEach((q, i) => { const d = q.angleTo(previous[i]) / (i ? 1 : 0.35); if (d > worst) { worst = d; when = time; } });
+      previous = now;
+    }
+    if (process.env.SHOW_GAPS) console.log(activity, "step", worst.toFixed(3), when.toFixed(2));
+    assert.ok(worst < 0.8, `${activity} ${worst} at ${when}`);
+  }
 });
 
 test("one towel appears per cycle, the row stays full and clears on leaving", () => {

@@ -541,6 +541,8 @@ export class SceneCharacterMethods {
         || (member.activity === "wash" && furniture?.kind === "washbasin")
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
         || (["create", "admire"].includes(member.activity) && furniture?.kind === "desk")
+        || (["load_dishwasher", "unload_dishes"].includes(member.activity) && furniture?.kind === "dishwasher")
+        || (member.activity === "unload_laundry" && furniture?.kind === "washer")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // The backend only knows the dock, so what depends on where the robot body is now is placed
       // here: a dog following it and a person helping it stand beside it, and a pet keeping away
@@ -789,6 +791,7 @@ export class SceneCharacterMethods {
       // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
       // real machine keeps its door shut.
       built.nearbyId = !anchor && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (member.activity === "water_plant" && furniture.kind === "plant") ||
+        (member.activity === "watch_machine" && ["washer", "dryer", "dishwasher"].includes(furniture.kind)) ||
         (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";

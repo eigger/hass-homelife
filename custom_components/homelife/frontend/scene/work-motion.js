@@ -244,6 +244,14 @@ export function resetStation(data) {
   if (contacts?.washer) {
     contacts.washer.door.rotation.y = 0;
     contacts.washer.pile.visible = false;
+    for (const cloth of contacts.washer.pile.children) cloth.visible = true;
+  }
+  if (contacts?.dishes) {
+    const { door, rack, plates } = contacts.dishes;
+    door.rotation.x = 0;
+    rack.visible = false;
+    rack.position.z = contacts.dishes.in;
+    for (const plate of plates) plate.visible = false;
   }
   // The next user of a rack or a canvas starts over.
   if (contacts?.rack) contacts.rack.worker = null;

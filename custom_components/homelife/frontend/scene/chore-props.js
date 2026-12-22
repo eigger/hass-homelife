@@ -7,11 +7,11 @@ import { addGuitar } from "./hobby.js";
 // The chore each activity acts out. Activities that share one use the same props and motion.
 export const CHORES = {
   sweep: "sweep", household_take_tool: "sweep", household_clean_floor: "sweep", household_return_tool: "sweep",
-  household_load: "load", laundry: "load", household_hang: "hang",
+  household_load: "load", laundry: "load", unload_laundry: "unload", household_hang: "hang",
   household_fold: "fold", fold_laundry: "fold",
   water_plant: "water", household_water: "water", refill_bowl: "feed", household_feed_fish: "fish",
   household_paint: "paint", household_guitar: "guitar", household_shoes: "shoes", household_bag: "bag",
-  exercise_rest: "wipe",
+  exercise_rest: "wipe", load_dishwasher: "dishes", unload_dishes: "dishes",
 };
 
 const cylinder = (top, bottom, height, sides = 12) => new THREE.CylinderGeometry(top, bottom, height, sides);
@@ -53,7 +53,7 @@ function basket(add, heap = true) {
   const put = add("basket", { rims: [[-0.058, 0.068, -0.033], [0.058, 0.068, -0.033]] });
   put(cylinder(0.066, 0.052, 0.066, 16), "#c58957", 0, 0.033, 0);
   put(new THREE.TorusGeometry(0.066, 0.006, 6, 18), "#e0ad78", 0, 0.067, 0, Math.PI / 2);
-  if (heap) CLOTHES.forEach((color, i) => put(ball(0.03), color, (i - 1) * 0.028, 0.068, i % 2 ? 0.016 : -0.012));
+  return heap ? CLOTHES.map((color, i) => put(ball(0.03), color, (i - 1) * 0.028, 0.068, i % 2 ? 0.016 : -0.012)) : [];
 }
 
 export function addChoreParts(rig, prop, activity, id) {
@@ -81,8 +81,15 @@ export function addChoreParts(rig, prop, activity, id) {
     }
     // Where each hand is along the handle right now (it slides to stay in reach).
     prop.userData.parts.handle.userData.held = [0.225, 0.17];
-  } else if (chore === "load") {
-    basket(add);
+  } else if (chore === "dishes") {
+    prop.userData.unloading = activity === "unload_dishes";
+    // A pile of plates on the left hand and the one that the right hand moves.
+    const dish = (put, y) => put(cylinder(0.048, 0.036, 0.008, 18), "#f4efe6", 0, y, 0);
+    const pile = add("pile", { grip: [-0.036, -0.004, -0.012] });
+    prop.userData.pile = [0, 1, 2, 3].map((i) => dish(pile, i * 0.009));
+    dish(add("plate", { grip: [0.046, 0, 0] }), 0);
+  } else if (chore === "load" || chore === "unload") {
+    prop.userData.heap = basket(add);
     for (const [i, name] of ["first", "second"].entries()) {
       const cloth = add(name, { grip: [0, 0.03, 0] });
       cloth(ball(0.036), CLOTHES[i], 0, 0, 0).scale.set(1, 0.72, 0.72);
