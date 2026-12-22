@@ -8,6 +8,7 @@ import { animateKimjang } from "./kimjang.js";
 import { animatePyeongsang } from "./pyeongsang.js";
 import { animateHolidayTable } from "./holiday.js";
 import { animateYut } from "./yutnori.js";
+import { animateFloorTable } from "./floor-table.js";
 import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
@@ -172,6 +173,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animateYut(data.yut, users, time, motion);
+      continue;
+    }
+    if (data?.floorTable) {
+      const users = data.floorTable.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animateFloorTable(data.floorTable, users, time, motion);
       continue;
     }
     if (data?.jangdok) {

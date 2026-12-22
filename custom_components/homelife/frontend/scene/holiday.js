@@ -14,7 +14,7 @@ const ball = (r) => new THREE.SphereGeometry(r, 14, 10);
 const LACQUER = "#6b2f25", DARK = "#4a201b", BRASS = "#dcb152", CHINA = "#f7f4ec", BLUE = "#4f73a8", CREAM = "#fff6e2", SILK = "#d8425a", KNOT = "#f2c14e";
 const DOUGH = ["#fbf7ec", "#a9c98a", "#f3b7bd", "#f0d583"];
 
-function adder(ctx, group) {
+export function adder(ctx, group) {
   return (geometry, color, x = 0, y = 0, z = 0, to = group) => {
     const mesh = new THREE.Mesh(geometry, ctx._stdMat(color, 0.75));
     mesh.position.set(x, y, z);
@@ -33,9 +33,13 @@ function songpyeon(add, to, color, size = 1) {
   return group;
 }
 
-function bowl(add, to, r = 0.052) {
+// A round vessel open at the top, `base` wide at its foot: what is in it shows.
+export const vessel = (r, base, h) => new THREE.LatheGeometry(
+  [[0, 0], [base, 0], [r, h], [r * 0.93, h], [base * 0.92, h * 0.12], [0, h * 0.12]].map(([x, y]) => new THREE.Vector2(x, y)), 32);
+
+export function bowl(add, to, r = 0.052) {
   const group = new THREE.Group();
-  add(rod(r, r * 0.6, r * 0.75, 28), CHINA, 0, r * 0.375, 0, group);
+  add(vessel(r, r * 0.6, r * 0.75), CHINA, 0, 0, 0, group);
   add(new THREE.TorusGeometry(r, 0.003, 6, 28), BLUE, 0, r * 0.75, 0, group).rotation.x = Math.PI / 2;
   to.add(group);
   return group;
@@ -53,7 +57,7 @@ export function pouch(add, to) {
   return group;
 }
 
-function plate(add, to, r = 0.055) {
+export function plate(add, to, r = 0.055) {
   const group = new THREE.Group();
   add(rod(r, r * 0.7, 0.01, 28), CHINA, 0, 0.005, 0, group);
   to.add(group);
@@ -238,20 +242,32 @@ function animateHeld(rig, step, time, motion) {
   else if (step === "seollal_thank") held.gift.visible = motion && after;
   else if (step === "chuseok_feed") held.bite.visible = !motion || name === "reach" || (name === "offer" && u < 0.5);
   else if (step === "seollal_eat") {
-    // Down into the bowl, then up with its tip at the mouth.
-    const lifted = !motion ? 0 : name === "settle" ? smooth(u) : name === "hold" ? 1 : name === "reach" ? 1 - smooth(u) : 0;
-    const mouth = rig.head.userData.contacts?.mouth;
-    held.spoon.quaternion.copy(DIP);
-    if (lifted && mouth) {
-      held.spoon.updateWorldMatrix(true, false);
-      held.spoon.lookAt(rig.head.localToWorld(point.fromArray(mouth)));
-      aim.copy(held.spoon.quaternion);
-      held.spoon.quaternion.copy(DIP).slerp(aim, lifted);
-    }
-    held.slice.visible = !motion || (name === "scoop" && u > 0.6) || name === "look_up" || name === "settle" || (name === "hold" && u < 0.3);
+    eatWithSpoon(rig, held, name, u, motion);
   }
 }
+// Down into the bowl, then up with its tip at the mouth.
+export function eatWithSpoon(rig, held, name, u, motion) {
+  const lifted = !motion ? 0 : name === "settle" ? smooth(u) : name === "hold" ? 1 : name === "reach" ? 1 - smooth(u) : 0;
+  const mouth = rig.head.userData.contacts?.mouth;
+  held.spoon.quaternion.copy(DIP);
+  if (lifted && mouth) {
+    held.spoon.updateWorldMatrix(true, false);
+    held.spoon.lookAt(rig.head.localToWorld(point.fromArray(mouth)));
+    aim.copy(held.spoon.quaternion);
+    held.spoon.quaternion.copy(DIP).slerp(aim, lifted);
+  }
+  held.slice.visible = !motion || (name === "scoop" && u > 0.6) || name === "look_up" || name === "settle" || (name === "hold" && u < 0.3);
+}
 const smooth = (u) => u * u * (3 - 2 * u);
+
+// It turns about the grip: down into the bowl, up to the mouth.
+export function buildSpoon(add, to) {
+  const spoon = new THREE.Group();
+  to.add(spoon);
+  add(rod(0.0028, 0.0034, 0.075, 8), BRASS, 0, 0, 0.026, spoon).rotation.x = Math.PI / 2;
+  add(ball(0.0135), BRASS, 0, 0, 0.07, spoon).scale.set(0.9, 0.3, 1.2);
+  return spoon;
+}
 
 // What the resident holds. Returns false for a step done with empty hands.
 export function addHolidayProp(part, prop, activity) {
@@ -266,11 +282,7 @@ export function addHolidayProp(part, prop, activity) {
   if (step === "seollal_give" || step === "seollal_thank") {
     held.gift = pouch(add, prop);
   } else if (step === "seollal_eat") {
-    // It turns about the grip: down into the bowl, up to the mouth.
-    const spoon = held.spoon = new THREE.Group();
-    prop.add(spoon);
-    add(rod(0.0028, 0.0034, 0.075, 8), BRASS, 0, 0, 0.026, spoon).rotation.x = Math.PI / 2;
-    add(ball(0.0135), BRASS, 0, 0, 0.07, spoon).scale.set(0.9, 0.3, 1.2);
+    const spoon = held.spoon = buildSpoon(add, prop);
     held.slice = add(rod(0.0105, 0.0105, 0.004, 14), "#ffffff", 0, 0.0055, 0.07, spoon);
   } else if (step === "chuseok_fill") {
     // Dough pressed into a cup around its filling.
@@ -298,7 +310,7 @@ export function addHolidayProp(part, prop, activity) {
 }
 
 // The empty dishes on a small tray.
-function dishes(add, to) {
+export function dishes(add, to) {
   add(box(0.17, 0.008, 0.11), LACQUER, 0, 0, 0, to);
   for (const side of [-1, 1]) {
     add(box(0.17, 0.014, 0.005), DARK, 0, 0.005, side * 0.0525, to);
