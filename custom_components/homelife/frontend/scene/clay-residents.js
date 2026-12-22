@@ -978,13 +978,14 @@ const HEAD_AT = [0, 0.218, 0.072];
 const HEAD_SCALE = 0.92;
 const TAIL_AT = [0, 0.118, -0.112];
 
+// "dog_shiba" is the saved key of the Jindo dog; it stays so existing homes keep their resident.
 function petTraits(kind, accent) {
-  const isCat = kind === "cat", isShiba = kind === "dog_shiba", isFox = kind === "fox", isHusky = kind === "dog_husky";
+  const isCat = kind === "cat", isJindo = kind === "dog_shiba", isFox = kind === "fox", isHusky = kind === "dog_husky";
   return {
-    kind, isCat, isShiba, isFox, isHusky, isDog: !isCat && !isFox, fur: hex(accent), cream: "#faf2e4",
-    marked: isCat || isShiba || isFox || isHusky,
+    kind, isCat, isJindo, isFox, isHusky, isDog: !isCat && !isFox, fur: hex(accent), cream: "#faf2e4",
+    marked: isCat || isJindo || isFox || isHusky,
     paw: isFox ? "#3b3230" : "#faf2e4",
-    collar: isCat ? "#ef7d6c" : isShiba ? "#d9534f" : isHusky ? "#529cb8" : isFox ? "#6ea67a" : "#5e8cc4",
+    collar: isCat ? "#ef7d6c" : isJindo ? "#d9534f" : isHusky ? "#529cb8" : isFox ? "#6ea67a" : "#5e8cc4",
     nose: isCat ? "#f08c98" : "#2b2523", inner: isCat ? "#f4a6b0" : "#faf2e4",
     bead: isHusky ? "#22405c" : "#1a1311",
   };
@@ -1038,9 +1039,9 @@ function petHeadShape(t) {
     add(ellipsoid(0, -0.016, 0.091, 0.009, 0.0062, 0.006), 0.004, t.nose);
   } else {
     // A rounded snout that sticks out, nose at its tip.
-    add(ellipsoid(0, -0.028, 0.088, t.isFox ? 0.032 : 0.038, 0.029, t.isFox ? 0.05 : 0.042), 0.026, t.cream);
+    add(ellipsoid(0, -0.028, 0.088, t.isFox ? 0.032 : 0.038, 0.029, t.isFox ? 0.05 : t.isJindo ? 0.047 : 0.042), 0.026, t.cream);
     add(ellipsoid(0, -0.046, 0.07, 0.03, 0.017, 0.03), 0.02, t.cream);
-    add(ellipsoid(0, -0.014, t.isFox ? 0.136 : 0.128, 0.014, 0.01, 0.009), 0.006, t.nose);
+    add(ellipsoid(0, -0.014, t.isFox ? 0.136 : t.isJindo ? 0.133 : 0.128, 0.014, 0.01, 0.009), 0.006, t.nose);
   }
   const floppy = t.kind === "dog";
   for (const s of [-1, 1]) {
@@ -1067,8 +1068,9 @@ function petHeadPaint(t, shape, field) {
       ops.push({ op: "paint", f: squash(cone([base[0] * 1.04, base[1] + 0.01, -0.004], [tip[0] * 0.97, tip[1] - 0.012, -0.01], 0.02, 0.004), center, 1, 1, 0.55), color: t.inner });
     }
     if (t.isFox) ops.push({ op: "paint", f: (x, y) => (Math.sign(x) === s ? 0.105 - y : 1), color: "#2b2625" });
-    if (t.marked && !t.isCat) ops.push({ op: "paint", f: ellipsoid(s * 0.05, -0.036, 0.05, 0.04, 0.03, 0.04), color: t.cream });
-    if (t.isShiba) ops.push({ op: "paint", f: sphere(s * 0.029, 0.04, 0.075, 0.0085), color: t.cream });
+    // The Jindo has a plain fawn face: pale cheeks stay low, close to the muzzle.
+    if (t.isJindo) ops.push({ op: "paint", f: ellipsoid(s * 0.034, -0.05, 0.056, 0.034, 0.02, 0.036), soft: 0.012, color: t.cream });
+    else if (t.marked && !t.isCat) ops.push({ op: "paint", f: ellipsoid(s * 0.05, -0.036, 0.05, 0.04, 0.03, 0.04), color: t.cream });
     if (t.isHusky) ops.push({ op: "paint", f: ellipsoid(0, 0.03, 0.08, 0.016, 0.034, 0.03), color: t.cream });
     const bx = s * 0.07, by = t.isCat ? -0.004 : -0.014;
     ops.push({ op: "paint", f: sphere(bx, by, frontZ(field, bx, by), 0.011), soft: 0.006, strength: 0.5, color: "#f39a96" });
@@ -1078,7 +1080,7 @@ function petHeadPaint(t, shape, field) {
 
 const TAILS = {
   cat: { points: [[0, 0, 0], [0, 0.045, -0.05], [0, 0.1, -0.05], [0, 0.14, -0.072]], r: [0.019, 0.015] },
-  dog_shiba: { points: [[0, 0, 0], [0, 0.055, -0.028], [0.022, 0.095, 0.012], [0, 0.072, 0.042]], r: [0.022, 0.017], tip: true },
+  dog_shiba: { points: [[0, 0, 0], [0, 0.052, -0.04], [0, 0.108, -0.034], [0, 0.138, 0.004]], r: [0.022, 0.015], tip: true },
   fox: { points: [[0, 0, 0], [0, 0.042, -0.055], [0, 0.085, -0.115]], r: [0.026, 0.036], tip: true },
   dog_husky: { points: [[0, 0, 0], [0, 0.05, -0.048], [0, 0.105, -0.032]], r: [0.021, 0.016], tip: true },
   dog: { points: [[0, 0, 0], [0, 0.05, -0.048], [0, 0.105, -0.032]], r: [0.021, 0.015] },
