@@ -16,14 +16,8 @@ function part(group, geometry, color, x, y, z) {
   return mesh;
 }
 
-export function equipArtist(rig, goal, mori) {
-  if (!tools[goal?.kind] || rig.instrument) return;
-  const [color, rate, range] = tools[goal.kind];
-  const finishing = ["proofread", "detail"].includes(goal.stage);
-  rig.stroke = { rate: finishing ? rate * 0.6 : rate, range: finishing ? range * 0.5 : range };
-  // A low step for people and a taller stool for Mori put the tool at desk height.
-  const height = mori ? 0.41 : 0.245;
-  const scale = rig.root.scale.y;
+// A step under the feet that puts a short resident at the height of the work.
+export function addStool(rig, height) {
   const stool = rig.stool = new THREE.Group();
   rig.root.add(stool);
   const top = -0.02;
@@ -31,8 +25,17 @@ export function equipArtist(rig, goal, mori) {
   for (const x of [-0.089, 0.089]) for (const z of [-0.089, 0.089]) {
     part(stool, new THREE.CylinderGeometry(0.016, 0.021, height - 0.034, 8), "#906044", x, top - height / 2 - 0.017, z);
   }
-  stool.scale.setScalar(1 / scale);
+  stool.scale.setScalar(1 / rig.root.scale.y);
   rig.lift = height;
+}
+
+export function equipArtist(rig, goal, mori) {
+  if (!tools[goal?.kind] || rig.instrument) return;
+  const [color, rate, range] = tools[goal.kind];
+  const finishing = ["proofread", "detail"].includes(goal.stage);
+  rig.stroke = { rate: finishing ? rate * 0.6 : rate, range: finishing ? range * 0.5 : range };
+  // A low step for people and a taller stool for Mori put the tool at desk height.
+  addStool(rig, mori ? 0.41 : 0.245);
   if (mori) {
     for (const x of [-0.09, 0.09]) {
       const arm = new THREE.Group();

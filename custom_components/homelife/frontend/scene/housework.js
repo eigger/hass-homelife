@@ -31,6 +31,7 @@ export function buildHousework(ctx, group, kind, w, d) {
     box(w, 0.02, 0.02, 0, height, 0, steel);
     data.towels = [blue, cream, "#ef9d80"].map((color, i) =>
       box(w * 0.25, 0.22, 0.035, (i - 1) * w * 0.28, 0.28, 0, color));
+    data.contacts = { rack: { model: group, slots: [-1, 0, 1].map((i) => [i * w * 0.28, height + 0.01, 0]), hung: 0, start: 0 } };
   } else if (kind === "wardrobe") {
     height = 0.86;
     box(w, height, d * 0.87, 0, height / 2, -d * 0.06, wood);

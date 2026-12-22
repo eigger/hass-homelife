@@ -1,0 +1,177 @@
+// Props for the chores and hobbies of clay people (ACT-24..36). Every movable piece is its own
+// group in resident units, so chore-motion.js can place it from a hand socket. Contacts are points
+// in the piece's own frame. Robots and Mori keep the one-piece props in characters.js.
+import * as THREE from "../vendor/three.module.min.js";
+import { addGuitar } from "./hobby.js";
+
+// The chore each activity acts out. Activities that share one use the same props and motion.
+export const CHORES = {
+  sweep: "sweep", household_take_tool: "sweep", household_clean_floor: "sweep", household_return_tool: "sweep",
+  household_load: "load", laundry: "load", household_hang: "hang",
+  household_fold: "fold", fold_laundry: "fold",
+  water_plant: "water", household_water: "water", refill_bowl: "feed", household_feed_fish: "fish",
+  household_paint: "paint", household_guitar: "guitar", household_shoes: "shoes", household_bag: "bag",
+  exercise_rest: "wipe",
+};
+
+const cylinder = (top, bottom, height, sides = 12) => new THREE.CylinderGeometry(top, bottom, height, sides);
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const ball = (r) => new THREE.SphereGeometry(r, 12, 8);
+
+function pieces(prop) {
+  const parts = prop.userData.parts = {};
+  return (name, contacts = {}) => {
+    const group = parts[name] = new THREE.Group();
+    group.name = name;
+    group.userData.contacts = contacts;
+    prop.add(group);
+    return (geometry, color, x = 0, y = 0, z = 0, tilt = 0, parent = group) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = tilt;
+      mesh.castShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+  };
+}
+
+// A few loose bits (food, seeds) that fall in one stream.
+function bits(prop, color, size) {
+  const group = new THREE.Group();
+  const geometry = ball(size), material = new THREE.MeshStandardMaterial({ color });
+  for (let i = 0; i < 8; i++) group.add(new THREE.Mesh(geometry, material));
+  group.visible = false;
+  prop.add(group);
+  prop.userData.bits = group;
+}
+
+const CLOTHES = ["#75b7cb", "#f9e2bd", "#ef9d80"];
+
+// A low basket on the floor with a heap of laundry, held by the rim while walking.
+function basket(add, heap = true) {
+  const put = add("basket", { rims: [[-0.058, 0.068, -0.033], [0.058, 0.068, -0.033]] });
+  put(cylinder(0.066, 0.052, 0.066, 16), "#c58957", 0, 0.033, 0);
+  put(new THREE.TorusGeometry(0.066, 0.006, 6, 18), "#e0ad78", 0, 0.067, 0, Math.PI / 2);
+  if (heap) CLOTHES.forEach((color, i) => put(ball(0.03), color, (i - 1) * 0.028, 0.068, i % 2 ? 0.016 : -0.012));
+}
+
+export function addChoreParts(rig, prop, activity, id) {
+  const chore = CHORES[activity];
+  if (!chore || !rig.spine) return false;
+  prop.userData.chore = chore;
+  const add = pieces(prop);
+  if (chore === "sweep") {
+    // The head stays flat on the floor. The handle runs up from its neck to both hands.
+    if (id.charCodeAt(id.length - 1) % 2) {
+      prop.userData.vacuum = true;
+      const head = add("head", { neck: [0, 0.03, -0.014] });
+      head(box(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0);
+      head(box(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.035);
+      const handle = add("handle", { low: 0.17, high: 0.225 });
+      handle(cylinder(0.01, 0.01, 0.17, 10), "#a3b6c4", 0, 0.085, 0);
+      handle(cylinder(0.026, 0.024, 0.06, 12), "#d85b47", 0, 0.115, 0);
+      handle(cylinder(0.011, 0.011, 0.09, 10), "#384655", 0, 0.2, 0);
+    } else {
+      const head = add("head", { neck: [0, 0.045, 0] });
+      head(box(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0);
+      for (let i = -3; i <= 3; i++) head(box(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.017, 0);
+      const handle = add("handle", { low: 0.17, high: 0.225 });
+      handle(cylinder(0.009, 0.009, 0.25, 8), "#99572b", 0, 0.125, 0);
+    }
+    // Where each hand is along the handle right now (it slides to stay in reach).
+    prop.userData.parts.handle.userData.held = [0.225, 0.17];
+  } else if (chore === "load") {
+    basket(add);
+    for (const [i, name] of ["first", "second"].entries()) {
+      const cloth = add(name, { grip: [0, 0.03, 0] });
+      cloth(ball(0.036), CLOTHES[i], 0, 0, 0).scale.set(1, 0.72, 0.72);
+      cloth(box(0.03, 0.04, 0.02), CLOTHES[i], 0.02, -0.024, 0.006, 0.3);
+    }
+  } else if (chore === "hang") {
+    basket(add);
+    // Three cloths in the rack's own order, each hinged across the middle for the shake.
+    CLOTHES.forEach((color, i) => {
+      const put = add("cloth" + i, { corners: [[-0.044, 0, 0], [0.044, 0, 0]] });
+      put(box(0.094, 0.07, 0.01), color, 0, -0.033, 0);
+      const hem = new THREE.Group();
+      hem.position.y = -0.066;
+      prop.userData.parts["cloth" + i].add(hem);
+      prop.userData.parts["cloth" + i].userData.hem = hem;
+      put(box(0.094, 0.072, 0.01), color, 0, -0.035, 0, 0, hem);
+    });
+  } else if (chore === "fold") {
+    basket(add, false);
+    const cloth = add("cloth", { corners: [[-0.05, 0, -0.03], [0.05, 0, -0.03]] });
+    cloth(box(0.066, 0.008, 0.1), "#75b7cb");
+    const flaps = prop.userData.parts.cloth.userData.flaps = [];
+    for (const side of [-1, 1]) {
+      const flap = new THREE.Group();
+      flap.position.set(side * 0.032, 0.004, 0);
+      flap.userData.edge = [side * 0.034, 0, 0.01];
+      prop.userData.parts.cloth.add(flap);
+      cloth(box(0.036, 0.007, 0.1), side < 0 ? "#8fcbdc" : "#8fcbdc", side * 0.018, 0, 0, 0, flap);
+      flaps.push(flap);
+    }
+    const stack = add("stack");
+    for (let i = 0; i < 4; i++) stack(box(0.068, 0.016, 0.052), CLOTHES[i % 3], 0, i * 0.017, 0).visible = false;
+  } else if (chore === "water") {
+    const can = add("can", { grip: [0, 0.084, 0], tip: [0, 0.041, 0.137] });
+    can(cylinder(0.043, 0.052, 0.09, 16), "#45b8ab");
+    can(cylinder(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
+    can(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
+    // A unit parabola: it leaves the spout level and falls one unit over one unit.
+    const arc = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), new THREE.Vector3(0, 0, 0.5), new THREE.Vector3(0, -1, 1));
+    const stream = prop.userData.stream = new THREE.Mesh(new THREE.TubeGeometry(arc, 12, 0.055, 6),
+      new THREE.MeshStandardMaterial({ color: "#81d9fc", roughness: 0.18, transparent: true, opacity: 0.86 }));
+    stream.visible = false;
+    prop.add(stream);
+  } else if (chore === "feed") {
+    const bag = add("bag", { sides: [[-0.043, -0.01, 0], [0.043, -0.01, 0]], mouth: [0, 0.066, 0] });
+    bag(box(0.085, 0.12, 0.05), "#b98550");
+    bag(box(0.05, 0.04, 0.004), "#f3e9d6", 0, 0.005, 0.027);
+    bag(box(0.07, 0.004, 0.036), "#6b431f", 0, 0.0605, 0);
+    const flap = prop.userData.parts.bag.userData.flap = new THREE.Group();
+    flap.position.set(0, 0.06, -0.026);
+    flap.userData.edge = [0, 0.018, 0.045];
+    prop.userData.parts.bag.add(flap);
+    bag(box(0.087, 0.02, 0.052), "#8f6338", 0, 0.01, 0.026, 0, flap);
+    bits(prop, "#a2663a", 0.0055);
+  } else if (chore === "fish") {
+    const can = add("can", { grip: [0, 0, -0.018], mouth: [0, 0.028, 0] });
+    can(cylinder(0.022, 0.022, 0.05, 14), "#ffb463");
+    can(cylinder(0.0225, 0.0225, 0.016, 14), "#fff2d8");
+    can(cylinder(0.018, 0.018, 0.003, 14), "#7c4a2a", 0, 0.025, 0);
+    bits(prop, "#b5562f", 0.0042);
+  } else if (chore === "paint") {
+    const palette = add("palette", { grip: [-0.035, -0.006, -0.03], paint: [0.02, 0.012, 0.012] });
+    palette(cylinder(0.052, 0.052, 0.008, 16), "#e3c695");
+    [["#75b5ce", 0.02, 0.012], ["#84b77e", -0.012, 0.028], ["#ffa249", 0.004, -0.02]].forEach(([color, x, z]) =>
+      palette(cylinder(0.011, 0.011, 0.005, 10), color, x, 0.006, z));
+    const brush = add("brush", { grip: [0, 0.03, 0], tip: [0, 0.142, 0] });
+    brush(cylinder(0.0055, 0.0055, 0.125, 8), "#75462b", 0, 0.0625, 0);
+    brush(new THREE.ConeGeometry(0.009, 0.026, 8), "#75b5ce", 0, 0.13, 0);
+  } else if (chore === "guitar") {
+    add("guitar", { neck: [0.12, 0, 0.018], strings: [-0.045, 0, 0.044] });
+    addGuitar(prop.userData.parts.guitar);
+  } else if (chore === "shoes") {
+    for (const name of ["left", "right"]) {
+      const shoe = add(name, { grip: [0, 0.08, 0.042] });
+      shoe(ball(0.031), "#b5764c", 0, 0.012, -0.012).scale.set(0.95, 0.8, 1);
+      shoe(ball(0.032), "#b5764c", 0, 0.004, 0.018).scale.set(0.95, 0.66, 1.15);
+      shoe(cylinder(0.031, 0.031, 0.008, 18), "#f4ead6", 0, -0.006, 0.006).scale.z = 1.65;
+      // The short arms pull it on by a long lace.
+      prop.userData.parts[name].userData.lace = shoe(box(0.01, 0.066, 0.004), "#fff2d8", 0, 0.05, 0.03, 0.4);
+    }
+  } else if (chore === "bag") {
+    const bag = add("bag", { neck: [0, 0, 0] });
+    bag(ball(0.055), "#56636a", 0, -0.095, 0);
+    bag(cylinder(0.009, 0.034, 0.066, 10), "#56636a", 0, -0.028, 0);
+    bag(new THREE.TorusGeometry(0.011, 0.004, 6, 12), "#ffcf57", 0, -0.006, 0, Math.PI / 2);
+  } else if (chore === "wipe") {
+    const towel = add("towel", { grip: [0.006, -0.026, 0.004] });
+    towel(box(0.05, 0.074, 0.012), "#fff6e2");
+    towel(box(0.052, 0.01, 0.013), "#7fb9a3", 0, 0.026, 0);
+  }
+  return true;
+}

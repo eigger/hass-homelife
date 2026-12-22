@@ -9,11 +9,11 @@ const cycle = { beats: [["work", 6]] };
 export function workTime(time, phase) {
   return beatAt(cycle, time, phase).u * 6;
 }
-function ramp(t, start, end) {
+export function ramp(t, start, end) {
   const u = Math.max(0, Math.min(1, (t - start) / (end - start)));
   return u * u * (3 - 2 * u);
 }
-const pulse = (t, a, b, c, d) => ramp(t, a, b) - ramp(t, c, d);
+export const pulse = (t, a, b, c, d) => ramp(t, a, b) - ramp(t, c, d);
 
 function local(rig, node, at) {
   return rig.root.worldToLocal(node.localToWorld(point.fromArray(at)));
@@ -241,6 +241,13 @@ function washPlate(rig, furniture, drainer, t) {
 export function resetStation(data) {
   const contacts = data?.contacts;
   if (contacts?.fridge) contacts.fridge.door.rotation.y = 0;
+  if (contacts?.washer) {
+    contacts.washer.door.rotation.y = 0;
+    contacts.washer.pile.visible = false;
+  }
+  // The next user of a rack or a canvas starts over.
+  if (contacts?.rack) contacts.rack.worker = null;
+  if (contacts?.canvas) contacts.canvas.worker = null;
   if (contacts?.rice_cooker) contacts.rice_cooker.lid.rotation.x = 0;
   if (contacts?.microwave) {
     contacts.microwave.door.rotation.y = 0;

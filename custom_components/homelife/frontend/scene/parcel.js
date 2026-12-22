@@ -65,6 +65,8 @@ export function animateParcel(scene, now, motion) {
   const { data, group, gift, hinges } = scene.parcel;
   const time = scene.eventClock + now / 1000;
   const elapsed = time - data.opened;
+  // The opener's hands follow the same clock (chore-motion.js).
+  scene.parcel.elapsed = data.opened == null ? null : elapsed;
   group.visible = time < data.ends;
   const open = data.opened == null ? 0 : motion ? THREE.MathUtils.clamp(elapsed / 1.4, 0, 1) : 1;
   const fold = data.phase === "folding" ? motion ? THREE.MathUtils.clamp((time - data.transition) / 5, 0, 1) : 1 : 0;

@@ -217,7 +217,7 @@ test("household props stay with a focused resident and are replaced on release",
   applyCharacterMotion(rig, { activity: "sweep", focused: true, focusYaw: 1.6 });
   assert.ok(rig.prop.visible && rig.head.rotation.y > 0);
   const disposed = [];
-  rig.prop.children[0].geometry.addEventListener("dispose", () => disposed.push("vacuum"));
+  rig.prop.getObjectByProperty("isMesh", true).geometry.addEventListener("dispose", () => disposed.push("vacuum"));
   renderer.focusResident("a", () => {});
   member.activity = "read";
   renderer.setResidents(room);

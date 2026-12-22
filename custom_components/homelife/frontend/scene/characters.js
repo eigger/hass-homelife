@@ -4,7 +4,8 @@ import { addDish, addSpoon } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
-import { equipArtist, syncDisplays, syncProjects } from "./projects.js";
+import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
+import { addChoreParts } from "./chore-props.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, yieldToResident } from "../resident-traffic.js";
 import { crossesResident, residentRadius, residentRoute } from "../resident-routing.js";
@@ -98,7 +99,9 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   }
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
-  if (mealKind) {
+  if (addChoreParts(rig, prop, activity, id)) {
+    if (activity === "household_feed_fish" && !rig.stool) addStool(rig, 0.2);
+  } else if (mealKind) {
     addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
     prop.userData.dish = mealKind;
     prop.userData.served = activity === "snack";
@@ -670,6 +673,8 @@ export class SceneCharacterMethods {
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this);
       }
+      // Wiping off the sweat on the mat.
+      if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);
       if (seated && (dozing || member.coping?.kind === "blanket")) addBlanket(built.group);
       const rig = built.group.userData.rig;
@@ -741,6 +746,10 @@ export class SceneCharacterMethods {
       built.householdId = householdStep ? furniture.id : null;
       built.householdStep = householdStep;
       built.reaction = member.player?.reaction ?? null;
+      // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
+      // real machine keeps its door shut.
+      built.nearbyId = !anchor && furniture && ((member.activity === "water_plant" && furniture.kind === "plant") ||
+        (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
