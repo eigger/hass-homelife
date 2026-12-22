@@ -3190,7 +3190,7 @@ test("bird visit follows the window and a feather consumes the bound window tap"
       const frame = () => scene.render(performance.now(), 0, false);
       frame();
       const bird = scene.windowEvents.get("birdv").group;
-      const outside = bird.position.z < 0 && bird.visible;
+      const outside = bird.position.z < 0 && bird.visible && scene.windowEvents.get("birdv").magpie;
       const cat = scene.residentGroups.get("cat1").group.userData.rig;
       const watching = cat.watchingBird;
       const alert = cat.eyes[0].mesh.scale.y;
@@ -4198,6 +4198,10 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
       await page.evaluate(([kind, size, activity, extra, rotation]) => {
         const world = window.fixture.state.apartment;
         world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 35 }];
+        if (kind === "bed") {
+          world.furniture_sizes.tiger_plush = [10, 10];
+          world.furniture.push({ id: "toy", room_id: "home", kind: "tiger_plush", x: 20, y: 75 });
+        }
         if (extra.tv_id) {
           world.furniture.push({ id: "screen", kind: "tv", room_id: "home", x: 55, y: 80 });
           world.furniture_sizes.tv = [26, 10];
@@ -4234,6 +4238,10 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
             mouse: mouse && hand.distanceTo(station.localToWorld(hand.clone().fromArray(mouse))),
             lean: rig.spine.rotation.x, arm: rig.arms[1].rotation.x,
             leg: rig.knees[1].rotation.x, seat: [group.position.x, group.position.z],
+            hugging: rig.tiger?.visible && !rig.tigerHome.visible && rig.tiger.parent.visible,
+            tigerX: rig.tiger?.position.x,
+            grip: rig.tiger && rig.hands.map((hand, i) =>
+              rig.tiger.worldToLocal(position(hand)).distanceTo(hand.position.clone().set(i ? .45 : -.45, .8, -.06))),
             roll: rig.pelvis.rotation.y, quilt: rig.quilt?.morphTargetInfluences[0],
           };
         });
@@ -4263,6 +4271,8 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
         assert.ok(spread > 0.15, `${kind} ${spread}`);
         if (kind === "sofa") assert.ok(middle.lean < -0.15);
       } else if (kind === "bed") {
+        assert.ok(frames.every(f => f.grip.every(distance => distance < .01)));
+        assert.ok(use.hugging && end.hugging && use.tigerX > 0 && end.tigerX < 0);
         assert.ok(use.roll > 0 && use.quilt > 0 && end.roll < 0 && end.quilt < 0);
       } else {
         assert.ok(start.arm < -2 && end.arm > -0.1);
@@ -6559,5 +6569,85 @@ test("a shared picture book, a present and a lesson show on the panel and card",
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
+  }
+});
+
+test("blocked purifier and toilet show a sip or a wait, and a fresh basin view washes hands", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    for (const [kind, step, x, y, label] of [
+      ["water_purifier", null, 95, 87, "act_drink"],
+      ["toilet", "use", 50, 88, "act_toilet_wait"],
+      ["toilet", "flush", 50, 50, "act_toilet_wait"],
+      ["washbasin", "hands", 50, 50, "act_wash_hands"],
+    ]) {
+      const id = kind + step;
+      await page.evaluate(({ id, kind, step, x, y }) => {
+        const world = window.fixture.state.apartment;
+        world.furniture_sizes[kind] = !step ? [10, 10] : step === "hands" ? [16, 12] : [24, 24];
+        world.rotations[kind] = 0;
+        world.furniture = [{ id: kind, kind, x, y, room_id: "home" }];
+        const member = { id, name: "Dae", kind: "person_casual", current_room_id: "home",
+          activity: "rest", x: 40, y: 40, player: { bond: 0, can_interact: true } };
+        world.residents = [member];
+        // Exercise the same resident changing plans as well as opening mid-step.
+        if (!step || step === "use") window.fixture.publish();
+        Object.assign(member, { activity: step ? "toilet" : "drink", toilet_step: step,
+          coping: step ? null : { kind: "cool_drink" }, furniture_id: kind, furniture_kind: kind, x, y });
+        window.fixture.publish();
+      }, { id, kind, step, x, y });
+      await settled(page, id);
+      const result = await page.evaluate(({ id, label }) => {
+        const view = document.querySelector("homelife-panel").diorama;
+        const r = view.renderer, actor = r.residentGroups.get(id), rig = actor.group.userData.rig;
+        actor.idlePhase = 0;
+        const frames = [.1, 1.8, 3.2].map(t => {
+          r.render(t * 1000, .016, true);
+          return { yaw: rig.head.rotation.y, tip: rig.cupTip, cup: rig.prop?.visible };
+        });
+        return { visible: actor.group.visible, station: actor.furnitureId, frames, wash: actor.washStep,
+          text: view.find(".live-resident-activity").textContent, expected: view.copy[label] };
+      }, { id, label });
+      assert.ok(result.visible && result.text.includes(result.expected), JSON.stringify(result));
+      if (step === "hands") {
+        assert.equal(result.wash, "hands");
+        assert.equal(result.station, kind);
+      } else {
+        assert.equal(result.station, undefined);
+        const [start, middle, end] = result.frames;
+        if (step) assert.ok(Math.abs(start.yaw - end.yaw) > .2);
+        else assert.ok(middle.cup && middle.tip < -.3 && end.tip === 0);
+      }
+    }
+    // A failed new action cannot pull someone out of a private fixture.
+    const hidden = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const world = state.apartment;
+      world.furniture = [
+        { id: "toilet", kind: "toilet", x: 40, y: 35, room_id: "home" },
+        { id: "water_purifier", kind: "water_purifier", x: 95, y: 87, room_id: "home" },
+      ];
+      const member = { ...world.residents[0], id: "inside", activity: "toilet", toilet_step: "use",
+        furniture_id: "toilet", furniture_kind: "toilet", x: 40, y: 35 };
+      world.residents = [member];
+      const r = document.querySelector("homelife-panel").diorama.renderer;
+      const visible = () => {
+        publish();
+        r.render(performance.now(), .016, false);
+        return r.residentGroups.get("inside").group.visible;
+      };
+      const before = visible();
+      Object.assign(member, { activity: "drink", toilet_step: null, furniture_id: "water_purifier",
+        furniture_kind: "water_purifier", x: 95, y: 87 });
+      return [before, visible(), visible()];
+    });
+    assert.deepEqual(hidden, [false, false, false]);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
   }
 });

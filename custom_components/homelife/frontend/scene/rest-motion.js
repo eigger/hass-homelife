@@ -103,12 +103,35 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
   }
   if (rig.quilt) {
     rig.quilt.visible = asleep;
+    if (rig.tigerHome) {
+      rig.tigerHome.visible = !asleep;
+      rig.tiger.visible = asleep;
+    }
     const roll = asleep && motion ? pulse(t, 0.5, 2.7) - pulse(t, 4.5, 6.7) : 0;
     rig.quilt.morphTargetInfluences[0] = roll;
     if (asleep) {
       rig.pelvis.rotation.y = roll * 0.22;
       rig.spine.rotation.y = roll * 0.16;
       rig.head.rotation.y += roll * 0.28;
+      if (rig.tigerHome) {
+        rig.tiger.position.x = roll * .018;
+        rig.tiger.rotation.y = roll * .18;
+        for (const side of [0, 1]) {
+          rig.tiger.localToWorld(point.set(side ? .45 : -.45, .8, -.06));
+          reachArm(rig, side, point);
+        }
+      }
+    }
+  }
+  if (active && activity === "toilet_wait") {
+    // Shift weight and glance around with both hands folded in front.
+    const shift = motion ? Math.sin(2 * t * Math.PI / 4) : 0;
+    rig.spine.rotation.z = shift * .09;
+    rig.head.rotation.y += shift * .45;
+    rig.head.rotation.x += .17;
+    for (const side of [0, 1]) {
+      rig.root.localToWorld(point.set(side ? .022 : -.022, .17, .075));
+      reachArm(rig, side, point);
     }
   }
   if (rig.waking) {

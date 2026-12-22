@@ -15,6 +15,7 @@ import { addJangdokProp, JANGDOKDAE } from "./jangdok.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
+import { syncTigerPlushes } from "./tiger-plush.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
@@ -68,7 +69,8 @@ const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
   if (step === "flush") return Boolean(previous?.toiletUsed && previous.toiletStep === "use" && previous.furnitureId === furnitureId && !previous.walk);
-  if (step === "hands") return Boolean(previous?.toiletFlushed && previous.toiletStep === "flush" && !previous.walk);
+  // A fresh screen may open at the basin, independently of the private steps.
+  if (step === "hands") return !previous || Boolean(previous?.toiletFlushed && previous.toiletStep === "flush" && !previous.walk);
   return false;
 }
 const DEFAULT_ACCENTS = {
@@ -454,6 +456,7 @@ export class SceneCharacterMethods {
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     // Conversation can start or stop without invalidating a seat or walking route.
     const updateGaze = () => {
+      syncTigerPlushes(this, world);
       for (const member of world.residents ?? []) {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
@@ -711,8 +714,15 @@ export class SceneCharacterMethods {
         // someone still elsewhere goes there and stands on the nearest free floor.
         const elsewhere = Boolean(existing) && (existing.walk?.goal.roomId ?? existing.currentRoomId) !== goalSpace.id;
         if (built !== existing) this._disposeResident(built);
-        if (existing && !elsewhere && !existing.petStep && !existing.careStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling) {
-          if (((existing.activity === "shower" && existing.showerStep === "shower") || (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))) && existing.furnitureId && !existing.walk) {
+        // A blocked dispenser still allows a sip on free floor. A blocked bathroom
+        // needs a visible waiting pose, without opening the fixture or running water.
+        const floorAction = filling || member.activity === "toilet";
+        const inside = existing?.privacyHeld || (existing?.furnitureId && !existing.walk && (
+          (existing.activity === "shower" && existing.showerStep === "shower") ||
+          (existing.activity === "toilet" && ["use", "flush"].includes(existing.toiletStep))
+        ));
+        if (existing && !elsewhere && (inside || (!floorAction && !existing.petStep && !existing.careStep && !existing.sharedStep && !existing.householdStep && !existing.mealKind && !existing.filling))) {
+          if (inside) {
             existing.privacyHeld = true;
             existing.showerStep = null;
             existing.toiletStep = null;
@@ -721,7 +731,8 @@ export class SceneCharacterMethods {
           continue;
         }
         next.delete(change.id);
-        const floor = { radius, lamp: room.lamp, reserved };
+        // The failed anchor did not displace any of its neighbours.
+        const floor = { radius, lamp: room.lamp, reserved: claims };
         const away = Boolean(start) && start.roomId !== goalSpace.id;
         steps = away ? residentRoute(world, start, goal, floor) : null;
         const fallback = steps ?? residentRoute(world, null, away ? goal : start ?? goal, floor);
@@ -769,8 +780,14 @@ export class SceneCharacterMethods {
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
       if (existing && built !== existing) {
-        if (appears) (this.fadingResidents ??= []).push({ info: existing, elapsed: 0 });
-        else this._disposeResident(existing);
+        if (appears) {
+          const oldRig = existing.group.userData.rig;
+          if (oldRig?.tiger) {
+            oldRig.tiger.visible = false;
+            oldRig.tigerHome = null;
+          }
+          (this.fadingResidents ??= []).push({ info: existing, elapsed: 0 });
+        } else this._disposeResident(existing);
       }
       const validLeisure = Boolean(anchor && furnitureId);
       const householdStep = validLeisure ? member.household_step : null;
@@ -786,7 +803,7 @@ export class SceneCharacterMethods {
       const validMeal = member.meal_kind && (validLeisure || (route && !member.furniture_id && member.activity === "snack"));
       built.mealKind = validMeal ? member.meal_kind : null;
       built.filling = filling && validLeisure;
-      if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
+      if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this, validLeisure);
       }
       // Wiping off the sweat on the mat.
@@ -841,16 +858,17 @@ export class SceneCharacterMethods {
       built.sharedStep = sharedStep;
       built.dolPick = sharedStep ? member.dol_pick ?? null : null;
       built.gameScreen = sharedStep ? member.tv_id : null;
-      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (toiletVisible ? member.activity : "rest");
+      const waiting = member.activity === "toilet" && !validLeisure;
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : member.activity);
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
       built.mirrorStep = member.activity === "mirror" ? member.mirror_step ?? "brush" : null;
-      built.toiletStep = toiletVisible && member.activity === "toilet" ? member.toilet_step : null;
+      built.toiletStep = validLeisure && member.activity === "toilet" ? member.toilet_step : null;
       built.toiletUsed = toiletUsed;
       built.toiletFlushed = toiletFlushed;
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
-      built.washStep = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
+      built.washStep = validLeisure && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
       const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
       if (bedStep !== "circle" || existing?.petBedStep !== "circle") built.bedCircleTime = 0;
       else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
