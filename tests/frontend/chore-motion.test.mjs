@@ -264,6 +264,22 @@ test("a running machine is never opened by hand", () => {
   }
 });
 
+test("a machine that starts while its door is open is shut again", () => {
+  for (const activity of ["load_dishwasher", "unload_dishes", "unload_laundry"]) {
+    // With and without motion: the still pose holds the door open as well.
+    for (const time of [3, null]) {
+      const { contacts, show } = working(activity);
+      const machine = contacts.dishes ?? contacts.washer;
+      show(time);
+      assert.ok(machine.door.rotation.x + machine.door.rotation.y > 1.4, `${activity} open at ${time}`);
+      machine.load.visible = true;
+      show(time);
+      assert.ok(machine.door.rotation.x === 0 && machine.door.rotation.y === 0, `${activity} shut at ${time}`);
+      assert.ok(!(machine.rack ?? machine.pile).visible, `${activity} put away at ${time}`);
+    }
+  }
+});
+
 test("clothes leave the washer for the basket and the drum empties", () => {
   const { ctx, contacts, data, show } = working("unload_laundry");
   const { door, pile } = contacts.washer;
