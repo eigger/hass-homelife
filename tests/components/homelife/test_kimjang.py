@@ -265,6 +265,31 @@ def test_a_missed_start_stays_missed(hass):
     assert_no_second_thoughts(hass, kimjang.MAT, at())
 
 
+@pytest.mark.parametrize("edge", ["opens", "closes", "mat"])
+def test_a_change_within_the_first_tick_waits(hass, monkeypatch, edge):
+    """The hour that passes, or a mat put down, after the plan is for the next tick."""
+    now, drank = at(), 0
+    if edge != "mat":
+        real = kimjang.year_of
+
+        def year_of(when, south):
+            open_now = (when.timestamp() > now) is (edge == "opens")
+            return real(when, south) if open_now else None
+
+        monkeypatch.setattr(kimjang, "year_of", year_of)
+    for who in "abcdefghijklmnopqrstuvwxyz":
+        runtime = _runtime(hass, friends(who), kinds=("coffee_machine", kimjang.MAT))
+        mat = runtime.apartment.furniture["kimjang_mat1"]
+        if edge == "mat":
+            del runtime.apartment.furniture[mat.id]
+        plan = looks(runtime, now)[0] if edge == "mat" else None
+        runtime.apartment.furniture[mat.id] = mat
+        seen = looks(runtime, now)
+        assert all(look == (plan or seen[0]) for look in seen), who
+        drank += seen[0][who][0] == "coffee"
+    assert bool(drank) is (edge != "closes")
+
+
 @pytest.mark.parametrize("kinds", [("coffee_machine", "sofa"), ("shower_booth",)])
 def test_nothing_is_cut_in_half(hass, kinds):
     started = 0

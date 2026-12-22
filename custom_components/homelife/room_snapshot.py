@@ -2519,7 +2519,9 @@ class SnapshotMixin:
         last_run = getattr(self, "_event_run", None)
         if last_run and last_run["slot"] not in (slot_base, slot_base - 1):
             last_run = None
-        seen = getattr(self, "_event_seen", None) == slot_base
+        # The event the first plan of this tick reckoned with, and its key.
+        seen_slot, *held = getattr(self, "_event_seen", None) or (None,)
+        seen = seen_slot == slot_base
         for one in EVENTS:
             wait = one.START - slot_base % 53
             if not -one.LAST <= wait < 8:
@@ -2529,7 +2531,11 @@ class SnapshotMixin:
             }
             if not mats:
                 continue
-            key = self._event_key(one, now + max(wait, 0) * MOVEMENT_SECONDS)
+            if seen and wait <= 0:
+                # Neither the hour nor a new mat changes that until the next tick.
+                key = held[1] if held[0] is one else None
+            else:
+                key = self._event_key(one, now + max(wait, 0) * MOVEMENT_SECONDS)
             if key is None:
                 continue
             done = self._event_done(one, key)
@@ -4902,7 +4908,7 @@ class SnapshotMixin:
                     self._finish_event(event, event_key, pair, event_mat.room_id, now)
             checkpoint(decisions, "shared_event", result)
         if update_plan:
-            self._event_seen = slot_base
+            self._event_seen = (slot_base, event, event_key)
         _shared_leisure(
             self.apartment,
             slot_base,
