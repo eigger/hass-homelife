@@ -12,6 +12,8 @@ HomeLife는 Home Assistant에 연결된 3D 생활 시뮬레이션이다. 플레�
 
 성장과 사건을 주민의 표정·대화·자동 카메라로 보여 주는 방법과 후속 8개 기능의 우선순위는 [생활 연출 종합 설계안](LIFE-DIRECTION-DESIGN.md)과 [통합 구현 지시서](LIFE-DIRECTION-AGENT.md)에 정리했다.
 
+실제 기기와의 연동을 넓히고 동작 중인 기기에 주민이 반응하게 하는 계획은 [실제 기기 연동 확장 설계](HA-INTEGRATION-DESIGN.md)와 [구현 에이전트 지시서](HA-INTEGRATION-AGENT.md)에 정리했다.
+
 기본 구현 이후의 선택적 진단·연동은 [HomeLife LLM API와 MCP 설계](MCP-DESIGN.md)와 [구현 에이전트 지침서](MCP-AGENT.md)를 참고한다. MCP-01(관리자용 연결 진단), MCP-02(월드 조회), MCP-03(결정 근거), MCP-04(점유와 무결성), MCP-05(격리 디버깅), MCP-06(시뮬레이션), MCP-07(생활 연동)을 완료했다.
 
 ## 공간과 기기
@@ -172,6 +174,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 11 | [디오라마 그래픽 GFX-05~06](GRAPHICS-DESIGN.md#follow-up) | 완료. 비 오는 현관의 발자국, 디딤돌·우편함 접촉 음영과 창 방향에 맞춘 햇살. [측정과 검증](GRAPHICS-DESIGN.md#gfx-entry-results) 후 다음 작업은 8번의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)다. |
 | 12 | [디오라마 에셋 도입 AST-01~06](ASSETS-DESIGN.md) | 완료. 1차(AST-01~03, 37개/173.2 KB) 및 2차(AST-04~06, GLB 25종/586.4 KB, 전체 759.5 KB / 1.5 MB 예산 이내) 적용·독립 리뷰 완료. AST-06 13종(109→29 메시, `calls 335→256`, `tris 67,230→50,567`, 프런트엔드 391/391·Chromium 48/48). `sofa` 및 나머지 확장 후보는 프로시저럴 유지. 다음 전체 작업: 8번 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md) |
 | 13 | [주민 행동별 모션 ACT-01~73](RESIDENT-ACTION-DESIGN.md) | 완료. 1~12차 [ACT-01~73](RESIDENT-ACTION-DESIGN.md#gaps) 구현(12차는 반려동물·로봇·모리). ACT-69에 맞춰 서버가 보드게임 승패 다음에 정리 단계를 보낸다. 음료·식사·조리·위생·휴식·가사·취미에 이어 함께 식사·대화·쓰다듬기·감정, 바람·음악·창밖 등 기기와 창가 반응을 연결했다. 다음 전체 작업은 8번 장기 확장의 [O-10](OBJECT-INTERACTION-ROADMAP.md)이다. [구현 지시서](RESIDENT-ACTION-AGENT.md) |
+| 14 | [실제 기기 연동 확장 HA-01~15](HA-INTEGRATION-DESIGN.md) | 대기. 연동 기반(HA-01~03) → 동작 중 반응(HA-15) → 생활 감지(HA-04~06) → 돌봄·환경(HA-07·08) → 조작·미디어(HA-09·10) → 확장(HA-11~14). 새 행동은 [전용 모션](HA-INTEGRATION-DESIGN.md#motions)까지 함께 구현한다. [구현 지시서](HA-INTEGRATION-AGENT.md) |
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 
