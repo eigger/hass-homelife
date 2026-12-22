@@ -20,6 +20,7 @@ import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
+import { updateVacuumPet } from "./vacuum-pets.js";
 import { smoothProgress } from "./resident-animation.js";
 
 export class SceneCameraRenderMethods {
@@ -376,6 +377,7 @@ export class SceneCameraRenderMethods {
     let residentWalking = false;
     for (const [id, info] of this.residentGroups) {
       if (id === this.residentFocus?.id) continue;
+      updateVacuumPet(this, id, info, now, animateMotion);
       const cleaning = info.cleaning;
       if (animateMotion && !info.walk && cleaning && (cleaning.delay -= dt) <= 0) {
         const points = cleaning.path;

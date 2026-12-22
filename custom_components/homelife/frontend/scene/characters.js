@@ -20,6 +20,8 @@ import { disposeObjectTree, wallCellOf } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
+import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
+import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 // Choose once at arrival. The camera may not have rendered its first frame yet.
@@ -540,16 +542,23 @@ export class SceneCharacterMethods {
         || (["eat_bowl", "refill_bowl"].includes(member.activity) && furniture?.kind === "pet_bowl")
         || (["create", "admire"].includes(member.activity) && furniture?.kind === "desk")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
-      // A dog following the robot and a person helping it stand next to the body where it is now
-      // (the backend only knows the dock): the first free spot beside it, looking at it.
+      // The backend only knows the dock, so what depends on where the robot body is now is placed
+      // here: a dog following it and a person helping it stand beside it, and a pet keeping away
+      // without furniture to go to takes the corner farthest from it. All of them look at it.
+      const besideRobot = (member.activity === "chase_vacuum" || member.activity === "vacuum_help") && furniture?.kind === "robot_vacuum";
+      const awayFromRobot = member.activity === "flee_vacuum" && !member.furniture_id;
+      let robotBody = null;
       let bodySpot = null;
-      if ((member.activity === "chase_vacuum" || member.activity === "vacuum_help") && furniture?.kind === "robot_vacuum") {
+      if (besideRobot || awayFromRobot) {
         const body = { x: 0, y: 0, yaw: 0 };
-        if (robotBodyPose(model?.userData.robotVacuum, Date.now(), body)) {
+        const ctl = besideRobot ? model?.userData.robotVacuum : cleaningRobot(this, world, space.id);
+        if (robotBodyPose(ctl, Date.now(), body)) {
+          robotBody = body;
           const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
-          const radius = PET_KINDS.has(member.kind) ? 0.24 : 0.22;
-          const distance = 0.2 + radius + 0.06;
-          bodySpot = sideSpots(body, from, distance).find((spot) => residentRoute(world, from, { x: spot.x, y: spot.y, roomId: space.id }, { radius, lamp: room.lamp })) ?? null;
+          const options = { radius: residentRadius(member.kind), lamp: room.lamp, reserved: destinations(this, pending, change.id) };
+          const path = besideRobot ? routeBeside(world, space, from, body, options, member.activity === "chase_vacuum")
+            : routeAway(world, space, from, body, options);
+          bodySpot = path?.at(-1) ?? (besideRobot ? sideSpots(body, from, bodyDistance(options.radius))[0] : null);
         }
       }
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step ? (PET_KINDS.has(member.kind) ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
@@ -565,7 +574,7 @@ export class SceneCharacterMethods {
         yaw = furnitureYaw + anchor.yaw + (sofaNap ? Math.PI / 2 : 0);
       } else if (bodySpot) {
         target.set(bodySpot.x - cx, 0, bodySpot.y - cz);
-        yaw = bodySpot.yaw;
+        yaw = Math.atan2(robotBody.x - bodySpot.x, robotBody.y - bodySpot.y);
       } else if (furniture) {
         const dx = space.x + (space.width * furniture.x) / 100 - cx - rx;
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
@@ -602,8 +611,11 @@ export class SceneCharacterMethods {
       const displaced = anchor ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
       const reserved = claims.filter(peer => !displaced.includes(peer));
       const routeOptions = { radius, goalFurnitureId: wantedFurniture, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
+      const pastRobot = awayFromRobot && bodySpot ? [{ x: robotBody.x, y: robotBody.y, radius: ROBOT_RADIUS }] : null;
       const route = atSamePose ? [goal]
-        : residentRoute(world, start, goal, { ...routeOptions, reserved, departure, strictDeparture: leavingBooth })
+        // A pet keeping away goes round the robot, not over it, when it can.
+        : (pastRobot && residentRoute(world, start, goal, { ...routeOptions, reserved, blockers: pastRobot }))
+        ?? residentRoute(world, start, goal, { ...routeOptions, reserved, departure, strictDeparture: leavingBooth })
           // The preferred side is only a preference: a pocket there must not strand the resident.
           ?? ((approach || departure) && !enteringBooth && !leavingBooth ? residentRoute(world, start, goal, { radius, goalFurnitureId: wantedFurniture, lamp: room.lamp, reserved }) : null);
       if (route) {
@@ -642,7 +654,8 @@ export class SceneCharacterMethods {
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot, residentOutfit(member));
       } else if (!anchor) {
         goal = route.at(-1);
-        if (furniture && !sleeping) {
+        if (robotBody) yaw = Math.atan2(robotBody.x - goal.x, robotBody.y - goal.y);
+        else if (furniture && !sleeping) {
           yaw = Math.atan2(space.x + space.width * furniture.x / 100 - goal.x,
             space.y + space.height * furniture.y / 100 - goal.y);
         }
@@ -740,6 +753,11 @@ export class SceneCharacterMethods {
       else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
       built.petBedStep = bedStep;
       built.idlePhase = residentPhase(member.id);
+      built.vacuumPet = !PET_KINDS.has(member.kind) || !route ? null
+        : besideRobot && member.activity === "chase_vacuum" ? "chase" : awayFromRobot ? "flee" : null;
+      built.vacuumRoomId = space.id;
+      built.vacuumCheckAt = 0;
+      built.vacuumAt = null;
       built.personality = member.personality ?? "";
       built.residentKind = member.kind;
       built.needs = member.needs;

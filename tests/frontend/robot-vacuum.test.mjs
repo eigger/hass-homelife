@@ -9,6 +9,7 @@ import {
   ROBOT_RADIUS, ROBOT_SPEED, ROW_SPACING, UNDOCK_SECONDS, dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey,
 } from "../../custom_components/homelife/frontend/scene/robot-vacuum-path.js";
 import { robotBodyPose, sideSpots, syncRobotVacuums, trailStyle, updateRobotVacuumEffects } from "../../custom_components/homelife/frontend/scene/robot-vacuum.js";
+import { cleaningRobot, routeAway, routeBeside, updateVacuumPet } from "../../custom_components/homelife/frontend/scene/vacuum-pets.js";
 import { vacuumPhase } from "../../custom_components/homelife/frontend/appliance-state.js";
 import { shadowRefreshDue } from "../../custom_components/homelife/frontend/render-policy.js";
 import { liveStateSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
@@ -397,6 +398,198 @@ test("a dog and a helper go to where the body is now, beside it and facing it", 
   const home = {};
   robotBodyPose(ctl, 100_000, home);
   assert.ok(Math.hypot(home.x - dockedPose(w, "dock").x, home.y - dockedPose(w, "dock").y) < 1e-9);
+});
+
+// A renderer with a cleaning robot and one resident, on a clock the test drives.
+function petScene(w, member, binding = { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 }) {
+  const made = scene(w, binding);
+  const { ctx } = made;
+  Object.assign(ctx, {
+    residentRoot: new THREE.Group(), houseRoot: new THREE.Group(), residentGroups: new Map(), residentVisuals: new Map(),
+    spacesById: new Map(w.spaces.map((space) => [space.id, space])), animatedTails: [], renderer: { shadowMap: {} },
+  });
+  ctx._buildCharacterGroup = (_kind, _color, x, z, _sitting, sleeping, _book, parent) => {
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    parent.add(group);
+    return { group, baseY: 0, baseScale: 1, sleeping, sleepTilt: 0, labelHeight: 0.48 };
+  };
+  w.residents = [{ id: "pet", color: "#fff", current_room_id: "home", x: 50, y: 50, ...member }];
+  const show = () => ctx.setResidents({ id: "home", apartment: w });
+  const step = (ms, dt, motion = true) => {
+    const info = ctx.residentGroups.get("pet");
+    updateVacuumPet(ctx, "pet", info, ms, motion, ms);
+    if (info.walk) ctx.advanceResidentWalk(info, dt, motion);
+    return info;
+  };
+  return { ...made, show, step };
+}
+const at = (info) => ({ x: info.group.position.x, y: info.group.position.z });
+const between = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const CHASE = { kind: "dog", activity: "chase_vacuum", furniture_id: "dock", furniture_kind: "robot_vacuum" };
+const FLEE = { kind: "cat", activity: "flee_vacuum", furniture_id: null, furniture_kind: null, x: 85, y: 85 };
+
+function atClock(ms, run) {
+  const real = Date.now;
+  Date.now = () => ms;
+  try { return run(); } finally { Date.now = real; }
+}
+
+test("a dog keeps up with the robot as it drives, without a new server plan", () => {
+  const w = world2();
+  const { ctx, ctl, show, step } = petScene(w, CHASE);
+  syncRobotVacuums(ctx, w, {}, 0);
+  atClock(5000, show);
+  const body = {};
+  const visited = [];
+  let near = 0, total = 0;
+  for (let ms = 5000; ms < 125_000; ms += 50) {
+    const info = step(ms, 0.05);
+    assert.ok(robotBodyPose(ctl, ms, body));
+    if (ms < 12_000) continue;
+    total += 1;
+    if (between(at(info), body) < 1.2) near += 1;
+    if (!visited.some((spot) => between(spot, at(info)) < 1)) visited.push(at(info));
+    assert.ok(!blockedBy({ ...w, furniture: [SOFA] }, at(info)), "never inside furniture");
+  }
+  assert.ok(near / total > 0.9, `${near}/${total}`);
+  assert.ok(visited.length >= 3, "it goes round the room with the robot");
+});
+
+test("a dog beside the robot looks at the body, not at the dock", () => {
+  const w = world2();
+  const { ctx, ctl, show, step } = petScene(w, CHASE);
+  syncRobotVacuums(ctx, w, {}, 0);
+  const still = (ms) => atClock(ms, () => { ctx.residentVisuals.clear(); show(); return ctx.residentGroups.get("pet"); });
+  const info = still(30_000);
+  const body = {};
+  robotBodyPose(ctl, 30_000, body);
+  const goal = info.walk?.goal ?? at(info);
+  assert.ok(Math.abs(Math.sin(info.finalRotation - Math.atan2(body.x - goal.x, body.y - goal.y))) < 1e-6);
+  // It turns after the robot while it stands.
+  const after = step(30_000, 0);
+  assert.ok(Math.cos(after.finalRotation - Math.atan2(body.x - goal.x, body.y - goal.y)) > 0.999);
+});
+
+test("a cat takes the corner farthest from the body, not from the dock, and moves on when it comes near", () => {
+  const w = world([], { width: 5, height: 5 });
+  const { ctx, ctl, show, step } = petScene(w, FLEE);
+  syncRobotVacuums(ctx, w, {}, 0);
+  const plan = planCleaning(w, "dock");
+  // A moment when the robot is in the corner opposite its dock, where the server sends the cat.
+  const body = {};
+  let ms = 0;
+  while (ms < plan.duration * 1000) {
+    robotBodyPose(ctl, ms, body);
+    if (between(body, { x: 4.25, y: 4.25 }) < 0.8) break;
+    ms += 100;
+  }
+  assert.ok(ms < plan.duration * 1000);
+  atClock(ms, show);
+  const spot = at(ctx.residentGroups.get("pet"));
+  const corners = [0.75, 4.25].flatMap((x) => [0.75, 4.25].map((y) => between({ x, y }, body)));
+  assert.ok(between(spot, body) > Math.max(...corners) - 0.4, "the farthest corner it can stand in");
+  let moves = 0, close = 0, total = 0, last = spot;
+  for (let t = ms; t < ms + 240_000; t += 50) {
+    const info = step(t, 0.05);
+    robotBodyPose(ctl, t, body);
+    total += 1;
+    if (between(at(info), body) < 0.8) close += 1;
+    if (!info.walk && between(at(info), last) > 1) { moves += 1; last = at(info); }
+  }
+  assert.ok(moves > 0, "it does not stay where the robot comes");
+  assert.ok(close / total < 0.05, `${close}/${total}`);
+});
+
+test("a cat stays put while the robot is far away or no longer cleaning", () => {
+  const w = world([], { width: 5, height: 5 });
+  const { ctx, ctl, show, step } = petScene(w, FLEE);
+  syncRobotVacuums(ctx, w, {}, 0);
+  atClock(3000, show);
+  const info = ctx.residentGroups.get("pet");
+  const spot = at(info);
+  assert.ok(between(spot, { x: 4.25, y: 4.25 }) < 0.3);
+  step(3000, 0.05);
+  assert.equal(info.walk, null);
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "docked", last_changed: 2, changed_age: 0 };
+  assert.equal(cleaningRobot(ctx, w, "home"), null);
+  ctl.dock = { x: spot.x, y: spot.y, yaw: 0 };
+  step(9000, 0.05);
+  assert.deepEqual(at(info), spot);
+});
+
+test("with reduced motion the pets are placed by the still robot", () => {
+  const w = world2();
+  const still = restingPose(planCleaning(w, "dock"), {});
+  const { ctx, ctl, show, step } = petScene(w, CHASE);
+  syncRobotVacuums(ctx, w, {}, 0);
+  const body = {};
+  robotBodyPose(ctl, 70_000, body, false);
+  assert.ok(between(body, still) < 1e-9);
+  atClock(70_000, show);
+  const dog = step(70_000, 0, false);
+  assert.equal(dog.walk, null);
+  assert.ok(Math.abs(between(at(dog), still)) < 0.95 && between(at(dog), still) >= 0.42);
+});
+
+test("a person standing in the way does not freeze a pet mid-walk", () => {
+  for (const pet of [CHASE, FLEE]) {
+    const w = world2();
+    const { ctx, show, step } = petScene(w, pet);
+    w.residents.push({ id: "person", kind: "person_casual", color: "#fff", activity: "rest", current_room_id: "home", x: 30, y: 80 });
+    w.residents.push({ id: "other", kind: "cat", color: "#fff", activity: "rest", current_room_id: "home", x: 15, y: 50 });
+    syncRobotVacuums(ctx, w, {}, 0);
+    atClock(5000, show);
+    let held = 0, longest = 0, last = null;
+    for (let ms = 5000; ms < 305_000; ms += 50) {
+      const info = step(ms, 0.05);
+      held = info.walk && last && between(at(info), last) < 1e-4 ? held + 50 : 0;
+      longest = Math.max(longest, held);
+      last = at(info);
+    }
+    assert.ok(longest <= 2500, `${pet.activity} stood in a walk for ${longest} ms`);
+  }
+});
+
+test("the first way out goes round the robot, and a pet in a doorway still finds one", () => {
+  const w = world([], { width: 5 });
+  const { ctx, ctl, show } = petScene(w, { ...FLEE, x: 20, y: 80 });
+  w.residents[0].activity = "rest";
+  syncRobotVacuums(ctx, w, {}, 0);
+  show();
+  Object.assign(ctl, { mode: "hold", hold: { x: 1.6, y: 1.9, yaw: 0 } });
+  w.residents[0] = { ...w.residents[0], activity: "flee_vacuum", x: 85, y: 85 };
+  const start = at(ctx.residentGroups.get("pet"));
+  show();
+  const { points } = ctx.residentGroups.get("pet").walk;
+  let previous = start;
+  for (const point of points) {
+    for (let i = 0; i <= 20; i++) {
+      const on = { x: previous.x + (point.x - previous.x) * i / 20, y: previous.y + (point.y - previous.y) * i / 20 };
+      assert.ok(between(on, ctl.hold) > 0.4, JSON.stringify(points));
+    }
+    previous = point;
+  }
+  const two = world([], { width: 4 });
+  two.spaces.push({ id: "next", kind: "living", x: 4, y: 0, width: 4, height: 3 });
+  two.doors = [{ x: 4, y: 1.5, axis: "vertical", rooms: ["home", "next"] }];
+  assert.ok(routeAway(two, two.spaces[0], { x: 3.9, y: 1.5, roomId: "home" }, { x: 1, y: 1 }, { radius: 0.24 }));
+});
+
+test("a spot beside the body is really beside it and the way out goes round it", () => {
+  const w = world([]);
+  const space = w.spaces[0];
+  const options = { radius: 0.24 };
+  const body = { x: 2, y: 1.5, yaw: 0 };
+  const from = { x: 2, y: 2.6, roomId: "home" };
+  const end = routeBeside(w, space, from, body, options, true).at(-1);
+  assert.ok(Math.abs(between(end, body) - 0.5) < 0.02);
+  assert.ok(end.y <= body.y + 0.11, "not in front of a robot driving towards +y");
+  // Another resident on that spot: a different one.
+  const other = routeBeside(w, space, from, body, { ...options, reserved: [{ ...end, radius: 0.24 }] }, true).at(-1);
+  assert.ok(between(other, end) > 0.4);
+  const path = routeAway(w, space, { x: 2, y: 2.1, roomId: "home" }, { x: 2, y: 1.5 }, options);
+  assert.ok(path.every((point) => between(point, { x: 2, y: 1.5 }) > 0.4));
 });
 
 test("the vacuum reactions have thoughts, labels and strings in both languages", () => {
