@@ -171,25 +171,69 @@ export function residentThought(member) {
   return "resting";
 }
 
-export function projectText(copy, project) {
+// Which wording fits a meal, so nobody reads as eating "their own name's" dish: the
+// eater may have cooked it, grown its crop, both; or the cook grew it themselves.
+export function mealVariant(eater, cook, grower) {
+  if (cook === eater) return grower === eater ? "_ownBoth" : "_ownDish";
+  if (grower === eater) return "_ownCrop";
+  return grower === cook ? "_cookGrew" : "";
+}
+
+// Who cooked what is being eaten, and whose crop went into it.
+export function dishText(copy, dish, eater) {
+  const name = copy?.["dish_" + dish?.kind];
+  if (!name) return "";
+  const person = (id, who) => id === "mori" && (!who || who === "Mori") ? copy.residentName : who;
+  const crop = copy["crop_" + dish.crop];
+  const line = crop && dish.grower_name ? copy["projectEatingHomegrown" + mealVariant(eater, dish.cook, dish.grower)]
+    : copy[dish.cook === eater ? "projectEating_ownDish" : "projectEating"];
+  return line.replace("{dish}", () => name).replace("{crop}", () => crop)
+    .replace("{cook}", () => person(dish.cook, dish.cook_name))
+    .replace("{grower}", () => person(dish.grower, dish.grower_name));
+}
+
+export function projectText(copy, project, dish, member, lesson) {
   if (!project) return "";
+  const friend = (id, name) => id === "mori" && (!name || name === "Mori") ? copy.residentName : name;
   const label = key => copy[`project_${key}`];
   const { interest, goal, unlocked, last } = project;
   const lines = [];
   if (interest) {
-    const fields = [["writing", copy.projectWriting], ["art", copy.projectArt]]
+    const fields = [["writing", copy.projectWriting], ["art", copy.projectArt],
+      ["gardening", copy.projectGardening], ["cooking", copy.projectCooking]]
       .filter(([key]) => Number.isFinite(interest[key]))
       .sort(([a], [b]) => interest[b] - interest[a])
       .map(([key, name]) => `${name} ${interest[key]}`);
     if (fields.length) lines.push(`${copy.projectInterest} ${fields.join(", ")}`);
   }
+  if (lesson && copy["lesson_" + lesson.role]) {
+    const field = copy["project" + lesson.field[0].toUpperCase() + lesson.field.slice(1)];
+    lines.push(copy["lesson_" + lesson.role].replace("{friend}", () => friend(lesson.peer, lesson.peer_name))
+      .replace("{field}", () => field));
+  }
   if (goal && label(goal.kind)) {
     lines.push([label(goal.topic), label(goal.kind), label(goal.stage)].filter(Boolean).join(" · "));
+    if (goal.coauthor) {
+      lines.push(copy.projectCoauthor.replace("{friend}", () => friend(goal.coauthor.id, goal.coauthor.name)));
+    }
+    const source = goal.ingredient;
+    const crop = source && copy["crop_" + source.crop];
+    if (crop) {
+      const grower = source.grower === "mori" && source.grower_name === "Mori" ? copy.residentName : source.grower_name;
+      const line = source.grower === member ? copy.projectIngredient_own : copy.projectIngredient;
+      lines.push(line.replace("{grower}", () => grower).replace("{crop}", () => crop));
+    }
     if (goal.reason) lines.push(`${copy.projectPaused} (${label(goal.reason) ?? copy[`act_${goal.reason}`] ?? copy.project_break})`);
   }
   const learned = Array.isArray(unlocked) && unlocked.map(label).filter(Boolean);
   if (learned?.length) lines.push(`${copy.projectLearned} ${learned.join(", ")}`);
   if (label(last)) lines.push(`${copy.projectLast} ${label(last)}`);
+  const ambition = project.ambition;
+  if (ambition && copy["ambition_" + ambition.kind]) {
+    lines.push(`${copy.ambitionLabel} · ${copy["ambition_" + ambition.kind]} ${ambition.progress}/${ambition.target}`);
+  }
+  const eating = dishText(copy, dish, member);
+  if (eating) lines.push(eating);
   return lines.join("\n");
 }
 

@@ -6,6 +6,7 @@ import { attachProp } from "./character-rig.js";
 const tools = {
   memo: ["#db913c", 8, 0.09], diary: ["#257072", 6, 0.12], story: ["#47427c", 9, 0.1],
   sketch: ["#56505a", 5, 0.19], colored_pencil: ["#df5144", 11, 0.14], watercolor: ["#347bab", 3, 0.26],
+  picture_book: ["#8a4f7d", 7, 0.12], recipe_book: ["#b6603a", 7, 0.11], plant_study: ["#3f7a4a", 5, 0.19],
 };
 
 function part(group, geometry, color, x, y, z) {
@@ -58,11 +59,26 @@ function manuscript(goal) {
   const level = ["proofread", "detail"].includes(goal.stage) ? 3 : ["draft", "shade"].includes(goal.stage) ? 2 : 1;
   box(0.31, 0.224, color, 0, 0, 0.002);
   box(0.294, 0.21, "#fff6df", 0, 0, 0.006);
-  if (["memo", "diary", "story"].includes(goal.kind)) {
+  if (goal.kind === "plant_study") {
+    box(0.008, 0.15, "#4f7d43", -0.03, 0.005);
+    for (let i = 0; i < level * 2; i++) {
+      box(0.06, 0.024, i % 2 ? "#72a95c" : color, -0.03 + (i % 2 ? 0.032 : -0.032), 0.05 - i * 0.022, 0.011)
+        .rotation.y = i % 2 ? 0.55 : -0.55;
+    }
+    if (level === 3) for (let i = 0; i < 4; i++) box(0.07, 0.007, "#374056", 0.08, i * 0.025 + 0.005);
+  } else if (["memo", "diary", "story", "picture_book", "recipe_book"].includes(goal.kind)) {
     const pages = goal.kind === "memo" ? [0] : [-0.071, 0.071];
     if (pages.length > 1) box(0.005, 0.21, "#d7c5a2", 0, 0);
-    for (const x of pages) {
-      for (let i = 0; i < level * 2; i++) {
+    // A picture book keeps the friend's picture on the left page.
+    if (goal.kind === "picture_book") {
+      box(0.11, 0.15, "#a5dbdf", -0.071, -0.01, 0.009);
+      box(0.11, 0.055, "#4f9560", -0.071, 0.04, 0.012);
+      box(0.03, 0.03, "#ef9951", -0.04, -0.055, 0.013);
+    }
+    // A recipe book has its dish at the head of the right page.
+    if (goal.kind === "recipe_book") box(0.07, 0.04, "#eb6446", 0.071, -0.075, 0.012);
+    for (const x of goal.kind === "picture_book" ? pages.slice(1) : pages) {
+      for (let i = goal.kind === "recipe_book" && x > 0 ? 2 : 0; i < level * 2; i++) {
         box((i % 3 === 2 ? 0.066 : 0.108) * (pages.length === 1 ? 2 : 1), 0.009,
           i ? "#374056" : color, x, i * 0.029 - 0.073);
       }
@@ -89,6 +105,12 @@ function manuscript(goal) {
 
 export function syncProjects(scene, residents) {
   const occupied = new Set(residents.map((r) => r.furniture_id));
+  const planted = new Map(residents.map((r) => r.project?.goal)
+    .filter((goal) => goal?.desk && crops[goal.kind]).map((goal) => [goal.desk, goal]));
+  // Its gardener works on the crop; any other use shows the planter's own plants.
+  const used = new Set(residents.filter((r) => r.furniture_id && !(r.activity === "create"
+    && r.project?.goal?.desk === r.furniture_id && crops[r.project.goal.kind])).map((r) => r.furniture_id));
+  syncPlanters(scene, planted, used);
   const visible = new Map();
   for (const r of residents) {
     const goal = r.project?.goal;
@@ -114,6 +136,58 @@ export function syncProjects(scene, residents) {
       paper.position.set(0, 0.501, data.paperZ);
       group.add(paper);
     }
+  }
+}
+
+const crops = { sprouts: "#9bcf63", herbs: "#4f9560", tomatoes: "#65a968" };
+
+// What an unattended crop looks like: larger with each stage of the work.
+function seedlings(goal) {
+  const group = new THREE.Group();
+  const size = goal.stage === "harvesting" ? 1 : goal.stage === "watering" ? 0.66 : 0.36;
+  for (const x of [-0.11, 0, 0.11]) {
+    for (const side of [-1, 1]) {
+      const leaf = part(group, new THREE.SphereGeometry(0.04, 10, 8), crops[goal.kind], x + side * 0.028 * size, 0.07 * size, 0);
+      leaf.scale.set(0.74 * size, 1.65 * size, 0.7 * size);
+      leaf.rotation.z = -side * 0.55;
+    }
+    if (goal.kind === "tomatoes" && size === 1) part(group, new THREE.SphereGeometry(0.038, 12, 8), "#eb6446", x, 0.11, 0.04);
+  }
+  group.position.y = 0.19;
+  return group;
+}
+
+// The planter's own plants make way for the crop, both the built ones and the
+// ones in its model, which may arrive after the crop does.
+export function syncPlanterPlants(group) {
+  const data = group.userData;
+  if (data.hobby?.kind !== "planter_box") return;
+  for (const plants of [data.hobby.plants, group.getObjectByName("move_plants")]) {
+    if (plants) plants.visible = !data.crop;
+  }
+}
+
+// A paused garden project stays visible in its planter. The planter's own plants
+// come back when the project ends or somebody uses it.
+function syncPlanters(scene, visible, occupied) {
+  for (const [id, { group }] of scene.furnitureGroups ?? []) {
+    const data = group.userData;
+    if (data.hobby?.kind !== "planter_box") continue;
+    const goal = occupied.has(id) ? null : visible.get(id);
+    const key = goal ? goal.kind + "/" + goal.stage : null;
+    if (key === (data.crop?.name ?? null)) continue;
+    if (data.crop) {
+      group.remove(data.crop);
+      disposeObjectTree(data.crop);
+      data.crop = null;
+    }
+    if (goal) {
+      const crop = data.crop = seedlings(goal);
+      crop.name = key;
+      crop.userData.preserveOnGlbSwap = true;
+      group.add(crop);
+    }
+    syncPlanterPlants(group);
   }
 }
 

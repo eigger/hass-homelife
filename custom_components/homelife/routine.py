@@ -234,6 +234,14 @@ def _shared_seconds(first, second, space_ids: list[str], start: int, end: int) -
     return elapsed(end) - elapsed(start)
 
 
+def connected(member, peer) -> bool:
+    """Whether both have spent enough time together to count as friends."""
+    return all(
+        a.affinity.get(b.id, 0) >= (1800 if a.personality == "social" else 3600)
+        for a, b in ((member, peer), (peer, member))
+    )
+
+
 def advance_social(members, space_ids: list[str], now: float) -> None:
     """Accumulate symmetric shared time once per aligned step, with bounded catch-up."""
     boundary = int(now // STEP) * STEP

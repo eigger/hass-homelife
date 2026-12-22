@@ -60,6 +60,10 @@ class _Planner(
             rotations=layout["rotations"],
         )
 
+    def _season(self, now):
+        """A replay has no home location; subjects stay everyday ones."""
+        return None, ""
+
     def _weather_condition(self):
         return self.weather
 

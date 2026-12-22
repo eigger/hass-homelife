@@ -1,8 +1,15 @@
-"""Server-owned creative projects. Only a committed assignment earns work time."""
+"""Server-owned resident projects. Only a committed assignment earns work time.
+
+Writing and art leave gallery works in ``home.works``. Gardening and cooking leave
+consumables in ``home.pantry``: a harvest can be reserved by one cooking goal, and
+a dish keeps who grew and who cooked it until somebody eats it at an ordinary meal.
+"""
 
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import TYPE_CHECKING
+
+from . import together
 
 if TYPE_CHECKING:
     from .apartment import Apartment, ResidentMember
@@ -10,8 +17,29 @@ if TYPE_CHECKING:
 SECOND = 1_000_000
 HISTORY = 6
 STORAGE_LIMIT = 48
-FIELDS = ("writing", "art")
+# Harvests and dishes are each capped on their own; the oldest unreserved one goes.
+PANTRY_LIMIT = 8
+PRODUCE_WEIGHT = 2
+# A garden or kitchen project whose workplace left the home, or stayed dark, is
+# given up after this.
+LOST_AFTER = 86400
+HARVEST_MEMORY = 3 * 86400
+FIELDS = ("writing", "art", "gardening", "cooking")
+GALLERY = ("writing", "art")
 TOPICS = ("home", "morning", "evening")
+SEASONS = ("spring", "summer", "autumn", "winter")
+WEATHERS = {
+    "rainy": "rain",
+    "pouring": "rain",
+    "lightning-rainy": "rain",
+    "snowy": "snow",
+    "snowy-rainy": "snow",
+    "sunny": "sunny",
+}
+SUBJECTS = (*TOPICS, "bird", *SEASONS, "rain", "snow", "sunny", "harvest")
+# Gardening and cooking have no subject to choose.
+NO_SUBJECT = "daily"
+STOVES = ("induction", "oven", "rice_cooker", "microwave", "toaster")
 
 
 @dataclass(frozen=True)
@@ -21,11 +49,16 @@ class Task:
     minutes: int
     result: str
     stages: tuple[str, str, str]
-    furniture: str = "desk"
+    furniture: tuple[str, ...] = ("desk",)
+    # A book needs more than skill; see together.py.
+    book: bool = False
 
 
 WRITING = ("notes", "draft", "proofread")
 DRAWING = ("outline", "shade", "detail")
+GROWING = ("sowing", "watering", "harvesting")
+COOKING = ("prep", "simmer", "plate")
+PLANTER = ("planter_box",)
 TASKS = {
     "memo": Task("writing", 0, 30, "text", WRITING),
     "diary": Task("writing", 10, 120, "text", WRITING),
@@ -33,6 +66,15 @@ TASKS = {
     "sketch": Task("art", 0, 30, "picture", DRAWING),
     "colored_pencil": Task("art", 10, 120, "picture", DRAWING),
     "watercolor": Task("art", 30, 360, "picture", DRAWING),
+    "sprouts": Task("gardening", 0, 30, "harvest", GROWING, PLANTER),
+    "herbs": Task("gardening", 10, 120, "harvest", GROWING, PLANTER),
+    "tomatoes": Task("gardening", 30, 360, "harvest", GROWING, PLANTER),
+    "simple_meal": Task("cooking", 0, 30, "dish", COOKING, STOVES),
+    "new_menu": Task("cooking", 10, 60, "dish", COOKING, STOVES[:4]),
+    "baking": Task("cooking", 30, 120, "dish", COOKING, ("oven",)),
+    "picture_book": Task("writing", 30, 360, "text", WRITING, book=True),
+    "recipe_book": Task("writing", 10, 120, "text", WRITING, book=True),
+    "plant_study": Task("art", 10, 120, "picture", DRAWING, book=True),
 }
 
 
@@ -52,6 +94,14 @@ class Goal:
     # A non-null clock represents an assignment to this exact goal and desk.
     since_us: int | None = None
     settled_us: int = 0
+    # The reserved harvest of a cooking goal: {"id", "crop", "grower", "grower_name"}.
+    ingredient: dict | None = None
+    # When the last suitable workplace left the home (garden and kitchen only).
+    lost_at: float | None = None
+    # When darkness first held the project back (garden and kitchen only).
+    dark_at: float | None = None
+    # The two works and the friend a picture book is made from.
+    sources: dict | None = None
 
 
 @dataclass
@@ -63,6 +113,18 @@ class Creative:
     recent: list[dict] = field(default_factory=list)
     learned: list[str] = field(default_factory=list)
     goal: Goal | None = None
+    # Whether a gallery work was ever finished (its first one is protected).
+    authored: bool = False
+    finished_at: float = 0
+    # The resident's latest own harvest: {"id", "crop", "at"}.
+    harvest: dict | None = None
+    # {"kind", "target", "made": completions since it was chosen}
+    ambition: dict | None = None
+    dreamed: list[str] = field(default_factory=list)
+    # Local day ordinals of the last present given and received and the last lesson.
+    gave_day: int | None = None
+    got_day: int | None = None
+    lesson_day: int | None = None
 
 
 def _eligible(member):
@@ -70,9 +132,13 @@ def _eligible(member):
 
 
 def _affinity(member, area):
-    return (
-        1 if member.personality == {"writing": "calm", "art": "playful"}[area] else 0.5
-    )
+    favoured = {
+        "writing": "calm",
+        "art": "playful",
+        "gardening": "calm",
+        "cooking": "social",
+    }
+    return 1 if member.personality == favoured[area] else 0.5
 
 
 def _seed(key):
@@ -105,14 +171,31 @@ def restore(member: ResidentMember, raw) -> Creative:
     data = _mapping(raw)
     interest = {}
     skill = {}
-    for area, habit in zip(FIELDS, ("read", "play"), strict=True):
+    for area, habit in zip(FIELDS, ("read", "play", None, "cook"), strict=True):
         base = int(30 + 20 * _affinity(member, area))
-        bonus = _number(member.habits.get(habit), limit=10)
+        bonus = _number(member.habits.get(habit), limit=10) if habit else 0
         interest[area] = _number(_mapping(data.get("interest")).get(area), base + bonus)
         skill[area] = _number(_mapping(data.get("skill")).get(area))
     state = Creative(interest, skill)
     state.completed = _number(data.get("completed"), limit=10**15)
     state.sequence = max(state.completed, _number(data.get("sequence"), limit=10**15))
+    # Saves from before the garden and kitchen only ever completed gallery works.
+    authored = data.get("authored")
+    state.authored = (
+        authored if isinstance(authored, bool) else bool(state.completed > 0)
+    )
+    if _time(data.get("finished_at")):
+        state.finished_at = data["finished_at"]
+    harvest = _mapping(data.get("harvest"))
+    if (
+        _is_crop(harvest.get("crop"))
+        and _time(harvest.get("at"))
+        and isinstance(harvest.get("id"), str)
+    ):
+        state.harvest = {key: harvest[key] for key in ("id", "crop", "at")}
+    together.clean_state(
+        state, data, {kind: task.field for kind, task in TASKS.items()}
+    )
     for kind in _items(data.get("learned")):
         if isinstance(kind, str) and kind in TASKS and kind not in state.learned:
             state.learned.append(kind)
@@ -121,7 +204,7 @@ def restore(member: ResidentMember, raw) -> Creative:
         if (
             isinstance(kind, str)
             and kind in TASKS
-            and row.get("topic") in TOPICS + ("bird",)
+            and row.get("topic") in (*SUBJECTS, NO_SUBJECT)
         ):
             sequence = _number(row.get("sequence"), limit=state.sequence)
             if sequence and not any(
@@ -140,7 +223,7 @@ def restore(member: ResidentMember, raw) -> Creative:
     if (
         state.sequence <= state.completed
         or saved.get("id") != key
-        or saved.get("topic") not in TOPICS + ("bird",)
+        or saved.get("topic") not in (*SUBJECTS, NO_SUBJECT)
         or not _time(saved.get("started_at"))
         or not isinstance(saved.get("cause"), str)
     ):
@@ -167,17 +250,86 @@ def restore(member: ResidentMember, raw) -> Creative:
         goal.reason = saved["reason"][:64]
     # Never restore a running clock. Only a new plan may restart it.
     goal.settled_us = _number(saved.get("settled_us"), limit=10**18)
+    ingredient = _mapping(saved.get("ingredient"))
+    if task.field == "cooking" and isinstance(ingredient.get("id"), str):
+        # Provenance is checked against the pantry once the whole home is read.
+        goal.ingredient = {"id": ingredient["id"]}
+    if _time(saved.get("lost_at")):
+        goal.lost_at = saved["lost_at"]
+    if _time(saved.get("dark_at")) and task.field not in GALLERY:
+        goal.dark_at = saved["dark_at"]
+    if kind == "picture_book":
+        goal.sources = together.clean_sources(saved.get("sources"))
+        if not goal.sources:
+            return state
     state.goal = goal
     return state
 
 
+def _is_crop(kind):
+    return isinstance(kind, str) and kind in TASKS and TASKS[kind].result == "harvest"
+
+
 def _available(home, desk, task):
     item = home.furniture.get(desk)
-    return item is not None and item.kind == task.furniture
+    return item is not None and item.kind in task.furniture
 
 
-def candidates(home: Apartment, member: ResidentMember, now: float, sightings=()):
-    """Return (kind, topic, cause, weight) in stable order, without drawing."""
+def _equipped(home, task):
+    return any(item.kind in task.furniture for item in home.furniture.values())
+
+
+def _missing(task):
+    if task.furniture == ("desk",):
+        return "missing_desk"
+    if task.furniture == PLANTER:
+        return "missing_planter"
+    return "missing_oven" if task.furniture == ("oven",) else "missing_stove"
+
+
+def missing_reason(kind):
+    """Why a goal of this kind has nowhere to go."""
+    return _missing(TASKS[kind])
+
+
+def _reserved(home):
+    return {
+        member.creative.goal.ingredient["id"]
+        for member in home.residents.values()
+        if member.creative.goal and member.creative.goal.ingredient
+    }
+
+
+def _shelf(home, result):
+    """Pantry rows of one type, oldest first."""
+    return sorted(
+        (row for row in home.pantry.values() if row["result"] == result),
+        key=lambda row: (row["created_at"], row["id"]),
+    )
+
+
+def _free_harvest(home):
+    taken = _reserved(home)
+    return next((r for r in _shelf(home, "harvest") if r["id"] not in taken), None)
+
+
+def _trim_pantry(home):
+    """A full shelf quietly lets its oldest unreserved item go. Nothing is owed."""
+    taken = _reserved(home)
+    for result in ("harvest", "dish"):
+        rows = _shelf(home, result)
+        spare = [row for row in rows if row["id"] not in taken]
+        for row in spare[: max(0, len(rows) - PANTRY_LIMIT)]:
+            del home.pantry[row["id"]]
+
+
+def candidates(
+    home: Apartment, member: ResidentMember, now: float, sightings=(), places=None
+):
+    """Return (kind, topic, cause, weight) in stable order, without drawing.
+
+    ``places`` limits the kinds of furniture that have a free spot right now.
+    """
     if not _eligible(member):
         return []
     state = member.creative
@@ -205,10 +357,22 @@ def candidates(home: Apartment, member: ResidentMember, now: float, sightings=()
         area = task.field
         skill = state.skill[area]
         desks = {
-            item.id for item in home.furniture.values() if item.kind == task.furniture
+            item.id for item in home.furniture.values() if item.kind in task.furniture
         }
         if skill < task.minimum or not desks:
             continue
+        if places is not None and not set(places) & set(task.furniture):
+            continue
+        sources = None
+        if task.book:
+            # Not two of the same book close together.
+            if any(row["kind"] == kind for row in state.recent):
+                continue
+            if kind == "picture_book":
+                if not (sources := together.book_sources(home, member)):
+                    continue
+            elif not together.combined_ready(member, kind):
+                continue
         explore = 1 - recent.count(area) / HISTORY
         fit = 1 if desks - busy else 0.5
         score = (
@@ -217,7 +381,29 @@ def candidates(home: Apartment, member: ResidentMember, now: float, sightings=()
             + 15 * fit
             + 10 * skill / 100
             + 10 * explore
-        )
+        ) * together.pull(state, area)
+        if task.book:
+            topic = (
+                sources["topic"]
+                if sources
+                else TOPICS[_seed(f"{member.id}:{state.sequence}:{kind}") % 3]
+            )
+            cause = "friend" if sources else "combined"
+            result.append((kind, topic, cause, score * together.BOOK_WEIGHT[kind]))
+            continue
+        if area not in GALLERY:
+            # One entry, lighter than the three subjects of a gallery task, so
+            # that a planter and a stove do not crowd out writing and art.
+            weight = score * PRODUCE_WEIGHT
+            if recent[-1:] == [area]:
+                weight *= 0.6
+            if area == "cooking" and _free_harvest(home):
+                weight *= 1.5
+            # Someone who never tried the garden or kitchen is curious about it.
+            if not skill:
+                weight *= 2
+            result.append((kind, NO_SUBJECT, "daily", weight))
+            continue
         options = [(topic, "daily", 0.0) for topic in TOPICS]
         if bird and kind == "sketch":
             at, event = bird
@@ -232,20 +418,68 @@ def candidates(home: Apartment, member: ResidentMember, now: float, sightings=()
     return result
 
 
-def choose(
-    home: Apartment, member: ResidentMember, now: float, sightings=()
+def _subject(state, key, now, season, weather):
+    """Sometimes an everyday subject gives way to something really experienced.
+
+    This has its own roll, so the kinds and weights of the draw are untouched.
+    """
+    roll = _seed("subject:" + key) % 100
+    own = state.harvest
+    if own and 0 <= now - own["at"] < HARVEST_MEMORY and roll < 40:
+        return "harvest", own["id"]
+    if weather in WEATHERS and 40 <= roll < 65:
+        return WEATHERS[weather], "weather"
+    if season in SEASONS and roll >= 75:
+        return season, "season"
+    return None
+
+
+def shade(member: ResidentMember, now: float, dark: bool) -> bool:
+    """Count how long darkness has held a garden or kitchen goal, and give up.
+
+    The planner calls this when it offers work, so the goal is only dropped while
+    its workplace is still dark. Returns whether anything changed.
+    """
+    goal = member.creative.goal
+    if not goal or goal.field in GALLERY or not _time(now):
+        return False
+    if not dark:
+        changed = goal.dark_at is not None
+        goal.dark_at = None
+        return changed
+    if goal.dark_at is None:
+        goal.dark_at = now
+        return True
+    if goal.since_us is None and now - goal.dark_at >= LOST_AFTER:
+        member.creative.goal = None
+        return True
+    return False
+
+
+def draw(
+    home: Apartment,
+    member: ResidentMember,
+    now: float,
+    sightings=(),
+    *,
+    places=None,
+    season=None,
+    weather=None,
 ) -> Goal | None:
-    """Commit a single draw. Seat availability is checked separately by the planner."""
+    """Preview the next goal without changing anything; ``start`` commits it.
+
+    ``season`` is given by the live planner; without it subjects stay everyday ones.
+    ``weather`` is given only when the resident can see it.
+    """
     state = member.creative
     if not _eligible(member):
         return None
     if state.goal or not _time(now):
         return state.goal
-    options = candidates(home, member, now, sightings)
+    options = candidates(home, member, now, sightings, places)
     if not options:
         return None
-    state.sequence += 1
-    key = f"{member.id}:{state.sequence}"
+    key = f"{member.id}:{state.sequence + 1}"
     pick = _seed(key) / 2**48 * sum(option[-1] for option in options)
     for option in options:
         pick -= option[-1]
@@ -253,10 +487,58 @@ def choose(
             break
     kind, topic, cause, _ = option
     task = TASKS[kind]
-    state.goal = Goal(
-        key, task.field, kind, topic, cause, now, task.minutes * 60 * SECOND
-    )
+    if (
+        task.field in GALLERY
+        and cause == "daily"
+        and season
+        and (found := _subject(state, key, now, season, weather))
+    ):
+        topic, cause = found
+    goal = Goal(key, task.field, kind, topic, cause, now, task.minutes * 60 * SECOND)
+    if kind == "picture_book":
+        goal.sources = together.book_sources(home, member)
+    if task.field == "cooking" and (row := _free_harvest(home)):
+        goal.ingredient = {k: row[k] for k in ("id", "crop", "grower", "grower_name")}
+    return goal
+
+
+def start(member: ResidentMember, goal: Goal) -> Goal:
+    """Commit a drawn goal, and with it the reservation of its ingredient."""
+    state = member.creative
+    if not state.goal:
+        state.sequence += 1
+        state.goal = goal
     return state.goal
+
+
+def choose(
+    home: Apartment, member: ResidentMember, now: float, sightings=(), **context
+) -> Goal | None:
+    """Commit a single draw. Seat availability is checked separately by the planner."""
+    goal = draw(home, member, now, sightings, **context)
+    return start(member, goal) if goal else None
+
+
+def expire(home: Apartment, member: ResidentMember, now: float) -> bool:
+    """Give up a garden or kitchen goal whose workplace stayed gone for a day.
+
+    Without this, one removed appliance would keep the resident from every other
+    project. Returns whether anything changed.
+    """
+    goal = member.creative.goal
+    if not goal or goal.field in GALLERY or not _time(now):
+        return False
+    if _equipped(home, TASKS[goal.kind]):
+        changed = goal.lost_at is not None
+        goal.lost_at = None
+        return changed
+    if goal.lost_at is None:
+        goal.lost_at = now
+        return True
+    if goal.since_us is None and now - goal.lost_at >= LOST_AFTER:
+        member.creative.goal = None
+        return True
+    return False
 
 
 def project_view(member):
@@ -270,7 +552,9 @@ def project_view(member):
         "unlocked": [
             kind
             for kind, task in TASKS.items()
-            if task.minimum and state.skill[task.field] >= task.minimum
+            if task.minimum
+            and not task.book
+            and state.skill[task.field] >= task.minimum
         ],
         "last": state.recent[-1]["kind"] if state.recent else None,
         "goal": {
@@ -279,9 +563,85 @@ def project_view(member):
             "stage": goal.stage,
             "desk": goal.desk,
             "reason": goal.reason,
+            **(
+                {
+                    "coauthor": {
+                        "id": goal.sources["coauthor"],
+                        "name": goal.sources["coauthor_name"],
+                    }
+                }
+                if goal.sources
+                else {}
+            ),
+            **(
+                {
+                    "ingredient": {
+                        key: goal.ingredient[key]
+                        for key in ("crop", "grower", "grower_name")
+                    }
+                }
+                if goal.ingredient and "crop" in goal.ingredient
+                else {}
+            ),
         }
         if goal
         else None,
+        **(
+            {
+                "ambition": {
+                    "kind": state.ambition["kind"],
+                    "progress": together.progress(state.ambition),
+                    "target": state.ambition["target"],
+                }
+            }
+            if state.ambition
+            else {}
+        ),
+    }
+
+
+def scene_view(home: Apartment, view: dict) -> None:
+    """Show a garden or kitchen project with activities the scene already draws.
+
+    Only the outgoing view changes: the plan stays ``create``, so a project is never
+    settled as a meal or counted as the cooking habit.
+    """
+    project = view.get("project")
+    if not project:
+        return
+    for area in FIELDS:
+        if area not in GALLERY and not any(
+            _equipped(home, task) for task in TASKS.values() if task.field == area
+        ):
+            project["interest"].pop(area, None)
+    goal = project["goal"]
+    if view["activity"] != "create" or not goal:
+        return
+    task = TASKS[goal["kind"]]
+    if view["furniture_kind"] not in task.furniture:
+        return
+    if task.field == "gardening":
+        view["household_step"] = {"watering": "water", "harvesting": "harvest"}.get(
+            goal["stage"], "sow"
+        )
+    elif task.field == "cooking":
+        view["activity"] = "cook"
+        view["meal_kind"] = view["furniture_kind"]
+
+
+def serve(home: Apartment) -> dict | None:
+    """Take the oldest dish off the shelf and return where it came from."""
+    rows = _shelf(home, "dish")
+    if not rows:
+        return None
+    row = home.pantry.pop(rows[0]["id"])
+    return {
+        "kind": row["kind"],
+        "cook": row["author"],
+        "cook_name": row["name"],
+        "crop": row["crop"],
+        "grower": row["grower"],
+        "grower_name": row["grower_name"],
     }
 
 
@@ -293,6 +653,8 @@ def work_turn(home, member, now, turn, turn_start):
     goal = state.goal
     if goal and goal.since_us is not None:
         return goal.progress_us + round(now * SECOND) - goal.since_us < goal.required_us
+    if state.finished_at >= turn_start:
+        return False
     last = home.works.get(f"{member.id}:{state.completed}")
     return not last or last["created_at"] < turn_start
 
@@ -309,8 +671,16 @@ def _record(state, work):
     if not any(row["sequence"] == work["sequence"] for row in state.recent):
         entry = {"sequence": work["sequence"], "kind": kind, "topic": work["topic"]}
         state.recent = (state.recent + [entry])[-HISTORY:]
+    for name, after in work.get("extra_skill", {}).items():
+        state.skill[name] = max(state.skill[name], after)
+    together.count(state, kind, area)
     state.completed = work["sequence"]
     state.sequence = max(state.sequence, state.completed)
+    state.finished_at = work["created_at"]
+    if TASKS[kind].field in GALLERY:
+        state.authored = True
+    elif TASKS[kind].result == "harvest":
+        state.harvest = {"id": work["id"], "crop": kind, "at": work["created_at"]}
 
 
 def display_slots(home):
@@ -325,11 +695,14 @@ def display_slots(home):
 def tidy_works(home):
     """Release lost displays and return evicted works for the household journal."""
     ordinary = []
+    kept = together.protected_works(home)
     for work in home.works.values():
         if not _available(home, work["display"], TASKS[work["kind"]]):
             work["display"] = None
-        if not work["display"] and not (
-            work["first"] and work["author"] in home.residents
+        if (
+            not work["display"]
+            and work["id"] not in kept
+            and not (work["first"] and work["author"] in home.residents)
         ):
             ordinary.append(work)
     ordinary.sort(key=lambda work: (work["created_at"], work["id"]))
@@ -337,31 +710,55 @@ def tidy_works(home):
 
 
 def _finish(home, member, goal, at):
+    """Store the result, the reward and the cleared goal in one state change."""
     state = member.creative
+    task = TASKS[goal.kind]
     reward = 2 if goal.kind in state.learned else 4
-    work = home.works.setdefault(
-        goal.id,
-        {
-            "id": goal.id,
-            "sequence": state.sequence,
-            "author": member.id,
-            "name": member.name,
-            "created_at": at,
-            "kind": goal.kind,
-            "result": TASKS[goal.kind].result,
+    common = {
+        "id": goal.id,
+        "sequence": state.sequence,
+        "author": member.id,
+        "name": member.name,
+        "created_at": at,
+        "kind": goal.kind,
+        "result": task.result,
+        "skill_after": min(100, state.skill[goal.field] + reward),
+    }
+    if goal.field in GALLERY:
+        fresh = {
+            **common,
             "topic": goal.topic,
             "cause": goal.cause,
             "version": 1,
             "seed": _seed("work:" + goal.id),
-            "first": state.completed == 0,
+            "first": not state.authored,
             "display": next(iter(display_slots(home)), None)
             if home.auto_display
             else None,
-            "skill_after": min(100, state.skill[goal.field] + reward),
-        },
-    )
-    _record(state, work)
+        }
+        if goal.id not in home.works:
+            together.book_fields(home, member, goal, fresh)
+        row = home.works.setdefault(goal.id, fresh)
+        together.credit_coauthor(home, row)
+    else:
+        grown = task.result == "harvest"
+        source = goal.ingredient or {}
+        if source:
+            home.pantry.pop(source["id"], None)
+        row = home.pantry.setdefault(
+            goal.id,
+            {
+                **common,
+                "topic": NO_SUBJECT,
+                "crop": goal.kind if grown else source.get("crop"),
+                "grower": member.id if grown else source.get("grower"),
+                "grower_name": member.name if grown else source.get("grower_name"),
+                "ingredient": source.get("id"),
+            },
+        )
+    _record(state, row)
     state.goal = None
+    _trim_pantry(home)
 
 
 def commit(
@@ -398,16 +795,62 @@ def commit(
         goal.reason = reason
         if goal.progress_us:
             goal.stage = _stage(goal)
-        if not any(
-            item.kind == TASKS[goal.kind].furniture for item in home.furniture.values()
-        ):
-            goal.reason = "missing_desk"
+        if not _equipped(home, TASKS[goal.kind]):
+            goal.reason = _missing(TASKS[goal.kind])
         if goal.desk and not _available(home, goal.desk, TASKS[goal.kind]):
             goal.desk = None
-            goal.reason = "missing_desk"
+            goal.reason = _missing(TASKS[goal.kind])
 
 
-def restore_works(home: Apartment, raw) -> None:
+def _restore_pantry(home, raw):
+    for key, value in _mapping(raw).items():
+        row = _mapping(value)
+        kind = row.get("kind")
+        author = row.get("author")
+        sequence = _number(row.get("sequence"), limit=10**15)
+        if (
+            not isinstance(kind, str)
+            or kind not in TASKS
+            or TASKS[kind].field in GALLERY
+            or not sequence
+            or not isinstance(author, str)
+            or key != f"{author}:{sequence}"
+            or not _time(row.get("created_at"))
+            or not isinstance(row.get("name"), str)
+        ):
+            continue
+        task = TASKS[kind]
+        grown = task.result == "harvest"
+        crop = kind if grown else row.get("crop")
+        grower = author if grown else row.get("grower")
+        grower_name = row["name"] if grown else row.get("grower_name")
+        if not (
+            _is_crop(crop) and isinstance(grower, str) and isinstance(grower_name, str)
+        ):
+            crop = grower = grower_name = None
+        source = row.get("ingredient")
+        home.pantry[key] = {
+            "id": key,
+            "author": author,
+            "name": row["name"],
+            "sequence": sequence,
+            "kind": kind,
+            "result": task.result,
+            "created_at": row["created_at"],
+            "topic": NO_SUBJECT,
+            "skill_after": _number(row.get("skill_after")),
+            "crop": crop,
+            "grower": grower,
+            "grower_name": grower_name,
+            "ingredient": source if isinstance(source, str) else None,
+        }
+    # A dish has already used up its harvest.
+    for row in list(home.pantry.values()):
+        if row["result"] == "dish" and row["ingredient"]:
+            home.pantry.pop(row["ingredient"], None)
+
+
+def restore_works(home: Apartment, raw, pantry=None) -> None:
     """Repair interrupted completions and dangling references without changing the house."""
     occupied = set()
     for key, value in _mapping(raw).items():
@@ -418,12 +861,13 @@ def restore_works(home: Apartment, raw) -> None:
         if (
             not isinstance(kind, str)
             or kind not in TASKS
+            or TASKS[kind].field not in GALLERY
             or not sequence
             or not isinstance(author, str)
             or key != f"{author}:{sequence}"
             or not _time(work.get("created_at"))
             or not isinstance(work.get("name"), str)
-            or work.get("topic") not in TOPICS + ("bird",)
+            or work.get("topic") not in SUBJECTS
             or not isinstance(work.get("cause"), str)
         ):
             continue
@@ -450,7 +894,13 @@ def restore_works(home: Apartment, raw) -> None:
             "version": _number(work.get("version"), 0, 2**31 - 1),
             "seed": _number(work.get("seed"), _seed("work:" + key), 2**48 - 1),
             "skill_after": _number(work.get("skill_after")),
+            **together.clean_work(work),
         }
+    for work in home.works.values():
+        for key in work.get("sources", ()):
+            if key in home.works:
+                home.works[key]["booked"] = True
+        together.credit_coauthor(home, work)
     protected = set()
     for work in sorted(home.works.values(), key=lambda row: row["sequence"]):
         author = work["author"]
@@ -458,8 +908,12 @@ def restore_works(home: Apartment, raw) -> None:
             work["sequence"] == 1 or raw[work["id"]].get("first") is True
         )
         protected.add(author)
-        if member := home.residents.get(work["author"]):
-            _record(member.creative, work)
+    _restore_pantry(home, pantry)
+    finished = [*home.works.values(), *home.pantry.values()]
+    for row in sorted(finished, key=lambda row: row["sequence"]):
+        if member := home.residents.get(row["author"]):
+            _record(member.creative, row)
+    taken = set()
     for member in home.residents.values():
         state = member.creative
         goal = state.goal
@@ -467,6 +921,17 @@ def restore_works(home: Apartment, raw) -> None:
             continue
         if state.sequence <= state.completed:
             state.goal = None
-        elif goal.desk and not _available(home, goal.desk, TASKS[goal.kind]):
+            continue
+        if goal.desk and not _available(home, goal.desk, TASKS[goal.kind]):
             goal.desk = None
-            goal.reason = "missing_desk"
+            goal.reason = _missing(TASKS[goal.kind])
+        if goal.ingredient:
+            row = home.pantry.get(goal.ingredient["id"])
+            if row and row["result"] == "harvest" and row["id"] not in taken:
+                taken.add(row["id"])
+                goal.ingredient = {
+                    k: row[k] for k in ("id", "crop", "grower", "grower_name")
+                }
+            else:
+                goal.ingredient = None
+    _trim_pantry(home)

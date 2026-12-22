@@ -5246,3 +5246,160 @@ test("AST-06 loads 13 extended/hand-prop GLB models, reduces drawcalls, preserve
     await new Promise((done) => server.close(done));
   }
 });
+
+test("a garden crop, the cooking and the homegrown meal show on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("mori"));
+    const scenes = () => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")];
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes = { planter_box: [18, 12], induction: [18, 14] };
+      world.furniture = [{ id: "planter", kind: "planter_box", room_id: "home", x: 30, y: 40 },
+        { id: "stove", kind: "induction", room_id: "home", x: 75, y: 40 }];
+      // The shapes the live planner sends for a garden and a kitchen project.
+      world.residents = [{ id: "cook", kind: "person_maker", name: "Ada", current_room_id: "home", color: "#99cbe4",
+        player: { bond: 0, can_interact: true }, activity: "create", x: 30, y: 40,
+        furniture_id: "planter", furniture_kind: "planter_box", household_step: "sow",
+        project: { interest: { gardening: 70 }, goal: { desk: "planter", kind: "tomatoes", stage: "ready", topic: "daily" } } }];
+      window.fixture.publish();
+    });
+    for (const [step, stage] of [["sow", "sowing"], ["water", "watering"], ["harvest", "harvesting"]]) {
+      await page.evaluate(([step, stage]) => {
+        const member = window.fixture.state.apartment.residents[0];
+        member.household_step = step;
+        member.project.goal.stage = stage;
+        window.fixture.publish();
+      }, [step, stage]);
+      await page.waitForFunction(([source, step, stage]) => eval(source)().every(({ renderer }) => {
+        const resident = renderer.residentGroups.get("cook");
+        return resident?.activity === "household_" + step && resident.furnitureId === "planter"
+          && renderer.furnitureGroups.get("planter").group.userData.crop?.name === "tomatoes/" + stage;
+      }), [`(${scenes})`, step, stage]);
+    }
+    // Paused: the crop stays in the planter at the stage it reached.
+    await page.evaluate(() => {
+      const member = window.fixture.state.apartment.residents[0];
+      Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null, household_step: null });
+      Object.assign(member.project.goal, { stage: "watering", reason: "rest" });
+      window.fixture.publish();
+    });
+    await page.waitForFunction((source) => eval(source)().every(({ renderer }) => {
+      const data = renderer.furnitureGroups.get("planter").group.userData;
+      const model = renderer.furnitureGroups.get("planter").group.getObjectByName("move_plants");
+      return data.crop?.name === "tomatoes/watering" && !data.hobby.plants.visible && model?.visible === false;
+    }), `(${scenes})`);
+    await page.evaluate(() => {
+      const member = window.fixture.state.apartment.residents[0];
+      Object.assign(member, { activity: "cook", meal_kind: "induction", furniture_id: "stove", furniture_kind: "induction", x: 75,
+        project: { interest: { cooking: 60 }, goal: { desk: "stove", kind: "new_menu", stage: "simmer", topic: "daily",
+          ingredient: { crop: "tomatoes", grower: "mori", grower_name: "Mori" } } } });
+      window.fixture.publish();
+    });
+    await page.waitForFunction((source) => eval(source)().every(({ renderer }) => {
+      const resident = renderer.residentGroups.get("cook");
+      const data = renderer.furnitureGroups.get("planter").group.userData;
+      return resident?.activity === "cook" && resident.group.userData.rig.prop?.userData.dish === "induction"
+        && !data.crop && data.hobby.plants.visible
+        && renderer.furnitureGroups.get("planter").group.getObjectByName("move_plants").visible;
+    }), `(${scenes})`);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-diorama-action="select-live-resident"][data-resident-id="cook"]').click();
+    const card = panel.locator(".live-resident-project");
+    assert.match(await card.textContent(), /새 메뉴 · 조리.*모리님이 키운 토마토 사용/s);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const member = state.apartment.residents[0];
+      Object.assign(member, { activity: "snack", furniture_id: null, furniture_kind: null,
+        dish: { kind: "new_menu", cook: "cook", cook_name: "Ada", crop: "tomatoes", grower: "mori", grower_name: "Mori" },
+        project: { interest: { cooking: 60 }, goal: null, last: "new_menu" } });
+      state.journal = [{ at: 45000, event: "resident_ate_homegrown", resident_id: "cook", resident_name: "Ada",
+        detail: "new_menu", cook: "cook", cook_name: "Ada", crop: "tomatoes", grower: "mori", grower_name: "Mori" }];
+      publish();
+    });
+    assert.match(await card.textContent(), /모리님이 키운 토마토로 직접 만든 새 메뉴 먹는 중/);
+    await page.waitForFunction((source) => eval(source)().every(({ renderer }) =>
+      renderer.residentGroups.get("cook")?.group.userData.rig.prop?.userData.served), `(${scenes})`);
+    assert.match(await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      return view.formatJournalEvent(window.fixture.state.journal[0]);
+    }), /모리님이 키운 토마토로 직접 만든 요리/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("a shared picture book, a present and a lesson show on the panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("mori"));
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const world = state.apartment;
+      world.furniture_sizes = { desk: [20, 14] };
+      world.furniture = [{ id: "desk", kind: "desk", room_id: "home", x: 25, y: 25 },
+        { id: "desk2", kind: "desk", room_id: "home", x: 75, y: 25 }];
+      const base = { created_at: 40000, version: 1, cause: "friend", topic: "home" };
+      world.works = [
+        { ...base, id: "mori:1", author: "mori", name: "Mori", kind: "picture_book", result: "text", seed: 11,
+          display: "desk", first: false, coauthor: "ada", coauthor_name: "Ada" },
+        { ...base, id: "ada:2", author: "ada", name: "Ada", kind: "watercolor", result: "picture", seed: 23,
+          display: "desk2", first: false, owner: "mori", owner_name: "Mori",
+          given: { from: "ada", from_name: "Ada", to: "mori", to_name: "Mori", at: 41000 } },
+      ];
+      world.display_slots = [];
+      const person = { player: { bond: 0, can_interact: true }, activity: "rest", current_room_id: "home" };
+      world.residents = [
+        { ...person, id: "mori", kind: "mori", name: "Mori", color: "#98bd5e", x: 38, y: 68, social_peer_id: "ada",
+          lesson: { field: "writing", role: "teacher", peer: "ada", peer_name: "Ada" },
+          project: { interest: { writing: 80 }, goal: null, ambition: { kind: "author", progress: 12, target: 36 } } },
+        { ...person, id: "ada", kind: "person_maker", name: "Ada", color: "#99cbe4", x: 62, y: 68, social_peer_id: "mori",
+          lesson: { field: "writing", role: "learner", peer: "mori", peer_name: "Mori" },
+          project: { interest: { art: 70 }, goal: null } },
+      ];
+      state.journal = [
+        { at: 41000, event: "resident_gift", resident_id: "ada", resident_name: "Ada", detail: "watercolor",
+          work_id: "ada:2", peer_id: "mori", peer_name: "Mori" },
+      ];
+      publish();
+    });
+    const scenes = () => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")];
+    await page.waitForFunction((source) => eval(source)().every(({ renderer }) => {
+      const shown = (id) => renderer.furnitureGroups.get(id)?.group.userData.display?.name ?? "";
+      return shown("desk").includes("picture_book") && shown("desk2").includes("watercolor")
+        && renderer.residentGroups.get("ada")?.group.userData.rig.talking;
+    }), `(${scenes})`);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-diorama-action="select-live-resident"][data-resident-id="mori"]').click();
+    const card = panel.locator(".live-resident-project");
+    assert.match(await card.textContent(), /Ada님에게 알려 주는 중 · 문학.*꿈 · 작가 되기 12\/36/s);
+    const texts = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      const gallery = () => view.find(".work-gallery div").textContent;
+      view.openWork("mori:1");
+      const book = gallery();
+      view.openWork("ada:2");
+      return { book, gift: gallery(), journal: view.formatJournalEvent(window.fixture.state.journal[0]) };
+    });
+    assert.match(texts.book, /그림책.*글 모리 · 그림 Ada/);
+    assert.match(texts.gift, /선물 · Ada님 → 모리님/);
+    assert.match(texts.journal, /모리님에게 작품을 선물했어요 · 수채/);
+    assert.equal(await page.locator("homelife-card .work-gallery, homelife-card [data-diorama-action]").count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

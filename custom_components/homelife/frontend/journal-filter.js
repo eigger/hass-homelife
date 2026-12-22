@@ -31,7 +31,11 @@ const priorities = new Map([
   ["friend_memory", 1], ["memory_ball_help", 1], ["resident_picked_paper", 1],
   ["resident_saw_rainbow", 2], ["resident_saw_bird", 2],
   ["resident_saw_parcel", 2], ["resident_saw_paper", 2], ["resident_saw_ball", 2],
-  ["resident_work_finished", 3],
+  ["resident_work_finished", 3], ["resident_harvested", 3], ["resident_dish_finished", 3],
+  ["resident_dish_homegrown", 3], ["resident_dish_own_crop", 3], ["resident_ate_homegrown", 2],
+  ["resident_ambition", 0], ["resident_gift", 1], ["memory_gift", 1], ["resident_picture_book", 1],
+  ["resident_lesson", 2],
+  ...["exhibition", "author", "garden", "chef"].map((name) => ["memory_ambition_" + name, 0]),
 ]);
 
 function causeKey(entry) {
