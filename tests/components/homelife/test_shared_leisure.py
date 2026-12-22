@@ -41,6 +41,11 @@ def friends():
             ("puzzle_table",),
             {"puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done"},
         ),
+        (
+            ("floor_table",),
+            {"stew_cook", "stew_wait", "stew_eat", "floor_clear", "floor_wipe"}
+            | {"pork_grill", "pork_wait", "pork_feed", "pork_taste"},
+        ),
     ],
 )
 def test_pair(hass, kinds, steps):
@@ -181,6 +186,7 @@ def test_one_person_uses_a_shared_object_alone(hass, kind):
         ("dartboard",),
         ("puzzle_table",),
         ("karaoke",),
+        ("floor_table",),
     ],
 )
 def test_leaving_or_removal_ends_the_shared_activity(hass, kinds):
