@@ -7,6 +7,7 @@ import { addPartyProp, PARTY_KINDS, PARTY_STANDS } from "./party.js";
 import { addTreatProp, TREAT_KINDS } from "./treats.js";
 import { addGloves, addKimjangProp } from "./kimjang.js";
 import { addPyeongsangProp } from "./pyeongsang.js";
+import { addHolidayProp } from "./holiday.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
@@ -54,8 +55,8 @@ const COMPANION_SCALE = 1.25;
 export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap"]);
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", ...TABLES]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -153,7 +154,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);

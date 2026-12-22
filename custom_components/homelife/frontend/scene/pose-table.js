@@ -111,6 +111,10 @@ export const USE_BEATS = {
   munch: { wave: 7, head: 0.06, spine: 0.015 },
   bask: { wave: 1.7, head: 0.14, spine: 0.04, armZ: 0.03 },
   jiggle: { wave: 5, prop: 0.07, lift: 0.006, head: 0.03 },
+  bowed: { wave: 1.6, spine: 0.02, head: 0.02 },
+  hand_over: { pulse: true, spine: 0.03, head: 0.1 },
+  scoop: { wave: 5, arm1: 0.05, elbow1: 0.1, head: 0.02 },
+  pinch: { wave: 5, alternate: true, elbow: 0.12, armZ: 0.05, prop: 0.12, head: 0.02 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -930,6 +934,123 @@ export const POSES = {
     cycle: { beats: [["reach", 1], ["jiggle", 1.6], ["look_up", 1.2], ["settle", 0.8], ["hold", 0.4]] },
     simple: simple(0.22, both(-1.1), both(0.06), { rate: 5, busy: true, prop: { at: [0, 0.17, 0.16], move: [0, 0.01, 0] } }),
   },
+  // The holidays, kneeling across from each other (O-12). Seollal: a deep bow with the hands on the
+  // floor, answered with a small one; a pouch passed over and taken with both hands; soup, on one
+  // clock, so they look up at each other. Chuseok: dough filled and pinched shut, a silly one held
+  // up and laughed at, one put into the friend's mouth. The table is cleared and wiped after both.
+  shared_seollal_bow: {
+    pose: pose([0.5, 0, 0], [0.22, 0, 0], [[-1.5, 0.5], [-1.5, -0.5]], [-1.3, -1.3], { kneel: true, tilt: 0.75 }),
+    away: { spine: -0.46, tilt: -0.75, head: -0.1 },
+    reach: [{ hand: 1, on: "self", at: [0.045, 0.094, 0.155] }, { hand: 0, on: "self", at: [-0.045, 0.094, 0.155] }],
+    upright: true,
+    cycle: { beats: [["reach", 1.5], ["bowed", 1.6], ["settle", 1.5], ["hold", 1.4]] },
+    together: true,
+    simple: simple(0.5, both(-1), both(0.1), { rate: 1.6, busy: true, sway: [0.05, 1.6] }),
+  },
+  shared_seollal_receive: {
+    pose: pose([0.3, 0, 0], [0.24, 0, 0], [[-0.55, 0.12], [-0.55, -0.12]], [-0.7, -0.7], { kneel: true }),
+    away: { spine: -0.28, head: -0.2 },
+    cycle: { beats: [["reach", 1.5], ["savor", 1.6], ["settle", 1.5], ["hold", 1.4]] },
+    together: true,
+    glad: true,
+    simple: simple(0.2, both(-0.5), both(0.06), { rate: 2, busy: true, sway: [0.04, 2] }),
+  },
+  shared_seollal_give: {
+    pose: pose([0.2, 0, 0], [-0.02, 0, 0], [[-0.7, 0], [-0.7, 0]], [-0.8, -0.9], { kneel: true, tilt: 0.12 }),
+    away: { spine: -0.16, tilt: -0.12, head: 0.06 },
+    prop: { hand: 1, upright: true, offset: [-0.026, 0.012, 0.03] },
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.2, 0.2] }, { hand: 0, on: "self", at: [-0.03, 0.2, 0.2] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.9], ["hand_over", 1], ["settle", 0.9], ["hold", 2]] },
+    together: true,
+    glad: true,
+    simple: simple(0.05, [-1.2, -1.5], [0, 0.1], { rate: 2, busy: true, prop: { at: [0.03, 0.24, 0.17] } }),
+  },
+  shared_seollal_thank: {
+    pose: pose([0.34, 0, 0], [-0.1, 0, 0], [[-0.8, 0], [-0.9, 0]], [-0.9, -1.1], { kneel: true, tilt: 0.26 }),
+    away: { spine: -0.28, tilt: -0.26, head: 0.36 },
+    prop: { hand: 1, upright: true, offset: [-0.026, 0.012, 0.03] },
+    reach: [{ hand: 1, on: "self", at: [0.028, 0.17, 0.25] }, { hand: 0, on: "self", at: [-0.028, 0.17, 0.25] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.9], ["hand_over", 1], ["settle", 0.9], ["hold", 2]] },
+    together: true,
+    glad: true,
+    simple: simple(0.1, both(-1.3), both(0.1), { rate: 3, busy: true, prop: { at: [0, 0.2, 0.15] } }),
+  },
+  shared_seollal_eat: {
+    pose: pose([0.06, 0, 0], [0.08, 0, 0], [[-0.75, 0.1], [-1.15, -0.35]], [-0.7, -1.35], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012] },
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.222, 0.07] }, { hand: 0, on: "self", at: [-0.055, 0.18, 0.105] }],
+    away: { spine: -0.02, head: -0.04 },
+    cycle: { beats: [["reach", 0.7], ["scoop", 0.9], ["look_up", 1.1], ["settle", 0.8], ["hold", 1.5]] },
+    together: true,
+    glad: true,
+    simple: simple(0.15, [-0.9, -1.4], [0, 0.25], { rate: 3, busy: true, prop: { at: [0.04, 0.2, 0.14] } }),
+  },
+  shared_chuseok_fill: {
+    pose: pose([0.12, 0, 0], [0.28, 0, 0], [[-0.85, 0], [-0.9, 0]], [-0.6, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [-0.018, 0.2, 0.112] },
+    reach: [{ hand: 0, on: "prop", at: [-0.022, -0.012, -0.012] }, { hand: 1, on: "self", at: [0.022, 0.224, 0.108] }],
+    cycle: { beats: [["salt", 2.6], ["look_up", 1.2], ["pinch", 1.6], ["hold", 0.5]] },
+    simple: simple(0.28, [-1.1, -1.3], [0, 0.2], { rate: 7, busy: true, prop: { at: [0, 0.19, 0.13] } }),
+  },
+  shared_chuseok_shape: {
+    pose: pose([0.06, 0, 0], [0.34, 0, -0.16], [[-0.95, 0], [-0.95, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.216, 0.108] },
+    reach: [{ hand: 1, on: "prop", at: [0.03, 0.006, -0.008] }, { hand: 0, on: "prop", at: [-0.03, 0.006, -0.008] }],
+    cycle: { beats: [["pinch", 3.2], ["look_up", 1.3], ["hold", 0.5]] },
+    simple: simple(0.28, both(-1.15), both(0.15), { rate: 5, shift: ALT, busy: true, prop: { at: [0, 0.19, 0.13] } }),
+  },
+  shared_chuseok_show: {
+    pose: pose([-0.02, 0, 0], [0.02, 0, 0.08], [[-1.1, 0], [-1.1, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.225, 0.135], lowered: [0, 0.185, 0.115] },
+    reach: [{ hand: 1, on: "prop", at: [0.048, 0.01, -0.008] }, { hand: 0, on: "prop", at: [-0.048, 0.01, -0.008] }],
+    cycle: { beats: [["reach", 0.8], ["present", 2.2], ["settle", 0.8], ["hold", 1]] },
+    together: true,
+    glad: true,
+    simple: simple(0, both(-1.4), both(0.08), { rate: 3, busy: true, prop: { at: [0, 0.22, 0.15] } }),
+  },
+  shared_chuseok_laugh: {
+    pose: pose([0, 0, 0], [-0.04, 0, -0.06], [[-0.9, 0.2], [-0.9, -0.2]], [-0.9, -0.9], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.024, 0.22, 0.09] }, { hand: 0, on: "self", at: [-0.024, 0.22, 0.09] }],
+    upright: true,
+    cycle: { beats: [["crane", 1.2], ["laugh", 1.5], ["clap", 1.1], ["hold", 1]] },
+    together: true,
+    glad: true,
+    simple: simple(-0.05, both(-1.1), both(0.18), { rate: 9, busy: true, sway: [0.05, 9] }),
+  },
+  shared_chuseok_feed: {
+    pose: pose([0.18, 0, 0], [-0.1, 0, 0.06], [[-0.7, 0], [-0.7, 0]], [-0.8, -0.9], { kneel: true, tilt: 0.12 }),
+    away: { spine: -0.14, tilt: -0.12, head: 0.14 },
+    prop: { hand: 1, upright: true, offset: [-0.016, 0.004, 0.038] },
+    reach: [{ hand: 1, on: "self", at: [0.006, 0.212, 0.28] }, { hand: 0, on: "self", at: [-0.03, 0.18, 0.12] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.9], ["offer", 1], ["settle", 1.9], ["hold", 1.2]] },
+    together: true,
+    glad: true,
+    simple: simple(0.05, [-0.8, -1.5], [0, 0.1], { rate: 2, busy: true, prop: { at: [0.05, 0.24, 0.17] } }),
+  },
+  shared_chuseok_taste: {
+    pose: pose([0.1, 0, 0], [-0.2, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.7, -0.9], { kneel: true, tilt: 0.08 }),
+    cycle: { beats: [["lean_in", 2.8], ["savor", 1], ["hold", 1.2]] },
+    together: true,
+    glad: true,
+    simple: simple(0, both(-0.6), both(0.12), { rate: 3, busy: true, sway: [0.04, 3] }),
+  },
+  shared_holiday_clear: {
+    pose: pose([0.02, 0.14, 0], [0.04, 0.2, -0.12], [[-0.8, 0], [-0.8, 0]], [-0.9, -0.9], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.222, 0.14], lowered: [0, 0.18, 0.15] },
+    reach: [{ hand: 1, on: "prop", at: [0.08, 0.004, -0.015] }, { hand: 0, on: "prop", at: [-0.08, 0.004, -0.015] }],
+    cycle: { beats: [["reach", 1], ["jiggle", 1.6], ["look_up", 1.2], ["settle", 0.8], ["hold", 0.4]] },
+    simple: simple(0.2, both(-1.1), both(0.06), { rate: 5, busy: true, prop: { at: [0, 0.18, 0.16], move: [0, 0.01, 0] } }),
+  },
+  shared_holiday_wipe: {
+    pose: pose([0.24, 0, 0], [0.12, -0.14, 0.12], [[-0.8, -0.05], [-0.9, 0]], [-0.4, -0.5], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, -0.014, 0.014] },
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.176, 0.12] }, { hand: 0, on: "self", at: [-0.08, 0.18, 0.1] }],
+    cycle: { beats: [["reach", 0.4], ["polish", 3], ["look_up", 1], ["settle", 0.4], ["hold", 0.4]] },
+    simple: simple(0.28, [-0.5, -1.2], [0, 0.25], { rate: 5, busy: true, prop: { at: [0.05, 0.16, 0.14] } }),
+  },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
     pose: pose([0.45, 0, 0], [0.16, 0.2, 0], [[-0.5, 0.05], [-0.55, 0]], [-0.3, -0.4], { crouch: 0.022 }),
@@ -1307,6 +1428,12 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   const current = motion && entry.cycle ? beatAt(entry.cycle, time, phase) : null;
   const weight = current ? current.reach : 1;
   const u = useMotion(current, time, phase, rig.stroke);
+  // Where the body is while the hands are not out (a bow straightens up again).
+  if (entry.away && weight < 1) {
+    u.spine += (entry.away.spine ?? 0) * (1 - weight);
+    u.head += (entry.away.head ?? 0) * (1 - weight);
+    u.tilt += (entry.away.tilt ?? 0) * (1 - weight);
+  }
   rig.spine.rotation.set(p.spine[0] + u.spine, p.spine[1], p.spine[2]);
   rig.pelvis.rotation.set(0, 0, 0);
   rig.head.rotation.set(p.head[0] + u.head + nod, look + p.head[1], p.head[2], "YXZ");
@@ -1335,9 +1462,10 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   }
   // Kneeling: the thighs forward and the shins folded back beneath them. The seat height fits it.
   // Bending over from the hips (tilt) leaves the knees where they are.
-  if (sitting && p.kneel) rig.pelvis.rotation.x = u.tilt;
+  const tilt = (p.tilt ?? 0) + u.tilt;
+  if (sitting && p.kneel) rig.pelvis.rotation.x = tilt;
   if (sitting && p.kneel) rig.legs.forEach((leg, i) => {
-    leg.rotation.x = -1.5 - u.tilt;
+    leg.rotation.x = -1.5 - tilt;
     leg.rotation.z = i ? 0.2 : -0.2;
     rig.knees[i].rotation.x = 2.5;
   });

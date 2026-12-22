@@ -9,7 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play, kimjang, pyeongsang, together
+from . import creativity, direct_play, holidays, kimjang, pyeongsang, together
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
@@ -281,6 +281,8 @@ class ResidentsMixin:
             return None
         if event is kimjang:
             return self._kimjang_year(now)
+        if event in holidays.HOLIDAYS:
+            return local.date().isoformat() if self._holiday(now) is event else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
         return None
@@ -289,20 +291,27 @@ class ResidentsMixin:
         """Whether the event of this year or day has been held to its end."""
         if event is kimjang:
             return kimjang.made(self.apartment, key)
+        if event in holidays.HOLIDAYS:
+            return getattr(self, "_holiday_day", None) == key
         return getattr(self, "_pyeongsang_day", None) == key
 
     @callback
     def _finish_event(self, event, key, pair, room_id, now):
         """Record an event whose last step has just been planned."""
-        if event is pyeongsang:
-            self._pyeongsang_day = key
+        if event is not kimjang:
+            if event is pyeongsang:
+                self._pyeongsang_day = key
+            else:
+                self._holiday_day = key
             first, second = pair
             self._log_journal(
                 now,
                 resident_id=first.id,
                 resident_name=first.name,
                 room_id=room_id,
-                event="resident_pyeongsang",
+                event="resident_pyeongsang"
+                if event is pyeongsang
+                else f"resident_{event.name}",
                 peer_id=second.id,
                 peer_name=second.name,
             )
@@ -593,6 +602,10 @@ class ResidentsMixin:
         # December and the following January/February form one season.
         year = local.year + (1 if local.month == 12 else 0)
         return season, f"{year}:{season}"
+
+    def _holiday(self, now: float) -> holidays.Holiday | None:
+        """The holiday of this local day, or None."""
+        return holidays.on(dt_util.as_local(datetime.fromtimestamp(now, UTC)).date())
 
     def _kimjang_year(self, now: float) -> int | None:
         """The year of the kimjang that may be held now, or None."""

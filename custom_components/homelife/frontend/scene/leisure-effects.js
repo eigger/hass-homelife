@@ -6,6 +6,7 @@ import { animateParty, partySinging } from "./party.js";
 import { animateTreat } from "./treats.js";
 import { animateKimjang } from "./kimjang.js";
 import { animatePyeongsang } from "./pyeongsang.js";
+import { animateHolidayTable } from "./holiday.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
@@ -151,6 +152,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animatePyeongsang(data.pyeongsang, users, time, motion);
+      continue;
+    }
+    if (data?.holiday) {
+      const users = data.holiday.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animateHolidayTable(data.holiday, users, time, motion);
       continue;
     }
     if (data?.party) {

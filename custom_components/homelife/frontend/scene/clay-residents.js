@@ -420,6 +420,33 @@ function buildApronBowData() {
   return accessoryData.get("apron-bow");
 }
 
+// The white collar edge and the ribbon tied on the chest; a tassel hangs from the ribbon over a skirt.
+function buildHanbokAccessoryData(kind, p) {
+  const w = torsoWidth(kind);
+  const key = `hanbok|${kind}|${p.trim}`;
+  if (!accessoryData.has(key)) {
+    const list = [];
+    for (const s of [-1, 1]) {
+      addGeomPart(list, new THREE.CapsuleGeometry(0.0055, 0.034, 4, 8), "#fffdf6", {
+        rz: s * -0.62, rx: -0.2, sz: 0.7, tx: s * 0.0155 * w, ty: 0.232 - SPINE_Y, tz: 0.053 * w,
+      });
+    }
+    const z = coneFrontZ(0.2, 0.13, 0.255, 0.074, 0.054, 0.84, w) + 0.008;
+    const x = 0.012;
+    addGeomPart(list, new THREE.SphereGeometry(0.0078, 10, 8), p.trim, { sz: 0.7, tx: x, ty: 0.206 - SPINE_Y, tz: z });
+    addGeomPart(list, new THREE.CapsuleGeometry(0.0062, 0.022, 4, 8), p.trim, { rz: 1.25, sz: 0.55, tx: x + 0.017, ty: 0.209 - SPINE_Y, tz: z - 0.001 });
+    for (const [turn, length, side] of [[0.12, 0.05, 0.004], [-0.16, 0.038, -0.006]]) {
+      addGeomPart(list, new THREE.BoxGeometry(0.0095, length, 0.004), p.trim, { rz: turn, rx: -0.14, tx: x + side, ty: 0.202 - length / 2 - SPINE_Y, tz: z + 0.004 });
+    }
+    if (p.skirt) {
+      addGeomPart(list, new THREE.SphereGeometry(0.0055, 8, 6), "#6fae8f", { tx: -0.02, ty: 0.19 - SPINE_Y, tz: z + 0.004 });
+      addGeomPart(list, new THREE.CylinderGeometry(0.0025, 0.005, 0.026, 8), "#f2c14e", { tx: -0.02, ty: 0.172 - SPINE_Y, tz: z + 0.007 });
+    }
+    accessoryData.set(key, mergeData(list));
+  }
+  return accessoryData.get(key);
+}
+
 function buildDefaultTrimData(kind, p) {
   const w = torsoWidth(kind);
   const key = `trim|${kind}|${p.shirt}|${p.trim}`;
@@ -587,13 +614,29 @@ function addOutfitAccessory(ctx, kind, outfit, p, spine, pelvis) {
   } else if (outfit === "apron") {
     attach(spine, buildApronStrapsData(kind), "apron");
     attach(pelvis, buildApronBowData(), "apron");
+  } else if (outfit === "hanbok") {
+    attach(spine, buildHanbokAccessoryData(kind, p), "hanbok");
   } else {
     attach(spine, buildDefaultTrimData(kind, p), "garmentTrim");
   }
 }
 
+// The jacket keeps the resident's color; below it a skirt or wide trousers, and a ribbon.
+const HANBOK = {
+  person_casual: ["#5d74a8", "#3c4f82"], person_cozy: ["#d5586f", "#f0c659"], person_glasses: ["#7b6a9e", "#4e4173"], person_formal: ["#48596f", "#b4434f"],
+  person_active: ["#4f8f86", "#d9694f"], person_classic: ["#4d6fb0", "#d5586f"], person_relaxed: ["#8b7a58", "#5d74a8"], person_maker: ["#55755a", "#c98a3a"],
+};
+const SKIRTS = new Set(["person_cozy", "person_classic"]);
+
 export function humanPalette(kind, accent, outfit) {
   const mode = outfit ?? null;
+  if (mode === "hanbok") {
+    const [lower, ribbon] = HANBOK[kind] ?? HANBOK.person_casual;
+    return {
+      outfit: mode, shirt: `#${new THREE.Color(accent).lerp(new THREE.Color("#fff4dc"), 0.28).getHexString()}`, pant: lower, shoe: "#f6f1e6",
+      skin: SKIN[kind] ?? "#fde0c8", hair: HAIR[kind] ?? "#3b2b25", trim: ribbon, stripe: null, longSleeve: true, apron: false, plain: true, skirt: SKIRTS.has(kind),
+    };
+  }
   const shirt = new THREE.Color(accent);
   if (mode === "pajamas") shirt.lerp(new THREE.Color("#b8d0ff"), 0.58);
   if (mode === "coat") shirt.lerp(new THREE.Color("#2f4a69"), 0.72);
@@ -621,7 +664,8 @@ export function humanPalette(kind, accent, outfit) {
 const TORSO = 0;
 const waistCut = [[B.pelvis, (x, y) => y - SPINE_Y], [B.spine]];
 export function humanBodyOps(kind, p) {
-  const dress = kind === "person_cozy";
+  const isHanbok = p.outfit === "hanbok";
+  const dress = isHanbok ? p.skirt : kind === "person_cozy";
   const w = kind === "person_glasses" ? 0.95 : kind === "person_maker" ? 1.04 : 1;
   const isPajamas = p.outfit === "pajamas";
   const isCoat = p.outfit === "coat";
@@ -638,6 +682,12 @@ export function humanBodyOps(kind, p) {
   const shirtColor = (x, y, z, c) => {
     const angle = Math.atan2(x, z);
     c.set(p.shirt);
+    if (isHanbok) {
+      if (y < 0.182) c.set(p.pant);
+      if (dress && y < 0.182 && Math.cos(angle * 16) > 0.55) c.multiplyScalar(0.93);
+      if (y >= 0.182 && y < 0.189) c.set(shirtDark);
+      return;
+    }
     if (isPajamas) {
       if (Math.cos(angle * 10) > 0.25) c.set(p.stripe ?? cream);
       if (y > 0.244) c.set(p.trim);
@@ -738,6 +788,14 @@ export function humanBodyOps(kind, p) {
       { op: "add", f: ellipsoid(-0.044 * w, 0.144, 0.048 * w, 0.022, 0.013, 0.012), k: 0.004, group: TORSO, bone: B.pelvis, color: shirtDark },
       { op: "add", f: ellipsoid(0.044 * w, 0.144, 0.048 * w, 0.022, 0.013, 0.012), k: 0.004, group: TORSO, bone: B.pelvis, color: shirtDark },
     );
+  } else if (isHanbok) {
+    // A short jacket over a full skirt that begins at the chest, or over wide trousers.
+    const jacket = clipTopBottom(squash(cone([0, 0.18, 0], [0, 0.224, 0], 0.079 * w, 0.062 * w), [0, 0.2, 0], 1, 1, 0.85), 0.182, 0.226, 0.008);
+    ops.push({ op: "add", f: jacket, k: 0.004, group: TORSO, bones: waistCut, seam: JOINT_SEAM, color: shirtColor });
+    if (dress) {
+      const skirt = squash(cone([0, 0.19, -0.002], [0, 0.076, -0.002], 0.066, 0.108), [0, 0.14, -0.002], 1, 1, 0.84);
+      ops.push({ op: "add", f: (x, y, z) => smax(skirt(x, y, z), 0.07 - y, 0.01), k: 0.012, group: TORSO, bone: B.pelvis, color: shirtColor });
+    }
   } else if (isPajamas) {
     const pjShell = clipTopBottom(squash(cone([0, 0.146, 0], [0, 0.224, 0], 0.074 * w, 0.061 * w), [0, 0.195, 0], 1, 1, 0.84), 0.146, 0.226, 0.016);
     ops.push(
@@ -829,8 +887,8 @@ export function humanBodyOps(kind, p) {
         c.set(t > 0.065 ? p.trim : Math.sin(t * 220) > 0.35 ? (p.stripe ?? cream) : p.shirt);
         return;
       }
-      if (isCoat) {
-        c.set(t > 0.063 ? p.trim : p.shirt);
+      if (isCoat || isHanbok) {
+        c.set(t > 0.063 ? (isHanbok ? "#fffdf6" : p.trim) : p.shirt);
         return;
       }
       if (!p.longSleeve) {
@@ -862,12 +920,12 @@ export function humanBodyOps(kind, p) {
         { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), 0.0175, 0.017), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
       );
     } else {
-      const rUp = isCoat ? 0.026 : 0.024;
-      const rLow = isCoat ? 0.024 : 0.022;
+      const rUp = isCoat || isHanbok ? 0.026 : 0.024;
+      const rLow = isHanbok ? 0.026 : isCoat ? 0.024 : 0.022;
       ops.push(
         { op: "add", f: cone([s * 0.058, 0.222, 0], bindPoint(s, ELBOW_T), rUp, rLow), k: 0.008, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: armColor },
         { op: "add", f: cone(bindPoint(s, ELBOW_T), bindPoint(s, 0.078, 0.004), rLow, rLow - 0.001), k: 0.004, group: shoulder, bones: elbowCut, seam: JOINT_SEAM, color: foreColor },
-        { op: "add", f: sphere(...bindPoint(s, 0.072, 0.003), isCoat ? 0.026 : 0.0235), k: 0.004, group: shoulder, bone: elbow, color: isPajamas || isCoat ? p.trim : foreColor },
+        { op: "add", f: sphere(...bindPoint(s, 0.072, 0.003), isHanbok ? 0.024 : isCoat ? 0.026 : 0.0235), k: 0.004, group: shoulder, bone: elbow, color: isPajamas || isCoat ? p.trim : foreColor },
       );
     }
     ops.push(

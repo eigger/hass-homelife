@@ -9,6 +9,7 @@ import { PARTY_KINDS, buildParty, buildPuzzle } from "./party.js";
 import { TREAT_KINDS, buildTreat } from "./treats.js";
 import { KIMJANG_KINDS, buildKimjang } from "./kimjang.js";
 import { PYEONGSANG, buildPyeongsang } from "./pyeongsang.js";
+import { HOLIDAY_TABLE, buildHolidayTable } from "./holiday.js";
 import { UPKEEP_KINDS, buildUpkeep } from "./upkeep.js";
 import { PET_CARE_KINDS, buildPetCare } from "./pet-care.js";
 import { addCell } from "./chore-props.js";
@@ -65,6 +66,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   ...TREAT_KINDS,
   ...KIMJANG_KINDS,
   PYEONGSANG,
+  HOLIDAY_TABLE,
   ...UPKEEP_KINDS,
   ...PET_CARE_KINDS,
   "cat_tree",
@@ -2313,6 +2315,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (PASTIME_KINDS.includes(kind)) return buildPastime(ctx, g, kind, targetW, targetD);
   if (KIMJANG_KINDS.includes(kind)) return buildKimjang(ctx, g, kind, targetW, targetD);
   if (kind === PYEONGSANG) return buildPyeongsang(ctx, g, targetW, targetD);
+  if (kind === HOLIDAY_TABLE) return buildHolidayTable(ctx, g, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
   if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);
   if (PET_CARE_KINDS.includes(kind)) return buildPetCare(ctx, g, kind, targetW, targetD);
