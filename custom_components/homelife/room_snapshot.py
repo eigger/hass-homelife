@@ -451,6 +451,9 @@ HUMAN_LEISURE_SCHEDULE = {
         32: "headphones",
         33: "headphones_groove",
     },
+    "ice_cream_freezer": {15: "pick_ice_cream", 16: "ice_cream"},
+    "blender": {46: "blend", 47: "juice"},
+    "food_waste_bin": {11: "scrape_plate", 36: "scrape_plate"},
 }
 # Weather that hides the stars. Unknown weather counts as a clear sky.
 STARLESS_WEATHER = (
@@ -467,11 +470,21 @@ def _stars_out(hour: int, weather: str | None) -> bool:
     return (hour >= 20 or hour < 5) and weather not in STARLESS_WEATHER
 
 
-def _occasional_leisure(items, seats, member, slot, schedule, *, stars=False):
+ICE_CREAM_CELSIUS = 26.0
+
+
+def _ice_cream_weather(month: int, reading) -> bool:
+    """Whether a room is hot enough for ice cream; the season decides without a sensor."""
+    if reading is not None and reading.valid and not reading.is_stale():
+        return reading.value >= ICE_CREAM_CELSIUS
+    return 6 <= month <= 9
+
+
+def _occasional_leisure(items, seats, member, slot, schedule, *, closed=()):
     """Choose an available object and its scheduled leisure step."""
     phase = (slot + sum(ord(ch) for ch in member.id)) % 53
     for kind, phases in schedule.items():
-        if phase in phases and (stars or kind != "telescope"):
+        if phase in phases and kind not in closed:
             item = next(
                 (i for i in items if i.kind == kind and not seats.full(i, member.id)),
                 None,
@@ -3111,17 +3124,26 @@ class SnapshotMixin:
                         leisure_step = "open_shade" if hour == 7 else "close_shade"
                         break
                 if leisure_item is None and activity != "laundry":
+                    closed = set()
+                    if not _stars_out(hour, weather):
+                        closed.add("telescope")
+                    if not _ice_cream_weather(
+                        local_clock.month, temp_readings.get(current_room_id)
+                    ):
+                        closed.add("ice_cream_freezer")
                     leisure_item, leisure_step = _occasional_leisure(
                         room_items,
                         seats,
                         member,
                         slot_base,
                         HUMAN_LEISURE_SCHEDULE,
-                        stars=_stars_out(hour, weather),
+                        closed=closed,
                     )
                 if leisure_item is not None:
                     activity = (
-                        "rest" if leisure_step in ("rest", "shoes", "bag") else "play"
+                        "rest"
+                        if leisure_step in ("rest", "shoes", "bag", "scrape_plate")
+                        else "play"
                     )
                     if chore or leisure_item.kind in housework.SHADES:
                         activity = "rest"
@@ -4253,6 +4275,9 @@ class SnapshotMixin:
                         "telescope",
                         "camera",
                         "headphone_stand",
+                        "ice_cream_freezer",
+                        "blender",
+                        "food_waste_bin",
                     )
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,

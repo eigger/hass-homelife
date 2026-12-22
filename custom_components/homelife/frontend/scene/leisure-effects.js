@@ -3,6 +3,7 @@ import { resetStation, workTime } from "./work-motion.js";
 import { animateHobby } from "./hobby.js";
 import { animatePastime, sharedPastimeStep } from "./pastimes.js";
 import { animateParty, partySinging } from "./party.js";
+import { animateTreat } from "./treats.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
@@ -133,7 +134,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
       if (motion && partySinging(data.party, users)) (musicRooms ??= new Set()).add(users[0].currentRoomId);
       continue;
     }
-    if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.pastime || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
+    if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.pastime || data.treat || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
     let resident = null;
     for (const candidate of renderer.residentGroups.values()) {
       if ((!candidate.walk || (data.tool && candidate.householdStep !== "take_tool")) && (candidate.householdId === id || candidate.exerciseId === id)) {
@@ -160,6 +161,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     }
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.pastime) animatePastime(data.pastime, active ?? sharedPastimeStep(data.pastime, id, renderer.residentGroups.values()), time, motion);
+    if (data.treat) animateTreat(data.treat, active, time, motion);
     if (data.trashLid) data.trashLid.rotation.z = active === "bag" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;
     // The pair on the floor is the one being put on.

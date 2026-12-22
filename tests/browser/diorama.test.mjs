@@ -2388,6 +2388,11 @@ test("the panel and card place residents at their leisure objects and release th
       [
         ["camera", [16, 18], "person_casual", "play", {"household_step":"take_photo"}],
         ["headphone_stand", [10, 10], "person_active", "play", {"household_step":"headphones"}],
+        ["ice_cream_freezer", [20, 14], "person_relaxed", "play", {"household_step":"ice_cream"}],
+      ],
+      [
+        ["blender", [14, 12], "person_casual", "play", {"household_step":"blend"}],
+        ["food_waste_bin", [8, 8], "person_active", "rest", {"household_step":"scrape_plate"}],
       ],
     ];
     for (const batch of scenes) {

@@ -88,6 +88,10 @@ export const USE_BEATS = {
   belt: { wave: 2.8, arm0: 0.3, head: 0.08, spine: 0.05 },
   beat: { wave: 5.6, armZ: 0.14, head: 0.04, spine: 0.02 },
   bow: { pulse: true, spine: 0.62, head: 0.22 },
+  lick: { wave: 4, head: 0.07, prop: 0.05 },
+  whirr: { wave: 9, arm: 0.06, elbow: 0.2, spine: 0.02, head: 0.03 },
+  slurp: { wave: 2, head: 0.03, spine: 0.02 },
+  scrape: { wave: 6, arm1: 0.1, elbow1: 0.18, prop: 0.1, head: 0.02 },
   sway: { wave: 3, arm0: 0.2, elbow0: 0.25, head: 0.09, spine: 0.04 },
 };
 
@@ -670,6 +674,43 @@ export const POSES = {
     cycle: { beats: [["dance", 3.4], ["hold", 0.4]] },
     glad: true,
     simple: simple(0.05, both(-0.9), both(0.4), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8], prop: { at: [0, 0.18, 0.18] } }),
+  },
+  // Treats: a hand down in the freezer while the other rests on its edge, licking a cone; one hand on
+  // the blender's lid and the other on its button, juice through a straw; a plate scraped into the bin.
+  household_pick_ice_cream: {
+    pose: pose([0.36, 0, 0], [0.2, 0.12, 0], [[-0.8, -0.05], [-0.9, 0]], [-0.5, -0.4]),
+    reach: [{ hand: 1, on: "furniture", contact: "tub", at: [0.04, 0.24, 0.16], spread: 0.03 }, { hand: 0, on: "furniture", contact: "edge", at: [-0.07, 0.26, 0.1], spread: 0 }],
+    cycle: { beats: [["reach", 0.8], ["rummage", 1.6], ["settle", 0.8], ["hold", 1]] },
+    simple: simple(0.3, [-0.9, -1.3], [0, 0.2], { rate: 3, busy: true }),
+  },
+  household_ice_cream: {
+    pose: pose([0, 0, 0], [0.02, 0, -0.1], [[-0.15, 0.05], [-1.3, 0]], [-0.25, -1.3]),
+    prop: { hand: 1, upright: true, offset: [0, 0.008, 0.045] },
+    reach: [{ hand: 1, on: "self", at: [0.055, 0.19, 0.15] }],
+    cycle: { beats: [["reach", 0.7], ["lick", 1.8], ["settle", 0.7], ["hold", 1]] },
+    glad: true,
+    simple: simple(0, [-0.2, -1.5], [0, 0.12], { rate: 3, busy: true, prop: { at: [0, 0.17, 0.16] } }),
+  },
+  household_blend: {
+    pose: pose([0.1, 0, 0], [0.16, 0, -0.08], [[-1.0, 0], [-1.2, 0]], [-0.6, -0.5]),
+    reach: [{ hand: 1, on: "furniture", contact: "lid", at: [0.02, 0.35, 0.14] }, { hand: 0, on: "furniture", contact: "button", at: [-0.03, 0.23, 0.1] }],
+    cycle: { beats: [["whirr", 2.6], ["hold", 0.7]] },
+    simple: simple(0.16, [-1.0, -1.4], both(0.04), { rate: 17, busy: true }),
+  },
+  household_juice: {
+    pose: pose([-0.04, 0, 0.03], [0.14, 0, 0.18], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.205, 0.14], lowered: [0, 0.165, 0.14] },
+    reach: [{ hand: 1, on: "prop", at: [0.03, -0.008, 0] }, { hand: 0, on: "prop", at: [-0.03, -0.008, 0] }],
+    cycle: { beats: [["reach", 0.8], ["slurp", 1.8], ["settle", 0.8], ["hold", 1.2]] },
+    glad: true,
+    simple: simple(0.12, both(-1.1), both(0.08), { rate: 2, busy: true, prop: { at: [0, 0.17, 0.16] } }),
+  },
+  household_scrape_plate: {
+    pose: pose([0.2, 0, 0], [0.34, -0.1, 0.16], [[-0.7, 0], [-0.45, 0.05]], [-0.5, -0.5]),
+    prop: { hand: null, offset: [-0.02, 0.19, 0.15], rotation: [0.5, 0, -0.35] },
+    reach: [{ hand: 0, on: "prop", at: [-0.046, 0, 0] }, { hand: 1, on: "prop", at: [0.03, 0.022, 0] }],
+    cycle: { beats: [["reach", 0.5], ["scrape", 1.8], ["settle", 0.5], ["hold", 0.6]] },
+    simple: simple(0.32, [-1.0, -1.1], [0, 0.22], { rate: 6, busy: true, prop: { at: [0, 0.18, 0.15], turn: [0.5, 0, 0] } }),
   },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
