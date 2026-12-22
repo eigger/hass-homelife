@@ -224,3 +224,22 @@ def test_a_home_without_one_is_as_before(hass, monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(room_snapshot, "SHARED_WINDOWS", windows)
             assert _evaluate(old, now, update_plan=True) == after
+
+
+def test_nobody_eats_twice_in_a_row(hass):
+    """A dining table in the same room takes turns with the floor table."""
+    runtime = _runtime(hass, friends(), kinds=(*KINDS, "dining_table"))
+    meals = []
+    start = int(at() // TICK) // 53
+    for cycle in range(start, start + 8):
+        for tick in (START + 1, 53):
+            now = (cycle * 53 + tick) * TICK
+            for who in runtime.apartment.residents.values():
+                who.energy = who.hunger = who.fun = 90
+                who.planned_activity = "sit"
+            if found := steps(_evaluate(runtime, now, update_plan=True)):
+                meals.append((cycle, found[0]))
+    kinds = [step for _, step in meals]
+    assert {"stew_eat", "pork_feed", "meal"} == set(kinds)
+    # One meal each time, whichever table it is at.
+    assert [cycle for cycle, _ in meals] == list(range(start, start + 8))

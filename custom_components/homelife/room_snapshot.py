@@ -686,6 +686,7 @@ FLOOR_MEALS = (
     ),
 )
 FLOOR_TIDY = ("floor_clear", "floor_wipe")
+MEAL_TABLES = frozenset({"dining_table", "floor_table"})
 # What is watched from the seats of the room instead of having its own.
 SCREEN_KINDS = ("game_console", "home_theater")
 # Furniture kinds with more than one seat. Every other kind has a single place.
@@ -1141,6 +1142,12 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
     phase = tick - SHARED_WINDOWS[kind][0]
     for room in {v["current_room_id"] for _, v in candidates}:
         items = [i for i in home.furniture.values() if i.room_id == room]
+        if kind in MEAL_TABLES and {i.kind for i in items} >= MEAL_TABLES:
+            # The dining table comes right after the floor table. Nobody eats twice in a
+            # row: they take turns, two cycles each so that both dishes are cooked.
+            floor_turn = (cycle - (kind == "dining_table")) // 2 % 2 == 0
+            if floor_turn != (kind == "floor_table"):
+                continue
         people = [(m, v) for m, v in candidates if v["current_room_id"] == room]
         pair = next(
             (
