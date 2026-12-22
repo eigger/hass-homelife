@@ -2,6 +2,7 @@
 // that move while they work. The poses are in pose-table.js, the drawer of the refrigerator moves
 // with the hands in work-motion.js.
 import * as THREE from "../vendor/three.module.min.js";
+import { stepSeconds } from "./step-clock.js";
 import { POSES, beatAt } from "./pose-table.js";
 
 export const KIMJANG_KINDS = ["kimjang_mat", "kimchi_fridge"];
@@ -171,10 +172,10 @@ function animateMat(data, id, users, residents, time, motion) {
   // The step of the two; the one with the box may be on the way to the refrigerator.
   const shown = users.find((info) => info.sharedStep !== "kimjang_store")?.sharedStep ?? null;
   const step = shown === "kimjang_season" ? "kimjang_salt" : shown === "kimjang_taste" ? "kimjang_feed" : shown;
-  if (data.step !== step) { data.step = step; data.since = time; }
+  const seconds = stepSeconds(data, step, time, motion);
   data.work.visible = Boolean(step);
   if (!step) return;
-  const spent = motion ? Math.max(0, time - data.since) : 1e9;
+  const spent = seconds ?? 1e9;
   const is = (name) => step === `kimjang_${name}`;
   const salting = is("salt"), rubbing = is("rub"), feeding = is("feed"), packing = is("pack"), tidying = is("tidy");
   // Washed up at the end: the tub upside down with the other two on it.

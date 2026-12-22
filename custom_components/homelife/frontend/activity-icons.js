@@ -4,14 +4,14 @@ import { overlayRect, thoughtPosition } from "./render-policy.js";
 const icons = new Map();
 for (const [icon, activities] of Object.entries({
   drop: "wash wash_dishes shower bathe refill_water empty_tank water_plant household_water",
-  bowl: "refill_bowl eat_bowl snack shared_meal household_pick_ice_cream household_ice_cream household_scrape_plate shared_kimjang_feed shared_kimjang_taste pet_care_wait_meal pet_care_feed",
+  bowl: "refill_bowl eat_bowl snack shared_meal household_pick_ice_cream household_ice_cream household_scrape_plate shared_kimjang_feed shared_kimjang_taste shared_pyeongsang_slice shared_pyeongsang_wait shared_pyeongsang_eat shared_pyeongsang_tidy pet_care_wait_meal pet_care_feed",
   shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit household_cut_cloth household_sew household_show_sewing household_lay_shirt household_iron household_show_shirt",
   pot: "cook peek_fridge shared_kimjang_salt shared_kimjang_season shared_kimjang_rub shared_kimjang_pack shared_kimjang_store shared_kimjang_tidy",
   cup: "coffee drink shared_tea household_blend household_juice",
   display: "computer tv shared_console shared_popcorn shared_popcorn_share shared_popcorn_take shared_movie shared_movie_laugh shared_movie_scare shared_movie_clap",
   camera: "household_frame_shot household_take_photo household_check_photo shared_booth_pose shared_booth_heart shared_booth_print shared_booth_look",
   note: "music household_music household_piano household_guitar household_headphones_pick household_headphones household_headphones_groove shared_karaoke_sing shared_karaoke_clap shared_karaoke_duet shared_karaoke_bow",
-  moon: "nap sleep doze",
+  moon: "nap sleep doze shared_pyeongsang_nap shared_pyeongsang_lull",
   journal: "read create household_paint household_comic household_comic_laugh look_calendar",
 })) {
   for (const activity of activities.split(" ")) icons.set(activity, icon);

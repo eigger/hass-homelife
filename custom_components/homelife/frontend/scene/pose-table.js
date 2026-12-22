@@ -105,6 +105,12 @@ export const USE_BEATS = {
   lean_in: { pulse: true, spine: 0.4, tilt: 0.4, head: -0.78 },
   savor: { wave: 5, head: 0.1, armZ: 0.05, spine: 0.02 },
   press_in: { wave: 5, spine: 0.03, lift: -0.006, head: 0.03 },
+  saw: { wave: 7, arm1: 0.1, elbow1: 0.16, spine: 0.02, head: 0.02 },
+  breeze: { wave: 6, prop: 0.5, arm1: 0.07, elbow1: 0.17, head: 0.02 },
+  waft: { wave: 3, prop: 0.45, arm1: 0.07, elbow1: 0.15, head: 0.03 },
+  munch: { wave: 7, head: 0.06, spine: 0.015 },
+  bask: { wave: 1.7, head: 0.14, spine: 0.04, armZ: 0.03 },
+  jiggle: { wave: 5, prop: 0.07, lift: 0.006, head: 0.03 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -861,6 +867,68 @@ export const POSES = {
     reach: [{ hand: 1, on: "prop", at: [0.06, 0.03, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.03, 0] }],
     cycle: { beats: [["reach", 1.1], ["press_in", 1.3], ["settle", 1], ["hold", 0.6]] },
     simple: simple(0.24, both(-1.2), both(0.06), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.15], move: [0, 0.015, 0] } }),
+  },
+  // The pyeongsang, kneeling across from each other (O-12): a watermelon cut by one while the other
+  // fans the heat away and peeks at it, a slice each (on one clock, so they look up at each other
+  // together), a friend fanned who basks in it, a sleeper fanned slowly; then a good stretch while
+  // the friend gathers up the tray.
+  shared_pyeongsang_slice: {
+    pose: pose([0.14, 0, 0], [0.3, 0, 0], [[-0.8, 0], [-0.9, 0]], [-0.5, -0.7], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, 0, 0.02], rotation: [0.25, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.2, 0.1] }, { hand: 0, on: "self", at: [-0.05, 0.19, 0.11] }],
+    cycle: { beats: [["reach", 0.5], ["saw", 3], ["look_up", 1.2], ["settle", 0.5], ["hold", 0.4]] },
+    simple: simple(0.3, [-0.9, -1.3], [0, 0.2], { rate: 7, busy: true, prop: { at: [0.05, 0.17, 0.12] } }),
+  },
+  shared_pyeongsang_wait: {
+    pose: pose([0, 0, 0], [0.04, 0, 0.05], [[-0.35, 0], [-1.2, 0.1]], [-0.6, -1.2], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [-0.3, -0.5, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.085, 0.2, 0.125] }],
+    upright: true,
+    cycle: { beats: [["breeze", 2.8], ["crane", 1.4], ["hold", 0.4]] },
+    simple: simple(0.04, [-0.4, -1.5], [0, 0.2], { rate: 6, busy: true, prop: { at: [0.07, 0.19, 0.15] } }),
+  },
+  shared_pyeongsang_eat: {
+    pose: pose([0.08, 0, 0], [0.12, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.196, 0.128], lowered: [0, 0.165, 0.14], rotation: [-0.6, 0, 0] },
+    reach: [{ hand: 1, on: "prop", at: [0.042, -0.008, 0] }, { hand: 0, on: "prop", at: [-0.042, -0.008, 0] }],
+    cycle: { beats: [["reach", 0.7], ["munch", 2], ["settle", 0.7], ["look_up", 1.1], ["hold", 0.6]] },
+    together: true,
+    glad: true,
+    simple: simple(0.1, both(-1.1), both(0.08), { rate: 5, busy: true, prop: { at: [0, 0.17, 0.15] } }),
+  },
+  shared_pyeongsang_fan: {
+    pose: pose([0.08, 0, 0], [0.02, 0, -0.04], [[-0.5, 0], [-1.3, 0]], [-0.6, -0.5], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [0.75, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.07, 0.165, 0.175] }],
+    cycle: { beats: [["breeze", 3.6], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(0.02, [-0.5, -1.4], [0, 0.2], { rate: 6, busy: true, prop: { at: [0.05, 0.19, 0.18] } }),
+  },
+  shared_pyeongsang_cool: {
+    pose: pose([-0.05, 0, 0], [-0.14, 0, 0.06], [[-0.45, 0], [-0.45, 0]], [-0.7, -0.7], { kneel: true }),
+    cycle: { beats: [["bask", 3.7], ["savor", 1.2], ["hold", 0.5]] },
+    glad: true,
+    simple: simple(-0.12, both(-0.5), both(0.06), { rate: 1.7, busy: true, sway: [0.05, 1.7] }),
+  },
+  shared_pyeongsang_nap: { simple: simple(0, both(0), both(0)) },
+  shared_pyeongsang_lull: {
+    pose: pose([0.12, 0, 0], [0.26, 0, 0.06], [[-0.4, 0], [-1.1, 0]], [-0.6, -0.5], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [0.8, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.17, 0.17] }],
+    cycle: { beats: [["waft", 5.2], ["hold", 0.9]] },
+    simple: simple(0.26, [-0.4, -1.2], [0, 0.18], { rate: 3, busy: true, prop: { at: [0.05, 0.17, 0.18] } }),
+  },
+  shared_pyeongsang_stretch: {
+    pose: pose([-0.08, 0, 0], [-0.16, 0, 0], [[-2.6, -0.3], [-2.6, 0.3]], [-0.6, -0.6], { kneel: true }),
+    cycle: { beats: [["yawn", 2.4], ["sway", 1.8], ["hold", 0.8]] },
+    simple: simple(-0.15, both(-2.4), sides(0.12)),
+  },
+  shared_pyeongsang_tidy: {
+    pose: pose([0.1, 0, 0], [0.22, 0, 0], [[-0.55, 0], [-0.55, 0]], [-1.1, -1.1], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.185, 0.16], lowered: [0, 0.14, 0.16] },
+    reach: [{ hand: 1, on: "prop", at: [0.088, 0.004, -0.015] }, { hand: 0, on: "prop", at: [-0.088, 0.004, -0.015] }],
+    cycle: { beats: [["reach", 1], ["jiggle", 1.6], ["look_up", 1.2], ["settle", 0.8], ["hold", 0.4]] },
+    simple: simple(0.22, both(-1.1), both(0.06), { rate: 5, busy: true, prop: { at: [0, 0.17, 0.16], move: [0, 0.01, 0] } }),
   },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {

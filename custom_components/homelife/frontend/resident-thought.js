@@ -127,6 +127,8 @@ export function residentThought(member) {
   if (!member) return null;
   // The backend decides how a resident feels and copes; nothing is derived from temperature here.
   if (member.coping?.kind) return `coping_${member.coping.kind}`;
+  // On the bench they have cooled off as well as they could; the breeze is what they think of.
+  if (member.shared_step?.startsWith("pyeongsang_")) return sharedKey(member);
   if (member.comfort === "cold" || activeDiscomfort(member, "cold")) return "cold";
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";

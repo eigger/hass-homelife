@@ -2783,6 +2783,65 @@ test("kimjang shows its props and pair on panel and card and clears them away", 
   }
 });
 
+test("the pyeongsang shows its props and nap on panel and card and clears them away", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes.pyeongsang = [40, 30];
+      world.furniture = [{ id: "bench", kind: "pyeongsang", room_id: "home", x: 50, y: 65 }];
+      window.show = (steps) => {
+        world.residents = [0, 1].map((i) => ({ id: "friend" + i, name: "Friend " + i, kind: "person_casual", color: "#99cbe4", current_room_id: "home",
+          player: { bond: 0, can_interact: true }, ...(steps
+            ? { activity: ["nap", "stretch"].includes(steps[i]) ? "rest" : "play", x: 50, y: 65, furniture_id: "bench", furniture_kind: "pyeongsang", seat_index: i,
+              shared_step: "pyeongsang_" + steps[i], shared_id: "bench", shared_peer_id: "friend" + (1 - i) }
+            : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
+        window.fixture.publish();
+      };
+      window.both = (check) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const friends = [0, 1].map((i) => renderer.residentGroups.get("friend" + i));
+        if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
+        const bench = renderer.furnitureGroups.get("bench").group;
+        return check({ friends, rigs: friends.map((friend) => friend.group.userData.rig), bench, data: bench.userData.pyeongsang });
+      });
+    });
+    const show = (steps) => page.evaluate((steps) => window.show(steps), steps);
+    for (const [steps, part] of [[["slice", "wait"], "melon"], [["eat", "eat"], "tray"], [["fan", "cool"], "tray"]]) {
+      await show(steps);
+      await page.waitForFunction(({ steps, part }) => window.both(({ friends, rigs, data }) => friends.every((friend, i) => friend.sitting && friend.sharedStep === "pyeongsang_" + steps[i])
+        && Math.cos(friends[0].finalRotation - friends[1].finalRotation) < -0.99 && data.work.visible && data[part].visible && !data.pillow.visible
+        && rigs.every((rig) => rig.knees.every((knee) => knee.rotation.x > 2))), { steps, part }, { timeout: 8000 });
+    }
+    // One lies down on the bench beside the friend, who fans on, and sits up again.
+    await show(["nap", "lull"]);
+    await page.waitForFunction(() => window.both(({ friends, rigs, bench, data }) => friends[0].sleeping && !friends[0].sitting && friends[0].furnitureId === "bench"
+      && friends[0].group.rotation.x < -1 && friends[0].group.position.y > data.top && friends[1].sitting && rigs[1].prop?.visible && data.pillow.visible
+      && Math.hypot(friends[0].group.position.x - bench.position.x, friends[0].group.position.z - bench.position.z) < 0.75), null, { timeout: 8000 });
+    await show(["stretch", "tidy"]);
+    await page.waitForFunction(() => window.both(({ friends, rigs, data }) => friends.every((friend) => friend.sitting && !friend.sleeping)
+      && Math.abs(friends[0].group.rotation.x) < 0.01 && !data.tray.visible && rigs[1].prop?.visible), null, { timeout: 8000 });
+    await show(null);
+    await page.waitForFunction(() => window.both(({ friends, rigs, data }) => friends.every((friend) => !friend.sharedStep && !friend.sitting && !friend.sleeping)
+      && rigs.every((rig) => !rig.prop) && !data.work.visible), null, { timeout: 8000 });
+    // Called away in the middle of the nap.
+    await show(["nap", "lull"]);
+    await page.waitForFunction(() => window.both(({ friends }) => friends[0].sleeping), null, { timeout: 8000 });
+    await show(null);
+    await page.waitForFunction(() => window.both(({ friends, data }) => friends.every((friend) => !friend.sleeping && friend.group.position.y < 0.1) && !data.work.visible), null, { timeout: 8000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("Mori notices the viewer on the sofa before a separate local selection", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
