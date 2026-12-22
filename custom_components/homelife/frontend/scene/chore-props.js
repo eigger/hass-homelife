@@ -12,7 +12,12 @@ export const CHORES = {
   water_plant: "water", household_water: "water", refill_bowl: "feed", household_feed_fish: "fish",
   household_paint: "paint", household_guitar: "guitar", household_shoes: "shoes", household_bag: "bag",
   exercise_rest: "wipe", load_dishwasher: "dishes", unload_dishes: "dishes",
+  check_mail: "mail", check_batteries: "battery", household_collect: "collect",
+  household_choose_outfit: "outfit", household_clean_tank: "scrub",
 };
+
+// The step that brings the hands up to a piece of furniture made for taller people.
+export const STOOLS = { household_feed_fish: 0.2, household_clean_tank: 0.12, check_mail: 0.12, check_batteries: 0.2 };
 
 const cylinder = (top, bottom, height, sides = 12) => new THREE.CylinderGeometry(top, bottom, height, sides);
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -44,6 +49,40 @@ function bits(prop, color, size) {
   group.visible = false;
   prop.add(group);
   prop.userData.bits = group;
+}
+
+// A little shirt on a hanger, its middle at the origin and its front toward +z. The hands hold it by
+// a shoulder. The wardrobe hangs the same one at the resident's scale.
+export const OUTFITS = ["#e2788c", "#4f8fc0"];
+export function addShirt(group, color, scale = 1) {
+  const cloth = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+  const trim = new THREE.MeshStandardMaterial({ color: "#fff2d8", roughness: 0.85 });
+  const put = (geometry, material, x, y, z, turn = 0) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x * scale, y * scale, z * scale);
+    mesh.scale.setScalar(scale);
+    mesh.rotation.z = turn;
+    mesh.castShadow = true;
+    group.add(mesh);
+  };
+  put(box(0.066, 0.076, 0.013), cloth, 0, -0.004, 0);
+  for (const side of [-1, 1]) put(box(0.026, 0.044, 0.012), cloth, side * 0.04, 0.012, 0, side * 0.5);
+  put(box(0.024, 0.007, 0.0145), trim, 0, 0.032, 0);
+  put(box(0.067, 0.008, 0.0145), trim, 0, -0.03, 0);
+  put(cylinder(0.002, 0.002, 0.014, 6), trim, 0, 0.041, 0);
+}
+
+// A battery that stands upright, its middle at the origin.
+export function addCell(group, scale = 1) {
+  const put = (geometry, color, y) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
+    mesh.position.y = y * scale;
+    mesh.scale.setScalar(scale);
+    group.add(mesh);
+  };
+  put(cylinder(0.013, 0.013, 0.034, 12), "#45a06b", -0.007);
+  put(cylinder(0.0132, 0.0132, 0.014, 12), "#e9c46a", 0.014);
+  put(cylinder(0.005, 0.005, 0.006, 8), "#c9d0d4", 0.024);
 }
 
 const CLOTHES = ["#75b7cb", "#f9e2bd", "#ef9d80"];
@@ -175,6 +214,30 @@ export function addChoreParts(rig, prop, activity, id) {
     bag(ball(0.055), "#56636a", 0, -0.095, 0);
     bag(cylinder(0.009, 0.034, 0.066, 10), "#56636a", 0, -0.028, 0);
     bag(new THREE.TorusGeometry(0.011, 0.004, 6, 12), "#ffcf57", 0, -0.006, 0, Math.PI / 2);
+  } else if (chore === "mail") {
+    const letter = add("letter", { grips: [[-0.031, -0.012, 0], [0.031, -0.012, 0]] });
+    letter(box(0.07, 0.046, 0.003), "#fff6e2");
+    // The address on the side of the reader.
+    letter(box(0.011, 0.013, 0.001), "#4f86b5", -0.026, 0.013, -0.002);
+    for (const y of [0.002, -0.008]) letter(box(0.034, 0.003, 0.001), "#8b7355", 0.004, y, -0.002);
+  } else if (chore === "battery") {
+    add("cell", { grip: [0.016, -0.004, -0.006] });
+    addCell(prop.userData.parts.cell, 0.9);
+  } else if (chore === "collect") {
+    // The two folded pieces of the basket, in the arms with a corner hanging out.
+    const bundle = add("bundle", { grips: [[-0.066, -0.004, -0.028], [0.066, -0.004, -0.028]] });
+    bundle(box(0.13, 0.024, 0.088), "#75b7cb", 0, -0.009, 0);
+    bundle(box(0.124, 0.024, 0.084), "#ef9d80", 0, 0.013, 0);
+    bundle(box(0.034, 0.04, 0.012), "#ef9d80", 0.028, -0.008, 0.045, 0.12);
+  } else if (chore === "outfit") {
+    for (const [hand, name] of ["left", "right"].entries()) {
+      add(name, { grip: [hand ? 0.03 : -0.03, 0.034, 0] });
+      addShirt(prop.userData.parts[name], OUTFITS[hand]);
+    }
+  } else if (chore === "scrub") {
+    const sponge = add("sponge", { grip: [0, 0, -0.012] });
+    sponge(box(0.05, 0.036, 0.013), "#f6d865");
+    sponge(box(0.05, 0.036, 0.006), "#5ba37b", 0, 0, 0.0085);
   } else if (chore === "wipe") {
     const towel = add("towel", { grip: [0.006, -0.026, 0.004] });
     towel(box(0.05, 0.074, 0.012), "#fff6e2");

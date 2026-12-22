@@ -3775,6 +3775,76 @@ test("appliances open for the hands, stay shut while they run and are watched", 
   }
 });
 
+test("mailbox, battery drawer and wardrobe open for the hands, and the tank and basket are used", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const act = async (kind, size, extra, seconds) => {
+      await page.evaluate(([kind, size, extra]) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 30 }];
+        world.furniture_sizes[kind] = size;
+        world.residents = [{ id: `${kind}-user`, name: "Dae", kind: "person_casual", color: "#99cbe4", current_room_id: "home",
+          furniture_id: kind, furniture_kind: kind, x: 50, y: 56, player: { bond: 0, can_interact: true }, ...extra }];
+        window.fixture.publish();
+      }, [kind, size, extra]);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.getAssetProgress().pending === 0);
+      await settled(page, `${kind}-user`);
+      return page.evaluate(([kind, seconds]) => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(`${kind}-user`), rig = actor.group.userData.rig;
+        actor.idlePhase = 0;
+        const { mailbox, battery, wardrobe, tank } = r.furnitureGroups.get(kind).group.userData.contacts;
+        const place = node => node.getWorldPosition(actor.group.position.clone());
+        // The first frame starts a full cycle.
+        return [0, ...seconds].map(second => {
+          r.render((1200 + second) * 1000, 0.016, true);
+          r.render((1200 + second) * 1000 + 1, 0.001, true);
+          r.scene.updateMatrixWorld(true);
+          const parts = rig.prop?.userData.parts;
+          const door = mailbox?.door ?? wardrobe?.doors[0];
+          return {
+            door: door && Math.abs(door.rotation.y), drawer: battery && battery.drawer.position.z - battery.in,
+            held: Object.values(parts ?? {}).filter(part => part.visible).length,
+            left: battery?.cells.filter(cell => cell.visible).length ?? wardrobe?.outfits.filter(shirt => shirt.visible).length,
+            // Also true on the GLB body, which is scaled apart from the built door.
+            gap: mailbox && place(rig.hands[0]).distanceTo(mailbox.door.localToWorld(actor.group.position.clone().set(...mailbox.knob))),
+            sponge: tank && parts?.sponge && place(parts.sponge).toArray(), lean: rig.spine.rotation.x, yaw: rig.head.rotation.y,
+          };
+        }).slice(1);
+      }, [kind, seconds]);
+    };
+    const mail = await act("mailbox", [10, 10], { activity: "check_mail" }, [0.02, 1.6, 2.5, 4.8, 5.8]);
+    assert.ok(mail[0].door < 0.05 && mail[1].door > 1.8 && !mail[1].held && mail[2].held === 1 && mail[4].door < 0.01, JSON.stringify(mail));
+    assert.ok(mail[3].gap < 0.16, JSON.stringify(mail));
+    const battery = await act("battery_box", [12, 10], { activity: "check_batteries" }, [0.02, 1.6, 2.8, 4.4, 5.95]);
+    assert.ok(battery[0].drawer < 0.001 && battery[2].drawer > 0.03 && battery[4].drawer < 0.005, JSON.stringify(battery));
+    assert.deepEqual(battery.map(({ left }) => left), [3, 3, 2, 3, 3]);
+    const step = household_step => ({ activity: "household", household_step });
+    const outfit = await act("wardrobe", [18, 12], step("choose_outfit"), [0.02, 1.4, 3, 10, 12]);
+    assert.ok(outfit[0].door < 0.05 && outfit[1].door > 1.7 && outfit[2].held === 2 && outfit[4].door === 0 && outfit[4].held === 1, JSON.stringify(outfit));
+    const basket = await act("laundry_basket", [10, 10], step("collect"), [0.5, 3, 9]);
+    assert.ok(basket[1].held === 1 && basket[2].held === 1 && basket[0].lean > basket[2].lean, JSON.stringify(basket));
+    const glass = await act("aquarium", [18, 10], step("clean_tank"), [0.5, 1, 1.5, 2, 2.5, 3]);
+    const span = axis => Math.max(...glass.map(({ sponge }) => sponge[axis])) - Math.min(...glass.map(({ sponge }) => sponge[axis]));
+    assert.ok(Math.hypot(span(0), span(2)) > 0.04 && span(1) > 0.03, JSON.stringify(glass));
+    const fish = await act("aquarium", [18, 10], step("fish"), [1, 2, 3, 4, 5]);
+    const turns = fish.map(({ yaw }) => yaw);
+    assert.ok(fish.every(({ lean }) => lean > 0.15) && Math.max(...turns) - Math.min(...turns) > 0.05, JSON.stringify(fish));
+    const picture = await act("easel", [14, 10], step("admire"), [1.5, 4.5]);
+    assert.ok(picture[1].lean > picture[0].lean + 0.1, JSON.stringify(picture));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

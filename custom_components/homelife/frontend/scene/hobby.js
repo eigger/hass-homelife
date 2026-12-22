@@ -57,8 +57,9 @@ export function buildHobby(ctx, group, kind, w, d) {
     data.sun = new THREE.Mesh(new THREE.CircleGeometry(0.052, 16), ctx._stdMat("#ffa249", 0.8));
     data.sun.position.set(w * 0.22, 0.52, 0.075);
     group.add(data.sun);
+    // view: what somebody who admires the picture looks at (ACT-60).
     const canvas = data.canvas = { model: group, at: [0, 0.36, 0.075], width: w * 0.9, progress: 1, start: 0 };
-    group.userData.contacts = { canvas };
+    group.userData.contacts = { canvas, view: [0, 0.45, 0.075] };
   } else if (kind === "aquarium") {
     box(w, 0.23, d, 0, 0.115, 0, wood);
     box(w, 0.31, d * 0.84, 0, 0.385, -d * 0.08, "#6fb9c4");
@@ -82,7 +83,8 @@ export function buildHobby(ctx, group, kind, w, d) {
       return fish;
     });
     data.range = w * 0.32;
-    group.userData.contacts = { tank: { model: group, surface: [0, 0.545, d * 0.3], fish: data.fish[1] } };
+    group.userData.contacts = { tank: { model: group, surface: [0, 0.545, d * 0.3], fish: data.fish[1],
+      school: data.fish, glass: [0, 0.375, d * 0.36 + 0.041] } };
   } else {
     height = 0.39;
     box(w, 0.18, d, 0, 0.09, 0, "#bd7458");

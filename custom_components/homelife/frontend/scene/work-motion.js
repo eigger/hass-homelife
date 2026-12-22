@@ -253,6 +253,20 @@ export function resetStation(data) {
     rack.position.z = contacts.dishes.in;
     for (const plate of plates) plate.visible = false;
   }
+  if (contacts?.mailbox) {
+    contacts.mailbox.door.rotation.y = 0;
+    contacts.mailbox.letter.visible = false;
+  }
+  if (contacts?.battery) {
+    contacts.battery.drawer.position.z = contacts.battery.in;
+    contacts.battery.inside.visible = false;
+    for (const cell of contacts.battery.cells) cell.visible = true;
+  }
+  if (contacts?.wardrobe) {
+    for (const door of contacts.wardrobe.doors) door.rotation.y = 0;
+    contacts.wardrobe.inside.visible = false;
+    for (const shirt of contacts.wardrobe.outfits) shirt.visible = true;
+  }
   // The next user of a rack or a canvas starts over.
   if (contacts?.rack) contacts.rack.worker = null;
   if (contacts?.canvas) contacts.canvas.worker = null;

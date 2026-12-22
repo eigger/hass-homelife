@@ -203,8 +203,11 @@ function mountFloorLamp({ group, roles }) {
   }
 }
 
-function mountMailbox({ group, roles }) {
+function mountMailbox({ group, visual, roles }) {
   const flag = roles?.movable?.flag ?? null;
+  // The door was built on the same body, which the GLB scales to its own footprint.
+  const front = group.getObjectByName("mailbox-front");
+  if (front && visual) visual.add(front);
   const liveTarget = group.userData.liveTarget;
   if (!liveTarget?.setFlag) return;
   const prev = liveTarget.baseSetFlag ?? liveTarget.setFlag;

@@ -121,7 +121,12 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
       (musicRooms ??= new Set()).add(resident.currentRoomId);
     }
     if (data.tool) for (const part of data.tool) part.visible = !active || (active === "return_tool" && !resident.walk);
-    if (data.linen) for (const part of data.linen) part.visible = active !== "collect";
+    if (data.linen) {
+      // Clay people lift it out by hand; then it is in their arms.
+      const lifted = active === "collect" ? resident.group?.userData.rig?.prop?.userData : null;
+      const left = active !== "collect" || (lifted?.chore === "collect" && !lifted.taken);
+      for (const part of data.linen) part.visible = left;
+    }
     if (data.towels) {
       const progress = workProgress(data, active === "hang" ? resident : null, "household_hang", "hang", time, motion);
       const rack = data.contacts?.rack;

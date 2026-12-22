@@ -5,7 +5,7 @@ import { addGuitar } from "./hobby.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
-import { addChoreParts } from "./chore-props.js";
+import { addChoreParts, STOOLS } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, yieldToResident } from "../resident-traffic.js";
@@ -80,7 +80,7 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }, ctx = null) {
+export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -103,7 +103,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
   if (addChoreParts(rig, prop, activity, id)) {
-    if (activity === "household_feed_fish" && !rig.stool) addStool(rig, 0.2);
+    if (STOOLS[activity] && inPlace && !rig.stool) addStool(rig, STOOLS[activity]);
   } else if (mealKind) {
     addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
     prop.userData.dish = mealKind;
@@ -543,6 +543,8 @@ export class SceneCharacterMethods {
         || (["create", "admire"].includes(member.activity) && furniture?.kind === "desk")
         || (["load_dishwasher", "unload_dishes"].includes(member.activity) && furniture?.kind === "dishwasher")
         || (member.activity === "unload_laundry" && furniture?.kind === "washer")
+        || (member.activity === "check_mail" && furniture?.kind === "mailbox")
+        || (member.activity === "check_batteries" && furniture?.kind === "battery_box")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // The backend only knows the dock, so what depends on where the robot body is now is placed
       // here: a dog following it and a person helping it stand beside it, and a pet keeping away
@@ -706,7 +708,7 @@ export class SceneCharacterMethods {
       built.mealKind = validMeal ? member.meal_kind : null;
       built.filling = filling && validLeisure;
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal) && (!filling || validLeisure)) {
-        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this);
+        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this, validLeisure);
       }
       // Wiping off the sweat on the mat.
       if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
