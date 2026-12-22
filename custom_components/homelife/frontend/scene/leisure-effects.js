@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { resetStation, workTime } from "./work-motion.js";
 import { animateHobby } from "./hobby.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
 
@@ -7,6 +8,11 @@ export function updateTap(renderer, id, data, time, motion) {
     if (resident.walk || resident.furnitureId !== id) continue;
     const washing = resident.activity === "wash" && resident.washStep !== "dry";
     if (!washing && !(resident.activity === "toilet" && resident.toiletStep === "hands")) continue;
+    if (washing && data.contacts?.basin && (resident.washStep === "teeth" || resident.washStep === "face")) {
+      const t = workTime(time, resident.idlePhase);
+      data.setRunning(!motion || (resident.washStep === "teeth" ? t >= 4 : t < 1 || (t > 3 && t < 3.9)));
+      return;
+    }
     const cycle = POSES[poseKeyOf(resident.activity, resident)]?.cycle;
     if (cycle && (!motion || beatAt(cycle, time, resident.idlePhase).name !== "hold")) {
       data.setRunning(true);
@@ -38,6 +44,9 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
   let musicRooms;
   for (const [id, entry] of renderer.furnitureGroups ?? []) {
     const data = entry.group?.userData;
+    const working = data?.working;
+    if (working) data.working = false;
+    else if (data?.contacts) resetStation(data);
     if (data?.setRunning) updateTap(renderer, id, data, time, motion);
     if (data?.setLevel) {
       let feeder = null;
@@ -52,7 +61,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         data.setLevel((data.bowlLevel ?? 1) * (feeder ? progress : 1));
       }
     }
-    if (data?.toast || data?.waterStream) {
+    if ((!working && data?.toast) || data?.waterStream) {
       let user;
       for (const resident of renderer.residentGroups.values()) {
         if (!resident.walk && resident.furnitureId === id && (resident.filling || resident.mealKind === "toaster")) {

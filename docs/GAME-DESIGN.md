@@ -171,7 +171,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 10 | [디오라마 그래픽 GFX-01~04](GRAPHICS-DESIGN.md#first) | 완료. 반복 메시 최적화, 선택·호버 윤곽선, 계절과 햇살 입자, 조명·기기 빛무리. [성능 비교와 검증](GRAPHICS-DESIGN.md#gfx-results) |
 | 11 | [디오라마 그래픽 GFX-05~06](GRAPHICS-DESIGN.md#follow-up) | 완료. 비 오는 현관의 발자국, 디딤돌·우편함 접촉 음영과 창 방향에 맞춘 햇살. [측정과 검증](GRAPHICS-DESIGN.md#gfx-entry-results) 후 다음 작업은 8번의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)다. |
 | 12 | [디오라마 에셋 도입 AST-01~06](ASSETS-DESIGN.md) | 완료. 1차(AST-01~03, 37개/173.2 KB) 및 2차(AST-04~06, GLB 25종/586.4 KB, 전체 759.5 KB / 1.5 MB 예산 이내) 적용·독립 리뷰 완료. AST-06 13종(109→29 메시, `calls 335→256`, `tris 67,230→50,567`, 프런트엔드 391/391·Chromium 48/48). `sofa` 및 나머지 확장 후보는 프로시저럴 유지. 다음 전체 작업: 8번 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md) |
-| 13 | [주민 행동별 모션 ACT-01~46](RESIDENT-ACTION-DESIGN.md) | 1차 음료와 2차 식사 ACT-01~09 완료. 음식별 한입 동작, 두 손 운반과 좌석별 식탁 배치를 적용했다. 이 묶음의 다음 작업은 ACT-10 냉장고다. [구현 지시서](RESIDENT-ACTION-AGENT.md) |
+| 13 | [주민 행동별 모션 ACT-01~46](RESIDENT-ACTION-DESIGN.md) | 1~3차 ACT-01~18 구현. 음료·식사에 이어 조리 기기와 손동작, 설거지·세면·거울을 연결했다. 이 묶음의 다음 작업은 ACT-19 독서다. [구현 지시서](RESIDENT-ACTION-AGENT.md) |
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 

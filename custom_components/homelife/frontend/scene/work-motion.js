@@ -1,0 +1,282 @@
+import * as THREE from "../vendor/three.module.min.js";
+import { leanToward, reachArm } from "./arm-ik.js";
+import { attachProp } from "./character-rig.js";
+import { beatAt } from "./pose-table.js";
+
+// All positions below are in resident units unless a model contact supplies the frame.
+const target = new THREE.Vector3(), point = new THREE.Vector3(), offset = new THREE.Vector3();
+const cycle = { beats: [["work", 6]] };
+export function workTime(time, phase) {
+  return beatAt(cycle, time, phase).u * 6;
+}
+function ramp(t, start, end) {
+  const u = Math.max(0, Math.min(1, (t - start) / (end - start)));
+  return u * u * (3 - 2 * u);
+}
+const pulse = (t, a, b, c, d) => ramp(t, a, b) - ramp(t, c, d);
+
+function local(rig, node, at) {
+  return rig.root.worldToLocal(node.localToWorld(point.fromArray(at)));
+}
+
+function reach(rig, hand, node, at) {
+  reachArm(rig, hand, node.localToWorld(target.fromArray(at)));
+}
+
+// Move a tool by its tip. Never read the last frame's tool pose as an IK target.
+function tipAt(tool, position) {
+  offset.fromArray(tool.userData.contacts.tip).multiply(tool.scale).applyQuaternion(tool.quaternion);
+  tool.position.copy(position).sub(offset);
+}
+
+function brush(rig, t, teeth) {
+  const { prop, head, root } = rig;
+  const use = pulse(t, 0, 0.7, 4, 4.8);
+  const wave = Math.sin(t * (teeth ? 12 : 5));
+  if (prop.parent !== root) attachProp(rig, prop);
+  if (teeth) {
+    rig.spine.rotation.x = 0.04;
+    head.rotation.x = 0;
+    head.rotation.y *= 0.25;
+    local(rig, head, head.userData.contacts.mouth);
+    point.x += 0.018 * wave;
+    prop.rotation.set(-0.32, 0, 0.92, "YXZ");
+  } else {
+    const close = pulse(t, 0, 0.5, 1, 1.6);
+    rig.spine.rotation.x = 0.26 * close;
+    head.rotation.set(0.06, -0.14 * use, 0.08 * use);
+    point.set(0.097, 0.35 + 0.021 * wave, 0.022);
+    prop.rotation.set(-0.18, 0, 0.29);
+  }
+  target.set(teeth ? 0.024 : 0.066, teeth ? 0.247 : 0.266, 0.066).lerp(point, use);
+  tipAt(prop, target);
+  const handle = prop.userData.contacts.handle;
+  reach(rig, 1, prop, handle);
+  root.worldToLocal(rig.hands[1].getWorldPosition(target));
+  prop.position.add(target.sub(local(rig, prop, handle)));
+}
+
+function scatter(rig, t, y, z) {
+  if (!rig.drops) return;
+  rig.drops.visible = true;
+  rig.drops.position.set(0, y, z);
+  for (let i = 0; i < rig.drops.children.length; i++) {
+    const u = (t * 2.6 + i / 6) % 1;
+    const drop = rig.drops.children[i];
+    drop.position.set((i % 2 ? 1 : -1) * (0.024 + 0.065 * u), 0.044 * u - 0.124 * u * u, 0.025 * u);
+    drop.scale.setScalar(1 - u * u);
+  }
+}
+
+function splash(rig, t) {
+  const up = pulse(t, 0.8, 1.65, 2.65, 3.45) + pulse(t, 3.65, 4.3, 4.65, 5.2);
+  const shake = pulse(t, 5, 5.3, 5.7, 6) * Math.sin(t * 22);
+  rig.spine.rotation.x = 0.4 - 0.16 * up;
+  rig.head.rotation.x = 0.26 + 0.27 * up;
+  local(rig, rig.head, rig.head.userData.contacts.mouth);
+  if (up > 0.75 || t > 5.1) scatter(rig, t, up > 0.75 ? point.y : 0.21, 0.106);
+  for (let hand = 0; hand < 2; hand++) {
+    const side = hand ? 1 : -1;
+    target.set(side * (0.022 + 0.017 * up + 0.012 * shake),
+      0.205 + (point.y + 0.019 - 0.205) * up + 0.014 * shake, 0.128 + (point.z + 0.034 - 0.128) * up);
+    reachArm(rig, hand, rig.root.localToWorld(target));
+  }
+}
+
+function fry(rig, t) {
+  const { prop } = rig;
+  const { utensil, steam, bubbles, food, contacts } = prop.userData;
+  const stir = pulse(t, 0, 0.25, 2.1, 2.6);
+  const flip = pulse(t, 2.45, 2.95, 3, 3.55);
+  const taste = pulse(t, 3.8, 4.55, 4.95, 5.7);
+  rig.head.rotation.x = 0.19 + 0.12 * taste;
+  rig.head.rotation.y *= 1 - taste;
+  prop.position.set(-0.027, 0.185 + 0.034 * flip, 0.147 - 0.017 * flip);
+  prop.rotation.set(-0.48 * flip, 0.34, 0);
+  reach(rig, 0, prop, contacts.handle);
+  bubbles.visible = steam.visible = stir > 0;
+  bubbles.position.y = 0.01 * Math.sin(11 * t);
+  steam.position.y = 0.026 * (t % 1);
+  food.position.y = 0.074 * flip;
+  food.rotation.x = Math.PI * 2 * ramp(t, 2.5, 3.5);
+  utensil.visible = true;
+  utensil.userData.bite.visible = t > 3.8 && t < 4.7;
+  prop.worldToLocal(rig.head.localToWorld(point.fromArray(rig.head.userData.contacts.mouth)));
+  utensil.position.set(0.027 * stir * Math.cos(6 * t) + 0.09 * flip,
+    0.055 + 0.024 * flip, 0.025 * stir * Math.sin(6 * t) - 0.065 * flip).lerp(point, taste);
+  utensil.rotation.set(0, 0.52 - 0.75 * taste, -0.55 * taste, "YXZ");
+  reach(rig, 1, utensil, utensil.userData.contacts.grip);
+}
+
+// The hand stays on its socket. Fit the visible length of the wooden tool
+// between that socket and the food, including on a raised appliance stand.
+const upAxis = new THREE.Vector3(0, 1, 0);
+function span(rig, shaft, end, length) {
+  const start = shaft.parent.worldToLocal(rig.hands[1].getWorldPosition(offset));
+  shaft.position.copy(start);
+  if (length) shaft.position.lerp(end, 0.5);
+  target.subVectors(end, start);
+  shaft.scale.y = target.length() / (length || 1);
+  shaft.quaternion.setFromUnitVectors(upAxis, target.normalize());
+}
+
+function scoop(rig, cooker, t) {
+  const { prop } = rig;
+  const { paddle } = prop.userData;
+  const dip = pulse(t, 0.9, 2, 2.45, 3.65);
+  cooker.lid.rotation.x = -1.25 * pulse(t, 0, 0.95, 4.6, 5.65);
+  prop.position.set(-0.034, 0.195, 0.12);
+  reach(rig, 0, prop, prop.userData.contacts.support);
+  prop.worldToLocal(cooker.pot.localToWorld(point.fromArray(cooker.source)));
+  target.set(0, 0.063, 0).lerp(point, dip);
+  target.y += 0.06 * Math.sin(Math.PI * dip);
+  paddle.rotation.set(0.5 * dip, 0, 0.83 - 0.71 * dip);
+  tipAt(paddle, target);
+  reach(rig, 1, paddle, paddle.userData.contacts.grip);
+  span(rig, paddle.userData.shaft, point.fromArray(paddle.userData.contacts.tip), 0.09);
+}
+
+function heat(rig, oven, t) {
+  const { prop } = rig;
+  const inside = pulse(t, 0.41, 1.08, 4.55, 5.47);
+  const press = pulse(t, 1.7, 2.1, 2.3, 2.7);
+  oven.key.position.z = oven.button[2] - 0.01 - 0.009 * press;
+  oven.door.rotation.y = -1.38 * (pulse(t, 0, 0.45, 1.15, 1.7) + pulse(t, 3.95, 4.5, 5.6, 6));
+  oven.light.visible = t >= 2.1 && t < 3.95;
+  oven.tray.visible = oven.door.rotation.y < -0.62;
+  oven.tray.position.z = oven.slot[2] + 0.025 * (1 - inside);
+  prop.position.set(0, 0.208, 0.123).lerp(local(rig, oven.model, oven.slot), inside);
+  // Lift alongside the cheek before sliding the dish over the sill.
+  const arc = Math.sin(Math.PI * inside);
+  prop.position.x += (rig.workTurn > 0 ? -1 : 1) * 0.076 * arc;
+  prop.position.y += 0.023 * arc;
+  const cloth = prop.userData.cloth;
+  cloth.visible = t > 4.5 && t < 6;
+  cloth.position.set(0, -0.016, -0.008);
+  cloth.scale.setScalar(pulse(t, 4.5, 4.8, 5.75, 6));
+  prop.visible = inside < 1 || t < 1.45 || t > 4.2;
+  const hold = 1 - pulse(t, 1.15, 1.7, 3.95, 4.5);
+  for (let hand = 0; hand < 2; hand++) {
+    target.set(hand ? 0.079 : -0.079, 0.16, 0.04).lerp(
+      local(rig, prop, hand ? prop.userData.contacts.carry : prop.userData.contacts.support), hold);
+    const button = local(rig, oven.model, oven.button);
+    if (hand === Number(button.x > 0)) target.lerp(button, press);
+    reachArm(rig, hand, rig.root.localToWorld(target));
+  }
+  rig.head.rotation.x = 0.12 - 0.21 * inside;
+}
+
+function toastBread(rig, toast, t) {
+  const { prop } = rig;
+  const { handFood, cloth, contacts, tongs } = prop.userData;
+  const pop = pulse(t, 1.35, 1.95, 5.5, 6);
+  const pick = pulse(t, 2, 2.65, 3.45, 4.3);
+  toast.visible = t < 2.8;
+  toast.position.y = toast.userData.restY + 0.087 * pop;
+  prop.position.set(-0.024, 0.185, 0.125);
+  reach(rig, 0, prop, contacts.support);
+  cloth.visible = t >= 4.45 && t < 6;
+  cloth.position.set(0, -0.016, -0.008);
+  cloth.scale.setScalar(pulse(t, 4.45, 4.75, 5.75, 6));
+  handFood.visible = t >= 2.8 && t < 5.9;
+  const transfer = ramp(t, 2.8, 4.35);
+  prop.worldToLocal(toast.getWorldPosition(point));
+  handFood.position.set(0, 0, 0).lerp(point, 1 - transfer);
+  handFood.rotation.x = 1.57 * (1 - transfer);
+  handFood.scale.setScalar(1 - ramp(t, 5.55, 5.9));
+  target.set(0.084, 0.173, 0.075).lerp(local(rig, handFood, handFood.userData.contacts.grip), pick);
+  reachArm(rig, 1, rig.root.localToWorld(target));
+  tongs.visible = t > 2 && t < 4.45;
+  if (tongs.visible) {
+    prop.worldToLocal(handFood.localToWorld(point.fromArray(handFood.userData.contacts.grip)));
+    target.set(0.11, 0.075, -0.043).lerp(point, pulse(t, 2, 2.65, 4.25, 4.45));
+    span(rig, tongs, point.copy(target));
+  }
+}
+
+function peek(rig, fridge, t) {
+  const open = pulse(t, 0.3, 1.45, 4.5, 5.7);
+  const take = ramp(t, 2.55, 3.65);
+  fridge.door.rotation.y = -0.81 * open;
+  rig.head.rotation.set(0.09 + 0.2 * open, -(rig.workTurn ?? 0) * open, 0);
+  const handle = local(rig, fridge.door, fridge.handle);
+  target.set(-0.14, 0.225, 0.036).lerp(handle,
+    pulse(t, 0, 0.3, 5.7, 6) - pulse(t, 1.45, 1.95, 4, 4.5));
+  rig.root.localToWorld(target);
+  rig.spine.rotation.x = 0.1 + 0.19 * pulse(t, 1, 1.6, 2.6, 3.6);
+  leanToward(rig, 0, target, 0.19);
+  reachArm(rig, 0, target);
+  const fruit = rig.prop;
+  fruit.visible = t > 1.35 && t < 5.96;
+  fruit.scale.setScalar(pulse(t, 1.35, 1.65, 5.7, 5.96));
+  fruit.position.set(0.088, 0.196, 0.094).lerp(local(rig, fridge.door, fridge.inside), 1 - take);
+  fruit.position.y += 0.035 * Math.sin(Math.PI * take);
+  target.set(0.08, 0.157, 0.036).lerp(local(rig, fruit, fruit.userData.contacts.fruitGrip),
+    pulse(t, 1.65, 2.55, 5.72, 6));
+  reachArm(rig, 1, rig.root.localToWorld(target));
+}
+
+function washPlate(rig, furniture, drainer, t) {
+  const { prop } = rig;
+  const { sponge, contacts } = prop.userData;
+  const scrub = pulse(t, 0, 0.4, 2.4, 2.85);
+  const rinse = pulse(t, 2.8, 3.35, 3.9, 4.5);
+  if (rinse > 0.5) scatter(rig, t, 0.24, 0.132);
+  const put = pulse(t, 4.3, 5, 5.65, 6);
+  prop.position.set(-0.005, 0.189 + 0.038 * rinse, 0.102).lerp(local(rig, furniture, drainer), put);
+  prop.position.y += 0.075 * Math.sin(Math.PI * put);
+  prop.position.x += (rig.workTurn > 0 ? -1 : 1) * 0.07 * Math.sin(Math.PI * put);
+  prop.rotation.x = (0.4 + 0.59 * rinse) * (1 - put);
+  sponge.position.set(0.033 + 0.017 * Math.cos(t * 10) * scrub, 0.025,
+    -0.023 + 0.016 * Math.sin(t * 10) * scrub);
+  const release = pulse(t, 2.5, 2.95, 5.7, 6);
+  prop.worldToLocal(rig.root.localToWorld(point.fromArray(contacts.park)));
+  sponge.position.lerp(point, release);
+  reach(rig, 1, sponge, contacts.scrub);
+  target.set(-0.08, 0.168, 0.06).lerp(local(rig, prop, contacts.support), 1 - pulse(t, 5, 5.25, 5.45, 5.65));
+  reachArm(rig, 0, rig.root.localToWorld(target));
+}
+
+// Furniture owns its moving parts. Clear the previous frame even if the resident left.
+export function resetStation(data) {
+  const contacts = data?.contacts;
+  if (contacts?.fridge) contacts.fridge.door.rotation.y = 0;
+  if (contacts?.rice_cooker) contacts.rice_cooker.lid.rotation.x = 0;
+  if (contacts?.microwave) {
+    contacts.microwave.door.rotation.y = 0;
+    contacts.microwave.light.visible = contacts.microwave.tray.visible = false;
+    contacts.microwave.key.position.z = contacts.microwave.button[2] - 0.01;
+  }
+}
+
+export function poseWork(rig, activity, step, furniture, motion, time, phase) {
+  const { prop } = rig;
+  const data = prop?.userData;
+  const contacts = furniture.userData.contacts;
+  const t = motion ? workTime(time, phase)
+    : activity === "peek_fridge" ? 4 : data?.dish === "microwave" ? 0 : 1.9;
+  if (activity === "wash" && contacts.basin) {
+    if (step === "face") splash(rig, t);
+    if (step === "teeth" && data?.contacts?.handle) brush(rig, t, true);
+  } else if (activity === "mirror" && contacts.mirror && (step ?? "brush") === "brush" && data?.contacts?.handle) {
+    brush(rig, t, false);
+  } else if (activity === "peek_fridge" && contacts.fridge && data?.contacts?.fruitGrip) {
+    prop.rotation.set(0, 0, 0);
+    furniture.userData.working = true;
+    peek(rig, contacts.fridge, t);
+  } else if (activity === "wash_dishes" && contacts.drainer && data?.sponge) {
+    prop.rotation.set(0, 0, 0);
+    washPlate(rig, furniture, contacts.drainer, t);
+  } else if (activity === "cook" && data?.dish && contacts[data.dish] && !data.served) {
+    rig.spine.rotation.x = 0.04;
+    rig.head.rotation.y -= (rig.workTurn ?? 0) * 0.55;
+    prop.visible = true;
+    prop.rotation.set(0, 0, 0);
+    furniture.userData.working = true;
+    for (const child of prop.children) child.visible = true;
+    if (data.dish === "induction") fry(rig, t);
+    if (data.dish === "rice_cooker") scoop(rig, contacts.rice_cooker, t);
+    if (data.dish === "microwave") heat(rig, contacts.microwave, t);
+    if (data.dish === "toaster") toastBread(rig, furniture.userData.toast, t);
+  }
+}

@@ -87,12 +87,26 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     prop.add(mesh);
     return mesh;
   };
+  if (rig.spine && ((activity === "wash" && washStep === "face") || activity === "wash_dishes") && !rig.drops) {
+    const drops = new THREE.Group();
+    const water = new THREE.MeshStandardMaterial({ color: "#81d9fc", roughness: 0.18 });
+    const drop = new THREE.SphereGeometry(0.006, 8, 6);
+    for (let i = 0; i < 6; i++) drops.add(new THREE.Mesh(drop, water));
+    drops.visible = false;
+    group.add(drops);
+    rig.drops = drops;
+  }
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
   if (mealKind) {
     addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
     prop.userData.dish = mealKind;
     prop.userData.served = activity === "snack";
+  } else if (activity === "peek_fridge" && rig.spine) {
+    part(new THREE.SphereGeometry(0.032, 12, 8), "#e66946", 0, 0, 0);
+    part(new THREE.BoxGeometry(0.024, 0.012, 0.014), "#64963b", 0.007, 0.031, 0);
+    prop.userData.contacts = { fruitGrip: [0, -0.018, -0.022] };
+    prop.visible = false;
   } else if (activity === "shared_clear") {
     part(new THREE.CylinderGeometry(0.066, 0.06, 0.012, 16), "#b67b4e", 0, -0.042, 0);
     prop.add(buildCup({ lid: false, ctx }));
@@ -144,11 +158,13 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     prop.add(cup);
     prop.userData.contacts = { grip: [0.038, 0, -0.029], rim: [0, 0.0395, -0.036], up: [0, 1, 0] };
   } else if (activity === "mirror" && (mirrorStep ?? "brush") === "brush") {
+    prop.userData.contacts = { handle: [0, -0.026, 0], tip: [0, 0.065, 0] };
     // A hairbrush: wooden handle, a flat head with a row of bristles.
     part(new THREE.CylinderGeometry(0.0085, 0.0105, 0.075, 10), "#8a5a35", 0, 0, 0);
     part(new THREE.BoxGeometry(0.034, 0.016, 0.044), "#c98f5d", 0, 0.0475, 0);
     part(new THREE.BoxGeometry(0.028, 0.012, 0.036), "#f2e8d5", 0, 0.0605, 0);
   } else if (activity === "wash" && washStep === "teeth") {
+    prop.userData.contacts = { handle: [0, -0.033, 0], tip: [0, 0.054, 0.019] };
     // A toothbrush: a slim handle with a small white-bristled head.
     part(new THREE.CylinderGeometry(0.0055, 0.0075, 0.082, 8), "#3d9ccf", 0, 0, 0);
     part(new THREE.BoxGeometry(0.016, 0.026, 0.012), "#3d9ccf", 0, 0.052, 0);
@@ -179,7 +195,11 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
   } else if (["wash_dishes", "unload_dishes", "load_dishwasher"].includes(activity)) {
     part(new THREE.CylinderGeometry(0.077, 0.055, 0.018, 18), "#eefaff", 0, 0, 0, 0.8);
-    part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
+    const sponge = part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
+    if (activity === "wash_dishes") {
+      prop.userData.sponge = sponge;
+      prop.userData.contacts = { support: [-0.045, 0, -0.055], scrub: [0.012, 0.017, -0.009], park: [0.087, 0.158, 0.058] };
+    }
   } else if (["laundry", "unload_laundry", "fold_laundry"].includes(activity)) {
     part(new THREE.BoxGeometry(0.18, 0.07, 0.1), "#c58957", 0, 0, 0);
     part(new THREE.BoxGeometry(0.155, 0.025, 0.097), "#91bfdf", 0, 0.04, 0);

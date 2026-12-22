@@ -698,7 +698,7 @@ function buildFullLengthMirror(ctx, g, targetW, targetD, ghost) {
   streak.rotation.z = -0.28;
   g.add(streak);
 
-  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI } };
+  return { liveTarget: null, height, contacts: { mirror: [0, glassY, 0.012] }, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI } };
 }
 
 // A shallow ceramic dish on the floor with a mound of kibble. The mound is one
@@ -1055,6 +1055,7 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
     liveTarget: null,
     height: spoutY + 0.009,
     residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI },
+    contacts: { basin: [0, counterH, bowlZ] },
     setRunning,
   };
 }

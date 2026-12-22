@@ -127,6 +127,7 @@ export class SceneFurnitureMethods {
         );
       } else if (kind === "kitchen_counter") {
         if (!ghost) this._addShadowBlob(g, 1.12, 0.58, 0, 0, 0.62);
+        g.userData.contacts = { drainer: [0, 0.61, 0.19] };
         const finish = this._stdMat("#9c9186", 0.8);
         this._addRoundedBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, finish, 0.026);
         this._addRoundedBox(g, 1.08, 0.05, 0.52, 0, 0.565, 0, this._stdMat("#f3efe8", 0.46), 0.018);
@@ -146,7 +147,15 @@ export class SceneFurnitureMethods {
         this._addRoundedBox(g, 0.52, 1.2, 0.48, 0, 0.6, 0, this.kit.matStainless, 0.045);
         this._addBox(g, 0.525, 0.02, 0.485, 0, 0.72, 0, this.kit.matMetalDark);
         this._addRoundedBox(g, 0.025, 0.32, 0.025, 0.19, 0.94, 0.248, this.kit.matMetalDark, 0.008);
-        this._addRoundedBox(g, 0.025, 0.38, 0.025, 0.19, 0.46, 0.248, this.kit.matMetalDark, 0.008);
+        const door = new THREE.Group();
+        door.position.set(-0.25, 0.25, 0.24);
+        g.add(door);
+        this._addRoundedBox(door, 0.51, 0.46, 0.034, 0.25, 0, 0, this.kit.matStainless, 0.016);
+        this._addRoundedBox(door, 0.025, 0.24, 0.025, 0.44, 0.078, 0.032, this.kit.matMetalDark, 0.008);
+        this._addBox(g, 0.45, 0.39, 0.009, 0, 0.25, 0.241, this._stdMat("#d4e6eb", 0.6));
+        // A shallow door bin moves with the handle. The bound sensor still owns the glow.
+        this._addBox(door, 0.29, 0.018, 0.095, 0.32, 0.044, -0.054, this.kit.matStainless);
+        g.userData.contacts = { fridge: { door, handle: [0.44, 0.15, 0.032], inside: [0.415, 0.104, -0.074] } };
         if (this.quality !== "low") {
           this._addRoundedBox(g, 0.135, 0.052, 0.012, -0.115, 1.085, 0.24, this.kit.matMetalDark, 0.006);
           this._addBox(g, 0.068, 0.009, 0.004, -0.132, 1.085, 0.247, this.kit.matStainless, false);
@@ -155,7 +164,7 @@ export class SceneFurnitureMethods {
         // A warm light spills from the front while the bound door sensor says it is open.
         const glowMat = new THREE.MeshBasicMaterial({ color: "#fff1c4", transparent: true, opacity: 0.55, depthWrite: false });
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.9), glowMat);
-        glow.position.set(0, 0.62, 0.255);
+        glow.position.set(0, 0.62, 0.26);
         glow.visible = false;
         g.add(glow);
         liveTarget = { kind: "fridge", glow };

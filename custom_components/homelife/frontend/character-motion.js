@@ -1,3 +1,4 @@
+import { poseWork } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
@@ -28,10 +29,20 @@ export function idleBreath(time, phase = 0, hopping = false) {
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false } = {}) {
   if (!rig) return;
+  if (rig.drops) rig.drops.visible = false;
+  if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
   const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
+  const station = active && !arriving && reaction !== "greet" && reaction !== "play" ? furniture : null;
+  const contacts = station?.userData?.contacts;
+  const articulated = rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
+  const cooking = articulated && activity === "cook" && !rig.prop?.userData?.served && contacts?.[rig.prop?.userData?.dish];
+  const brushing = articulated && rig.prop?.userData?.contacts?.handle && (
+    (activity === "mirror" && contacts?.mirror && (mirrorStep ?? "brush") === "brush") ||
+    (activity === "wash" && contacts?.basin && washStep === "teeth")
+  );
   const steam = rig.prop?.userData?.steam;
-  if (steam) {
+  if (steam && !cooking) {
     const beat = motion && beatAt(POSES.cook.cycle, time, phase);
     steam.visible = active && activity === "cook" && (!motion || beat.name === "stir");
     steam.position.y = motion ? beat.u * 0.034 : 0.017;
@@ -97,7 +108,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const spoon = rig.prop?.userData?.spoon;
   const meal = rig.prop?.userData?.meal && activity === "snack" && !sleeping;
   if (spoon && !meal) spoon.visible = false;
-  if (rig.prop && !meal) {
+  if (rig.prop && !meal && !cooking) {
     // A pose from the table may have put the prop in a hand; everything else places it on the body.
     if (!heldCup && !entry && rig.root && rig.prop.parent !== rig.root) {
       attachProp(rig, rig.prop);
@@ -107,6 +118,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     rig.prop.visible = activity === "household_return_tool" ? walking
       : cup || !walking || Boolean(cleaning) || coffee || carrying || Boolean(rig.prop.userData?.served);
     const dish = rig.prop.userData?.dish;
+    if (rig.prop.userData?.contacts?.fruitGrip) rig.prop.visible = false;
     if (dish) {
       const served = rig.prop.userData.served;
       const simmer = !served && dish === "induction" && (!motion || Math.sin(time * 1.3) < 0);
@@ -115,7 +127,15 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       const cloth = rig.prop.userData.cloth;
       const wiping = Boolean(cloth && active && ((!motion && dish === "toaster") || (motion && Math.sin(time * 2) < 0)));
       if (cloth) {
-        for (const child of rig.prop.children) child.visible = child === cloth ? wiping : !wiping;
+        cloth.scale.setScalar(1);
+        cloth.position.set(0, 0, 0);
+        const { handFood, tongs } = rig.prop.userData;
+        for (const child of rig.prop.children) child.visible = child === cloth ? wiping : child !== tongs && !wiping;
+        if (handFood) {
+          handFood.position.set(0, 0, 0);
+          handFood.rotation.set(0, 0, 0);
+          handFood.scale.setScalar(1);
+        }
       }
       const takingOut = !served && (dish === "oven" || dish === "microwave");
       const lift = served && !walking ? 0.045 * (1 + chore)
@@ -125,11 +145,22 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.prop.rotation.set(flip ? chore * 0.68 : scoop ? chore * 0.32 : 0, 0, 0);
       if (dish === "induction" && !served) {
         const { food, bubbles } = rig.prop.userData;
+        food.rotation.x = 0;
         food.position.y = flip ? Math.max(0, chore) * 0.075 : 0;
         bubbles.visible = simmer;
         bubbles.position.y = 0.018 * chore;
       }
-      if (scoop) rig.prop.userData.paddle.rotation.z = 0.38 + chore * 0.45;
+      if (scoop) {
+        const paddle = rig.prop.userData.paddle;
+        paddle.rotation.set(0, 0, 0.38 + chore * 0.45);
+        paddle.position.set(0, 0, 0);
+        const shaft = paddle.userData.shaft;
+        if (shaft) {
+          shaft.position.set(0.05, 0.07, 0);
+          shaft.rotation.set(-0.4, 0, 0);
+          shaft.scale.y = 1;
+        }
+      }
     } else if (legacy?.prop) {
       // The prop where the table's simple motion holds it on the body, moving with its wave.
       const { at, walking: carried = at, move = ZERO, turn: tip = ZERO, spin = ZERO } = legacy.prop;
@@ -302,12 +333,16 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (entry && !cooking && !brushing) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = 0;
     rig.cupFocused = Boolean(heldCup && focused);
     rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = 0;
     rig.mealFocused = Boolean(meal && focused);
+  }
+  if (articulated && contacts && (cooking || brushing || activity === "peek_fridge" ||
+    activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
+    poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
   if (meal) {
     poseMeal(rig, live && !greeting && !arriving, time, phase, walking || arriving, sitting ? furniture : null);
