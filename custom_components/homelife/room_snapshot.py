@@ -18,7 +18,7 @@ from homeassistant.core import (
 from homeassistant.util import dt as dt_util
 
 from . import activity as pacing
-from . import creativity, feelings, housework, kimjang, pet_care, pyeongsang
+from . import creativity, feelings, holidays, housework, kimjang, pet_care, pyeongsang
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -673,6 +673,7 @@ SEAT_COUNTS = {
     "puzzle_table": 2,
     kimjang.MAT: 2,
     pyeongsang.MAT: 2,
+    holidays.MAT: 2,
     pet_care.PET_FEEDER: 3,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
@@ -1239,7 +1240,7 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
 
 
 # What two friends do together step by step at one piece of furniture, each in its season.
-EVENTS = (kimjang, pyeongsang)
+EVENTS = (kimjang, pyeongsang, *holidays.HOLIDAYS)
 # What the two leave to begin one.
 EVENT_LEAVES = frozenset(
     ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
@@ -2508,46 +2509,49 @@ class SnapshotMixin:
             return error_helpers[room_id]
 
         # A seasonal event: the tick's step while it can be held, and the run it continues.
-        # Their ticks are apart, so at most one is under way or about to start.
-        event_wait = 0
+        # One may be under way while the next is about to start, so they are kept apart.
         event = event_phase = event_key = event_run = event_mat = None
+        event_wait = 0
+        event_rooms = set()
         event_people = []
+        last_run = getattr(self, "_event_run", None)
+        if last_run and last_run["slot"] not in (slot_base, slot_base - 1):
+            last_run = None
+        seen = getattr(self, "_event_seen", None) == slot_base
         for one in EVENTS:
             wait = one.START - slot_base % 53
-            if -one.LAST <= wait < 8:
-                event, event_wait = one, wait
-        event_mats = {
-            i.id: i
-            for i in self.apartment.furniture.values()
-            if event and i.kind == event.MAT
-        }
-        if event and event_wait <= 0:
-            event_phase = event.phase_of(slot_base)
-            event_key = self._event_key(event, now) if event_mats else None
-            run = getattr(self, "_event_run", None)
-            if run and run["slot"] in (slot_base, slot_base - 1):
-                event_run = run
-                event_mat = event_mats.get(run["mat"])
-            shown = event_run and event_run["slot"] == slot_base
+            if not -one.LAST <= wait < 8:
+                continue
+            mats = {
+                i.id: i for i in self.apartment.furniture.values() if i.kind == one.MAT
+            }
+            if not mats:
+                continue
+            key = self._event_key(one, now + max(wait, 0) * MOVEMENT_SECONDS)
+            if key is None:
+                continue
+            done = self._event_done(one, key)
+            run = last_run if last_run and last_run["mat"] in mats else None
+            shown = run and run["slot"] == slot_base
+            # Hobbies and chores follow a clock of 53 ticks too, so one that is always
+            # under way when the event starts would block it for good. Those near the mat
+            # that would still be on by then are not begun, rather than cut off.
+            if wait >= 0 and not done:
+                event_wait = wait
+                event_rooms = {i.room_id for i in mats.values()}
             if (
-                event_key is None
+                wait > 0
+                # A later step needs the run it continues.
+                or (wait < 0 and not run)
                 # Whether it starts is settled once, by the first plan of the tick.
-                or (not shown and getattr(self, "_event_seen", None) == slot_base)
-                or (event_phase and not event_mat)
-                or (event_run and not event_mat)
+                or (seen and not shown)
                 # The tick that finished it still shows its last step.
-                or (not shown and self._event_done(event, event_key))
+                or (done and not shown)
             ):
-                event_phase = event_run = None
-
-        # Hobbies and chores follow a clock of 53 ticks too, so one that is always under
-        # way when the event starts would block it for good. Those near the mat that would
-        # still be on by then are not begun, rather than cut off.
-        event_rooms = set()
-        if event_wait >= 0 and event_mats:
-            key = self._event_key(event, now + event_wait * MOVEMENT_SECONDS)
-            if key is not None and not self._event_done(event, key):
-                event_rooms = {i.room_id for i in event_mats.values()}
+                continue
+            event, event_key, event_run = one, key, run
+            event_phase = one.phase_of(slot_base)
+            event_mat = mats[run["mat"]] if run else None
 
         def at_ease(who) -> bool:
             """Whether no discomfort keeps somebody from the event.

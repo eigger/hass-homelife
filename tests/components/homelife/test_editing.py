@@ -2065,6 +2065,7 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "leash_stand",
         "kimjang_mat",
         "pyeongsang",
+        "holiday_table",
         "kimchi_fridge",
     ],
 )
@@ -2072,7 +2073,7 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
     """Move and rotate each object, reload the entry, then remove it."""
     client = await hass_ws_client()
     y = 79
-    if kind == "pyeongsang":
+    if kind in ("pyeongsang", "holiday_table"):
         # Wider than the free corner of the starter room, also when turned.
         y = 74
         for item in ("starter_chair", "starter_bed"):

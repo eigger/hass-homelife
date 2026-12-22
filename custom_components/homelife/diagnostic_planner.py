@@ -68,6 +68,10 @@ class _Planner(
         """A replay copies no pantry, so it cannot know whether the kimchi is made."""
         return None
 
+    def _holiday(self, now):
+        """Nor whether the holiday has been celebrated: that is not kept either."""
+        return None
+
     def _weather_condition(self):
         return self.weather
 

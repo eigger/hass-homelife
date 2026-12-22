@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -110,6 +110,7 @@ const OBJECT_SVG = {
   kimchi_fridge: '<rect x="5" y="2.5" width="14" height="18.5" rx="1.5"/><path d="M5 11h14M5 16h14M9 9h6M10 13h4M10 18h4"/>',
   kimjang_mat: '<path d="M2 17h20l-3-6H5zM7 13a5 2.6 0 0 1 10 0M8.5 10.5C9 6 11 4 12 3c1 1 3 3 3.5 7.5M12 3v7"/>',
   pyeongsang: '<path d="M2 14h20v3H2zM4 17v4M20 17v4M8 14v3M12 14v3M16 14v3M6.5 11a5.5 5.5 0 0 0 11 0zM9.5 12.5h.01M12 13h.01M14.5 12.5h.01"/>',
+  holiday_table: '<path d="M2 13h20v2.5H2zM5 15.5 4 21M19 15.5l1 5.5M5 9a3.5 3.5 0 0 0 7 0zM8 6.5q-1-1.5 0-3M14 13a3 2.6 0 0 1 6 0"/>',
   rice_cooker: '<rect x="4" y="7" width="16" height="13" rx="5"/><path d="M4 11h16M9 7V4h6v3M10 15h4"/>',
   oven: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M8 6h1m6 0h1M7 11h10v7H7z"/>',
   toaster: '<rect x="3" y="10" width="16" height="10" rx="3"/><path d="M7 10V7a2 2 0 0 1 0-4h8a2 2 0 0 1 0 4v3M19 14h3M7 16h3"/>',
