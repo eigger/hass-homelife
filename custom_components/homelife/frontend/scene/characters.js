@@ -5,6 +5,7 @@ import { addGuitar } from "./hobby.js";
 import { addPastimeProp, PASTIME_KINDS } from "./pastimes.js";
 import { addPartyProp, PARTY_KINDS, PARTY_STANDS } from "./party.js";
 import { addTreatProp, TREAT_KINDS } from "./treats.js";
+import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
@@ -148,7 +149,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -556,7 +557,8 @@ export class SceneCharacterMethods {
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
       const usesFurniturePose = Boolean(member.pet_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum"].includes(furniture?.kind))
+        || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
         || (member.shared_step && ["photo_booth", ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree

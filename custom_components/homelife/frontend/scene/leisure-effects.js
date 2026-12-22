@@ -4,6 +4,7 @@ import { animateHobby } from "./hobby.js";
 import { animatePastime, sharedPastimeStep } from "./pastimes.js";
 import { animateParty, partySinging } from "./party.js";
 import { animateTreat } from "./treats.js";
+import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
@@ -44,6 +45,16 @@ function workProgress(data, resident, activity, use, time, motion) {
   if (beat.name === use) data.workProgress = Math.max(data.workProgress, beat.u);
   else if (beat.name === "settle" && data.workProgress > 0) data.workProgress = 1;
   return data.workProgress;
+}
+
+// Whether somebody of the object's room has taken its cloth or dustbin to another piece of furniture.
+function lentOut(renderer, id, step) {
+  for (const resident of renderer.residentGroups.values()) {
+    if (resident.householdStep !== step) continue;
+    const item = renderer.routingWorld?.furniture?.find((piece) => piece.id === id);
+    if (item && item.room_id === resident.currentRoomId) return true;
+  }
+  return false;
 }
 
 const rim = new THREE.Vector3();
@@ -134,7 +145,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
       if (motion && partySinging(data.party, users)) (musicRooms ??= new Set()).add(users[0].currentRoomId);
       continue;
     }
-    if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.pastime || data.treat || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
+    if (!data || !(data.tool || data.linen || data.towels || data.hobby || data.pastime || data.treat || data.upkeep || data.robotVacuum?.flap || data.trashLid || data.trashLiner || data.organizedShoe || data.turntableDisc || data.floorWeights)) continue;
     let resident = null;
     for (const candidate of renderer.residentGroups.values()) {
       if ((!candidate.walk || (data.tool && candidate.householdStep !== "take_tool")) && (candidate.householdId === id || candidate.exerciseId === id)) {
@@ -162,7 +173,10 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.pastime) animatePastime(data.pastime, active ?? sharedPastimeStep(data.pastime, id, renderer.residentGroups.values()), time, motion);
     if (data.treat) animateTreat(data.treat, active, time, motion);
-    if (data.trashLid) data.trashLid.rotation.z = active === "bag" ? -0.7 : 0;
+    if (data.upkeep) animateUpkeep(data.upkeep, active, Boolean(data.upkeep.cloth) && lentOut(renderer, id, "wipe"), time, motion);
+    // The flap stays up while the dustbin is out.
+    if (data.robotVacuum?.flap) data.robotVacuum.flap.rotation.x = ["take_dustbin", "empty_dustbin"].includes(active) || lentOut(renderer, id, "empty_dustbin") ? -1.9 : 0;
+    if (data.trashLid) data.trashLid.rotation.z = active === "bag" || active === "empty_dustbin" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;
     // The pair on the floor is the one being put on.
     if (data.organizedShoe) {

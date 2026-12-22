@@ -7,6 +7,7 @@ import { buildHobby } from "./hobby.js";
 import { buildPastime, PASTIME_KINDS } from "./pastimes.js";
 import { PARTY_KINDS, buildParty, buildPuzzle } from "./party.js";
 import { TREAT_KINDS, buildTreat } from "./treats.js";
+import { UPKEEP_KINDS, buildUpkeep } from "./upkeep.js";
 import { addCell } from "./chore-props.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
@@ -59,6 +60,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   ...PASTIME_KINDS,
   ...PARTY_KINDS,
   ...TREAT_KINDS,
+  ...UPKEEP_KINDS,
   "cat_tree",
   "pet_ball",
   "table",
@@ -1808,6 +1810,9 @@ function buildSmartPanel(ctx, parent, depth, ghost) {
   };
 }
 
+// Where somebody with a cloth stands, and the point the hand rubs.
+const wipeSpot = (depth, wipe) => ({ residentAnchor: { x: 0, y: 0, z: depth / 2 + 0.13, yaw: Math.PI }, contacts: { wipe } });
+
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
   const d = Math.max(0.4, targetD);
@@ -1843,7 +1848,7 @@ function buildLowTable(ctx, g, targetW, targetD, ghost) {
   book.rotation.y = 0.18;
   addMesh(g, new THREE.CylinderGeometry(0.028, 0.024, 0.05, 12), ctx._stdMat("#d9896c", 0.72), -w * 0.14, height + 0.038, 0.02);
 
-  return { liveTarget: null, height };
+  return { liveTarget: null, height, ...wipeSpot(d, [0.02, height + 0.008, d / 2 - 0.09]) };
 }
 
 function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
@@ -1978,7 +1983,7 @@ function buildSideTable(ctx, g, targetW, targetD, lit, ghost) {
     const lamp = ctx._addPracticalLamp(g, 0, height + 0.07, 0, "#ffba6b", 1.1, 3.0, 0.08, lit, 1);
     liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffba6b" };
   }
-  return { liveTarget, height };
+  return { liveTarget, height, ...wipeSpot(targetD, [0.02, height + 0.008, radius - 0.07]) };
 }
 
 function buildBookcase(ctx, g, targetW, targetD, ghost) {
@@ -2124,7 +2129,8 @@ function buildDresser(ctx, g, targetW, targetD, ghost) {
     ctx._addBox(g, Math.min(0.14, w * 0.22), 0.014, 0.016, 0, dy, (d - 0.03) / 2 + 0.024, ctx.kit.matMetalDark);
   }
 
-  return { liveTarget: null, height };
+  // Taller than somebody's reach over the top, so the front is wiped, as on the console.
+  return { liveTarget: null, height, ...wipeSpot(d, [0.03, 0.4, d / 2 + 0.012]) };
 }
 
 function buildConsole(ctx, g, targetW, targetD, lit, ghost) {
@@ -2189,7 +2195,7 @@ function buildConsole(ctx, g, targetW, targetD, lit, ghost) {
     const lamp = ctx._addPracticalLamp(g, 0, height + 0.06, d * 0.22, "#ffc175", 1.25, 3.4, 0.075, lit, 1);
     liveTarget = { kind: "practical_lamp", ...lamp, defaultColor: "#ffc175" };
   }
-  return { liveTarget, height };
+  return { liveTarget, height, ...wipeSpot(d, [0.03, 0.38, d / 2 + 0.012]) };
 }
 
 function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
@@ -2300,6 +2306,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (["piano", "guitar", "easel", "aquarium", "planter_box"].includes(kind)) return buildHobby(ctx, g, kind, targetW, targetD);
   if (PASTIME_KINDS.includes(kind)) return buildPastime(ctx, g, kind, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
+  if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);
   if (PARTY_KINDS.includes(kind) && kind !== "puzzle_table") return buildParty(ctx, g, kind, targetW, targetD);
   if (kind === "turntable") {
     const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);

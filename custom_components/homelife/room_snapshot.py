@@ -27,6 +27,7 @@ from .apartment import (
 )
 from .appliances import (
     CLEANING,
+    DOCKED,
     DONE,
     ERROR,
     FRIDGE_PEEK_WINDOW,
@@ -430,6 +431,10 @@ def _cat_tree_step(slot: int) -> str | None:
     return CAT_TREE_STEPS[offset] if 0 <= offset < len(CAT_TREE_STEPS) else None
 
 
+# When in a 53-tick cycle a person uses each object, and what they do. Objects may share
+# their ticks, but only all of them: then a run is never cut in two by the other one, and
+# in a room that has both they take turns, one cycle each (``_occasional_leisure``). An
+# object that is closed at times (the telescope, the freezer) shares with nobody.
 HUMAN_LEISURE_SCHEDULE = {
     "dumbbells": {8: "lift", 9: "lift", 10: "rest"},
     "treadmill": {1: "walk", 2: "run", 3: "walk", 4: "rest"},
@@ -454,7 +459,28 @@ HUMAN_LEISURE_SCHEDULE = {
     "ice_cream_freezer": {15: "pick_ice_cream", 16: "ice_cream"},
     "blender": {46: "blend", 47: "juice"},
     "food_waste_bin": {11: "scrape_plate", 36: "scrape_plate"},
+    "ironing_board": {40: "lay_shirt", 41: "iron", 42: "show_shirt"},
+    "cleaning_cabinet": {28: "take_cloth", 29: "wipe", 30: "return_cloth"},
+    "storage_box": {34: "search_box", 35: "found_item"},
+    ROBOT_VACUUM: {25: "take_dustbin", 26: "empty_dustbin"},
 }
+EXERCISE_KINDS = ("dumbbells", "exercise_mat", "treadmill")
+# Steps that settle as rest. Every other step of the schedule settles as play.
+RESTFUL_STEPS = frozenset(
+    (
+        "rest",
+        "shoes",
+        "bag",
+        "scrape_plate",
+        *HUMAN_LEISURE_SCHEDULE["ironing_board"].values(),
+        *HUMAN_LEISURE_SCHEDULE["cleaning_cabinet"].values(),
+        *HUMAN_LEISURE_SCHEDULE["storage_box"].values(),
+        *HUMAN_LEISURE_SCHEDULE[ROBOT_VACUUM].values(),
+    )
+)
+# Steps done at another piece of the room while one is free, else at the object itself.
+WIPE_KINDS = ("table", "side_table", "console", "dresser")
+STEP_PLACES = {"wipe": WIPE_KINDS, "empty_dustbin": ("trash_bin",)}
 # Weather that hides the stars. Unknown weather counts as a clear sky.
 STARLESS_WEATHER = (
     *feelings.WET_WEATHER,
@@ -481,17 +507,32 @@ def _ice_cream_weather(month: int, reading) -> bool:
 
 
 def _occasional_leisure(items, seats, member, slot, schedule, *, closed=()):
-    """Choose an available object and its scheduled leisure step."""
-    phase = (slot + sum(ord(ch) for ch in member.id)) % 53
-    for kind, phases in schedule.items():
-        if phase in phases and kind not in closed:
-            item = next(
-                (i for i in items if i.kind == kind and not seats.full(i, member.id)),
-                None,
-            )
-            if item is not None:
-                return item, phases[phase]
-    return None, None
+    """Choose an available object and its scheduled leisure step.
+
+    Objects of the room that share this tick take turns, one cycle each. Whose turn it
+    is depends on what stands in the room, not on who is using it, so it holds for a
+    whole run; an object in use is not replaced by the other one.
+    """
+    cycle, phase = divmod(slot + sum(ord(ch) for ch in member.id), 53)
+    here = {item.kind for item in items}
+    kinds = [
+        kind for kind, steps in schedule.items() if phase in steps and kind in here
+    ]
+    if not kinds:
+        return None, None
+    kind = kinds[cycle % len(kinds)]
+    if kind in closed:
+        return None, None
+
+    def free(*wanted):
+        return [i for i in items if i.kind in wanted and not seats.full(i, member.id)]
+
+    item = next(iter(free(kind)), None)
+    if item is None:
+        return None, None
+    step = schedule[kind][phase]
+    places = sorted(free(*STEP_PLACES.get(step, ())), key=lambda place: place.id)
+    return (places[cycle % len(places)] if places else item), step
 
 
 def _pet_spot(items, seats, member, own_bed=None, blankets=frozenset()):
@@ -1628,6 +1669,20 @@ class SnapshotMixin:
             if state and vacuum_phase(state.domain, state.state) == phase:
                 return item, state
         return None
+
+    def _dustbin_in_reach(self, item) -> bool:
+        """Whether an object can be used now: a robot vacuum only while it stands in its dock.
+
+        One that follows a real vacuum is there when that says so; without a usable
+        state nobody knows where it is.
+        """
+        if item.kind != ROBOT_VACUUM:
+            return True
+        entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
+        if not entity_id:
+            return True
+        state = self.hass.states.get(entity_id)
+        return bool(state) and vacuum_phase(state.domain, state.state) == DOCKED
 
     def _pet_vacuum_reaction(self, member, room_items, seats, now: float):
         """What a pet does while a robot vacuum of its room cleans, as
@@ -3132,7 +3187,7 @@ class SnapshotMixin:
                     ):
                         closed.add("ice_cream_freezer")
                     leisure_item, leisure_step = _occasional_leisure(
-                        room_items,
+                        [i for i in room_items if self._dustbin_in_reach(i)],
                         seats,
                         member,
                         slot_base,
@@ -3140,11 +3195,7 @@ class SnapshotMixin:
                         closed=closed,
                     )
                 if leisure_item is not None:
-                    activity = (
-                        "rest"
-                        if leisure_step in ("rest", "shoes", "bag", "scrape_plate")
-                        else "play"
-                    )
+                    activity = "rest" if leisure_step in RESTFUL_STEPS else "play"
                     if chore or leisure_item.kind in housework.SHADES:
                         activity = "rest"
                     target_item = leisure_item
@@ -4253,8 +4304,7 @@ class SnapshotMixin:
                     "cat_tree_step": cat_tree_step,
                     "cat_prop_step": cat_prop_step,
                     "exercise_step": leisure_step
-                    if target_item
-                    and target_item.kind in ("dumbbells", "exercise_mat", "treadmill")
+                    if target_item and target_item.kind in EXERCISE_KINDS
                     else None,
                     "household_step": leisure_step
                     if target_item
@@ -4262,23 +4312,10 @@ class SnapshotMixin:
                     in (
                         *housework.OBJECTS,
                         "washer",
-                        "shoe_cabinet",
-                        "trash_bin",
-                        "turntable",
-                        "piano",
-                        "guitar",
-                        "easel",
-                        "aquarium",
-                        "planter_box",
-                        "comic_shelf",
-                        "sewing_machine",
-                        "telescope",
-                        "camera",
-                        "headphone_stand",
-                        "ice_cream_freezer",
-                        "blender",
-                        "food_waste_bin",
+                        *HUMAN_LEISURE_SCHEDULE,
+                        *STEP_PLACES.get(leisure_step, ()),
                     )
+                    and target_item.kind not in EXERCISE_KINDS
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,

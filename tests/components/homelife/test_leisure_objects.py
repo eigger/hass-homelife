@@ -4,7 +4,11 @@ import pytest
 
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_perception import Reading
-from custom_components.homelife.room_snapshot import _ice_cream_weather, _stars_out
+from custom_components.homelife.room_snapshot import (
+    HUMAN_LEISURE_SCHEDULE,
+    _ice_cream_weather,
+    _stars_out,
+)
 
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 
@@ -106,6 +110,10 @@ PASTIMES = {
     "headphone_stand": ["headphones_pick", "headphones", "headphones_groove"],
     "blender": ["blend", "juice"],
     "food_waste_bin": ["scrape_plate"],
+    "ironing_board": ["lay_shirt", "iron", "show_shirt"],
+    "cleaning_cabinet": ["take_cloth", "wipe", "return_cloth"],
+    "storage_box": ["search_box", "found_item"],
+    "robot_vacuum": ["take_dustbin", "empty_dustbin"],
 }
 
 
@@ -135,6 +143,113 @@ def test_pastime_steps_run_in_order(hass, kind):
     assert set(steps) == set(PASTIMES[kind])
     first = steps.index(PASTIMES[kind][0])
     assert steps[first : first + len(PASTIMES[kind])] == PASTIMES[kind]
+
+
+def test_objects_share_all_of_their_ticks_or_none():
+    rows = list(HUMAN_LEISURE_SCHEDULE.items())
+    for index, (kind, ticks) in enumerate(rows):
+        for other, theirs in rows[index + 1 :]:
+            if common := ticks.keys() & theirs.keys():
+                assert ticks.keys() == theirs.keys(), (kind, other, common)
+                assert not {kind, other} & {"telescope", "ice_cream_freezer"}
+
+
+@pytest.mark.parametrize(
+    ("kinds", "cycles"),
+    [
+        (("sewing_machine", "ironing_board"), 6),
+        (("easel", "cleaning_cabinet"), 6),
+        (("trash_bin", "storage_box"), 6),
+        (("shoe_cabinet", "robot_vacuum"), 6),
+    ],
+)
+def test_objects_with_the_same_ticks_take_turns(hass, kinds, cycles):
+    person = _person("a", energy=90)
+    runtime = _runtime(hass, [person], kinds=(*kinds, "chair"))
+    first = min(HUMAN_LEISURE_SCHEDULE[kinds[0]])
+    tick = _at(8) // TICK
+    tick += (first - tick - ord("a")) % 53
+    turns = []
+    for cycle in range(cycles):
+        run = []
+        for step in range(-1, len(HUMAN_LEISURE_SCHEDULE[kinds[0]])):
+            person.energy = person.hunger = person.fun = 90
+            now = (tick + 53 * cycle + step) * TICK
+            view = _evaluate(runtime, now, update_plan=True)["a"]
+            if view["household_step"]:
+                run.append(view["household_step"])
+        for kind in kinds:
+            # Only ever steps of one object, whatever chore came in between.
+            if run and set(run) <= set(HUMAN_LEISURE_SCHEDULE[kind].values()):
+                turns.append((cycle, kind))
+                break
+        else:
+            assert not run, run
+    assert {kind for _, kind in turns} == set(kinds)
+    even = {kind for cycle, kind in turns if cycle % 2 == 0}
+    odd = {kind for cycle, kind in turns if cycle % 2}
+    assert len(even) == len(odd) == 1 and even != odd
+
+
+def _run_of(hass, kind, others, step, prepare=None, who=("a",)):
+    """The view of a person at one step of an object, or None if it never came."""
+    people = [_person(name, energy=90) for name in who]
+    runtime = _runtime(hass, people, kinds=(kind, *others))
+    if prepare:
+        prepare(runtime)
+    for tick in range(53 * 3):
+        for person in people:
+            person.energy = person.hunger = person.fun = 90
+        views = _evaluate(runtime, _at(9) + TICK * tick, update_plan=True)
+        for view in views.values():
+            if view["household_step"] == step:
+                return view
+    return None
+
+
+def test_the_cloth_is_used_on_other_furniture(hass):
+    for others, place in (
+        (("dresser",), "dresser"),
+        (("side_table", "chair"), "side_table"),
+        (("chair",), "cleaning_cabinet"),
+    ):
+        view = _run_of(hass, "cleaning_cabinet", others, "wipe")
+        assert view["furniture_kind"] == place
+        assert view["activity"] == "rest"
+        back = _run_of(hass, "cleaning_cabinet", others, "return_cloth")
+        assert back["furniture_kind"] == "cleaning_cabinet"
+
+
+def test_the_dustbin_is_emptied_into_the_trash(hass):
+    view = _run_of(hass, "robot_vacuum", ("trash_bin", "chair"), "empty_dustbin")
+    assert view["furniture_kind"] == "trash_bin"
+    view = _run_of(hass, "robot_vacuum", ("chair",), "empty_dustbin")
+    assert view["furniture_kind"] == "robot_vacuum"
+
+
+@pytest.mark.parametrize(
+    ("state", "used"),
+    [
+        ("docked", True),
+        ("cleaning", False),
+        ("returning", False),
+        ("idle", False),
+        ("unavailable", False),
+        (None, False),
+    ],
+)
+def test_a_real_robot_gives_its_dustbin_only_in_the_dock(hass, state, used):
+    calls = []
+    hass.bus.async_listen("call_service", calls.append)
+    if state:
+        hass.states.async_set("vacuum.robot", state)
+
+    def bind(runtime):
+        runtime.apartment.bindings["furniture:robot_vacuum0"] = "vacuum.robot"
+
+    view = _run_of(hass, "robot_vacuum", ("chair",), "take_dustbin", bind)
+    assert bool(view) is used
+    assert not calls
 
 
 def test_telescope_waits_for_a_clear_night(hass):

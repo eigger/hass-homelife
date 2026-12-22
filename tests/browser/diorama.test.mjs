@@ -2393,6 +2393,13 @@ test("the panel and card place residents at their leisure objects and release th
       [
         ["blender", [14, 12], "person_casual", "play", {"household_step":"blend"}],
         ["food_waste_bin", [8, 8], "person_active", "rest", {"household_step":"scrape_plate"}],
+        ["ironing_board", [22, 10], "person_relaxed", "rest", {"household_step":"iron"}],
+      ],
+      [
+        ["storage_box", [16, 12], "person_casual", "rest", {"household_step":"found_item"}],
+        ["cleaning_cabinet", [16, 12], "person_active", "rest", {"household_step":"take_cloth"}],
+        ["robot_vacuum", [14, 14], "person_relaxed", "rest", {"household_step":"take_dustbin"}],
+        ["dresser", [25, 19], "person_active", "rest", {"household_step":"wipe"}],
       ],
     ];
     for (const batch of scenes) {
@@ -2463,6 +2470,14 @@ test("the panel and card place residents at their leisure objects and release th
           const data = (kind) => renderer.furnitureGroups.get(kind).group.userData.pastime;
           return !data("comic_shelf").book.visible && data("telescope").stars.visible && data("sewing_machine").cloth.visible
             && renderer.residentGroups.get("user_comic_shelf").group.userData.rig.prop?.visible;
+        }));
+      }
+      if (batch.some(([kind]) => kind === "storage_box")) {
+        await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const data = (kind) => renderer.furnitureGroups.get(kind).group.userData;
+          const held = (kind) => Boolean(renderer.residentGroups.get("user_" + kind).group.userData.rig.prop?.visible);
+          return !data("storage_box").upkeep.bear.visible && held("storage_box") && held("dresser") && !held("robot_vacuum")
+            && !data("cleaning_cabinet").upkeep.cloth.visible && data("robot_vacuum").robotVacuum.flap.rotation.x < -1.5;
         }));
       }
       const poses = await page.evaluate((batch) => {

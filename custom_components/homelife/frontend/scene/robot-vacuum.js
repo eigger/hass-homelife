@@ -52,6 +52,16 @@ export function buildRobotVacuum(ctx, g, ghost) {
   bumper.rotation.x = Math.PI / 2;
   bumper.position.y = 0.04;
   body.add(bumper);
+  // The dustbin under a flap in front of the turret, away from the dock.
+  const well = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.004, 0.05), ctx._stdMat("#15191d", 0.7));
+  well.position.set(0, 0.0765, 0.05);
+  body.add(well);
+  const flap = new THREE.Group();
+  flap.position.set(0, 0.079, 0.023);
+  const flapLid = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.005, 0.056), ctx._stdMat("#59626b", 0.6));
+  flapLid.position.z = 0.028;
+  flap.add(flapLid);
+  body.add(flap);
   const turret = new THREE.Group();
   turret.position.set(0, 0.076, -0.03);
   turret.add(new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.024, 20), ctx._stdMat("#252b31", 0.5)));
@@ -94,7 +104,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
   }
 
   const ctl = {
-    body, brushes, turret, led, fx, trail, group: g,
+    body, brushes, turret, flap, led, fx, trail, group: g,
     phase: null, mopping: false, mode: "docked", plan: null, startMs: 0, key: null, stamp: null,
     dock: null, hold: null, synced: false, memory: null, moving: false, nextTrail: 0, trailIndex: 0,
     sync(world, binding, item, lamp, nowMs, memories) {
@@ -110,7 +120,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
     height: 0.16,
     residentAnchor: { x: 0, y: 0, z: 0.34, yaw: Math.PI },
     // Its top, where a resident helping it out reaches. It follows the body, which leaves the dock.
-    contacts: { top: { node: body, at: [0, 0.07, 0] } },
+    contacts: { top: { node: body, at: [0, 0.07, 0] }, dustbin: { node: body, at: [0, 0.085, 0.07] } },
   };
 }
 
