@@ -47,12 +47,10 @@ function workProgress(data, resident, activity, use, time, motion) {
   return data.workProgress;
 }
 
-// Whether somebody of the object's room has taken its cloth or dustbin to another piece of furniture.
-function lentOut(renderer, id, step) {
+// Whether somebody has the object's cloth or dustbin: at another piece of furniture, or on the way back.
+function lentOut(renderer, id) {
   for (const resident of renderer.residentGroups.values()) {
-    if (resident.householdStep !== step) continue;
-    const item = renderer.routingWorld?.furniture?.find((piece) => piece.id === id);
-    if (item && item.room_id === resident.currentRoomId) return true;
+    if (resident.householdSource === id || (resident.householdStep === "return_cloth" && resident.householdId === id)) return true;
   }
   return false;
 }
@@ -173,9 +171,9 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.pastime) animatePastime(data.pastime, active ?? sharedPastimeStep(data.pastime, id, renderer.residentGroups.values()), time, motion);
     if (data.treat) animateTreat(data.treat, active, time, motion);
-    if (data.upkeep) animateUpkeep(data.upkeep, active, Boolean(data.upkeep.cloth) && lentOut(renderer, id, "wipe"), time, motion);
+    if (data.upkeep) animateUpkeep(data.upkeep, active, Boolean(data.upkeep.cloth) && lentOut(renderer, id), time, motion);
     // The flap stays up while the dustbin is out.
-    if (data.robotVacuum?.flap) data.robotVacuum.flap.rotation.x = ["take_dustbin", "empty_dustbin"].includes(active) || lentOut(renderer, id, "empty_dustbin") ? -1.9 : 0;
+    if (data.robotVacuum?.flap) data.robotVacuum.flap.rotation.x = ["take_dustbin", "empty_dustbin"].includes(active) || lentOut(renderer, id) ? -1.9 : 0;
     if (data.trashLid) data.trashLid.rotation.z = active === "bag" || active === "empty_dustbin" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;
     // The pair on the floor is the one being put on.

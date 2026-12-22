@@ -220,6 +220,89 @@ def test_the_cloth_is_used_on_other_furniture(hass):
         assert back["furniture_kind"] == "cleaning_cabinet"
 
 
+@pytest.mark.parametrize("who", [("ab", "ba"), ("a", "b"), ("b", "a", "c"), ("a", "n")])
+@pytest.mark.parametrize(
+    ("kinds", "steps"),
+    [
+        (
+            ("cleaning_cabinet", "dresser", "side_table"),
+            ["take_cloth", "wipe", "return_cloth"],
+        ),
+        (("cleaning_cabinet", "table"), ["take_cloth", "wipe", "return_cloth"]),
+        (("robot_vacuum", "trash_bin"), ["take_dustbin", "empty_dustbin"]),
+    ],
+)
+def test_one_cloth_and_one_dustbin_go_round(hass, who, kinds, steps):
+    """The same phase or a tick apart: one person has it from the first step to the last."""
+    people = [_person(name, energy=90) for name in who]
+    runtime = _runtime(hass, people, kinds=(*kinds, "chair"))
+    runs, holder, done = 0, None, 0
+    for tick in range(53 * 8):
+        for person in people:
+            person.energy = person.hunger = person.fun = 90
+        now = _at(8) + TICK * tick
+        views = _evaluate(runtime, now, update_plan=True)
+        read = _evaluate(runtime, now)
+        using = [v for v in views.values() if v["household_step"] in steps]
+        assert len(using) <= 1
+        for view in using:
+            for key in ("household_step", "furniture_id", "household_source_id"):
+                assert read[view["id"]][key] == view[key]
+            at = steps.index(view["household_step"])
+            assert at == 0 or (holder, done) == (view["id"], at)
+            holder, done = view["id"], at + 1
+            runs += done == len(steps)
+            if view["furniture_kind"] in kinds[1:]:
+                assert view["household_source_id"] == f"{kinds[0]}0"
+                assert [
+                    v["id"]
+                    for v in views.values()
+                    if v["furniture_id"] == view["furniture_id"]
+                ] == [view["id"]]
+            else:
+                assert view["household_source_id"] is None
+        if not using:
+            holder, done = None, 0
+    assert runs >= 3
+
+
+def test_the_wiped_furniture_changes_even_when_turns_are_shared(hass):
+    kinds = ("easel", "cleaning_cabinet", "dresser", "side_table")
+    person = _person("a", energy=90)
+    runtime = _runtime(hass, [person], kinds=kinds)
+    seen = set()
+    for tick in range(53 * 8):
+        person.energy = person.hunger = person.fun = 90
+        view = _evaluate(runtime, _at(8) + TICK * tick, update_plan=True)["a"]
+        if view["household_step"] == "wipe":
+            seen.add(view["furniture_kind"])
+    assert seen == {"dresser", "side_table"}
+
+
+@pytest.mark.parametrize("states", [("docked", "cleaning"), ("cleaning", "docked")])
+def test_a_robot_that_leaves_does_not_change_the_turn(hass, states):
+    person = _person("a", energy=90)
+    runtime = _runtime(hass, [person], kinds=("shoe_cabinet", "robot_vacuum", "chair"))
+    runtime.apartment.bindings["furniture:robot_vacuum1"] = "vacuum.robot"
+    tick = _at(8) // TICK
+    tick += (25 - tick - ord("a")) % 53
+    shoes, robot = set(), set()
+    for cycle in range(8):
+        steps = []
+        for step, state in enumerate(states):
+            hass.states.async_set("vacuum.robot", state)
+            person.energy = person.hunger = person.fun = 90
+            now = (tick + 53 * cycle + step) * TICK
+            view = _evaluate(runtime, now, update_plan=True)["a"]
+            steps.append(view["household_step"])
+        shoes |= {cycle % 2} if "shoes" in steps else set()
+        robot |= {cycle % 2} if "take_dustbin" in steps else set()
+        assert "empty_dustbin" not in steps
+    # Only ever its own cycles, and the shoes never fill in for the robot.
+    assert len(shoes) == 1 and not shoes & robot
+    assert bool(robot) is (states[0] == "docked")
+
+
 def test_the_dustbin_is_emptied_into_the_trash(hass):
     view = _run_of(hass, "robot_vacuum", ("trash_bin", "chair"), "empty_dustbin")
     assert view["furniture_kind"] == "trash_bin"

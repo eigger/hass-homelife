@@ -2399,7 +2399,7 @@ test("the panel and card place residents at their leisure objects and release th
         ["storage_box", [16, 12], "person_casual", "rest", {"household_step":"found_item"}],
         ["cleaning_cabinet", [16, 12], "person_active", "rest", {"household_step":"take_cloth"}],
         ["robot_vacuum", [14, 14], "person_relaxed", "rest", {"household_step":"take_dustbin"}],
-        ["dresser", [25, 19], "person_active", "rest", {"household_step":"wipe"}],
+        ["dresser", [25, 19], "person_active", "rest", {"household_step":"wipe","household_source_id":"cleaning_cabinet"}],
       ],
     ];
     for (const batch of scenes) {

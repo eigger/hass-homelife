@@ -821,6 +821,7 @@ export class SceneCharacterMethods {
       built.exerciseId = exerciseStep === "lift" ? furniture.id : null;
       built.householdId = householdStep ? furniture.id : null;
       built.householdStep = householdStep;
+      built.householdSource = householdStep ? member.household_source_id ?? null : null;
       built.reaction = member.player?.reaction ?? null;
       // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
       // real machine keeps its door shut.

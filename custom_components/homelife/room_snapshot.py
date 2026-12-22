@@ -481,6 +481,13 @@ RESTFUL_STEPS = frozenset(
 # Steps done at another piece of the room while one is free, else at the object itself.
 WIPE_KINDS = ("table", "side_table", "console", "dresser")
 STEP_PLACES = {"wipe": WIPE_KINDS, "empty_dustbin": ("trash_bin",)}
+# Objects that lend something out for such a step. They stay reserved until the run ends,
+# and a later step is only taken by whoever took the one before it.
+LENDING_KINDS = tuple(
+    kind
+    for kind, steps in HUMAN_LEISURE_SCHEDULE.items()
+    if STEP_PLACES.keys() & set(steps.values())
+)
 # Weather that hides the stars. Unknown weather counts as a clear sky.
 STARLESS_WEATHER = (
     *feelings.WET_WEATHER,
@@ -506,12 +513,16 @@ def _ice_cream_weather(month: int, reading) -> bool:
     return 6 <= month <= 9
 
 
-def _occasional_leisure(items, seats, member, slot, schedule, *, closed=()):
-    """Choose an available object and its scheduled leisure step.
+def _occasional_leisure(
+    items, seats, member, slot, schedule, *, closed=(), busy=(), errand=None
+):
+    """Choose where to go, the scheduled leisure step there and the object it belongs to.
 
     Objects of the room that share this tick take turns, one cycle each. Whose turn it
     is depends on what stands in the room, not on who is using it, so it holds for a
-    whole run; an object in use is not replaced by the other one.
+    whole run; an object in use is not replaced by the other one. ``closed`` holds kinds
+    and IDs that cannot be used now, ``busy`` the IDs of furniture somebody is at, and
+    ``errand`` the member's step of the tick before at an object that lends things out.
     """
     cycle, phase = divmod(slot + sum(ord(ch) for ch in member.id), 53)
     here = {item.kind for item in items}
@@ -519,20 +530,35 @@ def _occasional_leisure(items, seats, member, slot, schedule, *, closed=()):
         kind for kind, steps in schedule.items() if phase in steps and kind in here
     ]
     if not kinds:
-        return None, None
+        return None, None, None
     kind = kinds[cycle % len(kinds)]
     if kind in closed:
-        return None, None
+        return None, None, None
 
     def free(*wanted):
-        return [i for i in items if i.kind in wanted and not seats.full(i, member.id)]
+        return [
+            i
+            for i in items
+            if i.kind in wanted and i.id not in closed and not seats.full(i, member.id)
+        ]
 
-    item = next(iter(free(kind)), None)
-    if item is None:
-        return None, None
+    options = free(kind)
     step = schedule[kind][phase]
-    places = sorted(free(*STEP_PLACES.get(step, ())), key=lambda place: place.id)
-    return (places[cycle % len(places)] if places else item), step
+    if kind in LENDING_KINDS and (before := schedule[kind].get(phase - 1)):
+        options = [
+            i
+            for i in options
+            if errand and (errand["source"], errand["step"]) == (i.id, before)
+        ]
+    if not options:
+        return None, None, None
+    item = options[0]
+    places = sorted(
+        (i for i in free(*STEP_PLACES.get(step, ())) if i.id not in busy),
+        key=lambda place: place.id,
+    )
+    turn = cycle // len(kinds)
+    return (places[turn % len(places)] if places else item), step, item
 
 
 def _pet_spot(items, seats, member, own_bed=None, blankets=frozenset()):
@@ -694,6 +720,7 @@ class _Seats:
     def __init__(self, memory: dict[str, tuple[str, int]] | None = None) -> None:
         self._used: dict[str, set[int]] = {}
         self._memory = dict(memory or {})
+        self._lent: dict[str, str] = {}
         self.decision: Decision | None = None
 
     @staticmethod
@@ -711,10 +738,15 @@ class _Seats:
     def done(self, who: str) -> None:
         """The resident is planned: their remembered seat is no longer held."""
         self._memory.pop(who, None)
+        self._lent = {item: rid for item, rid in self._lent.items() if rid != who}
+
+    def lend(self, item_id: str, who: str) -> None:
+        """Keep an object for whoever has its cloth or dustbin, until they are planned."""
+        self._lent[item_id] = who
 
     def full(self, item, who: str | None = None) -> bool:
         taken = self._used.get(item.id, set()) | self._held(item, who)
-        full = len(taken) >= self.count(item)
+        full = len(taken) >= self.count(item) or (self._lent.get(item.id, who) != who)
         if full and self.decision:
             self.decision.record("seats_full", target_id=item.id)
         return full
@@ -2121,6 +2153,27 @@ class SnapshotMixin:
                 return entry
             return None
 
+        # Cloths and dustbins that are out. ``errand_log`` (not saved) keeps each person's
+        # last step at an object that lends something: {person ID: {"source", "step",
+        # "slot", "prev"}}, read and frozen like ``tree_log``.
+        errand_log = getattr(self, "_errand_log", None)
+        if errand_log is None:
+            errand_log = self._errand_log = {}
+        errands = {}
+        for who, entry in errand_log.items():
+            if entry["slot"] == slot_base:
+                entry = entry["prev"]
+            if entry and entry["slot"] == slot_base - 1:
+                errands[who] = entry
+                source = self.apartment.furniture.get(entry["source"])
+                if (
+                    source
+                    and who in self.apartment.residents
+                    and entry["step"]
+                    != [*HUMAN_LEISURE_SCHEDULE[source.kind].values()][-1]
+                ):
+                    seats.lend(source.id, who)
+
         def tree_due(res) -> str | None:
             """The step of a turn at the tree this cat is due, if it can take it."""
             if res.kind != "cat" or not trees:
@@ -3143,6 +3196,7 @@ class SnapshotMixin:
             if decision:
                 decision.choice(reason, activity, target_item)
             leisure_step = None
+            leisure_source = None
             chore = None
             if (
                 member.kind.startswith("person_")
@@ -3179,20 +3233,22 @@ class SnapshotMixin:
                         leisure_step = "open_shade" if hour == 7 else "close_shade"
                         break
                 if leisure_item is None and activity != "laundry":
-                    closed = set()
+                    closed = {i.id for i in room_items if not self._dustbin_in_reach(i)}
                     if not _stars_out(hour, weather):
                         closed.add("telescope")
                     if not _ice_cream_weather(
                         local_clock.month, temp_readings.get(current_room_id)
                     ):
                         closed.add("ice_cream_freezer")
-                    leisure_item, leisure_step = _occasional_leisure(
-                        [i for i in room_items if self._dustbin_in_reach(i)],
+                    leisure_item, leisure_step, leisure_source = _occasional_leisure(
+                        room_items,
                         seats,
                         member,
                         slot_base,
                         HUMAN_LEISURE_SCHEDULE,
                         closed=closed,
+                        busy={view["furniture_id"] for view in result},
+                        errand=errands.get(member.id),
                     )
                 if leisure_item is not None:
                     activity = "rest" if leisure_step in RESTFUL_STEPS else "play"
@@ -3200,6 +3256,8 @@ class SnapshotMixin:
                         activity = "rest"
                     target_item = leisure_item
                     seats.take(leisure_item, member.id)
+                    if leisure_source not in (None, leisure_item):
+                        seats.take(leisure_source, member.id)
             if decision:
                 decision.choice("housework", activity, target_item)
             # A cat's turn at a cat tree: a climb takes the place of a floor play, a
@@ -4164,6 +4222,19 @@ class SnapshotMixin:
                     shades[target_item.id] = (local_day, hour, slot_base, member.id)
                 else:
                     leisure_step = None
+            elif leisure_source is not None and leisure_source.kind in LENDING_KINDS:
+                if target_item is not leisure_item:
+                    leisure_step = leisure_source = None
+                elif update_plan:
+                    written = errand_log.get(member.id)
+                    if written is None or written["slot"] != slot_base:
+                        errand_log[member.id] = {
+                            "source": leisure_source.id,
+                            "step": leisure_step,
+                            "slot": slot_base,
+                            "prev": errands.get(member.id)
+                            and {**errands[member.id], "prev": None},
+                        }
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -4316,6 +4387,10 @@ class SnapshotMixin:
                         *STEP_PLACES.get(leisure_step, ()),
                     )
                     and target_item.kind not in EXERCISE_KINDS
+                    else None,
+                    # Whose cloth or dustbin it is, when used at another piece.
+                    "household_source_id": leisure_source.id
+                    if leisure_step and leisure_source not in (None, target_item)
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,
                     "ball_partner_id": ball_role[2] if ball_role else None,
@@ -4596,6 +4671,12 @@ class SnapshotMixin:
                 or entry["slot"] < slot_base - 1
             ]:
                 del tree_log[cat_id]
+            for who in [
+                key
+                for key, entry in errand_log.items()
+                if key not in self.apartment.residents or entry["slot"] < slot_base - 1
+            ]:
+                del errand_log[who]
             self._activity_input = (now, turns, seat_input)
             self._activity_turns = pacing.commit(
                 turns, result, ordinary, now, decisions

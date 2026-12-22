@@ -357,11 +357,14 @@ test("the ironing board, cleaning cabinet, storage box and robot follow their us
   const cabinet = upkeep("cleaning_cabinet"), open = () => cabinet.doors.every((door) => door.rotation.y !== 0);
   show("cleaning_cabinet", "take_cloth");
   assert.ok(open() && cabinet.cloth.visible);
-  // The cloth is gone while somebody of the room wipes the dresser with it.
-  show("dresser", "wipe");
+  // The cloth is gone while somebody wipes the dresser with it, but not the one of another cabinet.
+  show("dresser", "wipe", 1, true, { householdSource: "cleaning_cabinet" });
   assert.ok(!open() && !cabinet.cloth.visible);
-  show("dresser", "wipe", 1, true, { currentRoomId: "hall" });
+  show("dresser", "wipe", 1, true, { householdSource: "other_cabinet" });
   assert.ok(cabinet.cloth.visible);
+  // On the way back it is still in the hand.
+  show("cleaning_cabinet", "return_cloth", 1, true, { walk: {} });
+  assert.ok(!open() && !cabinet.cloth.visible);
   show("cleaning_cabinet", "return_cloth");
   assert.ok(open() && !cabinet.cloth.visible);
 
@@ -375,7 +378,7 @@ test("the ironing board, cleaning cabinet, storage box and robot follow their us
   const { trashLid } = furnitureGroups.get("trash_bin").group.userData;
   show("robot_vacuum", "take_dustbin");
   assert.ok(flap.rotation.x < -1.5 && trashLid.rotation.z === 0);
-  show("trash_bin", "empty_dustbin");
+  show("trash_bin", "empty_dustbin", 1, true, { householdSource: "robot_vacuum" });
   assert.ok(flap.rotation.x < -1.5 && trashLid.rotation.z < 0);
 
   show();
