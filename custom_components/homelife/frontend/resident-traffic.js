@@ -66,6 +66,10 @@ function stepAside(scene, info, start, peer, blockers) {
   return null;
 }
 
+// How long a walk may stand blocked in total before it goes past the others. Bodies overlap
+// for a moment, but nobody stays in the wrong room while the plan has moved on.
+export const BLOCKED_LIMIT = 4;
+
 // Check each swept segment against current bodies, including across doorways.
 // A resident already inside another's radius may only move away from it.
 export function yieldToResident(scene, info, end, dt) {
@@ -90,8 +94,19 @@ export function yieldToResident(scene, info, end, dt) {
     blockers.push(p);
     if (crossesResident(start, end, p, radius)) collision ??= peer;
   }
-  if (!collision) return false;
   const walk = info.walk;
+  if (!collision) {
+    // Clear of everyone again: yield as usual from here on.
+    if (walk.passing) { walk.passing = false; walk.blocked = 0; }
+    return false;
+  }
+  if (walk.passing) return false;
+  // One long frame is not a long wait.
+  walk.blocked = (walk.blocked ?? 0) + Math.min(dt, 0.1);
+  if (walk.blocked >= BLOCKED_LIMIT) {
+    walk.passing = true;
+    return false;
+  }
   walk.speed = 0;
   info.gaitStrength = 0;
   walk.retry = (walk.retry ?? 0) - dt;

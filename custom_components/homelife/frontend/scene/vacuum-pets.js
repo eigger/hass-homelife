@@ -109,7 +109,9 @@ export function updateVacuumPet(renderer, id, info, now, motion, wallMs = Date.n
   const was = info.vacuumAt;
   info.vacuumStalls = info.walk && was && gap(here, was) < 0.02 ? (info.vacuumStalls ?? 0) + 1 : 0;
   info.vacuumAt = info.walk ? here : null;
-  const stalled = info.vacuumStalls >= 2;
+  // On the way to the robot's room the walk itself waits and then gets past (yieldToResident).
+  const coming = here.roomId !== space.id;
+  const stalled = !coming && info.vacuumStalls >= 2;
   const settled = stalled ? false : chase ? distance >= FOLLOW_NEAR && distance <= FOLLOW_FAR
     : distance >= FLEE_NEAR && (!info.walk || gap(here, BODY) >= FLEE_NEAR);
   if (!settled) {
@@ -128,7 +130,8 @@ export function updateVacuumPet(renderer, id, info, now, motion, wallMs = Date.n
       info.vacuumCheckAt = now + BLOCKED_MS;
     } else if (!end || (!chase && !stalled && gap(end, BODY) < distance + FLEE_GAIN)) info.vacuumCheckAt = now + (chase && !info.walk ? BLOCKED_MS : CHECK_MS);
     else if (gap(end, here) > 0.02) {
-      info.walk = { points: route, index: 0, goal: end, speed: info.walk?.speed };
+      info.walk = { points: route, index: 0, goal: end, speed: info.walk?.speed,
+        ...(coming && { blocked: info.walk?.blocked, passing: info.walk?.passing }) };
       info.arrivalTurning = false;
     }
   }

@@ -5,6 +5,7 @@ import { structureSignature, liveStateSignature } from "./scene/state-signature.
 import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
 import { activeRequests, requestCardModel } from "./request-card.js";
+import { travellingResidents } from "./resident-thought.js";
 import { roomNameKind } from "./view/catalog.js";
 import { frameDue, advanceFrameTime } from "./render-policy.js";
 
@@ -105,6 +106,8 @@ export class HomeLifeCard extends HTMLElement {
       if (!this.firstFrameRendered) { this.firstFrameRendered = true; this.updateLoadingProgress(); }
       this.visit.frame(this.renderer, this.room?.apartment && !this.pointers.size, this.motion.matches);
       this.updateActivityIcons(time);
+      const travelling = [...travellingResidents(this.renderer, this.room?.apartment)].join();
+      if (travelling !== (this.travellingKey ?? "")) { this.travellingKey = travelling; this.renderInfo(); }
       if (!this.motion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) this.wake();
       else { this.lastFrame = undefined; this.lastRenderTime = undefined; }
     };
@@ -232,8 +235,13 @@ export class HomeLifeCard extends HTMLElement {
       this.select.value = previous;
     }
     const list = this.shadowRoot.querySelector(".residents");
+    const travelling = travellingResidents(this.renderer, world);
     const items = (world.residents ?? []).map((member) => {
       const name = member.id === "mori" && member.name === "Mori" ? this.copy.residentName : member.name;
+      if (travelling.has(member.id)) {
+        const space = world.spaces.find(({ id }) => id === member.current_room_id);
+        return `${name}: ${this.copy.residentTravelling.replace("{room}", space.name || this.copy[roomNameKind(space)] || space.id)}`;
+      }
       return `${name}: ${this.copy[`act_${member.activity}`] || this.copy.liveResidentUnknown}`;
     });
     const resSig = JSON.stringify(items);
