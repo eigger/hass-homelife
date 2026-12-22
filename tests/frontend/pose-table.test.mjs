@@ -645,13 +645,15 @@ test("table poses keep the feet on the floor and props out of the body and head"
   restRig.updateMatrixWorld(true);
   const floor = lowest(restRig.children.find((child) => child.isSkinnedMesh));
   const v = new THREE.Vector3();
-  const turned = ["cook", "household_hang"].flatMap(key => [[key, -Math.PI / 6], [key, Math.PI / 6]]);
+  const turned = ["cook"].flatMap(key => [[key, -Math.PI / 6], [key, Math.PI / 6]]);
   for (const [key, turn] of [...KEYS.map(key => [key, 0]), ...turned]) {
     const options = optionsOf(key);
     const g = renderer._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, Boolean(options.sitting)).group;
     const rig = g.userData.rig;
     rig.workTurn = turn;
     if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });
+    // Their pieces move on their own (chore-motion.test.mjs).
+    if (rig.prop?.userData.chore) continue;
     const body = g.children.find((child) => child.isSkinnedMesh);
     const meshes = [];
     rig.prop?.traverse((node) => { if (node.isMesh) meshes.push(node); });
@@ -683,7 +685,7 @@ test("table poses keep the feet on the floor and props out of the body and head"
 });
 
 test("side-on work reaches the near side of the station with either camera direction", () => {
-  for (const key of ["coffee:brew", "wash:hands", "peek_fridge", "cook", "household_hang"]) {
+  for (const key of ["coffee:brew", "wash:hands", "peek_fridge", "cook"]) {
     for (const sign of [-1, 1]) {
       const { g, rig } = person();
       if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });

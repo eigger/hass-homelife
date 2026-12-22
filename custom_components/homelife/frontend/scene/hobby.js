@@ -39,6 +39,7 @@ export function buildHobby(ctx, group, kind, w, d) {
       box(w / 16, 0.02, d * 0.34, x, 0.29, d * 0.33, "#fff6e6");
       if (![2, 6].includes(i % 7)) box(w / 28, 0.02, d * 0.2, x + w / 30, 0.31, d * 0.26, ink);
     }
+    group.userData.contacts = { piano: { model: group, at: [0, 0.3, d * 0.36] } };
   } else if (kind === "guitar") {
     box(w * 0.8, 0.04, d * 0.7, 0, 0.02, 0, ink);
     box(0.025, 0.36, 0.025, 0, 0.2, -0.05, ink);
@@ -56,10 +57,17 @@ export function buildHobby(ctx, group, kind, w, d) {
     data.sun = new THREE.Mesh(new THREE.CircleGeometry(0.052, 16), ctx._stdMat("#ffa249", 0.8));
     data.sun.position.set(w * 0.22, 0.52, 0.075);
     group.add(data.sun);
+    const canvas = data.canvas = { model: group, at: [0, 0.36, 0.075], width: w * 0.9, progress: 1, start: 0 };
+    group.userData.contacts = { canvas };
   } else if (kind === "aquarium") {
     box(w, 0.23, d, 0, 0.115, 0, wood);
     box(w, 0.31, d * 0.84, 0, 0.385, -d * 0.08, "#6fb9c4");
-    box(w, 0.04, d, 0, 0.56, 0, ink);
+    // An open frame, so food can fall onto the water (ACT-30).
+    for (const side of [-1, 1]) {
+      box(w, 0.04, d * 0.1, 0, 0.56, side * d * 0.45, ink);
+      box(w * 0.05, 0.04, d * 0.82, side * w * 0.475, 0.56, 0, ink);
+    }
+    box(w * 0.9, 0.006, d * 0.8, 0, 0.542, 0, "#a5dfe6");
     data.fish = [0, 1, 2].map((i) => {
       const fish = new THREE.Group();
       const mat = ctx._stdMat(["#ffb444", "#fff2cc", "#ed7254"][i], 0.7);
@@ -74,10 +82,12 @@ export function buildHobby(ctx, group, kind, w, d) {
       return fish;
     });
     data.range = w * 0.32;
+    group.userData.contacts = { tank: { model: group, surface: [0, 0.545, d * 0.3], fish: data.fish[1] } };
   } else {
     height = 0.39;
     box(w, 0.18, d, 0, 0.09, 0, "#bd7458");
     box(w * 0.93, 0.03, d * 0.88, 0, 0.18, 0, "#674637");
+    group.userData.contacts = { soil: [0, 0.2, d * 0.25] };
     data.plants = new THREE.Group();
     data.plants.position.y = 0.19;
     group.add(data.plants);
@@ -117,8 +127,21 @@ export function animateHobby(data, step, time, motion) {
   }
   if (data.instrument) data.instrument.visible = step !== "guitar";
   if (data.sun) {
-    data.sun.visible = step !== "paint";
-    data.landscape.visible = step !== "paint" || !motion || Math.sin(time) > 0;
+    if (step === "paint" && data.canvas?.worker != null) {
+      // The brush leaves the land behind it from left to right; the sun comes last.
+      const done = Math.max(0.001, data.canvas.progress);
+      data.landscape.visible = done > 0.01;
+      data.landscape.scale.x = done;
+      data.landscape.position.x = -data.canvas.width * (1 - done) / 2;
+      data.sun.visible = done > 0.85;
+    } else {
+      if (data.canvas) {
+        data.landscape.scale.x = 1;
+        data.landscape.position.x = 0;
+      }
+      data.sun.visible = step !== "paint";
+      data.landscape.visible = step !== "paint" || !motion || Math.sin(time) > 0;
+    }
   }
   if (data.plants) data.plants.scale.y = step === "sow" ? 0.15 : step === "water" ? 0.55 : 1;
   if (data.fish && motion) data.fish.forEach((fish, i) => {

@@ -2247,7 +2247,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     }
     const shoe = ctx._addRoundedBox(g, 0.055, 0.03, 0.09, -w * 0.2, 0.04, d / 2 + 0.07, ctx._stdMat("#805c46", 0.9), 0.008);
     g.userData.organizedShoe = shoe; g.userData.shoeRestX = shoe.position.x;
-    ctx._addRoundedBox(g, 0.055, 0.03, 0.09, w * 0.2, 0.04, d / 2 + 0.07, ctx._stdMat("#805c46", 0.9), 0.008);
+    g.userData.pairedShoe = ctx._addRoundedBox(g, 0.055, 0.03, 0.09, w * 0.2, 0.04, d / 2 + 0.07, ctx._stdMat("#805c46", 0.9), 0.008);
     return { liveTarget: null, height: h, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.28, yaw: Math.PI } };
   }
   if (kind === "trash_bin") {
@@ -2258,6 +2258,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     lid.position.y = 0.31; g.add(lid); g.userData.trashLid = lid;
     const liner = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.009, 6, 20), ctx._stdMat("#e7e5d9", 0.9));
     liner.rotation.x = Math.PI / 2; liner.position.y = 0.295; g.add(liner); g.userData.trashLiner = liner;
+    g.userData.contacts = { bin: { model: g, at: [0, 0.32, 0.03] } };
     return { liveTarget: null, height: 0.325, residentAnchor: { x: 0, y: 0, z: 0.28, yaw: Math.PI } };
   }
   if (kind === "treadmill") {

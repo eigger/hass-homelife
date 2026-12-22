@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
+
+// CI splits this file over several jobs: BROWSER_SHARD=2/3 runs every third test from the second.
+const [shard, shards] = (process.env.BROWSER_SHARD || "1/1").split("/").map(Number);
+assert.ok(shard >= 1 && shard <= shards, `BROWSER_SHARD ${process.env.BROWSER_SHARD}`);
+let position = 0;
+const test = (name, run) => nodeTest(name, { skip: position++ % shards !== shard - 1 }, run);
 
 const root = resolve("custom_components/homelife/frontend");
 const fixture = await readFile("tests/browser/fixture.html");
@@ -17,6 +23,19 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, {"content-type": ({".js":"text/javascript", ".css":"text/css", ".webp":"image/webp", ".png":"image/png", ".hdr":"image/vnd.radiance", ".gltf":"model/gltf+json", ".glb":"model/gltf-binary", ".bin":"application/octet-stream"})[extname(file)] ?? "application/octet-stream"}); res.end(data);
   } catch { res.writeHead(404).end(); }
 });
+
+// Wait until the resident stands or sits in its final pose. These tests render at small made-up
+// times, so the welcome that starts a moment after the view settles would never end by itself.
+async function settled(page, id) {
+  await page.waitForFunction((id) => {
+    const r = document.querySelector("homelife-panel").diorama.renderer;
+    const actor = r.residentGroups.get(id);
+    if (!actor || actor.walk || actor.arrivalTurning || actor.arrivalPose) return false;
+    r.viewerGreeting = null;
+    r.noticeViewer = () => true;
+    return true;
+  }, id);
+}
 
 test("panel keeps one startup loader in place while stylesheets settle", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -402,13 +421,17 @@ test("a person refilling a pet bowl crouches, reaches toward it and holds the ba
         const hand = rig.hands[1].getWorldPosition(new THREE.Vector3());
         const rim = bowl.localToWorld(new THREE.Vector3(...bowl.userData.contacts.bowl_rim));
         const toward = hand.clone().sub(shoulder).normalize().dot(rim.clone().sub(shoulder).normalize());
+        // Two hands carry the bag, and one may be busy with its flap.
+        const { bag } = rig.prop.userData.parts;
+        const held = Math.min(...rig.hands.map((node, i) => node.getWorldPosition(new THREE.Vector3())
+          .distanceTo(bag.localToWorld(new THREE.Vector3(...bag.userData.contacts.sides[i])))));
         let lowest = Infinity;
         const v = new THREE.Vector3();
         for (let i = 0; i < body.geometry.attributes.position.count; i += 3) {
           body.getVertexPosition(i, v);
           lowest = Math.min(lowest, info.group.localToWorld(v).y);
         }
-        out.push({ toward, inHand: rig.prop.parent === rig.hands[1], lowest, floor: info.group.position.y, spine: rig.spine.rotation.x });
+        out.push({ toward, inHand: held < 0.03, lowest, floor: info.group.position.y, spine: rig.spine.rotation.x });
       }
       return out;
     });
@@ -1786,7 +1809,7 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       return {
         food: food ? { visible: food.visible, height: food.scale.y } : null,
         dog: { furnitureId: info("r_eater")?.furnitureId, walking: Boolean(info("r_eater")?.walk), headDown: rig("r_eater")?.petPose.head.rotation.x, headY: rig("r_eater")?.petPose.head.position.y, facing: facing("r_eater") },
-        pourer: { furnitureId: info("p_pourer")?.furnitureId, walking: Boolean(info("p_pourer")?.walk), prop: rig("p_pourer")?.prop ? { visible: rig("p_pourer").prop.visible, tilt: rig("p_pourer").prop.rotation.x } : null, facing: facing("p_pourer") },
+        pourer: { furnitureId: info("p_pourer")?.furnitureId, walking: Boolean(info("p_pourer")?.walk), prop: rig("p_pourer")?.prop ? { visible: rig("p_pourer").prop.visible, tilt: rig("p_pourer").prop.userData.parts.bag.rotation.x } : null, facing: facing("p_pourer") },
       };
     });
     await page.waitForFunction(() => {
@@ -3569,6 +3592,7 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
         return actor && !actor.walk && actor.activity === action &&
           (!extra.computer_mode || actor.computerMode === extra.computer_mode);
       }, entry);
+      await settled(page, kind);
       const frames = await page.evaluate(id => {
         const r = document.querySelector("homelife-panel").diorama.renderer;
         const actor = r.residentGroups.get(id);
@@ -3660,6 +3684,7 @@ test("kitchen and grooming contacts follow the resident clock across cycle bound
         return actor && !actor.walk && (!extra.wash_step || actor.washStep === extra.wash_step)
           && (id !== "toaster" || r.furnitureGroups.get(id).group.userData.toast.name === "move_toast");
       }, entry);
+      await settled(page, kind);
       const frames = await page.evaluate(id => {
         const r = document.querySelector("homelife-panel").diorama.renderer;
         const actor = r.residentGroups.get(id);
@@ -3694,6 +3719,97 @@ test("kitchen and grooming contacts follow the resident clock across cycle bound
       if (kind === "washbasin") assert.ok(use.hand > down.hand + 0.02, label);
       if (kind === "full_length_mirror") assert.ok(start.lean > use.lean && use.hand > down.hand, label);
     }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("chores, hobbies and parcels move the pieces and the furniture together", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const step = (kind, size, household_step) => [kind, size, "play", { household_step }];
+    const cases = [
+      [null, null, "sweep", {}], step("washer", [22, 22], "load"), step("drying_rack", [18, 10], "hang"),
+      step("drying_rack", [18, 10], "fold"), ["plant", [16, 16], "water_plant", {}], step("planter_box", [18, 12], "water"),
+      ["pet_bowl", [10, 8], "refill_bowl", {}], step("aquarium", [18, 10], "feed_fish"), step("easel", [14, 10], "paint"),
+      step("piano", [20, 10], "piano"), step("guitar", [10, 10], "guitar"), ["dumbbells", [12, 12], "play", { exercise_step: "lift" }],
+      ["exercise_mat", [18, 12], "rest", { exercise_step: "rest" }], step("shoe_cabinet", [14, 8], "shoes"),
+      step("trash_bin", [8, 8], "bag"), [null, null, "rest", { event_id: "box", event_role: "lead" }],
+    ];
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const [index, entry] of cases.entries()) {
+      const [kind, , activity, extra] = entry;
+      const id = `worker${index}`;
+      await page.evaluate(([[kind, size, activity, extra], id]) => {
+        const { state } = window.fixture, world = state.apartment;
+        world.furniture = kind ? [{ id: "item", room_id: "home", kind, x: 50, y: 38 }] : [];
+        if (kind) world.furniture_sizes[kind] = size;
+        state.event_time = 0;
+        state.events = { active: extra.event_id ? [{ id: "box", kind: "parcel", room: "home", seed: 0, offset: [1.5, 0.4],
+          phase: "opened", opened: 0, transition: 1e9, ends: 2e9 }] : [] };
+        world.residents = [{ id, name: "Dae", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
+          furniture_id: kind && "item", furniture_kind: kind, x: 50, y: extra.event_id ? 92 / 3 : 52,
+          player: { bond: 0, can_interact: true }, ...extra }];
+        window.fixture.publish();
+      }, [entry, id]);
+      await settled(page, id);
+      const result = await page.evaluate(id => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id), { group } = actor, rig = group.userData.rig;
+        const station = r.furnitureGroups.get("item")?.group.userData, c = station?.contacts;
+        const data = rig.prop?.userData, parts = data?.parts;
+        actor.idlePhase = 0;
+        r.eventClock = 0;
+        if (actor.cleaning) actor.cleaning.delay = 1e9;
+        const world = node => node.getWorldPosition(group.position.clone());
+        const spot = [group.position.x, group.position.z];
+        const frame = time => {
+          r.render(time * 1000, 0.016, true);
+          return {
+            hands: rig.hands.map(world).map(p => p.toArray()), chore: data?.chore,
+            shown: Object.keys(parts ?? {}).filter(name => parts[name].visible),
+            floor: parts?.head && world(parts.head).y, door: c?.washer?.door.rotation.y,
+            towels: station?.towels?.filter(towel => towel.visible).length,
+            stream: data?.stream?.visible, bits: data?.bits?.visible, progress: c?.canvas?.progress,
+            elbow: rig.elbows[0].rotation.x, folded: parts?.stack?.children.filter(cloth => cloth.visible).length,
+            gift: r.parcel && rig.hands.map(hand => world(hand).distanceTo(world(r.parcel.gift))),
+            bag: parts?.bag && group.worldToLocal(world(parts.bag)).z, moved: [group.position.x - spot[0], group.position.z - spot[1]],
+            towel: parts?.towel && world(parts.towel).distanceTo(world(rig.head)),
+          };
+        };
+        const frames = [0.1, 1.6, 2.6, 3.7, 4.65, 5.7, 7.6].map(frame);
+        // One still picture, whatever the clock says.
+        const still = [1, 4].map(time => { r.render(time * 1000, 0.016, false); return rig.hands.map(world).map(p => p.toArray()); });
+        return { frames, still };
+      }, id);
+      const [start, use, middle, late, finish, end, again] = result.frames;
+      const label = JSON.stringify({ kind, activity, extra, result });
+      const travel = Math.max(...[0, 1].map(hand => Math.hypot(...use.hands[hand].map((v, i) => v - finish.hands[hand][i]))));
+      assert.deepEqual(result.still[0], result.still[1], label);
+      assert.ok(result.frames.every(({ moved }) => moved.every(v => Math.abs(v) < 1e-9)), label);
+      if (activity === "sweep") assert.ok(result.frames.every(({ floor }) => Math.abs(floor - 0.02) < 0.002), label);
+      if (kind === "washer") assert.ok(start.door < 0.1 && use.door > 1.7 && late.door > 1.7 && end.door < 0.1 && again.door > 1.7, label);
+      if (extra.household_step === "hang") assert.ok(late.towels === 0 && finish.towels === 1 && again.shown.includes("cloth1"), label);
+      if (extra.household_step === "fold") assert.ok(start.folded === 0 && end.folded === 1, label);
+      if (kind === "plant" || kind === "planter_box") assert.ok(!start.stream && use.stream && middle.stream && !end.stream && again.stream, label);
+      if (kind === "pet_bowl" || kind === "aquarium") assert.ok(!start.bits && middle.bits && !finish.bits, label);
+      if (kind === "easel") assert.ok(start.progress < use.progress && use.progress < finish.progress && again.progress > finish.progress, label);
+      if (["piano", "guitar"].includes(kind)) assert.ok(travel > 0.005, label);
+      if (kind === "dumbbells") assert.ok(late.elbow < -1 && end.elbow > -0.6, label);
+      if (kind === "exercise_mat") assert.ok(middle.towel < start.towel - 0.05, label);
+      if (kind === "shoe_cabinet") assert.ok(use.shown.join() === "left" && again.shown.join() === "left,right", label);
+      if (kind === "trash_bin") assert.ok(start.bag > 0.05 && late.bag < 0.03 && again.bag < 0.03, label);
+      if (extra.event_id) assert.ok(end.gift.every(gap => gap < 0.15) && start.gift.some(gap => gap > 0.2), label);
+    }
+    // Nobody left: the last furniture shows no leftovers.
+    await page.evaluate(() => { window.fixture.state.apartment.residents = []; window.fixture.publish(); });
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

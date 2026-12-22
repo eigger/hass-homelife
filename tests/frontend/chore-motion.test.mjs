@@ -1,0 +1,513 @@
+// Chores, hobbies, exercise and parcels (ACT-24..36): the hands stay on what they use, the furniture
+// answers them on the same clock, and nothing is left over after two cycles or an interruption.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
+import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { blendPose } from "../../custom_components/homelife/frontend/scene/pose-blend.js";
+import { animateParcel, syncParcel } from "../../custom_components/homelife/frontend/scene/parcel.js";
+import { humanBodyOps, humanHeadOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
+
+function context() {
+  const ctx = Object.create(Diorama3DRenderer.prototype);
+  const pool = createResourcePool();
+  const mat = () => new THREE.MeshStandardMaterial();
+  Object.assign(ctx, {
+    kit: { matWoodLight: mat(), matWoodMid: mat(), matMetalDark: mat(), matStainless: mat(), matWallCap: mat(), matGlass: mat(), texBlob: new THREE.Texture() },
+    pool, quality: "balanced", sharedGeometries: pool.sharedGeometries, sharedMaterials: pool.sharedMaterials,
+    practicalRequests: [], animatedTails: [], houseRoot: new THREE.Group(), residentRoot: new THREE.Group(),
+    furnitureGroups: new Map(), residentGroups: new Map(),
+  });
+  return ctx;
+}
+
+// activity: [furniture kind, width, depth, the server's step fields]
+const h = (kind, w, d, step) => [kind, w, d, { householdStep: step, householdId: "item" }];
+const WORK = {
+  sweep: [], household_load: h("washer", 0.6, 0.58, "load"), household_hang: h("drying_rack", 0.6, 0.33, "hang"),
+  household_fold: h("drying_rack", 0.6, 0.33, "fold"), household_water: h("planter_box", 0.6, 0.4, "water"),
+  water_plant: ["plant", 0.5, 0.5], refill_bowl: ["pet_bowl", 0.33, 0.26], household_feed_fish: h("aquarium", 0.6, 0.33, "feed_fish"),
+  household_paint: h("easel", 0.46, 0.33, "paint"), household_piano: h("piano", 0.66, 0.33, "piano"),
+  household_guitar: h("guitar", 0.33, 0.33, "guitar"), exercise_lift: ["dumbbells", 0.4, 0.4], exercise_rest: ["exercise_mat", 0.6, 0.4],
+  household_shoes: h("shoe_cabinet", 0.46, 0.26, "shoes"), household_bag: h("trash_bin", 0.26, 0.26, "bag"),
+};
+
+function working(activity, { id = "p2", kind = "person_casual" } = {}) {
+  const ctx = context();
+  const [furniture, w, d, steps = {}] = WORK[activity] ?? [];
+  const sitting = activity === "exercise_rest";
+  const { group } = ctx._buildCharacterGroup(kind, "#6c92b8", 0, 0, sitting);
+  ctx.residentRoot.add(group);
+  let station = null;
+  if (furniture) {
+    station = ctx._buildFurnitureItem(ctx.houseRoot, furniture, 0, 0, w, d, true, false);
+    ctx.furnitureGroups.set("item", { group: station });
+    const at = station.userData.residentAnchor ?? { x: 0, z: 0.48, yaw: Math.PI };
+    group.position.set(at.x * station.scale.x, 0, at.z * station.scale.z);
+    group.rotation.y = at.yaw;
+  }
+  addChoreProp(group, { activity, id }, ctx);
+  const rig = group.userData.rig;
+  if (rig.lift) group.position.y = rig.lift;
+  const info = { group, activity, furnitureId: station ? "item" : null, idlePhase: 0, sitting, walk: null, ...steps };
+  ctx.residentGroups.set(id, info);
+  const show = (time, options = {}) => {
+    const motion = time !== null;
+    info.walk = options.walking ? {} : null;
+    applyCharacterMotion(rig, { activity, sitting, motion, time: time ?? 0, furniture: info.walk || !station?.userData.contacts ? null : station, ...options });
+    updateLeisureEffects(ctx, time ?? 0, motion);
+    ctx.houseRoot.updateMatrixWorld(true);
+    ctx.residentRoot.updateMatrixWorld(true);
+  };
+  return { ctx, group, rig, station, info, show, data: rig.prop?.userData, parts: rig.prop?.userData.parts, contacts: station?.userData.contacts };
+}
+
+// Resident units, whatever the resident's scale.
+const at = (node, point = [0, 0, 0]) => node.localToWorld(new THREE.Vector3(...point));
+const gap = (rig, hand, node, point) => at(rig.hands[hand]).distanceTo(at(node, point)) / rig.root.scale.y;
+const steps = (from, to, by = 0.1) => Array.from({ length: Math.round((to - from) / by) + 1 }, (_, i) => from + i * by);
+
+// [hand, part, contact, first second, last second]
+const GRIPS = {
+  sweep: [[0, "handle", (c, p) => [0, p.userData.held[0], 0], 0, 6], [1, "handle", (c, p) => [0, p.userData.held[1], 0], 0, 6]],
+  household_load: [[1, "first", (c) => c.grip, 1.1, 1.85], [1, "second", (c) => c.grip, 2.85, 3.6]],
+  household_hang: [[0, "cloth0", (c) => c.corners[0], 1.4, 3.85], [1, "cloth0", (c) => c.corners[1], 0.5, 3.85]],
+  household_fold: [[0, "cloth", (c) => c.corners[0], 2.2, 3.6], [1, "cloth", (c) => c.corners[1], 3, 4.2]],
+  household_water: [[1, "can", (c) => c.grip, 0, 6]], water_plant: [[1, "can", (c) => c.grip, 0, 6]],
+  refill_bowl: [[0, "bag", (c) => c.sides[0], 0, 6], [1, "bag", (c) => c.sides[1], 1.2, 4.6]],
+  household_feed_fish: [[0, "can", (c) => c.grip, 0, 6]],
+  household_paint: [[0, "palette", (c) => c.grip, 0, 6], [1, "brush", (c) => c.grip, 0, 6]],
+  exercise_rest: [[1, "towel", (c) => c.grip, 0, 6]],
+  household_shoes: [[0, "left", (c) => c.grip, 0.35, 1.1], [1, "right", (c) => c.grip, 2.35, 3.1]],
+  household_bag: [[1, "bag", (c) => c.neck, 0, 6]],
+};
+
+test("hands stay on what they hold for two cycles", () => {
+  const report = [];
+  for (const [activity, grips] of Object.entries(GRIPS)) {
+    for (const id of activity === "sweep" ? ["p1", "p2"] : ["p2"]) {
+      const { rig, parts, show } = working(activity, { id });
+      const worst = grips.map(() => 0);
+      const when = grips.map(() => 0);
+      for (const time of steps(0, 12)) {
+        show(time);
+        if (time > 6 && ["household_shoes", "household_hang"].includes(activity)) break;
+        grips.forEach(([hand, part, point, start, end], i) => {
+          const t = time % 6;
+          if (t < start || t > end) return;
+          assert.ok(parts[part].visible, `${activity}: ${part} at ${time.toFixed(1)}`);
+          const now = gap(rig, hand, parts[part], point(parts[part].userData.contacts, parts[part]));
+          if (now > worst[i]) { worst[i] = now; when[i] = time; }
+        });
+      }
+      report.push(...grips.map(([hand, part], i) => [`${activity} ${id} hand ${hand} on ${part}`, worst[i], when[i]]));
+    }
+  }
+  if (process.env.SHOW_GAPS) for (const [name, value, when] of report) console.log(name, value.toFixed(4), when.toFixed(1));
+  for (const [name, value, when] of report) assert.ok(value < 0.014, `${name}: gap ${value} at ${when}`);
+});
+
+test("pieces stay out of the head and the body, and feet stay on the floor", () => {
+  const palette = humanPalette("person_casual", "#6c92b8", null);
+  const head = fieldOf(humanHeadOps(palette.skin));
+  const ops = humanBodyOps("person_casual", palette);
+  const torso = fieldOf(ops.filter((op) => op.group === ops[0].group));
+  const v = new THREE.Vector3(), p = new THREE.Vector3();
+  const report = new Map();
+  const note = (name, depth) => { if (depth > (report.get(name) ?? -1)) report.set(name, depth); };
+  for (const activity of Object.keys(WORK)) {
+    for (const id of activity === "sweep" ? ["p1", "p2"] : ["p2"]) {
+      const { rig, group, show } = working(activity, { id });
+      const body = group.children.find((child) => child.isSkinnedMesh);
+      for (const time of steps(0, 6, 0.3)) {
+        show(time);
+        if (activity !== "exercise_rest" && activity !== "household_shoes") {
+          let low = Infinity;
+          for (let i = 0; i < body.geometry.attributes.position.count; i += 3) low = Math.min(low, body.getVertexPosition(i, v).y);
+          note(`${activity}: feet off the floor`, Math.abs(low) - 0.01);
+        }
+        rig.prop?.traverseVisible((mesh) => {
+          if (!mesh.isMesh) return;
+          let part = mesh;
+          while (part.parent !== rig.prop) part = part.parent;
+          const name = `${activity} ${id}: ${part.name || "bits"}`;
+          const positions = mesh.geometry.attributes.position;
+          for (let i = 0; i < positions.count; i += 2) {
+            const point = mesh.localToWorld(v.fromBufferAttribute(positions, i));
+            rig.head.worldToLocal(p.copy(point));
+            note(`${name} in the head`, -head(p.x, p.y, p.z));
+            rig.spine.worldToLocal(p.copy(point));
+            p.y += 0.19;
+            if (p.y < 0.19) { rig.pelvis.worldToLocal(p.copy(point)); p.y += rig.pelvisY; }
+            note(`${name} in the body`, -torso(p.x, p.y, p.z));
+          }
+        });
+      }
+    }
+  }
+  if (process.env.SHOW_GAPS) for (const [name, depth] of report) if (depth > 0) console.log(name, depth.toFixed(4));
+  for (const [name, depth] of report) assert.ok(depth < 0.013, `${name}: ${depth}`);
+});
+
+const visibleParts = (parts) => Object.entries(parts).filter(([, part]) => part.visible).map(([name]) => name);
+
+test("a resident works from the side of the rack with either camera direction", () => {
+  for (const turn of [-Math.PI / 6, Math.PI / 6]) {
+    const { rig, group, parts, show } = working("household_hang");
+    group.rotation.y += turn;
+    rig.workTurn = turn;
+    for (const time of steps(1.4, 3.8)) {
+      show(time);
+      for (const hand of [0, 1]) {
+        const off = gap(rig, hand, parts.cloth0, parts.cloth0.userData.contacts.corners[hand]);
+        assert.ok(off < 0.035, `side ${turn} hand ${hand} at ${time.toFixed(1)}: ${off}`);
+      }
+    }
+  }
+});
+
+test("the washer door follows the hands and shuts when its user leaves", () => {
+  const { ctx, rig, contacts, parts, show } = working("household_load");
+  const { door, pile, knob } = contacts.washer;
+  show(0.02);
+  assert.ok(door.rotation.y < 0.05 && !pile.visible);
+  show(0.25);
+  assert.ok(gap(rig, 1, door, knob) < 0.05, "the right hand pulls the knob");
+  for (const time of [1.5, 3.3]) {
+    show(time);
+    assert.ok(door.rotation.y > 1.8, "open while clothes go in");
+  }
+  assert.ok(pile.visible);
+  show(5);
+  assert.ok(gap(rig, 0, door, knob) < 0.09, "the left hand pushes it shut");
+  show(5.8);
+  assert.ok(door.rotation.y < 0.05);
+  show(8.5);
+  assert.ok(door.rotation.y > 1.8, "the next load opens it again");
+  // Carrying the basket away.
+  show(8.6, { walking: true });
+  assert.deepEqual(visibleParts(parts), ["basket"]);
+  assert.ok(rig.prop.visible && door.rotation.y === 0 && !pile.visible);
+  for (const hand of [0, 1]) assert.ok(gap(rig, hand, parts.basket, parts.basket.userData.contacts.rims[hand]) < 0.02);
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 9, true);
+  assert.equal(door.rotation.y, 0);
+});
+
+test("one towel appears per cycle, the row stays full and clears on leaving", () => {
+  const { ctx, station, parts, show } = working("household_hang");
+  const count = () => station.userData.towels.filter((towel) => towel.visible).length;
+  const seen = [];
+  for (const time of steps(0.1, 23.9, 0.2)) {
+    show(time);
+    seen.push(count());
+    const held = Object.keys(parts).filter((name) => name !== "basket" && parts[name].visible).length;
+    assert.ok(held <= 1 && (time < 18 || held === 0), "one cloth in the hands and none after the last");
+  }
+  assert.deepEqual([...new Set(seen)], [0, 1, 2, 3]);
+  show(3.8);
+  assert.equal(count(), 0);
+  assert.ok(parts.cloth0.visible);
+  show(3.95);
+  assert.equal(count(), 1, "the cloth changes owner in one frame");
+  assert.ok(!parts.cloth0.visible);
+  show(null);
+  assert.equal(count(), 3);
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 30, true);
+  assert.equal(count(), 0);
+  assert.equal(station.userData.contacts.rack.worker, null);
+});
+
+test("folded clothes pile up one per cycle", () => {
+  const { parts, show } = working("household_fold");
+  const high = () => parts.stack.children.filter((piece) => piece.visible).length;
+  const seen = steps(0.1, 29.9, 0.4).map((time) => { show(time); return high(); });
+  assert.deepEqual([...new Set(seen)], [0, 1, 2, 3, 4]);
+  assert.deepEqual(seen, [...seen].sort());
+  const flaps = parts.cloth.userData.flaps;
+  show(0.9);
+  assert.ok(flaps.every((flap) => Math.abs(flap.rotation.z) < 0.05), "spread out");
+  show(1.8);
+  assert.ok(flaps[0].rotation.z < -2.9 && Math.abs(flaps[1].rotation.z) < 0.05, "left side first");
+  show(2.8);
+  assert.ok(flaps[1].rotation.z > 2.9);
+});
+
+test("water leaves the spout and lands in the soil, only while tilted and in reach", () => {
+  for (const activity of ["water_plant", "household_water"]) {
+    const { rig, group, data, parts, contacts, station, show } = working(activity);
+    let poured = 0;
+    for (const time of steps(0, 12)) {
+      show(time);
+      if (!data.stream.visible) continue;
+      poured++;
+      const t = time % 6;
+      assert.ok(t > 1 && t < 4.6);
+      assert.ok(parts.can.rotation.x > 0.35);
+      assert.ok(at(data.stream).distanceTo(at(parts.can, parts.can.userData.contacts.tip)) < 1e-6);
+      const end = station.worldToLocal(at(data.stream, [0, -1, 1]));
+      assert.ok(Math.abs(end.y - contacts.soil[1]) < 0.02 && Math.abs(end.x) < 0.1, `${activity} lands at ${end.toArray()}`);
+    }
+    assert.ok(poured > 30);
+    show(null);
+    assert.ok(data.stream.visible, "the still picture pours");
+    group.position.z += 1;
+    show(2.5);
+    assert.ok(!data.stream.visible && rig.prop.visible, "too far away to pour");
+  }
+});
+
+test("kibble and the bowl level share one clock", () => {
+  const { ctx, station, data, show } = working("refill_bowl");
+  const levels = [];
+  const { setLevel } = station.userData;
+  station.userData.setLevel = (level) => { levels.push(level); setLevel(level); };
+  for (const time of steps(0.1, 5.9)) {
+    show(time);
+    const falling = data.bits.visible;
+    assert.equal(falling, time > 1.7 && time < 4.05, `bits at ${time}`);
+  }
+  assert.equal(levels[0], 0);
+  assert.equal(levels.at(-1), 1);
+  assert.deepEqual(levels, [...levels].sort((x, y) => x - y));
+  assert.ok(levels[20] > 0 && levels[20] < 0.2 && levels[36] > 0.8);
+  show(6.5);
+  assert.equal(levels.at(-1), 1, "a filled bowl stays full");
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 7, true);
+  assert.equal(levels.at(-1), 1);
+});
+
+test("fish food starts at the fingers and falls over the water", () => {
+  const { rig, station, data, contacts, show } = working("household_feed_fish");
+  assert.ok(rig.stool && rig.lift > 0.1, "a step brings the hands above the tank");
+  for (const time of steps(1.8, 3.2)) {
+    show(time);
+    assert.ok(data.bits.visible);
+    const hand = station.worldToLocal(at(rig.hands[1]));
+    assert.ok(hand.y > contacts.tank.surface[1], `hand above the water at ${time}: ${hand.y}`);
+    for (const bit of data.bits.children) assert.ok(station.worldToLocal(at(bit)).y < hand.y);
+  }
+  show(4.6);
+  assert.ok(!data.bits.visible);
+  show(4.6, { walking: true });
+  assert.ok(!rig.stool.visible && !rig.prop.visible);
+});
+
+test("the picture grows under the brush and is whole when nobody paints", () => {
+  const { ctx, station, parts, contacts, show } = working("household_paint");
+  const { hobby } = station.userData;
+  const { canvas } = contacts;
+  let before = 0;
+  for (const time of steps(0.1, 23.9, 0.1)) {
+    show(time);
+    assert.ok(canvas.progress >= before - 1e-9);
+    const t = time % 6;
+    if (canvas.progress > before + 1e-6) {
+      assert.ok((t > 1 && t < 2.8) || (t > 3.6 && t < 4.6), `paint without a stroke at ${time}`);
+      const tip = station.worldToLocal(at(parts.brush, parts.brush.userData.contacts.tip));
+      assert.ok(Math.abs(tip.z - canvas.at[2]) < 0.05, `brush ${tip.z - canvas.at[2]} from the canvas at ${time}`);
+    }
+    before = canvas.progress;
+  }
+  assert.equal(canvas.progress, 1);
+  assert.ok(hobby.sun.visible);
+  show(0.5);
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 1, true);
+  assert.ok(hobby.sun.visible && hobby.landscape.visible && hobby.landscape.scale.x === 1);
+});
+
+test("both hands play their own part of the instrument", () => {
+  const piano = working("household_piano");
+  const [, keyY, keyZ] = piano.contacts.piano.at;
+  const travel = [[], []];
+  for (const time of steps(0, 5, 0.1)) {
+    piano.show(time);
+    for (const hand of [0, 1]) {
+      const p = piano.station.worldToLocal(at(piano.rig.hands[hand]));
+      assert.ok(Math.abs(p.z - keyZ) < 0.04 && p.y > keyY && p.y < keyY + 0.09, `piano hand ${hand} at ${time}: ${p.toArray()}`);
+      travel[hand].push(p);
+    }
+  }
+  const press = travel.map((list) => list.map((p, i) => i && Math.sign(p.y - list[i - 1].y)));
+  assert.ok(press[0].some((v, i) => v !== press[1][i]), "the hands keep different rhythms");
+
+  const { rig, parts, show } = working("household_guitar");
+  const { guitar } = parts;
+  const across = [], frets = new Set();
+  for (const time of steps(0, 12, 0.05)) {
+    show(time);
+    const strum = guitar.worldToLocal(at(rig.hands[0])), chord = guitar.worldToLocal(at(rig.hands[1]));
+    assert.ok(strum.z > 0.01 && Math.abs(strum.x + 0.045) < 0.05 && Math.abs(strum.y) < 0.055, `strumming hand at ${strum.toArray()}`);
+    assert.ok(chord.x > 0.05 && chord.x < 0.17 && Math.abs(chord.y) < 0.045, `chord hand at ${chord.toArray()}`);
+    across.push(strum.y);
+    frets.add(chord.x.toFixed(2));
+  }
+  assert.ok(Math.max(...across) - Math.min(...across) > 0.02, "the hand crosses the strings");
+  assert.ok(frets.size > 2, "chords change");
+});
+
+test("exercise breathes, strains and rests on one clock", () => {
+  const { rig, show } = working("exercise_lift");
+  show(4.3);
+  const strained = rig.eyes[0].mesh.scale.y, elbow = rig.elbows[0].rotation.x;
+  show(5.35);
+  assert.ok(strained < rig.eyes[0].mesh.scale.y * 0.7 && elbow < rig.elbows[0].rotation.x - 1);
+  const rest = working("exercise_rest");
+  rest.show(2.5);
+  const face = rest.rig.head.worldToLocal(at(rest.parts.towel));
+  assert.ok(face.x > 0.07 && face.x < 0.13 && Math.abs(face.y) < 0.07, `towel at ${face.toArray()}`);
+  for (const activity of ["exercise_stretch", "exercise_yoga", "exercise_walk", "exercise_run"]) {
+    const runner = working(activity);
+    runner.show(1);
+    const one = runner.rig.spine.rotation.x + runner.rig.head.rotation.x;
+    runner.show(1.6);
+    assert.notEqual(runner.rig.spine.rotation.x + runner.rig.head.rotation.x, one, activity);
+  }
+});
+
+test("the opener's hands pull the flaps, then hold the present", () => {
+  const { ctx, rig, group } = working("rest");
+  const space = { id: "home", x: 0, y: 0, width: 3, height: 3 };
+  Object.assign(ctx, { spacesById: new Map([["home", space]]), worldOrigin: { cx: 0, cz: 0 }, eventClock: 0 });
+  ctx._tagPick = () => {};
+  const event = { id: "pc", kind: "parcel", room: "home", seed: 0, offset: [1.5, 0.4], phase: "opened", opened: 0, transition: 60, ends: 90 };
+  syncParcel(ctx, { events: { active: [event] } });
+  group.position.set(1.5, 0, 0.92);
+  group.rotation.y = Math.PI;
+  rig.parcelPose = "open";
+  rig.parcelBox = ctx.parcel;
+  const show = (time, motion = true) => {
+    animateParcel(ctx, time * 1000, motion);
+    ctx.houseRoot.updateMatrixWorld(true);
+    applyCharacterMotion(rig, { activity: "rest", motion, time });
+    ctx.residentRoot.updateMatrixWorld(true);
+  };
+  const held = (hand) => {
+    const p = ctx.parcel.gift.worldToLocal(at(rig.hands[hand]));
+    return Math.abs(Math.abs(p.x) - 0.065) < 0.035 && Math.abs(p.y) < 0.05 && Math.abs(p.z) < 0.05;
+  };
+  show(0.3);
+  assert.ok(!held(0) && !ctx.parcel.gift.visible);
+  for (const time of [5, 7, 13]) {
+    show(time);
+    assert.ok(held(0) && held(1), `both hands on the present at ${time}`);
+    assert.ok(rig.eyes[0].happy.visible);
+  }
+  show(0, false);
+  const still = rig.arms.map((arm) => arm.rotation.x);
+  show(3, false);
+  assert.ok(held(0) && held(1));
+  assert.deepEqual(rig.arms.map((arm) => arm.rotation.x).length, still.length);
+  // Closed again: the hands and the step go back.
+  rig.parcelPose = null;
+  show(14);
+  assert.equal(rig.pelvis.position.z, 0);
+});
+
+test("the tool stays on the floor on the move, and one hand waves", () => {
+  for (const id of ["p1", "p2"]) {
+    const { rig, group, parts, show } = working("sweep", { id });
+    for (const time of steps(0, 6)) {
+      const moving = time > 2;
+      group.position.y = moving ? 0.02 + Math.abs(Math.sin(time * 9)) * 0.015 : 0;
+      show(time, { walking: moving, cleaning: moving });
+      const floor = at(parts.head).y - (moving ? 0.02 : 0);
+      assert.ok(Math.abs(floor) < 1e-6, `${id} tool at ${floor}`);
+      assert.ok(rig.prop.visible && gap(rig, 0, parts.handle, [0, parts.handle.userData.held[0], 0]) < 0.014);
+    }
+    show(1, { reaction: "greet" });
+    assert.ok(gap(rig, 0, parts.handle, [0, parts.handle.userData.held[0], 0]) < 0.03);
+    assert.ok(gap(rig, 1, parts.handle, [0, 0.17, 0]) > 0.03, "the other hand waves");
+    show(1, { walking: true });
+    assert.ok(!rig.prop.visible);
+  }
+  const back = working("household_return_tool");
+  back.show(1, { walking: true });
+  assert.ok(back.rig.prop.visible && at(back.parts.head).y > 0.03, "carried back off the floor");
+  back.show(1);
+  assert.ok(!back.rig.prop.visible, "back on its stand");
+});
+
+test("clothes and bag go on once and stay on", () => {
+  const shoes = working("household_shoes");
+  const worn = (side) => gap(shoes.rig, side, shoes.parts[side ? "right" : "left"], [0, 0, 0]);
+  shoes.show(0.6);
+  assert.ok(shoes.parts.left.visible && !shoes.parts.right.visible);
+  assert.ok(!shoes.station.userData.organizedShoe.visible, "the pair left the floor");
+  shoes.show(1.7);
+  for (const time of [4.5, 7, 13]) {
+    shoes.show(time);
+    for (const name of ["left", "right"]) {
+      const y = at(shoes.parts[name]).y / 1.55;
+      assert.ok(shoes.parts[name].visible && y > 0 && y < 0.03, `${name} shoe on the floor at ${time}: ${y}`);
+    }
+  }
+  assert.ok(worn(0) > 0.05);
+  const bag = working("household_bag");
+  bag.show(0.2);
+  const low = at(bag.parts.bag).y;
+  for (const time of [3, 6.5, 9, 14]) {
+    bag.show(time);
+    const local = bag.group.worldToLocal(at(bag.parts.bag, [0, -0.095, 0]));
+    assert.ok(at(bag.parts.bag).y > low + 0.05 && local.z < -0.03, `on the back at ${time}`);
+  }
+});
+
+const pose = (rig) => [...rig.arms, ...rig.elbows, ...rig.legs, ...rig.knees, rig.spine, rig.head]
+  .flatMap((joint) => joint.rotation.toArray().slice(0, 3)).concat(rig.pelvis.position.toArray());
+
+test("one still picture without motion, no jumps with it, and nothing left after an interruption", () => {
+  const worst = new Map();
+  for (const activity of Object.keys(WORK)) {
+    const { rig, group, info, station, show } = working(activity);
+    show(null);
+    const still = pose(rig);
+    show(null, { phase: 3 });
+    assert.deepEqual(pose(rig), still, `${activity} stays still`);
+    assert.ok(!rig.prop || rig.prop.visible, activity);
+    // Thirty frames a second through a full cycle and over its end.
+    let last = null;
+    for (const time of steps(6.1, 12.5, 1 / 30)) {
+      show(time);
+      const now = [...rig.hands, rig.head, rig.pelvis, ...rig.knees].map((node) => at(node));
+      if (last) {
+        const jump = Math.max(...now.map((p, i) => p.distanceTo(last[i]))) / 1.55;
+        if (jump > (worst.get(activity)?.[0] ?? 0)) worst.set(activity, [jump, time % 6]);
+      }
+      last = now;
+    }
+    // Leaving mid-cycle: the step, the props and the furniture go back.
+    for (const cut of [1.3, 2.9, 4.4]) {
+      show(cut);
+      show(cut + 0.03, { walking: true });
+      assert.equal(rig.pelvis.position.x, 0, activity);
+      assert.equal(rig.pelvis.position.z, 0, activity);
+      if (rig.prop?.visible) assert.deepEqual(visibleParts(rig.prop.userData.parts), ["basket"], activity);
+      assert.ok(!station?.userData.working);
+      blendPose(rig, info, cut, false);
+    }
+    show(2, { arriving: true });
+    assert.equal(group.userData.rig.pelvis.position.z, 0, `${activity} waits until it has turned`);
+  }
+  if (process.env.SHOW_GAPS) console.log([...worst].map(([k, [v, t]]) => `${k} moves ${v.toFixed(3)} at ${t.toFixed(2)}`).join("\n"));
+  for (const [activity, [jump, t]] of worst) assert.ok(jump < 0.035, `${activity} jumps ${jump} at ${t}`);
+});
+
+test("robots and Mori keep their one-piece props and old motion", () => {
+  for (const kind of ["robot", "mori"]) {
+    for (const activity of ["household_hang", "sweep", "household_guitar", "refill_bowl", "water_plant"]) {
+      const { rig, show } = working(activity, { kind });
+      assert.equal(rig.prop.userData.chore, undefined);
+      show(1.2);
+      assert.ok(rig.prop.visible && !rig.pelvis);
+    }
+  }
+});

@@ -86,6 +86,7 @@ export class SceneFurnitureMethods {
     let liveTarget = null;
     if (kind === "plant") {
       g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)), 0, ghost, false);
+      g.userData.contacts = { soil: [0, 0.21, 0] };
     } else {
       g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -298,14 +299,24 @@ export class SceneFurnitureMethods {
           this.kit.matStainless
         );
         rim.rotation.x = Math.PI / 2;
-        rim.position.set(0, 0.31, 0.26);
-        g.add(rim);
+        rim.position.set(-0.16, 0, 0);
+        // The door swings on its right edge. Behind it is the dark drum and what was put in (ACT-25).
+        const door = new THREE.Group();
+        door.position.set(0.16, 0.31, 0.26);
+        door.add(rim);
+        g.add(door);
+        const drum = new THREE.Mesh(new THREE.CircleGeometry(0.13, 20), this._stdMat("#26303a", 0.9));
+        drum.position.set(0, 0.31, 0.2615);
+        g.add(drum);
+        const pile = addDoorLoad(this, g, 0.29, 0.262, 0.11);
+        for (const cloth of pile.children) cloth.scale.z = 0.25;
+        g.userData.contacts = { washer: { model: g, door, pile, drum: [0, 0.31, 0.27], knob: [-0.29, 0, 0.03] } };
         // The door glass tints, a status light glows and a load shows while a bound cycle runs.
         const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
         const glassDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16), glassMat);
         glassDoor.rotation.x = Math.PI / 2;
-        glassDoor.position.set(0, 0.31, 0.265);
-        g.add(glassDoor);
+        glassDoor.position.set(-0.16, 0, 0.005);
+        door.add(glassDoor);
         this._addBox(g, 0.46, 0.08, 0.02, 0, 0.59, 0.265, this.kit.matMetalDark);
         const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
         this._addBox(g, 0.05, 0.016, 0.01, 0.17, 0.59, 0.277, ledMat, false, false);

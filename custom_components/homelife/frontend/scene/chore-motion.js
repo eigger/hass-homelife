@@ -1,0 +1,660 @@
+// Chores, hobbies, exercise and parcels for clay people (ACT-24..36). Each pose is a function of the
+// same six-second resident clock as work-motion.js, so the furniture's reaction can follow the hands.
+// Positions are in resident units (+z in front, y up from the feet) unless a contact gives the frame.
+import * as THREE from "../vendor/three.module.min.js";
+import { crouchLegs, reachArm } from "./arm-ik.js";
+import { attachProp } from "./character-rig.js";
+import { CHORES } from "./chore-props.js";
+import { pulse, ramp } from "./work-motion.js";
+
+const CYCLE = 6;
+const BARE = new Set(["household_piano", "exercise_lift", "exercise_stretch", "exercise_yoga", "exercise_walk", "exercise_run"]);
+const Y = new THREE.Vector3(0, 1, 0);
+const a = new THREE.Vector3(), b = new THREE.Vector3(), world = new THREE.Vector3();
+const goal = new THREE.Vector3(), from = new THREE.Vector3(), direction = new THREE.Vector3();
+const mix = (x, y, u) => x + (y - x) * u;
+
+export const choreTime = (time, phase = 0) => (((time + phase * 1.913) % CYCLE) + CYCLE) % CYCLE;
+const choreTurn = (time, phase = 0) => Math.floor((time + phase * 1.913) / CYCLE);
+
+// Whether this rig acts the activity out here, with the prop that was built for it.
+export function choreOf(rig, activity) {
+  if (!rig.spine || !rig.hands?.[1] || !rig.head) return null;
+  const chore = CHORES[activity];
+  if (chore) return rig.prop?.userData.chore === chore ? chore : null;
+  return !rig.prop && BARE.has(activity) ? activity : null;
+}
+
+// The tool goes along while cleaning and on its way back, a basket on every walk. Everything else
+// is picked up at the furniture.
+export function chorePropShown(activity, walking, cleaning) {
+  if (activity === "household_return_tool") return walking;
+  return !walking || Boolean(cleaning) || ["household_clean_floor", "household_load", "household_hang"].includes(activity);
+}
+
+// ------------------------------------------------------------------ hands and pieces
+// A point beside the body. It follows the step the resident took toward the work.
+const self = (rig, x, y, z, out) => out.set(x + rig.pelvis.position.x, y, z + rig.pelvis.position.z);
+const inRoot = (rig, node, at, out) => {
+  node.updateWorldMatrix(true, false);
+  return rig.root.worldToLocal(node.localToWorld(out.fromArray(at)));
+};
+const on = (piece, at, out) => out.fromArray(at).multiply(piece.scale).applyQuaternion(piece.quaternion).add(piece.position);
+const reach = (rig, hand, point) => reachArm(rig, hand, rig.root.localToWorld(world.copy(point)));
+const handAt = (rig, hand, out) => {
+  rig.hands[hand].updateWorldMatrix(true, false);
+  return rig.root.worldToLocal(rig.hands[hand].getWorldPosition(out));
+};
+const restHand = (rig, hand, out) => self(rig, hand ? 0.092 : -0.092, 0.15, 0.03, out);
+
+// Put the grip of a piece in the hand after the arm has gone as far as it can.
+function hold(rig, hand, piece, grip) {
+  reach(rig, hand, on(piece, grip, a));
+  piece.position.add(handAt(rig, hand, b).sub(on(piece, grip, a)));
+}
+
+// Two hands carry one piece: it sits midway between where they really are.
+function holdBoth(rig, piece, grips) {
+  for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(piece, grips[hand], a));
+  const { x, y, z } = handAt(rig, 0, b).sub(on(piece, grips[0], a)).add(handAt(rig, 1, goal)).sub(on(piece, grips[1], a));
+  piece.position.add(a.set(x, y, z).multiplyScalar(0.5));
+}
+
+// Seats stand clear of the furniture. Close what the short arms cannot, without leaving the seat.
+function stepTo(rig, point, gap, limit = 0.17, back = 0) {
+  const distance = Math.hypot(point.x, point.z);
+  const step = Math.max(-back, Math.min(limit, distance - gap)) / (distance || 1);
+  rig.pelvis.position.x = point.x * step;
+  rig.pelvis.position.z = point.z * step;
+}
+
+function lookAt(rig, point, weight = 1, base = 0) {
+  const x = point.x - rig.pelvis.position.x, z = point.z - rig.pelvis.position.z;
+  const yaw = Math.max(-0.7, Math.min(0.7, Math.atan2(x, Math.max(0.03, z))));
+  const pitch = Math.max(-0.3, Math.min(0.45, Math.atan2(0.33 - point.y, Math.hypot(x, z)) * 0.6));
+  rig.head.rotation.y = mix(rig.head.rotation.y, yaw, weight);
+  rig.head.rotation.x = mix(base, pitch, weight) - rig.spine.rotation.x * 0.4;
+}
+
+function squint(rig, amount) {
+  for (const eye of rig.eyes) eye.mesh.scale.y *= 1 - amount;
+}
+
+// Bits leave the mouth of a packet one after another and speed up on the way down.
+function pour(bits, start, end, t, rate, spread) {
+  bits.visible = true;
+  bits.children.forEach((bit, i) => {
+    const u = (t * rate + i / bits.children.length) % 1;
+    bit.position.lerpVectors(start, end, u);
+    bit.position.y = mix(start.y, end.y, u * u);
+    bit.position.x += spread * Math.sin(i * 2.4) * u;
+    bit.position.z += spread * Math.cos(i * 2.4) * u;
+  });
+}
+
+// Both hands straighten the front of the clothes.
+function tidyClothes(rig, t, amount) {
+  const tug = Math.sin(t * 8) * 0.009;
+  for (let hand = 0; hand < 2; hand++) {
+    restHand(rig, hand, goal).lerp(self(rig, (hand ? 1 : -1) * 0.046, 0.162 + (hand ? tug : -tug), 0.072, b), amount);
+    reach(rig, hand, goal);
+  }
+  rig.head.rotation.x += 0.24 * amount;
+}
+
+// ------------------------------------------------------------------ ACT-24
+function sweep(rig, t, { parts, vacuum }, walking, carried, oneHand) {
+  const { head, handle } = parts;
+  const stroke = carried ? 0 : Math.sin(t * Math.PI * 4 / 3);
+  // The short arms only share one handle while the lower shoulder leads.
+  rig.spine.rotation.set(0.25, vacuum ? -0.58 + stroke * 0.08 : -0.45 + stroke * 0.23, 0);
+  rig.head.rotation.y += 0.5;
+  if (!walking) rig.head.rotation.x = 0.16;
+  // Undo the hop of the walk, so the head of the tool never leaves the floor.
+  const floor = carried ? 0.035 : walking ? (0.02 - rig.root.position.y) / rig.root.scale.y : 0;
+  if (vacuum) head.position.set(0.05, floor, 0.151 + 0.035 * stroke);
+  else head.position.set(0.093 + 0.05 * stroke, floor, 0.129 - 0.016 * stroke * stroke);
+  head.rotation.y = vacuum ? 0.2 : 0.2 + 0.3 * stroke;
+  on(head, head.userData.contacts.neck, handle.position);
+  direction.set(vacuum ? -0.043 : -0.056, vacuum ? 0.231 : 0.239, vacuum ? 0.07 : 0.064).sub(handle.position).normalize();
+  handle.quaternion.setFromUnitVectors(Y, direction);
+  const { low, high } = handle.userData.contacts;
+  slide(rig, 0, handle, high, 0.24);
+  if (!oneHand) slide(rig, 1, handle, low, handle.userData.held[0] - 0.034);
+}
+
+// A hand slides along the handle from its usual place until the arm is long enough.
+function slide(rig, hand, handle, along, end) {
+  inRoot(rig, rig.arms[hand].parent, rig.arms[hand].position.toArray(), b);
+  let held = along, best = Infinity;
+  for (let i = 0; i <= 16 && best > REACH; i++) {
+    // Nearest places first, on either side of the usual one.
+    const s = Math.max(0.1, Math.min(end, along + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.01));
+    const far = a.copy(handle.position).addScaledVector(direction, s).distanceTo(b);
+    if (far < best) { best = far; held = s; }
+  }
+  handle.userData.held[hand] = held;
+  a.copy(handle.position).addScaledVector(direction, held);
+  reach(rig, hand, a);
+}
+const REACH = 0.093;
+
+// ------------------------------------------------------------------ laundry, ACT-25..27
+const BASKET = [0.155, 0, 0.045];
+function carryBasket(rig, parts) {
+  for (const piece of Object.values(parts)) piece.visible = piece === parts.basket;
+  parts.basket.position.set(0, 0.145, 0.125);
+  for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(parts.basket, parts.basket.userData.contacts.rims[hand], a));
+}
+
+const DRUM = new THREE.Vector3(0, 0.2, 0.23);
+function load(rig, t, { parts }, washer) {
+  const drum = washer ? inRoot(rig, washer.model, washer.drum, from) : from.copy(DRUM);
+  // Half a step back while the door swings past.
+  const swing = washer ? pulse(t, 0.2, 0.5, 0.65, 1) + pulse(t, 4.5, 4.9, 5.05, 5.4) : 0;
+  stepTo(rig, drum, 0.135 + 0.1 * swing, 0.17, 0.08);
+  // Beside the machine without a seat: sort the basket instead of opening a door out of reach.
+  if (Math.hypot(drum.x - rig.pelvis.position.x, drum.z - rig.pelvis.position.z) > 0.25) {
+    washer = null;
+    drum.copy(DRUM).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
+  }
+  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
+  const pull = pulse(t, 0, 0.27, 0.32, 0.74), push = pulse(t, 4.35, 4.75, 5.3, 5.7), open = pulse(t, 0.25, 0.85, 4.7, 5.35);
+  if (washer) {
+    washer.door.rotation.y = 1.85 * open;
+    washer.pile.visible = t > 1.9 && open > 0.02;
+  }
+  let busy = 0, down = 0;
+  for (const [i, cloth] of [parts.first, parts.second].entries()) {
+    const start = 0.75 + i * 1.75, u = t - start;
+    const enter = ramp(u, 0.55, 1.2), inside = ramp(u, 1.15, 1.5);
+    cloth.visible = u > 0.32 && u < 1.5;
+    cloth.scale.setScalar(ramp(u, 0.3, 0.5));
+    if (u < 0 || u > 1.75) continue;
+    busy = pulse(u, 0, 0.3, 1.4, 1.75);
+    down = pulse(u, 0, 0.3, 0.55, 1);
+    // Out of the basket, up past the hip and through the open door. The hand lets go at the rim.
+    goal.copy(parts.basket.position).add(b.set(-0.03, 0.12, 0)).lerp(drum, enter);
+    goal.y += 0.045 * Math.sin(Math.PI * enter);
+    cloth.rotation.set(0, 0, 0.5 - 0.5 * enter);
+    cloth.position.copy(restHand(rig, 1, a)).lerp(goal, busy);
+    rig.spine.rotation.set(0.1 + 0.24 * Math.max(down, enter * busy), -0.3 * enter * busy + 0.25 * down, 0);
+    hold(rig, 1, cloth, cloth.userData.contacts.grip);
+    cloth.position.lerp(b.copy(drum).setZ(drum.z + 0.02), inside);
+  }
+  if (!busy) {
+    rig.spine.rotation.x = 0.1 + 0.18 * push;
+  }
+  // The right hand pulls the door open, the left one swings it shut.
+  for (let hand = 0; hand < 2; hand++) {
+    if (hand && busy) continue;
+    restHand(rig, hand, goal);
+    if (washer) goal.lerp(inRoot(rig, washer.door, washer.knob, b), hand ? pull : push);
+    reach(rig, hand, goal);
+  }
+  lookAt(rig, down > 0.4 ? parts.basket.position : drum, 0.8);
+}
+
+// The rack fills one cloth per cycle. Its user keeps the count until somebody else takes over.
+export function hangStep(rack, worker, time, phase, motion) {
+  const turn = choreTurn(time, phase), t = choreTime(time, phase);
+  if (rack.worker !== worker || turn < rack.start) {
+    rack.worker = worker;
+    // Joining halfway through waits for the next cloth instead of dropping one on the bar.
+    rack.start = turn + (t > 2.4 ? 1 : 0);
+  }
+  rack.index = Math.max(0, turn - rack.start);
+  rack.waiting = turn < rack.start;
+  rack.hung = !motion ? 3 : Math.max(0, Math.min(3, turn - rack.start + (t >= HUNG ? 1 : 0)));
+}
+const HUNG = 3.9;
+
+function hang(rig, t, { parts }, rack, moving) {
+  const full = moving && rack && rack.index >= 3;
+  const index = rack ? rack.index % 3 : 0;
+  const bar = rack ? inRoot(rig, rack.model, rack.slots[index], from) : from.set(0, 0.24, 0.17);
+  // Walk along the bar from the last cloth to the next place.
+  if (moving && rack?.index) bar.lerp(inRoot(rig, rack.model, rack.slots[(rack.index - 1) % 3], b), 1 - ramp(t, 0, 0.7));
+  stepTo(rig, bar, 0.09, 0.205);
+  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
+  const pick = pulse(t, 0, 0.45, 0.6, 1.15), up = ramp(t, 2.7, 3.6), away = ramp(t, 5, 5.7);
+  const shake = pulse(t, 1.35, 1.6, 2.3, 2.6) * Math.sin((t - 1.35) * 13);
+  rig.spine.rotation.set(0.06 + 0.26 * pick + 0.22 * up * (1 - away), 0.25 * pick, 0);
+  const cloth = parts["cloth" + index];
+  for (let i = 0; i < 3; i++) parts["cloth" + i].visible = false;
+  cloth.visible = !full && !(rack?.waiting && moving) && t > 0.45 && t < HUNG;
+  // Gathered in the basket, opened wide in front of the chest, then laid over the bar.
+  const spread = ramp(t, 0.9, 1.4);
+  cloth.scale.set(mix(0.35, 1, spread), mix(0.3, 1, spread), 1);
+  self(rig, 0.085, 0.14, 0.07, cloth.position).lerp(self(rig, 0, 0.215 + 0.028 * shake, 0.098, b), spread);
+  cloth.position.lerp(b.copy(bar), up);
+  cloth.position.y += 0.03 * Math.sin(Math.PI * up);
+  cloth.quaternion.identity();
+  if (rack && up) {
+    // Settle parallel to the bar when the resident stands side-on.
+    direction.set(1, 0, 0).transformDirection(rack.model.matrixWorld);
+    rig.root.worldToLocal(world.copy(direction).add(rig.root.getWorldPosition(b)));
+    cloth.rotation.y = up * Math.atan(-world.z / (world.x || 1));
+    rig.spine.rotation.y += cloth.rotation.y * (1 - away);
+  }
+  cloth.rotation.x = -0.35 * shake;
+  cloth.userData.hem.rotation.x = 0.9 * shake;
+  // Keep the corners in the hands: one while it leaves the basket, both once it is open.
+  if (cloth.visible) {
+    cloth.updateMatrix();
+    for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(cloth, cloth.userData.contacts.corners[hand], goal));
+    const { x, y, z } = handAt(rig, 0, b).sub(on(cloth, cloth.userData.contacts.corners[0], a));
+    handAt(rig, 1, goal).sub(on(cloth, cloth.userData.contacts.corners[1], a));
+    cloth.position.add(goal.lerp(b.set(x, y, z).add(goal).multiplyScalar(0.5), spread).multiplyScalar(1 - up));
+  }
+  const smoothOut = pulse(t, 3.9, 4.3, 4.6, 5);
+  for (let hand = 0; hand < 2; hand++) {
+    on(cloth, cloth.userData.contacts.corners[hand], goal);
+    goal.y -= 0.05 * smoothOut;
+    if (full || rack?.waiting) goal.lerp(restHand(rig, hand, b), 1 - pulse(t, 2.7, 3.6, 5, 5.7));
+    else goal.lerp(restHand(rig, hand, b), Math.max(away, 1 - ramp(t, 0, 0.45)));
+    reach(rig, hand, goal);
+  }
+  lookAt(rig, pick > 0.4 ? parts.basket.position : bar, 0.75);
+}
+
+function fold(rig, t, { parts }, count) {
+  const { cloth, basket, stack } = parts;
+  const [left, right] = cloth.userData.flaps;
+  basket.position.fromArray(BASKET);
+  stack.position.set(BASKET[0], 0.062, BASKET[2]);
+  const spread = ramp(t, 0, 0.8), one = ramp(t, 1, 1.75), two = ramp(t, 1.95, 2.7), half = ramp(t, 2.9, 3.4);
+  const put = ramp(t, 3.7, 4.5), away = ramp(t, 4.7, 5.4);
+  const take = ramp(t, 0, 0.35);
+  cloth.visible = t > 0.02 && t < 4.6;
+  stack.children.forEach((piece, i) => { piece.visible = i < Math.min(4, count + (t >= 4.6 ? 1 : 0)); });
+  rig.spine.rotation.set(0.14 + 0.3 * put * (1 - away), 0.22 * put * (1 - away), 0);
+  cloth.scale.set(1, mix(1, 1.9, half), mix(mix(0.5, 1, spread), 0.52, half)).multiplyScalar(Math.max(0.01, take));
+  cloth.position.set(0, 0.183, 0.115 - 0.017 * half).lerp(b.set(BASKET[0] - 0.02, 0.085 + 0.017 * Math.min(3, count), BASKET[2] + 0.012), put);
+  cloth.position.y += 0.05 * Math.sin(Math.PI * put);
+  cloth.rotation.set(0.3 * (1 - put), 0, 0);
+  left.rotation.z = -(1.5 * (1 - spread) + 3.02 * one);
+  right.rotation.z = 1.5 * (1 - spread) + 2.98 * two;
+  for (let hand = 0; hand < 2; hand++) {
+    // The free hand steadies the middle while the other brings its flap over.
+    const flap = hand ? right : left, busy = hand ? pulse(t, 1.75, 1.95, 2.7, 2.95) : pulse(t, 0.8, 1, 1.75, 1.95);
+    on(cloth, cloth.userData.contacts.corners[hand], goal);
+    if (put) goal.x += (hand ? 1 : 0.2) * -0.012 * put;
+    b.fromArray(flap.userData.edge).applyQuaternion(flap.quaternion).add(flap.position);
+    goal.lerp(b.multiply(cloth.scale).applyQuaternion(cloth.quaternion).add(cloth.position), Math.max(busy, spread < 1 ? 1 : 0));
+    goal.lerp(restHand(rig, hand, b), take < 1 ? 1 - take : hand ? Math.max(away, ramp(t, 4.45, 4.8)) : Math.max(away, put * 0.8));
+    reach(rig, hand, goal);
+  }
+  // The right hand carries it to the basket and lets it drop onto the pile.
+  if (put) cloth.position.addScaledVector(handAt(rig, 1, b).sub(on(cloth, cloth.userData.contacts.corners[1], a)), put * (1 - ramp(t, 4.25, 4.5)));
+  lookAt(rig, put > 0.5 && !away ? stack.position : cloth.position, 0.8);
+}
+
+// ------------------------------------------------------------------ ACT-28, ACT-29, ACT-30
+function water(rig, t, { parts, stream }, soil, model) {
+  const { can } = parts;
+  const { grip, tip } = can.userData.contacts;
+  const spot = soil ? inRoot(rig, model, soil, from) : from.set(0.03, 0.1, 0.3);
+  stepTo(rig, spot, 0.285, 0.17, 0.08);
+  const distance = Math.hypot(spot.x - rig.pelvis.position.x, spot.z - rig.pelvis.position.z);
+  const near = distance < 0.36;
+  const pouring = near ? pulse(t, 0.6, 1.4, 4, 4.7) : 0;
+  const across = 0.022 * Math.sin(t * 2.1) * pouring;
+  rig.spine.rotation.set(0.1 + 0.16 * pouring, -0.2, 0);
+  can.rotation.set(0.05 + 0.42 * pouring, Math.atan2(spot.x + across - rig.pelvis.position.x - 0.1, distance), 0, "YXZ");
+  can.scale.setScalar(0.85);
+  self(rig, 0.115 - 0.015 * pouring, 0.165 + 0.072 * pouring, 0.045 + 0.06 * pouring, can.position).sub(a.fromArray(grip).multiply(can.scale).applyQuaternion(can.quaternion));
+  hold(rig, 1, can, grip);
+  reach(rig, 0, restHand(rig, 0, goal).lerp(self(rig, -0.066, 0.19, 0.062, b), pouring));
+  lookAt(rig, spot, 0.85);
+  // Only while the spout is over the pot does the water start, and it always ends in the soil.
+  on(can, tip, a);
+  spot.x += across;
+  const run = Math.hypot(spot.x - a.x, spot.z - a.z), drop = a.y - spot.y;
+  stream.visible = pouring > 0.8 && drop > 0.008 && run < 0.16;
+  if (!stream.visible) return;
+  stream.position.copy(a);
+  stream.rotation.y = Math.atan2(spot.x - a.x, spot.z - a.z);
+  stream.scale.set(0.09, drop, Math.max(0.012, run));
+}
+
+export const feedLevel = (t) => ramp(t, 1.9, 3.9);
+function feed(rig, t, { parts, bits }, rim, model) {
+  const { bag } = parts;
+  const { sides, mouth } = bag.userData.contacts;
+  const { flap } = bag.userData;
+  const bowl = rim ? inRoot(rig, model, rim, from) : from.set(0, 0.05, 0.2);
+  stepTo(rig, bowl, 0.165);
+  const peel = pulse(t, 0.1, 0.9, 4.9, 5.6), tip = pulse(t, 1.05, 1.75, 4, 4.7);
+  const shake = tip > 0.9 ? Math.sin(t * 17) * 0.007 : 0;
+  rig.spine.rotation.set(0.24 + 0.06 * tip, 0, 0);
+  crouchLegs(rig, 0.004 + 0.012 * tip, rig.footY);
+  flap.rotation.x = -1.65 * peel;
+  // The grip slides from the top corners to the middle as the packet tips over.
+  for (const side of sides) side[1] = 0.048 - 0.058 * tip;
+  bag.rotation.x = 2.15 * tip;
+  self(rig, 0, 0.134 + 0.032 * tip + shake, 0.092 + 0.014 * tip + 0.016 * Math.sin(Math.PI * tip), bag.position);
+  holdBoth(rig, bag, sides);
+  // One hand leaves the side of the bag to fold its top back, and to close it again.
+  const fingers = pulse(t, 0, 0.2, 0.85, 1.1) + pulse(t, 4.7, 4.95, 5.55, 5.9);
+  if (fingers) {
+    b.fromArray(flap.userData.edge).applyQuaternion(flap.quaternion).add(flap.position).applyQuaternion(bag.quaternion).add(bag.position);
+    reach(rig, 1, on(bag, sides[1], goal).lerp(b, fingers));
+  }
+  lookAt(rig, tip > 0.3 ? bowl : bag.position, 0.85);
+  bits.visible = false;
+  if (t > 1.7 && t < 4.05) pour(bits, on(bag, mouth, a), goal.copy(bowl).setY(bowl.y - 0.035), t, 2.2, 0.018);
+}
+
+function feedFish(rig, t, { parts, bits }, tank, model) {
+  const { can } = parts;
+  const top = tank ? inRoot(rig, model, tank.surface, from) : from.set(0.02, 0.27, 0.19);
+  stepTo(rig, top, 0.14, 0.05);
+  const pinch = pulse(t, 0.2, 0.7, 0.95, 1.4), over = pulse(t, 1, 1.65, 3.2, 3.9);
+  const watch = ramp(t, 3.3, 3.9) * (1 - ramp(t, 5.6, 6));
+  rig.spine.rotation.set(0.06 + 0.2 * over + 0.14 * watch, -0.3 * over, 0);
+  self(rig, -0.04, 0.2, 0.08, can.position);
+  can.rotation.set(0, 0, 0);
+  hold(rig, 0, can, can.userData.contacts.grip);
+  restHand(rig, 1, goal).lerp(on(can, can.userData.contacts.mouth, a).add(b.set(0.008, 0.016, 0)), pinch);
+  goal.lerp(b.set(top.x + 0.03, Math.max(top.y + 0.04, 0.24), top.z - 0.012), over);
+  // Rub the fingers together over the water.
+  if (over > 0.95) goal.x += 0.006 * Math.sin(t * 19);
+  reach(rig, 1, goal);
+  bits.visible = false;
+  if (t > 1.7 && t < 3.9) {
+    handAt(rig, 1, a).y -= 0.014;
+    pour(bits, a, goal.set(a.x, top.y - 0.075, top.z), t, 1.15, 0.012);
+  }
+  const fish = watch && tank?.fish ? inRoot(rig, tank.fish, [0, 0, 0], goal) : top;
+  lookAt(rig, watch ? fish : pinch > 0.5 ? can.position : top, 0.9);
+}
+
+// ------------------------------------------------------------------ ACT-31..33
+// Three cycles fill the picture from left to right.
+export function paintStep(canvas, worker, time, phase, motion) {
+  const turn = choreTurn(time, phase), t = choreTime(time, phase);
+  if (canvas.worker !== worker || turn < canvas.start) { canvas.worker = worker; canvas.start = turn; }
+  const strokes = 0.6 * ramp(t, 1.1, 2.7) + 0.4 * ramp(t, 3.7, 4.5);
+  canvas.progress = motion ? Math.min(1, (turn - canvas.start + strokes) / 3) : 1;
+}
+
+function paint(rig, t, { parts }, canvas) {
+  const { palette, brush } = parts;
+  const { grip, tip } = brush.userData.contacts;
+  const progress = canvas?.progress ?? 0.5;
+  const face = canvas ? inRoot(rig, canvas.model, [canvas.at[0] + (progress - 0.5) * canvas.width * 0.8, canvas.at[1], canvas.at[2]], from)
+    : from.set(0.02, 0.26, 0.19);
+  if (canvas) {
+    inRoot(rig, canvas.model, canvas.at, goal);
+    stepTo(rig, goal, 0.19);
+  }
+  const dip = pulse(t, 0, 0.45, 0.6, 1.05) + pulse(t, 2.7, 3.15, 3.3, 3.65);
+  const work = pulse(t, 0.65, 1.1, 2.7, 3.1) + pulse(t, 3.3, 3.7, 4.5, 4.9);
+  const admire = pulse(t, 4.7, 5.1, 5.7, 6);
+  rig.spine.rotation.set(0.04 + 0.1 * work - 0.1 * admire, -0.26 * work, 0);
+  self(rig, -0.05, 0.185 - 0.02 * admire, 0.088, palette.position);
+  palette.rotation.set(0.35, 0, 0.16);
+  hold(rig, 0, palette, palette.userData.contacts.grip);
+  // The tip leads: palette, canvas, or hanging down beside the hip while the resident looks.
+  self(rig, 0.1, 0.09, 0.09, goal).lerp(on(palette, palette.userData.contacts.paint, a), dip);
+  a.copy(face);
+  a.y += 0.026 * Math.sin(t * 9) * work;
+  a.x = Math.max(rig.pelvis.position.x - 0.05, Math.min(rig.pelvis.position.x + 0.11, a.x));
+  goal.lerp(a, work);
+  self(rig, 0.094, 0.2, 0.03, a).lerp(self(rig, 0.06, 0.222, 0.075, b), Math.max(dip, work));
+  direction.subVectors(goal, a).normalize();
+  brush.quaternion.setFromUnitVectors(Y, direction);
+  brush.position.copy(goal).sub(a.fromArray(tip).applyQuaternion(brush.quaternion));
+  hold(rig, 1, brush, grip);
+  lookAt(rig, dip > 0.5 ? palette.position : face, 0.85);
+  rig.head.rotation.z = 0.17 * admire;
+}
+
+// Left and right hands keep their own rhythm. The body leans into the slower one.
+function piano(rig, t, keys) {
+  const bed = keys ? inRoot(rig, keys.model, keys.at, from) : from.set(0, 0.2, 0.1);
+  stepTo(rig, bed, 0.096);
+  const play = 1 - pulse(t, 5.1, 5.4, 5.75, 6);
+  const beat = t * Math.PI * 8 / 6;
+  rig.spine.rotation.set(0.16 + 0.03 * Math.sin(beat), 0, 0.055 * Math.sin(beat / 2));
+  for (let hand = 0; hand < 2; hand++) {
+    const run = hand ? 0.034 * Math.sin(t * Math.PI) + 0.008 * Math.sin(t * Math.PI * 3) : 0.018 * Math.sin(t * Math.PI * 2 / 3);
+    const press = Math.max(0, Math.sin(hand ? t * Math.PI * 5 : beat));
+    goal.set(rig.pelvis.position.x + (hand ? 0.062 : -0.062) + run, bed.y + 0.015 + 0.02 * (1 - press) + 0.03 * (1 - play), bed.z);
+    reach(rig, hand, goal);
+  }
+  lookAt(rig, goal, 0.45, 0.2);
+  rig.head.rotation.x += 0.05 * Math.sin(beat);
+  rig.head.rotation.z = -0.08 * Math.sin(beat / 2);
+}
+
+const FRETS = [0.115, 0.095, 0.135, 0.105];
+function guitar(rig, t, { parts }) {
+  const { guitar: body } = parts;
+  const { neck, strings } = body.userData.contacts;
+  rig.spine.rotation.set(0.22, 0.3, 0.03 * Math.sin(t * Math.PI));
+  // The face tips up a little, so the short arm comes over the edge onto the strings.
+  body.scale.setScalar(0.8);
+  body.position.set(-0.012, 0.17, 0.106);
+  body.rotation.set(-0.55, 0.05, 0.36);
+  // One chord every beat and a half. The other hand only ever crosses the strings.
+  const chord = Math.floor(t / 1.5), change = ramp(t % 1.5, 1.25, 1.5);
+  const fret = mix(FRETS[chord], FRETS[(chord + 1) % 4], change);
+  on(body, neck, goal);
+  goal.addScaledVector(direction.set(1, 0, 0).applyQuaternion(body.quaternion), (fret - neck[0]) * body.scale.x);
+  goal.addScaledVector(direction.set(0, 0, 1).applyQuaternion(body.quaternion), 0.012 * Math.sin(Math.PI * change));
+  reach(rig, 1, goal);
+  goal.fromArray(strings);
+  goal.y += 0.018 + 0.036 * Math.cos(t * Math.PI * 4);
+  goal.z += 0.006 * Math.max(0, Math.sin(t * Math.PI * 4));
+  reach(rig, 0, on(body, goal.toArray(), a));
+  rig.head.rotation.set(0.16 + 0.05 * Math.sin(t * Math.PI * 2), 0.34 + 0.1 * Math.sin(t * Math.PI / 3), 0.05 * Math.sin(t * Math.PI), "YXZ");
+}
+
+// ------------------------------------------------------------------ ACT-34
+function lift(rig, t) {
+  // Two curls, a hard one at the end, then the weights hang while the resident catches a breath.
+  const curl = pulse(t, 0.1, 0.8, 0.95, 1.55) + pulse(t, 1.6, 2.35, 2.55, 3.2) + pulse(t, 3.25, 4.15, 4.4, 5);
+  const strain = ramp(t, 0.1, 0.5) * (1 - ramp(t, 4.4, 4.9)) * (0.45 + 0.55 * curl);
+  const breath = pulse(t, 4.9, 5.3, 5.4, 6);
+  rig.spine.rotation.set(-0.09 * curl + 0.09 * breath, 0, 0);
+  for (let hand = 0; hand < 2; hand++) {
+    rig.arms[hand].rotation.set(-0.2 - 0.3 * curl, 0, (hand ? 1 : -1) * (0.3 + 0.05 * breath));
+    rig.elbows[hand].rotation.x = -0.25 - 1.85 * curl;
+  }
+  rig.head.rotation.x += 0.1 * strain + 0.14 * breath;
+  effort(rig, strain, breath);
+}
+
+function effort(rig, strain, breath) {
+  squint(rig, 0.55 * strain);
+  if (rig.smile) rig.smile.scale.x = 1 - 0.45 * strain - 0.25 * breath;
+}
+
+function wipe(rig, t, { parts }) {
+  const { towel } = parts;
+  // Deep breaths that settle, with the towel brought to one temple and the cheek.
+  const up = pulse(t, 0.9, 1.6, 3.7, 4.5);
+  const breath = Math.sin(t * Math.PI * 4 / 3);
+  rig.spine.rotation.set(0.12 + 0.055 * breath * (1 - 0.6 * up), 0, 0);
+  rig.head.rotation.x += 0.12 + 0.22 * up;
+  rig.head.rotation.z = -0.13 * up;
+  rig.pelvis.updateWorldMatrix(true, true);
+  const wave = Math.sin(t * 7) * up;
+  inRoot(rig, rig.head, [0.09 - 0.004 * wave, -0.05 + 0.014 * wave, 0.088 + 0.006 * wave], a);
+  self(rig, 0.07, 0.17, 0.09, towel.position).lerp(a, up);
+  towel.rotation.set(-0.2 * up, 0.75 * up, -0.25 * up);
+  hold(rig, 1, towel, towel.userData.contacts.grip);
+  reach(rig, 0, self(rig, -0.055, 0.155, 0.075, goal));
+  effort(rig, 0.5 * up, breath > 0 ? breath : 0);
+}
+
+// ------------------------------------------------------------------ ACT-36
+function wearShoe(rig, side, shoe, t, start) {
+  const u = t - start;
+  const up = pulse(u, 0.25, 0.85, 1.35, 1.85), worn = ramp(u, 0.7, 1.15);
+  rig.legs[side].rotation.x = -1.85 * up;
+  rig.knees[side].rotation.x = 1.4 * up;
+  const knee = rig.knees[side];
+  shoe.visible = u > 0;
+  // On the foot it follows the shin, so stepping down takes it along.
+  inRoot(rig, knee, [0, -0.079, 0.012], a);
+  shoe.scale.setScalar(Math.max(0.01, ramp(u, 0.1, 0.35)));
+  self(rig, side ? 0.07 : -0.07, 0.16, 0.068, shoe.position).sub(b.fromArray(shoe.userData.contacts.grip).multiply(shoe.scale)).lerp(a, worn);
+  shoe.rotation.set((rig.legs[side].rotation.x + knee.rotation.x) * worn, 0, 0);
+  shoe.userData.lace.visible = u > 0 && u < 1.35;
+  return pulse(u, 0, 0.3, 1.2, 1.5);
+}
+
+function shoes(rig, t, { parts }, first) {
+  const clock = first ? t : 99;
+  const pulls = [clock < 2 ? pulse(t, 0, 0.5, 1.3, 1.9) : 0, clock > 2 && first ? pulse(t, 2, 2.5, 3.3, 3.9) : 0];
+  const tidy = first ? pulse(t, 4, 4.5, 5.4, 6) : pulse(t, 2, 2.6, 4.6, 5.4);
+  rig.spine.rotation.set(0.58 * Math.max(...pulls), 0, 0);
+  // Weight on the other foot, and room in front for the bent head.
+  rig.pelvis.position.x = 0.014 * (pulls[0] - pulls[1]);
+  rig.pelvis.position.z = -0.045 * Math.max(...pulls);
+  // Worn already: look down and tap each toe to settle the heel.
+  const tap = first ? 0 : pulse(t, 0.2, 0.5, 1.5, 1.8);
+  for (let side = 0; side < 2; side++) {
+    const grip = wearShoe(rig, side, side ? parts.right : parts.left, clock, side * 2);
+    if (tap && side === (t < 1 ? 0 : 1)) {
+      rig.legs[side].rotation.x = -0.24 * Math.abs(Math.sin(t * 9)) * tap;
+      const shoe = side ? parts.right : parts.left;
+      inRoot(rig, rig.knees[side], [0, -0.079, 0.012], shoe.position);
+      shoe.rotation.x = rig.legs[side].rotation.x;
+    }
+    restHand(rig, side, goal);
+    const shoe = side ? parts.right : parts.left;
+    if (grip) goal.lerp(on(shoe, shoe.userData.contacts.grip, a), grip);
+    reach(rig, side, goal);
+  }
+  rig.head.rotation.x += 0.2 * Math.max(...pulls, tap);
+  if (tidy) tidyClothes(rig, t, tidy);
+}
+
+function bag(rig, t, { parts }, bin, first) {
+  const piece = parts.bag;
+  const lift = first ? ramp(t, 0.7, 1.5) : 1, sling = first ? ramp(t, 1.5, 2.4) : 1;
+  const hitch = first ? 0 : pulse(t, 0.5, 0.8, 0.9, 1.3);
+  const tidy = pulse(t, 2.9, 3.4, 5, 5.6);
+  const mouth = bin ? inRoot(rig, bin.model, bin.at, from) : from.set(0.03, 0.17, 0.15);
+  if (first && t < 2.4) {
+    stepTo(rig, mouth, 0.14);
+    rig.pelvis.position.multiply(b.set(1 - sling, 1, 1 - sling));
+  }
+  rig.spine.rotation.set(0.3 * (1 - lift) + 0.05 * sling + 0.06 * hitch, 0.12 * sling, -0.05 * sling);
+  // Up out of the bin, round the side and onto the back, with the neck kept at the shoulder.
+  goal.copy(mouth).lerp(self(rig, 0.095, 0.2, 0.082, b), lift);
+  const swing = Math.sin(Math.PI * sling);
+  goal.lerp(self(rig, 0.098, 0.25 + 0.016 * hitch, 0.004, b), sling);
+  goal.x += 0.045 * swing;
+  piece.position.copy(goal);
+  piece.rotation.set(1.12 * sling, 0, 0.75 * swing - 0.2 * sling, "YXZ");
+  hold(rig, 1, piece, piece.userData.contacts.neck);
+  // The free hand smooths the front of the clothes.
+  restHand(rig, 0, goal).lerp(self(rig, -0.038 + 0.008 * Math.sin(t * 7), 0.168 + 0.012 * Math.sin(t * 5), 0.072, b), tidy);
+  reach(rig, 0, goal);
+  if (lift < 1) lookAt(rig, mouth, 0.8);
+  rig.head.rotation.x += 0.24 * tidy;
+}
+
+// ------------------------------------------------------------------ ACT-35
+// Follows the parcel's own opening clock: pull the flaps, peer in, take the present, be glad.
+export function poseParcel(rig, box, motion, time) {
+  const { group, gift, elapsed } = box;
+  const e = motion ? elapsed ?? -1 : gift.visible ? 9 : -1;
+  const near = inRoot(rig, group, [0, 0.166, 0.2], from);
+  const held = gift.visible ? ramp(e, 3.4, 4.8) : 0;
+  stepTo(rig, near, 0.1 + 0.05 * held);
+  const work = 1 - ramp(e, 1.4, 2.1), look = pulse(e, 1.3, 1.9, 3.2, 4);
+  rig.spine.rotation.set(0.12 + 0.24 * work + 0.2 * look - 0.06 * held, 0, 0);
+  crouchLegs(rig, 0.002 + 0.014 * work, rig.footY);
+  for (let hand = 0; hand < 2; hand++) {
+    const side = hand ? 1 : -1;
+    // The hands ride the inner edge of the flaps as far as they reach.
+    const { hinge, sign } = box.hinges[hand];
+    restHand(rig, hand, goal).lerp(self(rig, side * 0.05, 0.158, 0.082, b), look);
+    const flap = inRoot(rig, hinge, [-sign * 0.2, 0.01, 0.17], b);
+    // The box may face the other way, so take whichever flap opens on this side.
+    if (Math.sign(flap.x) !== side && Math.abs(flap.x) > 0.02) flap.x *= -1;
+    goal.lerp(flap, work);
+    if (held) goal.lerp(inRoot(rig, gift, [0, 0.004, 0], b).add(a.set(side * 0.042, 0, 0)), held);
+    reach(rig, hand, goal);
+  }
+  const target = gift.visible ? inRoot(rig, gift, [0, 0.03, 0], goal) : near;
+  lookAt(rig, target, 0.9);
+  if (held < 1) return;
+  const glad = motion ? Math.sin(time * 4) : 0;
+  rig.head.rotation.z = 0.1 * glad;
+  rig.spine.rotation.z = 0.035 * glad;
+  for (const eye of rig.eyes) if (eye.happy) { eye.happy.visible = true; eye.mesh.visible = false; }
+}
+
+// ------------------------------------------------------------------ dispatch
+// The still moment for reduced motion, for a resident being looked after and before the turn ends.
+const STILL = { load: 1.55, hang: 1.75, fold: 0.85, water: 2, feed: 2.4, fish: 2.2, paint: 2, wipe: 2.4,
+  shoes: 4.9, bag: 4, guitar: 0.4, sweep: 0, household_piano: 0.3, exercise_lift: 0.9 };
+
+export function poseChore(rig, chore, { station = null, moving = false, away = false, carried = false, waving = false, time = 0, phase = 0 } = {}) {
+  const { prop, root } = rig;
+  const data = prop?.userData;
+  const contacts = station?.userData.contacts;
+  const t = moving ? choreTime(time, phase) : STILL[chore];
+  if (chore === "exercise_walk" || chore === "exercise_run") {
+    const run = chore === "exercise_run";
+    rig.spine.rotation.x = run ? 0.13 : 0.05;
+    if (!moving) return;
+    const pant = 0.5 + 0.5 * Math.sin((time + phase) * (run ? 9 : 4));
+    rig.head.rotation.x += (run ? 0.09 : 0.04) * pant - 0.06;
+    effort(rig, run ? 0.35 : 0, run ? pant : 0);
+    return;
+  }
+  if (chore === "exercise_stretch" || chore === "exercise_yoga") {
+    // Out on the push, in on the release. The eyes close for the slow part of yoga.
+    const push = moving ? 0.5 - 0.5 * Math.cos(t * Math.PI * 2 / 3) : 0;
+    rig.spine.rotation.x -= 0.05 * push;
+    effort(rig, chore === "exercise_yoga" ? (moving ? 0.9 : 0) : 0.6 * push, 1 - push);
+    return;
+  }
+  root.updateWorldMatrix(true, false);
+  if (prop) {
+    if (prop.parent !== root) attachProp(rig, prop);
+    prop.position.set(0, 0, 0);
+    prop.quaternion.identity();
+    if (data.bits) data.bits.visible = false;
+    if (data.stream) data.stream.visible = false;
+    if (data.parts.basket) data.parts.basket.visible = true;
+  }
+  const turn = choreTurn(time, phase);
+  if (moving && data) data.start = Math.min(data.start ?? (t < 1 ? turn : turn + 1), Math.max(turn, data.start ?? turn));
+  const done = moving && data ? turn - data.start : 0;
+  const worker = root.userData.pick?.id ?? root;
+  if (chore === "sweep") return sweep(rig, t, data, away, carried, waving);
+  if (away) {
+    if (data?.parts.basket) carryBasket(rig, data.parts);
+    else if (prop) prop.visible = false;
+    return;
+  }
+  // Everything but the basket may have been put away for the walk.
+  if (data) for (const piece of Object.values(data.parts)) piece.visible = true;
+  if (station) station.userData.working = true;
+  if (chore === "load") load(rig, t, data, contacts?.washer);
+  else if (chore === "hang") {
+    if (contacts?.rack) hangStep(contacts.rack, worker, time, phase, moving);
+    hang(rig, t, data, contacts?.rack, moving);
+  } else if (chore === "fold") fold(rig, t, data, Math.max(0, done));
+  else if (chore === "water") water(rig, t, data, contacts?.soil, station);
+  else if (chore === "feed") feed(rig, t, data, contacts?.bowl_rim, station);
+  else if (chore === "fish") feedFish(rig, t, data, contacts?.tank, station);
+  else if (chore === "paint") {
+    if (contacts?.canvas) paintStep(contacts.canvas, worker, time, phase, moving);
+    paint(rig, t, data, contacts?.canvas);
+  } else if (chore === "household_piano") piano(rig, t, contacts?.piano);
+  else if (chore === "guitar") guitar(rig, t, data);
+  else if (chore === "exercise_lift") lift(rig, t);
+  else if (chore === "wipe") wipe(rig, t, data);
+  else if (chore === "shoes") shoes(rig, t, data, moving && done <= 0);
+  else if (chore === "bag") bag(rig, t, data, contacts?.bin, moving && done <= 0);
+}

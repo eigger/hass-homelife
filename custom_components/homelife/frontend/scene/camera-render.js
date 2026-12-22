@@ -323,7 +323,7 @@ export class SceneCameraRenderMethods {
   // The furniture a resident is using, when it lists points for the hands (pose table, MOT-03).
   _reachFurniture(info) {
     // Wall work (fridge and counter) validates its route without reserving a seat.
-    const id = info.furnitureId ?? info.workingPose?.id;
+    const id = info.furnitureId ?? info.workingPose?.id ?? info.nearbyId;
     if (info.walk || !id) return null;
     const group = this.furnitureGroups?.get(id)?.group;
     return group?.userData.contacts ? group : null;
@@ -417,6 +417,10 @@ export class SceneCameraRenderMethods {
     animateWindowEvents(this, now, animateMotion);
     animateParcel(this, now, animateMotion);
     animatePaper(this, now, animateMotion);
+    for (const { group } of this.residentGroups.values()) {
+      const rig = group.userData.rig;
+      if (rig?.spine) rig.parcelBox = rig.parcelPose === "open" && this.parcel ? this.parcel : null;
+    }
     if (!animateMotion) {
       for (const [id, info] of this.residentGroups) {
         resetGestureAxes(info.group.userData.rig, info);
@@ -586,7 +590,10 @@ export class SceneCameraRenderMethods {
 
     // Counter the vertical motion of the parent during breathing, walking and jumps.
     for (const { group, contactShadow } of this.residentGroups.values()) {
-      if (contactShadow) contactShadow.position.y = (CONTACT_Y - group.position.y) / group.scale.y;
+      if (!contactShadow) continue;
+      contactShadow.position.y = (CONTACT_Y - group.position.y) / group.scale.y;
+      const { pelvis, spine } = group.userData.rig ?? {};
+      if (spine) contactShadow.position.set(pelvis.position.x, contactShadow.position.y, pelvis.position.z);
     }
     updateGlows(this);
     this.renderer.render(this.scene, this.camera);

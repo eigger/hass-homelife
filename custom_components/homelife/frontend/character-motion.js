@@ -2,6 +2,7 @@ import { poseRest } from "./scene/rest-motion.js";
 import { poseWork } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
+import { choreOf, chorePropShown, poseChore, poseParcel } from "./scene/chore-motion.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
@@ -42,6 +43,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     (activity === "mirror" && contacts?.mirror && (mirrorStep ?? "brush") === "brush") ||
     (activity === "wash" && contacts?.basin && washStep === "teeth")
   );
+  // Chores, hobbies and exercise of clay people (ACT-24..36) keep their own hands and pieces.
+  const job = articulated && !sleeping ? choreOf(rig, activity) : null;
+  const parcel = articulated && active && !arriving && reaction !== "greet" && reaction !== "play" && rig.parcelPose === "open" && !rig.prop ? rig.parcelBox : null;
   const steam = rig.prop?.userData?.steam;
   if (steam && !cooking) {
     const beat = motion && beatAt(POSES.cook.cycle, time, phase);
@@ -98,6 +102,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   // Bending joints (clay people only) rest straight until poses use them.
   if (rig.spine) {
     rig.pelvis.rotation.set(0, 0, 0);
+    // Work at a piece of furniture may have taken a step toward it.
+    rig.pelvis.position.x = rig.pelvis.position.z = 0;
     if (rig.pelvisY !== undefined) rig.pelvis.position.y = rig.pelvisY;
     for (const [index, arm] of rig.arms.entries()) arm.rotation.z = rig.restSplay?.[index] ?? arm.rotation.z;
     rig.spine.rotation.set(0, 0, 0);
@@ -109,7 +115,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const spoon = rig.prop?.userData?.spoon;
   const meal = rig.prop?.userData?.meal && activity === "snack" && !sleeping;
   if (spoon && !meal) spoon.visible = false;
-  if (rig.prop && !meal && !cooking) {
+  if (job && rig.prop) rig.prop.visible = chorePropShown(activity, walking, cleaning);
+  else if (rig.prop && !meal && !cooking) {
     // A pose from the table may have put the prop in a hand; everything else places it on the body.
     if (!heldCup && !entry && rig.root && rig.prop.parent !== rig.root) {
       attachProp(rig, rig.prop);
@@ -334,7 +341,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry && !cooking && !brushing) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (entry && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = 0;
     rig.cupFocused = Boolean(heldCup && focused);
@@ -349,6 +356,14 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
+  if (rig.spine) rig.choreReady = null;
+  if (job && !focused && (active || rig.prop?.visible)) {
+    // Busy hands keep on through a greeting, except that a sweeper waves with the free one.
+    rig.choreReady = arriving ? "arriving" : "work";
+    poseChore(rig, job, { station: arriving ? null : active ? furniture : null, moving: motion, away: walking || arriving,
+      carried: activity === "household_take_tool" || (walking && !cleaning), waving: greeting, time, phase });
+  }
+  if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
     poseMeal(rig, live && !greeting && !arriving, time, phase, walking || arriving, sitting ? furniture : null);
     if (!deferMeal) alignMeal(rig);

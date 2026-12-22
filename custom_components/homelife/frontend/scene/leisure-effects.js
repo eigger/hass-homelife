@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { resetStation, workTime } from "./work-motion.js";
 import { animateHobby } from "./hobby.js";
+import { choreTime, feedLevel } from "./chore-motion.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
 
 export function updateTap(renderer, id, data, time, motion) {
@@ -31,6 +32,10 @@ function workProgress(data, resident, activity, use, time, motion) {
   }
   if (!resident || resident.walk) return 0;
   if (!motion) return 1;
+  // Clay people pour while the food really falls (chore-motion.js).
+  if (resident.group?.userData?.rig?.prop?.userData.chore === "feed") {
+    return data.workProgress = Math.max(data.workProgress, feedLevel(choreTime(time, resident.idlePhase)));
+  }
   const beat = beatAt(POSES[activity].cycle, time, resident.idlePhase);
   if (beat.name === use) data.workProgress = Math.max(data.workProgress, beat.u);
   else if (beat.name === "settle" && data.workProgress > 0) data.workProgress = 1;
@@ -119,12 +124,19 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
     if (data.linen) for (const part of data.linen) part.visible = active !== "collect";
     if (data.towels) {
       const progress = workProgress(data, active === "hang" ? resident : null, "household_hang", "hang", time, motion);
-      const count = Math.round(progress * data.towels.length);
+      const rack = data.contacts?.rack;
+      const count = active === "hang" && rack?.worker != null ? rack.hung : Math.round(progress * data.towels.length);
       for (let i = 0; i < data.towels.length; i++) data.towels[i].visible = i < count;
     }
     if (data.hobby) animateHobby(data.hobby, active, time, motion);
     if (data.trashLid) data.trashLid.rotation.z = active === "bag" ? -0.7 : 0;
     if (data.trashLiner) data.trashLiner.visible = active !== "bag" || !motion || Math.sin(time * 2) > 0;
+    // The pair on the floor is the one being put on.
+    if (data.organizedShoe) {
+      const worn = active === "shoes" && resident.group?.userData.rig?.prop?.userData.chore === "shoes";
+      data.organizedShoe.visible = !worn;
+      if (data.pairedShoe) data.pairedShoe.visible = !worn;
+    }
     if (data.organizedShoe) data.organizedShoe.position.x = data.shoeRestX + (active === "shoes" && motion ? Math.sin(time * 2) * 0.035 : 0);
     if (data.turntableDisc && active === "music" && motion) data.turntableDisc.rotation.y = time * 3;
     if (data.floorWeights) data.floorWeights.visible = resident?.exerciseId !== id;

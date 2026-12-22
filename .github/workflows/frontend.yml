@@ -20,8 +20,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  frontend:
-    timeout-minutes: 20
+  unit:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -33,5 +33,24 @@ jobs:
         cache: npm
     - run: npm ci
     - run: npm test
+  # One browser run takes close to twenty minutes, so three jobs share its tests.
+  browser:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+        cache: npm
+    - run: npm ci
     - run: npx playwright install --with-deps chromium
     - run: npm run test:browser
+      env:
+        BROWSER_SHARD: ${{ matrix.shard }}/3
