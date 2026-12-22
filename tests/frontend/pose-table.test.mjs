@@ -716,7 +716,7 @@ test("rest props reset on interruption, loss of screen and reduced motion", () =
   rig.quilt = new THREE.Group();
   rig.quilt.morphTargetInfluences = [0];
   g.add(rig.quilt);
-  rig.sofaSeat = true;
+  rig.seat = "sofa";
   const pose = (activity, time, options) => {
     applyCharacterMotion(rig, { activity, time, sitting: activity !== "sleep", sleeping: activity === "sleep", ...options });
     return [...joints(rig), ...rig.remote.quaternion.toArray(), rig.quilt.morphTargetInfluences[0]];

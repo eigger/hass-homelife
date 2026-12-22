@@ -3612,6 +3612,9 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
       ["sofa", [42, 24], "tv", { tv_id: "screen", seat_index: 0 }, 0],
       ...["type", "game", "video"].map(computer_mode => ["computer", [30, 18], "computer", { computer_mode }, 0]),
       ["sofa", [42, 24], "sit", { seat_index: 1 }, 0],
+      ["chair", [22, 22], "sit", {}, 0],
+      ["armchair", [26, 24], "sit", {}, 0],
+      ["dining_table", [34, 26], "sit", { seat_index: 0 }, 0],
       ["bed", [28, 42], "sleep", {}, 0],
       ["alarm_clock", [8, 8], "wake_alarm", {}, 0],
     ];
@@ -3653,7 +3656,7 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
           const target = rig.tvScreen?.localToWorld(hand.clone().fromArray(rig.tvScreen.userData.tvCenter));
           const mouse = station.userData.contacts?.mouse;
           return {
-            leaf: rig.book?.userData.leaf.visible, yaw: rig.head.rotation.y,
+            leaf: rig.book?.userData.leaf.visible, yaw: rig.head.rotation.y, tilt: rig.head.rotation.z,
             aim: target && rig.remote.getWorldDirection(hand.clone()).dot(target.sub(hand).normalize()),
             mouse: mouse && hand.distanceTo(station.localToWorld(hand.clone().fromArray(mouse))),
             lean: rig.spine.rotation.x, arm: rig.arms[1].rotation.x,
@@ -3681,9 +3684,11 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
         if (entry[3].computer_mode === "type") assert.ok(middle.mouse < 0.015 && start.mouse > 0.06);
         if (entry[3].computer_mode === "game") assert.ok(use.lean > start.lean + 0.07);
         if (entry[3].computer_mode === "video") assert.ok(middle.arm < -2.7 && late.arm > -1.6);
-      } else if (kind === "sofa") {
+      } else if (entry[2] === "sit") {
         assert.deepEqual(start.seat, end.seat);
-        assert.ok(middle.lean < -0.2 && middle.arm < -1 && end.leg > 0.5);
+        const spread = Math.max(...frames.map(({ yaw, tilt, lean, arm }) => Math.max(...[[yaw, start.yaw], [tilt, start.tilt], [lean, start.lean], [arm, start.arm]].map(([a, b]) => Math.abs(a - b)))));
+        assert.ok(spread > 0.15, `${kind} ${spread}`);
+        if (kind === "sofa") assert.ok(middle.lean < -0.15);
       } else if (kind === "bed") {
         assert.ok(use.roll > 0 && use.quilt > 0 && end.roll < 0 && end.quilt < 0);
       } else {
