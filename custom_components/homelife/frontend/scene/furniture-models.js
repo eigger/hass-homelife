@@ -7,6 +7,7 @@ import { buildHobby } from "./hobby.js";
 import { buildPastime, PASTIME_KINDS } from "./pastimes.js";
 import { PARTY_KINDS, buildParty, buildPuzzle } from "./party.js";
 import { TREAT_KINDS, buildTreat } from "./treats.js";
+import { KIMJANG_KINDS, buildKimjang } from "./kimjang.js";
 import { UPKEEP_KINDS, buildUpkeep } from "./upkeep.js";
 import { PET_CARE_KINDS, buildPetCare } from "./pet-care.js";
 import { addCell } from "./chore-props.js";
@@ -61,6 +62,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   ...PASTIME_KINDS,
   ...PARTY_KINDS,
   ...TREAT_KINDS,
+  ...KIMJANG_KINDS,
   ...UPKEEP_KINDS,
   ...PET_CARE_KINDS,
   "cat_tree",
@@ -2307,6 +2309,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (["piano", "guitar", "easel", "aquarium", "planter_box"].includes(kind)) return buildHobby(ctx, g, kind, targetW, targetD);
   if (PASTIME_KINDS.includes(kind)) return buildPastime(ctx, g, kind, targetW, targetD);
+  if (KIMJANG_KINDS.includes(kind)) return buildKimjang(ctx, g, kind, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
   if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);
   if (PET_CARE_KINDS.includes(kind)) return buildPetCare(ctx, g, kind, targetW, targetD);

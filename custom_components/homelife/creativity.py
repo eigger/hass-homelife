@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from . import together
+from . import kimjang, together
 
 if TYPE_CHECKING:
     from .apartment import Apartment, ResidentMember
@@ -311,6 +311,19 @@ def _shelf(home, result):
 def _free_harvest(home):
     taken = _reserved(home)
     return next((r for r in _shelf(home, "harvest") if r["id"] not in taken), None)
+
+
+def seasoning(home):
+    """The oldest unreserved harvest that kimjang can use, or None."""
+    taken = _reserved(home)
+    return next(
+        (
+            row
+            for row in _shelf(home, "harvest")
+            if row["crop"] in kimjang.SEASONING and row["id"] not in taken
+        ),
+        None,
+    )
 
 
 def _trim_pantry(home):
@@ -910,6 +923,8 @@ def restore_works(home: Apartment, raw, pantry=None) -> None:
         protected.add(author)
     _restore_pantry(home, pantry)
     finished = [*home.works.values(), *home.pantry.values()]
+    # Kimchi is nobody's own project and teaches nothing.
+    kimjang.restore(home, _mapping(pantry))
     for row in sorted(finished, key=lambda row: row["sequence"]):
         if member := home.residents.get(row["author"]):
             _record(member.creative, row)

@@ -22,6 +22,7 @@ export function residentActivityKey(member) {
   if (member?.pet_step) return `act_pet_${member.pet_step}`;
   if (member?.pet_care_step) return `act_pet_care_${member.pet_care_step}`;
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
+  if (member?.meal_kind && member.kimchi) return "act_meal_kimchi";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_${sharedKey(member)}`;
   if (member?.household_step) return `act_household_${member.household_step}`;
@@ -166,7 +167,7 @@ export function residentThought(member) {
   // A calendar glance on a day that lasts all day is a small special-day thought (no event text exists here).
   if (member.activity === "look_calendar" && member.calendar_step === "special") return "special_day";
   if (NOTICE_ACTIVITIES.includes(member.activity)) return member.activity;
-  if (member.activity === "snack") return "snack";
+  if (member.activity === "snack") return member.kimchi ? "meal_kimchi" : "snack";
   if (member.activity === "read") return "reading";
   if (member.activity === "cook") return "cooking";
   if (member.activity === "drink") return "drink";

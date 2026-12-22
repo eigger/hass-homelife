@@ -1,5 +1,5 @@
 import { poseRest } from "./scene/rest-motion.js";
-import { poseWork } from "./scene/work-motion.js";
+import { poseWork, storeKimchi } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
 import { playPose, posePlay, resetPlay } from "./scene/play-motion.js";
@@ -40,7 +40,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   resetFace(rig);
   if (!rig.spine) resetCompanion(rig);
   if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
-  const carrying = ["household_load", "household_hang", "household_store"].includes(activity);
+  const carrying = ["household_load", "household_hang", "household_store", "shared_kimjang_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
   const station = active && !arriving && reaction !== "greet" && reaction !== "play" ? furniture : null;
   const contacts = station?.userData?.contacts;
@@ -351,7 +351,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     eye.mesh.scale.y = (focused && sleeping ? 0.48 : (sleeping || dozing) && !walking || blink ? 0.12 : 1) * baseScaleY;
     eye.mesh.position.x = eye.x + gaze;
   }
-  if (entry && !(social && motion) && !play && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
+  if (entry && !(social && motion) && !play && !cooking && !brushing && !parcel && !(job && rig.prop?.visible)) applyPoseEntry(rig, entry, { sitting, motion: motion && !focused, time, phase: entry.together ? 0 : phase, look: turn + mirrorYaw, nod, furniture, footY: rig.footY ?? null });
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = rig.cupToast = rig.mealTalk = 0;
     rig.cupFocused = Boolean(heldCup && focused);
@@ -366,6 +366,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
   }
+  if (articulated && station && activity === "shared_kimjang_store") storeKimchi(rig, station, motion, time, phase);
   if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality, furniture: station });
   if (companion) poseCompanion(rig, companion, { motion, time, phase, sitting, reclined, furniture: station, gait: walkPhase, strength: gaitStrength });
   if (rig.spine) rig.choreReady = play;

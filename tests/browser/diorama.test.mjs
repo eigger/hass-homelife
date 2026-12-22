@@ -2726,6 +2726,63 @@ test("shared tables and console games use separate seats on panel and card", asy
   }
 });
 
+test("kimjang shows its props and pair on panel and card and clears them away", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { kimjang_mat: [34, 26], kimchi_fridge: [20, 18], dining_table: [34, 26] });
+      world.furniture = [["kimjang_mat", 50, 70], ["kimchi_fridge", 82, 15], ["dining_table", 25, 20]].map(([kind, x, y]) => ({ id: kind, kind, room_id: "home", x, y }));
+      window.show = (members) => {
+        world.residents = members.map((member, i) => {
+          const at = world.furniture.find(({ id }) => id === member.furniture_id);
+          return { id: "maker" + i, name: "Maker " + i, kind: "person_casual", color: "#99cbe4", current_room_id: "home", activity: "play",
+            x: at?.x ?? 50, y: at?.y ?? 45, furniture_kind: at?.kind ?? null, player: { bond: 0, can_interact: true },
+            ...(member.shared_step ? { shared_id: "kimjang_mat", shared_peer_id: "maker" + (1 - i) } : {}), ...member };
+        });
+        window.fixture.publish();
+      };
+      window.both = (check) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+        const makers = [0, 1].map((i) => renderer.residentGroups.get("maker" + i));
+        if (makers.some((maker) => maker?.walk || maker?.arrivalTurning)) return false;
+        return check({ makers, rigs: makers.map((maker) => maker?.group.userData.rig), mat: renderer.furnitureGroups.get("kimjang_mat").group.userData.kimjang,
+          fridge: renderer.furnitureGroups.get("kimchi_fridge").group.userData.kimjang });
+      });
+    });
+    const show = (members) => page.evaluate((members) => window.show(members), members);
+    const onMat = (...steps) => steps.map((step, seat_index) => ({ furniture_id: "kimjang_mat", seat_index, shared_step: "kimjang_" + step }));
+    for (const [steps, prop] of [[["salt", "season"], "strainer"], [["rub", "rub"], "tub"], [["feed", "taste"], "tub"], [["pack", "pack"], "crate"]]) {
+      await show(onMat(...steps));
+      await page.waitForFunction(({ steps, prop }) => window.both(({ makers, rigs, mat }) => makers.every((maker, i) => maker?.sitting && maker.sharedStep === "kimjang_" + steps[i])
+        && Math.cos(makers[0].finalRotation - makers[1].finalRotation) < -0.99 && mat.work.visible && mat[prop].visible
+        && rigs.every((rig) => rig.knees.every((knee) => knee.rotation.x > 2))), { steps, prop }, { timeout: 8000 });
+    }
+    // One takes the box to the refrigerator; the other washes up.
+    await show([{ furniture_id: "kimchi_fridge", seat_index: null, shared_step: "kimjang_store" }, onMat("tidy", "tidy")[1]]);
+    await page.waitForFunction(() => window.both(({ makers, rigs, mat, fridge }) => makers[0]?.furnitureId === "kimchi_fridge" && makers[1]?.sitting
+      && rigs[0].prop?.visible && !mat.crate.visible && mat.bowl.visible && fridge.drawer.position.z > 0.15), null, { timeout: 8000 });
+    // Back to the usual: nothing on the mat, the drawer shut, empty and bare hands.
+    await show([{ activity: "rest", furniture_id: null }, { activity: "rest", furniture_id: null, x: 25, y: 50 }]);
+    await page.waitForFunction(() => window.both(({ makers, rigs, mat, fridge }) => makers.every((maker) => maker && !maker.sharedStep && !maker.sitting)
+      && rigs.every((rig) => !rig.prop && rig.hands.every((hand) => !hand.children.length)) && !mat.work.visible && fridge.drawer.position.z === 0), null, { timeout: 8000 });
+    await show([{ activity: "cook", meal_kind: "kimchi_fridge", furniture_id: "kimchi_fridge" }]);
+    await page.waitForFunction(() => window.both(({ rigs, fridge }) => rigs[0]?.prop?.userData.tongs && fridge.drawer.position.z > 0.15), null, { timeout: 8000 });
+    await show([{ activity: "snack", meal_kind: "kimchi_fridge", kimchi: true, furniture_id: "dining_table", seat_index: 0 }]);
+    await page.waitForFunction(() => window.both(({ makers, rigs, fridge }) => makers[0]?.sitting && rigs[0].prop?.userData.side?.visible && fridge.drawer.position.z === 0), null, { timeout: 8000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("Mori notices the viewer on the sofa before a separate local selection", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

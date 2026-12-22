@@ -97,6 +97,14 @@ export const USE_BEATS = {
   polish: { wave: 5, arm1: 0.1, elbow1: 0.14, armZ: 0.1, spine: 0.015 },
   shake_out: { wave: 9, prop: 0.16, spine: 0.02, head: 0.02 },
   sway: { wave: 3, arm0: 0.2, elbow0: 0.25, head: 0.09, spine: 0.04 },
+  salt: { wave: 8, elbow1: 0.16, arm1: 0.06, head: 0.02 },
+  knead: { wave: 4.2, alternate: true, arm: 0.1, elbow: 0.16, armZ: 0.06, spine: 0.04 },
+  smear: { wave: 5, arm1: 0.12, elbow1: 0.26, spine: 0.035, head: 0.02 },
+  look_up: { pulse: true, head: -0.42, spine: -0.06 },
+  offer: { wave: 2.4, head: 0.04 },
+  lean_in: { pulse: true, spine: 0.4, tilt: 0.4, head: -0.78 },
+  savor: { wave: 5, head: 0.1, armZ: 0.05, spine: 0.02 },
+  press_in: { wave: 5, spine: 0.03, lift: -0.006, head: 0.03 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -794,6 +802,66 @@ export const POSES = {
     cycle: { beats: [["reach", 0.5], ["shake_out", 1.8], ["settle", 0.5], ["hold", 0.7]] },
     simple: simple(0.3, both(-1.1), both(0.1), { rate: 9, busy: true, prop: { at: [0, 0.19, 0.15], turn: [0.5, 0, -0.5] } }),
   },
+  // Kimjang, kneeling on the mat across from each other: salt over a cabbage and seasoning mixed by
+  // hand, both rubbing it between the leaves and looking up at the friend, a piece held out and
+  // tasted (on one clock, so the mouth meets the hand), cabbages pressed into the box; then all
+  // washed up and the box put into the refrigerator, standing.
+  shared_kimjang_salt: {
+    pose: pose([0.12, 0, 0], [0.3, 0, 0], [[-0.8, 0], [-0.9, 0]], [-0.5, -0.9], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.012, 0.215, 0.112] }, { hand: 0, on: "self", at: [-0.05, 0.158, 0.105] }],
+    cycle: { beats: [["reach", 0.5], ["salt", 2.4], ["look_up", 1.2], ["settle", 0.5], ["hold", 0.5]] },
+    simple: simple(0.3, [-0.9, -1.4], [0, 0.2], { rate: 8, busy: true }),
+  },
+  shared_kimjang_season: {
+    pose: pose([0.16, 0, 0], [0.34, 0, 0], [[-0.85, 0], [-0.85, 0]], [-0.5, -0.5], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.032, 0.146, 0.105] }, { hand: 0, on: "self", at: [-0.032, 0.146, 0.105] }],
+    cycle: { beats: [["knead", 3.4], ["look_up", 1.2], ["hold", 0.5]] },
+    simple: simple(0.32, both(-1.1), both(0.2), { rate: 4.2, shift: ALT, busy: true }),
+  },
+  shared_kimjang_rub: {
+    pose: pose([0.18, 0, 0], [0.32, 0, 0.05], [[-0.85, 0], [-0.9, 0]], [-0.5, -0.6], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.012, 0.166, 0.122] }, { hand: 0, on: "self", at: [-0.05, 0.156, 0.108] }],
+    cycle: { beats: [["smear", 3], ["look_up", 1.3], ["hold", 0.5]] },
+    simple: simple(0.32, both(-1.1), [0, 0.3], { rate: 5, busy: true }),
+  },
+  shared_kimjang_feed: {
+    pose: pose([0.06, 0, 0], [0.06, 0, 0.06], [[-0.7, 0], [-0.7, 0]], [-0.8, -0.9], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [-0.034, 0.012, 0.05] },
+    reach: [{ hand: 1, on: "self", at: [0.036, 0.215, 0.085] }, { hand: 0, on: "self", at: [-0.03, 0.18, 0.075] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.8], ["offer", 1.6], ["settle", 1.6], ["hold", 1.2]] },
+    together: true,
+    glad: true,
+    simple: simple(0.05, [-0.8, -1.5], [0, 0.1], { rate: 2, busy: true, prop: { at: [0.05, 0.24, 0.17] } }),
+  },
+  shared_kimjang_taste: {
+    pose: pose([0.04, 0, 0], [0.02, 0, 0], [[-0.35, 0], [-0.5, 0]], [-0.7, -0.9], { kneel: true }),
+    cycle: { beats: [["lean_in", 2.8], ["savor", 1.2], ["hold", 1.2]] },
+    together: true,
+    glad: true,
+    simple: simple(0, both(-0.5), both(0.12), { rate: 3, busy: true, sway: [0.04, 3] }),
+  },
+  shared_kimjang_pack: {
+    pose: pose([0.12, 0, 0], [0.28, 0, 0], [[-0.85, 0], [-0.85, 0]], [-0.7, -0.7], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.155, 0.122], lowered: [0, 0.215, 0.1] },
+    reach: [{ hand: 1, on: "prop", at: [0.034, 0.018, -0.004] }, { hand: 0, on: "prop", at: [-0.034, 0.018, -0.004] }],
+    cycle: { beats: [["reach", 1], ["press_in", 1.6], ["settle", 1], ["hold", 0.8]] },
+    simple: simple(0.28, both(-1.2), both(0.1), { rate: 3, busy: true, prop: { at: [0, 0.18, 0.13], move: [0, 0.03, 0] } }),
+  },
+  shared_kimjang_tidy: {
+    pose: pose([0.24, 0, 0], [0.26, 0.12, 0], [[-0.6, -0.05], [-0.9, 0]], [-0.4, -0.5], { kneel: true }),
+    prop: { hand: 1, upright: true, offset: [0, -0.014, 0.014] },
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.166, 0.122] }],
+    cycle: { beats: [["reach", 0.4], ["polish", 3], ["look_up", 1], ["settle", 0.4], ["hold", 0.4]] },
+    simple: simple(0.3, [-0.5, -1.2], [0, 0.25], { rate: 5, busy: true, prop: { at: [0.05, 0.14, 0.14] } }),
+  },
+  shared_kimjang_store: {
+    pose: pose([0.08, 0, 0], [0.24, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.16, 0.175], lowered: [0, 0.205, 0.11] },
+    reach: [{ hand: 1, on: "prop", at: [0.06, 0.03, 0] }, { hand: 0, on: "prop", at: [-0.06, 0.03, 0] }],
+    cycle: { beats: [["reach", 1.1], ["press_in", 1.3], ["settle", 1], ["hold", 0.6]] },
+    simple: simple(0.24, both(-1.2), both(0.06), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.15], move: [0, 0.015, 0] } }),
+  },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
     pose: pose([0.45, 0, 0], [0.16, 0.2, 0], [[-0.5, 0.05], [-0.55, 0]], [-0.3, -0.4], { crouch: 0.022 }),
@@ -1028,10 +1096,10 @@ for (const [name, m] of Object.entries(USE_BEATS)) {
 }
 
 // The use beat's motion this frame, as amplitudes for each channel (zero outside a use beat).
-const use = { arm: [0, 0], armZ: [0, 0], elbow: [0, 0], spine: 0, head: 0, prop: 0, lift: 0 };
+const use = { arm: [0, 0], armZ: [0, 0], elbow: [0, 0], spine: 0, head: 0, prop: 0, lift: 0, tilt: 0 };
 function useMotion(current, time, phase, stroke = null) {
   use.arm[0] = use.arm[1] = use.armZ[0] = use.armZ[1] = use.elbow[0] = use.elbow[1] = 0;
-  use.spine = use.head = use.prop = use.lift = 0;
+  use.spine = use.head = use.prop = use.lift = use.tilt = 0;
   const motion = current && USE_BEATS[current.name];
   if (!motion) return use;
   // Ease the swing in and out over 0.2 s at the beat's edges so it never snaps.
@@ -1057,6 +1125,7 @@ function useMotion(current, time, phase, stroke = null) {
   use.head = (motion.head ?? 0) * wave;
   use.prop = (motion.prop ?? 0) * wave;
   use.lift = (motion.lift ?? 0) * wave;
+  use.tilt = (motion.tilt ?? 0) * wave;
   return use;
 }
 
@@ -1196,6 +1265,14 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     for (const knee of rig.knees) knee.rotation.x = 0;
     if (p.crouch && footY !== null) crouchLegs(rig, p.crouch, footY);
   }
+  // Kneeling: the thighs forward and the shins folded back beneath them. The seat height fits it.
+  // Bending over from the hips (tilt) leaves the knees where they are.
+  if (sitting && p.kneel) rig.pelvis.rotation.x = u.tilt;
+  if (sitting && p.kneel) rig.legs.forEach((leg, i) => {
+    leg.rotation.x = -1.5 - u.tilt;
+    leg.rotation.z = i ? 0.2 : -0.2;
+    rig.knees[i].rotation.x = 2.5;
+  });
   if (entry.glad) for (const eye of rig.eyes ?? []) {
     if (!eye.happy) continue;
     eye.happy.visible = true;

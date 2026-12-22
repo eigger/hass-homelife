@@ -136,6 +136,78 @@ function scoop(rig, cooker, t) {
   span(rig, paddle.userData.shaft, point.fromArray(paddle.userData.contacts.tip), 0.09);
 }
 
+// One hand on the drawer's handle: a step up to it, then back as it slides out. `open` is 0 to 1.
+// Returns the handle in the resident's frame.
+function pullDrawer(rig, fridge, open) {
+  fridge.drawer.position.z = fridge.slide * open;
+  rig.pelvis.position.z = 0.115 * (1 - open);
+  rig.root.updateMatrixWorld(true);
+  return target.copy(local(rig, fridge.drawer, fridge.handle));
+}
+const knob = new THREE.Vector3(), free = new THREE.Vector3();
+
+// The drawer pulled out, tongs into the box of kimchi and back over the bowl, the drawer pushed shut.
+function takeKimchi(rig, fridge, t) {
+  const { prop } = rig;
+  const { tongs, topping, contacts } = prop.userData;
+  const open = pulse(t, 0.45, 1.25, 4.6, 5.5);
+  knob.copy(pullDrawer(rig, fridge, open));
+  const dip = pulse(t, 1.6, 2.3, 2.7, 3.5);
+  const bend = 0.3 * dip;
+  rig.spine.rotation.x = 0.06 + bend;
+  prop.position.set(-0.044, 0.195 - 0.03 * dip, 0.11 + rig.pelvis.position.z);
+  topping.visible = t > 3.6;
+  tongs.visible = t > 1.4 && t < 4.4;
+  prop.worldToLocal(fridge.drawer.localToWorld(point.fromArray(fridge.source)));
+  target.set(0.008, 0.05, 0).lerp(point, dip);
+  target.y += 0.05 * Math.sin(Math.PI * dip);
+  tongs.rotation.set(0.5 * dip, 0, 0.83 - 0.71 * dip);
+  tongs.userData.bite.visible = t > 2.5 && t < 3.6;
+  tipAt(tongs, target);
+  // The right hand: the handle, the tongs, the handle.
+  tongs.localToWorld(free.fromArray(tongs.userData.contacts.grip));
+  rig.root.worldToLocal(free);
+  const tool = pulse(t, 1.25, 1.6, 4.2, 4.6);
+  target.set(0.1, 0.15, 0.06).lerp(knob, pulse(t, 0, 0.4, 5.6, 6)).lerp(free, tool);
+  rig.root.localToWorld(target);
+  leanToward(rig, 1, target, 0.5);
+  reachArm(rig, 1, target);
+  reach(rig, 0, prop, contacts.support);
+}
+
+// A box of kimchi under the left arm while the right hand pulls, then both let it down into the
+// drawer and it is pushed shut; the next box follows. A still picture has it over the open drawer.
+export function storeKimchi(rig, furniture, motion, time, phase) {
+  const fridge = furniture.userData.contacts?.kimchi_fridge;
+  const { prop } = rig;
+  if (!fridge || !prop) return false;
+  const t = motion ? workTime(time, phase) : 2.2;
+  furniture.userData.working = true;
+  if (prop.parent !== rig.root) attachProp(rig, prop);
+  prop.rotation.set(0, 0, 0);
+  knob.copy(pullDrawer(rig, fridge, pulse(t, 0.55, 1.35, 4, 4.9)));
+  const both = pulse(t, 1.35, 1.8, 3.1, 3.5), down = ramp(t, 1.9, 2.8);
+  prop.visible = t < 5 || t > 5.75;
+  prop.scale.setScalar(t > 5.5 ? ramp(t, 5.75, 6) || 1e-3 : 1);
+  free.set(-0.05, 0.165, 0.09 + rig.pelvis.position.z).lerp(point.set(-0.02, 0.2, 0.115), both * (1 - down));
+  prop.position.copy(free).lerp(local(rig, fridge.drawer, fridge.slot), down);
+  prop.position.y += 0.05 * Math.sin(Math.PI * down);
+  // Once in the drawer it slides in with it, until it is out of sight.
+  if (t > 5.5) prop.position.copy(free);
+  rig.spine.rotation.x = 0.06 + 0.34 * down * (1 - ramp(t, 3, 3.6));
+  rig.head.rotation.x = 0.16 + 0.12 * both - 0.3 * pulse(t, 4.9, 5.2, 5.6, 6);
+  for (let hand = 0; hand < 2; hand++) {
+    const held = hand ? both : 1 - pulse(t, 3.1, 3.5, 5.75, 6);
+    target.set(hand ? 0.1 : -0.1, 0.15, 0.06 + rig.pelvis.position.z);
+    if (hand) target.lerp(knob, pulse(t, 0.1, 0.5, 1.35, 1.7) + pulse(t, 3.5, 3.95, 4.9, 5.3));
+    target.lerp(local(rig, prop, [hand ? 0.045 : -0.045, 0.045, 0]), held);
+    rig.root.localToWorld(target);
+    leanToward(rig, hand, target, 0.5);
+    reachArm(rig, hand, target);
+  }
+  return true;
+}
+
 function heat(rig, oven, t) {
   const { prop } = rig;
   const inside = pulse(t, 0.41, 1.08, 4.55, 5.47);
@@ -271,6 +343,7 @@ export function resetStation(data) {
   if (contacts?.rack) contacts.rack.worker = null;
   if (contacts?.canvas) contacts.canvas.worker = null;
   if (contacts?.rice_cooker) contacts.rice_cooker.lid.rotation.x = 0;
+  if (contacts?.kimchi_fridge) contacts.kimchi_fridge.drawer.position.z = 0;
   if (contacts?.microwave) {
     contacts.microwave.door.rotation.y = 0;
     contacts.microwave.light.visible = contacts.microwave.tray.visible = false;
@@ -305,6 +378,7 @@ export function poseWork(rig, activity, step, furniture, motion, time, phase) {
     for (const child of prop.children) child.visible = true;
     if (data.dish === "induction") fry(rig, t);
     if (data.dish === "rice_cooker") scoop(rig, contacts.rice_cooker, t);
+    if (data.dish === "kimchi_fridge") takeKimchi(rig, contacts.kimchi_fridge, t);
     if (data.dish === "microwave") heat(rig, contacts.microwave, t);
     if (data.dish === "toaster") toastBread(rig, furniture.userData.toast, t);
   }

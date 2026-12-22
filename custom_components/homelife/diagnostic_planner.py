@@ -64,6 +64,10 @@ class _Planner(
         """A replay has no home location; subjects stay everyday ones."""
         return None, ""
 
+    def _kimjang_year(self, now):
+        """A replay copies no pantry, so it cannot know whether the kimchi is made."""
+        return None
+
     def _weather_condition(self):
         return self.weather
 
