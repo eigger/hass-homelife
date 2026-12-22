@@ -2912,23 +2912,86 @@ test("a jar is opened, left open and covered again without building the room ane
           keeper: renderer.residentGroups.get("keeper"), model: renderer.furnitureGroups.get("jars")?.group }));
         // Where the lid is: 0 on the jar, 1 beside it.
         window.lid = (model) => { const { lid, shut, aside } = model.userData.jangdok; return lid.position.distanceTo(shut) / aside.distanceTo(shut); };
+        // Shows a step and notes the lid in every frame until the keeper is there. It starts in the
+        // same task as the step, so a slow machine cannot finish the walk before the first look.
+        window.showAndWatch = (step, open) => {
+          window.show(step, open);
+          window.onTheWay = window.views().map(() => []);
+          const look = () => {
+            const walking = window.views().map(({ keeper, model }, i) => keeper.walk && window.onTheWay[i].push(window.lid(model)));
+            if (walking.some(Boolean)) requestAnimationFrame(look);
+          };
+          look();
+        };
         window.show(null, false, 80, 85);
       });
       const settled = (step, at, tool) => page.waitForFunction(([step, at, tool]) => window.views().every(({ keeper, model }) => model && keeper && !keeper.walk && !keeper.arrivalTurning
         && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: 15000 });
       await settled(null, 0, false);
-      await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.show("check_jars", true); });
-      // The lid waits for whoever is still on the way.
-      const early = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
-      assert.ok(early.length && early.every((at) => at === 0), JSON.stringify(early));
+      await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.showAndWatch("check_jars", true); });
       await settled("check_jars", 1, true);
+      // The lid waited for whoever was still on the way, on panel and card.
+      const early = await page.evaluate(() => window.onTheWay);
+      assert.ok(early.every((seen) => seen.length && seen.every((at) => at === 0)), JSON.stringify(early));
       await page.evaluate(() => window.show(null, true, 80, 85));
       await settled(null, 1, false);
-      await page.evaluate(() => window.show("cover_jars", false));
-      const waiting = await page.evaluate(() => window.views().filter(({ keeper }) => keeper.walk).map(({ model }) => window.lid(model)));
-      assert.ok(waiting.length && waiting.every((at) => Math.abs(at - 1) < 1e-6), JSON.stringify(waiting));
+      await page.evaluate(() => window.showAndWatch("cover_jars", false));
       await settled("cover_jars", 0, false);
+      const waiting = await page.evaluate(() => window.onTheWay);
+      assert.ok(waiting.every((seen) => seen.length && seen.every((at) => Math.abs(at - 1) < 1e-6)), JSON.stringify(waiting));
       assert.ok(await page.evaluate(() => window.views().every(({ model }, i) => model === window.models[i])), "the room was built again");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("stew and pork are cooked, shared and cleared away at the floor table, also alone and without motion", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const page = await browser.newPage({ reducedMotion });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+        && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+      await page.evaluate(() => {
+        const world = window.fixture.state.apartment;
+        world.furniture_sizes.floor_table = [40, 30];
+        world.furniture = [{ id: "table", kind: "floor_table", room_id: "home", x: 50, y: 60 }];
+        // The steps of one or two, or null for two who stand about.
+        window.show = (steps) => {
+          world.residents = (steps ?? [null, null]).map((step, i, all) => ({ id: "friend" + i, name: "Friend " + i, kind: i ? "person_cozy" : "person_casual", color: "#99cbe4", current_room_id: "home",
+            player: { bond: 0, can_interact: true }, ...(step
+              ? { activity: /eat|feed|taste/.test(step) ? "snack" : /^floor/.test(step) ? "sit" : "play", x: 50, y: 60, furniture_id: "table", furniture_kind: "floor_table", seat_index: i,
+                shared_step: step, shared_id: "table", shared_peer_id: all.length > 1 ? "friend" + (1 - i) : null }
+              : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
+          window.fixture.publish();
+        };
+        window.settled = (steps) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const friends = (steps ?? [null, null]).map((_, i) => renderer.residentGroups.get("friend" + i));
+          if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
+          const data = renderer.furnitureGroups.get("table").group.userData.floorTable, rigs = friends.map((friend) => friend.group.userData.rig);
+          if (!steps) return !data.work.visible && friends.every((friend) => !friend.sharedStep && !friend.sitting) && rigs.every((rig) => !rig.prop);
+          const clearing = steps[0].startsWith("floor"), pork = steps[0].startsWith("pork");
+          return data.work.visible && data.stew.visible === (!clearing && !pork) && data.grill.visible === (!clearing && pork)
+            && data.flames.every((flame) => flame.visible !== clearing)
+            && friends.every((friend, i) => friend.sitting && friend.sharedStep === steps[i] && rigs[i].knees.every((knee) => knee.rotation.x > 2)
+              && Boolean(rigs[i].prop?.visible) === !/wait|taste/.test(steps[i].replace("pork_wait", "")))
+            && (friends.length === 1 || Math.cos(friends[0].finalRotation - friends[1].finalRotation) < -0.99);
+        });
+      });
+      const meals = [["stew_cook", "stew_wait"], ["stew_eat", "stew_eat"], ["floor_clear", "floor_wipe"], ["pork_grill", "pork_wait"], ["pork_feed", "pork_taste"], ["floor_clear", "floor_wipe"], null,
+        ["stew_cook"], ["stew_eat"], ["pork_grill"], ["pork_eat"], ["floor_clear"], null];
+      for (const steps of meals) {
+        await page.evaluate((steps) => window.show(steps), steps);
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }

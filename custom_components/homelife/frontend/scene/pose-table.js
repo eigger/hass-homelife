@@ -1134,6 +1134,45 @@ export const POSES = {
     cycle: { beats: [["reach", 0.8], ["rummage", 0.9], ["settle", 0.8], ["hold", 0.9]] },
     simple: simple(0.3, [-1.1, -0.9], [0.05, 0.2], { rate: 4, busy: true, prop: { at: [-0.04, 0.18, 0.13] } }),
   },
+  // The floor table, kneeling across a portable burner (O-12): a stew stirred and smelled or pork belly
+  // turned with tongs while the other waits, and a lettuce wrap eaten alone. The rest is done as on a
+  // holiday (SAME_POSE).
+  shared_stew_cook: {
+    pose: pose([0.24, 0, 0], [0.1, 0, 0.05], [[-0.6, 0], [-0.9, 0]], [-0.8, -0.6], { kneel: true, tilt: 0.18 }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [-0.95, 0, -0.37] },
+    reach: [{ hand: 1, on: "self", at: [0.012, 0.236, 0.2] }, { hand: 0, on: "self", at: [-0.07, 0.17, 0.1] }],
+    cycle: { beats: [["ladle", 2.6], ["sniff", 1.4], ["ladle", 1.8], ["look_up", 1.1], ["hold", 0.6]] },
+    simple: simple(0.22, [-0.6, -1.2], [0, 0.14], { rate: 3, busy: true, prop: { at: [0.03, 0.22, 0.18] } }),
+  },
+  shared_stew_wait: {
+    pose: pose([0.12, 0, 0], [0.02, 0, 0.06], [[-0.75, 0.1], [-0.75, -0.1]], [-1.3, -1.3], { kneel: true }),
+    cycle: { beats: [["sniff", 1.8], ["look_up", 1.2], ["clap", 1.2], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(0.05, both(-0.8), both(0.12), { rate: 3, busy: true, sway: [0.04, 3] }),
+  },
+  shared_pork_grill: {
+    pose: pose([0.24, 0, 0], [0.12, 0, -0.1], [[-0.6, 0], [-0.9, 0]], [-0.8, -0.6], { kneel: true, tilt: 0.18 }),
+    prop: { hand: 1, upright: true, offset: [0, 0.004, 0.012], rotation: [-0.95, 0, -0.37] },
+    reach: [{ hand: 1, on: "self", at: [0.02, 0.226, 0.19] }, { hand: 0, on: "self", at: [-0.07, 0.17, 0.1] }],
+    cycle: { beats: [["tap", 1.6], ["look_up", 1.1], ["ladle", 1.8], ["hold", 0.7]] },
+    simple: simple(0.22, [-0.6, -1.2], [0, 0.12], { rate: 5, busy: true, prop: { at: [0.03, 0.22, 0.18] } }),
+  },
+  shared_pork_wait: {
+    pose: pose([-0.02, 0.1, 0], [0.14, 0, 0.2], [[-0.95, 0], [-0.95, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.226, 0.118] },
+    reach: [{ hand: 1, on: "prop", at: [0.034, 0, -0.008] }, { hand: 0, on: "prop", at: [-0.034, 0, -0.008] }],
+    cycle: { beats: [["wiggle", 1.8], ["look_up", 1.4], ["bob", 1.6], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(0.15, both(-1.15), both(0.12), { rate: 3, busy: true, prop: { at: [0, 0.19, 0.13] } }),
+  },
+  shared_pork_eat: {
+    pose: pose([-0.04, 0, 0], [-0.08, 0, 0.1], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.224, 0.112], lowered: [0, 0.18, 0.125] },
+    reach: [{ hand: 1, on: "prop", at: [0.028, -0.006, -0.004] }, { hand: 0, on: "prop", at: [-0.028, -0.006, -0.004] }],
+    cycle: { beats: [["reach", 0.9], ["munch", 2.2], ["look_up", 1.1], ["settle", 0.9], ["hold", 0.7]] },
+    glad: true,
+    simple: simple(0.1, both(-1.2), both(0.08), { rate: 5, busy: true, prop: { at: [0, 0.2, 0.13] } }),
+  },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
     pose: pose([0.45, 0, 0], [0.16, 0.2, 0], [[-0.5, 0.05], [-0.55, 0]], [-0.3, -0.4], { crouch: 0.022 }),
@@ -1308,6 +1347,15 @@ for (const key of Object.keys(POSES)) {
   if (step) (STEPS[activity] ??= {})[step] = key;
 }
 
+// Steps that move just like another one, with something else in the hands.
+export const SAME_POSE = {
+  shared_stew_eat: "shared_seollal_eat",
+  shared_pork_feed: "shared_chuseok_feed",
+  shared_pork_taste: "shared_chuseok_taste",
+  shared_floor_clear: "shared_holiday_clear",
+  shared_floor_wipe: "shared_holiday_wipe",
+};
+
 // The table key for a resident's current activity and step, or null when it has no entry.
 // A person playing ball (ballStep throw or wait) takes the ball pose whatever the activity says.
 export function poseKeyOf(activity, { computerMode = null, coffeeStage = null, washStep = null, mirrorStep = null, ballStep = null } = {}) {
@@ -1317,7 +1365,8 @@ export function poseKeyOf(activity, { computerMode = null, coffeeStage = null, w
   if (activity === "wash" || activity === "toilet") return STEPS.wash[washStep ?? "hands"] ?? null;
   if (activity === "shower") return STEPS.wash.dry;
   if (activity === "mirror") return STEPS.mirror[mirrorStep ?? "brush"] ?? null;
-  return POSES[activity] ? activity : null;
+  const key = SAME_POSE[activity] ?? activity;
+  return POSES[key] ? key : null;
 }
 
 const smooth = (x) => x * x * (3 - 2 * x);

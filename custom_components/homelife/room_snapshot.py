@@ -635,6 +635,7 @@ SHARED_WINDOWS = {
     "dartboard": (3, 3),
     "karaoke": (17, 4),
     "puzzle_table": (30, 4),
+    "floor_table": (50, 3),
 }
 # What each of two people does tick by tick. "win" stands for the result, which alternates.
 SHARED_STEPS = {
@@ -670,7 +671,22 @@ SOLO_STEPS = {
     "puzzle_table": ("puzzle_sort", "puzzle_place", "puzzle_place", "puzzle_done"),
 }
 # What one person can also enjoy without company.
-SOLO_SHARED = ("game_console", "home_theater", *SOLO_STEPS)
+SOLO_SHARED = ("game_console", "home_theater", "floor_table", *SOLO_STEPS)
+# A meal cooked on a portable burner at the floor table: what two people do, then what one
+# does alone. Stew and pork take turns by the cycle, so the dish stays the same when
+# somebody joins or leaves in between.
+FLOOR_MEALS = (
+    (
+        (("stew_cook", "stew_wait"), ("stew_eat", "stew_eat")),
+        ("stew_cook", "stew_eat"),
+    ),
+    (
+        (("pork_grill", "pork_wait"), ("pork_feed", "pork_taste")),
+        ("pork_grill", "pork_eat"),
+    ),
+)
+FLOOR_TIDY = ("floor_clear", "floor_wipe")
+MEAL_TABLES = frozenset({"dining_table", "floor_table"})
 # What is watched from the seats of the room instead of having its own.
 SCREEN_KINDS = ("game_console", "home_theater")
 # Furniture kinds with more than one seat. Every other kind has a single place.
@@ -683,6 +699,7 @@ SEAT_COUNTS = {
     "dartboard": 2,
     "karaoke": 2,
     "puzzle_table": 2,
+    "floor_table": 2,
     kimjang.MAT: 2,
     pyeongsang.MAT: 2,
     holidays.MAT: 2,
@@ -1125,6 +1142,12 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
     phase = tick - SHARED_WINDOWS[kind][0]
     for room in {v["current_room_id"] for _, v in candidates}:
         items = [i for i in home.furniture.values() if i.room_id == room]
+        if kind in MEAL_TABLES and {i.kind for i in items} >= MEAL_TABLES:
+            # The dining table comes right after the floor table. Nobody eats twice in a
+            # row: they take turns, two cycles each so that both dishes are cooked.
+            floor_turn = (cycle - (kind == "dining_table")) // 2 % 2 == 0
+            if floor_turn != (kind == "floor_table"):
+                continue
         people = [(m, v) for m, v in candidates if v["current_room_id"] == room]
         pair = next(
             (
@@ -1200,6 +1223,16 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 activity, step = "snack", "meal"
             elif kind == "tea_table":
                 activity, step = ("drink", "tea") if phase < 2 else ("sit", "clear")
+            elif kind == "floor_table":
+                # Only the tick at the food feeds them.
+                activity = ("play", "snack", "sit")[phase]
+                together, alone = FLOOR_MEALS[cycle % 2]
+                if phase == 2:
+                    step = FLOOR_TIDY[n]
+                elif len(players) == 2:
+                    step = together[phase][n]
+                else:
+                    step = alone[phase]
             elif kind in SHARED_STEPS:
                 activity = "play"
                 if len(players) == 1:
