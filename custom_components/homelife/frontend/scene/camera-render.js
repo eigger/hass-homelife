@@ -321,8 +321,10 @@ export class SceneCameraRenderMethods {
 
   // The furniture a resident is using, when it lists points for the hands (pose table, MOT-03).
   _reachFurniture(info) {
-    if (info.walk || !info.furnitureId) return null;
-    const group = this.furnitureGroups?.get(info.furnitureId)?.group;
+    // Wall work (fridge and counter) validates its route without reserving a seat.
+    const id = info.furnitureId ?? info.workingPose?.id;
+    if (info.walk || !id) return null;
+    const group = this.furnitureGroups?.get(id)?.group;
     return group?.userData.contacts ? group : null;
   }
 

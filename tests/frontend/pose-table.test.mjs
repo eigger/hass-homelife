@@ -7,6 +7,8 @@ import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mes
 import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { attachProp } from "../../custom_components/homelife/frontend/scene/character-rig.js";
+import { buildKitchen } from "../../custom_components/homelife/frontend/scene/kitchen.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { alignMeal } from "../../custom_components/homelife/frontend/scene/meal-motion.js";
 import { blendPose } from "../../custom_components/homelife/frontend/scene/pose-blend.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
@@ -241,6 +243,120 @@ test("the shared mouth contact lies on the drawn lips", () => {
   const lips = new THREE.Box3().setFromObject(rig.smile, true);
   const mouth = rig.head.localToWorld(new THREE.Vector3(...rig.head.userData.contacts.mouth));
   assert.ok(lips.distanceToPoint(mouth) < 0.003);
+});
+
+test("toothbrush tracks the lips, lowers for rinsing and stays in the hand", () => {
+  const { g, rig } = person();
+  addChoreProp(g, { activity: "wash", wash_step: "teeth" });
+  const furniture = new THREE.Group();
+  furniture.userData.contacts = { basin: [0, 0.58, 0] };
+  const { handle, tip } = rig.prop.userData.contacts;
+  const point = (node, at) => g.worldToLocal(node.localToWorld(new THREE.Vector3(...at)));
+  const frame = (time, extra) => {
+    applyCharacterMotion(rig, { activity: "wash", washStep: "teeth", furniture, time, ...extra });
+    assert.ok(point(rig.prop, handle).distanceTo(g.worldToLocal(worldOf(rig.hands[1]))) < 0.001);
+    return point(rig.prop, tip).sub(point(rig.head, rig.head.userData.contacts.mouth));
+  };
+  for (const base of [0, 6]) {
+    g.scale.setScalar(base ? 1.24 : 1.55);
+    g.rotation.y = base ? -1.7 : 0.45;
+    rig.lookYaw = base ? -0.32 : 0.32;
+    const left = frame(base + 0.92), right = frame(base + 1.18);
+    assert.ok(left.x < -0.012 && right.x > 0.012);
+    for (const d of [left, right]) assert.ok(Math.hypot(d.y, d.z) < 0.005);
+    assert.ok(frame(base + 5).y < -0.035);
+    assert.ok(frame(base + 5.999).distanceTo(frame(base + 6.001)) < 0.001);
+  }
+  assert.ok(frame(1, { motion: false }).distanceTo(frame(5, { motion: false })) < 0.001);
+});
+
+test("washing up separates the supporting hand, sponge and rinse drops", () => {
+  const { g, rig } = person();
+  addChoreProp(g, { activity: "wash_dishes" });
+  const furniture = new THREE.Group();
+  furniture.userData.contacts = { drainer: [0, 0.61, 0.19] };
+  const { sponge, contacts } = rig.prop.userData;
+  const frame = (time, extra) => applyCharacterMotion(rig, { activity: "wash_dishes", time, furniture, ...extra });
+  for (const t of [1, 1.9, 7, 7.9]) {
+    frame(t);
+    assert.ok(worldOf(rig.hands[0]).distanceTo(selfPoint(rig.prop, ...contacts.support)) < 0.005);
+    assert.ok(worldOf(rig.hands[1]).distanceTo(selfPoint(sponge, ...contacts.scrub)) < 0.005);
+    assert.equal(rig.drops.visible, false);
+  }
+  frame(3.6);
+  assert.ok(rig.drops.visible);
+  frame(5.3);
+  assert.ok(worldOf(rig.prop).distanceTo(selfPoint(furniture, ...furniture.userData.contacts.drainer)) < 0.001);
+  for (const extra of [{ walking: true }, { reaction: "greet" }, { furniture: null }]) {
+    frame(3.6, extra);
+    assert.equal(rig.drops.visible, false);
+    frame(3.6);
+    assert.ok(rig.drops.visible);
+  }
+});
+
+test("pan handle, steam, toss and tasting spoon share one clock", () => {
+  const { g, rig } = person();
+  addChoreProp(g, { activity: "cook", meal_kind: "induction" });
+  const furniture = new THREE.Group();
+  furniture.userData.contacts = { induction: true };
+  const { food, steam, utensil, contacts } = rig.prop.userData;
+  const frame = (time, extra) => applyCharacterMotion(rig, { activity: "cook", furniture, time, ...extra });
+  for (const base of [0, 6]) {
+    frame(base + 1);
+    assert.ok(steam.visible && !food.position.y);
+    assert.ok(worldOf(rig.hands[0]).distanceTo(selfPoint(rig.prop, ...contacts.handle)) < 0.005);
+    frame(base + 3);
+    assert.ok(!steam.visible && food.position.y > 0.06);
+    frame(base + 4.6);
+    assert.ok(worldOf(utensil).distanceTo(selfPoint(rig.head, ...rig.head.userData.contacts.mouth)) < 0.002);
+    assert.ok(worldOf(rig.hands[1]).distanceTo(selfPoint(utensil, ...utensil.userData.contacts.grip)) < 0.005);
+    frame(base + 4.6, { walking: true });
+    assert.ok(!rig.prop.visible && !utensil.visible);
+  }
+});
+
+test("procedural cooker, microwave and toast reset on departure and reduced motion", () => {
+  const ctx = Object.create(Diorama3DRenderer.prototype);
+  ctx.sharedMaterials = new Set();
+  ctx.sharedGeometries = new Set();
+  for (const kind of ["rice_cooker", "microwave", "toaster"]) {
+    const { g, rig, scene } = person();
+    const station = new THREE.Group();
+    station.position.copy(selfPoint(g, 0, 0.32, 0.25));
+    station.rotation.y = g.rotation.y + Math.PI;
+    scene.add(station);
+    buildKitchen(ctx, station, kind, 0.36, 0.3);
+    addChoreProp(g, { activity: "cook", meal_kind: kind });
+    const renderer = { furnitureGroups: new Map([["station", { group: station }]]), residentGroups: new Map() };
+    const { contacts, toast } = station.userData;
+    const { paddle, tongs, handFood } = rig.prop.userData;
+    const frame = (time, motion = true) => {
+      applyCharacterMotion(rig, { activity: "cook", furniture: station, time, motion });
+      updateLeisureEffects(renderer, time, motion);
+      return [...joints(rig), ...rig.prop.position.toArray(), toast?.position.y, paddle?.position.y];
+    };
+    frame(kind === "microwave" ? 0.6 : kind === "toaster" ? 2.72 : 2.1);
+    if (paddle) {
+      const { lid, pot, source } = contacts.rice_cooker;
+      assert.ok(lid.rotation.x < -1);
+      assert.ok(selfPoint(paddle, ...paddle.userData.contacts.tip).distanceTo(selfPoint(pot, ...source)) < 0.001);
+      assert.ok(selfPoint(paddle.userData.shaft, 0, -0.045, 0).distanceTo(worldOf(rig.hands[1])) < 0.001);
+    } else if (toast) {
+      assert.ok(toast.visible && tongs.visible && !handFood.visible);
+      assert.ok(worldOf(tongs).distanceTo(worldOf(rig.hands[1])) < 0.001);
+      frame(3.3);
+      assert.ok(!toast.visible && handFood.visible);
+    } else {
+      assert.ok(contacts.microwave.door.rotation.y < -1);
+      const rest = contacts.microwave.key.position.z;
+      frame(2.15);
+      assert.ok(!rig.prop.visible && contacts.microwave.light.visible && contacts.microwave.key.position.z < rest);
+    }
+    updateLeisureEffects(renderer, 4);
+    assert.equal(contacts.rice_cooker?.lid.rotation.x ?? contacts.microwave?.door.rotation.y ?? Number(toast.visible), 0);
+    assert.deepEqual(frame(1, false), frame(5, false));
+  }
 });
 
 test("a supported bowl stays level while one spoon scoops, feeds and returns", () => {

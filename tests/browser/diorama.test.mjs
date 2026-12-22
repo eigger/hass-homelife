@@ -3528,6 +3528,81 @@ test("wall fixture placement snaps the preview and saved model to the same wall"
   }
 });
 
+test("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    const cases = [
+      ["fridge", [24, 18], "peek_fridge", {}, 0],
+      ...["induction", "rice_cooker", "microwave", "toaster"].map(meal_kind => [meal_kind, [16, 12], "cook", { meal_kind }, 90]),
+      ["kitchen_counter", [56, 18], "wash_dishes", {}, 0],
+      ...["teeth", "face"].map(wash_step => ["washbasin", [16, 12], "wash", { wash_step }, 0]),
+      ["full_length_mirror", [16, 10], "mirror", { mirror_step: "brush" }, 0],
+    ];
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    for (const entry of cases) {
+      const [kind] = entry;
+      await page.evaluate(([kind, size, activity, extra, rotation]) => {
+        const world = window.fixture.state.apartment;
+        world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 35 }];
+        world.furniture_sizes[kind] = size;
+        world.rotations[kind] = rotation;
+        world.residents = [{ id: kind, name: "Dae", kind: "person_casual", color: "#99cbe4",
+          activity, current_room_id: "home", furniture_id: kind, furniture_kind: kind,
+          x: 50, y: 49, player: { bond: 0, can_interact: true }, ...extra }];
+        window.fixture.publish();
+      }, entry);
+      await page.waitForFunction(([id, , , extra]) => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id);
+        return actor && !actor.walk && (!extra.wash_step || actor.washStep === extra.wash_step)
+          && (id !== "toaster" || r.furnitureGroups.get(id).group.userData.toast.name === "move_toast");
+      }, entry);
+      const frames = await page.evaluate(id => {
+        const r = document.querySelector("homelife-panel").diorama.renderer;
+        const actor = r.residentGroups.get(id);
+        const { group } = actor, rig = group.userData.rig;
+        const data = r.furnitureGroups.get(id).group.userData, c = data.contacts;
+        const prop = rig.prop, parts = prop?.userData;
+        actor.idlePhase = 0;
+        return [0.1, 1.9, 2.7, 3.6, 4.6, 5.3, 6.1].map(time => {
+          r.render(time * 1000, 0.016, true);
+          const hand = group.worldToLocal(rig.hands[1].getWorldPosition(group.position.clone()));
+          return {
+            door: c.fridge?.door.rotation.y ?? c.microwave?.door.rotation.y, lid: c.rice_cooker?.lid.rotation.x,
+            visible: prop?.visible, steam: parts?.steam?.visible, food: parts?.food?.position.y,
+            taste: parts?.utensil?.userData.bite.visible, paddle: parts?.paddle?.position.y,
+            toast: data.toast?.visible, rise: data.toast && data.toast.position.y - data.toast.userData.restY,
+            bread: parts?.handFood?.visible, tongs: parts?.tongs?.visible, height: prop?.position.y,
+            sponge: parts?.sponge?.position.x, hand: hand.y, lean: rig.spine.rotation.x,
+          };
+        });
+      }, kind);
+      const [start, use, lift, wait, finish, down, again] = frames;
+      const label = JSON.stringify({ kind, frames });
+      if (kind === "fridge") assert.ok(use.door < -0.6 && wait.visible && !again.visible && !again.door, label);
+      if (kind === "induction") assert.ok(use.steam && !lift.steam && lift.food > 0.03 && finish.taste, label);
+      if (kind === "rice_cooker") assert.ok(use.lid < -1 && use.paddle > wait.paddle && Math.abs(again.lid - start.lid) < 1e-6, label);
+      if (kind === "microwave") assert.ok(start.visible && !wait.visible && !wait.door && finish.door < -1 && down.visible, label);
+      if (kind === "toaster") {
+        assert.ok(start.toast && !start.bread && use.rise > start.rise && !use.tongs && lift.tongs, label);
+        assert.ok(wait.bread && !wait.toast && again.toast && !again.bread, label);
+      }
+      if (kind === "kitchen_counter") assert.ok(use.sponge !== lift.sponge && down.height > use.height, label);
+      if (kind === "washbasin") assert.ok(use.hand > down.hand + 0.02, label);
+      if (kind === "full_length_mirror") assert.ok(start.lean > use.lean && use.hand > down.hand, label);
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("wall activities turn toward the camera without moving the working spot", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

@@ -27,6 +27,7 @@ export function buildKitchen(ctx, group, kind, w, d) {
     }
   } else if (kind === "induction") {
     height = 0.026;
+    group.userData.contacts = { induction: true };
     box(w, 0.024, d, 0, 0.012, 0, steel);
     for (const side of [-1, 1]) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w / 5, d / 3), 0.006, 6, 32), ctx._stdMat("#f87952", 0.4));
@@ -37,7 +38,14 @@ export function buildKitchen(ctx, group, kind, w, d) {
   } else if (kind === "rice_cooker") {
     round(radius, radius * 0.84, 0.115, 0.0575, mint);
     round(radius, radius, 0.016, 0.118, steel);
-    round(radius * 0.92, radius * 0.92, 0.01, 0.128, cream);
+    round(radius * 0.83, radius * 0.83, 0.008, 0.127, "#fff6dd");
+    const lid = new THREE.Group();
+    lid.position.set(0, 0.134, -radius);
+    group.add(lid);
+    const cap = round(radius * 0.94, radius * 0.94, 0.014, 0, cream);
+    cap.position.z = radius;
+    lid.add(cap);
+    group.userData.contacts = { rice_cooker: { lid, pot: group, source: [0, 0.138, radius * 0.72] } };
     box(0.067, 0.031, 0.02, 0, 0.0575, radius, steel);
   } else if (kind === "toaster") {
     box(w * 0.86, 0.115, d * 0.77, 0, 0.0575, 0, "#ee8c76");
@@ -47,23 +55,39 @@ export function buildKitchen(ctx, group, kind, w, d) {
     toast.userData.restY = toast.position.y;
     toast.visible = false;
     group.userData.toast = toast;
+    group.userData.contacts = { toaster: true };
   } else {
     const oven = kind === "oven";
     height = oven ? 0.41 : 0.21;
     const h = height;
     box(w, h, d, 0, h / 2, 0, oven ? mint : cream);
     const x = oven ? 0 : -w * 0.08;
-    box(w * (oven ? 0.9 : 0.72), h * 0.66, 0.014, x, h * 0.43, d / 2, steel);
-    box(w * 0.55, 0.02, 0.035, x, h * 0.71, d / 2 + 0.012, honey);
+    const panelGlass = box(w * (oven ? 0.9 : 0.72), h * 0.66, 0.014, x, h * 0.43, d / 2, steel);
+    const handle = box(w * 0.55, 0.02, 0.035, x, h * 0.71, d / 2 + 0.012, honey);
+    if (!oven) {
+      const door = new THREE.Group();
+      door.position.set(x - w * 0.36, 0, d / 2);
+      group.add(door);
+      for (const panel of [panelGlass, handle]) {
+        panel.position.sub(door.position);
+        door.add(panel);
+      }
+      const tray = box(w * 0.62, 0.012, 0.17, x, h * 0.38 - 0.024, d / 2, steel);
+      const light = box(0.028, 0.025, 0.012, w * 0.38, h * 0.66, d / 2 + 0.01, "#ff9545");
+      tray.visible = light.visible = false;
+      group.userData.contacts = { microwave: { door, tray, light, model: group, slot: [x, h * 0.38, d / 2 + 0.015],
+        button: [w * 0.38, h * 0.36, d / 2 + 0.01] } };
+    }
     for (const side of [-1, 1]) {
-      box(0.033, 0.033, 0.02, oven ? side * w * 0.31 : w * 0.38,
+      const button = box(0.033, 0.033, 0.02, oven ? side * w * 0.31 : w * 0.38,
         h * (oven ? 0.89 : 0.51 + side * 0.15), d / 2, steel);
+      if (!oven && side < 0) group.userData.contacts.microwave.key = button;
     }
   }
   return { height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.26, yaw: Math.PI } };
 }
 
-export function addSpoon(bowl, served) {
+export function addSpoon(bowl, served, key = "spoon") {
   bowl.userData.contacts = { surface: [0, served ? 0.059 : 0.064, 0] };
   const spoon = new THREE.Group();
   spoon.userData.contacts = { tip: [0, 0, 0], grip: [0.094, 0, 0] };
@@ -80,7 +104,7 @@ export function addSpoon(bowl, served) {
   spoon.userData.bite = bite;
   spoon.add(scoop, handle, bite);
   bowl.add(spoon);
-  bowl.userData.spoon = spoon;
+  bowl.userData[key] = spoon;
 }
 
 // Both meshes travel together. Keep their original coordinates for simple rigs.
@@ -109,7 +133,18 @@ export function addDish(prop, part, kind, cooking, eating = false) {
   if (kind === "toaster" || kind === "oven") {
     const bread = part(new THREE.BoxGeometry(0.105, 0.036, 0.078), "#c47736", 0, 0.026, 0);
     const crust = part(new THREE.BoxGeometry(0.088, 0.01, 0.064), "#ffcf77", 0, 0.045, 0);
-    if (eating) handFood(prop, bread, crust, false);
+    if (eating || (cooking && kind === "toaster" && bread?.isMesh)) handFood(prop, bread, crust, false);
+    if (cooking && kind === "toaster") {
+      const tongs = new THREE.Group();
+      for (const side of [-1, 1]) {
+        const prong = new THREE.Mesh(new THREE.BoxGeometry(0.009, 1, 0.009), new THREE.MeshStandardMaterial({ color: "#986638" }));
+        prong.position.set(side * 0.009, 0.5, 0);
+        tongs.add(prong);
+      }
+      tongs.visible = false;
+      prop.add(tongs);
+      prop.userData.tongs = tongs;
+    }
   } else {
     part(new THREE.SphereGeometry(0.042, 12, 8), "#fff6dd", 0, 0.017, 0);
     if (kind !== "rice_cooker") {
@@ -129,14 +164,22 @@ export function addDish(prop, part, kind, cooking, eating = false) {
     }
     prop.add(bubbles);
     prop.userData.bubbles = bubbles;
+    addSpoon(prop, false, "utensil");
+    prop.userData.utensil.visible = false;
+    prop.userData.contacts.handle = [0, 0, -0.115];
+  }
+  if (cooking && !pan) {
+    prop.userData.contacts = { support: [-0.042, 0.007, -0.064], carry: [0.042, 0.007, -0.064] };
   }
   if (cooking && kind === "rice_cooker") {
     const paddle = new THREE.Group();
     const start = prop.children.length;
-    part(new THREE.BoxGeometry(0.014, 0.09, 0.012), "#a16a43", 0.05, 0.07, 0, -0.4);
+    const handle = part(new THREE.BoxGeometry(0.014, 0.09, 0.012), "#a16a43", 0.05, 0.07, 0, -0.4);
     part(new THREE.SphereGeometry(0.023, 10, 6), "#fff6dd", 0.05, 0.109, -0.02);
     paddle.add(...prop.children.slice(start));
     prop.add(paddle);
+    paddle.userData.shaft = handle;
+    paddle.userData.contacts = { grip: [0.05, 0.032, 0.016], tip: [0.05, 0.109, -0.02] };
     prop.userData.paddle = paddle;
   }
   if (cooking && ["toaster", "microwave"].includes(kind)) {
