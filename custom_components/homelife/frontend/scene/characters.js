@@ -54,7 +54,7 @@ const DEFAULT_ACCENTS = {
   mori: "#98bd5e",
   cat: "#e5a365",
   dog: "#c98b55",
-  dog_shiba: "#d89252",
+  dog_shiba: "#e2b574",
   dog_husky: "#7c8996",
   fox: "#d97343",
   robot: "#6bb7d8",
