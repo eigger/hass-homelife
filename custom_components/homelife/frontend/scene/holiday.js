@@ -42,7 +42,7 @@ function bowl(add, to, r = 0.052) {
 }
 
 // A round silk pouch gathered with a cord.
-function pouch(add, to) {
+export function pouch(add, to) {
   const group = new THREE.Group();
   add(ball(0.027), SILK, 0, -0.002, 0, group).scale.set(1.1, 0.95, 0.7);
   add(rod(0.02, 0.009, 0.016, 14), SILK, 0, 0.029, 0, group).scale.z = 0.7;

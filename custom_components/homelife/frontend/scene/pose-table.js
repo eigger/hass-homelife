@@ -115,6 +115,8 @@ export const USE_BEATS = {
   hand_over: { pulse: true, spine: 0.03, head: 0.1 },
   scoop: { wave: 5, arm1: 0.05, elbow1: 0.1, head: 0.02 },
   pinch: { wave: 5, alternate: true, elbow: 0.12, armZ: 0.05, prop: 0.12, head: 0.02 },
+  toss: { pulse: true, lift: 0.075, spine: -0.1, head: -0.3 },
+  tap: { wave: 9, arm1: 0.05, elbow1: 0.07, head: 0.02 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -1050,6 +1052,69 @@ export const POSES = {
     reach: [{ hand: 1, on: "self", at: [0.03, 0.176, 0.12] }, { hand: 0, on: "self", at: [-0.08, 0.18, 0.1] }],
     cycle: { beats: [["reach", 0.4], ["polish", 3], ["look_up", 1], ["settle", 0.4], ["hold", 0.4]] },
     simple: simple(0.28, [-0.5, -1.2], [0, 0.25], { rate: 5, busy: true, prop: { at: [0.05, 0.16, 0.14] } }),
+  },
+  // Yutnori, kneeling across the board (O-12): the sticks shaken and thrown up while the other follows
+  // them on the same clock, a piece tapped along, a hint, arms up or hands to the cheeks, then the
+  // sticks knocked even and the pieces put into their pouch.
+  shared_yut_throw: {
+    pose: pose([0, -0.2, 0], [0.06, 0, 0.16], [[-1.05, 0], [-1.05, 0]], [-0.9, -0.9], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.205, 0.1], lowered: [0, 0.175, 0.098] },
+    reach: [{ hand: 1, on: "prop", at: [0.034, 0, -0.004] }, { hand: 0, on: "prop", at: [-0.034, 0, -0.004] }],
+    cycle: { beats: [["reach", 0.8], ["jiggle", 1], ["toss", 1.1], ["bob", 1.2], ["settle", 0.7], ["hold", 1]] },
+    together: true,
+    simple: simple(0.1, both(-1.2), both(0.12), { rate: 5, busy: true, prop: { at: [0, 0.2, 0.14], move: [0, 0.02, 0] } }),
+  },
+  shared_yut_watch: {
+    pose: pose([0.12, 0, 0], [0.12, 0, 0.06], [[-0.6, 0.1], [-0.6, -0.1]], [-1.4, -1.4], { kneel: true }),
+    cycle: { beats: [["watch", 1.8], ["look_up", 1.1], ["clap", 1.9], ["hold", 1]] },
+    together: true,
+    simple: simple(0.1, both(-0.9), both(0.12), { rate: 5, busy: true }),
+  },
+  shared_yut_move: {
+    pose: pose([0.42, 0, 0], [0.12, 0, 0], [[-0.4, 0], [-0.9, 0]], [-0.6, -0.4], { kneel: true, tilt: 0.42 }),
+    away: { spine: -0.3, tilt: -0.42, head: 0.1 },
+    reach: [{ hand: 1, on: "self", at: [0.018, 0.105, 0.14] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.9], ["tap", 1.2], ["settle", 0.9], ["hold", 1.6]] },
+    together: true,
+    simple: simple(0.35, [-0.4, -1.1], [0, 0.15], { rate: 5, busy: true }),
+  },
+  shared_yut_point: {
+    pose: pose([0.2, 0, 0], [0.12, 0, -0.1], [[-0.4, 0.05], [-1, 0]], [-0.8, -0.4], { kneel: true, tilt: 0.12 }),
+    away: { spine: -0.1, tilt: -0.12, head: 0 },
+    reach: [{ hand: 1, on: "self", at: [0.04, 0.165, 0.18] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.8], ["point", 1.3], ["look_up", 1.2], ["settle", 0.8], ["hold", 0.9]] },
+    simple: simple(0.2, [-0.4, -1.3], [0, 0.12], { rate: 3, busy: true }),
+  },
+  shared_yut_cheer: {
+    pose: pose([-0.08, 0, 0], [-0.2, 0, 0], [[-2.6, -0.3], [-2.6, 0.3]], [-0.3, -0.3], { kneel: true }),
+    cycle: { beats: [["cheer", 2], ["clap", 1.4], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(null, both(-1.3), null, { busy: true, cheer: [0.48, 0.31, 12] }),
+  },
+  shared_yut_groan: {
+    pose: pose([0.2, 0, 0], [0.24, 0, 0.12], [[-1.2, 0], [-1.2, 0]], [-1.8, -1.8], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.075, 0.235, 0.085] }, { hand: 0, on: "self", at: [-0.075, 0.235, 0.085] }],
+    upright: true,
+    cycle: { beats: [["sigh", 2.4], ["look_up", 1.2], ["hold", 1]] },
+    simple: simple(0.4, both(-1.6), both(0.05), { rate: 2, busy: true }),
+  },
+  shared_yut_gather: {
+    pose: pose([0.14, 0.2, 0], [0.18, 0, -0.2], [[-0.8, 0], [-0.8, 0]], [-0.95, -0.95], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.2, 0.1], lowered: [0, 0.17, 0.098] },
+    reach: [{ hand: 1, on: "prop", at: [0.034, 0, -0.004] }, { hand: 0, on: "prop", at: [-0.034, 0, -0.004] }],
+    cycle: { beats: [["reach", 0.8], ["jiggle", 1.4], ["look_up", 1.1], ["settle", 0.8], ["hold", 0.5]] },
+    simple: simple(0.2, both(-1.15), both(0.08), { rate: 5, busy: true, prop: { at: [0, 0.19, 0.14], move: [0, 0.01, 0] } }),
+  },
+  shared_yut_tidy: {
+    pose: pose([0.28, 0, 0], [0.16, 0, 0.06], [[-0.8, 0], [-0.9, 0]], [-0.8, -0.5], { kneel: true, tilt: 0.2 }),
+    away: { spine: -0.18, tilt: -0.2, head: 0.04 },
+    prop: { hand: 0, upright: true, offset: [0.016, 0.004, 0.03] },
+    reach: [{ hand: 1, on: "self", at: [0.035, 0.13, 0.16] }, { hand: 0, on: "self", at: [-0.045, 0.165, 0.115] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.8], ["rummage", 0.9], ["settle", 0.8], ["hold", 0.9]] },
+    simple: simple(0.3, [-1.1, -0.9], [0.05, 0.2], { rate: 4, busy: true, prop: { at: [-0.04, 0.18, 0.13] } }),
   },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {

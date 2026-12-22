@@ -18,7 +18,16 @@ from homeassistant.core import (
 from homeassistant.util import dt as dt_util
 
 from . import activity as pacing
-from . import creativity, feelings, holidays, housework, kimjang, pet_care, pyeongsang
+from . import (
+    creativity,
+    feelings,
+    holidays,
+    housework,
+    kimjang,
+    pet_care,
+    pyeongsang,
+    yutnori,
+)
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -674,6 +683,7 @@ SEAT_COUNTS = {
     kimjang.MAT: 2,
     pyeongsang.MAT: 2,
     holidays.MAT: 2,
+    yutnori.MAT: 2,
     pet_care.PET_FEEDER: 3,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
@@ -1240,7 +1250,7 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
 
 
 # What two friends do together step by step at one piece of furniture, each in its season.
-EVENTS = (kimjang, pyeongsang, *holidays.HOLIDAYS)
+EVENTS = (kimjang, pyeongsang, *holidays.HOLIDAYS, yutnori)
 # What the two leave to begin one.
 EVENT_LEAVES = frozenset(
     ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
@@ -1284,7 +1294,7 @@ def _shared_event(home, slot, event, run, people, views, update_plan):
     if not found:
         return None
     mat, pair = found
-    steps = event.STEPS[phase]
+    steps = yutnori.steps_at(slot) if event is yutnori else event.STEPS[phase]
     for n, (member, view) in enumerate(pair):
         item, seat, step = mat, n, steps[n]
         if step == "kimjang_store":
@@ -4905,6 +4915,9 @@ class SnapshotMixin:
                     and not self._event_done(event, event_key)
                 ):
                     pair = [self.apartment.residents[who] for who in run["pair"]]
+                    if event is yutnori and yutnori.second_wins(slot_base):
+                        # The journal is the winner's.
+                        pair.reverse()
                     self._finish_event(event, event_key, pair, event_mat.room_id, now)
             checkpoint(decisions, "shared_event", result)
         if update_plan:
