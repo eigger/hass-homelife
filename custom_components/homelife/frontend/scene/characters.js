@@ -2,6 +2,7 @@ import { witnessedEvent } from "../resident-thought.js";
 import { updateLeisureEffects, updateTap } from "./leisure-effects.js";
 import { addDish, addSpoon } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
+import { addPastimeProp, PASTIME_KINDS } from "./pastimes.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
@@ -141,6 +142,8 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
         return thumb;
       });
     }
+  } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
+    // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
   } else if (activity === "household_paint") {
@@ -461,7 +464,9 @@ export class SceneCharacterMethods {
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
         const screen = this.furnitureGroups?.get(member.tv_id)?.group;
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
-        const mate = peer ?? (screen ? null : this.residentGroups.get(info.sharedPeer));
+        // Posing in a photo booth is for the camera, and the strip in hand comes before the friend.
+        const posing = ["booth_pose", "booth_heart", "booth_print"].includes(info.sharedStep);
+        const mate = peer ?? (screen || posing ? null : this.residentGroups.get(info.sharedPeer));
         const target = mate?.group ?? screen;
         const destination = info.walk?.goal;
         const other = mate?.walk?.goal;
@@ -547,7 +552,8 @@ export class SceneCharacterMethods {
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
       const usesFurniturePose = Boolean(member.pet_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"].includes(furniture?.kind))
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS].includes(furniture?.kind))
+        || (member.shared_step && furniture?.kind === "photo_booth")
         || onPetBed
         || onCatTree
         || onBall

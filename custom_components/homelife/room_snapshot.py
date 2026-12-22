@@ -442,14 +442,25 @@ HUMAN_LEISURE_SCHEDULE = {
     "aquarium": {37: "fish", 38: "feed_fish", 39: "clean_tank"},
     "planter_box": {48: "sow", 49: "water", 50: "harvest"},
     "turntable": {43: "music", 44: "music", 45: "music"},
+    "comic_shelf": {23: "comic", 24: "comic_laugh"},
+    "sewing_machine": {40: "cut_cloth", 41: "sew", 42: "show_sewing"},
+    "telescope": {51: "focus_scope", 52: "stargaze", 0: "point_star"},
+    "camera": {5: "frame_shot", 6: "take_photo", 7: "check_photo"},
 }
+# Weather that hides the stars. Unknown weather counts as a clear sky.
+STARLESS_WEATHER = (*feelings.WET_WEATHER, "cloudy", "fog", "lightning")
 
 
-def _occasional_leisure(items, seats, member, slot, schedule):
+def _stars_out(hour: int, weather: str | None) -> bool:
+    """Whether somebody at the telescope would see anything."""
+    return (hour >= 20 or hour < 5) and weather not in STARLESS_WEATHER
+
+
+def _occasional_leisure(items, seats, member, slot, schedule, *, stars=False):
     """Choose an available object and its scheduled leisure step."""
     phase = (slot + sum(ord(ch) for ch in member.id)) % 53
     for kind, phases in schedule.items():
-        if phase in phases:
+        if phase in phases and (stars or kind != "telescope"):
             item = next(
                 (i for i in items if i.kind == kind and not seats.full(i, member.id)),
                 None,
@@ -511,9 +522,21 @@ SHARED_WINDOWS = {
     "tea_table": (13, 3),
     "board_game": (26, 4),  # the last one puts the game away
     "game_console": (39, 3),
+    "photo_booth": (8, 3),
+    "home_theater": (46, 4),  # the last one is the applause at the end
 }
+# What one person can also enjoy without company.
+SOLO_SHARED = ("game_console", "photo_booth", "home_theater")
+# What is watched from the seats of the room instead of having its own.
+SCREEN_KINDS = ("game_console", "home_theater")
 # Furniture kinds with more than one seat. Every other kind has a single place.
-SEAT_COUNTS = {"sofa": 2, "dining_table": 2, "tea_table": 2, "board_game": 2}
+SEAT_COUNTS = {
+    "sofa": 2,
+    "dining_table": 2,
+    "tea_table": 2,
+    "board_game": 2,
+    "photo_booth": 2,
+}
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
 HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
 
@@ -952,7 +975,7 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
             ),
             None,
         )
-        if not pair and kind != "game_console":
+        if not pair and kind not in SOLO_SHARED:
             continue
         players = pair or people[:1]
         # Their ordinary seats can be reused. A sofa without a seat index is
@@ -966,16 +989,21 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
             return (item.id, None) not in busy and (item.id, seat) not in busy
 
         tv = None
-        if kind == "game_console":
+        if kind in SCREEN_KINDS:
             station = next((i for i in items if i.kind == kind and free(i)), None)
             watching = {v["tv_id"] for v in views if v["id"] not in ids}
-            tv = next(
-                (
-                    i
-                    for i in items
-                    if i.kind == "tv" and i.id not in watching and free(i)
-                ),
-                None,
+            # A home theater is its own screen.
+            tv = (
+                station
+                if kind == "home_theater"
+                else next(
+                    (
+                        i
+                        for i in items
+                        if i.kind == "tv" and i.id not in watching and free(i)
+                    ),
+                    None,
+                )
             )
             places = [
                 (i, seat)
@@ -1012,6 +1040,25 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 activity, step = "snack", "meal"
             elif kind == "tea_table":
                 activity, step = ("drink", "tea") if phase < 2 else ("sit", "clear")
+            elif kind == "photo_booth":
+                activity = "play"
+                # One holds the strip of pictures, the other looks at it.
+                step = ("booth_pose", "booth_heart", ("booth_print", "booth_look")[n])[
+                    phase
+                ]
+            elif kind == "home_theater":
+                activity = "play"
+                if phase == 0:
+                    # Popcorn is shared within reach, on the same sofa.
+                    together = len(players) == 2 and places[0][0].id == places[1][0].id
+                    step = (
+                        ("popcorn_share", "popcorn_take")[n] if together else "popcorn"
+                    )
+                elif phase == 2:
+                    # A comedy and a scary film take turns.
+                    step = "movie_laugh" if cycle % 2 else "movie_scare"
+                else:
+                    step = "movie" if phase == 1 else "movie_clap"
             elif phase == 3:
                 activity, step = "sit", "clear"
             else:
@@ -3018,6 +3065,7 @@ class SnapshotMixin:
                         member,
                         slot_base,
                         HUMAN_LEISURE_SCHEDULE,
+                        stars=_stars_out(hour, weather),
                     )
                 if leisure_item is not None:
                     activity = (
@@ -4148,6 +4196,10 @@ class SnapshotMixin:
                         "easel",
                         "aquarium",
                         "planter_box",
+                        "comic_shelf",
+                        "sewing_machine",
+                        "telescope",
+                        "camera",
                     )
                     else None,
                     "ball_step": ball_role[1] if ball_role else None,

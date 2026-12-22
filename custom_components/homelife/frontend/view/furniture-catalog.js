@@ -1,14 +1,14 @@
 export const OBJECT_CATEGORIES = {
   lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
-    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table", "tea_table", "board_game", "game_console",
+    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table", "tea_table", "board_game", "game_console", "home_theater",
     "bookcase", "dresser", "console", "side_table", "full_length_mirror",
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -49,6 +49,12 @@ const OBJECT_SVG = {
   aquarium: '<path d="M2 5h20v15H2zM2 8h20M6 14q5-6 9-1l3-2v6l-3-2q-5 5-9-1z"/>',
   planter_box: '<path d="M2 13h20l-2 7H4zM12 13V6m0 4Q5 10 5 4q7 0 7 6Zm0-2q7 0 7-6-7 0-7 6Z"/>',
   turntable: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="11" cy="12" r="5"/><circle cx="11" cy="12" r="1"/><path d="M17 8v5l-2 2"/>',
+  comic_shelf: '<path d="M4 3h16v18H4zM4 12h16M7 5v7M10 5v7M13 6l3 6M7 14v7M11 14v7M14 14v7M17 14v7"/>',
+  telescope: '<path d="M3 11l14-7 2 4-14 7zM5 15l-1.5 1M11 12l-4 9M11 12l4 9M11 12v6M20 14v4M18 16h4"/>',
+  sewing_machine: '<path d="M3 18h18v3H3zM18 18V6H5v6h3V9h7v9M6.5 12v4M9 4h3v2M18 9h3v3h-3"/>',
+  camera: '<path d="M4 6h4l1-2h6l1 2h4v9H4zM12 15v6M10 15l-4 6M14 15l4 6"/><circle cx="12" cy="10" r="3"/>',
+  photo_booth: '<path d="M3 3h18v18H3zM3 7h18M15 7v14M6 7v11M9 7v11M12 7v11"/><circle cx="18" cy="11" r="1.5"/><path d="M17 15h2v3h-2z"/>',
+  home_theater: '<path d="M5 3h14v11H5zM3 18h18v3H3zM8 14v4M16 14v4M10.5 6l4 2.5-4 2.5zM2 8v7M22 8v7"/>',
   vacuum_stand: '<path d="M4 21h16M7 18h10v3H7zM12 18V3h4v5h-4M5 21V5"/>',
   laundry_basket: '<path d="M3 8h18l-3 13H6zM7 8a5 5 0 0 1 10 0M9 12v5M15 12v5"/>',
   drying_rack: '<path d="M2 5h20M5 5v16M19 5v16M8 5v10h8V5M8 12h8"/>',

@@ -65,6 +65,21 @@ export const USE_BEATS = {
   point: { pulse: true, arm1: -0.12, elbow1: 0.1 },
   page: { pulse: true, head: 0.03 },
   draw: { stroke: true, head: 0.01 },
+  // O-10
+  leaf: { pulse: true, arm1: -0.25, elbow1: -0.4, head: 0.05 },
+  laugh: { wave: 10, head: 0.14, spine: 0.04 },
+  dial: { wave: 3, arm1: 0.04, elbow1: 0.16, head: 0.02 },
+  peer: { pulse: true, spine: 0.1, head: 0.2 },
+  skyward: { pulse: true, arm1: -1.9, head: -0.08 },
+  snip: { wave: 5, prop: 0.16, elbow1: 0.16, head: 0.02 },
+  present: { wave: 4, prop: 0.12, head: 0.03 },
+  feed: { wave: 2.4, arm: 0.05, elbow: 0.15, head: 0.02 },
+  wiggle: { wave: 5, prop: 0.2, head: 0.03 },
+  bob: { wave: 3, spine: 0.03, head: 0.05 },
+  crane: { pulse: true, spine: 0.32, head: -0.24 },
+  rummage: { wave: 9, arm1: 0.05, elbow1: 0.06 },
+  shiver: { wave: 17, arm: 0.02, spine: 0.012, head: 0.015 },
+  clap: { wave: 11, armZ: 0.14 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -375,6 +390,170 @@ export const POSES = {
     pose: pose([-0.05, 0, 0], [-0.08, 0, 0.1], [[-0.7, -0.2], [-0.7, 0.2]], [-1.2, -1.2]),
     cycle: { beats: [["dance", 3], ["hold", 0.5]] },
     simple: simple(null, both(-0.5), both(0.35), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8] }),
+  },
+  // O-10 pastimes: a comic held in one hand while the other turns its pages, then a good laugh; the
+  // focus wheel, an eye to the telescope and up at the sky, an arm toward a star; scissors along the
+  // cloth, both hands feeding it under the needle, and the finished pouch held up.
+  household_comic: {
+    pose: pose([0.04, 0, 0], [0.24, 0, 0], [[-0.9, 0], [-0.75, -0.05]], [-0.7, -0.75]),
+    prop: { hand: null, offset: [0, 0.185, 0.112], rotation: [0.6, 0, 0] },
+    reach: [{ hand: 0, on: "prop", at: [-0.05, -0.04, -0.006] }],
+    cycle: { beats: [["leaf", 0.9], ["hold", 2.6]] },
+    simple: simple(0.24, both(-0.9), [0, 0.2], { busy: true, prop: { at: [0, 0.19, 0.15], turn: [0.6, 0, 0] } }),
+  },
+  household_comic_laugh: {
+    pose: pose([-0.12, 0, 0], [-0.22, 0, 0.16], [[-0.8, 0], [-0.8, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.17, 0.112], rotation: [0.75, 0, 0] },
+    reach: [{ hand: 1, on: "prop", at: [0.05, -0.04, -0.006] }, { hand: 0, on: "prop", at: [-0.05, -0.04, -0.006] }],
+    cycle: { beats: [["laugh", 1.6], ["hold", 1.1]] },
+    glad: true,
+    simple: simple(-0.08, both(-0.8), null, { busy: true, prop: { at: [0, 0.17, 0.15], turn: [0.75, 0, 0] }, sway: [0.03, 9] }),
+  },
+  household_focus_scope: {
+    pose: pose([0.08, 0, 0], [-0.04, 0, 0], [[-1.0, 0], [-1.0, 0]], [-0.6, -0.6]),
+    reach: [{ hand: 1, on: "furniture", contact: "focus", at: [0.048, 0.25, 0.08] }, { hand: 0, on: "furniture", contact: "grip", at: [-0.048, 0.25, 0.08] }],
+    upright: true,
+    cycle: { beats: [["dial", 2.4], ["hold", 0.8]] },
+    simple: simple(0.05, both(-1.4), [0, 0.12], { rate: 3, busy: true }),
+  },
+  household_stargaze: {
+    pose: pose([-0.02, 0, 0], [-0.26, 0, 0], [[-0.25, 0], [-0.25, 0]], [-0.3, -0.3]),
+    reach: [{ hand: 1, on: "furniture", contact: "focus", at: [0.048, 0.25, 0.08] }, { hand: 0, on: "furniture", contact: "grip", at: [-0.048, 0.25, 0.08] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.6], ["peer", 3], ["settle", 0.6], ["hold", 1.4]] },
+    simple: simple(-0.2, both(-1.1), both(0.08), { rate: 1.2, busy: true }),
+  },
+  household_point_star: {
+    pose: pose([-0.06, 0, 0], [-0.28, 0.15, 0], [[-0.15, 0], [-0.5, 0.3]], [-0.2, -0.15]),
+    cycle: { beats: [["skyward", 2.4], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(-0.28, [-0.15, -2.2], [0, 0.15], { rate: 2, busy: true }),
+  },
+  household_cut_cloth: {
+    pose: pose([0.24, 0, 0], [0.28, 0, 0], [[-0.7, 0], [-0.8, 0]], [-0.4, -0.5]),
+    prop: { hand: 1, upright: true, offset: [0, 0, 0.016], rotation: [0.12, -0.25, 0] },
+    reach: [{ hand: 1, on: "furniture", contact: "cloth", at: [0.04, 0.2, 0.11], spread: 0.045 }, { hand: 0, on: "furniture", contact: "cloth", at: [-0.045, 0.2, 0.11], spread: -0.05 }],
+    cycle: { beats: [["snip", 2.6], ["hold", 0.8]] },
+    simple: simple(0.3, both(-1.1), [0, 0.15], { rate: 5, busy: true, prop: { at: [0.05, 0.19, 0.15] } }),
+  },
+  household_sew: {
+    pose: pose([0.42, 0, 0], [0.1, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.5, -0.5]),
+    reach: [{ hand: 1, on: "furniture", contact: "seam", at: [0.045, 0.2, 0.13], spread: 0.04 }, { hand: 0, on: "furniture", contact: "seam", at: [-0.045, 0.2, 0.13], spread: -0.04 }],
+    cycle: { beats: [["feed", 3], ["hold", 0.6]] },
+    simple: simple(0.3, both(-1.1), both(0.12), { rate: 2.4, busy: true }),
+  },
+  household_show_sewing: {
+    pose: pose([-0.04, 0, 0], [-0.04, 0, 0.08], [[-0.7, 0], [-0.7, 0]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.225, 0.155], lowered: [0, 0.15, 0.13] },
+    reach: [{ hand: 1, on: "prop", at: [0.05, -0.02, -0.018] }, { hand: 0, on: "prop", at: [-0.05, -0.02, -0.018] }],
+    cycle: { beats: [["reach", 0.7], ["present", 1.6], ["settle", 0.7], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(0, both(-1.2), both(0.15), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.16], move: [0, 0.02, 0], rate: 2 } }),
+  },
+  // Photography, the photo booth and the home theater: a hand on each side of the camera, a finger on
+  // the shutter, the print in both hands; fingers up and a big paper heart for the booth, the strip
+  // and the friend looking on; popcorn, a film followed from the edge of the seat, and applause.
+  household_frame_shot: {
+    pose: pose([0.1, 0, 0], [0.12, 0, 0.06], [[-1.0, 0], [-1.0, 0]], [-0.6, -0.6]),
+    reach: [{ hand: 1, on: "furniture", contact: "focus", at: [0.04, 0.27, 0.12], spread: 0 }, { hand: 0, on: "furniture", contact: "grip", at: [-0.04, 0.27, 0.12], spread: 0 }],
+    upright: true,
+    cycle: { beats: [["dial", 2.4], ["hold", 0.9]] },
+    simple: simple(0.1, both(-1.4), [0, 0.12], { rate: 3, busy: true }),
+  },
+  household_take_photo: {
+    pose: pose([0.04, 0, 0], [-0.02, 0, 0], [[-1.0, 0], [-2.3, 0.15]], [-0.6, -0.35]),
+    reach: [{ hand: 1, on: "furniture", contact: "shutter", at: [0.03, 0.3, 0.12] }, { hand: 0, on: "furniture", contact: "grip", at: [-0.04, 0.27, 0.12] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.7], ["press", 1.2], ["settle", 0.7], ["hold", 1.2]] },
+    simple: simple(0.12, both(-1.4), [0, 0.1], { rate: 6, busy: true }),
+  },
+  household_check_photo: {
+    pose: pose([-0.08, 0, 0.04], [0.3, 0, 0.2], [[-0.8, 0], [-0.8, 0]], [-0.7, -0.7]),
+    prop: { hand: null, offset: [0, 0.21, 0.13], rotation: [0.5, 0, 0], lowered: [0, 0.175, 0.125] },
+    reach: [{ hand: 1, on: "prop", at: [0.04, -0.025, 0] }, { hand: 0, on: "prop", at: [-0.04, -0.025, 0] }],
+    cycle: { beats: [["reach", 0.8], ["present", 1.8], ["settle", 0.8], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(0.24, both(-1.1), both(0.1), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.16], turn: [0.5, 0, 0] } }),
+  },
+  shared_booth_pose: {
+    pose: pose([-0.04, 0, 0.05], [-0.06, 0, 0.14], [[-0.15, -0.25], [-0.7, 0.1]], [-0.7, -1.3]),
+    prop: { hand: 1, upright: true, offset: [0, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.15, 0.27, 0.085] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.6], ["wiggle", 1.8], ["settle", 0.6], ["hold", 0.7]] },
+    glad: true,
+    simple: simple(-0.05, [-0.2, -2.1], [0, 0.12], { rate: 5, busy: true, prop: { at: [0.13, 0.3, 0.08] } }),
+  },
+  shared_booth_heart: {
+    pose: pose([-0.04, 0, 0], [0.02, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.215, 0.145], lowered: [0, 0.175, 0.125] },
+    reach: [{ hand: 1, on: "prop", at: [0.046, 0.004, -0.006] }, { hand: 0, on: "prop", at: [-0.046, 0.004, -0.006] }],
+    cycle: { beats: [["reach", 0.8], ["bob", 2.2], ["settle", 0.8], ["hold", 0.4]] },
+    glad: true,
+    simple: simple(0, both(-1.2), null, { busy: true, sway: [0.05, 3], prop: { at: [0, 0.21, 0.16] } }),
+  },
+  shared_booth_print: {
+    pose: pose([0.14, 0, -0.04], [0.16, 0, -0.18], [[-0.8, 0], [-0.8, 0]], [-0.7, -0.7]),
+    prop: { hand: null, offset: [0, 0.21, 0.14], rotation: [0.45, 0, 0], lowered: [0, 0.175, 0.13] },
+    reach: [{ hand: 1, on: "prop", at: [0.022, -0.03, 0] }, { hand: 0, on: "prop", at: [-0.022, -0.03, 0] }],
+    cycle: { beats: [["reach", 0.7], ["present", 1.6], ["settle", 0.7], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(0.24, both(-1.1), both(0.1), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.16], turn: [0.45, 0, 0] } }),
+  },
+  shared_booth_look: {
+    pose: pose([0.12, 0.35, 0], [0.16, 0, 0], [[-0.2, 0], [-0.7, 0.05]], [-0.3, -0.6]),
+    cycle: { beats: [["point", 1.6], ["laugh", 1], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(0.16, [-0.2, -1.2], [0, 0.12], { busy: true }),
+  },
+  shared_popcorn: {
+    pose: pose([0.02, 0, 0], [0.02, 0, 0], [[-0.6, 0], [-1.15, 0]], [-0.8, -1.8]),
+    prop: { hand: null, offset: [-0.012, 0.2, 0.115] },
+    reach: [{ hand: 0, on: "prop", at: [-0.036, -0.012, 0.004] }, { hand: 1, on: "prop", at: [0.03, 0.045, 0] }],
+    cycle: { beats: [["reach", 0.7], ["rummage", 0.8], ["settle", 0.7], ["hold", 1.4]] },
+    simple: simple(0, both(-1.1), [0, 0.3], { rate: 2.4, busy: true, prop: { at: [0, 0.18, 0.15] } }),
+  },
+  shared_popcorn_share: {
+    pose: pose([0.06, -0.15, 0], [0.04, 0, 0], [[-0.8, -0.05], [-0.8, -0.05]], [-0.6, -0.8]),
+    prop: { hand: null, offset: [-0.075, 0.21, 0.12], lowered: [-0.02, 0.2, 0.12] },
+    reach: [{ hand: 0, on: "prop", at: [-0.036, -0.012, -0.006] }, { hand: 1, on: "prop", at: [0.036, -0.012, -0.006] }],
+    cycle: { beats: [["reach", 0.8], ["present", 2.2], ["settle", 0.8], ["hold", 0.7]] },
+    glad: true,
+    simple: simple(0, both(-1.1), null, { busy: true, prop: { at: [-0.05, 0.19, 0.15] } }),
+  },
+  shared_popcorn_take: {
+    pose: pose([0.06, 0, -0.14], [0.02, 0, 0.1], [[-0.35, 0], [-1.15, 0]], [-0.5, -1.85]),
+    prop: { hand: 1, upright: true, offset: [0, 0.01, 0.014] },
+    reach: [{ hand: 1, on: "self", at: [0.175, 0.23, 0.12] }],
+    cycle: { beats: [["reach", 0.8], ["rummage", 0.7], ["settle", 0.8], ["hold", 1.2]] },
+    glad: true,
+    simple: simple(0, [-0.4, -1.4], [0, 0.4], { rate: 2.4, busy: true, prop: { at: [0.08, 0.22, 0.13] } }),
+  },
+  shared_movie: {
+    pose: pose([0.04, 0, 0], [0.02, 0, 0], [[-0.55, 0.05], [-0.55, -0.05]], [-0.9, -0.9]),
+    reach: [{ hand: 1, on: "self", at: [0.045, 0.165, 0.11] }, { hand: 0, on: "self", at: [-0.045, 0.165, 0.11] }],
+    cycle: { beats: [["watch", 2.4], ["crane", 2.6], ["hold", 0.8]] },
+    simple: simple(-0.04, both(-0.6), null, { busy: true }),
+  },
+  shared_movie_laugh: {
+    pose: pose([-0.1, 0, 0], [-0.18, 0, 0.1], [[-0.6, 0.05], [-0.7, 0]], [-1.0, -0.9]),
+    reach: [{ hand: 0, on: "self", at: [-0.03, 0.175, 0.085] }],
+    cycle: { beats: [["laugh", 1.8], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(-0.15, both(-0.7), both(0.08), { rate: 10, busy: true }),
+  },
+  shared_movie_scare: {
+    pose: pose([-0.14, 0, 0], [0.1, 0.12, 0], [[-0.75, 0], [-0.75, 0]], [-1.5, -1.5]),
+    reach: [{ hand: 1, on: "self", at: [0.055, 0.265, 0.1] }, { hand: 0, on: "self", at: [-0.055, 0.265, 0.1] }],
+    cycle: { beats: [["reach", 0.4], ["shiver", 1.8], ["settle", 0.7], ["hold", 0.8]] },
+    simple: simple(0.1, both(-1.9), sides(0.04), { rate: 16, busy: true }),
+  },
+  shared_movie_clap: {
+    pose: pose([0.06, 0, 0], [-0.04, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.8, -0.8]),
+    reach: [{ hand: 1, on: "self", at: [0.026, 0.23, 0.115] }, { hand: 0, on: "self", at: [-0.026, 0.23, 0.115] }],
+    cycle: { beats: [["clap", 2.4], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(0, both(-1.2), sides(0.14), { rate: 9, busy: true }),
   },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
@@ -771,8 +950,14 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     for (const knee of rig.knees) knee.rotation.x = 0;
     if (p.crouch && footY !== null) crouchLegs(rig, p.crouch, footY);
   }
+  if (entry.glad) for (const eye of rig.eyes ?? []) {
+    if (!eye.happy) continue;
+    eye.happy.visible = true;
+    eye.mesh.visible = false;
+  }
   const reaches = entry.reach ?? [];
-  let leaned = false;
+  // An upright entry keeps its head where the pose puts it (an eye at an eyepiece).
+  let leaned = Boolean(entry.upright);
   for (const spec of reaches) {
     if (spec.on === "prop") continue;
     const hand = mirror ? 1 - spec.hand : spec.hand;

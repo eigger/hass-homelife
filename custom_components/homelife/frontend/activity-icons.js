@@ -5,13 +5,14 @@ const icons = new Map();
 for (const [icon, activities] of Object.entries({
   drop: "wash wash_dishes shower bathe refill_water empty_tank water_plant household_water",
   bowl: "refill_bowl eat_bowl snack shared_meal",
-  shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit",
+  shirt: "laundry unload_laundry fold_laundry household_collect household_load household_hang household_fold household_store household_choose_outfit household_cut_cloth household_sew household_show_sewing",
   pot: "cook peek_fridge",
   cup: "coffee drink shared_tea",
-  display: "computer tv shared_console",
+  display: "computer tv shared_console shared_popcorn shared_popcorn_share shared_popcorn_take shared_movie shared_movie_laugh shared_movie_scare shared_movie_clap",
+  camera: "household_frame_shot household_take_photo household_check_photo shared_booth_pose shared_booth_heart shared_booth_print shared_booth_look",
   note: "music household_music household_piano household_guitar",
   moon: "nap sleep doze",
-  journal: "read create household_paint look_calendar",
+  journal: "read create household_paint household_comic household_comic_laugh look_calendar",
 })) {
   for (const activity of activities.split(" ")) icons.set(activity, icon);
 }

@@ -4,13 +4,14 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { applyResidentGesture, resetGestureAxes } from "../../custom_components/homelife/frontend/scene/resident-gestures.js";
+import { animatePastime, buildPastime, sharedPastimeStep } from "../../custom_components/homelife/frontend/scene/pastimes.js";
 import { animateHobby } from "../../custom_components/homelife/frontend/scene/hobby.js";
 import { OBJECT_CATEGORIES } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 
 test("human leisure objects and steps have localized catalog and thoughts", () => {
-  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box"]) {
+  for (const kind of ["dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth"]) {
     assert.ok(OBJECT_CATEGORIES.props.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
@@ -18,7 +19,9 @@ test("human leisure objects and steps have localized catalog and thoughts", () =
     assert.ok(OBJECT_CATEGORIES.furniture.includes(kind));
     for (const lang of ["en", "ko"]) assert.ok(messages[lang][`furniture_${kind}`]);
   }
-  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest"]]]) {
+  assert.ok(OBJECT_CATEGORIES.furniture.includes("home_theater"));
+  for (const lang of ["en", "ko"]) assert.ok(messages[lang].furniture_home_theater);
+  for (const [field, steps] of [["shared", ["meal", "tea", "clear", "move", "think", "console", "win", "lose", "booth_pose", "booth_heart", "booth_print", "booth_look", "popcorn", "popcorn_share", "popcorn_take", "movie", "movie_laugh", "movie_scare", "movie_clap"]], ["exercise", ["walk", "run", "lift", "stretch", "yoga", "rest"]], ["household", ["take_tool", "clean_floor", "return_tool", "collect", "load", "hang", "fold", "store", "choose_outfit", "open_shade", "close_shade", "shoes", "bag", "music", "piano", "guitar", "paint", "admire", "fish", "feed_fish", "clean_tank", "sow", "water", "harvest", "comic", "comic_laugh", "focus_scope", "stargaze", "point_star", "cut_cloth", "sew", "show_sewing", "frame_shot", "take_photo", "check_photo"]]]) {
     for (const step of steps) {
       const member = { [`${field}_step`]: step };
       assert.equal(residentActivityKey(member), `act_${field}_${step}`);
@@ -93,6 +96,95 @@ test("painting and garden props show progress and reset without saved state", ()
   assert.ok(data.plants.scale.y > seedling && data.plants.scale.y < 1);
   animateHobby(data, "harvest", 2, false);
   assert.equal(data.plants.scale.y, 1);
+});
+
+test("pastime objects react to each step, hold still with reduced motion and reset when free", () => {
+  const ctx = { _stdMat: () => new THREE.MeshStandardMaterial() };
+  const build = (kind) => {
+    const group = new THREE.Group();
+    const { residentAnchor } = buildPastime(ctx, group, kind, 0.5, 0.33);
+    assert.ok(Object.values(residentAnchor).every(Number.isFinite), kind);
+    return group.userData.pastime;
+  };
+  const shelf = build("comic_shelf");
+  for (const [step, there] of [["comic", false], ["comic_laugh", false], [null, true]]) {
+    animatePastime(shelf, step, 1, true);
+    assert.equal(shelf.book.visible, there);
+  }
+  const scope = build("telescope");
+  animatePastime(scope, "focus_scope", 1, true);
+  assert.notEqual(scope.tube.rotation.x, scope.pitch);
+  assert.equal(scope.stars.visible, false);
+  animatePastime(scope, "stargaze", 1, false);
+  assert.equal(scope.stars.visible, true);
+  assert.equal(scope.stars.children[0].scale.x, 1);
+  animatePastime(scope, null, 2, true);
+  assert.equal(scope.stars.visible, false);
+  assert.equal(scope.tube.rotation.x, scope.pitch);
+  const machine = build("sewing_machine");
+  animatePastime(machine, "cut_cloth", 1, true);
+  assert.equal(machine.cloth.visible, true);
+  assert.equal(machine.wheel.rotation.x, 0);
+  animatePastime(machine, "sew", 1, true);
+  assert.notEqual(machine.wheel.rotation.x, 0);
+  assert.ok(machine.cloth.position.z < machine.clothZ);
+  animatePastime(machine, "show_sewing", 1, true);
+  assert.equal(machine.cloth.visible, false);
+  assert.equal(machine.needle.position.y, machine.needleY);
+  const camera = build("camera");
+  animatePastime(camera, "frame_shot", 1, true);
+  assert.notEqual(camera.ring.rotation.z, 0);
+  animatePastime(camera, "take_photo", 2.1, true);
+  assert.equal(camera.flash.visible, true);
+  assert.ok(camera.shutter.position.y < camera.shutterY);
+  for (const [step, motion] of [["take_photo", false], ["check_photo", true], [null, true]]) {
+    animatePastime(camera, step, 2.1, motion);
+    assert.equal(camera.flash.visible, false);
+    assert.equal(camera.shutter.position.y, camera.shutterY);
+  }
+});
+
+test("the photo booth and the home theater follow the people who arrived and reset when they leave", () => {
+  const ctx = { _stdMat: () => new THREE.MeshStandardMaterial() };
+  const groups = new Map(["photo_booth", "home_theater"].map((kind) => {
+    const group = new THREE.Group();
+    const built = buildPastime(ctx, group, kind, 0.9, 0.5);
+    if (kind === "photo_booth") assert.ok(built.residentSeats[0].x - built.residentSeats[1].x > 0.3);
+    return [kind, { group }];
+  }));
+  const residentGroups = new Map();
+  const renderer = { furnitureGroups: groups, residentGroups };
+  const booth = groups.get("photo_booth").group.userData.pastime, { film, ...theater } = groups.get("home_theater").group.userData.pastime;
+  const shown = () => Object.keys(film).filter((name) => film[name].visible).join();
+  const set = (steps, id, walk = null) => {
+    residentGroups.clear();
+    steps.forEach((sharedStep, i) => residentGroups.set(String(i), { sharedStep, walk, furnitureId: id === "home_theater" ? "sofa" : id, gameScreen: id === "home_theater" ? id : null }));
+  };
+  set(["booth_pose", "booth_pose"], "photo_booth", {});
+  updateLeisureEffects(renderer, 2.1, true);
+  assert.equal(booth.bulbs.visible, false);
+  set(["booth_heart", "booth_heart"], "photo_booth");
+  updateLeisureEffects(renderer, 2.1, true);
+  assert.ok(booth.bulbs.visible && booth.flash.visible && booth.strip.visible);
+  assert.equal(shown(), "");
+  updateLeisureEffects(renderer, 2.1, false);
+  assert.ok(!booth.flash.visible && booth.strip.visible);
+  // The strip is in one place only, also while the friend still shows the step before.
+  set(["booth_heart", "booth_print"], "photo_booth");
+  assert.equal(sharedPastimeStep(booth, "photo_booth", residentGroups.values()), "booth_print");
+  updateLeisureEffects(renderer, 2.1, true);
+  assert.ok(booth.bulbs.visible && !booth.strip.visible && !booth.flash.visible);
+  for (const [step, name] of [["popcorn_share", "title"], ["popcorn", "title"], ["movie", "movie"], ["movie_laugh", "laugh"], ["movie_scare", "scare"], ["movie_clap", "end"]]) {
+    set([step], "home_theater");
+    updateLeisureEffects(renderer, 3, true);
+    assert.equal(shown(), name, step);
+    assert.equal(booth.bulbs.visible, false);
+  }
+  updateLeisureEffects(renderer, 9, false);
+  assert.equal(theater.boat.position.x, 0);
+  residentGroups.clear();
+  updateLeisureEffects(renderer, 3, true);
+  assert.equal(shown(), "");
 });
 
 test("equipment restores at rest and record turns only while occupied", () => {

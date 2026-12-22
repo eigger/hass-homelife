@@ -21,6 +21,10 @@ def friends():
         (("tea_table",), {"tea", "clear"}),
         (("board_game",), {"move", "think", "win", "lose", "clear"}),
         (("game_console", "tv", "sofa"), {"console", "win", "lose"}),
+        (
+            ("photo_booth",),
+            {"booth_pose", "booth_heart", "booth_print", "booth_look"},
+        ),
     ],
 )
 def test_pair(hass, kinds, steps):
@@ -74,6 +78,89 @@ def test_players_put_the_board_game_away_after_the_result(hass):
         assert moves[3] == ("clear", "clear")
         winners.add(moves[2].index("win"))
     assert winners == {0, 1}
+
+
+def _cinema(hass, residents, kinds, ticks=106):
+    """Each film as a list of (resident to view) plans, one per tick."""
+    runtime = _runtime(hass, residents, kinds=kinds)
+    films, previous = [], None
+    for tick in range(ticks):
+        now = _at(10) + tick * TICK
+        views = _evaluate(runtime, now, update_plan=True)
+        watching = {who: v for who, v in views.items() if v.get("shared_step")}
+        if watching:
+            assert {v["tv_id"] for v in watching.values()} == {"home_theater0"}
+            assert {v["shared_id"] for v in watching.values()} == {"home_theater0"}
+            assert all(v["furniture_id"] != "home_theater0" for v in watching.values())
+            read = _evaluate(runtime, now)
+            assert all(
+                read[who].get("shared_step") == v.get("shared_step")
+                for who, v in views.items()
+            )
+            if previous != tick - 1:
+                films.append([])
+            films[-1].append({who: v["shared_step"] for who, v in watching.items()})
+            previous = tick
+    return films
+
+
+def test_friends_on_one_sofa_share_popcorn_and_react_to_the_film(hass):
+    films = _cinema(hass, friends(), ("home_theater", "sofa"))
+    assert len(films) == 2
+    reactions = set()
+    for snack, film, reaction, end in films:
+        assert snack == {"a": "popcorn_share", "b": "popcorn_take"}
+        assert film == {"a": "movie", "b": "movie"}
+        assert reaction["a"] == reaction["b"]
+        reactions.add(reaction["a"])
+        assert end == {"a": "movie_clap", "b": "movie_clap"}
+    assert reactions == {"movie_laugh", "movie_scare"}
+
+
+@pytest.mark.parametrize(
+    "kinds", [("home_theater", "chair", "armchair"), ("home_theater", "chair")]
+)
+def test_popcorn_is_not_shared_across_separate_seats(hass, kinds):
+    films = _cinema(hass, friends(), kinds)
+    assert films
+    for film in films:
+        assert set(film[0].values()) == {"popcorn"}
+    # Two seats for two people; the only chair goes to one of them.
+    assert max(len(step) for film in films for step in film) == len(kinds) - 1
+
+
+def test_no_film_without_a_seat(hass):
+    assert not _cinema(hass, friends(), ("home_theater",))
+
+
+def test_one_person_uses_the_booth_alone(hass):
+    runtime = _runtime(hass, [_person("a", energy=90)], kinds=("photo_booth",))
+    steps = []
+    for tick in range(53):
+        view = _evaluate(runtime, _at(10) + tick * TICK, update_plan=True)["a"]
+        if view.get("shared_step"):
+            assert view["shared_peer_id"] is None and view["tv_id"] is None
+            steps.append(view["shared_step"])
+    assert steps == ["booth_pose", "booth_heart", "booth_print"]
+
+
+@pytest.mark.parametrize("kinds", [("photo_booth",), ("home_theater", "sofa", "chair")])
+def test_leaving_or_removal_ends_the_booth_and_the_film(hass, kinds):
+    a, b = friends()
+    runtime = _runtime(hass, [a, b], kinds=kinds)
+    now = next(
+        t
+        for t in (_at(10) + i * TICK for i in range(212))
+        if _evaluate(runtime, t)["a"].get("shared_peer_id")
+    )
+    b.energy = 5
+    views = _evaluate(runtime, now)
+    assert not views["b"].get("shared_step")
+    assert views["a"]["shared_step"] and views["a"]["shared_peer_id"] is None
+    b.energy = 90
+    del runtime.apartment.furniture[kinds[0] + "0"]
+    views = _evaluate(runtime, now)
+    assert all(not v.get("shared_step") and not v["tv_id"] for v in views.values())
 
 
 def test_decline_and_departure(hass):

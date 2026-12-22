@@ -36,7 +36,8 @@ const joints = (rig) => [
 ];
 // Entries with a clay pose (the rest only carry the simple motion).
 const KEYS = Object.keys(POSES).filter((key) => POSES[key].pose);
-const SEATED = new Set(["shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose", "read", "bathe"]);
+const SEATED = new Set(["shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose", "read", "bathe",
+  "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap"]);
 const optionsOf = (key) => {
   const [activity, step] = key.split(":");
   if (activity === "computer") return { activity, computerMode: step, sitting: true };
@@ -61,7 +62,13 @@ test("the pose table covers every activity pose and holds only data", () => {
     "hot_rest", "household_open_shade", "household_close_shade", "household_take_tool",
     "household_clean_floor", "household_return_tool", "sweep", "warm_hands", "wake_alarm",
     "check_batteries", "answer_door", "check_mail", "take_umbrella", "look_calendar", "check_panel",
-    "create", "read", "drink", "bathe"];
+    "create", "read", "drink", "bathe",
+    // O-10
+    "household_comic", "household_comic_laugh", "household_focus_scope", "household_stargaze", "household_point_star",
+    "household_cut_cloth", "household_sew", "household_show_sewing",
+    "household_frame_shot", "household_take_photo", "household_check_photo",
+    "shared_booth_pose", "shared_booth_heart", "shared_booth_print", "shared_booth_look",
+    "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap"];
   assert.deepEqual([...KEYS].sort(), expected.sort());
   // Entries without a clay pose only describe the simple motion.
   for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);
@@ -623,6 +630,11 @@ const MEMBERS = {
   household_shoes: { activity: "household_shoes" }, household_choose_outfit: { activity: "household_choose_outfit" },
   household_fold: { activity: "household_fold" }, household_load: { activity: "household_load" },
   household_store: { activity: "household_store" }, household_collect: { activity: "household_collect" },
+  household_comic: { activity: "household_comic" }, household_comic_laugh: { activity: "household_comic_laugh" },
+  household_cut_cloth: { activity: "household_cut_cloth" }, household_show_sewing: { activity: "household_show_sewing" },
+  household_check_photo: { activity: "household_check_photo" }, shared_booth_pose: { activity: "shared_booth_pose" },
+  shared_booth_heart: { activity: "shared_booth_heart" }, shared_booth_print: { activity: "shared_booth_print" }, shared_popcorn: { activity: "shared_popcorn" },
+  shared_popcorn_share: { activity: "shared_popcorn_share" }, shared_popcorn_take: { activity: "shared_popcorn_take" },
 };
 
 test("table poses keep the feet on the floor and props out of the body and head", () => {
