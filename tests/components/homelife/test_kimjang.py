@@ -165,6 +165,96 @@ def test_interrupted(hass, why):
         assert kimjang.made(home, 2026)
 
 
+def signal(hass, runtime, kind, now):
+    """Something at home that asks for attention: its device, just now."""
+    item = next(i for i in runtime.apartment.furniture.values() if i.kind == kind)
+    entity, state, attributes = {
+        "robot_vacuum": ("vacuum.test", "error", {}),
+        "doorbell": (
+            "event.door",
+            dt_util.utc_from_timestamp(now - 20).isoformat(),
+            {"event_type": "ring", "event_types": ["ring"], "device_class": "doorbell"},
+        ),
+        "tv": ("media_player.test", "playing", {}),
+    }[kind]
+    runtime.apartment.bindings[f"furniture:{item.id}"] = entity
+    hass.states.async_set(entity, state, attributes, timestamp=now - 20)
+
+
+@pytest.mark.parametrize("step", [0, 3])
+@pytest.mark.parametrize(
+    ("kind", "activity"),
+    [("robot_vacuum", "vacuum_help"), ("doorbell", "answer_door"), ("tv", "tv")],
+)
+def test_the_home_goes_first(hass, kind, activity, step):
+    runtime = _runtime(hass, friends(), kinds=(*KINDS, kind))
+    hold(runtime, at(), step)
+    now = at() + step * TICK
+    signal(hass, runtime, kind, now)
+    for update in (False, True, False, True):
+        views = _evaluate(runtime, now, update_plan=update)
+        assert activity in {v["activity"] for v in views.values()}
+        assert not any(v.get("shared_step") for v in views.values())
+    assert not runtime.apartment.pantry
+
+
+def test_storing_does_not_change_the_plans_of_that_tick(hass):
+    """Somebody hungry finds the new kimchi on the next tick, not halfway through."""
+    people = friends(*"abc")
+    runtime = _runtime(hass, people, kinds=(*KINDS, "dining_table"))
+    hold(runtime, at(), kimjang.LAST)
+    people[2].hunger = 10
+    now = at() + kimjang.LAST * TICK
+    seen = [
+        {
+            w: (v["activity"], v["furniture_id"], v.get("shared_step"))
+            for w, v in _evaluate(runtime, now + n, update_plan=n % 2 == 0).items()
+        }
+        for n in range(4)
+    ]
+    assert kimjang.made(runtime.apartment, 2026)
+    assert seen[0]["a"][2] == "kimjang_store"
+    assert all(plan == seen[0] for plan in seen)
+
+
+def test_start_is_settled_once(hass):
+    """Friends who become free after the plan of the tick wait for the next cycle."""
+    people = friends()
+    runtime = _runtime(hass, people, kinds=KINDS)
+    people[0].energy = 5
+    assert not _evaluate(runtime, at(), update_plan=True)["b"].get("shared_step")
+    people[0].energy = 90
+    people[0].planned_activity = "rest"
+    for update in (False, True, False):
+        views = _evaluate(runtime, at() + 5, update_plan=update)
+        assert not any(v.get("shared_step") for v in views.values())
+
+
+@pytest.mark.parametrize("kinds", [("coffee_machine", "sofa"), ("shower_booth",)])
+def test_nothing_is_cut_in_half(hass, kinds):
+    started = 0
+    for names in ("ab", "cd", "ej", "xy"):
+        for day in range(1, 15):
+            runtime = _runtime(hass, friends(*names), kinds=(*KINDS, *kinds))
+            now = at(day=day)
+            before = hold(runtime, now - 4 * TICK, 4)[-1]
+            views = _evaluate(runtime, now, update_plan=True)
+            if any(v.get("shared_step") for v in views.values()):
+                started += 1
+                for view in before.values():
+                    assert view["coffee_stage"] != "brew"
+                    assert view["shower_step"] != "shower"
+    assert started
+
+
+def test_alone_nobody_waits_for_it(hass):
+    people = friends(*"abc")
+    runtime = _runtime(hass, people, kinds=(*KINDS, "bed", "desk", "bookcase"))
+    people[1].energy = people[2].energy = 5
+    view = _evaluate(runtime, at(), update_plan=True)["a"]
+    assert view["activity"] != "rest" and not view.get("shared_step")
+
+
 def test_who_takes_part(hass):
     now = at()
     strangers = [_person("a", energy=90), _person("b", energy=90)]

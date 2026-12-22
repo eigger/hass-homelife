@@ -1237,6 +1237,12 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
                 }.get(activity, activity)
 
 
+# What the two leave to begin kimjang.
+KIMJANG_LEAVES = frozenset(
+    ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
+)
+
+
 def _kimjang(home, slot, run, people, views, update_plan):
     """Show this tick of kimjang for the two who can take part; return the run or None.
 
@@ -2513,6 +2519,8 @@ class SnapshotMixin:
             shown = kimjang_run and kimjang_run["slot"] == slot_base
             if (
                 kimjang_year is None
+                # Whether it starts is settled once, by the first plan of the tick.
+                or (not shown and getattr(self, "_kimjang_seen", None) == slot_base)
                 or (kimjang_phase and not kimjang_mat)
                 or (kimjang_run and not kimjang_mat)
                 or local_hour(now) not in kimjang.HOURS
@@ -2521,18 +2529,26 @@ class SnapshotMixin:
             ):
                 kimjang_phase = kimjang_run = None
 
-        def kimjang_invited(res, room_id) -> bool:
-            """Whether there is a mat here and a friend who is here as well."""
-            return any(i.room_id == room_id for i in kimjang_mats.values()) and any(
-                other is not res
-                and other.kind.startswith("person_")
-                and connected(res, other)
-                and base_room(other)[0] == room_id
-                for other in self.apartment.residents.values()
-            )
+        # Hobbies and chores follow a clock of 53 ticks too, so one that is always under
+        # way when kimjang starts would block it for good. Those near the mat that would
+        # still be on by then are not begun, rather than cut off.
+        kimjang_wait = kimjang.START - slot_base % 53
+        kimjang_rooms = set()
+        if 0 <= kimjang_wait < 8 and kimjang_mats:
+            start = now + kimjang_wait * MOVEMENT_SECONDS
+            year = self._kimjang_year(start)
+            if (
+                year is not None
+                and local_hour(start) in kimjang.HOURS
+                and not kimjang.made(self.apartment, year)
+            ):
+                kimjang_rooms = {i.room_id for i in kimjang_mats.values()}
 
         def kimchi_left(who) -> bool:
             """Whether a portion is left besides those others are carrying to a table."""
+            if kimjang_run and kimjang_phase == kimjang.LAST:
+                # The new kimchi is on its way in: it is there from the next tick on.
+                return False
             waiting = {
                 other
                 for log in (previous_meals, cooking)
@@ -2733,7 +2749,8 @@ class SnapshotMixin:
             current_room_id, refuge_ended = base_room(member)
             prior = turns.get(member.id)
             held_item = None
-            at_kimjang = (
+            # Free to join; once it is under way the two come back for every step.
+            kimjang_free = (
                 kimjang_phase is not None
                 and human
                 and routine in ("rest", "play")
@@ -2741,17 +2758,19 @@ class SnapshotMixin:
                 and not (urgent_sleep or urgent_food or urgent_fun)
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
-                and (
-                    member.id in kimjang_run["pair"]
-                    if kimjang_run
-                    else not (wants_wash or wants_mirror or wants_toilet)
-                    and member.id not in previous_runs
-                    and kimjang_invited(member, current_room_id)
-                )
+            )
+            at_kimjang = bool(
+                kimjang_free and kimjang_run and member.id in kimjang_run["pair"]
+            )
+            # The tick it may start on: no coffee and no project work is begun then.
+            kimjang_start = (
+                kimjang_free
+                and not kimjang_run
+                and kimjang_phase == 0
+                and current_room_id in kimjang_rooms
             )
             if at_kimjang:
-                if kimjang_run:
-                    current_room_id = kimjang_mat.room_id
+                current_room_id = kimjang_mat.room_id
                 wants_wash = wants_mirror = wants_toilet = False
             elif (
                 prior
@@ -3214,10 +3233,6 @@ class SnapshotMixin:
                 # sleeps, never when); a pet is moved to a pet bed below.
                 target_item = beds[0]
                 activity = "sleep"
-            elif at_kimjang:
-                # Once a year, so it goes before everyday leisure, chores and projects.
-                # Where they stand is settled below, once both are known to be free.
-                reason = "kimjang"
             else:
                 tvs = active_tvs(room_items)
                 help_robot = (
@@ -3296,6 +3311,10 @@ class SnapshotMixin:
                     # flow gives way to, and that only the idle picks below give way to.
                     activity, target_item, calendar_step = notice
                     reason = "notice"
+                elif at_kimjang:
+                    # A step under way goes before the idle picks only, like the notices.
+                    # Where they stand is settled below, once both are known to be free.
+                    reason = "kimjang"
                 elif held_item and held_item in room_items:
                     reason = (
                         "travel_hold"
@@ -3341,7 +3360,7 @@ class SnapshotMixin:
                         blankets=warm_blankets,
                         **leisure,
                     )
-                    if activity == "coffee" and slot % 2 == 1:
+                    if activity == "coffee" and (slot % 2 == 1 or kimjang_start):
                         # Nobody starts a coffee at the sip: pick something else.
                         activity, target_item = _leisure_target(
                             room_items,
@@ -3390,6 +3409,14 @@ class SnapshotMixin:
                     previous_runs.get(member.id),
                 )
                 leisure_item = None
+                make_room = current_room_id in kimjang_rooms
+                if (
+                    chore
+                    and make_room
+                    and chore[2].start == slot_base
+                    and len(chore[2].steps) > kimjang_wait
+                ):
+                    chore = None
                 if chore:
                     leisure_item, leisure_step, run = chore
                 elif hour in (7, 19):
@@ -3426,6 +3453,16 @@ class SnapshotMixin:
                         busy={view["furniture_id"] for view in result},
                         errand=errands.get(member.id),
                     )
+                    if (
+                        make_room
+                        and leisure_source
+                        and all(
+                            (slot_base + seed + n) % 53
+                            in HUMAN_LEISURE_SCHEDULE[leisure_source.kind]
+                            for n in range(kimjang_wait + 1)
+                        )
+                    ):
+                        leisure_item = leisure_step = leisure_source = None
                 if leisure_item is not None:
                     activity = "rest" if leisure_step in RESTFUL_STEPS else "play"
                     if chore or leisure_item.kind in housework.SHADES:
@@ -3664,6 +3701,7 @@ class SnapshotMixin:
             drawn = None
             if (
                 leisure_pick
+                and not kimjang_start
                 and not urgent_fun
                 and self._completed_turns.get(member.id) != slot // 2
                 and leisure_step is None
@@ -4712,7 +4750,13 @@ class SnapshotMixin:
                     and not (urgent_sleep or urgent_food or urgent_fun or climate_axis)
                 ):
                     shared_candidates.append((member, result[-1]))
-                if at_kimjang and not climate_axis:
+                # It starts from idle picks only; a book is put down for it.
+                if reason == "kimjang" or (
+                    kimjang_start
+                    and reason
+                    in ("leisure", "weather", "travel_hold", "minimum_duration")
+                    and activity in KIMJANG_LEAVES
+                ):
                     kimjang_people.append((member, result[-1]))
                 if urgent_sleep or urgent_food or urgent_fun:
                     urgent.add(member.id)
@@ -4817,7 +4861,7 @@ class SnapshotMixin:
                 self.apartment,
                 slot_base,
                 kimjang_run,
-                kimjang_people,
+                [(m, v) for m, v in kimjang_people if not v["ball_step"]],
                 result,
                 update_plan,
             )
@@ -4838,6 +4882,8 @@ class SnapshotMixin:
                     self._record_kimjang(row, kimjang_mat.room_id)
                     self._world_dirty = True
             checkpoint(decisions, "kimjang", result)
+        if update_plan:
+            self._kimjang_seen = slot_base
         _shared_leisure(
             self.apartment,
             slot_base,
