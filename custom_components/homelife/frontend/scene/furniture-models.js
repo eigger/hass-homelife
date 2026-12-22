@@ -3,6 +3,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
 import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
 import { buildHobby } from "./hobby.js";
+import { addCell } from "./chore-props.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
 
@@ -495,7 +496,8 @@ function buildDesk(ctx, g, targetW, targetD, ghost) {
 
   g.userData.deskItems = g.children.slice(firstItem);
   g.userData.paperZ = d / 2 - 0.12;
-  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI } };
+  // Where a framed work stands on it (syncDisplays).
+  return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.18, yaw: Math.PI }, contacts: { view: [-0.12, 0.579, -0.155] } };
 }
 
 // A desk with a monitor and a tucked-in stool. The screen holds one pre-built
@@ -1594,10 +1596,29 @@ function buildMailbox(ctx, g, targetW, targetD, ghost) {
     flag.rotation.x = raised ? 0 : Math.PI / 2;
   };
   setFlag(false);
+  // The front door swings on its right edge over a dark opening with a letter in it (ACT-62). The
+  // GLB body has the same front, so the whole group moves over to it (mountMailbox).
+  const front = new THREE.Group();
+  front.name = "mailbox-front";
+  front.userData.preserveOnGlbSwap = true;
+  ctx._addBox(front, 0.14, 0.09, 0.0125, 0, 0.372, 0.1363, ctx._stdMat("#3a2622", 0.9), false, false);
+  const letter = new THREE.Group();
+  letter.position.set(0, 0.368, 0.1445);
+  letter.visible = false;
+  ctx._addBox(letter, 0.1, 0.064, 0.003, 0, 0, 0, ctx._stdMat("#fff6e2", 0.85), false, false);
+  ctx._addBox(letter, 0.016, 0.018, 0.001, -0.036, 0.018, 0.002, ctx._stdMat("#4f86b5", 0.8), false, false);
+  const door = new THREE.Group();
+  door.position.set(0.078, 0.372, 0.149);
+  ctx._addRoundedBox(door, 0.156, 0.104, 0.012, -0.078, 0, 0, ctx._stdMat("#c25745", 0.72), 0.005);
+  ctx._addBox(door, 0.09, 0.012, 0.004, -0.078, 0.022, 0.007, ctx.kit.matMetalDark, false, false);
+  ctx._addRoundedBox(door, 0.014, 0.03, 0.014, -0.138, -0.01, 0.011, ctx._stdMat("#f2c14e", 0.6), 0.004);
+  front.add(letter, door);
+  g.add(front);
   return {
     liveTarget: { kind: "mailbox", setFlag },
     height: 0.45,
-    residentAnchor: { x: 0, y: 0, z: 0.3, yaw: Math.PI },
+    residentAnchor: { x: 0, y: 0, z: 0.36, yaw: Math.PI },
+    contacts: { mailbox: { front, door, letter, knob: [-0.138, -0.01, 0.02], slot: [0, 0.368, 0.15] } },
   };
 }
 
@@ -1694,16 +1715,37 @@ function buildUmbrellaStand(ctx, g, targetW, targetD, ghost) {
   };
 }
 
+const DRAWER_IN = 0.118;
+
 // A battery box: a small cabinet with a drawer and a battery sign. Its light turns red while any
 // battery in the home is low (setLow); which one is never shown.
 function buildBatteryBox(ctx, g, targetW, targetD, ghost) {
   ctx._addRoundedBox(g, 0.28, 0.3, 0.22, 0, 0.17, 0, ctx.kit.matWoodLight, 0.02);
   for (const side of [-1, 1]) ctx._addBox(g, 0.03, 0.02, 0.03, side * 0.11, 0.01, 0.07, ctx.kit.matMetalDark, false, false);
-  ctx._addBox(g, 0.22, 0.12, 0.012, 0, 0.17, 0.114, ctx.kit.matWoodMid, false, false);
+  // The drawer rides out of a dark recess with three batteries standing in it (ACT-63).
+  ctx._addBox(g, 0.2, 0.09, 0.004, 0, 0.15, 0.11, ctx._stdMat("#3b2a20", 0.9), false, false);
+  const drawer = new THREE.Group();
+  drawer.position.set(0, 0.15, DRAWER_IN);
+  g.add(drawer);
+  ctx._addBox(drawer, 0.22, 0.1, 0.012, 0, 0, 0, ctx.kit.matWoodMid, false, false);
   const sign = ctx._stdMat("#3a4048", 0.5);
-  ctx._addBox(g, 0.1, 0.05, 0.008, -0.02, 0.2, 0.123, sign, false, false);
-  ctx._addBox(g, 0.012, 0.025, 0.008, 0.038, 0.2, 0.123, sign, false, false);
-  ctx._addBox(g, 0.05, 0.012, 0.008, -0.02, 0.2, 0.128, ctx._stdMat("#7dd69b", 0.5), false, false);
+  ctx._addBox(drawer, 0.09, 0.04, 0.008, -0.01, -0.012, 0.009, sign, false, false);
+  ctx._addBox(drawer, 0.012, 0.02, 0.008, 0.042, -0.012, 0.009, sign, false, false);
+  ctx._addBox(drawer, 0.045, 0.011, 0.008, -0.01, -0.012, 0.014, ctx._stdMat("#7dd69b", 0.5), false, false);
+  ctx._addRoundedBox(drawer, 0.07, 0.013, 0.016, 0, 0.032, 0.013, ctx.kit.matMetalDark, 0.005);
+  const inside = new THREE.Group();
+  inside.visible = false;
+  drawer.add(inside);
+  ctx._addBox(inside, 0.186, 0.006, 0.084, 0, -0.036, -0.048, ctx.kit.matWoodLight, false, false);
+  for (const side of [-1, 1]) ctx._addBox(inside, 0.006, 0.05, 0.084, side * 0.09, -0.014, -0.048, ctx.kit.matWoodLight, false, false);
+  const slots = [-0.055, 0, 0.055].map((x) => [x, 0.003, -0.048]);
+  const cells = slots.map((at) => {
+    const cell = new THREE.Group();
+    cell.position.fromArray(at);
+    addCell(cell, 1.5);
+    inside.add(cell);
+    return cell;
+  });
   const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
   ctx._addBox(g, 0.026, 0.026, 0.01, 0.09, 0.28, 0.114, ledMat, false, false);
   const setLow = (low) => {
@@ -1714,7 +1756,8 @@ function buildBatteryBox(ctx, g, targetW, targetD, ghost) {
   return {
     liveTarget: { kind: "battery_box", setLow },
     height: 0.32,
-    residentAnchor: { x: 0, y: 0, z: 0.26, yaw: Math.PI },
+    residentAnchor: { x: 0, y: 0, z: 0.36, yaw: Math.PI },
+    contacts: { battery: { drawer, inside, cells, slots, in: DRAWER_IN, out: DRAWER_IN + 0.075, handle: [0, 0.032, 0.022] } },
   };
 }
 

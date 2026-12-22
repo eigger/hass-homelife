@@ -2,13 +2,16 @@
 // same six-second resident clock as work-motion.js, so the furniture's reaction can follow the hands.
 // Positions are in resident units (+z in front, y up from the feet) unless a contact gives the frame.
 import * as THREE from "../vendor/three.module.min.js";
-import { crouchLegs, reachArm } from "./arm-ik.js";
+import { crouchLegs } from "./arm-ik.js";
 import { attachProp } from "./character-rig.js";
+import { handAt, hold, holdBoth, inRoot, lookAt, on, reach, restHand, self, squint, stepTo } from "./chore-hands.js";
 import { CHORES } from "./chore-props.js";
+import { HOME_STILL, poseHome } from "./home-motion.js";
 import { pulse, ramp } from "./work-motion.js";
 
 const CYCLE = 6;
-const BARE = new Set(["household_piano", "exercise_lift", "exercise_stretch", "exercise_yoga", "exercise_walk", "exercise_run", "watch_machine"]);
+const BARE = new Set(["household_piano", "exercise_lift", "exercise_stretch", "exercise_yoga", "exercise_walk", "exercise_run", "watch_machine",
+  "admire", "household_admire", "household_fish"]);
 const Y = new THREE.Vector3(0, 1, 0);
 const a = new THREE.Vector3(), b = new THREE.Vector3(), world = new THREE.Vector3();
 const goal = new THREE.Vector3(), from = new THREE.Vector3(), direction = new THREE.Vector3();
@@ -30,54 +33,6 @@ export function choreOf(rig, activity) {
 export function chorePropShown(activity, walking, cleaning) {
   if (activity === "household_return_tool") return walking;
   return !walking || Boolean(cleaning) || ["household_clean_floor", "household_load", "household_hang"].includes(activity);
-}
-
-// ------------------------------------------------------------------ hands and pieces
-// A point beside the body. It follows the step the resident took toward the work.
-const self = (rig, x, y, z, out) => out.set(x + rig.pelvis.position.x, y, z + rig.pelvis.position.z);
-const inRoot = (rig, node, at, out) => {
-  node.updateWorldMatrix(true, false);
-  return rig.root.worldToLocal(node.localToWorld(out.fromArray(at)));
-};
-const on = (piece, at, out) => out.fromArray(at).multiply(piece.scale).applyQuaternion(piece.quaternion).add(piece.position);
-const reach = (rig, hand, point) => reachArm(rig, hand, rig.root.localToWorld(world.copy(point)));
-const handAt = (rig, hand, out) => {
-  rig.hands[hand].updateWorldMatrix(true, false);
-  return rig.root.worldToLocal(rig.hands[hand].getWorldPosition(out));
-};
-const restHand = (rig, hand, out) => self(rig, hand ? 0.092 : -0.092, 0.15, 0.03, out);
-
-// Put the grip of a piece in the hand after the arm has gone as far as it can.
-function hold(rig, hand, piece, grip) {
-  reach(rig, hand, on(piece, grip, a));
-  piece.position.add(handAt(rig, hand, b).sub(on(piece, grip, a)));
-}
-
-// Two hands carry one piece: it sits midway between where they really are.
-function holdBoth(rig, piece, grips) {
-  for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(piece, grips[hand], a));
-  const { x, y, z } = handAt(rig, 0, b).sub(on(piece, grips[0], a)).add(handAt(rig, 1, goal)).sub(on(piece, grips[1], a));
-  piece.position.add(a.set(x, y, z).multiplyScalar(0.5));
-}
-
-// Seats stand clear of the furniture. Close what the short arms cannot, without leaving the seat.
-function stepTo(rig, point, gap, limit = 0.17, back = 0) {
-  const distance = Math.hypot(point.x, point.z);
-  const step = Math.max(-back, Math.min(limit, distance - gap)) / (distance || 1);
-  rig.pelvis.position.x = point.x * step;
-  rig.pelvis.position.z = point.z * step;
-}
-
-function lookAt(rig, point, weight = 1, base = 0) {
-  const x = point.x - rig.pelvis.position.x, z = point.z - rig.pelvis.position.z;
-  const yaw = Math.max(-0.7, Math.min(0.7, Math.atan2(x, Math.max(0.03, z))));
-  const pitch = Math.max(-0.3, Math.min(0.45, Math.atan2(0.33 - point.y, Math.hypot(x, z)) * 0.6));
-  rig.head.rotation.y = mix(rig.head.rotation.y, yaw, weight);
-  rig.head.rotation.x = mix(base, pitch, weight) - rig.spine.rotation.x * 0.4;
-}
-
-function squint(rig, amount) {
-  for (const eye of rig.eyes) eye.mesh.scale.y *= 1 - amount;
 }
 
 // Bits leave the mouth of a packet one after another and speed up on the way down.
@@ -752,7 +707,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   const { prop, root } = rig;
   const data = prop?.userData;
   const contacts = station?.userData.contacts;
-  const t = moving ? choreTime(time, phase) : STILL[chore];
+  const t = moving ? choreTime(time, phase) : STILL[chore] ?? HOME_STILL[chore];
   if (chore === "exercise_walk" || chore === "exercise_run") {
     const run = chore === "exercise_run";
     rig.spine.rotation.x = run ? 0.13 : 0.05;
@@ -792,6 +747,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   // Everything but the basket may have been put away for the walk.
   if (data) for (const piece of Object.values(data.parts)) piece.visible = true;
   if (station) station.userData.working = true;
+  if (poseHome(rig, chore, t, { data, contacts, station, turn, moving })) return;
   if (chore === "load") load(rig, t, data, contacts?.washer);
   else if (chore === "unload") unload(rig, t, data, contacts?.washer, done > 0);
   else if (chore === "dishes") dishes(rig, t, data, contacts?.dishes, Math.max(0, done) % 2, moving);

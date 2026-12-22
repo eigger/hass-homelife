@@ -35,6 +35,9 @@ const WORK = {
   household_paint: h("easel", 0.46, 0.33, "paint"), household_piano: h("piano", 0.66, 0.33, "piano"),
   household_guitar: h("guitar", 0.33, 0.33, "guitar"), exercise_lift: ["dumbbells", 0.4, 0.4], exercise_rest: ["exercise_mat", 0.6, 0.4],
   load_dishwasher: ["dishwasher", 0.6, 0.6], unload_dishes: ["dishwasher", 0.6, 0.6], unload_laundry: ["washer", 0.6, 0.58],
+  admire: ["desk", 0.9, 0.54], household_admire: h("easel", 0.42, 0.3, "admire"), household_fish: h("aquarium", 0.54, 0.3, "fish"),
+  check_mail: ["mailbox", 0.3, 0.3], check_batteries: ["battery_box", 0.36, 0.3], household_collect: h("laundry_basket", 0.3, 0.3, "collect"),
+  household_choose_outfit: h("wardrobe", 0.54, 0.36, "choose_outfit"), household_clean_tank: h("aquarium", 0.54, 0.3, "clean_tank"),
   household_shoes: h("shoe_cabinet", 0.46, 0.26, "shoes"), household_bag: h("trash_bin", 0.26, 0.26, "bag"),
 };
 
@@ -87,6 +90,11 @@ const GRIPS = {
   load_dishwasher: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
   unload_dishes: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
   unload_laundry: [[1, "first", (c) => c.grip, 1.4, 2], [1, "second", (c) => c.grip, 3.15, 3.75]],
+  check_mail: [[1, "letter", (c) => c.grips[1], 1.85, 6], [0, "letter", (c) => c.grips[0], 2.95, 4]],
+  check_batteries: [[1, "cell", (c) => c.grip, 1.7, 4]],
+  household_collect: [[0, "bundle", (c) => c.grips[0], 1.9, 6], [1, "bundle", (c) => c.grips[1], 1.9, 6]],
+  household_choose_outfit: [[0, "left", (c) => c.grip, 1.5, 6], [1, "right", (c) => c.grip, 1.5, 6]],
+  household_clean_tank: [[1, "sponge", (c) => c.grip, 0, 6]],
   household_shoes: [[0, "left", (c) => c.grip, 0.35, 1.1], [1, "right", (c) => c.grip, 2.35, 3.1]],
   household_bag: [[1, "bag", (c) => c.neck, 0, 6]],
 };
@@ -100,7 +108,7 @@ test("hands stay on what they hold for two cycles", () => {
       const when = grips.map(() => 0);
       for (const time of steps(0, 12)) {
         show(time);
-        if (time > 6 && ["household_shoes", "household_hang"].includes(activity)) break;
+        if (time > 6 && ["household_shoes", "household_hang", "household_choose_outfit"].includes(activity)) break;
         grips.forEach(([hand, part, point, start, end], i) => {
           const t = time % 6;
           if (t < start || t > end) return;
@@ -300,6 +308,205 @@ test("appliance work moves smoothly", () => {
     }
     if (process.env.SHOW_GAPS) console.log(activity, "step", worst.toFixed(3), when.toFixed(2));
     assert.ok(worst < 0.8, `${activity} ${worst} at ${when}`);
+  }
+});
+
+// ------------------------------------------------------------------ ACT-60..66
+const middle = (node) => new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3());
+const near = (name, distance, limit) => {
+  if (process.env.SHOW_GAPS) console.log("near", name, distance.toFixed(4));
+  assert.ok(distance < limit, `${name}: ${distance}`);
+};
+const units = (rig, p, q) => p.distanceTo(q) / rig.root.scale.y;
+
+test("the mailbox opens once, hands over its letter and shuts, then the letter is read", () => {
+  const { ctx, rig, contacts, parts, show } = working("check_mail");
+  const { door, letter, front, slot, knob } = contacts.mailbox;
+  assert.ok(rig.stool && rig.lift > 0.1);
+  show(0.02);
+  assert.ok(door.rotation.y < 0.05 && !letter.visible && !parts.letter.visible);
+  show(0.29);
+  near("mailbox knob", gap(rig, 1, door, knob), 0.03);
+  show(1.6);
+  assert.ok(door.rotation.y > 1.8 && letter.visible && !parts.letter.visible, "the letter is seen in the box first");
+  near("hand at the letter", gap(rig, 1, front, slot), 0.06);
+  show(1.82);
+  assert.ok(!letter.visible && parts.letter.visible, "one letter in all");
+  near("letter from the slot", units(rig, at(parts.letter), at(front, slot)), 0.03);
+  show(4.8);
+  near("hand at the open door", gap(rig, 0, door, knob), 0.09);
+  show(5.6);
+  assert.ok(door.rotation.y < 0.01 && !letter.visible);
+  for (const time of steps(6, 18, 0.2)) {
+    show(time);
+    assert.ok(door.rotation.y === 0 && parts.letter.visible && !letter.visible, `reads on at ${time}`);
+  }
+  // Joining halfway through waits for the next full cycle, with the door shut.
+  const late = working("check_mail");
+  for (const time of steps(2, 5.9, 0.3)) {
+    late.show(time);
+    assert.ok(late.contacts.mailbox.door.rotation.y < 0.01 && !late.parts.letter.visible, `waits at ${time}`);
+  }
+  late.show(7.6);
+  assert.ok(late.contacts.mailbox.door.rotation.y > 1.8);
+  late.ctx.residentGroups.clear();
+  updateLeisureEffects(late.ctx, 8, true);
+  assert.ok(late.contacts.mailbox.door.rotation.y === 0 && !late.contacts.mailbox.letter.visible);
+  ctx.residentGroups.clear();
+});
+
+test("a battery leaves its place in the drawer and goes back, another one each cycle", () => {
+  const { ctx, rig, contacts, parts, show } = working("check_batteries");
+  const { drawer, inside, cells, slots, handle } = contacts.battery;
+  show(0.02);
+  assert.ok(Math.abs(drawer.position.z - contacts.battery.in) < 1e-3);
+  for (const cycle of [0, 1, 2, 3]) {
+    const start = cycle * 6;
+    for (const when of [0.44, 1, 5]) { show(start + when); near(`drawer handle ${when}`, gap(rig, 0, drawer, handle), 0.035); }
+    show(start + 1.6);
+    assert.ok(cells.every((cell) => cell.visible) && !parts.cell.visible && inside.visible);
+    for (const when of [1.66, 4.09]) {
+      show(start + when);
+      near(`battery ${cycle % 3} at ${when}`, units(rig, at(parts.cell), at(inside, slots[cycle % 3])), 0.02);
+    }
+    for (const time of steps(start + 1.7, start + 4, 0.1)) {
+      show(time);
+      assert.deepEqual(cells.map((cell) => cell.visible), [0, 1, 2].map((i) => i !== cycle % 3));
+      assert.ok(parts.cell.visible && drawer.position.z > contacts.battery.out - 0.001);
+    }
+    show(start + 2.8);
+    near("battery to the eyes", units(rig, at(parts.cell), at(rig.head, rig.head.userData.contacts.mouth)), 0.09);
+  }
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 30, true);
+  assert.ok(drawer.position.z === contacts.battery.in && !inside.visible && cells.every((cell) => cell.visible));
+});
+
+test("the laundry goes from the basket into both arms and stays there", () => {
+  const { ctx, rig, station, data, parts, show } = working("household_collect");
+  const { linen } = station.userData;
+  show(0.9);
+  assert.ok(linen.every((cloth) => cloth.visible) && !parts.bundle.visible);
+  show(1.02);
+  assert.ok(linen.every((cloth) => !cloth.visible) && parts.bundle.visible);
+  near("bundle from the basket", units(rig, middle(parts.bundle), at(station, station.userData.contacts.laundry.at)), 0.05);
+  const low = at(parts.bundle).y;
+  for (const time of steps(2, 17.9, 0.2)) {
+    show(time);
+    assert.ok(data.taken && linen.every((cloth) => !cloth.visible));
+    assert.ok(at(parts.bundle).y > low + 0.02, `held up at ${time}`);
+    for (const hand of [0, 1]) assert.ok(gap(rig, hand, parts.bundle, parts.bundle.userData.contacts.grips[hand]) < 0.014);
+  }
+  ctx.residentGroups.clear();
+  updateLeisureEffects(ctx, 20, true);
+  assert.ok(linen.every((cloth) => cloth.visible));
+});
+
+test("two shirts are tried in turn, one goes back and the doors shut on it", () => {
+  for (const [first, kept] of [[0, 0], [6, 1]]) {
+    const { ctx, rig, contacts, parts, show } = working("household_choose_outfit");
+    const { doors, knobs, inside, outfits } = contacts.wardrobe;
+    const shirts = [parts.left, parts.right];
+    const middleOf = (hand) => Math.abs(rig.root.worldToLocal(at(shirts[hand])).x);
+    show(first + 0.02);
+    assert.ok(doors.every((door) => Math.abs(door.rotation.y) < 0.05));
+    show(first + 0.32);
+    for (const hand of [0, 1]) near(`wardrobe knob ${hand}`, gap(rig, hand, doors[hand], knobs[hand]), 0.05);
+    show(first + 1.4);
+    assert.ok(inside.visible && outfits.every((shirt) => shirt.visible) && shirts.every((shirt) => !shirt.visible));
+    show(first + 1.46);
+    for (const hand of [0, 1]) near(`shirt ${hand} from the rail`, units(rig, at(shirts[hand]), at(outfits[hand])), 0.03);
+    show(first + 3);
+    assert.ok(middleOf(0) < 0.02 && middleOf(1) > 0.06, "the left one first");
+    show(first + 4.6);
+    assert.ok(middleOf(1) < 0.02 && middleOf(0) > 0.06, "then the right one");
+    show(first + 8.38);
+    near("shirt back on the rail", units(rig, at(shirts[1 - kept]), at(outfits[1 - kept])), 0.04);
+    for (const time of steps(first + 10.5, first + 23.9, 0.2)) {
+      show(time);
+      assert.ok(doors.every((door) => door.rotation.y === 0) && !inside.visible, `shut at ${time}`);
+      assert.deepEqual(shirts.map((shirt) => shirt.visible), [kept === 0, kept === 1]);
+    }
+    show(first + 1.2);
+    ctx.residentGroups.clear();
+    updateLeisureEffects(ctx, 30, true);
+    assert.ok(doors.every((door) => door.rotation.y === 0) && !inside.visible && outfits.every((shirt) => shirt.visible));
+  }
+});
+
+test("the sponge stays on the glass while it wipes both ways, then the glass is checked", () => {
+  const { rig, station, parts, contacts, show } = working("household_clean_tank");
+  const range = [[], []];
+  let worst = 0;
+  for (const time of steps(0.5, 3.9, 0.05)) {
+    show(time);
+    const p = station.worldToLocal(at(parts.sponge));
+    worst = Math.max(worst, Math.abs(p.z - contacts.tank.glass[2]));
+    range[time < 2.1 ? 0 : 1].push(p);
+  }
+  near("sponge to the glass (world)", worst, 0.04);
+  const span = (list, axis) => Math.max(...list.map((p) => p[axis])) - Math.min(...list.map((p) => p[axis]));
+  if (process.env.SHOW_GAPS) console.log("wipes", span(range[0], "x"), span(range[0], "y"), span(range[1], "x"), span(range[1], "y"));
+  assert.ok(span(range[0], "y") > 0.08 && span(range[1], "x") > 0.12 && span(range[0], "x") > 0.12);
+  const wiping = rig.spine.rotation.x;
+  show(5);
+  assert.ok(rig.spine.rotation.x < wiping - 0.15 && rig.head.rotation.z > 0.15);
+});
+
+test("a watcher follows one fish, and another one the next time", () => {
+  const { rig, station, contacts, show } = working("household_fish");
+  const { school } = contacts.tank;
+  const followed = [0, 1, 2].map((turn) => {
+    const yaws = [], fish = school.map(() => []);
+    for (const time of steps(turn * 6 + 1, turn * 6 + 5.9, 0.1)) {
+      show(time);
+      yaws.push(rig.head.rotation.y);
+      school.forEach((one, i) => fish[i].push(rig.root.worldToLocal(at(one)).x));
+      assert.ok(rig.spine.rotation.x > 0.3);
+    }
+    const error = fish.map((xs) => xs.reduce((sum, x, i) => sum + Math.abs(Math.atan2(x, 0.12) - yaws[i]), 0));
+    return error.indexOf(Math.min(...error));
+  });
+  assert.deepEqual([...followed].sort(), [0, 1, 2]);
+  assert.ok(station.userData.contacts.tank.glass);
+});
+
+test("a picture is taken in from further back, then from close by", () => {
+  for (const activity of ["admire", "household_admire"]) {
+    const { rig, contacts, show, station } = working(activity);
+    const distance = () => at(rig.head).distanceTo(at(station, contacts.view));
+    show(0);
+    const plain = distance();
+    show(1.6);
+    assert.ok(distance() > plain + 0.06 && Math.abs(rig.head.rotation.z) > 0.15, activity);
+    near(`${activity} hand at the chin`, units(rig, at(rig.hands[1]), at(rig.head, rig.head.userData.contacts.mouth)), 0.06);
+    show(4.2);
+    assert.ok(distance() < plain - 0.06, activity);
+  }
+});
+
+test("looking around the home moves smoothly over every cycle", () => {
+  for (const activity of ["admire", "household_fish", "check_mail", "check_batteries", "household_collect", "household_choose_outfit", "household_clean_tank"]) {
+    for (const start of [0, 2.5]) {
+      const { rig, parts, show } = working(activity);
+      const joints = () => [rig.head, rig.spine, ...rig.arms, ...rig.elbows].map(({ quaternion }) => quaternion.clone());
+      const places = () => [rig.head, ...rig.hands, rig.pelvis].map((node) => at(node));
+      const pieces = () => Object.entries(parts ?? {}).map(([name, piece]) => [name, piece.visible, at(piece)]);
+      // The fish swim one frame behind the eyes.
+      show(start);
+      show(start);
+      let last = [joints(), places(), pieces()], turn = [0, 0], move = [0, 0], piece = [0, 0];
+      for (let time = start + 1 / 60; time < 25; time += 1 / 60) {
+        show(time);
+        const now = [joints(), places(), pieces()];
+        now[0].forEach((q, i) => { const d = q.angleTo(last[0][i]); if (d > turn[0]) turn = [d, time, i]; });
+        now[1].forEach((p, i) => { const d = p.distanceTo(last[1][i]) / 1.55; if (d > move[0]) move = [d, time, i]; });
+        now[2].forEach(([name, seen, p], i) => { const d = seen && last[2][i][1] ? p.distanceTo(last[2][i][2]) / 1.55 : 0; if (d > piece[0]) piece = [d, time, name]; });
+        last = now;
+      }
+      if (process.env.SHOW_GAPS) console.log("smooth", activity, start, turn.map((v) => +v.toFixed(3)), move.map((v) => +v.toFixed(3)), piece[0].toFixed(3), piece[1].toFixed(2), piece[2]);
+      assert.ok(turn[0] < 0.42 && move[0] < 0.02 && piece[0] < 0.02, `${activity} from ${start}: ${turn} / ${move} / ${piece}`);
+    }
   }
 });
 
