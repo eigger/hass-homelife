@@ -9,6 +9,7 @@ import { buildFurnitureModel } from "../../custom_components/homelife/frontend/s
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { POSES } from "../../custom_components/homelife/frontend/scene/pose-table.js";
 import { animateHobby } from "../../custom_components/homelife/frontend/scene/hobby.js";
+import { addTreatProp } from "../../custom_components/homelife/frontend/scene/treats.js";
 import { OBJECT_CATEGORIES } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
@@ -293,6 +294,15 @@ test("the freezer, blender and food waste bin open and run only while in use", (
 
   const mixer = show("blender", "blend", 1.3);
   assert.ok(mixer.juice.visible && mixer.fruit.rotation.y > 0);
+  const low = mixer.juice.scale.y;
+  show("blender", "blend", 9);
+  assert.ok(low < 0.5 && mixer.juice.scale.y === 1);
+  // The fruit reaches out of the juice, up to the glass.
+  const radius = mixer.juice.geometry.parameters.radiusTop;
+  for (const piece of mixer.fruit.children) {
+    const out = Math.hypot(piece.position.x, piece.position.z) + piece.geometry.parameters.radius;
+    assert.ok(out > radius + 0.003 && out < 0.036);
+  }
   show("blender", "blend", 1.3, false);
   assert.ok(mixer.juice.visible && mixer.fruit.rotation.y === 0 && mixer.machine.position.y === mixer.top);
   show("blender", "juice", 1);
@@ -306,6 +316,15 @@ test("the freezer, blender and food waste bin open and run only while in use", (
   assert.ok(bin.cover.rotation.x < -1.5 && bin.scraps.every((scrap) => !scrap.visible));
   show("food_waste_bin", null, 1);
   assert.ok(bin.cover.rotation.x === 0 && bin.scraps.every((scrap) => !scrap.visible));
+});
+
+test("the juice shows through its cup", () => {
+  const parts = [];
+  const part = (geometry, color) => { const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color })); parts.push(mesh); return mesh; };
+  assert.ok(addTreatProp(part, "household_juice"));
+  const [juice, cup] = parts;
+  assert.ok(!juice.material.transparent && cup.material.transparent && cup.material.opacity < 0.5);
+  assert.ok(cup.geometry.parameters.radiusTop > juice.geometry.parameters.radiusTop);
 });
 
 test("equipment restores at rest and record turns only while occupied", () => {

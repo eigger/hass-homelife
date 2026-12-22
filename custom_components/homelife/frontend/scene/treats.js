@@ -68,10 +68,11 @@ function blender(ctx, group, w, d, data) {
   data.button = add(rod(0.009, 0.009, 0.008, 12), CREAM, -0.012, 0.024, 0.046, machine);
   data.button.rotation.x = Math.PI / 2;
   const fruit = data.fruit = new THREE.Group();
-  for (const [x, y, z, color] of [[0.013, 0, 0.004, ORANGE], [-0.014, 0.006, 0.006, RED], [0, 0.022, -0.012, "#f2c63d"], [-0.004, 0.03, 0.012, ORANGE]]) add(ball(0.013), color, x, y, z, fruit);
+  // Close to the glass, so they show around the juice while it is thick with them.
+  for (const [angle, y, color] of [[0.4, 0, RED], [2.5, 0.006, "#f2c63d"], [4.5, 0.002, "#79b86a"], [1.5, 0.026, "#f2c63d"], [3.6, 0.03, RED]]) add(ball(0.012), color, Math.cos(angle) * 0.022, y, Math.sin(angle) * 0.022, fruit);
   fruit.position.y = 0.064;
   machine.add(fruit);
-  data.juice = add(rod(0.036, 0.03, 0.062), ORANGE, 0, 0.082, 0, machine);
+  data.juice = add(rod(0.028, 0.025, 0.062), ORANGE, 0, 0.082, 0, machine);
   data.juice.visible = false;
   add(rod(0.043, 0.034, 0.09), glass("#e3f3f7", 0.35), 0, 0.09, 0, machine);
   add(rod(0.045, 0.045, 0.012), DARK, 0, 0.14, 0, machine);
@@ -120,6 +121,11 @@ export function animateTreat(data, step, time, motion) {
     // Somebody with a glass has poured it all out.
     data.fruit.visible = !done;
     data.juice.visible = running;
+    // It fills up over the first seconds; a still shows it full.
+    if (data.step !== step) { data.step = step; data.since = time; }
+    const level = motion ? Math.min(1, 0.25 + Math.max(0, time - data.since) / 8) : 1;
+    data.juice.scale.y = level;
+    data.juice.position.y = 0.051 + 0.031 * level;
     data.button.position.z = running ? 0.043 : 0.046;
   }
   if (data.cover) {
@@ -143,7 +149,8 @@ export function addTreatProp(part, activity) {
   }
   if (activity === "household_juice") {
     part(rod(0.024, 0.019, 0.05), ORANGE, 0, -0.003, 0);
-    part(rod(0.027, 0.021, 0.064), glass("#e3f3f7", 0.35), 0, 0, 0);
+    const cup = part(rod(0.027, 0.021, 0.064), "#e3f3f7", 0, 0, 0);
+    Object.assign(cup.material, { transparent: true, opacity: 0.35, depthWrite: false });
     const straw = part(rod(0.0035, 0.0035, 0.075, 8), RED, 0, 0.034, -0.004);
     straw.rotation.x = -0.25;
     return true;
