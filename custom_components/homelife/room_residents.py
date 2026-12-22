@@ -9,7 +9,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import creativity, direct_play, kimjang, together
+from . import creativity, direct_play, kimjang, pyeongsang, together
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .room_relationship import add_familiarity, local_date
@@ -273,6 +273,45 @@ class ResidentsMixin:
             peer_name=dish["cook_name"] if other else None,
             extra=extra,
         )
+
+    def _event_key(self, event, now: float) -> int | str | None:
+        """What a seasonal event at this time counts for (a year, a day), or None."""
+        local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+        if local.hour not in event.HOURS:
+            return None
+        if event is kimjang:
+            return self._kimjang_year(now)
+        if self._season(now)[0] == "summer":
+            return local.date().isoformat()
+        return None
+
+    def _event_done(self, event, key) -> bool:
+        """Whether the event of this year or day has been held to its end."""
+        if event is kimjang:
+            return kimjang.made(self.apartment, key)
+        return getattr(self, "_pyeongsang_day", None) == key
+
+    @callback
+    def _finish_event(self, event, key, pair, room_id, now):
+        """Record an event whose last step has just been planned."""
+        if event is pyeongsang:
+            self._pyeongsang_day = key
+            first, second = pair
+            self._log_journal(
+                now,
+                resident_id=first.id,
+                resident_name=first.name,
+                room_id=room_id,
+                event="resident_pyeongsang",
+                peer_id=second.id,
+                peer_name=second.name,
+            )
+            return
+        row = kimjang.store(
+            self.apartment, key, pair, now, creativity.seasoning(self.apartment)
+        )
+        self._record_kimjang(row, room_id)
+        self._world_dirty = True
 
     @callback
     def _record_kimjang(self, row, room_id):

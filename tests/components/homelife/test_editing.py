@@ -2064,12 +2064,19 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "litter_box",
         "leash_stand",
         "kimjang_mat",
+        "pyeongsang",
         "kimchi_fridge",
     ],
 )
 async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
     """Move and rotate each object, reload the entry, then remove it."""
     client = await hass_ws_client()
+    y = 79
+    if kind == "pyeongsang":
+        # Wider than the free corner of the starter room, also when turned.
+        y = 74
+        for item in ("starter_chair", "starter_bed"):
+            await _command(client, "remove_furniture", item_id=item)
     added = await _command(
         client, "add_furniture", room_id="home", kind=kind, x=25, y=75
     )
@@ -2082,7 +2089,7 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
         expected_x=25,
         expected_y=75,
         x=50,
-        y=79,
+        y=y,
     )
     assert moved["success"], moved
     rotated = await _command(client, "rotate_furniture", item_id=item_id, rotation=90)
@@ -2092,7 +2099,7 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
     assert await hass.config_entries.async_setup(entry.entry_id)
     apartment = (await _room(await hass_ws_client()))["apartment"]
     piece = next(item for item in apartment["furniture"] if item["id"] == item_id)
-    assert (piece["kind"], piece["x"], piece["y"]) == (kind, 50, 79)
+    assert (piece["kind"], piece["x"], piece["y"]) == (kind, 50, y)
     assert apartment["rotations"][item_id] == 90
     assert kind in apartment["furniture_sizes"]
     client = await hass_ws_client()

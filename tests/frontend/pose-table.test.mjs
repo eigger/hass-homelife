@@ -39,7 +39,8 @@ const KEYS = Object.keys(POSES).filter((key) => POSES[key].pose);
 const SEATED = new Set(["shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose", "read", "bathe",
   "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap",
   "shared_puzzle_sort", "shared_puzzle_place", "shared_puzzle_find", "shared_puzzle_done",
-  "shared_kimjang_salt", "shared_kimjang_season", "shared_kimjang_rub", "shared_kimjang_feed", "shared_kimjang_taste", "shared_kimjang_pack", "shared_kimjang_tidy"]);
+  "shared_kimjang_salt", "shared_kimjang_season", "shared_kimjang_rub", "shared_kimjang_feed", "shared_kimjang_taste", "shared_kimjang_pack", "shared_kimjang_tidy",
+  "shared_pyeongsang_slice", "shared_pyeongsang_wait", "shared_pyeongsang_eat", "shared_pyeongsang_fan", "shared_pyeongsang_cool", "shared_pyeongsang_lull", "shared_pyeongsang_stretch", "shared_pyeongsang_tidy"]);
 const optionsOf = (key) => {
   const [activity, step] = key.split(":");
   if (activity === "computer") return { activity, computerMode: step, sitting: true };
@@ -76,7 +77,8 @@ test("the pose table covers every activity pose and holds only data", () => {
     "household_pick_ice_cream", "household_ice_cream", "household_blend", "household_juice", "household_scrape_plate",
     "household_lay_shirt", "household_iron", "household_show_shirt", "household_take_cloth", "household_wipe", "household_return_cloth", "household_search_box", "household_found_item", "household_take_dustbin", "household_empty_dustbin", "household_scoop_litter",
     // O-12
-    "shared_kimjang_salt", "shared_kimjang_season", "shared_kimjang_rub", "shared_kimjang_feed", "shared_kimjang_taste", "shared_kimjang_pack", "shared_kimjang_tidy", "shared_kimjang_store"];
+    "shared_kimjang_salt", "shared_kimjang_season", "shared_kimjang_rub", "shared_kimjang_feed", "shared_kimjang_taste", "shared_kimjang_pack", "shared_kimjang_tidy", "shared_kimjang_store",
+    "shared_pyeongsang_slice", "shared_pyeongsang_wait", "shared_pyeongsang_eat", "shared_pyeongsang_fan", "shared_pyeongsang_cool", "shared_pyeongsang_lull", "shared_pyeongsang_stretch", "shared_pyeongsang_tidy"];
   assert.deepEqual([...KEYS].sort(), expected.sort());
   // Entries without a clay pose only describe the simple motion.
   for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);

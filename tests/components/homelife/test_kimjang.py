@@ -153,7 +153,7 @@ def test_interrupted(hass, why):
     elif why == "skip":
         step = 3
     else:
-        runtime._kimjang_run = None
+        runtime._event_run = None
     for n in range(step, len(kimjang.STEPS)):
         views = _evaluate(runtime, now + n * TICK, update_plan=True)
         assert not any(v.get("shared_step") for v in views.values())

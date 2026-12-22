@@ -5,6 +5,7 @@ import { animatePastime, sharedPastimeStep } from "./pastimes.js";
 import { animateParty, partySinging } from "./party.js";
 import { animateTreat } from "./treats.js";
 import { animateKimjang } from "./kimjang.js";
+import { animatePyeongsang } from "./pyeongsang.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
 import { tickBoard } from "./board-game.js";
@@ -141,6 +142,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && (info.sharedStep || info.mealKind)) users.push(info);
       }
       animateKimjang(data.kimjang, id, users, renderer.residentGroups.values(), time, motion);
+      continue;
+    }
+    if (data?.pyeongsang) {
+      const users = data.pyeongsang.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animatePyeongsang(data.pyeongsang, users, time, motion);
       continue;
     }
     if (data?.party) {
