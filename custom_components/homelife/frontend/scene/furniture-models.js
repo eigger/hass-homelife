@@ -5,6 +5,8 @@ import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
 import { buildHousework, HOUSEWORK_KINDS } from "./housework.js";
 import { buildHobby } from "./hobby.js";
 import { buildPastime, PASTIME_KINDS } from "./pastimes.js";
+import { PARTY_KINDS, buildParty, buildPuzzle } from "./party.js";
+import { TREAT_KINDS, buildTreat } from "./treats.js";
 import { addCell } from "./chore-props.js";
 import { buildCup } from "./cup.js";
 import { buildRobotVacuum } from "./robot-vacuum.js";
@@ -55,6 +57,8 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "trash_bin",
   "turntable", "piano", "guitar", "easel", "aquarium", "planter_box",
   ...PASTIME_KINDS,
+  ...PARTY_KINDS,
+  ...TREAT_KINDS,
   "cat_tree",
   "pet_ball",
   "table",
@@ -1900,6 +1904,8 @@ function buildDiningTable(ctx, g, targetW, targetD, ghost, kind) {
   if (kind === "board_game") {
     const tile = Math.min(tableW, tableD) * 0.19;
     board = buildBoardGame(ctx, g, height, tile, chairOffset);
+  } else if (kind === "puzzle_table") {
+    buildPuzzle(ctx, g, height, tableW, tableD);
   } else {
     const ceramic = ctx._stdMat("#f3ede2", 0.65);
     if (ctx.quality === "low") {
@@ -2293,6 +2299,8 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === "pet_bed") return buildPetBed(ctx, g, targetW, targetD, ghost);
   if (["piano", "guitar", "easel", "aquarium", "planter_box"].includes(kind)) return buildHobby(ctx, g, kind, targetW, targetD);
   if (PASTIME_KINDS.includes(kind)) return buildPastime(ctx, g, kind, targetW, targetD);
+  if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
+  if (PARTY_KINDS.includes(kind) && kind !== "puzzle_table") return buildParty(ctx, g, kind, targetW, targetD);
   if (kind === "turntable") {
     const w = Math.max(0.3, targetW), d = Math.max(0.28, targetD);
     const cabinet = ctx._stdMat("#a47752", 0.9), black = ctx._stdMat("#263138", 0.7);
@@ -2430,7 +2438,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === "cat_tree") return buildCatTree(ctx, g, targetW, targetD, ghost);
   if (kind === "pet_ball") return buildPetBall(ctx, g, targetW, targetD, ghost);
   if (kind === "table") return buildLowTable(ctx, g, targetW, targetD, ghost);
-  if (["dining_table", "tea_table", "board_game"].includes(kind)) return buildDiningTable(ctx, g, targetW, targetD, ghost, kind);
+  if (["dining_table", "tea_table", "board_game", "puzzle_table"].includes(kind)) return buildDiningTable(ctx, g, targetW, targetD, ghost, kind);
   if (kind === "game_console") {
     ctx._addRoundedBox(g, targetW, 0.14, targetD, 0, 0.07, 0, ctx.kit.matMetalDark, 0.023);
     ctx._addRoundedBox(g, targetW, 0.034, targetD, 0, 0.15, 0, ctx._stdMat("#ece5df", 0.6), 0.012);

@@ -80,6 +80,19 @@ export const USE_BEATS = {
   rummage: { wave: 9, arm1: 0.05, elbow1: 0.06 },
   shiver: { wave: 17, arm: 0.02, spine: 0.012, head: 0.015 },
   clap: { wave: 11, armZ: 0.14 },
+  aim: { wave: 3, elbow1: 0.09, arm1: 0.03 },
+  fling: { pulse: true, elbow1: 1.6, arm1: -0.12, spine: 0.08 },
+  stir_pieces: { wave: 3.2, alternate: true, arm: 0.1, elbow: 0.2, armZ: 0.08 },
+  compare: { wave: 1.6, prop: 0.35, elbow1: 0.14, head: 0.05 },
+  croon: { wave: 2.8, arm0: 0.28, elbow0: 0.2, head: 0.06, spine: 0.03 },
+  belt: { wave: 2.8, arm0: 0.3, head: 0.08, spine: 0.05 },
+  beat: { wave: 5.6, armZ: 0.14, head: 0.04, spine: 0.02 },
+  bow: { pulse: true, spine: 0.62, head: 0.22 },
+  lick: { wave: 4, head: 0.07, prop: 0.05 },
+  whirr: { wave: 9, arm: 0.06, elbow: 0.2, spine: 0.02, head: 0.03 },
+  slurp: { wave: 2, head: 0.03, spine: 0.02 },
+  scrape: { wave: 6, arm1: 0.1, elbow1: 0.18, prop: 0.1, head: 0.02 },
+  sway: { wave: 3, arm0: 0.2, elbow0: 0.25, head: 0.09, spine: 0.04 },
 };
 
 const pose = (spine, head, arms, elbows, extra = {}) => ({ spine, head, arms, elbows, ...extra });
@@ -555,6 +568,150 @@ export const POSES = {
     glad: true,
     simple: simple(0, both(-1.2), sides(0.14), { rate: 9, busy: true }),
   },
+  // Darts, a puzzle, karaoke and headphones: the dart aimed at eye height and flung, the friend
+  // looking on and the arms up for a bull's-eye; pieces sorted, fitted and held up to compare, hands
+  // up when it is finished; a microphone, clapping along, a duet and a bow; the headphones held,
+  // worn with a hand on the cup, and danced to.
+  shared_dart_throw: {
+    pose: pose([0.02, -0.25, 0], [0.02, 0, 0], [[-0.15, 0], [-1.35, 0]], [-0.3, -1.75]),
+    prop: { hand: 1, upright: true, offset: [0, 0.006, 0.012] },
+    reach: [{ hand: 1, on: "self", at: [0.125, 0.285, 0.1] }],
+    upright: true,
+    cycle: { beats: [["aim", 1.7], ["fling", 0.55], ["hold", 1.25]] },
+    simple: simple(0, [-0.2, -1.8], [0, 0.4], { rate: 3, busy: true, prop: { at: [0.1, 0.28, 0.12] } }),
+  },
+  shared_dart_watch: {
+    pose: pose([0.1, 0, 0], [-0.04, 0, 0.1], [[-0.5, 0], [-1.05, 0]], [-1.6, -1.75]),
+    reach: [{ hand: 0, on: "self", at: [0.02, 0.2, 0.09] }],
+    cycle: { beats: [["crane", 2], ["watch", 1.2], ["hold", 0.8]] },
+    simple: simple(0, [-0.7, -1.6], null, { busy: true }),
+  },
+  shared_dart_bull: {
+    pose: pose([-0.1, 0, 0], [-0.16, 0, 0], [[-0.4, 0.05], [-2.7, 0.2]], [-1.3, -0.3]),
+    cycle: { beats: [["cheer", 1.8], ["hold", 0.8]] },
+    glad: true,
+    simple: simple(-0.1, [-0.4, -2.6], [0, 0.3], { rate: 8, busy: true }),
+  },
+  shared_puzzle_sort: {
+    pose: pose([0.06, 0, 0], [0.26, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.5, -0.5]),
+    upright: true,
+    reach: [{ hand: 1, on: "self", at: [0.06, 0.18, 0.105] }, { hand: 0, on: "self", at: [-0.06, 0.18, 0.105] }],
+    cycle: { beats: [["stir_pieces", 3], ["hold", 0.8]] },
+    simple: simple(0.3, both(-1.0), both(0.2), { shift: ALT, busy: true }),
+  },
+  shared_puzzle_place: {
+    pose: pose([0.1, 0, 0], [0.22, 0, 0.08], [[-0.5, 0], [-0.85, 0]], [-0.7, -1.2]),
+    prop: { hand: 1, upright: true, offset: [0, -0.004, 0.018] },
+    reach: [{ hand: 1, on: "self", at: [0.02, 0.19, 0.13] }],
+    upright: true,
+    cycle: { beats: [["reach", 0.7], ["rummage", 1], ["settle", 0.7], ["hold", 1.2]] },
+    simple: simple(0.3, [-0.5, -1.3], [0, 0.25], { busy: true, prop: { at: [0.05, 0.2, 0.14] } }),
+  },
+  shared_puzzle_find: {
+    pose: pose([0.04, 0, 0], [0.1, 0.1, -0.14], [[-0.45, 0], [-1.3, 0]], [-0.8, -1.35]),
+    prop: { hand: 1, upright: true, offset: [0, 0.01, 0.016], rotation: [1.2, 0, 0] },
+    cycle: { beats: [["compare", 2.6], ["hold", 0.9]] },
+    simple: simple(0.1, [-0.5, -1.7], [0, 0.2], { rate: 2, busy: true, prop: { at: [0.06, 0.26, 0.13] } }),
+  },
+  shared_puzzle_done: {
+    pose: pose([-0.04, 0, 0], [0.04, 0, 0], [[-1.9, -0.15], [-1.9, 0.15]], [-0.9, -0.9]),
+    cycle: { beats: [["cheer", 2], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(0, both(-1.9), both(0.2), { rate: 8, busy: true }),
+  },
+  shared_karaoke_sing: {
+    pose: pose([-0.06, 0, 0], [-0.14, 0, 0.08], [[-0.7, -0.35], [-1.1, 0]], [-0.5, -1.6]),
+    prop: { hand: 1, upright: true, offset: [0, 0.02, 0.014], rotation: [-0.55, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.032, 0.212, 0.135] }],
+    upright: true,
+    cycle: { beats: [["croon", 4], ["hold", 0.6]] },
+    simple: simple(-0.1, [-0.7, -1.6], [0.3, 0], { rate: 2.8, busy: true, prop: { at: [0.04, 0.24, 0.13] }, sway: [0.05, 2.8] }),
+  },
+  shared_karaoke_duet: {
+    pose: pose([-0.1, 0, 0], [-0.2, 0, -0.06], [[-2.3, -0.3], [-1.1, 0]], [-0.4, -1.6]),
+    prop: { hand: 1, upright: true, offset: [0, 0.02, 0.014], rotation: [-0.55, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.032, 0.212, 0.135] }],
+    upright: true,
+    cycle: { beats: [["belt", 4], ["hold", 0.4]] },
+    glad: true,
+    simple: simple(-0.18, [-2.3, -1.6], [0.25, 0], { rate: 2.8, busy: true, prop: { at: [0.04, 0.24, 0.13] }, sway: [0.07, 2.8] }),
+  },
+  shared_karaoke_clap: {
+    pose: pose([0.02, 0, 0.04], [0, 0, 0.1], [[-1.15, 0], [-1.15, 0]], [-0.7, -0.7]),
+    reach: [{ hand: 1, on: "self", at: [0.03, 0.245, 0.115] }, { hand: 0, on: "self", at: [-0.03, 0.245, 0.115] }],
+    upright: true,
+    cycle: { beats: [["beat", 3.6], ["hold", 0.4]] },
+    glad: true,
+    simple: simple(0, both(-1.4), sides(0.14), { rate: 5.6, busy: true, sway: [0.05, 2.8] }),
+  },
+  shared_karaoke_bow: {
+    pose: pose([0.05, 0, 0], [0.05, 0, 0], [[0.05, -0.05], [-0.6, 0]], [-0.1, -1.5]),
+    reach: [{ hand: 1, on: "self", at: [0.005, 0.185, 0.085] }],
+    upright: true,
+    cycle: { beats: [["bow", 2.2], ["hold", 1.2]] },
+    glad: true,
+    simple: simple(0.25, [0, -0.9], null, { busy: true }),
+  },
+  household_headphones_pick: {
+    pose: pose([0.06, 0, 0], [0.42, 0, 0], [[-0.8, -0.1], [-0.8, 0.1]], [-0.6, -0.6]),
+    prop: { hand: null, offset: [0, 0.175, 0.17], lowered: [0, 0.145, 0.155], rotation: [-0.5, 0, 0] },
+    reach: [{ hand: 1, on: "prop", at: [0.094, 0.05, -0.004] }, { hand: 0, on: "prop", at: [-0.094, 0.05, -0.004] }],
+    cycle: { beats: [["reach", 1], ["present", 1.4], ["settle", 1], ["hold", 0.6]] },
+    simple: simple(0.25, both(-1.2), both(0.1), { rate: 2, busy: true, prop: { at: [0, 0.18, 0.18] } }),
+  },
+  household_headphones: {
+    pose: pose([0, 0, 0], [0.12, 0.1, 0.1], [[-0.1, 0], [-1.9, 0.15]], [-0.2, -1.9]),
+    prop: { hand: "head", offset: [0, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.125, 0.3, 0.02] }],
+    upright: true,
+    cycle: { beats: [["sway", 4], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(0.12, [-0.1, -2.2], [0.1, 0], { rate: 3, busy: true, sway: [0.05, 3], prop: { at: [0, 0.18, 0.18] } }),
+  },
+  household_headphones_groove: {
+    pose: pose([0.04, 0, 0], [0.04, 0, -0.08], [[-0.95, -0.3], [-0.95, 0.3]], [-1.35, -1.35]),
+    prop: { hand: "head", offset: [0, 0, 0] },
+    cycle: { beats: [["dance", 3.4], ["hold", 0.4]] },
+    glad: true,
+    simple: simple(0.05, both(-0.9), both(0.4), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8], prop: { at: [0, 0.18, 0.18] } }),
+  },
+  // Treats: a hand down in the freezer while the other rests on its edge, licking a cone; one hand on
+  // the blender's lid and the other on its button, juice through a straw; a plate scraped into the bin.
+  household_pick_ice_cream: {
+    pose: pose([0.36, 0, 0], [0.2, 0.12, 0], [[-0.8, -0.05], [-0.9, 0]], [-0.5, -0.4]),
+    reach: [{ hand: 1, on: "furniture", contact: "tub", at: [0.04, 0.24, 0.16], spread: 0.03 }, { hand: 0, on: "furniture", contact: "edge", at: [-0.07, 0.26, 0.1], spread: 0 }],
+    cycle: { beats: [["reach", 0.8], ["rummage", 1.6], ["settle", 0.8], ["hold", 1]] },
+    simple: simple(0.3, [-0.9, -1.3], [0, 0.2], { rate: 3, busy: true }),
+  },
+  household_ice_cream: {
+    pose: pose([0, 0, 0], [0.02, 0, -0.1], [[-0.15, 0.05], [-1.3, 0]], [-0.25, -1.3]),
+    prop: { hand: 1, upright: true, offset: [0, 0.008, 0.045] },
+    reach: [{ hand: 1, on: "self", at: [0.055, 0.19, 0.15] }],
+    cycle: { beats: [["reach", 0.7], ["lick", 1.8], ["settle", 0.7], ["hold", 1]] },
+    glad: true,
+    simple: simple(0, [-0.2, -1.5], [0, 0.12], { rate: 3, busy: true, prop: { at: [0, 0.17, 0.16] } }),
+  },
+  household_blend: {
+    pose: pose([0.1, 0, 0], [0.16, 0, -0.08], [[-1.0, 0], [-1.2, 0]], [-0.6, -0.5]),
+    reach: [{ hand: 1, on: "furniture", contact: "lid", at: [0.02, 0.35, 0.14] }, { hand: 0, on: "furniture", contact: "button", at: [-0.03, 0.23, 0.1] }],
+    cycle: { beats: [["whirr", 2.6], ["hold", 0.7]] },
+    simple: simple(0.16, [-1.0, -1.4], both(0.04), { rate: 17, busy: true }),
+  },
+  household_juice: {
+    pose: pose([-0.04, 0, 0.03], [0.14, 0, 0.18], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8]),
+    prop: { hand: null, offset: [0, 0.205, 0.14], lowered: [0, 0.165, 0.14] },
+    reach: [{ hand: 1, on: "prop", at: [0.03, -0.008, 0] }, { hand: 0, on: "prop", at: [-0.03, -0.008, 0] }],
+    cycle: { beats: [["reach", 0.8], ["slurp", 1.8], ["settle", 0.8], ["hold", 1.2]] },
+    glad: true,
+    simple: simple(0.12, both(-1.1), both(0.08), { rate: 2, busy: true, prop: { at: [0, 0.17, 0.16] } }),
+  },
+  household_scrape_plate: {
+    pose: pose([0.2, 0, 0], [0.34, -0.1, 0.16], [[-0.7, 0], [-0.45, 0.05]], [-0.5, -0.5]),
+    prop: { hand: null, offset: [-0.02, 0.19, 0.15], rotation: [0.5, 0, -0.35] },
+    reach: [{ hand: 0, on: "prop", at: [-0.046, 0, 0] }, { hand: 1, on: "prop", at: [0.03, 0.022, 0] }],
+    cycle: { beats: [["reach", 0.5], ["scrape", 1.8], ["settle", 0.5], ["hold", 0.6]] },
+    simple: simple(0.32, [-1.0, -1.1], [0, 0.22], { rate: 6, busy: true, prop: { at: [0, 0.18, 0.15], turn: [0.5, 0, 0] } }),
+  },
   // Getting ready to go out: a shoe held up to put on, the bag lifted onto the shoulder.
   household_shoes: {
     pose: pose([0.45, 0, 0], [0.16, 0.2, 0], [[-0.5, 0.05], [-0.55, 0]], [-0.3, -0.4], { crouch: 0.022 }),
@@ -904,6 +1061,13 @@ function placeProp(rig, spec, reach, useProp, useLift) {
       prop.position.set(spec.offset[0], spec.offset[1], spec.offset[2]);
       prop.rotation.set(r[0] + useProp, r[1], r[2]);
     }
+    return;
+  }
+  if (spec.hand === "head") {
+    // Worn: it follows every nod.
+    if (prop.parent !== rig.head) rig.head.add(prop);
+    prop.position.fromArray(spec.offset);
+    prop.rotation.set(0, 0, 0);
     return;
   }
   if (prop.parent !== rig.root) attachProp(rig, prop);

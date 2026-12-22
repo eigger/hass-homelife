@@ -37,7 +37,8 @@ const joints = (rig) => [
 // Entries with a clay pose (the rest only carry the simple motion).
 const KEYS = Object.keys(POSES).filter((key) => POSES[key].pose);
 const SEATED = new Set(["shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose", "read", "bathe",
-  "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap"]);
+  "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap",
+  "shared_puzzle_sort", "shared_puzzle_place", "shared_puzzle_find", "shared_puzzle_done"]);
 const optionsOf = (key) => {
   const [activity, step] = key.split(":");
   if (activity === "computer") return { activity, computerMode: step, sitting: true };
@@ -68,7 +69,10 @@ test("the pose table covers every activity pose and holds only data", () => {
     "household_cut_cloth", "household_sew", "household_show_sewing",
     "household_frame_shot", "household_take_photo", "household_check_photo",
     "shared_booth_pose", "shared_booth_heart", "shared_booth_print", "shared_booth_look",
-    "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap"];
+    "shared_popcorn", "shared_popcorn_share", "shared_popcorn_take", "shared_movie", "shared_movie_laugh", "shared_movie_scare", "shared_movie_clap",
+    "shared_dart_throw", "shared_dart_watch", "shared_dart_bull", "shared_puzzle_sort", "shared_puzzle_place", "shared_puzzle_find", "shared_puzzle_done",
+    "shared_karaoke_sing", "shared_karaoke_clap", "shared_karaoke_duet", "shared_karaoke_bow", "household_headphones_pick", "household_headphones", "household_headphones_groove",
+    "household_pick_ice_cream", "household_ice_cream", "household_blend", "household_juice", "household_scrape_plate"];
   assert.deepEqual([...KEYS].sort(), expected.sort());
   // Entries without a clay pose only describe the simple motion.
   for (const [key, entry] of Object.entries(POSES)) if (!entry.pose) assert.ok(entry.simple && !entry.reach && !entry.cycle, key);
@@ -97,7 +101,7 @@ test("the pose table covers every activity pose and holds only data", () => {
       if (reach.on === "prop") assert.ok(entry.prop || key === "cook", `${key}: a prop target needs a prop`);
     }
     if (entry.prop) {
-      assert.ok([0, 1, null].includes(entry.prop.hand) && triple(entry.prop.offset), key);
+      assert.ok([0, 1, null, "head"].includes(entry.prop.hand) && triple(entry.prop.offset), key);
     }
     const names = entry.cycle.beats.map(([name]) => name);
     for (const [name, length] of entry.cycle.beats) {
@@ -632,6 +636,16 @@ const MEMBERS = {
   household_store: { activity: "household_store" }, household_collect: { activity: "household_collect" },
   household_comic: { activity: "household_comic" }, household_comic_laugh: { activity: "household_comic_laugh" },
   household_cut_cloth: { activity: "household_cut_cloth" }, household_show_sewing: { activity: "household_show_sewing" },
+  shared_dart_throw: { activity: "shared_dart_throw" },
+  shared_puzzle_place: { activity: "shared_puzzle_place" },
+  shared_puzzle_find: { activity: "shared_puzzle_find" },
+  shared_karaoke_sing: { activity: "shared_karaoke_sing" },
+  shared_karaoke_duet: { activity: "shared_karaoke_duet" },
+  household_headphones_pick: { activity: "household_headphones_pick" },
+  household_headphones: { activity: "household_headphones" },
+  household_headphones_groove: { activity: "household_headphones_groove" },
+  household_ice_cream: { activity: "household_ice_cream" }, household_juice: { activity: "household_juice" },
+  household_scrape_plate: { activity: "household_scrape_plate" },
   household_check_photo: { activity: "household_check_photo" }, shared_booth_pose: { activity: "shared_booth_pose" },
   shared_booth_heart: { activity: "shared_booth_heart" }, shared_booth_print: { activity: "shared_booth_print" }, shared_popcorn: { activity: "shared_popcorn" },
   shared_popcorn_share: { activity: "shared_popcorn_share" }, shared_popcorn_take: { activity: "shared_popcorn_take" },
@@ -685,7 +699,8 @@ test("table poses keep the feet on the floor and props out of the body and head"
           if (rig.prop.userData.contacts?.rim && p.z > 0) {
             const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, (p.y - CUTE_HEAD_DROP) / CUTE_HEAD_SCALE);
             assert.ok(p.z > z - 0.004, `${label}: cup inside face by ${z - p.z}`);
-          } else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
+          } else if (POSES[key].prop?.hand === "head" && Math.abs(p.x) > 0.095 && Math.abs(p.y) < 0.05) continue; // Cups close over the ears.
+          else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
           // The torso in its rest frame, through whichever of spine and pelvis carries that part.
           const s = rig.spine.worldToLocal(world.clone()).add(rig.spine.position).add(new THREE.Vector3(0, rig.pelvisY, 0));
           const q = s.y >= 0.19 ? s : rig.pelvis.worldToLocal(world.clone()).add(new THREE.Vector3(0, rig.pelvisY, 0));

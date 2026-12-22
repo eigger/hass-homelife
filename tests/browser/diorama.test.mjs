@@ -2387,6 +2387,12 @@ test("the panel and card place residents at their leisure objects and release th
       ],
       [
         ["camera", [16, 18], "person_casual", "play", {"household_step":"take_photo"}],
+        ["headphone_stand", [10, 10], "person_active", "play", {"household_step":"headphones"}],
+        ["ice_cream_freezer", [20, 14], "person_relaxed", "play", {"household_step":"ice_cream"}],
+      ],
+      [
+        ["blender", [14, 12], "person_casual", "play", {"household_step":"blend"}],
+        ["food_waste_bin", [8, 8], "person_active", "rest", {"household_step":"scrape_plate"}],
       ],
     ];
     for (const batch of scenes) {
@@ -2495,7 +2501,7 @@ test("the panel and card place residents at their leisure objects and release th
   }
 });
 
-test("friends pose in the photo booth and watch a film together on panel and card", async () => {
+test("friends share the booth, a film, darts, a puzzle and karaoke on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2514,11 +2520,18 @@ test("friends pose in the photo booth and watch a film together on panel and car
       ["home_theater", ["movie", "movie"], [false, false], "movie"],
       ["home_theater", ["movie_scare", "movie_scare"], [false, false], "scare"],
       ["home_theater", ["movie_clap", "movie_clap"], [false, false], "end"],
+      ["dartboard", ["dart_throw", "dart_watch"], [true, false], "0"],
+      ["dartboard", ["lose", "win"], [false, false], "1"],
+      ["karaoke", ["karaoke_sing", "karaoke_clap"], [true, false], "singing"],
+      ["karaoke", ["karaoke_bow", "karaoke_bow"], [false, false], ""],
+      ["puzzle_table", ["puzzle_sort", "puzzle_sort"], [false, false], "5"],
+      ["puzzle_table", ["puzzle_find", "puzzle_place"], [true, true], "8"],
+      ["puzzle_table", ["puzzle_done", "puzzle_done"], [false, false], "12"],
     ]) {
       await page.evaluate(({ kind, steps }) => {
         const world = window.fixture.state.apartment;
         const film = kind === "home_theater", seat = film ? "sofa" : kind;
-        Object.assign(world.furniture_sizes, { photo_booth: [32, 24], home_theater: [32, 12], sofa: [42, 24] });
+        Object.assign(world.furniture_sizes, { dartboard: [24, 26], karaoke: [30, 24], puzzle_table: [34, 26], photo_booth: [32, 24], home_theater: [32, 12], sofa: [42, 24] });
         world.furniture = [{ id: seat, kind: seat, room_id: "home", x: 50, y: 40 }];
         if (film) world.furniture.push({ id: kind, kind, room_id: "home", x: 50, y: 85 });
         world.rotations[kind] = film ? 180 : 0;
@@ -2533,22 +2546,25 @@ test("friends pose in the photo booth and watch a film together on panel and car
       }, { kind, steps });
       await page.waitForFunction(({ kind, steps, held, shows }) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
         const pair = steps.map((_, i) => renderer.residentGroups.get("friend" + i));
-        if (!pair.every((r, i) => r && !r.walk && r.activity === "shared_" + steps[i] && r.sitting === (kind === "home_theater")
+        if (!pair.every((r, i) => r && !r.walk && r.activity === "shared_" + steps[i] && r.sitting === ["home_theater", "puzzle_table"].includes(kind)
           && Boolean(r.group.userData.rig.prop?.visible) === held[i])) return false;
         if (pair[0].group.position.distanceTo(pair[1].group.position) < 0.25) return false;
-        const data = renderer.furnitureGroups.get(kind).group.userData.pastime;
+        const { party, pastime: data } = renderer.furnitureGroups.get(kind).group.userData;
+        if (party?.darts) return party.darts.every((dart) => dart.visible) && party.lamps.every((lamp, seat) => lamp.visible === (seat === Number(shows)));
+        if (party?.song) return party.song.visible && party.notes.every((note) => note.visible === (shows === "singing"));
+        if (party) return party.count === Number(shows);
         if (data.film) return Object.entries(data.film).every(([name, layer]) => layer.visible === (name === shows));
         return data.bulbs.visible && !data.flash.visible && data.strip.visible === (shows === "strip");
       }), { kind, steps, held, shows }, { timeout: 8000 });
     }
-    // Everybody gets up: the screen goes dark and nothing stays in a hand.
+    // Everybody gets up: the puzzle waits as it was started and nothing stays in a hand.
     await page.evaluate(() => {
       for (const member of window.fixture.state.apartment.residents) Object.assign(member, { activity: "rest", furniture_id: null, furniture_kind: null,
         shared_step: null, shared_id: null, shared_peer_id: null, seat_index: null, tv_id: null });
       window.fixture.publish();
     });
     await page.waitForFunction(() => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
-      Object.values(renderer.furnitureGroups.get("home_theater").group.userData.pastime.film).every((layer) => !layer.visible)
+      renderer.furnitureGroups.get("puzzle_table").group.userData.party.count === 5
         && [...renderer.residentGroups.values()].every((r) => !r.sharedStep && !r.group.userData.rig.prop)));
     assert.deepEqual(errors, []);
   } finally {

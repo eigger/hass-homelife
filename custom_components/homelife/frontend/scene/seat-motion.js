@@ -127,6 +127,7 @@ const ACTS = {
   dining_table: table,
   tea_table: table,
   board_game: table,
+  puzzle_table: table,
   armchair: [unwind, look, ponder, dangle],
   // One yawn in five rounds.
   sofa: [look, unwind, dangle, yawn, ponder],

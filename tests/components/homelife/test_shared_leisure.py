@@ -5,6 +5,13 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife.room_snapshot import (
+    SEAT_COUNTS,
+    SHARED_STEPS,
+    SHARED_WINDOWS,
+    SOLO_STEPS,
+)
+
 from .test_pet_bed import TICK, _at, _evaluate, _person, _runtime
 
 
@@ -25,6 +32,15 @@ def friends():
             ("photo_booth",),
             {"booth_pose", "booth_heart", "booth_print", "booth_look"},
         ),
+        (("dartboard",), {"dart_throw", "dart_watch", "win", "lose"}),
+        (
+            ("karaoke",),
+            {"karaoke_sing", "karaoke_clap", "karaoke_duet", "karaoke_bow"},
+        ),
+        (
+            ("puzzle_table",),
+            {"puzzle_sort", "puzzle_place", "puzzle_find", "puzzle_done"},
+        ),
     ],
 )
 def test_pair(hass, kinds, steps):
@@ -39,6 +55,8 @@ def test_pair(hass, kinds, steps):
             continue
         assert a["shared_peer_id"] == "b" and b["shared_peer_id"] == "a"
         assert not a["social_peer_id"] and not b["social_peer_id"]
+        if "win" in (pair := {a["shared_step"], b["shared_step"]}) or "lose" in pair:
+            assert pair == {"win", "lose"}
         assert a["shared_id"] == b["shared_id"] == kinds[0] + "0"
         assert [a["seat_index"], b["seat_index"]] == [0, 1]
         assert a["furniture_id"] == b["furniture_id"] == kinds[-1] + str(len(kinds) - 1)
@@ -133,19 +151,39 @@ def test_no_film_without_a_seat(hass):
     assert not _cinema(hass, friends(), ("home_theater",))
 
 
-def test_one_person_uses_the_booth_alone(hass):
-    runtime = _runtime(hass, [_person("a", energy=90)], kinds=("photo_booth",))
+def test_shared_scripts_fill_their_windows():
+    used = []
+    for kind, (start, ticks) in SHARED_WINDOWS.items():
+        used += range(start, start + ticks)
+        if kind in SHARED_STEPS:
+            assert len(SHARED_STEPS[kind]) == len(SOLO_STEPS[kind]) == ticks
+            assert SEAT_COUNTS[kind] == 2
+    assert len(used) == len(set(used)) and max(used) < 53
+
+
+@pytest.mark.parametrize("kind", SOLO_STEPS)
+def test_one_person_uses_a_shared_object_alone(hass, kind):
+    runtime = _runtime(hass, [_person("a", energy=90)], kinds=(kind,))
     steps = []
     for tick in range(53):
         view = _evaluate(runtime, _at(10) + tick * TICK, update_plan=True)["a"]
         if view.get("shared_step"):
             assert view["shared_peer_id"] is None and view["tv_id"] is None
             steps.append(view["shared_step"])
-    assert steps == ["booth_pose", "booth_heart", "booth_print"]
+    assert steps == list(SOLO_STEPS[kind])
 
 
-@pytest.mark.parametrize("kinds", [("photo_booth",), ("home_theater", "sofa", "chair")])
-def test_leaving_or_removal_ends_the_booth_and_the_film(hass, kinds):
+@pytest.mark.parametrize(
+    "kinds",
+    [
+        ("photo_booth",),
+        ("home_theater", "sofa", "chair"),
+        ("dartboard",),
+        ("puzzle_table",),
+        ("karaoke",),
+    ],
+)
+def test_leaving_or_removal_ends_the_shared_activity(hass, kinds):
     a, b = friends()
     runtime = _runtime(hass, [a, b], kinds=kinds)
     now = next(

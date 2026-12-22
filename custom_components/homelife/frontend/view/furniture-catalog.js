@@ -1,14 +1,14 @@
 export const OBJECT_CATEGORIES = {
   lighting: ["ceiling_light", "floor_lamp"],
   furniture: [
-    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table", "tea_table", "board_game", "game_console", "home_theater",
+    "chair", "armchair", "bed", "sofa", "desk", "computer", "table", "dining_table", "tea_table", "board_game", "game_console", "puzzle_table", "home_theater",
     "bookcase", "dresser", "console", "side_table", "full_length_mirror",
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
-    "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
+    "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dumbbells", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -55,6 +55,13 @@ const OBJECT_SVG = {
   camera: '<path d="M4 6h4l1-2h6l1 2h4v9H4zM12 15v6M10 15l-4 6M14 15l4 6"/><circle cx="12" cy="10" r="3"/>',
   photo_booth: '<path d="M3 3h18v18H3zM3 7h18M15 7v14M6 7v11M9 7v11M12 7v11"/><circle cx="18" cy="11" r="1.5"/><path d="M17 15h2v3h-2z"/>',
   home_theater: '<path d="M5 3h14v11H5zM3 18h18v3H3zM8 14v4M16 14v4M10.5 6l4 2.5-4 2.5zM2 8v7M22 8v7"/>',
+  dartboard: '<circle cx="11" cy="13" r="8"/><circle cx="11" cy="13" r="4.5"/><circle cx="11" cy="13" r="1"/><path d="m11 13 7-7M16 5l1 2 2 1 3-3-2-1-1-2z"/>',
+  puzzle_table: '<path d="M3 4h7v2a2 2 0 1 0 4 0V4h7v7h-2a2 2 0 1 0 0 4h2v6h-7v-2a2 2 0 1 0-4 0v2H3v-6h2a2 2 0 1 0 0-4H3z"/>',
+  karaoke: '<circle cx="16" cy="7" r="4"/><path d="M13 10 4 19l1 2 11-9M12 5l6 6M3 5h5M3 9h4"/>',
+  headphone_stand: '<path d="M5 13v-2a7 7 0 0 1 14 0v2M4 12h3v6H4zM17 12h3v6h-3zM12 7v14M8 21h8"/>',
+  ice_cream_freezer: '<path d="M2 11h20v10H2zM2 15h20M9 7a3 3 0 0 1 6 0M8.5 7h7L12 11zM12 11v4"/>',
+  blender: '<path d="M7 3h10l-1.5 11h-7zM6 3h12M8 14h8l1.5 7h-11zM11 18h2M8 8h8"/>',
+  food_waste_bin: '<path d="M4 8h16l-2 13H6zM3 8h18M10 5h4v3M12 18c-3-1-3-4 0-6 3 2 3 5 0 6zM12 14v5"/>',
   vacuum_stand: '<path d="M4 21h16M7 18h10v3H7zM12 18V3h4v5h-4M5 21V5"/>',
   laundry_basket: '<path d="M3 8h18l-3 13H6zM7 8a5 5 0 0 1 10 0M9 12v5M15 12v5"/>',
   drying_rack: '<path d="M2 5h20M5 5v16M19 5v16M8 5v10h8V5M8 12h8"/>',

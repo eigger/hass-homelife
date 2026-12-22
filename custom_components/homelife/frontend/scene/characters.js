@@ -3,6 +3,8 @@ import { updateLeisureEffects, updateTap } from "./leisure-effects.js";
 import { addDish, addSpoon } from "./kitchen.js";
 import { addGuitar } from "./hobby.js";
 import { addPastimeProp, PASTIME_KINDS } from "./pastimes.js";
+import { addPartyProp, PARTY_KINDS, PARTY_STANDS } from "./party.js";
+import { addTreatProp, TREAT_KINDS } from "./treats.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
@@ -45,7 +47,9 @@ function faceWork(info, scene) {
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
 export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
-const TABLES = new Set(["dining_table", "tea_table", "board_game"]);
+const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
+// Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find"]);
 const SEAT_KINDS = new Set(["chair", "armchair", "sofa", ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
@@ -143,6 +147,8 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
       });
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
+    // Built there.
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -464,9 +470,7 @@ export class SceneCharacterMethods {
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
         const screen = this.furnitureGroups?.get(member.tv_id)?.group;
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
-        // Posing in a photo booth is for the camera, and the strip in hand comes before the friend.
-        const posing = ["booth_pose", "booth_heart", "booth_print"].includes(info.sharedStep);
-        const mate = peer ?? (screen || posing ? null : this.residentGroups.get(info.sharedPeer));
+        const mate = peer ?? (screen || LOOKS_AHEAD.has(info.sharedStep) ? null : this.residentGroups.get(info.sharedPeer));
         const target = mate?.group ?? screen;
         const destination = info.walk?.goal;
         const other = mate?.walk?.goal;
@@ -552,8 +556,8 @@ export class SceneCharacterMethods {
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
       const usesFurniturePose = Boolean(member.pet_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket"].includes(furniture?.kind))
-        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS].includes(furniture?.kind))
-        || (member.shared_step && furniture?.kind === "photo_booth")
+        || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS].includes(furniture?.kind))
+        || (member.shared_step && ["photo_booth", ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall

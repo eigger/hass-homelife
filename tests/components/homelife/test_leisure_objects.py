@@ -2,7 +2,9 @@
 
 import pytest
 
-from custom_components.homelife.room_snapshot import _stars_out
+from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_perception import Reading
+from custom_components.homelife.room_snapshot import _ice_cream_weather, _stars_out
 
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 
@@ -101,6 +103,9 @@ PASTIMES = {
     "sewing_machine": ["cut_cloth", "sew", "show_sewing"],
     "telescope": ["focus_scope", "stargaze", "point_star"],
     "camera": ["frame_shot", "take_photo", "check_photo"],
+    "headphone_stand": ["headphones_pick", "headphones", "headphones_groove"],
+    "blender": ["blend", "juice"],
+    "food_waste_bin": ["scrape_plate"],
 }
 
 
@@ -136,6 +141,34 @@ def test_telescope_waits_for_a_clear_night(hass):
     assert "telescope" not in _pastime_steps(hass, ("telescope", "chair"), 12)
     hass.states.async_set("weather.home", "clear-night")
     assert "telescope" in _pastime_steps(hass, ("telescope", "chair"), 21)
+
+
+def test_ice_cream_is_for_hot_rooms(hass, monkeypatch):
+    kinds = ("ice_cream_freezer", "chair")
+    readings = {}
+    monkeypatch.setattr(
+        RoomRuntime, "_room_temperature_readings", lambda self, now: readings
+    )
+    readings["home"] = Reading(29.0, "real", 0.0, True)
+    seen = _pastime_steps(hass, kinds, 12, ticks=106, who=("a",))
+    steps = [step for _, step in seen["ice_cream_freezer"]]
+    first = steps.index("pick_ice_cream")
+    assert steps[first : first + 2] == ["pick_ice_cream", "ice_cream"]
+    readings["home"] = Reading(21.0, "real", 0.0, True)
+    assert not _pastime_steps(hass, kinds, 12, ticks=106, who=("a",))
+
+
+def test_the_season_decides_without_a_thermometer():
+    old = Reading(31.0, "real", 7 * 3600.0, True)
+    for month, reading, hot in (
+        (7, None, True),
+        (12, None, False),
+        (12, old, False),
+        (7, Reading(), True),
+        (1, Reading(26.0, "real", 0.0, True), True),
+        (8, Reading(25.9, "real", 0.0, True), False),
+    ):
+        assert _ice_cream_weather(month, reading) is hot
 
 
 def test_stars_need_darkness_and_open_sky():
