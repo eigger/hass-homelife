@@ -8,7 +8,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.homelife import holidays, kimjang, pyeongsang
 from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
 
-from .test_kimjang import friends, signal
+from .test_kimjang import assert_no_second_thoughts, friends, signal
 from .test_pet_bed import TICK, _evaluate, _person, _runtime
 
 TABLE = "holiday_table0"
@@ -187,6 +187,11 @@ def test_the_home_goes_first(hass, kind, activity, step):
         views = _evaluate(runtime, now, update_plan=update)
         assert activity in {v["activity"] for v in views.values()}
         assert not steps(views)
+
+
+@BOTH
+def test_a_missed_start_stays_missed(hass, day, holiday):
+    assert_no_second_thoughts(hass, holidays.MAT, at(day))
 
 
 @pytest.mark.parametrize("kinds", [("coffee_machine", "sofa"), ("shower_booth",)])

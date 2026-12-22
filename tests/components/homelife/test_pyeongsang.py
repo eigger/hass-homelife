@@ -9,7 +9,7 @@ from custom_components.homelife import kimjang, pyeongsang
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
 
-from .test_kimjang import friends, signal
+from .test_kimjang import assert_no_second_thoughts, friends, signal
 from .test_pet_bed import TICK, _evaluate, _person, _runtime
 
 BENCH = "pyeongsang0"
@@ -156,6 +156,10 @@ def test_the_home_goes_first(hass, kind, activity, step):
         views = _evaluate(runtime, now, update_plan=update)
         assert activity in {v["activity"] for v in views.values()}
         assert not steps(views)
+
+
+def test_a_missed_start_stays_missed(hass):
+    assert_no_second_thoughts(hass, pyeongsang.MAT, at())
 
 
 @pytest.mark.parametrize("kinds", [("coffee_machine", "sofa"), ("shower_booth",)])

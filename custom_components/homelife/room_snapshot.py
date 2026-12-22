@@ -2512,12 +2512,16 @@ class SnapshotMixin:
         # One may be under way while the next is about to start, so they are kept apart.
         event = event_phase = event_key = event_run = event_mat = None
         event_wait = 0
+        # Whether this tick's plan has already found that the event does not start.
+        event_missed = False
         event_rooms = set()
         event_people = []
         last_run = getattr(self, "_event_run", None)
         if last_run and last_run["slot"] not in (slot_base, slot_base - 1):
             last_run = None
-        seen = getattr(self, "_event_seen", None) == slot_base
+        # The event the first plan of this tick reckoned with, and its key.
+        seen_slot, *held = getattr(self, "_event_seen", None) or (None,)
+        seen = seen_slot == slot_base
         for one in EVENTS:
             wait = one.START - slot_base % 53
             if not -one.LAST <= wait < 8:
@@ -2527,7 +2531,11 @@ class SnapshotMixin:
             }
             if not mats:
                 continue
-            key = self._event_key(one, now + max(wait, 0) * MOVEMENT_SECONDS)
+            if seen and wait <= 0:
+                # Neither the hour nor a new mat changes that until the next tick.
+                key = held[1] if held[0] is one else None
+            else:
+                key = self._event_key(one, now + max(wait, 0) * MOVEMENT_SECONDS)
             if key is None:
                 continue
             done = self._event_done(one, key)
@@ -2543,8 +2551,8 @@ class SnapshotMixin:
                 wait > 0
                 # A later step needs the run it continues.
                 or (wait < 0 and not run)
-                # Whether it starts is settled once, by the first plan of the tick.
-                or (seen and not shown)
+                # One given up earlier in this tick is over.
+                or (wait < 0 and seen and not shown)
                 # The tick that finished it still shows its last step.
                 or (done and not shown)
             ):
@@ -2552,6 +2560,9 @@ class SnapshotMixin:
             event, event_key, event_run = one, key, run
             event_phase = one.phase_of(slot_base)
             event_mat = mats[run["mat"]] if run else None
+            # Whether it starts is settled once, by the first plan of the tick. Later
+            # looks at the same tick still hold back what that plan held back.
+            event_missed = seen and not shown
 
         def at_ease(who) -> bool:
             """Whether no discomfort keeps somebody from the event.
@@ -2781,10 +2792,11 @@ class SnapshotMixin:
                 and at_ease(member)
             )
             at_event = bool(event_free and event_run and member.id in event_run["pair"])
-            # The tick it may start on: no coffee and no project work is begun then.
+            # The tick it may start on: no coffee and no project work is begun then,
+            # however often the tick is looked at and whether or not it has started.
             event_start = (
                 event_free
-                and not event_run
+                and not at_event
                 and event_phase == 0
                 and current_room_id in event_rooms
             )
@@ -4875,7 +4887,7 @@ class SnapshotMixin:
             elif not balls:
                 self._ball_log = None
         checkpoint(decisions, "ball_pairing", result)
-        if event_phase is not None:
+        if event_phase is not None and not event_missed:
             run = _shared_event(
                 self.apartment,
                 slot_base,
@@ -4896,7 +4908,7 @@ class SnapshotMixin:
                     self._finish_event(event, event_key, pair, event_mat.room_id, now)
             checkpoint(decisions, "shared_event", result)
         if update_plan:
-            self._event_seen = slot_base
+            self._event_seen = (slot_base, event, event_key)
         _shared_leisure(
             self.apartment,
             slot_base,
