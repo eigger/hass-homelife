@@ -62,6 +62,7 @@ _SNAPSHOT_ATTRIBUTES = (
     "current_humidity",
     "hvac_action",
     "supported_features",
+    "code_format",
 )
 
 
@@ -92,7 +93,12 @@ class LightingMixin:
         self._changed(dt_util.utcnow().timestamp())
 
     async def async_toggle_object(
-        self, target_type: str, target_id: str, *, context: Context
+        self,
+        target_type: str,
+        target_id: str,
+        *,
+        context: Context,
+        confirmed_unlock: str | None = None,
     ) -> None:
         """Toggle or actuate the Home Assistant entity linked to a diorama object."""
         entity_id = self.apartment.bindings.get(f"{target_type}:{target_id}")
@@ -102,6 +108,10 @@ class LightingMixin:
         if state is None or state.state in ("unavailable", "unknown"):
             raise HomeAssistantError("entity_unavailable")
         domain = state.domain
+        if confirmed_unlock is not None and (
+            confirmed_unlock != entity_id or domain != "lock" or state.state != "locked"
+        ):
+            raise HomeAssistantError("invalid_entity")
         if domain in ("light", "switch", "fan", "humidifier"):
             service = SERVICE_TURN_OFF if state.state == STATE_ON else SERVICE_TURN_ON
         elif domain == "media_player":
@@ -115,7 +125,16 @@ class LightingMixin:
                 "close_cover" if state.state in ("open", "opening") else "open_cover"
             )
         elif domain == "lock":
-            service = "unlock" if state.state in ("locked", "locking") else "lock"
+            if state.attributes.get("code_format") is not None:
+                raise HomeAssistantError("lock_code_required")
+            if state.state == "locked":
+                if not confirmed_unlock:
+                    raise HomeAssistantError("unlock_confirmation_required")
+                service = "unlock"
+            elif state.state == "unlocked":
+                service = "lock"
+            else:
+                raise HomeAssistantError("entity_unavailable")
         else:
             raise HomeAssistantError("invalid_entity")
         await self._async_call_bound(domain, service, entity_id, context)
@@ -307,10 +326,23 @@ class LightingMixin:
             entity_id: _light_value(self.hass.states.get(entity_id))
             for entity_id in light_entities
         }
+        self._bell_edges = {
+            key: edge
+            for key, edge in self._bell_edges.items()
+            if self.apartment.bindings.get(key) == edge[0]
+        }
         self._roles = resolve(self.hass, self.apartment)
-        self._cycles = cycles.track(self.hass,self.apartment,self._roles,self._cycles,dt_util.utcnow().timestamp())
+        self._cycles = cycles.track(
+            self.hass,
+            self.apartment,
+            self._roles,
+            self._cycles,
+            dt_util.utcnow().timestamp(),
+        )
         self._bound_entities = set(self.apartment.bindings.values()) | {
-            signal.entity_id for roles in self._roles.values() for signal in roles.values()
+            signal.entity_id
+            for roles in self._roles.values()
+            for signal in roles.values()
         }
         self._room_sensor_sources, self._area_sensor_sources = (
             self._find_sensor_sources()
@@ -416,7 +448,17 @@ class LightingMixin:
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
-        cycles.changed(self,event)
+        power_timer = cycles.changed(self, event)
+        if entity_id.startswith("binary_sensor.") and entity_id in self._bound_entities:
+            old, new = event.data["old_state"], event.data["new_state"]
+            for key, bound in self.apartment.bindings.items():
+                item = self.apartment.furniture.get(key.removeprefix("furniture:"))
+                if bound != entity_id or not item or item.kind != "doorbell":
+                    continue
+                if not new or new.state != STATE_ON:
+                    self._bell_edges.pop(key, None)
+                elif old and old.state == STATE_OFF:
+                    self._bell_edges[key] = (entity_id, new.last_changed.timestamp())
         if entity_id not in self._light_states:
             if entity_id == self._watched_weather or (
                 (
@@ -443,7 +485,11 @@ class LightingMixin:
                 self._observe_household_setpoint(event)
                 self._refresh_notices(event.time_fired.timestamp())
                 self._requests_state_changed(event.time_fired.timestamp())
-                self._throttle_publish()
+                if power_timer:
+                    # Even with no viewers, a constant wattage has no later event.
+                    self._schedule_and_publish(now)
+                else:
+                    self._throttle_publish()
             return
         old = _light_value(event.data["old_state"])
         new = _light_value(event.data["new_state"])

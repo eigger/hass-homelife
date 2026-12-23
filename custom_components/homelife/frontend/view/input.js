@@ -475,7 +475,7 @@ export class ViewInputMethods {
           this.liveEntityTarget = { type: hit.type, id: hit.id, key };
           this.updateEntityBadge();
           if (TOGGLEABLE_DOMAINS.has(binding.domain) && !["unavailable", "unknown"].includes(binding.state)) {
-            void this.request("toggle_object", { target_type: hit.type, target_id: hit.id });
+            void this.toggleBoundObject(hit.type, hit.id);
           }
         } else {
           this.liveEntityTarget = null;

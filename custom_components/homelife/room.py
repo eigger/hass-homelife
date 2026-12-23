@@ -51,6 +51,7 @@ from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP, next_routine_wake
+from .signals import DOORBELL_WINDOW, parse_timestamp
 from .world_events import HALF_HOUR, Opportunity
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,8 +128,6 @@ class RoomRuntime(
         self._resetting_world = False
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
-        self._roles = {}
-        self._cycles = {}
         self._toggling_entities: set[str] = set()
         self._watched_weather: str | None = None
         self._room_sensor_sources: SensorSources = {}
@@ -592,6 +591,21 @@ class RoomRuntime(
         if talk:
             deadline = max(now, talk.deadline)
             wake_at = min(wake_at, deadline) if wake_at else deadline
+        for key, entity_id in self.apartment.bindings.items():
+            item = self.apartment.furniture.get(key.removeprefix("furniture:"))
+            if item and item.kind == "doorbell":
+                state = self.hass.states.get(entity_id)
+                if self._ringing(key, state, now):
+                    stamp = (
+                        parse_timestamp(state.state)
+                        if state.domain == "event"
+                        else state.last_changed.timestamp()
+                    )
+                    deadline = stamp + DOORBELL_WINDOW + 1
+                    wake_at = min(wake_at, deadline) if wake_at else deadline
+        for cycle in self._cycles.values():
+            for deadline in cycle.deadlines(now):
+                wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         for deadline in (*self._request_wake_times(now), *self.events.deadlines(now)):
             wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         # Refresh the local date even in homes without additional residents.

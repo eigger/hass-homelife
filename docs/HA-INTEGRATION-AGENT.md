@@ -1,10 +1,10 @@
 # HomeLife 실제 기기 연동 구현 에이전트 지시서
 
-2026-12-22 · HA-01~15 미착수 · [설계와 완료 조건](HA-INTEGRATION-DESIGN.md) · [모션 구현 지시서](RESIDENT-ACTION-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서) · [저장소 지침](../AGENTS.md)
+2026-12-23 · HA-01~03 구현 및 독립 리뷰 반영 · 다음 HA-15 · [설계와 완료 조건](HA-INTEGRATION-DESIGN.md) · [모션 구현 지시서](RESIDENT-ACTION-AGENT.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서) · [저장소 지침](../AGENTS.md)
 
 ## 1. 복사해서 전달할 요청
 
-**1단계 · 연동 기반**
+**1단계 · 연동 기반 (완료)**
 
 > docs/HA-INTEGRATION-DESIGN.md와 docs/HA-INTEGRATION-AGENT.md를 읽고 HA-01~03을 구현해 주세요. 저장 형식은 바꾸지 말고, 완료 반응이 재시작 후 반복되지 않는지 먼저 테스트로 고정해 주세요. 머지 전 독립 리뷰를 받고 진행 기록을 갱신해 주세요.
 

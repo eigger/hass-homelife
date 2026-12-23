@@ -72,6 +72,7 @@ from .signals import (
     low_battery,
     mail_waiting,
     mailbox_usable,
+    thermostat_action,
 )
 from .sofa_ball import plan_ball
 from .world_events import Opportunity
@@ -296,10 +297,8 @@ def _ambient_due(item_id: str, now: float, activity: str) -> bool:
 # Household appliances (O-11b). A washer, dryer or dishwasher bound to its status (or power
 # switch) is only ever read. While a cycle runs a resident glances at it now and then
 # ("watch_machine", an ambient reaction: 1 turn in AMBIENT_PERIOD, so a two-hour cycle never
-# pins anyone). While the state is "end" - and only for UNLOAD_WINDOW after it became so - one
-# person (never a pet) takes the load out; a fridge whose door state is open gets one person
-# peeking in for FRIDGE_PEEK_WINDOW. Both are read from the state's ``last_changed``, so
-# nothing is saved. Unavailable, unknown or unbound appliances never react.
+# pins anyone). A witnessed completion can start one unloading turn. The fridge and
+# water purifier use the contact age instead. Neither history is persisted.
 WATCH_MACHINE = "watch_machine"
 PEEK_FRIDGE = "peek_fridge"
 UNLOAD_ACTIVITIES = {
@@ -1645,7 +1644,7 @@ class SnapshotMixin:
             if (
                 domain == "climate"
                 and value not in ("off", "cool", "fan_only", "dry")
-                and state.attributes.get("hvac_action") == "heating"
+                and thermostat_action(state)[0] == "heating"
             ):
                 return "warm_floor"
             return None
@@ -1688,6 +1687,26 @@ class SnapshotMixin:
             return "airflow"
         return None
 
+    def _contact(self, key):
+        signal = self._roles.get(key, {}).get("door")
+        entity_id = signal.entity_id if signal else self.apartment.bindings.get(key)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if (
+            state
+            and state.attributes.get("device_class") in (None, "door", "opening")
+            and door_open(state.domain, state.state)
+        ):
+            return state
+        return None
+
+    def _ringing(self, key, state, now):
+        if not doorbell_ringing(state, now):
+            return False
+        return state.domain == "event" or self._bell_edges.get(key) == (
+            state.entity_id,
+            state.last_changed.timestamp(),
+        )
+
     def _appliance_reaction(self, member, room_items, seats, now: float):
         """The read-only reaction of a resident to a bound appliance in this room, if any.
 
@@ -1699,28 +1718,28 @@ class SnapshotMixin:
         pet = member.kind in PET_KINDS
         watch = None
         for item in room_items:
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if state is None or state.state in NO_REAL_STATE:
-                continue
-            age = now - state.last_changed.timestamp()
-            if item.kind == "fridge":
+            if item.kind in ("fridge", WATER_PURIFIER):
+                state = self._contact(f"furniture:{item.id}")
                 if (
                     not pet
-                    and door_open(state.domain, state.state)
-                    and age <= FRIDGE_PEEK_WINDOW
+                    and state
+                    and 0 <= now - state.last_changed.timestamp() <= FRIDGE_PEEK_WINDOW
                     and not seats.full(item, member.id)
                 ):
+                    if item.kind == WATER_PURIFIER:
+                        # The existing exclusive drink assignment reserves this seat.
+                        return feelings.DRINK_ACTIVITY, item
                     seats.take(item, member.id, whole=True)
                     return PEEK_FRIDGE, item
                 continue
             if item.kind not in UNLOAD_ACTIVITIES:
                 continue
-            phase = cycles.current(self,f"furniture:{item.id}",now)
+            phase = cycles.current(self, f"furniture:{item.id}", now)
             if (
                 phase == DONE
                 and not pet
                 and not seats.full(item, member.id)
+                and self._cycles[f"furniture:{item.id}"].may_unload(member.id, now)
             ):
                 seats.take(item, member.id, whole=True)
                 return UNLOAD_ACTIVITIES[item.kind], item
@@ -1768,7 +1787,7 @@ class SnapshotMixin:
             state = self.hass.states.get(entity_id) if entity_id else None
             if item.kind == DOORBELL:
                 # Never faked: an unbound or silent doorbell does not ring.
-                if doorbell_ringing(state, now):
+                if self._ringing(f"furniture:{item.id}", state, now):
                     context["ring"].add(item.id)
             elif item.kind == MAILBOX:
                 if mailbox_usable(state):
@@ -2108,6 +2127,18 @@ class SnapshotMixin:
             for kind in task.furniture
         }
         return desks + [i for i in others if i.kind in wanted]
+
+    def _commit_unloading(self, plans, now):
+        if not self._cycles:
+            return
+        owners = {
+            f"furniture:{plan['furniture_id']}": plan["id"]
+            for plan in plans
+            if plan.get("activity") == UNLOAD_ACTIVITIES.get(plan.get("furniture_kind"))
+            and plan.get("furniture_id")
+        }
+        for key, cycle in self._cycles.items():
+            cycle.commit(owners.get(key), now)
 
     def _plan_residents(self, now: float) -> list[dict[str, Any]]:
         """Update deterministic resident activity plans without building a snapshot."""
@@ -5805,9 +5836,17 @@ class SnapshotMixin:
                 "temperature": attributes.get("temperature"),
             }
             if key in self._cycles:
-                enriched_bindings[key]["appliance_phase"] = cycles.current(self,key,now)
+                enriched_bindings[key]["appliance_phase"] = cycles.current(
+                    self, key, now
+                )
             roles = self._roles.get(key, {})
-            extra = sorted({role for role, signal in roles.items() if signal.entity_id != entity_id})
+            extra = sorted(
+                {
+                    role
+                    for role, signal in roles.items()
+                    if signal.entity_id != entity_id
+                }
+            )
             if extra:
                 enriched_bindings[key]["read_roles"] = extra
             if domain == LIGHT_DOMAIN:
@@ -5816,6 +5855,20 @@ class SnapshotMixin:
                 )
             if domain == "climate":
                 enriched_bindings[key]["hvac_action"] = attributes.get("hvac_action")
+            item = self.apartment.furniture.get(key.removeprefix("furniture:"))
+            if domain == "lock":
+                enriched_bindings[key]["code_required"] = (
+                    attributes.get("code_format") is not None
+                )
+            if item and item.kind == "thermostat" and entity and domain == "climate":
+                action, inferred = thermostat_action(entity)
+                enriched_bindings[key].update(
+                    hvac_action=action, heating_inferred=inferred
+                )
+            if item and item.kind == DOORBELL:
+                enriched_bindings[key]["ringing"] = self._ringing(key, entity, now)
+            if item and item.kind in ("fridge", WATER_PURIFIER):
+                enriched_bindings[key]["door_open"] = self._contact(key) is not None
             if domain == "vacuum":
                 # What the robot is doing, and how long ago that began (the scene places the
                 # robot along its path by it, so a reload shows about the same spot).

@@ -37,11 +37,11 @@ RUNNING_STATES = frozenset(
 # Only known platform values qualify. Unknown platforms use the common subset.
 PHASES = {
     "lg_thinq": (RUNNING_STATES | {"soaking"}, {"end"}, {"pause"}, {"error"}),
-    "smartthings": ({"run"}, {"finish","finished"}, {"pause"}, set()),
+    "smartthings": ({"run"}, {"finish", "finished"}, {"pause"}, set()),
     "home_connect": ({"run"}, {"finished"}, {"pause"}, {"error"}),
-    "miele": ({"in_use","rinse_hold"}, {"program_ended"}, {"pause"}, {"failure"}),
+    "miele": ({"in_use", "rinse_hold"}, {"program_ended"}, {"pause"}, {"failure"}),
 }
-COMMON = ({"running","run"}, {"end","finished"}, set(), set())
+COMMON = ({"running", "run"}, {"end", "finished"}, set(), set())
 
 # A robot vacuum's ``vacuum.*`` state. Only a state that clearly says what the robot is
 # doing is classified; anything else (unavailable, unknown, a word nobody has heard of) is ``None``.
@@ -76,7 +76,9 @@ def appliance_phase(domain: str, value: str, platform: str = "") -> str | None:
     if domain == "switch":
         return RUNNING if value == STATE_ON else None
     if domain == "sensor":
-        for phase, states in zip((RUNNING, DONE, "paused", ERROR), PHASES.get(platform, COMMON), strict=True):
+        for phase, states in zip(
+            (RUNNING, DONE, "paused", ERROR), PHASES.get(platform, COMMON), strict=True
+        ):
             if value in states:
                 return phase
     return None
@@ -128,10 +130,13 @@ def vacuum_mopping(hass: HomeAssistant, entity_id: str, roles=None) -> bool:
     """Read only the cached mop sensors on the vacuum's device."""
     if roles is None:
         from .device_roles import Signal, choose, mop_role, siblings
+
         candidates = {}
         for entry in siblings(er.async_get(hass), entity_id):
             if role := mop_role(entry):
-                candidates.setdefault(role, {})[entry.entity_id] = Signal(entry.entity_id, entry.platform)
+                candidates.setdefault(role, {})[entry.entity_id] = Signal(
+                    entry.entity_id, entry.platform
+                )
         roles = choose(candidates, entity_id)
     for role in ("mop", "intensity"):
         if role not in roles:
@@ -139,7 +144,9 @@ def vacuum_mopping(hass: HomeAssistant, entity_id: str, roles=None) -> bool:
         state = hass.states.get(roles[role].entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             continue
-        if (role == "mop" and state.state == STATE_ON) or (role == "intensity" and state.state not in ("off", "none")):
+        if (role == "mop" and state.state == STATE_ON) or (
+            role == "intensity" and state.state not in ("off", "none")
+        ):
             return True
     return False
 

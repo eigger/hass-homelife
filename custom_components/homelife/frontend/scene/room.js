@@ -933,7 +933,7 @@ export class SceneRoomMethods {
         // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
         applyAppliancePhase(target, binding?.appliance_phase);
       } else if (target.kind === "fridge") {
-        if (target.glow) target.glow.visible = Boolean(binding && doorOpen(binding.domain, binding.state));
+        if (target.glow) target.glow.visible = binding?.door_open ?? doorOpen(binding?.domain, binding?.state);
       } else if (target.kind === "floor_lamp" || target.kind === "practical_lamp") {
         if (target.outerShadeMat) {
           target.outerShadeMat.color.set(effectiveLit ? "#fff3db" : "#d9d2c5");

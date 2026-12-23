@@ -4301,7 +4301,7 @@ test("appliances open for the hands, stay shut while they run and are watched", 
         const world = window.fixture.state.apartment;
         world.furniture = [{ id: "machine", room_id: "home", kind, x: 50, y: 30 }];
         world.furniture_sizes[kind] = size;
-        world.bindings = state ? { "furniture:machine": { entity_id: "sensor.machine", domain: "sensor", name: "Machine", state } } : {};
+        world.bindings = state ? { "furniture:machine": { entity_id: "sensor.machine", domain: "sensor", name: "Machine", state, appliance_phase: state === "end" ? "done" : state } } : {};
         world.residents = [{ id, name: "Dae", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
           furniture_id: "machine", furniture_kind: kind, x: 50, y: 56, player: { bond: 0, can_interact: true } }];
         window.fixture.publish();
@@ -6648,6 +6648,53 @@ test("blocked purifier and toilet show a sip or a wait, and a fresh basin view w
       return [before, visible(), visible()];
     });
     assert.deepEqual(hidden, [false, false, false]);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("appliance phases reach panel and card and unlocking requires confirmation", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture = [{ id: "machine", kind: "washer", room_id: "home", x: 50, y: 50 }];
+      world.furniture_sizes.washer = [22,22];
+      world.bindings["furniture:machine"] = { entity_id: "switch.a", name: "Machine", domain: "switch", state: "on" };
+    });
+    for (const [phase, color] of [[null, "89949e"], ["running", "8ff2be"], ["done", "ffd27a"]]) {
+      await page.evaluate((phase) => {
+        window.fixture.state.apartment.bindings["furniture:machine"].appliance_phase = phase;
+        window.fixture.publish();
+      }, phase);
+      await page.waitForFunction((color) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) =>
+        renderer.furnitureLiveTargets.get("machine")?.target.ledMat?.color.getHexString() === color), color);
+    }
+    await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.world.bindings["opening:front"] = { entity_id: "lock.a", name: "Front", domain: "lock", state: "locked" };
+      void view.toggleBoundObject("opening", "front");
+    });
+    const panel = page.locator("homelife-panel");
+    await panel.locator(".confirm-dialog[open]").waitFor();
+    assert.equal((await windowCalls(page, "homelife/toggle_object")).length, 0);
+    await page.keyboard.press("Escape");
+    await panel.locator(".confirm-dialog[open]").waitFor({ state: "hidden" });
+    await page.evaluate(() => { void document.querySelector("homelife-panel").diorama.toggleBoundObject("opening", "front"); });
+    await panel.locator(".confirm-dialog-ok").click();
+    await page.waitForFunction(() => window.fixture.calls.some((call) => call.type === "homelife/toggle_object"));
+    const calls = await windowCalls(page, "homelife/toggle_object");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].confirmed_unlock, "lock.a");
+    assert.deepEqual(errors, []);
   } finally {
     await browser.close();
     await new Promise(done => server.close(done));

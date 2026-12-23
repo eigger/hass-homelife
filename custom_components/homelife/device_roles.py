@@ -7,12 +7,22 @@ from homeassistant.helpers import entity_registry as er
 MACHINES = {"washer", "dryer", "dishwasher"}
 ROLES = {
     **{kind: {"phase", "job", "complete", "power"} for kind in MACHINES},
-    "fridge": {"door"}, "water_purifier": {"door"}, "battery_box": {"battery"},
-    "plant": {"moisture"}, "planter_box": {"moisture"},
-    "air_purifier": {"pm25", "co2"}, "robot_vacuum": {"mop", "intensity"},
+    "fridge": {"door"},
+    "water_purifier": {"door"},
+    "battery_box": {"battery"},
+    "plant": {"moisture"},
+    "planter_box": {"moisture"},
+    "air_purifier": {"pm25", "co2"},
+    "robot_vacuum": {"mop", "intensity"},
 }
 ROLES["washer"].add("door")
-CLASSES = {"power": "power", "battery": "battery", "moisture": "moisture", "pm25": "pm25", "carbon_dioxide": "co2"}
+CLASSES = {
+    "power": "power",
+    "battery": "battery",
+    "moisture": "moisture",
+    "pm25": "pm25",
+    "carbon_dioxide": "co2",
+}
 
 
 @dataclass(frozen=True)
@@ -38,17 +48,29 @@ def classify(domain, device_class, key, options, kind, direct):
         return None
     if key == f"{kind}_job_state":
         return "job"
-    if key in ("current_state", "current_status", "operation_state", "status", f"{kind}_machine_state"):
+    if key in (
+        "current_state",
+        "current_status",
+        "operation_state",
+        "status",
+        f"{kind}_machine_state",
+    ):
         return "phase"
-    if direct or (device_class == "enum" and set(options or ()) & {"running", "run", "in_use"}):
+    if (direct and not options and not key) or (
+        device_class == "enum"
+        and any(value in (options or ()) for value in ("running", "run", "in_use"))
+    ):
         return "phase"
     return None
 
 
 def choose(candidates, bound):
     """A direct match wins. Never guess between indistinguishable siblings."""
-    return {role: values[bound] if bound in values else next(iter(values.values()))
-            for role, values in candidates.items() if bound in values or len(values) == 1}
+    return {
+        role: values[bound] if bound in values else next(iter(values.values()))
+        for role, values in candidates.items()
+        if bound in values or len(values) == 1
+    }
 
 
 def siblings(registry, entity_id):
@@ -89,11 +111,24 @@ def resolve(hass, apartment):
             else:
                 state = hass.states.get(eid)
                 attrs = state.attributes if state else {}
-                cls = attrs.get("device_class") or (other and (other.device_class or other.original_device_class))
-                options = attrs.get("options") or (other and (other.capabilities or {}).get("options"))
-                role = classify(domain, cls, other and other.translation_key, options, item.kind, eid == bound)
+                cls = attrs.get("device_class") or (
+                    other and (other.device_class or other.original_device_class)
+                )
+                options = attrs.get("options") or (
+                    other and (other.capabilities or {}).get("options")
+                )
+                role = classify(
+                    domain,
+                    cls,
+                    other and other.translation_key,
+                    options,
+                    item.kind,
+                    eid == bound,
+                )
             if role in ROLES[item.kind]:
-                candidates.setdefault(role, {})[eid] = Signal(eid, other.platform if other else "")
+                candidates.setdefault(role, {})[eid] = Signal(
+                    eid, other.platform if other else ""
+                )
         if roles := choose(candidates, bound):
             result[binding] = roles
     return result

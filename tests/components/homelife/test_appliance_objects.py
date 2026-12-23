@@ -96,7 +96,9 @@ DISHWASHER_OPTIONS = {
 )
 def test_lg_status_options_map_to_a_phase(options):
     for state, phase in options.items():
-        assert appliance_phase("sensor", state) == phase, state
+        assert appliance_phase("sensor", state, "lg_thinq") == (
+            {"pause": "paused", "error": "error"}.get(state, phase)
+        ), state
     # Case and stray spaces do not matter.
     assert appliance_phase("sensor", " Running ") == "running"
 
@@ -148,6 +150,15 @@ def _scene(hass, monkeypatch, items, residents=None, bind=None):
         hass.states.async_set(
             entity, state, rest[0] if rest else {}, timestamp=NOON - age
         )
+    # Model a previously witnessed transition, not a cold start at end.
+    from custom_components.homelife.cycles import Cycle
+
+    for item_id, (entity, value, age, *_) in (bind or {}).items():
+        if entity.startswith("sensor."):
+            cycle = runtime._cycles[f"furniture:{item_id}"] = Cycle()
+            if value == "end":
+                cycle.reading(NOON - age - 1, "running")
+            cycle.reading(NOON - age, appliance_phase("sensor", value, "lg_thinq"))
     return runtime
 
 
