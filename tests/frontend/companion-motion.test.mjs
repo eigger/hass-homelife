@@ -219,3 +219,18 @@ test("a change between two feelings is blended", () => {
     }
   }
 });
+
+test("HA-15 pet gestures move, hold a still pose and release every joint", () => {
+  for (const kind of PETS) {
+    const rig = resident(kind);
+    const rest = looks(act(rig, "rest", null));
+    for (const activity of ["pet_breeze", "pet_bask", "pet_watch_tv", "pet_groove", "watch_cover", "device_start"]) {
+      const still = looks(act(rig, activity, null));
+      assert.ok(furthest(still, rest) > 0.1, activity);
+      assert.deepEqual(looks(act(rig, activity, 13, {motion: false})), still);
+      const start = joints(act(rig, activity, 0));
+      assert.ok([0.25, 1, 2.5, 3].some(t => furthest(start, joints(act(rig, activity, t))) > 0.1), activity);
+      assert.deepEqual(looks(act(rig, "rest", null)), rest, activity);
+    }
+  }
+});

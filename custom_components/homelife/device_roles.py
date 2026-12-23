@@ -5,8 +5,14 @@ from dataclasses import dataclass
 from homeassistant.helpers import entity_registry as er
 
 MACHINES = {"washer", "dryer", "dishwasher"}
+COOKERS = {"oven", "microwave", "rice_cooker", "induction"}
+BREWERS = COOKERS | {"coffee_machine"}
 ROLES = {
-    **{kind: {"phase", "job", "complete", "power"} for kind in MACHINES},
+    **{kind: {"phase", "power", "switch"} for kind in BREWERS},
+    **{
+        kind: {"phase", "job", "complete", "power", "remaining", "finish"}
+        for kind in MACHINES
+    },
     "fridge": {"door"},
     "water_purifier": {"door"},
     "battery_box": {"battery"},
@@ -33,6 +39,8 @@ class Signal:
 
 def classify(domain, device_class, key, options, kind, direct):
     """Never infer a role from the friendly name or editable entity id."""
+    if direct and domain == "switch" and kind in BREWERS:
+        return "switch"
     if domain == "binary_sensor":
         if device_class in ("door", "opening") or (direct and not device_class):
             return "door"
@@ -42,6 +50,16 @@ def classify(domain, device_class, key, options, kind, direct):
         return "complete"
     if domain != "sensor":
         return None
+    # HA 2026.9.3 / 2026.10.4: LG ThinQ, Miele, SmartThings, Home Connect.
+    if device_class == "duration" and key == "remaining_time":
+        return "remaining"
+    if device_class == "timestamp" and key in (
+        "remain",
+        "completion_time",
+        "program_finish_time",
+        "finish",
+    ):
+        return "finish"
     if device_class in CLASSES:
         return CLASSES[device_class]
     if device_class not in (None, "enum"):

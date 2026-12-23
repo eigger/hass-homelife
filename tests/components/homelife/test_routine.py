@@ -117,6 +117,12 @@ def test_needs_do_not_depend_on_snapshot_frequency():
     )
 
 
+def _due(item, act, start=43200):
+    from custom_components.homelife.room_snapshot import _ambient_due
+
+    return next(t for t in range(start, start + 880, 110) if _ambient_due(item, t, act))
+
+
 def test_environment_and_shared_target_positions(hass, monkeypatch):
     """Comfort, darkness and TV remain meaningful around routines."""
     from custom_components.homelife.apartment import Furniture
@@ -151,8 +157,8 @@ def test_environment_and_shared_target_positions(hass, monkeypatch):
     runtime.apartment.furniture = {"tv": Furniture("tv", "home", "tv", 50, 50)}
     runtime.apartment.bindings = {"furniture:tv": "media_player.tv"}
     hass.states.async_set("media_player.tv", "playing")
-    tv = runtime._resident_members_snapshot(now, {"home"})[0]
-    assert (tv["activity"], tv["furniture_id"], tv["y"]) == ("tv", "tv", 68)
+    tv = runtime._resident_members_snapshot(_due("tv", "tv", now), {"home"})[0]
+    assert (tv["activity"], tv["furniture_id"], tv["y"]) == ("pet_watch_tv", "tv", 68)
     runtime.apartment.furniture = {"seat": Furniture("seat", "home", "chair", 50, 50)}
     assert runtime._resident_members_snapshot(now, {"home"})[0]["activity"] == "sit"
 
@@ -288,20 +294,22 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
     )
 
     for entity, active, expected in (
-        ("media_player.music", "playing", "music"),
+        ("media_player.music", "playing", "pet_groove"),
         ("vacuum.robot", "cleaning", "vacuum"),
-        ("fan.fan", "on", "airflow"),
+        ("fan.fan", "on", "pet_breeze"),
     ):
         runtime.apartment.bindings = {"furniture:object": entity}
         hass.states.async_set(entity, active)
+        now = _due(
+            "object",
+            {"pet_groove": "music", "pet_breeze": "airflow"}.get(expected, expected),
+        )
         assert (
-            runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
-            == expected
+            runtime._resident_members_snapshot(now, {"home"})[0]["activity"] == expected
         )
         hass.states.async_set(entity, "unavailable")
         assert (
-            runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
-            != expected
+            runtime._resident_members_snapshot(now, {"home"})[0]["activity"] != expected
         )
 
     runtime.apartment.bindings = {"furniture:object": "climate.ac"}
@@ -311,7 +319,9 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
     )
     runtime.apartment.bindings = {"opening:window": "binary_sensor.window"}
     hass.states.async_set("binary_sensor.window", "on", {"device_class": "window"})
-    resident = runtime._resident_members_snapshot(43200, {"home"})[0]
+    resident = runtime._resident_members_snapshot(
+        _due("window", "fresh_air"), {"home"}
+    )[0]
     assert (resident["activity"], resident["opening_id"]) == ("fresh_air", "window")
     assert (resident["x"], resident["y"]) == (100 - 100 * 0.55 / 3, 50)
     hass.states.async_set("binary_sensor.window", "off", {"device_class": "window"})
@@ -327,7 +337,9 @@ def test_resident_device_reactions_are_room_local_and_read_only(hass, monkeypatc
     runtime.apartment.bindings = {"opening:window": "cover.window"}
     hass.states.async_set("cover.window", "open")
     assert (
-        runtime._resident_members_snapshot(43200, {"home"})[0]["activity"]
+        runtime._resident_members_snapshot(_due("window", "fresh_air"), {"home"})[0][
+            "activity"
+        ]
         == "fresh_air"
     )
     hass.states.async_set("cover.window", "closed")
@@ -905,7 +917,9 @@ def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):
         "a": ResidentMember("a", "A", "person_casual", "home", affinity={"b": 4000}),
         "b": ResidentMember("b", "B", "cat", "home", energy=10, affinity={"a": 4000}),
     }
-    viewer, sleeper = runtime._evaluate_residents(43200, {"home"}, update_plan=False)
+    viewer, sleeper = runtime._evaluate_residents(
+        _due("tv", "tv"), {"home"}, update_plan=False
+    )
     assert (viewer["activity"], viewer["furniture_id"], viewer["tv_id"]) == (
         "tv",
         "sofa",
@@ -939,7 +953,7 @@ def test_meal_uses_free_kitchen_stations_in_order(hass):
     ]
 
 
-def test_climate_airflow_is_intermittent_but_fan_is_not(hass):
+def test_climate_and_fan_airflow_are_intermittent(hass):
     from custom_components.homelife.apartment import Furniture
     from custom_components.homelife.room import RoomRuntime
 
@@ -953,4 +967,10 @@ def test_climate_airflow_is_intermittent_but_fan_is_not(hass):
     assert 0 < sum(r is not None for r in reactions) < 8
     runtime.apartment.bindings = {"furniture:ac": "fan.fan"}
     hass.states.async_set("fan.fan", "on")
-    assert all(runtime._resident_device_reaction([item], [], t * 110) for t in range(8))
+    assert (
+        sum(
+            runtime._resident_device_reaction([item], [], t * 110) is not None
+            for t in range(8)
+        )
+        == 2
+    )

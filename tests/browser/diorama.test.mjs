@@ -6848,3 +6848,83 @@ test("appliance phases reach panel and card and unlocking requires confirmation"
     await new Promise(done => server.close(done));
   }
 });
+
+test("HA-15 device transitions, pet poses and dancing on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    for (const [kind, human, animal] of [
+      ["oven", "device_start", "device_start"], ["oven", "wait_cooking", "pet_breeze"],
+      ["oven", "cooking_done", "pet_bask"], ["washer", "await_finish", "pet_watch_tv"],
+      ["coffee_machine", "smell_coffee", "pet_groove"], ["humidifier", "enjoy_mist", "pet_breeze"],
+      ["curtain", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
+      ["turntable", "rest", "rest"],
+    ]) {
+      await page.evaluate(([kind, human, animal]) => {
+        const world = window.fixture.state.apartment;
+        const petUnit = { pet_breeze: "fan", pet_bask: "heater", pet_watch_tv: "tv", pet_groove: "turntable" }[animal] ?? kind;
+        world.furniture = [{ id: "unit", room_id: "home", kind, x: 50, y: 22 }];
+        if (petUnit !== kind) world.furniture.push({ id: "second", room_id: "home", kind: petUnit, x: 80, y: 22 });
+        for (const item of world.furniture) world.furniture_sizes[item.kind] ??= [16, 14];
+        world.residents = ["a", "b", "pet"].map((id, i) => ({
+          id, name: id, kind: i === 2 ? "cat" : "person_casual", color: "#99cbe4",
+          activity: i === 2 ? animal : human, current_room_id: "home", x: [41, 59, 77][i], y: 57,
+          dance_peer_id: human === "dance_together" && i < 2 ? (i ? "a" : "b") : null,
+          furniture_id: human === "rest" ? null : i === 2 && petUnit !== kind ? "second" : "unit",
+          furniture_kind: human === "rest" ? null : i === 2 ? petUnit : kind,
+          tv_id: i === 2 && petUnit === "tv" ? "second" : null,
+          shade_eyes: human === "watch_cover" && i < 2,
+          player: { bond: 0, can_interact: true },
+        }));
+        window.views15 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+        window.fixture.publish();
+      }, [kind, human, animal]);
+      await page.waitForFunction(([human, animal]) => window.views15().every(r => ["a", "b", "pet"].every(id => {
+        const v = r?.residentGroups.get(id);
+        return v?.activity === (id === "pet" ? animal : human) && !v.walk && !v.arrivalTurning && !v.arrivalPose;
+      })), [human, animal]);
+      const results = await page.evaluate(() => window.views15().map(r => {
+        r.viewerGreeting = null;
+        r.noticeViewer = () => true;
+        const [a,b,p] = ["a","b","pet"].map(id => r.residentGroups.get(id).group.userData.rig);
+        const sample = t => {
+          r.render(t, 0.016, true);
+          return [a.spine, a.head, ...a.arms, ...a.elbows, p.petPose.head, p.petPose.body].flatMap(v => [v.rotation.x,v.rotation.y,v.rotation.z]);
+        };
+        r.render(80000, 0, false);
+        // Drive the pair clock from the same instant regardless of page load speed.
+        const lead = r.residentGroups.get("a");
+        if (lead.dancePeer) lead.danceStart = 80;
+        const poses = [80200, 80900, 81600, 82700, 83900].map(sample);
+        const pos = hand => hand.getWorldPosition(hand.position.clone());
+        const gap = Math.max(...a.hands.map((hand, i) => pos(hand).distanceTo(pos(b.hands[1-i]))));
+        const unit = r.furnitureGroups.get("unit").group;
+        const toward = unit.position.clone().sub(lead.group.position);
+        const facing = Math.cos(lead.group.rotation.y - Math.atan2(toward.x, toward.z));
+        const clearance = Math.min(...[a.head, ...a.hands].map(part => {
+          const point = unit.worldToLocal(pos(part));
+          return Math.hypot(point.x, point.z);
+        }));
+        return { poses, gap, facing, clearance };
+      }));
+      for (const {poses, gap, facing, clearance} of results) {
+        assert.ok(poses.flat().every(Number.isFinite));
+        if (human === "dance_together") assert.ok(gap < 0.055, String(gap));
+        else if (human !== "rest") assert.ok(facing > 0.9 && clearance > 0.25, JSON.stringify({human, facing, clearance}));
+        if (human !== "rest") for (const [lo, hi] of [[0,18],[18,24]]) {
+          assert.ok(poses.some(p => p.slice(lo,hi).some((x,i) => Math.abs(x - poses[0][lo+i]) > 0.04)), human + "/" + animal);
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

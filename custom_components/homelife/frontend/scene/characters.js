@@ -487,6 +487,8 @@ export class SceneCharacterMethods {
           if (work.id && work.author === member.id && Number.isFinite(work.created_at) &&
               work.created_at <= room.event_time && (!info.work || work.created_at > info.work.created_at)) info.work = work;
         }
+        rig.shadeEyes = member.shade_eyes ?? false;
+        info.dancePeer = member.dance_peer_id ?? null;
         info.socialPeer = member.social_peer_id ?? null;
         // Someone at the same table or board is company too, without being a conversation.
         info.sharedPeer = info.sharedStep ? member.shared_peer_id ?? null : null;
@@ -497,6 +499,10 @@ export class SceneCharacterMethods {
         rig.speakerOffset = member.id < member.social_peer_id ? 0 : Math.PI;
         const screen = this.furnitureGroups?.get(member.tv_id)?.group;
         rig.tvScreen = screen?.userData.tvCenter ? screen : null;
+        if (member.activity === "pet_watch_tv" && screen && !info.walk) {
+          info.finalRotation = Math.atan2(screen.position.x - info.group.position.x, screen.position.z - info.group.position.z);
+          info.group.rotation.y = info.finalRotation;
+        }
         const mate = peer ?? (screen || LOOKS_AHEAD.has(info.sharedStep) ? null : this.residentGroups.get(info.sharedPeer));
         const target = mate?.group ?? screen;
         const destination = settlesAt(info);
@@ -509,6 +515,7 @@ export class SceneCharacterMethods {
       }
     };
     this.routingWorld = world;
+    this.routingLamp = room.lamp;
     if (!changes.length) return updateGaze();
     const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
     const { cx, cz } = this.worldOrigin;
@@ -551,7 +558,7 @@ export class SceneCharacterMethods {
       // The nap on the bench or in the hammock is only one to look at: the server plans it as rest.
       const benchNap = (member.shared_step === "pyeongsang_nap" && furniture?.kind === "pyeongsang")
         || (["hammock_sway", "hammock_nap"].includes(member.shared_step) && furniture?.kind === HAMMOCK);
-      const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
+      const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
@@ -950,6 +957,7 @@ export class SceneCharacterMethods {
       built.departPose = built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
       built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
+      built.danceOrigin = null;
       built.finalRotation = yaw;
       const angle = model?.userData.viewYaw;
       const working = route && angle && !seated && (

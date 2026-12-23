@@ -193,13 +193,19 @@ def test_due_remote_wash_does_not_divert_for_device_override(hass, override_room
     fan = runtime.apartment.furniture[
         f"{override_room}_fan{0 if override_room == 'bedroom' else 1}"
     ]
+    from custom_components.homelife import device_reactions
+
+    from .test_device_reactions import transition
+
     runtime.apartment.bindings[f"furniture:{fan.id}"] = "fan.test"
-    hass.states.async_set("fan.test", "on")
+    device_reactions.refresh(runtime)
+    hass.states.async_set("fan.test", "off")
+    transition(runtime, "fan.test", "on", now)
     view = _evaluate(runtime, now, lit=("bedroom", "bathroom"), update_plan=True)["a"]
     assert view["current_room_id"] == "bedroom"
     assert view["wash_step"] is None
     if override_room == "bedroom":
-        assert view["activity"] == "airflow"
+        assert view["activity"] == "device_start"
 
 
 def test_due_wash_uses_next_remote_basin_if_first_is_preempted(hass):

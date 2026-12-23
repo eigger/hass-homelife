@@ -146,7 +146,13 @@ async def test_what_is_more_pressing_goes_first(hass, monkeypatch, reason):
         await _ring(runtime, now)
     else:
         runtime.apartment.bindings["furniture:tv2"] = "media_player.tv"
-        hass.states.async_set("media_player.tv", "playing")
+        from custom_components.homelife import device_reactions
+
+        from .test_device_reactions import transition
+
+        device_reactions.refresh(runtime)
+        hass.states.async_set("media_player.tv", "off")
+        transition(runtime, "media_player.tv", "playing", now)
     view = _tick(runtime, now)["a"]
     assert view["household_step"] is None, view["activity"]
     assert _open(runtime, now) == [True]

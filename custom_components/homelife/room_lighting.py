@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import cycles, safety
+from . import cycles, device_reactions, safety
 from .apartment import (
     CeilingLight,
 )
@@ -332,6 +332,7 @@ class LightingMixin:
             if self.apartment.bindings.get(key) == edge[0]
         }
         self._roles = resolve(self.hass, self.apartment)
+        device_reactions.refresh(self)
         self._cycles = cycles.track(
             self.hass,
             self.apartment,
@@ -448,6 +449,7 @@ class LightingMixin:
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
+        device_reactions.changed(self, event)
         power_timer = cycles.changed(self, event)
         if entity_id.startswith("binary_sensor.") and entity_id in self._bound_entities:
             old, new = event.data["old_state"], event.data["new_state"]

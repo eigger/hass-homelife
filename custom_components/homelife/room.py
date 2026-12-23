@@ -603,6 +603,10 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
+        for edge in self._device_edges.values():
+            if edge.action and edge.until > now:
+                deadline = edge.since if edge.since > now else edge.until
+                wake_at = min(wake_at, deadline) if wake_at else deadline
         for cycle in self._cycles.values():
             for deadline in cycle.deadlines(now):
                 wake_at = min(wake_at, deadline) if wake_at is not None else deadline

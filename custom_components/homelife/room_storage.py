@@ -76,6 +76,10 @@ class StorageMixin:
         """Initialize the layout and the state owned by this world."""
         self._roles = {}
         self._cycles = {}
+        self._device_edges = {}
+        self._device_recent = {}
+        self._device_positions = {}
+        self._device_starts = {}
         self._bell_edges = {}
         self._activity_turns = {}
         self._activity_input = (None, {}, None)

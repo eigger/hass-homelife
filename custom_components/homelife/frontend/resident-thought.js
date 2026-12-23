@@ -189,6 +189,7 @@ export function residentThought(member) {
   if (member.activity === "coffee") return member.coffee_stage === "sip" ? "coffee_sip" : "coffee_brew";
   if (member.activity === "mirror") return member.mirror_step ? `mirror_${member.mirror_step}` : "mirror_brush";
   if (member.activity === "wash") return member.wash_step ? `wash_${member.wash_step}` : "wash_hands";
+  if (["device_start", "cooking_done", "await_finish", "wait_cooking", "smell_coffee", "enjoy_mist", "dance_together", "watch_cover", "pet_breeze", "pet_bask", "pet_watch_tv", "pet_groove"].includes(member.activity)) return member.activity;
   if (member.activity === "music") return "music";
   if (member.activity === "vacuum") return "vacuum";
   if (member.activity === "airflow") return "airflow";

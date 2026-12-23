@@ -237,8 +237,7 @@ def test_ambient_reactions_show_only_in_a_share_of_the_time(hass, monkeypatch):
         for act in ("fresh_air", "warm_floor")
     }
     assert shown == {"fresh_air": 50, "warm_floor": 100}
-    # A fan the residents chose to sit by is not ambient: it always reacts.
-    assert all(_ambient_due("obj", NOON + t * 110, "airflow") for t in turns)
+    assert sum(_ambient_due("obj", NOON + t * 110, "airflow") for t in turns) == 100
 
 
 @pytest.mark.parametrize(
@@ -287,7 +286,7 @@ def test_heat_only_climate_warms_the_floor_and_a_cooling_ac_blows_air(
     view = _react(
         hass, monkeypatch, "rug", "climate.floor", "heat", KOCOM, residents=[cat]
     )
-    assert view["activity"] == "warm_floor"
+    assert view["activity"] == "pet_bask"
     assert (
         _react(hass, monkeypatch, "air_conditioner", "climate.ac", "cool", SYSTEM_AC)[
             "activity"
