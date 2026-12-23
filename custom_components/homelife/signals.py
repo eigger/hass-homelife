@@ -43,13 +43,14 @@ def parse_timestamp(value: Any) -> float | None:
 def doorbell_ringing(state: Any, now: float) -> bool:
     """Whether a bound entity says the doorbell rang within DOORBELL_WINDOW.
 
-    Only a ``device_class: doorbell`` entity is a doorbell. An ``event`` entity keeps the time
+    A directly bound binary contact may lack a class. An ``event`` entity keeps the time
     of its last event as its state; a ``binary_sensor`` is ringing since it last turned ``on``.
     Other event entities (a phone app's door or presence events) say nothing about a doorbell.
     """
     if state is None or state.state in NO_REAL_STATE:
         return False
-    if state.attributes.get("device_class") != "doorbell":
+    cls = state.attributes.get("device_class")
+    if cls != "doorbell" and not (state.domain == "binary_sensor" and cls is None):
         return False
     if state.domain == "event":
         stamp = parse_timestamp(state.state)
@@ -152,3 +153,17 @@ __all__ = [
     "mailbox_usable",
     "parse_timestamp",
 ]
+
+
+def thermostat_action(state):
+    """Reported actions always win. Infer heating only from finite temperatures."""
+    attrs = state.attributes
+    if "hvac_action" in attrs or state.state != "heat":
+        return attrs.get("hvac_action"), False
+    current, target = attrs.get("current_temperature"), attrs.get("temperature")
+    if (
+        all(type(v) in (int, float) and math.isfinite(v) for v in (current, target))
+        and current < target
+    ):
+        return "heating", True
+    return None, False

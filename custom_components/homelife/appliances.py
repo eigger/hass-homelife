@@ -1,12 +1,4 @@
-"""What a bound household appliance is doing, read from its state (never controlled).
-
-LG ThinQ washers, dryers and dishwashers expose ``sensor.*_current_status`` (a
-``device_class: enum``) and a ``switch.*_power``. Either may be bound to the object.
-The classification is deliberately conservative: only a state that clearly means "a
-cycle is in progress" is ``running`` and only ``end`` is ``done``; anything else
-(``power_off``, ``initial``, ``reserved``, ``pause``, ``cancel``, ``error``,
-``power_fail``, unavailable, unknown or a word nobody has heard of) is ``None``.
-"""
+"""Read-only interpretation of appliance sensors and vacuum capabilities."""
 
 from collections.abc import Mapping
 
@@ -42,7 +34,14 @@ RUNNING_STATES = frozenset(
         "add_drain",
     }
 )
-DONE_STATES = frozenset({"end"})
+# Only known platform values qualify. Unknown platforms use the common subset.
+PHASES = {
+    "lg_thinq": (RUNNING_STATES | {"soaking"}, {"end"}, {"pause"}, {"error"}),
+    "smartthings": ({"run"}, {"finish", "finished"}, {"pause"}, set()),
+    "home_connect": ({"run"}, {"finished"}, {"pause"}, {"error"}),
+    "miele": ({"in_use", "rinse_hold"}, {"program_ended"}, {"pause"}, {"failure"}),
+}
+COMMON = ({"running", "run"}, {"end", "finished"}, set(), set())
 
 # A robot vacuum's ``vacuum.*`` state. Only a state that clearly says what the robot is
 # doing is classified; anything else (unavailable, unknown, a word nobody has heard of) is ``None``.
@@ -71,16 +70,17 @@ UNLOAD_WINDOW = 10 * 60.0
 FRIDGE_PEEK_WINDOW = 5 * 60.0
 
 
-def appliance_phase(domain: str, value: str) -> str | None:
-    """``running``, ``done`` or ``None`` for a bound appliance state."""
+def appliance_phase(domain: str, value: str, platform: str = "") -> str | None:
+    """Classify a reading. A done reading alone never starts unloading."""
     value = value.strip().lower()
     if domain == "switch":
         return RUNNING if value == STATE_ON else None
     if domain == "sensor":
-        if value in RUNNING_STATES:
-            return RUNNING
-        if value in DONE_STATES:
-            return DONE
+        for phase, states in zip(
+            (RUNNING, DONE, "paused", ERROR), PHASES.get(platform, COMMON), strict=True
+        ):
+            if value in states:
+                return phase
     return None
 
 
@@ -126,38 +126,26 @@ def vacuum_areas(hass: HomeAssistant, entity_id: str) -> set[str]:
     return {area_id for area_id, segments in mapping.items() if segments}
 
 
-def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
-    """Whether the robot behind a bound ``vacuum.*`` is mopping, read from its own device.
+def vacuum_mopping(hass: HomeAssistant, entity_id: str, roles=None) -> bool:
+    """Read only the cached mop sensors on the vacuum's device."""
+    if roles is None:
+        from .device_roles import Signal, choose, mop_role, siblings
 
-    A ``binary_sensor`` of the same device whose entity ID or translation key says "mop" and
-    that is on (a Roborock's attached mop), or its mop intensity ``select`` (entity ID or
-    translation key ``mop_intensity``) whose state is anything but off or none. A mop *mode*
-    select (standard, deep) is never off, so it says nothing. Nothing found, no device, or no registry entry
-    means False. Only ever read.
-    """
-    registry = er.async_get(hass)
-    entry = registry.async_get(entity_id)
-    if entry is None or not entry.device_id:
-        return False
-    for other in er.async_entries_for_device(registry, entry.device_id):
-        if other.entity_id == entity_id:
+        candidates = {}
+        for entry in siblings(er.async_get(hass), entity_id):
+            if role := mop_role(entry):
+                candidates.setdefault(role, {})[entry.entity_id] = Signal(
+                    entry.entity_id, entry.platform
+                )
+        roles = choose(candidates, entity_id)
+    for role in ("mop", "intensity"):
+        if role not in roles:
             continue
-        state = hass.states.get(other.entity_id)
+        state = hass.states.get(roles[role].entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             continue
-        if other.domain == "binary_sensor":
-            named = "mop" in other.entity_id.lower() or "mop" in (
-                other.translation_key or ""
-            )
-            if named and state.state == STATE_ON:
-                return True
-        elif (
-            other.domain == "select"
-            and (
-                "mop_intensity" in other.entity_id.lower()
-                or other.translation_key == "mop_intensity"
-            )
-            and state.state.strip().lower() not in ("off", "none")
+        if (role == "mop" and state.state == STATE_ON) or (
+            role == "intensity" and state.state not in ("off", "none")
         ):
             return True
     return False

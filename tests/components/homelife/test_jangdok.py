@@ -131,7 +131,7 @@ def test_weather_changing_within_a_tick_waits_for_the_next(hass, monkeypatch):
 @pytest.mark.parametrize(
     "reason", ["hunger", "energy", "fun", "player", "doorbell", "tv"]
 )
-def test_what_is_more_pressing_goes_first(hass, monkeypatch, reason):
+async def test_what_is_more_pressing_goes_first(hass, monkeypatch, reason):
     kinds = (JARS, "doorbell", "tv")
     runtime, now = _opened(hass, monkeypatch, kinds=kinds)
     member = runtime.apartment.residents["a"]
@@ -143,9 +143,7 @@ def test_what_is_more_pressing_goes_first(hass, monkeypatch, reason):
         member.reaction = {"activity": "rest", "room_id": "home", "until": now + 300}
     elif reason == "doorbell":
         runtime.apartment.bindings["furniture:doorbell1"] = "binary_sensor.bell"
-        hass.states.async_set(
-            "binary_sensor.bell", "on", {"device_class": "doorbell"}, timestamp=now - 5
-        )
+        await _ring(runtime, now)
     else:
         runtime.apartment.bindings["furniture:tv2"] = "media_player.tv"
         hass.states.async_set("media_player.tv", "playing")
@@ -198,7 +196,7 @@ def test_somebody_comes_from_another_room(hass, monkeypatch):
         ("tv", "media_player.tv", "playing", {}, "tv"),
     ],
 )
-def test_the_house_goes_before_jars_in_another_room(
+async def test_the_house_goes_before_jars_in_another_room(
     hass, monkeypatch, kind, entity, state, attributes, activity
 ):
     seen = set()
@@ -209,7 +207,10 @@ def test_the_house_goes_before_jars_in_another_room(
         )
         runtime.apartment.bindings[f"furniture:home_{kind}1"] = entity
         hass.states.async_remove(entity)
-        hass.states.async_set(entity, state, attributes, timestamp=now - 5)
+        if kind == "doorbell":
+            await _ring(runtime, now)
+        else:
+            hass.states.async_set(entity, state, attributes, timestamp=now - 5)
         view = _tick(runtime, now)["a"]
         # The clock may have sent them out already; then they are not at home to react.
         if view["activity"] == activity:
@@ -293,3 +294,19 @@ def test_removed_jars_are_forgotten(hass, monkeypatch):
     _evaluate(runtime, now + TICK, update_plan=True)
     assert runtime._lids == {}
     assert "_lids" not in str(runtime.apartment.dump())
+
+
+async def _ring(runtime, now):
+    """Ring after the subscription starts. A restored on state is silent."""
+    runtime._watch_light()
+    try:
+        for state, age in (("off", 6), ("on", 5)):
+            runtime.hass.states.async_set(
+                "binary_sensor.bell",
+                state,
+                {"device_class": "doorbell"},
+                timestamp=now - age,
+            )
+        await runtime.hass.async_block_till_done()
+    finally:
+        runtime._light_listener()

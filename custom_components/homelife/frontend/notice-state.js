@@ -23,6 +23,7 @@ function within(stamp, nowMs, windowMs) {
 // A doorbell is only a device_class "doorbell" event entity (state: the time of its last event)
 // or binary sensor that is on. Other event entities (a phone's door or presence events) are not.
 export function doorbellRinging(binding, nowMs) {
+  if (typeof binding?.ringing === "boolean") return binding.ringing;
   if (!binding || binding.device_class !== "doorbell" || NO_REAL_STATE.has(binding.state)) return false;
   if (binding.domain === "event") return within(timestampMs(binding.state), nowMs, DOORBELL_WINDOW_MS);
   return binding.domain === "binary_sensor" && binding.state === "on";

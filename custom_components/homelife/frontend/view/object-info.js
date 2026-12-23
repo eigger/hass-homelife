@@ -53,6 +53,7 @@ const DEFAULT_DOMAIN_BY_KIND = {
 function toggleActionLabel(binding, copy) {
   if (!binding) return copy.turnOnCeiling;
   if (binding.domain === "lock") {
+    if (binding.code_required) return copy.lockDetails;
     return binding.state === "locked" ? copy.lockUnlock : copy.lockLock;
   }
   if (binding.domain === "cover") {
@@ -82,6 +83,12 @@ export class ViewObjectMethods {
   domainLabel(domain) {
     if (!domain) return "";
     return this.copy[`domain_${domain}`] ?? domain;
+  }
+
+  readRoles(binding) {
+    if (!binding.read_roles?.length) return "";
+    const roles = binding.read_roles.map((role) => this.copy["role_" + role] ?? role);
+    return " · " + this.copy.readRoles.replace("{roles}", roles.join(" · "));
   }
 
   formatEntityState(binding) {
@@ -171,7 +178,7 @@ export class ViewObjectMethods {
         meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, rot ? `${rot}°` : null].filter(Boolean).join(" · "),
         domainLabel: binding ? this.domainLabel(binding.domain) : null,
         haText: binding
-          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}${this.readRoles(binding)}`
           : copy.haUnlinked,
         canRotate: true,
         canRename: true,
@@ -201,7 +208,7 @@ export class ViewObjectMethods {
         meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, copy[op.side]].filter(Boolean).join(" · "),
         domainLabel: binding ? this.domainLabel(binding.domain) : null,
         haText: binding
-          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}${this.readRoles(binding)}`
           : copy.haUnlinked,
         canRotate: false,
         canRename: true,
@@ -560,6 +567,24 @@ export class ViewObjectMethods {
     }
   }
 
+  async toggleBoundObject(target_type, target_id) {
+    const key = target_type + ":" + target_id;
+    const binding = this.world?.bindings?.[key];
+    if (!binding || this.pending) return;
+    const data = { target_type, target_id };
+    if (binding.domain === "lock") {
+      if (binding.code_required) return this.openMoreInfo(binding.entity_id);
+      if (binding.state === "locked") {
+        const id = binding.entity_id;
+        if (!(await this.confirmAction(this.copy.confirmUnlock.replace("{name}", binding.name || id), this.copy.lockUnlock))) return;
+        const current = this.world?.bindings?.[key];
+        if (current?.entity_id !== id || current.state !== "locked" || current.code_required) return;
+        data.confirmed_unlock = id;
+      } else if (binding.state !== "unlocked") return;
+    }
+    await this.request("toggle_object", data);
+  }
+
   async toggleLinkedEntity() {
     if (this.pending) return;
     if (this.fixture) {
@@ -572,9 +597,9 @@ export class ViewObjectMethods {
     } else if (this.lampSelected) {
       await this.toggleLamp();
     } else if (this.furniture) {
-      await this.request("toggle_object", { target_type: "furniture", target_id: this.furniture.id });
+      await this.toggleBoundObject("furniture", this.furniture.id);
     } else if (this.opening) {
-      await this.request("toggle_object", { target_type: "opening", target_id: this.opening.id });
+      await this.toggleBoundObject("opening", this.opening.id);
     }
   }
 

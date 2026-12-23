@@ -33,6 +33,7 @@ from .const import (
     WorldPreset,
 )
 from .conversations import ConversationTurn
+from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
 from .paper import paper_candidate
@@ -50,6 +51,7 @@ from .room_residents import INTERACTION_COOLDOWN, ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP, next_routine_wake
+from .signals import DOORBELL_WINDOW, parse_timestamp
 from .world_events import HALF_HOUR, Opportunity
 
 _LOGGER = logging.getLogger(__name__)
@@ -219,6 +221,9 @@ class RoomRuntime(
     @callback
     def _room_sensor_registry_changed(self, _event) -> None:
         """Refresh watched sensors when HA changes room membership."""
+        if resolve(self.hass, self.apartment) != self._roles:
+            self._watch_light()
+            self._throttle_publish()
         if not any(space.area_id for space in self.apartment.spaces.values()):
             return
         # A vacuum's own map was matched to other areas: the rooms it cleans change with it.
@@ -467,6 +472,8 @@ class RoomRuntime(
         if self._stopped:
             return
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
+        for cycle in self._cycles.values():
+            cycle.advance(now)
         if self._observed_at is not None:
             self._observe_until(now)
         previous_needs = {
@@ -584,6 +591,21 @@ class RoomRuntime(
         if talk:
             deadline = max(now, talk.deadline)
             wake_at = min(wake_at, deadline) if wake_at else deadline
+        for key, entity_id in self.apartment.bindings.items():
+            item = self.apartment.furniture.get(key.removeprefix("furniture:"))
+            if item and item.kind == "doorbell":
+                state = self.hass.states.get(entity_id)
+                if self._ringing(key, state, now):
+                    stamp = (
+                        parse_timestamp(state.state)
+                        if state.domain == "event"
+                        else state.last_changed.timestamp()
+                    )
+                    deadline = stamp + DOORBELL_WINDOW + 1
+                    wake_at = min(wake_at, deadline) if wake_at else deadline
+        for cycle in self._cycles.values():
+            for deadline in cycle.deadlines(now):
+                wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         for deadline in (*self._request_wake_times(now), *self.events.deadlines(now)):
             wake_at = min(wake_at, deadline) if wake_at is not None else deadline
         # Refresh the local date even in homes without additional residents.

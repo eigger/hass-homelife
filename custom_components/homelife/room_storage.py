@@ -74,6 +74,9 @@ class StorageMixin:
     @callback
     def _initialize_world(self, preset: WorldPreset) -> None:
         """Initialize the layout and the state owned by this world."""
+        self._roles = {}
+        self._cycles = {}
+        self._bell_edges = {}
         self._activity_turns = {}
         self._activity_input = (None, {}, None)
         self.decision_history: dict[str, list[dict]] = {}
