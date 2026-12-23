@@ -975,6 +975,7 @@ def websocket_request_settings(hass, connection, msg) -> None:
         vol.Optional("quiet_hours"): vol.All([_CLOCK], vol.Length(min=2, max=2)),
         vol.Optional("daily_limit"): vol.All(strict_int, vol.Range(min=0, max=10)),
         vol.Optional("presence_entity"): _BINDING,
+        vol.Optional("room_occupancy"): bool,
         vol.Optional("climate_min"): vol.All(strict_float, vol.Range(5, 35)),
         vol.Optional("climate_max"): vol.All(strict_float, vol.Range(5, 35)),
     }
@@ -989,6 +990,7 @@ def websocket_set_request_settings(hass, connection, msg) -> None:
             "quiet_hours",
             "daily_limit",
             "presence_entity",
+            "room_occupancy",
             "climate_min",
             "climate_max",
         )

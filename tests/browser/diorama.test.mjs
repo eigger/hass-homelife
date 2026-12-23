@@ -578,11 +578,15 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     await form.locator("[name=dailyLimit]").fill("2");
     await form.locator("[name=climateMax]").fill("25");
     await form.locator("[name=presenceEntity]").selectOption("person.me");
+    const occupancy = form.locator("[name=roomOccupancy]");
+    assert.equal(await occupancy.isChecked(), false);
+    await occupancy.check();
     await form.getByRole("button", { name: "Save request settings" }).click();
     await form.getByText("Request settings saved.").waitFor();
+    assert.equal(await occupancy.isChecked(), true);
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", climate_min: 18, climate_max: 25 },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", room_occupancy: true, climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();

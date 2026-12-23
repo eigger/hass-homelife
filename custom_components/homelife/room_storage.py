@@ -81,6 +81,8 @@ class StorageMixin:
         self._device_positions = {}
         self._device_starts = {}
         self._bell_edges = {}
+        self._motion_until: dict[str, float] = {}
+        self._visit_preferences = (None, {})
         self._activity_turns = {}
         self._activity_input = (None, {}, None)
         self.decision_history: dict[str, list[dict]] = {}

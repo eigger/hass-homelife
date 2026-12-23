@@ -64,6 +64,26 @@ class Reading:
 
 MISSING = Reading()
 
+# HA Core binary_sensor 2026.9.3 (__init__.py) and 2026.10.4 (const.py).
+OCCUPANCY_CLASSES = ("occupancy", "presence", "motion")
+
+
+def room_occupancy(states, motion_until: dict[str, float], now: float) -> Reading:
+    """Combine valid area sensors without exposing an observation timestamp."""
+    valid = False
+    for state in states:
+        if not state or state.domain != "binary_sensor":
+            continue
+        kind = state.attributes.get("device_class")
+        if kind not in OCCUPANCY_CLASSES or state.state not in (STATE_ON, STATE_OFF):
+            continue
+        if state.state == STATE_ON or (
+            kind == "motion" and now < motion_until.get(state.entity_id, 0)
+        ):
+            return Reading(True, SOURCE_REAL, None, True)
+        valid = True
+    return Reading(False, SOURCE_REAL, None, True) if valid else MISSING
+
 
 def _age(state: State, now: float) -> float:
     return max(0.0, now - state.last_updated.timestamp())
@@ -247,11 +267,14 @@ class RoomView:
     window_open: Reading = MISSING
     curtain: Reading = MISSING
     music: Reading = MISSING
+    occupied: Reading = MISSING
 
     def as_dict(self) -> dict[str, dict[str, Any]]:
         """Return each reading in its JSON form."""
         return {
-            name: getattr(self, name).as_dict() for name in self.__dataclass_fields__
+            name: getattr(self, name).as_dict()
+            for name in self.__dataclass_fields__
+            if name != "occupied"
         }
 
 
@@ -468,12 +491,36 @@ class PerceptionMixin:
         return Reading(lit, SOURCE_VIRTUAL, None, True)
 
     @callback
+    def _occupied_readings(self, now: float) -> dict[str, Reading]:
+        """Use actual area membership, independent of explicit object bindings."""
+        if not self.request_settings.get("room_occupancy"):
+            return {}
+        by_area = {
+            area: room_occupancy(
+                (
+                    self.hass.states.get(key)
+                    for key in sources
+                    if key.startswith("binary_sensor.")
+                ),
+                self._motion_until,
+                now,
+            )
+            for area, sources in self._area_sensor_sources.items()
+        }
+        return {
+            space.id: by_area[space.area_id]
+            for space in self.apartment.spaces.values()
+            if space.area_id in by_area
+        }
+
+    @callback
     def perceive(self, now: float) -> EnvironmentView:
         """Normalize every room and the house into one read-only view."""
         states = self.hass.states
         bound = self._bound_by_room()
         temperatures = self._room_temperature_readings(now)
         rooms: dict[str, RoomView] = {}
+        occupancy = self._occupied_readings(now)
         for room_id in self.apartment.spaces:
             items = bound.get(room_id, [])
             candidates = self._room_candidate_states(room_id, items)
@@ -483,6 +530,7 @@ class PerceptionMixin:
                 if kind == "opening" and obj in WINDOW_KINDS
             ]
             rooms[room_id] = RoomView(
+                occupied=occupancy.get(room_id, MISSING),
                 temperature=temperatures.get(room_id, MISSING),
                 humidity=first_valid(
                     [normalize_humidity(state, now) for state in candidates]
