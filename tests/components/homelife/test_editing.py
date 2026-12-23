@@ -2075,6 +2075,9 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "fireplace",
         "azalea_pot",
         "hammock",
+        "play_tent",
+        "photo_frame",
+        "teddy_bear",
         "floor_table",
         "jangdokdae",
         "kimchi_fridge",
@@ -2096,6 +2099,8 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
         "fireplace",
         "azalea_pot",
         "hammock",
+        "play_tent",
+        "photo_frame",
     ):
         # Wider than the free corner of the starter room, also when turned.
         y = 74

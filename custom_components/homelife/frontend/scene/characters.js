@@ -14,11 +14,12 @@ import { addBirthdayProp } from "./birthday.js";
 import { addChristmasProp, CHRISTMAS_TREE, GIFT_BOXES } from "./christmas.js";
 import { addWarmSeatProp, FIREPLACE, ONDOL_NOOK } from "./warm-seats.js";
 import { addMildSeatProp, AZALEA_POT, HAMMOCK } from "./mild-seats.js";
+import { addCampPhotoProp, PHOTO_FRAME, PLAY_TENT } from "./camp-photo.js";
 import { addJangdokProp, JANGDOKDAE } from "./jangdok.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
-import { syncTigerPlushes } from "./tiger-plush.js";
+import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
@@ -66,8 +67,8 @@ const FADE_SECONDS = 0.25;
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push"]);
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, ...TABLES]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push", "camp_lamp", "camp_unroll", "camp_shadow", "camp_guess", "camp_dim", "frame_look", "frame_hold", "frame_return"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, PLAY_TENT, ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -104,7 +105,7 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, seat_index }, ctx = null, inPlace = true) {
+export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -166,7 +167,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addJangdokProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addCampPhotoProp(part, prop, activity, recall) || addJangdokProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -463,7 +464,7 @@ export class SceneCharacterMethods {
     const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
     // Conversation can start or stop without invalidating a seat or walking route.
     const updateGaze = () => {
-      syncTigerPlushes(this, world);
+      syncPlushes(this, world);
       for (const member of world.residents ?? []) {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
@@ -596,7 +597,7 @@ export class SceneCharacterMethods {
         || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket", "pyeongsang", HAMMOCK].includes(furniture?.kind))
         || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box", JANGDOKDAE].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
-        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, HAMMOCK, ...PARTY_STANDS].includes(furniture?.kind))
+        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, HAMMOCK, PHOTO_FRAME, ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -804,9 +805,9 @@ export class SceneCharacterMethods {
       if (existing && built !== existing) {
         if (appears) {
           const oldRig = existing.group.userData.rig;
-          if (oldRig?.tiger) {
-            oldRig.tiger.visible = false;
-            oldRig.tigerHome = null;
+          if (oldRig?.plush) {
+            oldRig.plush.visible = false;
+            oldRig.plushHome = null;
           }
           (this.fadingResidents ??= []).push({ info: existing, elapsed: 0 });
         } else this._disposeResident(existing);
@@ -880,6 +881,7 @@ export class SceneCharacterMethods {
       built.sharedStep = sharedStep;
       built.dolPick = sharedStep ? member.dol_pick ?? null : null;
       built.present = sharedStep ? member.present ?? null : null;
+      built.recall = sharedStep ? member.memory_recall ?? null : null;
       built.gameScreen = sharedStep ? member.tv_id : null;
       const waiting = member.activity === "toilet" && !validLeisure;
       built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : member.activity);

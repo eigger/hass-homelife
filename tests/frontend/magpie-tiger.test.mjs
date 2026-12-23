@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { syncWindowEvents } from "../../custom_components/homelife/frontend/scene/window-events.js";
-import { syncTigerPlushes } from "../../custom_components/homelife/frontend/scene/tiger-plush.js";
+import { syncPlushes } from "../../custom_components/homelife/frontend/scene/plush.js";
 
 test("the visit seed selects a long-tailed magpie consistently across screens", () => {
   function visit(seed) {
@@ -29,14 +29,14 @@ test("a plush stays in its room and passes to one sleeper at a time", () => {
   const home = new THREE.Group();
   const scene = {
     _stdMat: color => new THREE.MeshStandardMaterial({ color }),
-    furnitureGroups: new Map([["t", { group: { userData: { tiger: home } } }]]),
+    furnitureGroups: new Map([["t", { group: { userData: { plush: home } } }]]),
     residentGroups: new Map(residents.map(({ id }) => [id, {
       furnitureId: id, group: { userData: { rig: { quilt: new THREE.Group() } } },
     }])),
   };
   function holders() {
-    syncTigerPlushes(scene, { residents, furniture: [toy] });
-    return residents.filter(({ id }) => scene.residentGroups.get(id).group.userData.rig.tiger?.visible)
+    syncPlushes(scene, { residents, furniture: [toy] });
+    return residents.filter(({ id }) => scene.residentGroups.get(id).group.userData.rig.plush?.visible)
       .map(({ id }) => id);
   }
   assert.deepEqual(holders(), ["a"]);
@@ -50,4 +50,26 @@ test("a plush stays in its room and passes to one sleeper at a time", () => {
   residents[0].activity = "rest";
   assert.deepEqual(holders(), []);
   assert.equal(home.visible, true);
+});
+
+test("a bear and a tiger share the sleepers of a room and the toy in the arms follows the kind", () => {
+  const sleeper = { id: "a", kind: "person_casual", current_room_id: "home", activity: "sleep", furniture_id: "bed" };
+  const homes = { bear: new THREE.Group(), tiger: new THREE.Group() }, rig = { quilt: new THREE.Group() };
+  const scene = {
+    _stdMat: color => new THREE.MeshStandardMaterial({ color }),
+    furnitureGroups: new Map(Object.entries(homes).map(([id, plush]) => [id, { group: { userData: { plush } } }])),
+    residentGroups: new Map([["a", { furnitureId: "bed", group: { userData: { rig } } }]]),
+  };
+  const furniture = [{ id: "tiger", room_id: "home", kind: "tiger_plush" }, { id: "bear", room_id: "home", kind: "teddy_bear" }];
+  const night = (items) => {
+    syncPlushes(scene, { residents: [sleeper], furniture: items });
+    assert.equal(rig.quilt.children.filter(toy => toy.visible).length, 1);
+    return rig.plush;
+  };
+  const bear = night(furniture);
+  assert.deepEqual([homes.bear.visible, homes.tiger.visible], [false, true]);
+  const tiger = night(furniture.slice(0, 1));
+  assert.ok(tiger !== bear && !bear.visible && !homes.tiger.visible);
+  assert.equal(night(furniture), bear);
+  assert.equal(rig.quilt.children.length, 2);
 });

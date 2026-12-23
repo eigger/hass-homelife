@@ -412,6 +412,8 @@ test("a person refilling a pet bowl crouches, reaches toward it and holds the ba
       const rig = info.group.userData.rig;
       const bowl = renderer.furnitureGroups.get("f_bowl").group;
       const body = info.group.children.find((child) => child.isSkinnedMesh);
+      // The bag is put down after two rounds, which a slow machine may reach while still loading: count from here.
+      rig.prop.userData.start = rig.prop.userData.doneAt = undefined;
       const out = [];
       const start = performance.now();
       while (performance.now() - start < 2500) {
@@ -3089,14 +3091,14 @@ async function seasonalDay({ kind, size, day, check, furniture = {} }) {
           world.residents = (steps ?? [null, null]).map((step, i, all) => ({ id: "friend" + i, name: "Friend " + i, kind: i ? "person_cozy" : "person_casual", color: "#99cbe4", current_room_id: "home",
             player: { bond: 0, can_interact: true }, ...(step
               ? { activity: step === "cake_eat" ? "snack" : "play", x: 50, y: 60, furniture_id: "table", furniture_kind: kind, seat_index: i, shared_step: step, shared_id: "table",
-                shared_peer_id: all.length > 1 ? "friend" + (1 - i) : null, ...(step.startsWith("gift") ? { present: i ? "globe" : "bear" } : {}) }
+                shared_peer_id: all.length > 1 ? "friend" + (1 - i) : null, ...(step.startsWith("gift") ? { present: i ? "globe" : "bear" } : {}), ...(step.startsWith("frame") && !i ? { memory_recall: "first_snow" } : {}) }
               : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
           window.fixture.publish();
         };
         window.settled = (steps) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
           const friends = (steps ?? [null, null]).map((_, i) => renderer.residentGroups.get("friend" + i));
           if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
-          const rigs = friends.map((friend) => friend.group.userData.rig), low = !["christmas_tree", "hammock"].includes(kind);
+          const rigs = friends.map((friend) => friend.group.userData.rig), low = !["christmas_tree", "hammock", "photo_frame"].includes(kind);
           if (!friends.every((friend, i) => (friend.sharedStep ?? null) === (steps?.[i] ?? null) && Boolean(friend.sitting) === Boolean(steps && low))) return false;
           if (steps && low && !rigs.every((rig) => rig.knees.every((knee) => knee.rotation.x > 2))) return false;
           if (!steps && !rigs.every((rig) => !rig.prop)) return false;
@@ -3205,6 +3207,29 @@ test("one naps in the hammock while a friend pushes on panel and card, also alon
       const lies = /sway|nap/.test(steps?.[i] ?? "");
       return Boolean(friend.sleeping) === lies && (!lies || friend.group.position.y > 0.1);
     }) && Math.abs(data.swing) < 0.12,
+  });
+});
+
+test("the lantern is lit, shadows are made and the tent is packed up on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "play_tent", size: [40, 34],
+    day: [["camp_lamp", "camp_unroll"], ["camp_shadow", "camp_guess"], ["camp_cocoa", "camp_cocoa"], ["camp_dim", "camp_roll"], null, ["camp_lamp"], ["camp_shadow"], ["camp_cocoa"], ["camp_dim"]],
+    check: ({ tent: data }, steps, rigs) => {
+      const out = Boolean(steps) && steps[0] !== "camp_dim", rolled = data.rolls.filter((one) => one.visible).length;
+      return data.bags.every((one) => one.visible === out) && rolled === (out ? 0 : steps?.includes("camp_roll") ? 1 : 2)
+        && data.screen.visible === Boolean(steps?.includes("camp_shadow")) && (Boolean(steps) || data.level === 0)
+        && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === /cocoa|_roll$/.test(step)));
+    },
+  });
+});
+
+test("a photo is looked at, taken up and wiped on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "photo_frame", size: [28, 26],
+    day: [null, ["frame_look", "frame_look"], ["frame_hold", "frame_listen"], ["frame_return", "frame_smile"], null, ["frame_look"], ["frame_hold"], ["frame_return"]],
+    check: ({ frame: data }, steps, rigs) => data.main.visible === (steps?.[0] !== "frame_hold")
+      && Object.entries(data.pictures).every(([name, one]) => one.visible === (name === (steps ? "snow" : "hills")))
+      && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === /hold|return/.test(step))),
   });
 });
 
@@ -4340,7 +4365,8 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
       ["chair", [22, 22], "sit", {}, 0],
       ["armchair", [26, 24], "sit", {}, 0],
       ["dining_table", [34, 26], "sit", { seat_index: 0 }, 0],
-      ["bed", [28, 42], "sleep", {}, 0],
+      ["bed", [28, 42], "sleep", { toy: "tiger_plush" }, 0],
+      ["bed", [28, 42], "sleep", { toy: "teddy_bear" }, 0],
       ["alarm_clock", [8, 8], "wake_alarm", {}, 0],
     ];
     const errors = [];
@@ -4351,8 +4377,8 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
         const world = window.fixture.state.apartment;
         world.furniture = [{ id: kind, room_id: "home", kind, x: 50, y: 35 }];
         if (kind === "bed") {
-          world.furniture_sizes.tiger_plush = [10, 10];
-          world.furniture.push({ id: "toy", room_id: "home", kind: "tiger_plush", x: 20, y: 75 });
+          world.furniture_sizes[extra.toy] = [10, 10];
+          world.furniture.push({ id: "toy", room_id: "home", kind: extra.toy, x: 20, y: 75 });
         }
         if (extra.tv_id) {
           world.furniture.push({ id: "screen", kind: "tv", room_id: "home", x: 55, y: 80 });
@@ -4390,10 +4416,10 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
             mouse: mouse && hand.distanceTo(station.localToWorld(hand.clone().fromArray(mouse))),
             lean: rig.spine.rotation.x, arm: rig.arms[1].rotation.x,
             leg: rig.knees[1].rotation.x, seat: [group.position.x, group.position.z],
-            hugging: rig.tiger?.visible && !rig.tigerHome.visible && rig.tiger.parent.visible,
-            tigerX: rig.tiger?.position.x,
-            grip: rig.tiger && rig.hands.map((hand, i) =>
-              rig.tiger.worldToLocal(position(hand)).distanceTo(hand.position.clone().set(i ? .45 : -.45, .8, -.06))),
+            hugging: rig.plush?.visible && !rig.plushHome.visible && rig.plush.parent.visible,
+            tigerX: rig.plush?.position.x,
+            grip: rig.plush && rig.hands.map((hand, i) =>
+              rig.plush.worldToLocal(position(hand)).distanceTo(hand.position.clone().set(i ? .45 : -.45, .8, -.06))),
             roll: rig.pelvis.rotation.y, quilt: rig.quilt?.morphTargetInfluences[0],
           };
         });

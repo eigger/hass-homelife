@@ -128,6 +128,9 @@ export function witnessedEvent(member, room) {
   return last;
 }
 
+// The memories a photo is of (comforts.py, PICTURED).
+const RECALLED = /^(first_(snow|music|request|interaction)|rain_window|tropical_night|gift|ambition_(exhibition|author|garden|chef))$/;
+
 export function residentThought(member) {
   const reaction = member?.player?.reaction;
   if (reaction === "sleepy" || reaction === "reading") return reaction;
@@ -136,8 +139,10 @@ export function residentThought(member) {
   // The backend decides how a resident feels and copes; nothing is derived from temperature here.
   if (member.coping?.kind) return `coping_${member.coping.kind}`;
   // On the bench they have cooled off as well as they could; the breeze is what they think of. So it is
-  // at the fire, on the warm floor, in the hammock and at the azaleas.
-  if (/^(pyeongsang|ondol|fire|azalea|hammock)_/.test(member.shared_step ?? "")) return sharedKey(member);
+  // at the fire, on the warm floor, in the hammock, at the azaleas and in the tent. With a photo in the
+  // hands it is the day in the picture.
+  if (member.shared_step === "frame_hold" && RECALLED.test(member.memory_recall)) return `recall_${member.memory_recall}`;
+  if (/^(pyeongsang|ondol|fire|azalea|hammock|camp|frame)_/.test(member.shared_step ?? "")) return sharedKey(member);
   if (member.comfort === "cold" || activeDiscomfort(member, "cold")) return "cold";
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";

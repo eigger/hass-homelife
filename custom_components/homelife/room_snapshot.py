@@ -5362,11 +5362,16 @@ class SnapshotMixin:
                 )
             elif event in comforts.COMFORTS and event.ALONE and not event_run:
                 # For those who are there anyway; nobody is called from another room.
-                everybody = {who.id for who, _ in free}
+                # Whoever looks at a photo has a memory to tell; the friend need not.
+                hosts = (
+                    set(self._pictured(now))
+                    if event is comforts.FRAME
+                    else {who.id for who, _ in free}
+                )
                 last_chance = local_hour(now) == event.HOURS[-1]
                 party = (
                     sorted(
-                        birthday.tables(self.apartment, free, everybody, last_chance),
+                        birthday.tables(self.apartment, free, hosts, last_chance),
                         key=lambda pair: -len(pair),
                     ),
                     lambda room, pair: False,
@@ -5381,6 +5386,15 @@ class SnapshotMixin:
                 update_plan,
                 party,
             )
+            if run and event is comforts.FRAME:
+                # The same one to the end, though another may be made or lost meanwhile.
+                teller = run["pair"][0]
+                run["recall"] = (
+                    event_run["recall"] if event_run else self._pictured(now)[teller]
+                )
+                for view in result:
+                    if view["id"] == teller:
+                        view["memory_recall"] = run["recall"]
             if update_plan:
                 self._event_run = run
                 if (
