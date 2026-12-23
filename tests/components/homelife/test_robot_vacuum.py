@@ -332,6 +332,8 @@ def test_mopping_is_read_from_the_vacuums_own_device(
     assert vacuum_mopping(hass, entity_id) is mopping
     runtime = _runtime(hass, monkeypatch)
     runtime.apartment.bindings = {"furniture:dock": entity_id}
+    runtime._watch_light()
+    runtime._light_listener()
     binding = runtime._apartment_snapshot(NOW)["bindings"]["furniture:dock"]
     assert binding["mopping"] is mopping
 

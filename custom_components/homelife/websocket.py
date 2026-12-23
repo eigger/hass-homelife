@@ -496,6 +496,7 @@ def websocket_bind_object(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/toggle_object",
+        vol.Optional("confirmed_unlock"): str,
         vol.Required("target_type"): vol.In(("furniture", "opening")),
         vol.Required("target_id"): str,
     }
@@ -505,7 +506,10 @@ def websocket_bind_object(hass, connection, msg) -> None:
 async def websocket_toggle_object(hass, connection, msg) -> None:
     """Toggle the Home Assistant entity linked to a diorama object."""
     await _runtime(hass).async_toggle_object(
-        msg["target_type"], msg["target_id"], context=connection.context(msg)
+        msg["target_type"],
+        msg["target_id"],
+        context=connection.context(msg),
+        confirmed_unlock=msg.get("confirmed_unlock"),
     )
     connection.send_result(msg["id"])
 

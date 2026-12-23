@@ -4,7 +4,7 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS, addDoorLoad } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
-import { applyAppliancePhase, appliancePhase, doorOpen } from "../../custom_components/homelife/frontend/appliance-state.js";
+import { applyAppliancePhase, doorOpen } from "../../custom_components/homelife/frontend/appliance-state.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
 import { FOOD_KINDS, addDish } from "../../custom_components/homelife/frontend/scene/kitchen.js";
@@ -28,25 +28,6 @@ function context() {
 
 const rig = () => ({ legs: [new THREE.Group(), new THREE.Group()], arms: [new THREE.Group(), new THREE.Group()], head: new THREE.Group(), eyes: [] });
 const KINDS = ["dryer", "dishwasher", "water_purifier"];
-
-test("the phase classifier matches the LG status options and the power switch", () => {
-  const table = {
-    washer: { prewash: "running", add_drain: "running", detecting: "running", dispensing: "running", spinning: "running", refreshing: "running", drying: "running", steam_softening: "running", rinse_hold: "running", running: "running", end: "done", initial: null, pause: null, reserved: null, error: null, power_off: null, detergent_amount: null, frozen_prevent_running: null },
-    dryer: { running: "running", detecting: "running", wrinkle_care: "running", cooling: "running", end: "done", error: null, reserved: null, pause: null, power_off: null, initial: null },
-    dishwasher: { rinsing: "running", night_dry: "running", drying: "running", running: "running", end: "done", cancel: null, power_fail: null, pause: null, power_off: null, initial: null, reserved: null, error: null },
-  };
-  for (const [kind, options] of Object.entries(table)) {
-    for (const [state, phase] of Object.entries(options)) assert.equal(appliancePhase("sensor", state), phase, `${kind} ${state}`);
-  }
-  assert.equal(appliancePhase("switch", "on"), "running");
-  assert.equal(appliancePhase("switch", "off"), null);
-  for (const state of ["unavailable", "unknown", "", "mystery", undefined, null]) {
-    assert.equal(appliancePhase("sensor", state), null, String(state));
-    assert.equal(appliancePhase("switch", state), null, String(state));
-  }
-  assert.equal(appliancePhase("binary_sensor", "on"), null);
-  assert.equal(appliancePhase("sensor", " Running "), "running");
-});
 
 test("a fridge door is open only when the sensor says so", () => {
   assert.ok(doorOpen("binary_sensor", "on") && doorOpen("binary_sensor", "open"));
@@ -170,4 +151,27 @@ test("dishes stay in both hands on the way to the table and toast appears only o
     assert.ok(prop.visible);
     assert.deepEqual(chef.arms.map(arm => arm.rotation.x), [-1.1, -1.1]);
   }
+});
+
+test("the inspector refuses stale unlocks and delegates coded locks to HA", async () => {
+  const { ViewObjectMethods } = await import("../../custom_components/homelife/frontend/view/object-info.js");
+  const view = new ViewObjectMethods();
+  const lock = { domain: "lock", entity_id: "lock.a", state: "locked", name: "Front" };
+  view.world = { bindings: { "opening:a": lock } };
+  view.opening = { id: "a" };
+  view.copy = { confirmUnlock: "Unlock {name}?", lockUnlock: "Unlock" };
+  const requests = [];
+  view.request = (...args) => requests.push(args);
+  view.confirmAction = () => { lock.entity_id = "lock.b"; return true; };
+  await view.toggleLinkedEntity();
+  let opened;
+  view.openMoreInfo = (id) => { opened = id; };
+  lock.code_required = true;
+  await view.toggleLinkedEntity();
+  assert.equal(opened, "lock.b");
+  assert.deepEqual(requests, []);
+  lock.code_required = false;
+  lock.state = "unlocked";
+  await view.toggleLinkedEntity();
+  assert.deepEqual(requests, [["toggle_object", { target_type: "opening", target_id: "a" }]]);
 });

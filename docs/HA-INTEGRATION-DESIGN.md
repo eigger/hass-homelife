@@ -1,6 +1,6 @@
 # HomeLife 실제 기기 연동 확장 설계
 
-2026-12-22 · 제안 · HA-01~15 미착수 · [구현 에이전트 지시서](HA-INTEGRATION-AGENT.md) · [게임 설계](GAME-DESIGN.md) · [오브제 로드맵](OBJECT-INTERACTION-ROADMAP.md)
+2026-12-23 · HA-01~03 구현 및 독립 리뷰 반영 · 다음 HA-15 · [구현 에이전트 지시서](HA-INTEGRATION-AGENT.md) · [게임 설계](GAME-DESIGN.md) · [오브제 로드맵](OBJECT-INTERACTION-ROADMAP.md)
 
 ## 1. 목표
 
@@ -19,7 +19,7 @@
 
 새 반응은 **전용 모션까지 있어야 완성**이다. 서버가 새 행동을 보내는데 주민이 가만히 서 있거나 말풍선만 뜨는 상태로 병합하지 않는다. 필요한 모션은 [모션 목록](#motions)에 정리했다.
 
-## 2. 현재 구조와 한계
+## 2. HA-01 착수 전 구조와 한계
 
 2026-12-22 `main`의 `fa1f93c`를 기준으로 확인했다.
 
@@ -52,9 +52,9 @@
 
 | ID | 단계 | 작업 | 선행 | 상태 |
 |---|---|---|---|---|
-| [HA-01](#ha-01) | 1 · 기반 | 기기 단위 연결 | 없음 | 대기 |
-| [HA-02](#ha-02) | 1 · 기반 | 가전 상태 공통 해석과 완료 기록 | HA-01 | 대기 |
-| [HA-03](#ha-03) | 1 · 기반 | 부족한 상태값 보완과 잠금 해제 확인 | 없음 | 대기 |
+| [HA-01](#ha-01) | 1 · 기반 | 기기 단위 연결 | 없음 | 완료 |
+| [HA-02](#ha-02) | 1 · 기반 | 가전 상태 공통 해석과 완료 기록 | HA-01 | 완료 |
+| [HA-03](#ha-03) | 1 · 기반 | 부족한 상태값 보완과 잠금 해제 확인 | 없음 | 완료 |
 | [HA-15](#ha-15) | 2 · 생활 감지 | 동작 중인 기기와의 상호작용 | HA-02 | 대기 |
 | [HA-04](#ha-04) | 2 · 생활 감지 | 방별 재실과 동작 감지 | 없음 | 대기 |
 | [HA-05](#ha-05) | 2 · 생활 감지 | 가족 귀가 맞이 | 없음 | 대기 |
@@ -107,7 +107,7 @@
 
 | 통합 | 상태 센서 | 진행 | 완료 |
 |---|---|---|---|
-| [LG ThinQ](https://github.com/home-assistant/core/blob/dev/homeassistant/components/lg_thinq/strings.json) | `current_status` | 기존 `RUNNING_STATES`와 `soaking` | `end`, `notification` 이벤트의 `washing_is_complete`·`drying_is_complete`·`cleaning_is_complete` |
+| [LG ThinQ](https://github.com/home-assistant/core/blob/dev/homeassistant/components/lg_thinq/strings.json) | `current_state` 또는 `current_status` | 기존 `RUNNING_STATES`와 `soaking` | `end`, `notification` 이벤트의 `washing_is_complete`·`drying_is_complete`·`cleaning_is_complete` |
 | [SmartThings](https://github.com/home-assistant/core/blob/dev/homeassistant/components/smartthings/strings.json) | `*_machine_state`, `*_job_state` | `run` | `finish`, `finished` |
 | [Home Connect](https://github.com/home-assistant/core/blob/dev/homeassistant/components/home_connect/strings.json) | `operation_state` | `run` | `finished` |
 | [Miele](https://github.com/home-assistant/core/blob/dev/homeassistant/components/miele/strings.json) | `status` | `in_use`, `rinse_hold` | `program_ended` |
@@ -362,3 +362,11 @@
 | 날짜 | 작업 | 결과 | 미확인 |
 |---|---|---|---|
 | 2026-12-22 | 설계 | 현재 구조와 네 통합의 상태값을 소스에서 확인 | 실제 기기에서의 상태 전환 순서와 전력 기준, 새 모션의 화면 표현 |
+| 2026-12-23 | HA-01~03 | 같은 기기의 읽기 전용 역할과 구독, 가전 주기, 난방 추정·초인종·정수기·잠금 해제 확인 구현. 저장 형식 유지. 다음 연동 작업은 HA-15 | 실기기 전력 곡선과 알림 순서, 실제 도어록과 HA 상세 화면 전환 |
+
+### HA-01~03 검증과 인계
+
+- HA 2026.9.3과 2026.10.4의 LG ThinQ, SmartThings, Home Connect, Miele 상태 정의와 대조했다. SmartThings의 진행 센서와 작업 센서는 구분한다. 정지 뒤 10초 안에 작업 센서가 완료로 바뀌는 순서도 인정한다. 전력은 시험 기준 10 W 이상 120초, 3 W 이하 300초를 사용한다.
+- 완료 상태로 시작하거나 재연결하면 꺼내지 않는다. 실행 중 관측한 완료는 10분 안에 한 명이 시작할 수 있고 두 계획 슬롯(110초)까지 이어진다. 중단되면 다른 주민에게 넘기지 않는다. 진행 센서 없이 알림만 있는 기기는 10분 안에 온 알림을 한 번으로 합친다. 이전 상태가 없는 최초 이벤트는 제외한다.
+- 초인종 접점은 직접 연결한 뒤 실제 꺼짐에서 켜짐으로 바뀌어야 한다. 잠금 해제 확인에는 화면에서 본 엔티티 ID를 보내며 서버는 관리자 권한, 현재 연결, 잠긴 상태와 코드 필요 여부를 확인한다. 코드는 받지 않는다.
+- 로컬 HA 2026.10.4에서 pytest 1,899건, 프런트엔드 단위 검사 590건, Ruff 검사와 포맷 검사를 통과했다. 자체 검사에 역할 충돌, 재시작·연결 복구, 전력 지속 시간, 가전별 상태, 접점과 난방, 잠금 요청 거절, Chromium 패널·카드 가전 표시와 확인창을 추가했다. 독립 리뷰에서 지적한 연속 알림, 속성만 바뀐 상태, 꺼내기 재배정, 무관한 열거형 센서, 표시 갱신 시점을 보완했다. 실제 기기 확인은 남아 있다.

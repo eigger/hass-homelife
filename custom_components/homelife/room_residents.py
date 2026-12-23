@@ -592,6 +592,7 @@ class ResidentsMixin:
                 event_tick=event_tick,
                 decisions=decisions,
             )
+        self._commit_unloading(plans, now)
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
         if self._world_dirty and schedule_save:

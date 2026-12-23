@@ -750,9 +750,31 @@ async def test_toggle_object_covers_all_domains_and_errors(hass, entry, hass_ws_
                 "toggle_object",
                 target_type="furniture",
                 target_id="starter_desk",
+                **({"confirmed_unlock": entity_id} if domain == "lock" else {}),
             )
         )["success"]
         assert calls[-2:] == [(domain, svc1, entity_id), (domain, svc2, entity_id)]
+
+    # Older clients, stale dialogs and locks requiring a PIN never call a service.
+    before = list(calls)
+    for state, attrs, confirmation in [
+        ("locked", {}, {}),
+        ("locked", {}, {"confirmed_unlock": "lock.other"}),
+        ("locked", {"code_format": "[0-9]+"}, {"confirmed_unlock": "lock.obj_lock"}),
+        ("unlocked", {}, {"confirmed_unlock": "lock.obj_lock"}),
+        ("locking", {}, {}),
+    ]:
+        hass.states.async_set("lock.obj_lock", state, attrs)
+        assert not (
+            await _command(
+                client,
+                "toggle_object",
+                target_type="furniture",
+                target_id="starter_desk",
+                **confirmation,
+            )
+        )["success"]
+    assert calls == before
 
     # Unbound target
     assert (
