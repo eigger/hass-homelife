@@ -14,8 +14,8 @@ export function structureSignature(room) {
     ]),
     world.doors,
     world.openings,
-    // A lid is moved on the model, without building the room again.
-    (world.furniture ?? []).map(({ lid_open, ...item }) => item),
+    // A lid is moved and a tree trimmed on the model, without building the room again.
+    (world.furniture ?? []).map(({ lid_open, trimmed, ...item }) => item),
     world.furniture_sizes,
     world.rotations,
     (world.lights ?? []).map((light) => [light.id, light.room_id, light.x, light.y]),
@@ -44,6 +44,7 @@ export function liveStateSignature(room) {
     world.bindings ?? null,
     world.bowls ?? null,
     (world.furniture ?? []).filter((item) => item.lid_open != null).map((item) => [item.id, item.lid_open]),
+    (world.furniture ?? []).filter((item) => item.trimmed != null).map((item) => [item.id, item.trimmed]),
     room.lamp?.state ?? null,
     room.environment?.room_temperatures ?? null,
     room.environment?.low_batteries ?? null,

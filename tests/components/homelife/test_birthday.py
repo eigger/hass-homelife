@@ -1,4 +1,4 @@
-"""Birthdays (O-12): seaweed soup in the morning and a doljabi on the first one."""
+"""Birthdays (O-12): soup, a cake in the evening and a doljabi on the first one."""
 
 from datetime import date, datetime, timedelta
 
@@ -25,7 +25,7 @@ from .test_pet_bed import TICK, _evaluate, _home, _person, _runtime
 TABLE = "dol_table0"
 KINDS = (birthday.MAT,)
 JOINED, FIRST, THIRD = date(2026, 3, 10), date(2027, 3, 10), date(2029, 3, 10)
-SOUP, DOL = birthday.PARTIES
+SOUP, DOL, CAKE = birthday.PARTIES
 BOTH = pytest.mark.parametrize("party", birthday.PARTIES, ids=lambda p: p.name)
 
 
@@ -69,7 +69,7 @@ def events(runtime):
 
 
 def test_windows():
-    """The ticks are the tea table's at the most, and the two parties never meet."""
+    """The ticks are the tea table's at the most, and no two parties ever meet."""
     for party in birthday.PARTIES:
         ours = set(range(party.START, party.START + len(party.STEPS)))
         assert len(party.ALONE) == len(party.STEPS)
@@ -81,6 +81,7 @@ def test_windows():
         for one in (kimjang, pyeongsang, yutnori, *holidays.HOLIDAYS):
             assert not ours & set(range(one.START, one.START + len(one.STEPS)))
     assert DOL.HOURS[0] - SOUP.HOURS[-1] > 1
+    assert CAKE.HOURS[0] - DOL.HOURS[-1] > 1
     assert SEAT_COUNTS[birthday.MAT] == 2
 
 
@@ -114,7 +115,7 @@ def test_whole_party(hass, party):
             assert view["shared_step"] == party.STEPS[n][seat]
             assert (view["furniture_id"], view["seat_index"]) == (TABLE, seat)
             assert view["shared_peer_id"] == "ba"[seat]
-            meal = view["shared_step"] == birthday.MEAL
+            meal = view["shared_step"] in birthday.MEALS
             assert view["activity"] == ("snack" if meal else "play")
             pick = birthday.pick_of("a") if party is DOL else None
             assert view.get("dol_pick") == pick
@@ -140,13 +141,14 @@ def test_whole_party(hass, party):
     assert len(events(runtime)) == 1
 
 
-def test_the_soup_is_a_meal(hass):
-    """The tick at the soup counts as one, the others as a game."""
+@pytest.mark.parametrize(("party", "meal"), [(SOUP, 1), (CAKE, 2)])
+def test_what_is_eaten_is_a_meal(hass, party, meal):
+    """The tick at the soup or cake counts as one, the others as a game."""
     people = guests()
     runtime = _runtime(hass, people, kinds=KINDS)
-    for step in range(len(SOUP.STEPS)):
-        look(runtime, at() + step * TICK, update_plan=True)
-        plan = "shared_meal" if step == 1 else "shared_game"
+    for step in range(len(party.STEPS)):
+        look(runtime, at(party) + step * TICK, update_plan=True)
+        plan = "shared_meal" if step == meal else "shared_game"
         assert {one.planned_activity for one in people} == {plan}
 
 
@@ -161,8 +163,13 @@ def test_the_soup_is_a_meal(hass):
         (SOUP, FIRST - timedelta(days=1), 8, False),
         (SOUP, FIRST + timedelta(days=1), 8, False),
         (DOL, FIRST, 11, True),
-        (DOL, FIRST, 19, True),
-        (DOL, FIRST, 20, False),
+        (DOL, FIRST, 17, True),
+        (DOL, FIRST, 18, False),
+        (CAKE, FIRST, 18, False),
+        (CAKE, FIRST, 19, True),
+        (CAKE, FIRST, 21, True),
+        (CAKE, FIRST, 22, False),
+        (CAKE, THIRD, 20, True),
         # A doljabi is for the first birthday only, and nobody is born on moving in.
         (DOL, THIRD, 12, False),
         (DOL, JOINED, 12, False),
@@ -439,7 +446,7 @@ def test_everyday_objects_do_not_prevent_it(hass, party, names):
         "living": (*KINDS, "tea_table", "dining_table"),
     }
     runtime = _home(hass, guests(*names, hosts=names[0]), rooms)
-    for cycle in range(4 if party is SOUP else 11):
+    for cycle in range(8 if party is DOL else 4):
         hold(runtime, at(party) + cycle * 53 * TICK, len(party.STEPS))
     assert len(events(runtime)) == 1
 

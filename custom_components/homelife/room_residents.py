@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from . import (
     birthday,
+    christmas,
     creativity,
     direct_play,
     holidays,
@@ -298,6 +299,9 @@ class ResidentsMixin:
             day = local.date()
             theirs = birthday.celebrants(self.apartment, event, day)
             return day.isoformat() if theirs else None
+        if event in christmas.CHRISTMAS:
+            day = local.date()
+            return day.isoformat() if event.on(day) else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
         return None
@@ -312,6 +316,8 @@ class ResidentsMixin:
             return getattr(self, "_yutnori_day", None) == key
         if event in birthday.PARTIES:
             return not self._birthdays_due(event, key)
+        if event in christmas.CHRISTMAS:
+            return getattr(self, "_christmas_held", None) == (event.name, key)
         return getattr(self, "_pyeongsang_day", None) == key
 
     def _birthdays_due(self, party, key: str) -> list:
@@ -330,6 +336,9 @@ class ResidentsMixin:
         """Record an event whose last step has just been planned."""
         if event in birthday.PARTIES:
             self._finish_birthday(event, key, pair, room_id, now)
+            return
+        if event in christmas.CHRISTMAS:
+            self._finish_christmas(event, key, pair, room_id, now)
             return
         if event is not kimjang:
             if event is pyeongsang:
@@ -375,6 +384,40 @@ class ResidentsMixin:
             peer_name=friend.name if friend else None,
         )
         self._world_dirty = True
+
+    @callback
+    def _finish_christmas(self, event, key, people, room_id, now):
+        first, friend = (*people, None)[:2]
+        gifts = event is christmas.GIFTS
+        self._christmas_held = (event.name, key)
+        self._log_journal(
+            now,
+            resident_id=first.id,
+            resident_name=first.name,
+            room_id=room_id,
+            event=f"resident_{event.name}" + ("" if friend else "_alone"),
+            detail=christmas.present_for(first.id) if gifts else None,
+            peer_id=friend.id if friend else None,
+            peer_name=friend.name if friend else None,
+        )
+        self._world_dirty = True
+
+    def _tree_trimmed(self, local: datetime) -> bool:
+        """Whether the ornaments are up: always, but on the 24th only once they are hung.
+
+        They are up again when it is too late to do it (after a restart, say), and stay
+        up that day where nobody lives who could.
+        """
+        day = local.date()
+        return (
+            not christmas.TRIM.on(day)
+            or local.hour > christmas.TRIM.HOURS[-1]
+            or self._event_done(christmas.TRIM, day.isoformat())
+            or not any(
+                who.kind.startswith("person_")
+                for who in self.apartment.residents.values()
+            )
+        )
 
     @callback
     def _record_kimjang(self, row, room_id):

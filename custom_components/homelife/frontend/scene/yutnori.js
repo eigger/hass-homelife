@@ -15,7 +15,7 @@ const UNIT = 1.55; // a resident's scale
 const LONG = 0.14, ROUND = 0.0145;
 
 // Many small parts of one color in a single mesh.
-function merged(parts) {
+export function merged(parts) {
   const position = [], normal = [], index = [];
   for (const part of parts) {
     const base = position.length / 3;
