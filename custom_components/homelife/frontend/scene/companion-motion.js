@@ -544,13 +544,58 @@ const mori = {
 };
 
 // ------------------------------------------------------------------ entry points
-const PET_FEELINGS = { hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
+function breeze(rig, t) {
+  const gust = 0.5 + 0.5 * Math.sin(t * TAU / 5);
+  rig.petPose.head.rotation.x = -0.18 - 0.34 * gust;
+  ears(rig, 0.3 + 0.6 * gust);
+  eyelids(rig, 0.56 - 0.42 * gust);
+}
+
+function bask(rig, t) {
+  const stretch = pulse(t, 1, 2.5, 3.2, 5);
+  const { body, head } = rig.petPose;
+  // Roll the skinned trunk and all four joints around the same longitudinal axis.
+  const roll = 1.72 + 0.23 * stretch;
+  const c = Math.cos(roll), s = Math.sin(roll);
+  body.rotation.z = roll;
+  body.position.set(0.12 * s, 0.096 - 0.12 * c, 0);
+  head.position.set(-0.032, 0.128, 0.125);
+  head.rotation.set(-0.18, 0, 1.21);
+  for (const [i, leg] of rig.legs.entries()) {
+    const x = leg.userData.restX ??= leg.position.x;
+    leg.position.setX(x * c + 0.052 * s);
+    leg.position.y = 0.096 + x * s - 0.052 * c;
+    leg.rotation.set((i < 2 ? -1 : 1) * (0.48 + 0.85 * stretch), 0, roll, "ZXY");
+  }
+  eyelids(rig, 0.16);
+  rig.tailSway = [1, 0.08];
+}
+
+function watchScreen(rig, t) {
+  lie(rig, 0, 1);
+  rig.petPose.head.rotation.set(-0.14, 0.56 * Math.sin(t * TAU / 5), 0.11 * Math.sin(t * TAU / 2.5));
+}
+
+function groove(rig, t) {
+  const beat = Math.sin(t * TAU);
+  rig.petPose.body.rotation.z = 0.14 * beat;
+  rig.petPose.head.rotation.set(-0.08, 0.25 * beat, -0.24 * beat);
+  rig.petPose.tailPivot.rotation.x = -0.4 + 0.38 * beat;
+  rig.tailSway = [TAU, 0.55];
+}
+
+function followShade(rig, t) {
+  rig.petPose.head.rotation.set(-0.32, 0.68 * Math.sin(t * TAU / 4), 0.12);
+  ears(rig, 0.22);
+}
+
+const PET_FEELINGS = { pet_breeze: "breeze", pet_bask: "bask", pet_watch_tv: "screen", pet_groove: "groove", watch_cover: "shade", device_start: "notice", hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
   pet_care_gnaw: "gnaw", pet_care_toss: "toss", pet_care_dig: "dig", pet_care_cover: "cover", pet_care_wait_meal: "wait", pet_care_feed: "feed" };
 // With a person who holds the brush or the leash; only while both are there.
 const PET_PAIRS = { pet_care_brushed: "brushed", pet_care_leash_wag: "walkies", pet_care_leash_sit: "still" };
 // The cycle of an act in seconds and the moment reduced motion holds. Without a moment (idle) reduced
 // motion keeps the ordinary pose.
-const PET_ACTS = { hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
+const PET_ACTS = { breeze: [breeze, 5, 1], bask: [bask, 9, 2.8], screen: [watchScreen, 5, 1], groove: [groove, 4, 0.25], shade: [followShade, 4, 1], notice: [eager, 7, 1.3], hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
   gnaw: [gnaw, 6, 1], toss: [toss, TOSS, 1.35], dig: [dig, 4, 1], cover: [cover, 5, 1], wait: [awaitMeal, 6, 1], feed: [(rig, t, motion) => poseEating(rig, motion, t, 0), 6, 1],
   brushed: [brushed, 4.2, 1], walkies: [walkies, 4, 0.2], still: [holdStill, 5, 0] };
 const CYCLES = { hot: [7.6, 2], cold: [9, 1], tired: [10, 4.6], win: [4, 2.8], lose: [5, 2], breeze: [10, 3], groove: [8, 0.4], follow: [8, 0],
@@ -583,7 +628,14 @@ export function resetCompanion(rig) {
   rig.tailSway = null;
   if (rig.maw) rig.maw.visible = false;
   if (rig.petPose) {
-    for (const leg of rig.legs) leg.rotation.z = 0;
+    rig.petPose.body.position.x = 0;
+    for (const leg of rig.legs) {
+      if (leg.userData.restX !== undefined) {
+        leg.position.x = leg.userData.restX;
+        leg.rotation.order = "XYZ";
+      }
+      leg.rotation.z = 0;
+    }
     for (const ear of rig.petPose.ears ?? []) ear.rotation.x = 0;
     rig.petPose.tailPivot.rotation.x = 0;
   }

@@ -271,6 +271,11 @@ def test_the_home_goes_first(hass, party, kind, activity, step, away):
     seen = []
     for update in (False, True, False, True):
         views = look(runtime, now, update_plan=update)
+        if kind == "tv":
+            # Passive viewing yields to the shared event, even on the first step.
+            assert steps(views)
+            seen.append(steps(views))
+            continue
         if not away or kind != "robot_vacuum":
             # Nobody is there to help a robot in an empty room.
             assert not steps(views)

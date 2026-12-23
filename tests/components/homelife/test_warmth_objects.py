@@ -234,7 +234,7 @@ def _fan_react(hass, monkeypatch, kind, entity, state):
     )
     runtime.apartment.bindings["furniture:obj"] = entity
     hass.states.async_set(entity, state)
-    return _one(runtime)
+    return _one(runtime, _warm_now())
 
 
 @pytest.mark.parametrize("entity", ["fan.c", "switch.c"])
