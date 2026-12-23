@@ -17,6 +17,7 @@ from . import (
     direct_play,
     holidays,
     kimjang,
+    outings,
     pyeongsang,
     together,
     yutnori,
@@ -104,6 +105,9 @@ class ResidentsMixin:
             raise HomeAssistantError("invalid_resident")
         if action == "pet" and member.kind not in PET_KINDS:
             raise HomeAssistantError("invalid_interaction")
+        if not outings.at_home(member, now):
+            # Nobody is there to answer: nothing is recorded and nothing fails.
+            return self._player_snapshot(member.player_last_at, None, None, now)
         last_at = member.player_last_at
         if last_at is not None and now < last_at + INTERACTION_COOLDOWN:
             raise HomeAssistantError("interaction_cooldown")
@@ -564,7 +568,7 @@ class ResidentsMixin:
             self._remember(friend, "gift", now, rooms[friend.id], partner=giver.id)
             self._world_dirty = True
         for member in home.residents.values():
-            if self._onboarding_pinned(member):
+            if self._onboarding_pinned(member) or not outings.at_home(member, now):
                 continue
             room_id = rooms.get(member.id, member.room_id)
             if name := together.fulfil(member):
@@ -649,7 +653,7 @@ class ResidentsMixin:
         living = {
             member_id: member
             for member_id, member in self.apartment.residents.items()
-            if not self._onboarding_pinned(member)
+            if not self._onboarding_pinned(member) and outings.at_home(member, now)
         }
         advance_social(living, self._visit_rooms(), now)
         for member in self.apartment.residents.values():
@@ -658,6 +662,9 @@ class ResidentsMixin:
                 member.needs_updated_at = now
                 member.social_updated_at = None
                 continue
+            if not outings.at_home(member, now):
+                # No time is spent together with somebody who is out.
+                member.social_updated_at = None
             advance_needs(
                 member,
                 now,
@@ -671,6 +678,7 @@ class ResidentsMixin:
                 ),
             )
         self._world_dirty = False
+        self._advance_outings(now)
         if conversation_turn is None and not event_tick:
             plans = self._plan_residents(now)
         else:

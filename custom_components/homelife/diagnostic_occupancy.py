@@ -121,6 +121,8 @@ def inspect_occupancy(views):
         )
 
     for who, resident in residents.items():
+        if who not in inputs["steps"]:
+            continue  # Out of the house: no plan, so nothing is occupied.
         room_id = resident["current_room_id"]
         step = inputs["steps"][who]
         for field, collection in (

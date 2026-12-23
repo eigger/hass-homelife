@@ -6,7 +6,7 @@ import { structureSignature, liveStateSignature } from "./scene/state-signature.
 import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
 import { activeRequests, requestCardModel } from "./request-card.js";
-import { travellingResidents } from "./resident-thought.js";
+import { travellingResidents, residentActivityKey } from "./resident-thought.js";
 import { roomNameKind } from "./view/catalog.js";
 import { frameDue, advanceFrameTime } from "./render-policy.js";
 
@@ -246,7 +246,8 @@ export class HomeLifeCard extends HTMLElement {
         const space = world.spaces.find(({ id }) => id === member.current_room_id);
         return `${name}: ${this.copy.residentTravelling.replace("{room}", space.name || this.copy[roomNameKind(space)] || space.id)}`;
       }
-      return `${name}: ${this.copy[`act_${member.activity}`] || this.copy.liveResidentUnknown}`;
+      const act = member.borrowed_book ? residentActivityKey(member) : `act_${member.activity}`;
+      return `${name}: ${this.copy[act] || this.copy.liveResidentUnknown}`;
     });
     const resSig = JSON.stringify(items);
     if (list.dataset.sig !== resSig) {

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
-from . import creativity, feelings, memory_rules, safety, sleep_dreams
+from . import creativity, feelings, memory_rules, outings, safety, sleep_dreams
 from .const import (
     MAX_RESIDENTS,
     RESIDENT_ID,
@@ -306,6 +306,8 @@ class ResidentMember:
     creative: creativity.Creative | None = None
     # The dream of the last sleep (see sleep_dreams.py); not a growth ambition.
     sleep_dream: dict = field(default_factory=dict)
+    # The trip to the library and its book (see outings.py).
+    outing: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality and feelings."""
@@ -330,6 +332,7 @@ class ResidentMember:
         self.refuge = feelings.clean_refuge(self.refuge)
         self.desire_since = feelings.clean_desire_since(self.desire_since)
         self.sleep_dream = sleep_dreams.clean(self.sleep_dream)
+        self.outing = outings.clean(self.outing)
 
     def derive_profile(self, *, reset: bool = False) -> None:
         """Fill traits and preferences from personality, kind and id (all, if reset)."""
@@ -590,6 +593,7 @@ class Apartment:
             refuge=item.get("refuge"),
             desire_since=item.get("desire_since"),
             sleep_dream=item.get("sleep_dream"),
+            outing=item.get("outing"),
         )
 
     def dump(self) -> dict:

@@ -42,7 +42,7 @@ export class ViewResidentMethods {
     const hud = this.find(".live-residents");
     if (this.renderer?.residentFocus && (
       !this.residentCardOpen || this.editing || !room ||
-      !world?.residents?.some((member) => member.id === this.renderer.residentFocus.id)
+      !world?.residents?.some((member) => member.id === this.renderer.residentFocus.id && !member.away)
     )) {
       this.renderer.focusResident(null);
       this.wake();
@@ -111,7 +111,9 @@ export class ViewResidentMethods {
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;
     const toldStory = storyText(copy, member?.daily_story);
-    const dialog = player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "")
+    const away = Boolean(member?.away);
+    const dialog = away ? copy.outingDialog
+      : player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "")
       : member?.daily_talk ? (toldStory ?? copy[`thought_recall_${member.memory_recall}`] ?? copy[`dailyTalk_${member.daily_talk}`])
       : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt;
     this.setText(".player-dialog", dialog);
@@ -129,15 +131,16 @@ export class ViewResidentMethods {
     this.setText(".live-resident-thought", thought.hidden ? "" : thoughtLine);
     for (const button of this.root.querySelectorAll('[data-diorama-action="interact-resident"]')) {
       button.hidden = button.dataset.interaction === "pet" && !PET_KINDS.includes(member?.kind);
-      button.disabled = this.pending || !this.live || !player?.can_interact;
+      button.disabled = this.pending || !this.live || away || !player?.can_interact;
     }
     this.setText(".live-resident-name", member ? this.residentName(member) : "");
     this.setText(".live-resident-kind", copy[`char_${member?.kind}`] ?? member?.kind ?? "");
-    this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${space ? this.roomName(space) : copy.liveResidentUnknown}`);
+    const where = away ? copy.outingPlace : space ? this.roomName(space) : copy.liveResidentUnknown;
+    this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${where}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.setText(".live-resident-project", projectText(copy, member?.project, member?.dish, member?.id, member?.lesson));
     this.find(".live-resident-activity").title = copy.residentActivityLabel;
-    this.setText(".live-resident-temperature", Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${this.formatRoomTemp(temperature)}` : "");
+    this.setText(".live-resident-temperature", !away && Number.isFinite(temperature) ? `${copy.liveResidentTemperature}: ${this.formatRoomTemp(temperature)}` : "");
     const needs = this.find(".live-resident-needs");
     needs.hidden = !["energy", "hunger", "fun"].every((key) => Number.isFinite(member?.needs?.[key]));
     for (const key of ["energy", "hunger", "fun"]) {
@@ -154,7 +157,7 @@ export class ViewResidentMethods {
     const [learned = "", asks = ""] = member ? adaptationLines(member.adaptation, copy) : [];
     this.setText(".live-resident-adaptation", learned);
     this.setText(".live-resident-adaptation-asks", asks);
-    this.find('[data-diorama-action="focus-resident"]').disabled = !space || !this.renderer;
+    this.find('[data-diorama-action="focus-resident"]').disabled = away || !space || !this.renderer;
     this.refreshHomeConditions();
     this.refreshHomeNotices();
     this.refreshRequests();
@@ -191,7 +194,7 @@ export class ViewResidentMethods {
           const sp = world.spaces.find((s) => s.id === member.current_room_id);
           subEl.textContent = [
             copy[`char_${member.kind}`] ?? member.kind,
-            sp ? this.roomName(sp) : null,
+            member.away ? copy.outingPlace : sp ? this.roomName(sp) : null,
             copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity,
           ].filter(Boolean).join(" · ");
           text.append(nameEl, subEl);

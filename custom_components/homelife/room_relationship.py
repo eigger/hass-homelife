@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from homeassistant.util import dt as dt_util
 
-from . import stories
+from . import outings, stories
 
 DAILY_LIMIT = 2.0
 
@@ -96,7 +96,8 @@ class RelationshipMixin:
                 86400.0, self.user_rhythm[local.hour] + seconds
             )
             for member in self.apartment.residents.values():
-                add_familiarity(member, start, seconds / 3600.0)
+                if outings.at_home(member, start):
+                    add_familiarity(member, start, seconds / 3600.0)
             start = end
 
     def _story_candidates(self, member, date):
