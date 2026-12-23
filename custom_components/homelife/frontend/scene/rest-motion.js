@@ -103,9 +103,9 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
   }
   if (rig.quilt) {
     rig.quilt.visible = asleep;
-    if (rig.tigerHome) {
-      rig.tigerHome.visible = !asleep;
-      rig.tiger.visible = asleep;
+    if (rig.plushHome) {
+      rig.plushHome.visible = !asleep;
+      rig.plush.visible = asleep;
     }
     const roll = asleep && motion ? pulse(t, 0.5, 2.7) - pulse(t, 4.5, 6.7) : 0;
     rig.quilt.morphTargetInfluences[0] = roll;
@@ -113,11 +113,11 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
       rig.pelvis.rotation.y = roll * 0.22;
       rig.spine.rotation.y = roll * 0.16;
       rig.head.rotation.y += roll * 0.28;
-      if (rig.tigerHome) {
-        rig.tiger.position.x = roll * .018;
-        rig.tiger.rotation.y = roll * .18;
+      if (rig.plushHome) {
+        rig.plush.position.x = roll * .018;
+        rig.plush.rotation.y = roll * .18;
         for (const side of [0, 1]) {
-          rig.tiger.localToWorld(point.set(side ? .45 : -.45, .8, -.06));
+          rig.plush.localToWorld(point.set(side ? .45 : -.45, .8, -.06));
           reachArm(rig, side, point);
         }
       }

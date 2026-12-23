@@ -13,6 +13,7 @@ import { animateDolTable } from "./birthday.js";
 import { animateChristmasTree, animateGiftBoxes } from "./christmas.js";
 import { animateFireplace, animateOndolNook } from "./warm-seats.js";
 import { animateAzalea, animateHammock } from "./mild-seats.js";
+import { animatePhotoFrame, animatePlayTent } from "./camp-photo.js";
 import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
@@ -215,7 +216,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
       animateGiftBoxes(data.gifts, users, time, motion);
       continue;
     }
-    const comfort = data?.ondol ?? data?.fire ?? data?.azalea ?? data?.hammock;
+    const comfort = data?.ondol ?? data?.fire ?? data?.azalea ?? data?.hammock ?? data?.tent ?? data?.frame;
     if (comfort) {
       const users = comfort.users ??= [];
       users.length = 0;
@@ -225,6 +226,8 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
       if (data.ondol) animateOndolNook(comfort, users, time, motion);
       else if (data.fire) animateFireplace(comfort, users, time, motion);
       else if (data.azalea) animateAzalea(comfort, users, time, motion);
+      else if (data.tent) animatePlayTent(comfort, users, time, motion);
+      else if (data.frame) animatePhotoFrame(comfort, users);
       else animateHammock(comfort, entry.group, users, time, motion, still);
       continue;
     }

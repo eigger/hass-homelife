@@ -1346,6 +1346,48 @@ export const POSES = {
     cycle: { beats: [["yawn", 2.4], ["sway", 1.8], ["hold", 0.8]] },
     simple: simple(-0.15, both(-2.4), sides(0.12)),
   },
+  // The tent and the photo (O-12): hands held up together before the lantern and a warm mug in both,
+  // kneeling. Then standing: the photos looked over, one held with a hand on the heart and the glass wiped.
+  shared_camp_shadow: {
+    pose: pose([-0.06, 0, 0], [-0.2, 0, 0.08], [[-1.5, 0.1], [-1.5, -0.1]], [-0.5, -0.5], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.016, 0.262, 0.145] }, { hand: 0, on: "self", at: [-0.016, 0.262, 0.145] }],
+    upright: true,
+    cycle: { beats: [["pinch", 3.4], ["look_up", 1.1], ["pinch", 2.6], ["hold", 0.6]] },
+    glad: true,
+    simple: simple(-0.15, both(-1.6), both(0.04), { rate: 5, shift: ALT, busy: true }),
+  },
+  shared_camp_cocoa: {
+    pose: pose([0, 0, 0], [-0.1, 0, 0.3], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8], { kneel: true }),
+    prop: { hand: null, offset: [0, 0.2, 0.09] },
+    reach: [{ hand: 1, on: "prop", at: [0.024, 0, -0.004] }, { hand: 0, on: "prop", at: [-0.024, 0, -0.004] }],
+    cycle: { beats: [["slurp", 2.1], ["bask", 2.8], ["look_up", 1.2], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(0, both(-1.25), both(0.08), { rate: 2, busy: true, prop: { at: [0, 0.19, 0.13] } }),
+  },
+  shared_frame_look: {
+    pose: pose([0.12, 0, 0], [0.12, 0, 0.1], [[-0.4, 0], [-0.9, 0]], [-1.2, -1.3]),
+    reach: [{ hand: 1, on: "self", at: [0.02, 0.215, 0.1] }, { hand: 0, on: "self", at: [0.005, 0.165, 0.09] }],
+    upright: true,
+    cycle: { beats: [["crane", 2.6], ["look_up", 1.2], ["peer", 2.2], ["hold", 0.8]] },
+    simple: simple(0.2, both(-0.6), both(0.05), { rate: 1.6, busy: true, sway: [0.05, 1.6] }),
+  },
+  shared_frame_hold: {
+    pose: pose([0.02, 0, 0], [0.22, 0, 0.12], [[-0.9, 0], [-0.6, 0]], [-0.8, -1.5]),
+    prop: { hand: null, offset: [-0.012, 0.19, 0.115] },
+    // One hand under the frame, the other on the heart.
+    reach: [{ hand: 0, on: "prop", at: [-0.03, -0.034, 0] }, { hand: 1, on: "self", at: [0.014, 0.178, 0.08] }],
+    cycle: { beats: [["bask", 3.4], ["look_up", 1.6], ["ponder", 2.6], ["hold", 0.7]] },
+    glad: true,
+    simple: simple(0.2, [-1.2, -0.6], both(0.03), { rate: 1.6, busy: true, sway: [0.05, 1.6], prop: { at: [0, 0.2, 0.15] } }),
+  },
+  shared_frame_return: {
+    pose: pose([0.1, 0, 0], [0.1, 0, 0], [[-0.3, 0], [-0.9, 0]], [-0.6, -0.7]),
+    prop: { hand: 1, upright: true, offset: [0, -0.004, 0.012], rotation: [1.4, 0, 0] },
+    reach: [{ hand: 1, on: "self", at: [0.024, 0.248, 0.19] }],
+    cycle: { beats: [["reach", 1], ["polish", 2.2], ["settle", 1], ["hold", 1]] },
+    glad: true,
+    simple: simple(0.12, [-0.3, -1.3], [0, 0.08], { rate: 4, busy: true, prop: { at: [0.03, 0.23, 0.17] } }),
+  },
   shared_hammock_sway: { simple: simple(0, both(0), both(0)) },
   shared_hammock_nap: { simple: simple(0, both(0), both(0)) },
   shared_pork_eat: {
@@ -1582,6 +1624,13 @@ export const SAME_POSE = {
   shared_azalea_admire: "shared_chuseok_laugh",
   shared_hammock_hum: "shared_tree_admire",
   shared_hammock_greet: "shared_dart_bull",
+  shared_camp_lamp: "shared_yut_point",
+  shared_camp_unroll: "shared_gift_open",
+  shared_camp_guess: "shared_yut_point",
+  shared_camp_dim: "shared_yut_point",
+  shared_camp_roll: "shared_pyeongsang_tidy",
+  shared_frame_listen: "shared_frame_look",
+  shared_frame_smile: "shared_tree_admire",
 };
 
 // The table key for a resident's current activity and step, or null when it has no entry.

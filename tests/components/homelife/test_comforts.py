@@ -1,11 +1,16 @@
-"""Comforts of the seasons (O-12): the warm floor, the fire, the azaleas and the hammock."""
+"""Comforts (O-12): the floor, the fire, the azaleas, the hammock, the tent, the photo."""
 
 from datetime import date, datetime, timedelta
 
 import pytest
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import comforts, pyeongsang
+from custom_components.homelife import (
+    comforts,
+    memory_rules,
+    pyeongsang,
+    together,
+)
 from custom_components.homelife.room_snapshot import (
     EVENTS,
     SEAT_COUNTS,
@@ -13,15 +18,41 @@ from custom_components.homelife.room_snapshot import (
 )
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
-from .test_pet_bed import TICK, _evaluate, _home, _person, _runtime
+from .test_pet_bed import TICK, _evaluate, _person
+from .test_pet_bed import _home as _bare_home
+from .test_pet_bed import _runtime as _bare_runtime
 
-ONDOL, FIRE, AZALEA, HAMMOCK = comforts.COMFORTS
+ONDOL, FIRE, AZALEA, HAMMOCK, TENT, FRAME = comforts.COMFORTS
 ALL = pytest.mark.parametrize("event", comforts.COMFORTS, ids=lambda e: e.name)
 SOLO = pytest.mark.parametrize(
-    "event", [FIRE, AZALEA, HAMMOCK], ids=lambda event: event.name
+    "event", [FIRE, AZALEA, HAMMOCK, TENT, FRAME], ids=lambda event: event.name
 )
 MONTHS = {"winter": 1, "spring": 4, "summer": 7, "autumn": 10}
-DAYS = {ONDOL: (1, 20), FIRE: (11, 20), AZALEA: (4, 10), HAMMOCK: (7, 20)}
+DAYS = {
+    ONDOL: (1, 20),
+    FIRE: (11, 20),
+    AZALEA: (4, 10),
+    HAMMOCK: (7, 20),
+    TENT: (10, 20),
+    FRAME: (10, 20),
+}
+
+
+def remembering(runtime):
+    """Give everybody a memory, without which nobody looks at the photo."""
+    runtime.memories = [
+        {"id": f"m{who}", "resident_id": who, "kind": "first_snow"}
+        for who in runtime.apartment.residents
+    ]
+    return runtime
+
+
+def _runtime(*args, **kwargs):
+    return remembering(_bare_runtime(*args, **kwargs))
+
+
+def _home(*args, **kwargs):
+    return remembering(_bare_home(*args, **kwargs))
 
 
 def at(event, hour=None, day=None):
@@ -309,3 +340,54 @@ def test_the_hammock_and_the_bench_on_a_summer_day(hass):
     pairs = [tuple(shown[who] for who in "ab") for shown in seen if len(shown) == 2]
     assert [p for p in pairs if p[0].startswith("hammock")] == list(HAMMOCK.STEPS)
     assert [p for p in pairs if p[0].startswith("pyeongsang")] == list(pyeongsang.STEPS)
+
+
+def test_the_tent_and_the_fire_on_one_evening(hass):
+    """The tent is packed up before the fire is lit, in the same cycle."""
+    runtime = _runtime(hass, friends(), kinds=(TENT.MAT, FIRE.MAT))
+    seen = [steps(views) for views in hold(runtime, at(TENT), 53)]
+    pairs = [tuple(shown[who] for who in "ab") for shown in seen if len(shown) == 2]
+    assert [p for p in pairs if p[0].startswith("camp")] == list(TENT.STEPS)
+    assert [p for p in pairs if p[0].startswith("fire")] == list(FIRE.STEPS)
+
+
+def test_a_photo_shows_a_memory_there_is(hass):
+    """The one it belongs to tells it; without any, nobody looks at the photo."""
+    runtime = _bare_runtime(hass, friends(), kinds=(FRAME.MAT,))
+    now = at(FRAME)
+    for rows in (
+        [],
+        [{"resident_id": "a", "kind": "ball_help"}, {"resident_id": "a", "kind": None}],
+        [{"resident_id": "gone", "kind": "gift"}, {"resident_id": "a"}],
+    ):
+        runtime.memories = rows
+        assert runtime._event_key(FRAME, now) is None
+        assert not steps(look(runtime, now))
+    runtime.memories = [{"resident_id": "b", "kind": "gift"}]
+    for n, views in enumerate(hold(runtime, now, len(FRAME.STEPS))):
+        assert steps(views) == dict(zip("ba", FRAME.STEPS[n], strict=True))
+        assert views["b"]["memory_recall"] == "gift"
+        assert views["b"]["seat_index"] == 0
+        # What is told stays the same though more is remembered meanwhile.
+        runtime.memories.insert(0, {"resident_id": "b", "kind": "first_music"})
+    [entry] = events(runtime)
+    assert (entry["event"], entry["resident_id"], entry["peer_id"]) == (
+        "resident_frame",
+        "b",
+        "a",
+    )
+
+
+def test_the_picture_changes_from_day_to_day():
+    kinds = ["first_snow", "ball_help", "gift", "first_music"]
+    rows = [{"resident_id": "a", "kind": kind} for kind in kinds]
+    shown = [comforts.pictured(rows, "a", day) for day in range(6)]
+    assert shown == ["first_snow", "gift", "first_music"] * 2
+    assert comforts.pictured(rows, "b", 1) is None
+
+
+def test_every_pictured_memory_is_one_that_is_made(hass):
+    """The kinds are those ``_remember`` is called with."""
+    kept = memory_rules.FIRST_KINDS | {"rain_window", "tropical_night", "gift"}
+    dreams = {f"ambition_{name}" for name in together.AMBITIONS}
+    assert kept | dreams == comforts.PICTURED

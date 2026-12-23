@@ -12,7 +12,8 @@ import { PYEONGSANG, buildPyeongsang } from "./pyeongsang.js";
 import { HOLIDAY_TABLE, buildHolidayTable } from "./holiday.js";
 import { YUT_MAT, buildYutMat } from "./yutnori.js";
 import { FLOOR_TABLE, buildFloorTable } from "./floor-table.js";
-import { buildTigerPlush } from "./tiger-plush.js";
+import { PLUSH_KINDS, buildPlush } from "./plush.js";
+import { PHOTO_FRAME, PLAY_TENT, buildPhotoFrame, buildPlayTent } from "./camp-photo.js";
 import { DOL_TABLE, buildDolTable } from "./birthday.js";
 import { CHRISTMAS_TREE, GIFT_BOXES, buildChristmasTree, buildGiftBoxes } from "./christmas.js";
 import { FIREPLACE, ONDOL_NOOK, buildFireplace, buildOndolNook } from "./warm-seats.js";
@@ -77,7 +78,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   HOLIDAY_TABLE,
   YUT_MAT,
   FLOOR_TABLE,
-  "tiger_plush",
+  ...PLUSH_KINDS,
   DOL_TABLE,
   CHRISTMAS_TREE,
   GIFT_BOXES,
@@ -85,6 +86,8 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   FIREPLACE,
   AZALEA_POT,
   HAMMOCK,
+  PLAY_TENT,
+  PHOTO_FRAME,
   JANGDOKDAE,
   ...UPKEEP_KINDS,
   ...PET_CARE_KINDS,
@@ -2337,7 +2340,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === HOLIDAY_TABLE) return buildHolidayTable(ctx, g, targetW, targetD);
   if (kind === YUT_MAT) return buildYutMat(ctx, g, targetW, targetD);
   if (kind === FLOOR_TABLE) return buildFloorTable(ctx, g, targetW, targetD);
-  if (kind === "tiger_plush") return buildTigerPlush(ctx, g, targetW, targetD);
+  if (PLUSH_KINDS.includes(kind)) return buildPlush(ctx, g, kind, targetW, targetD);
   if (kind === DOL_TABLE) return buildDolTable(ctx, g, targetW, targetD);
   if (kind === CHRISTMAS_TREE) return buildChristmasTree(ctx, g, targetW, targetD);
   if (kind === GIFT_BOXES) return buildGiftBoxes(ctx, g, targetW, targetD);
@@ -2345,6 +2348,8 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === FIREPLACE) return buildFireplace(ctx, g, targetW, targetD);
   if (kind === AZALEA_POT) return buildAzaleaPot(ctx, g, targetW, targetD);
   if (kind === HAMMOCK) return buildHammock(ctx, g, targetW, targetD);
+  if (kind === PLAY_TENT) return buildPlayTent(ctx, g, targetW, targetD);
+  if (kind === PHOTO_FRAME) return buildPhotoFrame(ctx, g, targetW, targetD);
   if (kind === JANGDOKDAE) return buildJangdokdae(ctx, g, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
   if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);

@@ -305,6 +305,8 @@ class ResidentsMixin:
             return day.isoformat() if event.on(day) else None
         if event in comforts.COMFORTS:
             held = comforts.holds(event, self._season(now)[0], self._holiday(now))
+            if event is comforts.FRAME and not self._pictured(now):
+                return None
             return local.date().isoformat() if held else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
@@ -325,6 +327,16 @@ class ResidentsMixin:
         if event in comforts.COMFORTS:
             return (getattr(self, "_comforts_held", None) or {}).get(event.name) == key
         return getattr(self, "_pyeongsang_day", None) == key
+
+    def _pictured(self, now: float) -> dict:
+        """The people with a memory to look at on this day and its kind, by ID."""
+        day = dt_util.as_local(datetime.fromtimestamp(now, UTC)).toordinal()
+        return {
+            who: kind
+            for who, member in self.apartment.residents.items()
+            if member.kind.startswith("person_")
+            and (kind := comforts.pictured(self.memories, who, day))
+        }
 
     def _birthdays_due(self, party, key: str) -> list:
         """Whose birthday it is on the day of this key and who has not had the party."""
