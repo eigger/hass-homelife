@@ -1568,6 +1568,8 @@ class SnapshotMixin:
         view = asdict(member)
         view.pop("growth", None)
         view.pop("creative", None)
+        # Sent as a short public view, only while it can be shown.
+        view.pop("sleep_dream", None)
         if project := creativity.project_view(member):
             view["project"] = project
         view["relationship"] = {
@@ -6219,6 +6221,9 @@ class SnapshotMixin:
                 }
         data["bindings"] = enriched_bindings
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
+        for item in data["residents"]:
+            if dream := self._sleep_dream_view(item["id"], now):
+                item["sleep_dream"] = dream
         data["throw"] = self._throw
         # The plan may have finished a work or changed a bowl on this tick.
         data["works"] = [

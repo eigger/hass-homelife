@@ -685,6 +685,8 @@ class ResidentsMixin:
         self._commit_unloading(plans, now)
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
+        # Last, so that what happened in this tick can be dreamed of.
+        self._observe_sleep_dreams(now, plans)
         if self._world_dirty and schedule_save:
             self.store.async_delay_save(self._storage_data, 1)
         return plans

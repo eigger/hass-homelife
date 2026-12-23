@@ -4,6 +4,7 @@ import { AmbientSound } from "./ambient-sound.js";
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { structureSignature, liveStateSignature } from "./scene/state-signature.js";
 import { clearActivityIcons, updateActivityIcons } from "./activity-icons.js";
+import { clearSleepDreams, updateSleepDreams } from "./sleep-dream.js";
 import { conversationText, residentThought } from "./resident-thought.js";
 import { frameDue, advanceFrameTime, bubbleFits, overlayRect, thoughtPosition } from "./render-policy.js";
 import { RESIDENT_COLORS, options, roomNameKind } from "./view/catalog.js";
@@ -66,6 +67,7 @@ export class DioramaView {
     this.viewingMode = false;
     this.showThoughts = true;
     this.activityIcons = new Map();
+    this.sleepDreams = new Map();
     this.focused = false;
     this.topView = false;
     this.autoCutaway = true;
@@ -444,6 +446,7 @@ export class DioramaView {
 
   disconnect() {
     clearActivityIcons(this.activityIcons);
+    clearSleepDreams(this.sleepDreams);
     this.endDirection?.();
     this.cancelScenePreparation();
     this.stopResidentForecast();
@@ -1012,8 +1015,12 @@ export class DioramaView {
         const first = this.reducedMotion.matches || Math.sin(time * 0.0017) > 0;
         return first === (resident.id < peer);
       });
+      // Dreams take their place first; a sleeper who shows one needs no "?" as well.
+      const dreaming = updateSleepDreams(this.sleepDreams, this.renderer, time, thought.parentElement,
+        this.reducedMotion.matches, { residents, copy: this.copy, obstacles,
+          hidden: this.editing || this.viewingMode || !this.showThoughts });
       const key = speaking ? "social" : residentThought(member);
-      const pos = key && key !== "resting" && !this.editing && !this.viewingMode && this.showThoughts
+      const pos = key && key !== "resting" && !(!speaking && dreaming.has(member?.id)) && !this.editing && !this.viewingMode && this.showThoughts
         ? this.renderer.projectTargetLabel({ type: "resident", id: speaking?.id ?? this.selectedResidentId }) : null;
       if (!pos?.visible) {
         thought.hidden = true;
