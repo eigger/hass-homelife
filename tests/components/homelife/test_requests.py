@@ -1098,6 +1098,7 @@ async def test_request_settings_commands(hass, entry, hass_ws_client):
         "daily_limit": 2,
         "presence_entity": "person.me",
         "room_occupancy": False,
+        "welcome_home": False,
         "climate_min": 18.0,
         "climate_max": 26.0,
     }

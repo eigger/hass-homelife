@@ -440,6 +440,7 @@ export class SceneCameraRenderMethods {
         info.arrivalPose = info.departPose = info.appearing = null;
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
         info.group.scale.setScalar(info.baseScale);
+        if (info.activity === "pet_welcome" && !info.walk) info.group.rotation.y = info.finalRotation;
         // Reduced motion shows the pet mid-turn rather than spinning.
         if (info.petBedStep === "circle" && !info.walk && !info.arrivalTurning && id !== this.residentFocus?.id) info.group.rotation.y = info.finalRotation + 1.1;
         applyCharacterMotion(info.group.userData.rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, walking: Boolean(info.walk), cleaning: info.walk?.cleaning, motion: false, furniture: this._reachFurniture(info) });
@@ -471,6 +472,9 @@ export class SceneCameraRenderMethods {
           const breath = idleBreath(t, idx, respondingPet);
           info.group.scale.set(info.baseScale * breath.width, info.baseScale * breath.height, info.baseScale * breath.width);
           info.group.position.y = info.baseY + breath.lift;
+          if (info.activity === "welcome_home" && !info.arrivalTurning && !selected) {
+            info.group.position.y += 0.042 * Math.max(0, Math.sin((t + idx) * 4.5));
+          }
         }
         if (info.departPose) {
           const pose = info.departPose;
@@ -492,6 +496,9 @@ export class SceneCameraRenderMethods {
           || (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
           || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));
         applyCharacterMotion(rig, { focused: pause, quiet: greeting, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+        if (info.activity === "pet_welcome" && !info.walk && !info.arrivalTurning) {
+          info.group.rotation.y = info.finalRotation + rig.welcomeTurn;
+        }
         blendPose(rig, info, t, info.sleeping || curledAfterCircle);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {

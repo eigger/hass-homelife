@@ -6,6 +6,7 @@ from homeassistant.util import dt as dt_util
 
 from . import memory_rules
 from .room_perception import SOURCE_REAL, normalize_weather
+from .welcome import ACTIONS as WELCOME_ACTIONS
 
 RAIN_SECONDS = 55  # One full activity tick of the short visit to the window.
 TROPICAL_SECONDS = 2 * 3600
@@ -42,7 +43,8 @@ class MemoryMixin:
             season=season_key,
             weather=weather.value if weather.valid and not weather.is_stale() else None,
             temperature=temp,
-            activity=activity,
+            # A coincident memory must not timestamp a household arrival.
+            activity=None if activity in WELCOME_ACTIONS else activity,
             mood=member.mood.get("valence"),
             request_id=request_id,
             detail=detail,

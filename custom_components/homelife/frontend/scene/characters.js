@@ -784,6 +784,10 @@ export class SceneCharacterMethods {
           const windowX = horizontal ? cell.along + 0.5 : cell.fixed;
           const windowY = horizontal ? cell.fixed : cell.along + 0.5;
           yaw = Math.atan2(windowX - goal.x, windowY - goal.y);
+        } else if (member.activity === "welcome_home" || member.activity === "pet_welcome") {
+          const distance = d => Math.hypot(d.x - goal.x, d.y - goal.y);
+          const door = world.doors?.filter(d => d.rooms.includes(space.id)).sort((a, b) => distance(a) - distance(b))[0];
+          if (door) yaw = Math.atan2(door.x - goal.x, door.y - goal.y);
         }
       }
       const finish = route && wantedFurniture ? { furnitureId: wantedFurniture, raised: seated || sleeping || target.y > 0.05 } : null;

@@ -299,6 +299,7 @@ export class ViewRequestMethods {
     form.elements.quietFrom.value = settings.quiet_hours[0];
     form.elements.quietTo.value = settings.quiet_hours[1];
     form.elements.dailyLimit.value = settings.daily_limit;
+    form.elements.welcomeHome.checked = settings.welcome_home === true;
     form.elements.roomOccupancy.checked = settings.room_occupancy === true;
     form.elements.climateMin.value = settings.climate_min;
     form.elements.climateMax.value = settings.climate_max;
@@ -312,11 +313,12 @@ export class ViewRequestMethods {
   async saveRequestSettings(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { quietFrom, quietTo, dailyLimit, presenceEntity, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
     const done = await this.request("set_request_settings", {
       quiet_hours: [quietFrom.value, quietTo.value],
       daily_limit: Number(dailyLimit.value),
       presence_entity: presenceEntity.value || null,
+      welcome_home: welcomeHome.checked,
       room_occupancy: roomOccupancy.checked,
       climate_min: Number(climateMin.value),
       climate_max: Number(climateMax.value),

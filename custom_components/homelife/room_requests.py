@@ -14,6 +14,7 @@ from uuid import uuid4
 from homeassistant.const import STATE_OFF, STATE_ON, UnitOfTemperature
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import feelings, household, requests_apply, safety
@@ -206,10 +207,52 @@ class RequestsMixin:
         ):
             self._motion_until.clear()
             self._visit_preferences = (None, {})
+        previous = self.request_settings
         self.request_settings = cleaned
+        if any(
+            previous.get(k) != cleaned[k] for k in ("presence_entity", "welcome_home")
+        ):
+            self._watch_welcome()
         now = dt_util.utcnow().timestamp()
         self._update_requests(now, create=False)
         self._changed(now)
+
+    @callback
+    def _stop_welcome(self) -> None:
+        if self._welcome_listener:
+            self._welcome_listener()
+            self._welcome_listener = None
+        self._welcome.observe(None, None, 0)
+
+    @callback
+    def _watch_welcome(self) -> None:
+        """Only count time observed on the selected source, never last_changed."""
+        self._stop_welcome()
+        entity = self.request_settings["presence_entity"]
+        if not entity or not self.request_settings["welcome_home"]:
+            return
+        tracker = self._welcome
+        tracker.observe(
+            None,
+            tracker.read(self.hass.states.get(entity)),
+            dt_util.utcnow().timestamp(),
+        )
+
+        @callback
+        def changed(event):
+            if self._welcome_listener is not unsubscribe:
+                return
+            before = tracker.deadline
+            tracker.observe(
+                tracker.read(event.data["old_state"]),
+                tracker.read(event.data["new_state"]),
+                event.time_fired.timestamp(),
+            )
+            if tracker.deadline != before:
+                self._schedule_and_publish(dt_util.utcnow().timestamp())
+
+        unsubscribe = async_track_state_change_event(self.hass, [entity], changed)
+        self._welcome_listener = unsubscribe
 
     @callback
     def _request_eligible(self) -> dict[str, list[str]]:
