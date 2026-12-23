@@ -1,11 +1,11 @@
-"""Birthdays (O-12): seaweed soup in the morning and, on the first one, a doljabi.
+"""Birthdays (O-12): soup in the morning, a cake at night, on the first one a doljabi.
 
 Everybody's birthday is the anniversary of the day they moved in, so nothing new is
-saved. Every year the one whose day it is has seaweed soup, served by a friend. On the
-first birthday they also choose one of the things laid out on the table. Both are planned
-like the other seasonal events: a run lives only while Home Assistant runs, is given up
-when either has something more pressing, and is tried again in the next cycle. A restart
-may allow a second one that day.
+saved. Every year the one whose day it is has seaweed soup, served by a friend, and blows
+out the candles on a cake. On the first birthday they also choose one of the things laid
+out on the table. All are planned like the other seasonal events: a run lives only while
+Home Assistant runs, is given up when either has something more pressing, and is tried
+again in the next cycle. A restart may allow a second one that day.
 """
 
 import math
@@ -21,7 +21,7 @@ MAT = "dol_table"
 
 
 class Party(NamedTuple):
-    """One of the two, with the names a seasonal event has."""
+    """One of the three, with the names a seasonal event has."""
 
     name: str
     # What the one whose birthday it is and the friend do tick by tick.
@@ -45,7 +45,7 @@ class Party(NamedTuple):
         return phase if 0 <= phase <= self.LAST else None
 
 
-# An hour lies between the two: they share the table and the ticks, so a run of one that
+# An hour lies between any two: they share the table and the ticks, so a run of one that
 # is under way when its hours end must not go on as the other.
 SOUP = Party(
     "birthday_soup",
@@ -67,11 +67,22 @@ DOL = Party(
         ("dol_wipe", "dol_clear"),
     ),
     ("dol_look", "dol_pick", "dol_raise", "dol_eat", "dol_clear"),
-    range(11, 20),
+    range(11, 18),
 )
-PARTIES = (SOUP, DOL)
-# The step that is a meal, the only one that feeds them.
-MEAL = "birthday_soup"
+CAKE = Party(
+    "birthday_cake",
+    (
+        ("cake_wait", "cake_light"),
+        ("cake_blow", "cake_sing"),
+        ("cake_eat", "cake_eat"),
+        ("cake_wipe", "cake_clear"),
+    ),
+    ("cake_light", "cake_blow", "cake_eat", "cake_clear"),
+    range(19, 22),
+)
+PARTIES = (SOUP, DOL, CAKE)
+# The steps that are a meal, the only ones that feed them.
+MEALS = frozenset({"birthday_soup", "cake_eat"})
 
 # What lies on the table: a long life, riches, learning, a stage and sports.
 PICKS = ("thread", "money", "brush", "mic", "ball")
@@ -111,7 +122,7 @@ def celebrants(home, party, day: date) -> list:
         for _, member in sorted(home.residents.items())
         if member.kind.startswith("person_")
         and (age := age_on(member, day)) is not None
-        and (party is SOUP or age == 1)
+        and (party is not DOL or age == 1)
     ]
 
 

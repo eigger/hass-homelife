@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from . import activity as pacing
 from . import (
     birthday,
+    christmas,
     creativity,
     feelings,
     holidays,
@@ -706,6 +707,8 @@ SEAT_COUNTS = {
     holidays.MAT: 2,
     yutnori.MAT: 2,
     birthday.MAT: 2,
+    christmas.TRIM.MAT: 2,
+    christmas.GIFTS.MAT: 2,
     pet_care.PET_FEEDER: 3,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
@@ -1288,7 +1291,14 @@ def _shared_leisure(home, slot, candidates, views, update_plan):
 
 
 # What two friends do together step by step at one piece of furniture, each in its season.
-EVENTS = (kimjang, pyeongsang, *holidays.HOLIDAYS, yutnori, *birthday.PARTIES)
+EVENTS = (
+    kimjang,
+    pyeongsang,
+    *holidays.HOLIDAYS,
+    yutnori,
+    *birthday.PARTIES,
+    *christmas.CHRISTMAS,
+)
 # What the two leave to begin one.
 EVENT_LEAVES = frozenset(
     ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
@@ -1304,8 +1314,8 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
 
     ``people`` are free for it and ``run`` is the one under way. A later step needs the
     same two at the same mat; the first one takes the first pair by room and ID. For a
-    birthday ``party`` holds who may sit down (one alone, too) and whether they may come
-    to a room from elsewhere.
+    birthday or the tree ``party`` holds who may take part (one alone, too) and whether
+    they may come to a room from elsewhere.
     """
     phase = event.phase_of(slot)
     if phase is None:
@@ -1380,7 +1390,7 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
             else:
                 step = "kimjang_tidy"
         restful = step in pyeongsang.RESTFUL
-        meal = step == birthday.MEAL
+        meal = step in birthday.MEALS
         view.update(
             activity="rest" if restful else "snack" if meal else "play",
             shared_step=step,
@@ -1397,6 +1407,8 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
         )
         if event is birthday.DOL:
             view["dol_pick"] = birthday.pick_of(pair[0][0].id)
+        if event is christmas.GIFTS:
+            view["present"] = christmas.present_for(member.id)
         if update_plan:
             member.planned_activity = (
                 "rest" if restful else "shared_meal" if meal else "shared_game"
@@ -2680,6 +2692,13 @@ class SnapshotMixin:
                         event_guests.update(
                             who.id for who in birthday.friends_of(self.apartment, host)
                         )
+                elif one is christmas.TRIM:
+                    # Everybody may come to the tree.
+                    event_guests.update(
+                        who.id
+                        for who in self.apartment.residents.values()
+                        if who.kind.startswith("person_")
+                    )
             if (
                 wait > 0
                 # A later step needs the run it continues.
@@ -5122,6 +5141,29 @@ class SnapshotMixin:
                     birthday.tables(self.apartment, free, due, last_chance),
                     lambda room, pair: welcoming(room, due, pair),
                 )
+            elif event is christmas.TRIM and not event_run:
+                # Anybody may trim the tree: two before one, and those who are already
+                # with it before those who have to come.
+                everybody = {who.id for who, _ in free}
+                last_chance = local_hour(now) == event.HOURS[-1]
+                near = {
+                    i.room_id
+                    for i in self.apartment.furniture.values()
+                    if i.kind == event.MAT
+                }
+                party = (
+                    sorted(
+                        birthday.tables(self.apartment, free, everybody, last_chance),
+                        key=lambda pair: (
+                            -len(pair),
+                            len({view["current_room_id"] for _, view in pair}) > 1
+                            or pair[0][1]["current_room_id"] not in near,
+                        ),
+                    ),
+                    lambda room, pair: welcoming(
+                        room, {who.id for who, _ in pair}, pair
+                    ),
+                )
             run = _shared_event(
                 self.apartment,
                 slot_base,
@@ -5736,6 +5778,8 @@ class SnapshotMixin:
                     if seen and seen[0] == int(now // MOVEMENT_SECONDS)
                     else clock.date().toordinal(),
                 )
+            elif piece["kind"] == christmas.TRIM.MAT:
+                piece["trimmed"] = self._tree_trimmed(clock)
         data["room_sizes"] = ROOM_SIZES
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)

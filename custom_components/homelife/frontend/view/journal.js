@@ -26,6 +26,7 @@ export class ViewJournalMethods {
     if (text.includes("{work}")) text = text.replace("{work}", this.copy["project_" + entry.detail] ?? entry.detail);
     if (text.includes("{field}")) text = text.replace("{field}", this.copy["project" + String(entry.detail).replace(/^./, c => c.toUpperCase())] ?? entry.detail);
     if (text.includes("{pick}")) text = text.replace("{pick}", this.copy["dolPick_" + entry.detail] ?? entry.detail);
+    if (text.includes("{present}")) text = text.replace("{present}", this.copy["present_" + entry.detail] ?? entry.detail);
     if (text.includes("{ambition}")) text = text.replace("{ambition}", this.copy["ambition_" + entry.detail] ?? entry.detail);
     // Harvests and dishes name who grew and who cooked, as recorded at the time.
     const person = (id, name) => id === "mori" && (!name || name === "Mori") ? this.copy.residentName : name;

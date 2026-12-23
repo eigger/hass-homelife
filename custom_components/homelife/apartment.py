@@ -114,6 +114,8 @@ FURNITURE_SIZES = {
     "yut_mat": (40, 30),
     "tiger_plush": (10, 10),
     "dol_table": (40, 34),
+    "christmas_tree": (34, 30),
+    "gift_boxes": (40, 30),
     "floor_table": (40, 30),
     "jangdokdae": (30, 20),
     "game_console": (12, 8),

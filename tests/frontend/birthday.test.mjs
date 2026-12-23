@@ -1,4 +1,4 @@
-// The birthday table (O-12): words, the soup, what is laid out, chosen and held up, and the end.
+// The birthday table (O-12): words, the soup, what is laid out, chosen and held up, the cake, and the end.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -24,8 +24,9 @@ const ctx = Object.assign(Object.create(Diorama3DRenderer.prototype), { quality:
 // As the server gives them out, for two and for one.
 const SOUP = [["birthday_wait", "birthday_serve"], ["birthday_soup", "birthday_soup"], ["birthday_wipe", "birthday_clear"]];
 const DOL = [["dol_look", "dol_offer"], ["dol_pick", "dol_cheer"], ["dol_raise", "dol_clap"], ["dol_taste", "dol_feed"], ["dol_wipe", "dol_clear"]];
-const ALONE = [["birthday_serve"], ["birthday_soup"], ["birthday_clear"], ["dol_look"], ["dol_pick"], ["dol_raise"], ["dol_eat"], ["dol_clear"]];
-const ALL = [...SOUP, ...DOL, ...ALONE], STEPS = [...new Set(ALL.flat())];
+const CAKE = [["cake_wait", "cake_light"], ["cake_blow", "cake_sing"], ["cake_eat", "cake_eat"], ["cake_wipe", "cake_clear"]];
+const ALONE = [["cake_light"], ["cake_blow"], ["cake_eat"], ["cake_clear"], ["birthday_serve"], ["birthday_soup"], ["birthday_clear"], ["dol_look"], ["dol_pick"], ["dol_raise"], ["dol_eat"], ["dol_clear"]];
+const ALL = [...SOUP, ...DOL, ...CAKE, ...ALONE], STEPS = [...new Set(ALL.flat())];
 
 function scene(pick = "mic") {
   const group = new THREE.Group();
@@ -83,7 +84,7 @@ test("the table is in the catalog and every step and record has its words", () =
     assert.equal(residentOutfit(member), step.startsWith("dol") ? "hanbok" : null);
   }
   assert.ok(SERVER.includes(`PICKS = (${PICKS.map((pick) => `"${pick}"`).join(", ")})`));
-  for (const event of ["resident_birthday_soup", "resident_birthday_soup_alone", "resident_dol", "resident_dol_alone"]) {
+  for (const event of ["resident_birthday_cake", "resident_birthday_cake_alone", "resident_birthday_soup", "resident_birthday_soup_alone", "resident_dol", "resident_dol_alone"]) {
     has("journal_" + event);
     const day = { local_date: "2026-09-25", event_time: 1790340000, journal: [{ id: "h", event, at: 1790330000, resident_id: "a" }] };
     assert.deepEqual(todayHighlights(day, "UTC").map(({ id }) => id), ["h"]);
@@ -190,8 +191,50 @@ test("soup and rice cake get to the mouth", () => {
     return best;
   };
   assert.ok(near(SOUP[1], 1, ({ slice }) => slice) < 0.03);
+  assert.ok(near(CAKE[2], 1, ({ slice }) => slice) < 0.03);
   assert.ok(near(DOL[3], 0, ({ bite }) => bite) < 0.1);
   assert.ok(near(["dol_eat"], 0, ({ bite }) => bite) < 0.115);
+});
+
+const lit = (data) => data.candles.filter(({ group, flame }) => group.visible && flame.visible).length;
+
+test("the candles are lit one by one, blown out for good and the cake is cut", () => {
+  const { data, show, rig } = scene();
+  show(CAKE[0], 100);
+  assert.ok(data.evening.visible && !data.breakfast.visible && !data.feast.visible && lit(data) === 0);
+  let before = 0;
+  for (let time = 100; time < 115; time += 0.1) {
+    show(CAKE[0], time);
+    assert.ok(lit(data) - before === 0 || lit(data) - before === 1);
+    before = lit(data);
+  }
+  assert.equal(before, 5);
+  let nearest = 1;
+  for (let time = 115; time < 145; time += 0.05) {
+    show(CAKE[1], time);
+    const now = lit(data), face = mouth(rig(0));
+    // Two with a breath, close to them and not in the cake; none comes back.
+    assert.ok(now === before || now === Math.max(0, before - 2), `${time} ${before} ${now}`);
+    for (const { group } of data.candles) nearest = Math.min(nearest, face.distanceTo(at(group, [0, 0.045, 0])));
+    before = now;
+  }
+  assert.equal(before, 0);
+  assert.ok(nearest > 0.06 && nearest < 0.26, `${nearest}`);
+  show(CAKE[2], 150);
+  assert.ok(data.candles.every(({ group }) => !group.visible));
+  assert.equal(shown(data.slices), 6);
+  const whole = data.servings[0].piece.scale.x;
+  show(CAKE[2], 180);
+  assert.ok(data.servings[0].piece.scale.x < whole);
+  show(["cake_eat"], 190);
+  assert.equal(shown(data.slices), 7, "alone one slice is cut");
+  assert.ok(!data.servings[1].group.visible);
+  // The next cake has all its candles again.
+  show([], 200);
+  show(["cake_light"], 210);
+  show(["cake_light"], 230);
+  show(["cake_blow"], 230.1);
+  assert.equal(lit(data), 5);
 });
 
 test("nobody jumps, sinks into the mat, bumps heads or leans into the food", () => {
@@ -224,6 +267,10 @@ test("a still picture shows every step half done and does not move", () => {
     [DOL[2], () => shown(data.things) === 4],
     [DOL[3], () => shown(data.things) === 5 && shown(data.cakes) === 7],
     [DOL[4], () => data.work.visible && !data.feast.visible],
+    [CAKE[0], () => data.evening.visible && lit(data) === 5],
+    [CAKE[1], () => lit(data) === 3],
+    [CAKE[2], () => shown(data.slices) === 6 && data.servings.every(({ group }) => group.visible)],
+    [CAKE[3], () => data.work.visible && !data.evening.visible],
   ]) {
     show(pair, 0, false);
     assert.ok(check(), `${pair}`);

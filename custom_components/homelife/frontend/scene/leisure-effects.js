@@ -10,6 +10,7 @@ import { animateHolidayTable } from "./holiday.js";
 import { animateYut } from "./yutnori.js";
 import { animateFloorTable } from "./floor-table.js";
 import { animateDolTable } from "./birthday.js";
+import { animateChristmasTree, animateGiftBoxes } from "./christmas.js";
 import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
@@ -192,6 +193,24 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animateDolTable(data.birthday, users, time, motion);
+      continue;
+    }
+    if (data?.christmasTree) {
+      const users = data.christmasTree.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animateChristmasTree(data.christmasTree, users, time, motion);
+      continue;
+    }
+    if (data?.gifts) {
+      const users = data.gifts.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animateGiftBoxes(data.gifts, users, time, motion);
       continue;
     }
     if (data?.jangdok) {

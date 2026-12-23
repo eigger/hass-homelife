@@ -2954,7 +2954,7 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     for (const reducedMotion of ["reduce", "no-preference"]) {
-      const page = await browser.newPage({ reducedMotion });
+      const page = await browser.newPage({ reducedMotion, viewport: { width: 720, height: 540 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -2988,9 +2988,11 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
       });
       const meals = [["stew_cook", "stew_wait"], ["stew_eat", "stew_eat"], ["floor_clear", "floor_wipe"], ["pork_grill", "pork_wait"], ["pork_feed", "pork_taste"], ["floor_clear", "floor_wipe"], null,
         ["stew_cook"], ["stew_eat"], ["pork_grill"], ["pork_eat"], ["floor_clear"], null];
-      for (const steps of meals) {
+      for (const [index, steps] of meals.entries()) {
         await page.evaluate((steps) => window.show(steps), steps);
-        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+        // Software rendering slows the walk both to and from the table on the two views.
+        const timeout = !steps || !meals[index - 1] ? 45000 : 15000;
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
       }
       assert.deepEqual(errors, []);
       await page.close();
@@ -3056,6 +3058,102 @@ test("birthday soup and a first birthday are celebrated, also alone and without 
     await browser.close();
     await new Promise((done) => server.close(done));
   }
+});
+
+// The evening cake, the tree and the presents share how they are shown: `day` is a list of steps for one
+// or two, or null for two who stand about, and `check` tells whether the model fits the step.
+async function seasonalDay({ kind, size, day, check, furniture = {} }) {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const page = await browser.newPage({ reducedMotion, viewport: { width: 720, height: 540 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+        && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+      await page.evaluate(({ kind, size, furniture, source }) => {
+        const world = window.fixture.state.apartment, check = (0, eval)(`(${source})`);
+        world.furniture_sizes[kind] = size;
+        window.show = (steps, extra = {}) => {
+          world.furniture = [{ id: "table", kind, room_id: "home", x: 50, y: 60, ...furniture, ...extra }];
+          world.residents = (steps ?? [null, null]).map((step, i, all) => ({ id: "friend" + i, name: "Friend " + i, kind: i ? "person_cozy" : "person_casual", color: "#99cbe4", current_room_id: "home",
+            player: { bond: 0, can_interact: true }, ...(step
+              ? { activity: step === "cake_eat" ? "snack" : "play", x: 50, y: 60, furniture_id: "table", furniture_kind: kind, seat_index: i, shared_step: step, shared_id: "table",
+                shared_peer_id: all.length > 1 ? "friend" + (1 - i) : null, ...(step.startsWith("gift") ? { present: i ? "globe" : "bear" } : {}) }
+              : { activity: "rest", x: 30 + i * 40, y: 25, furniture_id: null }) }));
+          window.fixture.publish();
+        };
+        window.settled = (steps) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
+          const friends = (steps ?? [null, null]).map((_, i) => renderer.residentGroups.get("friend" + i));
+          if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
+          const rigs = friends.map((friend) => friend.group.userData.rig), low = kind !== "christmas_tree";
+          if (!friends.every((friend, i) => (friend.sharedStep ?? null) === (steps?.[i] ?? null) && Boolean(friend.sitting) === Boolean(steps && low))) return false;
+          if (steps && low && !rigs.every((rig) => rig.knees.every((knee) => knee.rotation.x > 2))) return false;
+          if (!steps && !rigs.every((rig) => !rig.prop)) return false;
+          return check(renderer.furnitureGroups.get("table").group.userData, steps, rigs);
+        });
+      }, { kind, size, furniture, source: check.toString() });
+      for (const [index, entry] of day.entries()) {
+        const { steps, extra } = Array.isArray(entry) || !entry ? { steps: entry } : entry;
+        await page.evaluate(({ steps, extra }) => window.show(steps, extra), { steps, extra });
+        // Software rendering slows the walk both to and from it on the two views.
+        const timeout = !steps || !day[index - 1] || day[index - 1].extra ? 45000 : 20000;
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout }).catch((error) => { throw new Error(`${reducedMotion} ${kind} ${steps}: ${error.message}`); });
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+}
+
+test("the birthday cake is lit, blown out and eaten on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "dol_table", size: [40, 34],
+    day: [["cake_wait", "cake_light"], ["cake_blow", "cake_sing"], ["cake_eat", "cake_eat"], ["cake_wipe", "cake_clear"], null, ["cake_light"], ["cake_blow"], ["cake_eat"], ["cake_clear"]],
+    check: ({ birthday: data }, steps, rigs) => {
+      if (!steps) return !data.work.visible;
+      const clearing = /_(clear|wipe)$/.test(steps[0]), eating = steps[0] === "cake_eat";
+      const lit = data.candles.filter(({ group, flame }) => group.visible && flame.visible).length;
+      return data.work.visible && !data.breakfast.visible && !data.feast.visible && data.evening.visible === !clearing
+        && (clearing || data.slices.filter((one) => one.visible).length === (eating ? 8 - steps.length : 8))
+        && (clearing || eating || (steps.includes("cake_light") ? lit > 0 : lit < 5))
+        && steps.every((step, i) => Boolean(rigs[i].prop?.visible) === !/wait|blow|sing/.test(step));
+    },
+  });
+});
+
+test("the tree is trimmed and lit on panel and card, and stays as the server says", async () => {
+  await seasonalDay({
+    kind: "christmas_tree", size: [34, 30], furniture: { trimmed: false },
+    day: [null, ["tree_hang", "tree_pass"], ["tree_pass", "tree_hang"], ["tree_star", "tree_cheer"], ["tree_light", "tree_admire"], { steps: null, extra: { trimmed: true } }, ["tree_hang"], ["tree_star"], ["tree_light"]],
+    check: ({ christmasTree: data }, steps, rigs) => {
+      const hung = data.ornaments.filter((one) => one.visible).length, lit = data.lights.some((one) => one.visible);
+      if (!steps) return hung === (data.trimmed ? 12 : 0) && data.star.visible === data.trimmed && lit === data.trimmed;
+      if (steps.includes("tree_hang")) {
+        const [from, to] = steps.length === 1 ? [0, 12] : steps[0] === "tree_hang" ? [0, 6] : [6, 12];
+        return hung > from && hung <= to && !data.star.visible && !lit && rigs.every((rig) => rig.prop?.visible);
+      }
+      return hung === 12 && data.star.visible && lit === (steps[0] === "tree_light");
+    },
+  });
+});
+
+test("Christmas presents are swapped, opened and hugged on panel and card", async () => {
+  await seasonalDay({
+    kind: "gift_boxes", size: [40, 30],
+    day: [["gift_give", "gift_give"], ["gift_open", "gift_open"], ["gift_show", "gift_clap"], ["gift_hug", "gift_tidy"], null],
+    check: ({ gifts: data }, steps, rigs) => {
+      const open = steps?.[0] === "gift_open" || steps?.[0] === "gift_show";
+      return data.places.every(({ group }) => group.visible === open)
+        && (!open || data.places.every(({ things, inside }, i) => things.visible === (steps[i] !== "gift_show") && inside[i ? 3 : 0].visible))
+        && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === !/open|clap/.test(step)));
+    },
+  });
 });
 
 test("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {

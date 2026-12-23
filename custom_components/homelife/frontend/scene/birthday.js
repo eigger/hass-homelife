@@ -1,6 +1,6 @@
 // The birthday table (O-12): a low table with a rainbow runner under a string of flags, two cushions.
 // In the morning a bowl of seaweed soup is served and eaten; on the first birthday one of the things
-// laid out is chosen, held up and followed by a rice cake. The model, what the two hold and what is on
+// laid out is chosen, held up and followed by a rice cake; in the evening the candles on a cake are blown out. The model, what the two hold and what is on
 // the table. The poses are in pose-table.js; dishes, spoon and cloth are those of the holiday table.
 import * as THREE from "../vendor/three.module.min.js";
 import { addHolidayProp, adder, bowl, buildSpoon, eatWithSpoon, plate } from "./holiday.js";
@@ -14,6 +14,7 @@ const rod = (top, bottom, height, sides = 20) => new THREE.CylinderGeometry(top,
 const ball = (r) => new THREE.SphereGeometry(r, 14, 10);
 const RAINBOW = ["#d8425a", "#f2c14e", "#4f9a6a", "#4f73a8", "#f7f1e2"];
 const OAK = "#b9804a", OAK_DARK = "#8d5b30", BROTH = "#b9ad74", SEAWEED = "#2f4d37", BEEF = "#8a5a45", RICE = "#fffdf6", INK = "#2c2a30", STEEL = "#cfd6da", REDBEAN = "#7d3b34";
+const SPONGE = "#f1cf8e", SPONGE_DARK = "#e3b76c", CREAM = "#fff6ea", BERRY = "#d8394f", CANDLES = 5;
 const FLOOR = 0.018, TOP = 0.115, UNIT = 1.55;
 
 // One after the other, as they lie on the table. The server names the one that is chosen.
@@ -159,19 +160,66 @@ export function buildDolTable(ctx, group, w, d) {
     return one;
   });
 
+  // The evening: a cake with candles, then a slice on a plate for each.
+  const evening = data.evening = new THREE.Group();
+  work.add(evening);
+  plate(add, evening, 0.095);
+  const slice = (to, turn) => {
+    const piece = new THREE.Group(), wide = Math.PI / 4;
+    const layer = (r, h, color, y) => add(new THREE.CylinderGeometry(r, r, h, 6, 1, false, turn - wide / 2, wide), color, 0, y, 0, piece).material.side = THREE.DoubleSide;
+    layer(0.075, 0.018, SPONGE, 0.019);
+    layer(0.0755, 0.006, CREAM, 0.031);
+    layer(0.075, 0.014, SPONGE, 0.041);
+    layer(0.077, 0.007, CREAM, 0.0515);
+    // The cut sides show the layers.
+    for (const end of [-1, 1]) for (const [h, color, y] of [[0.018, SPONGE_DARK, 0.019], [0.006, BERRY, 0.031], [0.014, SPONGE_DARK, 0.041]]) {
+      const at = turn + end * wide / 2, face = add(box(0.0012, h, 0.072), color, Math.sin(at) * 0.0365, y, Math.cos(at) * 0.0365, piece);
+      face.rotation.y = at;
+    }
+    add(ball(0.0085), CREAM, Math.sin(turn) * 0.062, 0.057, Math.cos(turn) * 0.062, piece);
+    const berry = add(new THREE.ConeGeometry(0.0085, 0.017, 10), BERRY, Math.sin(turn) * 0.062, 0.067, Math.cos(turn) * 0.062, piece);
+    berry.rotation.x = Math.PI;
+    to.add(piece);
+    return piece;
+  };
+  data.slices = Array.from({ length: 8 }, (_, i) => slice(evening, i * Math.PI / 4 + Math.PI / 8));
+  data.candles = Array.from({ length: CANDLES }, (_, i) => {
+    const turn = i * 2 * Math.PI / CANDLES, one = new THREE.Group();
+    one.position.set(Math.sin(turn) * 0.031, 0.055, Math.cos(turn) * 0.031);
+    evening.add(one);
+    add(rod(0.0032, 0.0032, 0.036, 8), RAINBOW[i % 4], 0, 0.018, 0, one);
+    const flame = new THREE.Mesh(ball(0.0055), new THREE.MeshBasicMaterial({ color: "#ffc94d" }));
+    flame.position.y = 0.045;
+    flame.scale.set(0.8, 1.6, 0.8);
+    one.add(flame);
+    const smoke = new THREE.Mesh(ball(0.005), new THREE.MeshBasicMaterial({ color: "#d9d6d2", transparent: true, opacity: 0.4, depthWrite: false }));
+    one.add(smoke);
+    return { group: one, flame, smoke, out: null };
+  });
+  data.servings = [1, -1].map((side) => {
+    const one = plate(add, evening, 0.047);
+    one.position.set(side * 0.155, 0, 0);
+    const piece = new THREE.Group();
+    piece.position.set(side * 0.034, 0, 0);
+    one.add(piece);
+    slice(piece, -side * Math.PI / 2).position.y = -0.002;
+    return { group: one, piece };
+  });
+
   const residentSeats = [1, -1].map((side) => ({ x: side * 0.34, y: FLOOR + pillow + 0.045, z: 0, yaw: -side * Math.PI / 2 }));
   return { liveTarget: null, height: FLOOR + TOP, residentAnchor: residentSeats[0], residentSeats };
 }
 
 // In the order of the day. Somebody who still shows the step before (a selected resident) does not hold
 // the table back.
-const PHASES = ["serve", "eat", "clear", "lay", "pick", "raise", "taste", "put_away"];
+const PHASES = ["serve", "eat", "clear", "lay", "pick", "raise", "taste", "put_away", "light", "blow", "slice", "wash_up"];
 const PHASE = {
   birthday_wait: "serve", birthday_serve: "serve", birthday_soup: "eat", birthday_wipe: "clear", birthday_clear: "clear",
   dol_look: "lay", dol_offer: "lay", dol_pick: "pick", dol_cheer: "pick", dol_raise: "raise", dol_clap: "raise",
   dol_taste: "taste", dol_feed: "taste", dol_eat: "taste", dol_wipe: "put_away", dol_clear: "put_away",
+  cake_wait: "light", cake_light: "light", cake_blow: "blow", cake_sing: "blow", cake_eat: "slice", cake_wipe: "wash_up", cake_clear: "wash_up",
 };
-const SOUP_SECONDS = 45, LAY_SECONDS = 4, CAKE_SECONDS = 9;
+const SOUP_SECONDS = 45, LAY_SECONDS = 4, CAKE_SECONDS = 9, LIGHT_SECONDS = 2.6, SLICE_SECONDS = 45;
 
 // `users` have arrived at this table.
 export function animateDolTable(data, users, time, motion) {
@@ -187,6 +235,7 @@ export function animateDolTable(data, users, time, motion) {
   // A still picture shows a step half done.
   const spent = seconds ?? (phase === "lay" ? 12 : 22);
   data.breakfast.visible = phase === "serve" || phase === "eat";
+  data.evening.visible = ["light", "blow", "slice"].includes(phase);
   data.feast.visible = ["lay", "pick", "raise", "taste"].includes(phase);
 
   // What is in the hands first: it is not on the table at the same time.
@@ -196,6 +245,7 @@ export function animateDolTable(data, users, time, motion) {
     if (!held) continue;
     const { name, u } = beatAt(POSES[poseKeyOf(`shared_${sharedStep}`)].cycle, time, 0);
     if (sharedStep === "birthday_soup") eatWithSpoon(rig, held, name, u, motion);
+    else if (sharedStep === "cake_eat") eatWithSpoon(rig, held, name, u, motion);
     else if (sharedStep === "dol_feed") held.bite.visible = !motion || name === "reach" || (name === "offer" && u < 0.5);
     else if (sharedStep === "dol_eat") held.bite.visible = !motion || name === "reach" || (name === "munch" && u < 0.6);
     // Tried in the hand, put down again, taken up again.
@@ -234,13 +284,47 @@ export function animateDolTable(data, users, time, motion) {
     const eaten = phase === "taste" ? 1 + Math.floor(spent / CAKE_SECONDS) : 0;
     data.cakes.forEach((one, i) => { one.visible = i < 10 - eaten; });
   }
+  if (phase !== "blow") { data.breath = null; for (const candle of data.candles) candle.out = null; }
+  if (data.evening.visible) animateCake(data, users, phase, spent, time, motion);
+}
+
+// The candles are lit one by one, and every breath puts out two of them.
+function animateCake(data, users, phase, spent, time, motion) {
+  let blown = 0;
+  if (phase === "blow") {
+    const host = users.find(({ sharedStep }) => sharedStep === "cake_blow");
+    const { name, u } = host ? beatAt(POSES.shared_cake_blow.cycle, time, host.idlePhase ?? 0) : {};
+    const blowing = motion && name === "blow_out" && u > 0.4 && u < 0.7;
+    if (blowing && !data.breath) for (const candle of data.candles.filter(({ out }) => out === null).slice(0, 2)) candle.out = time;
+    data.breath = blowing;
+    blown = motion ? 0 : 2;
+  }
+  data.candles.forEach((candle, i) => {
+    candle.group.visible = phase !== "slice";
+    const since = candle.out === null ? null : time - candle.out;
+    candle.flame.visible = phase === "light" ? spent >= (i + 1) * LIGHT_SECONDS : since === null && i >= blown;
+    if (motion) candle.flame.scale.set(0.8, 1.6 + 0.25 * Math.sin(time * 9 + i * 2.1), 0.8);
+    candle.smoke.visible = motion && since !== null && since < 2.5;
+    if (candle.smoke.visible) {
+      candle.smoke.position.set(Math.sin(since * 3 + i) * 0.006, 0.045 + since * 0.035, 0);
+      candle.smoke.material.opacity = 0.45 * (1 - since / 2.5);
+    }
+  });
+  const eating = phase === "slice";
+  data.slices.forEach((piece, i) => { piece.visible = !eating || (i !== 1 && (i !== 5 || users.length < 2)); });
+  data.servings.forEach(({ group, piece }, seat) => {
+    group.visible = eating && users.some((info) => (info.seatIndex ?? 0) === seat);
+    // Eaten from the tip, which points at whoever eats it.
+    const left = 1 - 0.75 * Math.min(1, spent / SLICE_SECONDS);
+    piece.scale.set(left, 1, left);
+  });
 }
 
 // What the resident holds. Returns false for a step done with empty hands.
 export function addBirthdayProp(part, prop, activity, pick) {
   const step = activity?.startsWith("shared_") ? activity.slice("shared_".length) : null;
-  if (step === "birthday_clear" || step === "dol_clear") return addHolidayProp(part, prop, "shared_holiday_clear");
-  if (step === "birthday_wipe" || step === "dol_wipe") return addHolidayProp(part, prop, "shared_holiday_wipe");
+  if (step === "birthday_clear" || step === "dol_clear" || step === "cake_clear") return addHolidayProp(part, prop, "shared_holiday_clear");
+  if (step === "birthday_wipe" || step === "dol_wipe" || step === "cake_wipe") return addHolidayProp(part, prop, "shared_holiday_wipe");
   const add = (geometry, color, x = 0, y = 0, z = 0, target = prop) => {
     const mesh = part(geometry, "#ffffff", x, y, z);
     mesh.material.color.set(color);
@@ -255,6 +339,17 @@ export function addBirthdayProp(part, prop, activity, pick) {
   } else if (step === "birthday_soup") {
     held.spoon = buildSpoon(add, prop);
     held.slice = add(box(0.016, 0.003, 0.009), SEAWEED, 0, 0.0055, 0.07, held.spoon);
+  } else if (step === "cake_eat") {
+    held.spoon = buildSpoon(add, prop);
+    held.slice = add(box(0.013, 0.01, 0.013), CREAM, 0, 0.0075, 0.07, held.spoon);
+    add(box(0.0132, 0.004, 0.0132), BERRY, 0, 0, 0, held.slice);
+  } else if (step === "cake_light") {
+    // A long match, burning at the far end.
+    add(rod(0.0022, 0.0022, 0.075, 6), OAK, 0, -0.035, 0);
+    const flame = new THREE.Mesh(ball(0.006), new THREE.MeshBasicMaterial({ color: "#ffc94d" }));
+    flame.position.y = -0.074;
+    flame.scale.y = 1.4;
+    prop.add(flame);
   } else if (step === "dol_pick" || step === "dol_raise") {
     held.thing = pickModel(add, prop, pick);
   } else if (step === "dol_feed" || step === "dol_eat") {
