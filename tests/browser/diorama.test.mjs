@@ -3846,6 +3846,64 @@ test("resident conversation joins mid-reply and yields to the card", async () =>
   }
 });
 
+test("panel and card show a sleeper's dream and its recall", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const publish = (at, activity, phase) => page.evaluate(([at, activity, phase]) => {
+      const { state, publish } = window.fixture;
+      state.event_time = at;
+      Object.assign(state.apartment.residents[1], { activity,
+        sleep_dream: { symbol: "snow", phase, from: at - 1, until: at + 60 } });
+      publish();
+    }, [at, activity, phase]);
+    const bubble = (tag) => page.locator(`${tag} .sleep-dream`);
+    await publish(1000, "sleep", "dream");
+    const panel = page.locator("homelife-panel");
+    await bubble("homelife-panel").waitFor();
+    assert.equal(await bubble("homelife-panel").getAttribute("aria-label"), "Mori의 잠결 꿈 · 눈");
+    assert.equal(await bubble("homelife-panel").getAttribute("data-phase"), "dream");
+    assert.equal(await bubble("homelife-panel").evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
+    await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
+    assert.equal(await panel.locator(".live-resident-thought").innerText(), "자면서 꾸는 꿈 · 눈");
+    await panel.locator(".diorama-thought").waitFor({ state: "hidden" });
+    await panel.locator(".resident-card-close").click();
+    await panel.locator(".viewing-toggle").click();
+    await bubble("homelife-panel").waitFor({ state: "detached" });
+    await panel.locator(".viewing-toggle").click();
+    await bubble("homelife-panel").waitFor();
+
+    await page.locator("homelife-card").scrollIntoViewIfNeeded();
+    await bubble("homelife-card").waitFor();
+    await page.locator("homelife-card").screenshot({ path: process.env.DREAM_SHOT && `${process.env.DREAM_SHOT}-card.png` });
+
+    await publish(2000, "read", "recall");
+    await page.waitForFunction(() => document.querySelector("homelife-card").shadowRoot
+      .querySelector('.sleep-dream[data-phase="recall"]'));
+    await panel.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector("homelife-panel").shadowRoot
+      .querySelector('.sleep-dream[data-phase="recall"]'));
+    assert.match(await bubble("homelife-panel").getAttribute("aria-label"), /떠올리는 잠결 꿈/);
+
+    // The time is up: the same record shows nothing any more.
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.event_time = 3000;
+      publish();
+    });
+    await bubble("homelife-panel").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("two screens share sightings and feathers but keep selection local", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

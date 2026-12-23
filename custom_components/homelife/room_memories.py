@@ -6,6 +6,7 @@ from homeassistant.util import dt as dt_util
 
 from . import memory_rules
 from .room_perception import SOURCE_REAL, normalize_weather
+from .sleep_dreams import SleepDreamMixin
 from .welcome import ACTIONS as WELCOME_ACTIONS
 
 RAIN_SECONDS = 55  # One full activity tick of the short visit to the window.
@@ -13,7 +14,7 @@ TROPICAL_SECONDS = 2 * 3600
 MAX_GAP = 5 * 60
 
 
-class MemoryMixin:
+class MemoryMixin(SleepDreamMixin):
     def _remember(
         self,
         member,

@@ -27,6 +27,15 @@ const paths = {
   rotateRight: '<path d="M20 10a8 8 0 1 0-1 7m1-12v5h-5"/>',
   sensors: '<path d="M4 12h3l2-5 4 10 2-5h5"/>',
   journal: '<path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM8 4v16M11 8h5M11 12h5"/>',
+  gift: '<path d="M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7C8 7 7 3 9.5 3S12 7 12 7Zm0 0c4 0 5-4 2.5-4S12 7 12 7Z"/>',
+  heart: '<path d="M12 20C5 15 3 12 3 8.5a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3.5-2 6.5-9 11.5Z"/>',
+  ball: '<circle cx="12" cy="12" r="8"/><path d="M5 8q7 3 14 0M5 16q7-3 14 0"/>',
+  snow: '<path d="M12 3v18M4 7.5l16 9M20 7.5l-16 9M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
+  rainbow: '<path d="M3 18a9 9 0 0 1 18 0M6.5 18a5.5 5.5 0 0 1 11 0M10 18a2 2 0 0 1 4 0"/>',
+  feather: '<path d="M4 20 15 9M8 16C6 9 12 3 20 4c1 8-5 14-12 12Zm4-4h5"/>',
+  picture: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m5 17 5-6 4 4 2-2 3 4M16 9h.1"/>',
+  book: '<path d="M12 7C9 4 5 4 3 5v13c2-1 6-1 9 2 3-3 7-3 9-2V5c-2-1-6-1-9 2Zm0 0v13"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 export function hudIcon(name) {
