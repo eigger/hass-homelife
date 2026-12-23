@@ -6680,17 +6680,23 @@ test("appliance phases reach panel and card and unlocking requires confirmation"
     }
     await page.evaluate(() => {
       const view = document.querySelector("homelife-panel").diorama;
-      view.world.bindings["opening:front"] = { entity_id: "lock.a", name: "Front", domain: "lock", state: "locked" };
-      void view.toggleBoundObject("opening", "front");
+      const lock = { entity_id: "lock.a", name: "Front", domain: "lock", state: "locked" };
+      window.fixture.state.apartment.bindings["opening:front"] = lock;
+      view.world.bindings["opening:front"] = lock;
+      window.unlockAttempt = view.toggleBoundObject("opening", "front");
     });
     const panel = page.locator("homelife-panel");
     await panel.locator(".confirm-dialog[open]").waitFor();
     assert.equal((await windowCalls(page, "homelife/toggle_object")).length, 0);
     await page.keyboard.press("Escape");
-    await panel.locator(".confirm-dialog[open]").waitFor({ state: "hidden" });
-    await page.evaluate(() => { void document.querySelector("homelife-panel").diorama.toggleBoundObject("opening", "front"); });
+    // Escape hides the dialog before its queued close event settles the first request.
+    await page.evaluate(() => window.unlockAttempt);
+    assert.equal((await windowCalls(page, "homelife/toggle_object")).length, 0);
+    await page.evaluate(() => {
+      window.unlockAttempt = document.querySelector("homelife-panel").diorama.toggleBoundObject("opening", "front");
+    });
     await panel.locator(".confirm-dialog-ok").click();
-    await page.waitForFunction(() => window.fixture.calls.some((call) => call.type === "homelife/toggle_object"));
+    await page.evaluate(() => window.unlockAttempt);
     const calls = await windowCalls(page, "homelife/toggle_object");
     assert.equal(calls.length, 1);
     assert.equal(calls[0].confirmed_unlock, "lock.a");
