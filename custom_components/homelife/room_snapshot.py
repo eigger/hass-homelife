@@ -5806,6 +5806,10 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            roles = self._roles.get(key, {})
+            extra = sorted({role for role, signal in roles.items() if signal.entity_id != entity_id})
+            if extra:
+                enriched_bindings[key]["read_roles"] = extra
             if domain == LIGHT_DOMAIN:
                 _add_light_temperature(
                     enriched_bindings[key], attributes.get("color_temp_kelvin")
@@ -5820,7 +5824,7 @@ class SnapshotMixin:
                 )
                 # Whether it is mopping (a mop attached on its own device).
                 enriched_bindings[key]["mopping"] = (
-                    vacuum_mopping(self.hass, entity_id) if entity else False
+                    vacuum_mopping(self.hass, entity_id, roles) if entity else False
                 )
                 enriched_bindings[key]["actions"] = vacuum_actions(entity)
                 # The rooms the robot cleans, from the areas mapped to its own map in HA. None

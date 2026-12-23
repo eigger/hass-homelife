@@ -126,39 +126,22 @@ def vacuum_areas(hass: HomeAssistant, entity_id: str) -> set[str]:
     return {area_id for area_id, segments in mapping.items() if segments}
 
 
-def vacuum_mopping(hass: HomeAssistant, entity_id: str) -> bool:
-    """Whether the robot behind a bound ``vacuum.*`` is mopping, read from its own device.
-
-    A ``binary_sensor`` of the same device whose entity ID or translation key says "mop" and
-    that is on (a Roborock's attached mop), or its mop intensity ``select`` (entity ID or
-    translation key ``mop_intensity``) whose state is anything but off or none. A mop *mode*
-    select (standard, deep) is never off, so it says nothing. Nothing found, no device, or no registry entry
-    means False. Only ever read.
-    """
-    registry = er.async_get(hass)
-    entry = registry.async_get(entity_id)
-    if entry is None or not entry.device_id:
-        return False
-    for other in er.async_entries_for_device(registry, entry.device_id):
-        if other.entity_id == entity_id:
+def vacuum_mopping(hass: HomeAssistant, entity_id: str, roles=None) -> bool:
+    """Read only the cached mop sensors on the vacuum's device."""
+    if roles is None:
+        from .device_roles import Signal, choose, mop_role, siblings
+        candidates = {}
+        for entry in siblings(er.async_get(hass), entity_id):
+            if role := mop_role(entry):
+                candidates.setdefault(role, {})[entry.entity_id] = Signal(entry.entity_id, entry.platform)
+        roles = choose(candidates, entity_id)
+    for role in ("mop", "intensity"):
+        if role not in roles:
             continue
-        state = hass.states.get(other.entity_id)
+        state = hass.states.get(roles[role].entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             continue
-        if other.domain == "binary_sensor":
-            named = "mop" in other.entity_id.lower() or "mop" in (
-                other.translation_key or ""
-            )
-            if named and state.state == STATE_ON:
-                return True
-        elif (
-            other.domain == "select"
-            and (
-                "mop_intensity" in other.entity_id.lower()
-                or other.translation_key == "mop_intensity"
-            )
-            and state.state.strip().lower() not in ("off", "none")
-        ):
+        if (role == "mop" and state.state == STATE_ON) or (role == "intensity" and state.state not in ("off", "none")):
             return True
     return False
 

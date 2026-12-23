@@ -23,6 +23,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .device_roles import resolve
 from . import feelings, sofa_ball
 from .const import (
     DOMAIN,
@@ -126,6 +127,7 @@ class RoomRuntime(
         self._resetting_world = False
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
+        self._roles = {}
         self._toggling_entities: set[str] = set()
         self._watched_weather: str | None = None
         self._room_sensor_sources: SensorSources = {}
@@ -219,6 +221,9 @@ class RoomRuntime(
     @callback
     def _room_sensor_registry_changed(self, _event) -> None:
         """Refresh watched sensors when HA changes room membership."""
+        if resolve(self.hass, self.apartment) != self._roles:
+            self._watch_light()
+            self._throttle_publish()
         if not any(space.area_id for space in self.apartment.spaces.values()):
             return
         # A vacuum's own map was matched to other areas: the rooms it cleans change with it.

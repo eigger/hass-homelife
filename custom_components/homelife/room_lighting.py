@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from .device_roles import resolve
 from . import safety
 from .apartment import (
     CeilingLight,
@@ -306,7 +307,10 @@ class LightingMixin:
             entity_id: _light_value(self.hass.states.get(entity_id))
             for entity_id in light_entities
         }
-        self._bound_entities = set(self.apartment.bindings.values())
+        self._roles = resolve(self.hass, self.apartment)
+        self._bound_entities = set(self.apartment.bindings.values()) | {
+            signal.entity_id for roles in self._roles.values() for signal in roles.values()
+        }
         self._room_sensor_sources, self._area_sensor_sources = (
             self._find_sensor_sources()
         )

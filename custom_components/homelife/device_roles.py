@@ -1,0 +1,99 @@
+"""Resolve read-only device signals at binding and registry changes."""
+
+from dataclasses import dataclass
+
+from homeassistant.helpers import entity_registry as er
+
+MACHINES = {"washer", "dryer", "dishwasher"}
+ROLES = {
+    **{kind: {"phase", "job", "complete", "power"} for kind in MACHINES},
+    "fridge": {"door"}, "water_purifier": {"door"}, "battery_box": {"battery"},
+    "plant": {"moisture"}, "planter_box": {"moisture"},
+    "air_purifier": {"pm25", "co2"}, "robot_vacuum": {"mop", "intensity"},
+}
+ROLES["washer"].add("door")
+CLASSES = {"power": "power", "battery": "battery", "moisture": "moisture", "pm25": "pm25", "carbon_dioxide": "co2"}
+
+
+@dataclass(frozen=True)
+class Signal:
+    entity_id: str
+    platform: str
+
+
+def classify(domain, device_class, key, options, kind, direct):
+    """Never infer a role from the friendly name or editable entity id."""
+    if domain == "binary_sensor":
+        if device_class in ("door", "opening") or (direct and not device_class):
+            return "door"
+        if device_class == "battery":
+            return "battery"
+    if domain == "event" and key == "notification":
+        return "complete"
+    if domain != "sensor":
+        return None
+    if device_class in CLASSES:
+        return CLASSES[device_class]
+    if device_class not in (None, "enum"):
+        return None
+    if key == f"{kind}_job_state":
+        return "job"
+    if key in ("current_state", "current_status", "operation_state", "status", f"{kind}_machine_state"):
+        return "phase"
+    if direct or (device_class == "enum" and set(options or ()) & {"running", "run", "in_use"}):
+        return "phase"
+    return None
+
+
+def choose(candidates, bound):
+    """A direct match wins. Never guess between indistinguishable siblings."""
+    return {role: values[bound] if bound in values else next(iter(values.values()))
+            for role, values in candidates.items() if bound in values or len(values) == 1}
+
+
+def siblings(registry, entity_id):
+    entry = registry.async_get(entity_id)
+    if entry and entry.device_id and not entry.disabled:
+        for other in er.async_entries_for_device(registry, entry.device_id):
+            if not other.disabled and other.entity_id != entity_id:
+                yield other
+
+
+def mop_role(entry):
+    # Preserve the existing Roborock fallback for older entities without metadata.
+    key = entry.translation_key or entry.entity_id.lower()
+    if entry.domain == "binary_sensor" and "mop" in key:
+        return "mop"
+    if entry.domain == "select" and "mop_intensity" in key:
+        return "intensity"
+    return None
+
+
+def resolve(hass, apartment):
+    registry = er.async_get(hass)
+    result = {}
+    for binding, bound in apartment.bindings.items():
+        target, _, item_id = binding.partition(":")
+        item = apartment.furniture.get(item_id)
+        if target != "furniture" or not item or item.kind not in ROLES:
+            continue
+        entry = registry.async_get(bound)
+        if entry and entry.disabled:
+            continue
+        candidates = {}
+        for other in (entry, *siblings(registry, bound)):
+            eid = other.entity_id if other else bound
+            domain = eid.partition(".")[0]
+            if item.kind == "robot_vacuum":
+                role = mop_role(other) if other and eid != bound else None
+            else:
+                state = hass.states.get(eid)
+                attrs = state.attributes if state else {}
+                cls = attrs.get("device_class") or (other and (other.device_class or other.original_device_class))
+                options = attrs.get("options") or (other and (other.capabilities or {}).get("options"))
+                role = classify(domain, cls, other and other.translation_key, options, item.kind, eid == bound)
+            if role in ROLES[item.kind]:
+                candidates.setdefault(role, {})[eid] = Signal(eid, other.platform if other else "")
+        if roles := choose(candidates, bound):
+            result[binding] = roles
+    return result

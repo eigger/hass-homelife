@@ -84,6 +84,12 @@ export class ViewObjectMethods {
     return this.copy[`domain_${domain}`] ?? domain;
   }
 
+  readRoles(binding) {
+    if (!binding.read_roles?.length) return "";
+    const roles = binding.read_roles.map((role) => this.copy["role_" + role] ?? role);
+    return " · " + this.copy.readRoles.replace("{roles}", roles.join(" · "));
+  }
+
   formatEntityState(binding) {
     if (!binding) return "";
     const raw = binding.state;
@@ -171,7 +177,7 @@ export class ViewObjectMethods {
         meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, rot ? `${rot}°` : null].filter(Boolean).join(" · "),
         domainLabel: binding ? this.domainLabel(binding.domain) : null,
         haText: binding
-          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}${this.readRoles(binding)}`
           : copy.haUnlinked,
         canRotate: true,
         canRename: true,
@@ -201,7 +207,7 @@ export class ViewObjectMethods {
         meta: [customName ? baseLabel : null, space ? this.roomName(space) : null, copy[op.side]].filter(Boolean).join(" · "),
         domainLabel: binding ? this.domainLabel(binding.domain) : null,
         haText: binding
-          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}`
+          ? `${binding.name} (${binding.entity_id}) · ${this.formatEntityState(binding)}${this.readRoles(binding)}`
           : copy.haUnlinked,
         canRotate: false,
         canRename: true,
