@@ -17,6 +17,8 @@ from .stories import finite
 MAX_ISSUES = 12
 PER_SECTION = 3
 SECTIONS = ("works", "together", "season")
+# A change of time zone moves month boundaries by at most 26 hours.
+_ZONE_SLACK = 2 * 86400
 
 # Only these events reach an issue; the lower the rank, the more it represents a month.
 _RANKS = {
@@ -129,6 +131,20 @@ def _bounds(month: str) -> tuple[float, float]:
         dt_util.start_of_local_day(first).timestamp(),
         dt_util.start_of_local_day(_next_month(first)).timestamp() - 1,
     )
+
+
+def _covered(month: str, raw_from, raw_until) -> tuple[float, float] | None:
+    """A saved range cut to its month, or nothing when it is not of that month."""
+    since, until = _time(raw_from), _time(raw_until)
+    if len(month) != 7 or since is None or until is None or since > until:
+        return None
+    try:
+        start, end = _bounds(month)
+    except ValueError, OverflowError:
+        return None
+    if until < start - _ZONE_SLACK or since > end + _ZONE_SLACK:
+        return None
+    return min(max(since, start), end), min(max(until, start), end)
 
 
 def _key(section: str, item: dict) -> str:
@@ -296,16 +312,12 @@ class Newsletters:
         restored = cls()
         for month in sorted(key for key in raw if isinstance(key, str)):
             issue = raw[month]
-            try:
-                date.fromisoformat(f"{month}-01")
-            except ValueError:
+            if not isinstance(issue, dict):
                 continue
-            if len(month) != 7 or not isinstance(issue, dict):
+            covered = _covered(month, issue.get("from"), issue.get("until"))
+            if covered is None:
                 continue
-            since, until = _time(issue.get("from")), _time(issue.get("until"))
-            if since is None or until is None or since > until:
-                continue
-            row = {"from": since, "until": until}
+            row = {"from": covered[0], "until": covered[1]}
             for name in SECTIONS:
                 row[name] = []
                 saved = issue.get(name)

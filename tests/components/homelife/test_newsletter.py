@@ -184,6 +184,53 @@ def test_damaged_saved_issues_are_dropped_line_by_line():
     assert news.issues["2026-11"]["season"] == []
 
 
+def test_a_saved_range_of_another_month_is_not_restored():
+    news = Newsletters.restore({"2020-01": {"from": 1.79e9, "until": 1.791e9}})
+    assert news.issues == {}
+    # Impossible future months must not crowd out the month being lived.
+    future = {
+        f"99{year:02d}-01": {"from": at(11, 1), "until": at(11, 2)}
+        for year in range(MAX_ISSUES)
+    }
+    news = Newsletters.restore(future)
+    assert news.observe(at(11, 3))
+    assert list(news.issues) == ["2026-11"]
+
+
+def test_unrepresentable_years_do_not_stop_the_restore():
+    good = {"from": at(11, 1), "until": at(11, 2)}
+    news = Newsletters.restore(
+        {"0001-01": good, "9999-12": good, "0000-01": good, "2026-11": good}
+    )
+    assert list(news.issues) == ["2026-11"]
+
+
+async def test_a_new_time_zone_cuts_the_range_and_keeps_the_picks(hass):
+    news = Newsletters()
+    news.observe(at(11, 1, 0))
+    news.add(record("friend_memory", at(11, 30, 23), peer_id="luna"))
+    # A month seen only in its first hours is wholly the month before in New York.
+    news.observe(at(12, 1, 1))
+    saved = news.dump()
+
+    zone = await dt_util.async_get_time_zone("America/New_York")
+    dt_util.set_default_time_zone(zone)
+    restored = Newsletters.restore(saved)
+
+    november = restored.issues["2026-11"]
+    assert november["from"] == at(11, 1, 0)
+    assert november["until"] == saved["2026-11"]["until"]
+    assert saved["2026-11"]["from"] < november["from"]
+    assert events(november, "together") == ["friend_memory"]
+    assert restored.issues["2026-12"] == {
+        "from": at(12, 1, 0),
+        "until": at(12, 1, 0),
+        "works": [],
+        "together": [],
+        "season": [],
+    }
+
+
 def test_the_journal_limit_and_a_restart_lose_no_pick(hass):
     runtime = RoomRuntime(hass)
     runtime.journal = []
