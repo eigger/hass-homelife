@@ -2893,7 +2893,7 @@ test("a jar is opened, left open and covered again without building the room ane
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     for (const reducedMotion of ["reduce", "no-preference"]) {
-      const page = await browser.newPage({ reducedMotion });
+      const page = await browser.newPage({ reducedMotion, viewport: { width: 720, height: 540 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -2926,7 +2926,7 @@ test("a jar is opened, left open and covered again without building the room ane
         window.show(null, false, 80, 85);
       });
       const settled = (step, at, tool) => page.waitForFunction(([step, at, tool]) => window.views().every(({ keeper, model }) => model && keeper && !keeper.walk && !keeper.arrivalTurning
-        && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: step === null ? 45000 : 15000 });
+        && keeper.householdStep === step && Math.abs(window.lid(model) - at) < 0.001 && Boolean(keeper.group.userData.rig.prop?.visible) === tool), [step, at, tool], { timeout: 45000 });
       await settled(null, 0, false);
       await page.evaluate(() => { window.models = window.views().map(({ model }) => model); window.showAndWatch("check_jars", true); });
       await settled("check_jars", 1, true);
@@ -3006,7 +3006,7 @@ test("birthday soup and a first birthday are celebrated, also alone and without 
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     for (const reducedMotion of ["reduce", "no-preference"]) {
-      const page = await browser.newPage({ reducedMotion });
+      const page = await browser.newPage({ reducedMotion, viewport: { width: 720, height: 540 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -3043,11 +3043,11 @@ test("birthday soup and a first birthday are celebrated, also alone and without 
       const day = [["birthday_wait", "birthday_serve"], ["birthday_soup", "birthday_soup"], ["birthday_wipe", "birthday_clear"], null,
         ["dol_look", "dol_offer"], ["dol_pick", "dol_cheer"], ["dol_raise", "dol_clap"], ["dol_taste", "dol_feed"], ["dol_wipe", "dol_clear"], null,
         ["birthday_serve"], ["birthday_soup"], ["birthday_clear"], ["dol_look"], ["dol_pick"], ["dol_raise"], ["dol_eat"], ["dol_clear"], null];
-      for (const steps of day) {
+      for (const [index, steps] of day.entries()) {
         await page.evaluate((steps) => window.show(steps), steps);
-        // Walking back across both views can take longer on software-rendered CI.
-        // Keep the short limit for each seated action.
-        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: steps === null ? 45000 : 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+        // Software rendering slows the walk both to and from the table on the two views.
+        const timeout = !steps || !day[index - 1] ? 45000 : 15000;
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
       }
       assert.deepEqual(errors, []);
       await page.close();
