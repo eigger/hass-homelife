@@ -447,7 +447,7 @@ export class SceneCameraRenderMethods {
       }
       for (const tail of this.animatedTails) tail.pivot.rotation.z = 0;
       updateBallEffects(this, 0, false);
-      updateLeisureEffects(this, 0, false);
+      updateLeisureEffects(this, 0, false, true);
       updateRobotVacuumEffects(this, 0, false);
     }
     if (animateMotion) {

@@ -21,6 +21,7 @@ from . import activity as pacing
 from . import (
     birthday,
     christmas,
+    comforts,
     creativity,
     cycles,
     feelings,
@@ -715,6 +716,7 @@ SEAT_COUNTS = {
     birthday.MAT: 2,
     christmas.TRIM.MAT: 2,
     christmas.GIFTS.MAT: 2,
+    **{one.MAT: 2 for one in comforts.COMFORTS},
     pet_care.PET_FEEDER: 3,
 }
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
@@ -1306,6 +1308,7 @@ EVENTS = (
     yutnori,
     *birthday.PARTIES,
     *christmas.CHRISTMAS,
+    *comforts.COMFORTS,
 )
 # What the two leave to begin one.
 EVENT_LEAVES = frozenset(
@@ -1321,9 +1324,9 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
     """Show this tick of ``event`` for the two who can take part; return the run or None.
 
     ``people`` are free for it and ``run`` is the one under way. A later step needs the
-    same two at the same mat; the first one takes the first pair by room and ID. For a
-    birthday or the tree ``party`` holds who may take part (one alone, too) and whether
-    they may come to a room from elsewhere.
+    same two at the same mat; the first one takes the first pair by room and ID. For what
+    one may do alone, too, ``party`` holds who may take part and whether they may come to
+    a room from elsewhere.
     """
     phase = event.phase_of(slot)
     if phase is None:
@@ -1397,7 +1400,7 @@ def _shared_event(home, slot, event, run, people, views, update_plan, party=None
                 item, seat = fridge, None
             else:
                 step = "kimjang_tidy"
-        restful = step in pyeongsang.RESTFUL
+        restful = step in pyeongsang.RESTFUL or step in comforts.RESTFUL
         meal = step in birthday.MEALS
         view.update(
             activity="rest" if restful else "snack" if meal else "play",
@@ -2807,14 +2810,16 @@ class SnapshotMixin:
         def at_ease(who) -> bool:
             """Whether no discomfort keeps somebody from the event.
 
-            On a hot day the bench is for those who have just cooled off and carry on.
+            On a hot day the bench is for those who have just cooled off and carry on, and
+            so are the fire and the warm floor on a cold one.
             As everywhere, humidity waits while the temperature is felt.
             """
             axis = feelings.active_temperature_axis(
                 who
             ) or feelings.active_humidity_axis(who)
             return not axis or (
-                event is pyeongsang and feelings.coping_paused(who, axis, now)
+                event in (pyeongsang, *comforts.COMFORTS)
+                and feelings.coping_paused(who, axis, now)
             )
 
         def kimchi_left(who) -> bool:
@@ -5310,6 +5315,17 @@ class SnapshotMixin:
                     lambda room, pair: welcoming(
                         room, {who.id for who, _ in pair}, pair
                     ),
+                )
+            elif event in comforts.COMFORTS and event.ALONE and not event_run:
+                # For those who are there anyway; nobody is called from another room.
+                everybody = {who.id for who, _ in free}
+                last_chance = local_hour(now) == event.HOURS[-1]
+                party = (
+                    sorted(
+                        birthday.tables(self.apartment, free, everybody, last_chance),
+                        key=lambda pair: -len(pair),
+                    ),
+                    lambda room, pair: False,
                 )
             run = _shared_event(
                 self.apartment,

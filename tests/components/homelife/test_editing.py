@@ -2071,6 +2071,10 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
         "dol_table",
         "christmas_tree",
         "gift_boxes",
+        "ondol_nook",
+        "fireplace",
+        "azalea_pot",
+        "hammock",
         "floor_table",
         "jangdokdae",
         "kimchi_fridge",
@@ -2079,7 +2083,7 @@ async def test_robot_vacuum_can_be_added_bound_rotated_and_removed(
 async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
     """Move and rotate each object, reload the entry, then remove it."""
     client = await hass_ws_client()
-    y = 79
+    x, start_y, y = 25, 75, 79
     if kind in (
         "pyeongsang",
         "holiday_table",
@@ -2088,13 +2092,19 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
         "dol_table",
         "christmas_tree",
         "gift_boxes",
+        "ondol_nook",
+        "fireplace",
+        "azalea_pot",
+        "hammock",
     ):
         # Wider than the free corner of the starter room, also when turned.
         y = 74
+        if kind == "hammock":
+            x, start_y, y = 27, 73, 73
         for item in ("starter_chair", "starter_bed"):
             await _command(client, "remove_furniture", item_id=item)
     added = await _command(
-        client, "add_furniture", room_id="home", kind=kind, x=25, y=75
+        client, "add_furniture", room_id="home", kind=kind, x=x, y=start_y
     )
     assert added["success"], added
     item_id = added["result"]["item_id"]
@@ -2102,8 +2112,8 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
         client,
         "move_furniture",
         item_id=item_id,
-        expected_x=25,
-        expected_y=75,
+        expected_x=x,
+        expected_y=start_y,
         x=50,
         y=y,
     )

@@ -11,6 +11,8 @@ import { animateYut } from "./yutnori.js";
 import { animateFloorTable } from "./floor-table.js";
 import { animateDolTable } from "./birthday.js";
 import { animateChristmasTree, animateGiftBoxes } from "./christmas.js";
+import { animateFireplace, animateOndolNook } from "./warm-seats.js";
+import { animateAzalea, animateHammock } from "./mild-seats.js";
 import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
@@ -66,7 +68,7 @@ function lentOut(renderer, id) {
 const rim = new THREE.Vector3();
 
 // Restore equipment when its user leaves; animate only occupied objects.
-export function updateLeisureEffects(renderer, time = 0, motion = true) {
+export function updateLeisureEffects(renderer, time = 0, motion = true, still = false) {
   let musicRooms;
   for (const [id, entry] of renderer.furnitureGroups ?? []) {
     const data = entry.group?.userData;
@@ -211,6 +213,19 @@ export function updateLeisureEffects(renderer, time = 0, motion = true) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animateGiftBoxes(data.gifts, users, time, motion);
+      continue;
+    }
+    const comfort = data?.ondol ?? data?.fire ?? data?.azalea ?? data?.hammock;
+    if (comfort) {
+      const users = comfort.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      if (data.ondol) animateOndolNook(comfort, users, time, motion);
+      else if (data.fire) animateFireplace(comfort, users, time, motion);
+      else if (data.azalea) animateAzalea(comfort, users, time, motion);
+      else animateHammock(comfort, entry.group, users, time, motion, still);
       continue;
     }
     if (data?.jangdok) {

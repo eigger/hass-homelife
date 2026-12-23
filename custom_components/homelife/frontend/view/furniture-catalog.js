@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "christmas_tree", "gift_boxes", "tiger_plush", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "christmas_tree", "gift_boxes", "ondol_nook", "fireplace", "azalea_pot", "hammock", "tiger_plush", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -115,6 +115,10 @@ const OBJECT_SVG = {
   jangdokdae: '<path d="M2 21h20M4 9h8M5 9c-3 4-2 8 0 10h6c2-2 3-6 0-10M6 9l1-3h2l1 3M14 13h7M15 13c-2 2-1 5 0 6h5c1-1 2-4 0-6M16 13l1-2h1l1 2M4 13h8"/>',
   floor_table: '<path d="M2 15h20v2.5H2zM5 17.5 4 21M19 17.5l1 3.5M8 12.5h8V15H8zM7 8h10l-1 4.5H8zM5.5 8h13M10 5q-1-1.2 0-2.5M14 5q-1-1.2 0-2.5"/>',
   christmas_tree: '<path d="M12 2 7 9h2.5L5.5 14H8l-4 5h16l-4-5h2.5l-4-5H17zM12 19v3M9.5 22h5"/>',
+  ondol_nook: '<path d="M2 19h20v2.5H2zM4 19c0-5 3-6 8-6s8 1 8 6M12 13v6M7 13.7V19M17 13.7V19M9.5 13a2.5 2 0 0 1 5 0M10 9.5q-1-1.5 0-3M14 9.5q-1-1.5 0-3"/>',
+  fireplace: '<path d="M2 3h20v3H2zM4 6h16v15H4zM8 21v-8a4 4 0 0 1 8 0v8M12 12.5c2 2 2.5 3.5 2.5 5a2.5 2.5 0 0 1-5 0c0-1 .5-1.8 1.2-2.5.3 1 .8 1 1.3 1-.5-1.2-.5-2.3 0-3.500z"/>',
+  azalea_pot: '<path d="M7 15h10l-1.5 6.5h-7zM12 15V9M12 12 8.5 9M12 12l3.5-3"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="12" cy="5" r="2.5"/><circle cx="16.5" cy="7.5" r="2.5"/>',
+  hammock: '<path d="M3 4v17M21 4v17M1.5 21h3M19.5 21h3M3 6c3 8 15 8 18 0M3 6c3 12 15 12 18 0M8 11.2l-.8 2M12 12v3M16 11.2l.8 2"/>',
   gift_boxes: '<path d="M3 12h11v9H3zM2 9h13v3H2zM8.5 9v12M8.5 9C5 9 4 5 6.5 5S8.5 9 8.5 9s-.5-4 2-4 1.5 4-2 4M17 14h5v7h-5zM19.5 14v7"/>',
   dol_table: '<path d="M2 14h20v2.5H2zM5 16.5 4 21M19 16.5l1 4.5M8 14a4 3.5 0 0 1 8 0M12 10.5V9M3 3q9 5 18 0M6 4.3 7.2 8l2-2.8M10.8 5.5 12 9l1.3-3.5M14.8 5.2l2 2.8L18 4.3"/>',
   yut_mat: '<rect x="2" y="8" width="13" height="13" rx="1.5"/><path d="m2 8 13 13M15 8 2 21M18 3v14M21.5 3v14M5 3h9"/>',

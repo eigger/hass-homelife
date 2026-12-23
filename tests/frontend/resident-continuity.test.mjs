@@ -5,6 +5,7 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { choreProgress } from "../../custom_components/homelife/frontend/scene/chore-props.js";
 import { onFurniture } from "../../custom_components/homelife/frontend/resident-traffic.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
 const FRAME = 1 / 30;
@@ -12,7 +13,7 @@ const FRAME = 1 / 30;
 const STRIDE = 1.5 * 0.94 * FRAME + 0.002;
 const SIZES = { sofa: [42, 24], chair: [22, 22], armchair: [26, 24], bed: [28, 42], desk: [30, 18], computer: [30, 18], washbasin: [16, 12],
   toilet: [24, 24], bathtub: [42, 26], shower_booth: [24, 24], dishwasher: [20, 20], washer: [22, 22], dining_table: [34, 26], aquarium: [18, 10],
-  treadmill: [14, 20], piano: [20, 10], bookcase: [30, 15], pyeongsang: [40, 30], pet_bed: [14, 14], cat_tree: [12, 12] };
+  treadmill: [14, 20], piano: [20, 10], bookcase: [30, 15], pyeongsang: [40, 30], hammock: [46, 28], pet_bed: [14, 14], cat_tree: [12, 12] };
 const USE = { sofa: { activity: "tv", seat_index: 0 }, chair: { activity: "sit" }, armchair: { activity: "sit" }, bed: { activity: "sleep" },
   desk: { activity: "create" }, computer: { activity: "computer" }, washbasin: { activity: "wash" }, toilet: { activity: "toilet", toilet_step: "use" },
   bathtub: { activity: "bathe" }, shower_booth: { activity: "shower", shower_step: "shower" }, dishwasher: { activity: "load_dishwasher" },
@@ -20,6 +21,7 @@ const USE = { sofa: { activity: "tv", seat_index: 0 }, chair: { activity: "sit" 
   aquarium: { activity: "rest", household_step: "clean_tank" }, treadmill: { activity: "rest", exercise_step: "run" },
   piano: { activity: "rest", household_step: "piano" }, bookcase: { activity: "read" },
   pyeongsang: { activity: "rest", shared_step: "pyeongsang_fan", shared_id: "it", seat_index: 0 },
+  hammock: { activity: "rest", shared_step: "hammock_nap", shared_id: "it", seat_index: 0 },
   pet_bed: { kind: "cat", activity: "nap", pet_bed_step: "sleep" }, cat_tree: { kind: "cat", activity: "play", cat_tree_step: "perch" } };
 const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
 
@@ -196,4 +198,35 @@ test("without a way there the old body fades and a new one appears", () => {
   run(0.1);
   ctx.updateFadingResidents(0.5, true);
   assert.ok(ctx.fadingResidents.length === 0 && !old.group.parent && info.group.parent);
+});
+
+test("a swinging hammock lets go of the sleeper without turning them, also in a small room", () => {
+  for (const rotation of [0, 90, 180, 270]) for (const narrow of [1, 0.8]) {
+    const { ctx, plan, run } = scene("hammock", rotation), { group } = ctx.furnitureGroups.get("it"), data = group.userData.hammock;
+    group.scale.x *= narrow;
+    const nap = { ...at("hammock"), current_room_id: "b" };
+    plan([person({ current_room_id: "b", x: 20, y: 80 })]);
+    plan([nap]);
+    run(12);
+    const info = ctx.residentGroups.get("p");
+    assert.ok(info.sleeping && !info.walk && !info.arrivalPose, `${rotation}`);
+    info.group.position.y = info.baseY;
+    info.group.rotation.set(info.sleepTilt, info.finalRotation, 0, "YXZ");
+    info.arrivalTurning = false;
+    const still = info.group.position.clone();
+    let time = 5;
+    updateLeisureEffects(ctx, time, true);
+    assert.ok(info.group.position.distanceTo(still) < 0.002, `${rotation} ${narrow} shifts ${info.group.position.distanceTo(still)}`);
+    while (time < 12 || data.swing < 0.1) updateLeisureEffects(ctx, time += 0.03, true);
+    const lying = info.group.quaternion.clone(), swing = data.swing;
+    // The same nap planned again leaves it where it is, and getting up starts from there.
+    plan([nap]);
+    assert.ok(data.swing === swing && lying.angleTo(ctx.residentGroups.get("p").group.quaternion) < 1e-3);
+    plan([{ ...nap, shared_step: "hammock_stretch" }]);
+    const up = ctx.residentGroups.get("p");
+    assert.ok(!up.sleeping && lying.angleTo(up.group.quaternion) < Math.abs(swing) + 0.01, `${rotation} turns ${lying.angleTo(up.group.quaternion)}`);
+    // Nothing hangs askew once motion is turned off.
+    updateLeisureEffects(ctx, 0, false, true);
+    assert.equal(data.sling.rotation.x, 0);
+  }
 });
