@@ -308,6 +308,9 @@ class ResidentMember:
     sleep_dream: dict = field(default_factory=dict)
     # The trip to the library and its book (see outings.py).
     outing: dict = field(default_factory=dict)
+    # What a linked person is doing (see family.py), set on linked residents only.
+    # Unannotated, so not a field: never dumped, sent in a snapshot or saved.
+    family = None
 
     def __post_init__(self) -> None:
         """Give old and new residents a stable personality and feelings."""

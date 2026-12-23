@@ -149,6 +149,15 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/family_links" || data.type === "homelife/set_family_link") {
+      window.fixture.familyLinks ??= {};
+      if (data.type === "homelife/set_family_link") {
+        if (data.person_entity) window.fixture.familyLinks[data.resident_id] = data.person_entity;
+        else delete window.fixture.familyLinks[data.resident_id];
+        window.fixture.publish();
+      }
+      return { links: { ...window.fixture.familyLinks }, candidates: [{ entity_id: "person.anna", name: "Anna" }, { entity_id: "person.ben", name: "Ben" }] };
+    }
     if (hasRequests && data.type === "homelife/request_settings") {
       return { ...state.request_settings, presence_candidates: [{ entity_id: "person.me", name: "Me", state: "home" }] };
     }

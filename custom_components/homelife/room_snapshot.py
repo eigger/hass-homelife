@@ -24,6 +24,7 @@ from . import (
     comforts,
     creativity,
     cycles,
+    family,
     feelings,
     holidays,
     housework,
@@ -3479,7 +3480,16 @@ class SnapshotMixin:
                 )
             elif outing and (door := outings.entry_door(self.apartment)):
                 reason = "outing"
-                activity = outings.PREPARE if outing == "prepare" else outings.RETURN
+                if outings.real_stage(member, now):
+                    activity = (
+                        outings.FAMILY_LEAVE
+                        if outing == "prepare"
+                        else outings.FAMILY_RETURN
+                    )
+                else:
+                    activity = (
+                        outings.PREPARE if outing == "prepare" else outings.RETURN
+                    )
                 current_room_id = door.room_id
                 room_items, room_windows, room_lit = self._room_context(
                     current_room_id, lit_rooms
@@ -3592,6 +3602,7 @@ class SnapshotMixin:
                 elif (
                     welcoming
                     and ((human and not greeted) or member.kind in PET_KINDS)
+                    and not family.just_arrived(member, now)
                     and (self._welcome.cast is None or member.id in self._welcome.cast)
                     and not (at_event or member.refuge or continuing_meal(member))
                     and not (

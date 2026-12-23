@@ -230,7 +230,12 @@ class SleepDreamMixin:
     def _observe_sleep_dreams(self, now: float, plans) -> None:
         for plan in plans:
             member = self.apartment.residents.get(plan["id"])
-            if member is None or self._onboarding_pinned(member):
+            if (
+                member is None
+                or self._onboarding_pinned(member)
+                # Nothing is timed against a real departure; see family.py.
+                or (member.family and member.family.away)
+            ):
                 continue
             record, changed = advance(
                 member.sleep_dream,

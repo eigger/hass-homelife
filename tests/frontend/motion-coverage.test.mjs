@@ -63,7 +63,7 @@ const ELSEWHERE = {
   "the same activity as fresh_air": ["clean_air"],
   "a privacy screen or water (shower effects)": ["toilet", "toilet_flush", "shower"],
   "the step it is sent with": ["wash"],
-  "no body: out of the house": ["outing_away"],
+  "no body: out of the house": ["outing_away", "family_away"],
   "the same activity as read": ["read_borrowed"],
 };
 // Only pets, or only the robot, do these.

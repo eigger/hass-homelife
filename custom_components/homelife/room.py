@@ -36,6 +36,7 @@ from .conversations import ConversationTurn
 from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
+from .family import FamilyMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
 from .room_editing import EditingMixin
@@ -91,6 +92,7 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
 
 
 class RoomRuntime(
+    FamilyMixin,
     OutingMixin,
     StorageMixin,
     LightingMixin,
@@ -141,6 +143,7 @@ class RoomRuntime(
         self._last_bound_publish = 0.0
         self.light = "unavailable"
         self._welcome_listener: Callable[[], None] | None = None
+        self._family_listener: Callable[[], None] | None = None
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
         self._command_running = False
@@ -149,6 +152,7 @@ class RoomRuntime(
     def async_start(self) -> None:
         """Mirror the current light and start listening without synthesizing an event."""
         self._watch_welcome()
+        self._watch_family()
         areas_matched = self._match_unlinked_room_areas()
         self._watch_light()
         self._registry_listeners = [
@@ -188,6 +192,7 @@ class RoomRuntime(
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
         self._stop_welcome()
+        self._stop_family()
         self.diagnostics_enabled = False
         self.proposal = None
         self.debug_clones.clear()

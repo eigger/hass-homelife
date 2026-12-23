@@ -404,6 +404,13 @@ export const dioramaLayout = `
           <button type="submit" data-diorama-text="requestSettingsSave"></button>
           <p class="request-settings-status" role="status"></p>
         </form>
+        <div class="family-links" hidden>
+          <strong data-diorama-text="familyTitle"></strong>
+          <p class="request-settings-help" data-diorama-text="familyHelp"></p>
+          <p class="request-settings-help" data-diorama-text="familyPrivacy"></p>
+          <p class="request-settings-help" data-diorama-text="familyEmpty"></p>
+          <div class="family-link-rows"></div>
+        </div>
         <div class="world-reset">
           <label><span data-diorama-text="worldPreset"></span>
             <select class="world-reset-preset">

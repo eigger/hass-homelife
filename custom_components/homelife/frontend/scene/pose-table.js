@@ -1645,6 +1645,9 @@ export const SAME_POSE = {
   shared_camp_roll: "shared_pyeongsang_tidy",
   shared_frame_listen: "shared_frame_look",
   shared_frame_smile: "shared_tree_admire",
+  // LIFE-11: a linked person's resident leaves and comes back as on any trip.
+  family_leave: "outing_prepare",
+  family_return: "outing_return",
 };
 
 // The table key for a resident's current activity and step, or null when it has no entry.

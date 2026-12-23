@@ -1003,6 +1003,30 @@ def websocket_set_request_settings(hass, connection, msg) -> None:
     connection.send_result(msg["id"], runtime.request_settings)
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/family_links"})
+@websocket_api.require_admin
+@callback
+def websocket_family_links(hass, connection, msg) -> None:
+    """Read which residents are linked to which people."""
+    connection.send_result(msg["id"], _runtime(hass).family_link_data())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_family_link",
+        vol.Required("resident_id"): str,
+        vol.Required("person_entity"): _BINDING,
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_family_link(hass, connection, msg) -> None:
+    """Link a resident to a person, or unlink them."""
+    runtime = _runtime(hass)
+    runtime.async_set_family_link(msg["resident_id"], msg["person_entity"])
+    connection.send_result(msg["id"], runtime.family_link_data())
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/set_requestable",
@@ -1142,6 +1166,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_set_fixture,
         websocket_request_settings,
         websocket_set_request_settings,
+        websocket_family_links,
+        websocket_set_family_link,
         websocket_set_requestable,
         websocket_respond_request,
         websocket_dismiss_notice,

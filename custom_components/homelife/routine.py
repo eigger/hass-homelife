@@ -17,6 +17,8 @@ NON_HABIT_ACTIVITIES = frozenset(
         # A trip to the library (see outings.py) is not a household habit.
         "outing_prepare",
         "outing_return",
+        "family_leave",
+        "family_return",
         DRINK_ACTIVITY,
         "device_start",
         "cooking_done",

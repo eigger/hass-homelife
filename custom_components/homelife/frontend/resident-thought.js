@@ -19,7 +19,7 @@ export function residentActivityKey(member, renderer = null) {
   }
   if (member?.activity === "read" && member.borrowed_book) return "act_read_borrowed";
   // Shoes going on at the door is still getting ready to leave.
-  if (["outing_prepare", "outing_away", "outing_return"].includes(member?.activity)) return `act_${member.activity}`;
+  if (["outing_prepare", "outing_away", "outing_return", "family_leave", "family_away", "family_return"].includes(member?.activity)) return `act_${member.activity}`;
   if (member?.activity === "drink" && member.furniture_kind === "water_purifier"
       && renderer?.residentGroups?.get(member.id)?.filling === false) return "act_drink";
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
@@ -150,8 +150,8 @@ export function residentThought(member) {
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";
   if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
-  // The trip to the library says what it is, whatever the mood.
-  if (["outing_prepare", "outing_away", "outing_return"].includes(member.activity)) return member.activity;
+  // Going out and coming back say what they are, whatever the mood.
+  if (["outing_prepare", "outing_away", "outing_return", "family_leave", "family_away", "family_return"].includes(member.activity)) return member.activity;
   if (member.activity === "read" && member.borrowed_book) return "read_borrowed";
   // Pet supplies, a meal of the feeder included.
   if (member.pet_care_step) return `pet_care_${member.pet_care_step}`;

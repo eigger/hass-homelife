@@ -5,7 +5,9 @@ stop needs no replay: past the due time the resident is simply home again. Only 
 borrowed book has a state of its own, and it is handed over and returned once.
 
 ``at_home`` is the one place that says whether a resident is in the house. Whoever
-is out is left out of the plan, so nothing in the house can reach them.
+is out is left out of the plan, so nothing in the house can reach them. That is so
+for this trip and for a resident linked to a real person who is away (see
+family.py); a linked resident starts no trip of their own.
 
 No random number is drawn: which day, when and who follow from the local date.
 """
@@ -41,7 +43,12 @@ IDLE_PLANS = frozenset(
 PREPARE = "outing_prepare"
 AWAY = "outing_away"
 RETURN = "outing_return"
-ACTIVITIES = (PREPARE, RETURN)
+# The same walk out and in for a linked person, in words that claim no library.
+FAMILY_LEAVE = "family_leave"
+FAMILY_AWAY = "family_away"
+FAMILY_RETURN = "family_return"
+ACTIVITIES = (PREPARE, RETURN, FAMILY_LEAVE, FAMILY_RETURN)
+FAMILY_STAGES = ("prepare", "away", "return")
 # Where the borrowed book is read, most comfortable first.
 READING_SEATS = ("armchair", "sofa", "chair", "desk", "bookcase")
 # The book is "due" while the resident is on the way, "held" until it is read.
@@ -69,7 +76,18 @@ def clean(record) -> dict:
     }
 
 
+def real_stage(member, now: float) -> str | None:
+    """The part of a linked person's going out or coming in; None at home."""
+    presence = getattr(member, "family", None)
+    return presence.stage(now) if presence and can_travel(member) else None
+
+
 def stage(member, now: float) -> str | None:
+    """Out, coming or going for either reason; a real absence comes first."""
+    return real_stage(member, now) or trip_stage(member, now)
+
+
+def trip_stage(member, now: float) -> str | None:
     """Which part of a trip the clock says this is; None once back (or never gone)."""
     if not member.outing or not can_travel(member):
         return None
@@ -94,11 +112,13 @@ def at_home(member, now: float) -> bool:
 
 def has_book(member, now: float) -> bool:
     """Whether a borrowed book is waiting to be read by somebody who is back."""
-    return member.outing.get("book") == "held" and stage(member, now) is None
+    return member.outing.get("book") == "held" and trip_stage(member, now) is None
 
 
 def deadlines(member, now: float):
     """The stage changes still ahead."""
+    if presence := getattr(member, "family", None):
+        yield from presence.deadlines(now)
     if member.outing:
         edge = member.outing["at"]
         for seconds in (PREPARE_SECONDS, AWAY_SECONDS, RETURN_SECONDS):
@@ -122,15 +142,21 @@ class OutingMixin:
     def _advance_outings(self, now: float) -> None:
         """Hand over due books, drop trips that can no longer happen, maybe start one."""
         residents = self.apartment.residents
+        self._sync_family()
+        door = entry_door(self.apartment) is not None
         for member in residents.values():
+            if member.family:
+                member.family.settle(now, door and not self._onboarding_pinned(member))
             if not member.outing:
                 continue
-            part = stage(member, now)
+            part = trip_stage(member, now)
             if not can_travel(member) or (
                 part == "prepare"
                 and (
                     entry_door(self.apartment) is None
                     or self._onboarding_pinned(member)
+                    # Real presence decides from here on; no book was taken yet.
+                    or member.family is not None
                 )
             ):
                 member.outing = {}
@@ -152,7 +178,7 @@ class OutingMixin:
             or entry_door(self.apartment) is None
             or self._welcome.active(now)
             or self._welcome.pending is not None
-            or any(stage(m, now) for m in self.apartment.residents.values())
+            or any(trip_stage(m, now) for m in self.apartment.residents.values())
         ):
             return
         busy = self._outing_busy()
@@ -185,6 +211,8 @@ class OutingMixin:
     def _free_to_go(self, member, now: float, local) -> bool:
         return bool(
             can_travel(member)
+            # Somebody linked to a real person goes out when that person does.
+            and member.family is None
             # One borrowed book at a time.
             and not member.outing
             and not self._onboarding_pinned(member)
@@ -241,7 +269,7 @@ class OutingMixin:
         return {
             **self._member_view(member),
             "current_room_id": door.room_id if door else member.room_id,
-            "activity": AWAY,
+            "activity": FAMILY_AWAY if real_stage(member, now) else AWAY,
             "away": True,
             "x": None,
             "y": None,

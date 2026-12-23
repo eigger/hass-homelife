@@ -21,6 +21,7 @@ from .const import (
     WorldPreset,
 )
 from .conversations import Conversations
+from .family import clean_links
 from .household import clean_household
 from .newsletter import Newsletters
 from .requests_rules import clean_settings, default_settings
@@ -105,6 +106,9 @@ class StorageMixin:
         self.lamp_hidden = minimal
         self.newsletters = Newsletters()
         self.outing_day: str | None = None
+        # Which resident stands for which person, and what was seen since (family.py).
+        self.family_links: dict[str, str] = {}
+        self._presence: dict = {}
         self.journal = []
         self.memories = []
         self._last_ball_plays = {}
@@ -145,6 +149,7 @@ class StorageMixin:
             self.proposal = None
             self.debug_clones.clear()
             self._stop_welcome()
+            self._stop_family()
             self._initialize_world(preset)
             self._match_unlinked_room_areas()
             self._watch_light()
@@ -228,6 +233,9 @@ class StorageMixin:
         self._memory_observations = {}
         outing_day = saved.get("outing_day")
         self.outing_day = outing_day if isinstance(outing_day, str) else None
+        self.family_links = clean_links(
+            saved.get("family_links"), self.apartment.residents
+        )
         marker = saved.get("season_marker")
         self.season_marker = marker if isinstance(marker, str) else None
         unlocks = saved.get("unlocks")
@@ -307,6 +315,7 @@ class StorageMixin:
             "newsletters": self.newsletters.dump(),
             "season_marker": self.season_marker,
             "outing_day": self.outing_day,
+            "family_links": dict(self.family_links),
             "unlocks": sorted(self.unlocks),
             "onboarding": {
                 "state": self.onboarding.state,

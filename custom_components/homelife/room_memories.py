@@ -90,7 +90,9 @@ class MemoryMixin(SleepDreamMixin):
         current = set()
         for plan in plans:
             member = self.apartment.residents.get(plan["id"])
-            if member is None:
+            if member is None or (
+                member.family and member.family.away and plan.get("away")
+            ):
                 continue
             room_id = plan["current_room_id"]
             activity = plan["activity"]

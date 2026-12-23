@@ -9,6 +9,7 @@ import {
   unseenNotices,
 } from "../request-card.js";
 import { options } from "./catalog.js";
+import { PET_KINDS } from "./residents.js";
 
 const NOTICE_MS = 15_000;
 const DEFER_LABEL = { "30m": "requestLater30", "1h": "requestLater1h", tonight: "requestLaterTonight" };
@@ -308,6 +309,60 @@ export class ViewRequestMethods {
       entries.push([settings.presence_entity, settings.presence_entity]);
     }
     options(form.elements.presenceEntity, [["", copy.requestPresenceNone], ...entries], settings.presence_entity ?? "");
+  }
+
+  // Which resident stands for which real person, in the settings tab.
+  refreshFamilyLinks() {
+    const host = this.find(".family-links");
+    if (!host) return;
+    const { copy, world, room } = this;
+    host.hidden = !copy || !this.editing || !world || !this.live;
+    if (host.hidden || this.editTab !== "settings") return;
+    const members = (world.residents ?? []).filter((member) => !PET_KINDS.includes(member.kind) && member.kind !== "robot");
+    // The server drops links with their residents, so a changed household is read again.
+    const wanted = JSON.stringify([room.world_id, members.map((member) => member.id)]);
+    if (this.familyRequested !== wanted && !this.pending) {
+      this.familyRequested = wanted;
+      void this.request("family_links").then((data) => {
+        if (!data || this.familyRequested !== wanted || this.root?.isConnected === false) return;
+        this.familyData = data;
+        this.refreshFamilyLinks();
+      });
+    }
+    const data = this.familyData;
+    const rows = this.find(".family-link-rows");
+    const signature = JSON.stringify([this.language, data, members.map((member) => [member.id, this.residentName(member)])]);
+    if (!data || rows.dataset.signature === signature) return;
+    rows.dataset.signature = signature;
+    rows.replaceChildren(...members.map((member) => {
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.textContent = this.residentName(member);
+      const select = document.createElement("select");
+      select.dataset.residentId = member.id;
+      const linked = data.links[member.id];
+      const entries = data.candidates.map((item) => [item.entity_id, `${item.name} (${item.entity_id})`]);
+      // A person who was removed stays listed until the administrator unlinks them.
+      if (linked && !entries.some(([id]) => id === linked)) entries.push([linked, linked]);
+      options(select, [["", copy.familyNone], ...entries], linked ?? "");
+      for (const option of select.options) {
+        option.disabled = Object.entries(data.links).some(([who, id]) => who !== member.id && id === option.value);
+      }
+      label.append(name, select);
+      return label;
+    }));
+  }
+
+  async saveFamilyLink(select) {
+    if (this.pending || !select.dataset.residentId) return;
+    const data = await this.request("set_family_link", {
+      resident_id: select.dataset.residentId,
+      person_entity: select.value || null,
+    });
+    // On failure the rows go back to what the server holds.
+    if (data) this.familyData = data;
+    else this.find(".family-link-rows").dataset.signature = "";
+    this.refreshFamilyLinks();
   }
 
   async saveRequestSettings(event) {
