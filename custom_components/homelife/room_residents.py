@@ -24,6 +24,7 @@ from . import (
 )
 from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
+from .family import refresh_returning
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social, connected
 
@@ -200,6 +201,8 @@ class ResidentsMixin:
         self.apartment.update_resident(
             resident_id, name=name, kind=kind, room_id=room_id, color=color
         )
+        # A pet or a robot cannot stay linked to a person.
+        self._sync_family()
         self._changed(dt_util.utcnow().timestamp())
 
     @callback
@@ -208,6 +211,7 @@ class ResidentsMixin:
         now = dt_util.utcnow().timestamp()
         self._collect_memories(now, schedule_save=False)
         member = self.apartment.remove_resident(resident_id)
+        self._sync_family()
         self._prune_traces(now)
         self._memory_observations = {
             key: state
@@ -679,6 +683,8 @@ class ResidentsMixin:
             )
         self._world_dirty = False
         self._advance_outings(now)
+        refresh_returning(self.apartment.residents.values(), now)
+        self._forget_departed()
         if conversation_turn is None and not event_tick:
             plans = self._plan_residents(now)
         else:

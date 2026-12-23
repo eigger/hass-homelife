@@ -7186,3 +7186,96 @@ test("panel and card follow a trip to the library", async () => {
     await new Promise(done => server.close(done));
   }
 });
+
+// LIFE-11: a resident linked to a real person goes out and comes home with them.
+test("panel links a person and both screens follow them out and home", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    const card = page.locator("homelife-card");
+    const shot = async (target, name) => {
+      if (!process.env.FAMILY_SHOT) return;
+      await page.waitForTimeout(400);
+      await target.screenshot({ path: `${process.env.FAMILY_SHOT}-${name}.png` });
+    };
+    const settings = () => page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(true); d.editTab = "settings"; d.refresh(); });
+    await settings();
+    const section = panel.locator(".family-links");
+    await section.waitFor({ state: "visible" });
+    // Pets and robots cannot stand for anybody, and nothing is chosen for the administrator.
+    const selects = section.locator("select");
+    await selects.first().waitFor();
+    assert.equal(await section.locator('select[data-resident-id="cat1"]').count(), 0);
+    const mori = section.locator('select[data-resident-id="mori"]');
+    assert.equal(await mori.inputValue(), "");
+    assert.match(await section.innerText(), /비어 보입니다/);
+    assert.match(await section.innerText(), /짐작할 수 있습니다/);
+    await mori.selectOption("person.anna");
+    await page.waitForFunction(() => window.fixture.familyLinks?.mori === "person.anna");
+    assert.equal(await mori.inputValue(), "person.anna");
+    await shot(section, "settings");
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(false));
+
+    const publish = (changes) => page.evaluate((changes) => {
+      const { state, publish } = window.fixture;
+      const member = state.apartment.residents.find((item) => item.id === "mori");
+      for (const key of ["away", "opening_id"]) delete member[key];
+      state.apartment.openings = [{ id: "front", room_id: "home", side: "south", offset: 1, kind: "entry_door" }];
+      Object.assign(member, changes);
+      publish();
+    }, changes);
+    const body = (tag) => page.evaluate((tag) => {
+      const el = document.querySelector(tag);
+      return (el.diorama?.renderer ?? el.renderer).residentGroups.has("mori");
+    }, tag);
+    const until = (text, host = panel.locator(".live-resident-activity")) => host.filter({ hasText: text }).waitFor();
+    await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
+
+    await publish({ activity: "family_leave", opening_id: "front", x: 50, y: 82 });
+    await until("외출 준비 중");
+    assert.equal(await body("homelife-panel"), true);
+
+    await publish({ activity: "family_away", away: true, x: null, y: null });
+    await until("외출 중");
+    assert.equal(await body("homelife-panel"), false);
+    assert.match(await panel.locator(".live-resident-room").innerText(), /집 밖/);
+    const words = await panel.locator(".live-resident-card").innerText();
+    assert.doesNotMatch(words, /도서관|책|person\./);
+    assert.equal(await panel.locator('[data-interaction="greet"]').isDisabled(), true);
+    await shot(panel, "away");
+    await card.scrollIntoViewIfNeeded();
+    await until("모리: 외출 중", card.locator(".residents span"));
+    assert.equal(await body("homelife-card"), false);
+    await shot(card, "card-away");
+
+    await publish({ activity: "family_return", opening_id: "front", x: 50, y: 82 });
+    await until("모리: 돌아오는 중", card.locator(".residents span"));
+    assert.equal(await body("homelife-card"), true);
+    await shot(card, "card-return");
+    await panel.scrollIntoViewIfNeeded();
+    await until("돌아오는 중");
+    await shot(panel, "return");
+
+    // Unlinking clears the choice and the resident is simply there.
+    await publish({ activity: "family_away", away: true, x: null, y: null });
+    await settings();
+    await mori.selectOption("");
+    await page.waitForFunction(() => !window.fixture.familyLinks.mori);
+    await publish({ activity: "rest", x: 50, y: 60 });
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(false));
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("mori"));
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector("homelife-card").renderer.residentGroups.has("mori"));
+    await shot(card, "card-unlinked");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

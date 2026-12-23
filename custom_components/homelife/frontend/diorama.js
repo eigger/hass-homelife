@@ -269,6 +269,7 @@ export class DioramaView {
     this.find(".plan-resident-form").addEventListener("submit", (event) => void this.saveResident(event));
     this.find(".object-requestable input").addEventListener("change", (event) => void this.toggleRequestable(event.target));
     this.find(".request-settings-form").addEventListener("submit", (event) => void this.saveRequestSettings(event));
+    this.find(".family-link-rows").addEventListener("change", (event) => void this.saveFamilyLink(event.target));
     root.addEventListener("click", (event) => void this.clicked(event));
     this.bindCameraPad();
     root.addEventListener("keydown", (event) => {

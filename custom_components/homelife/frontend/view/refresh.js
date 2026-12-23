@@ -340,6 +340,7 @@ export class ViewRefreshMethods {
 
     this.refreshRequestable(bindingOpen ? null : info);
     this.refreshRequestSettings();
+    this.refreshFamilyLinks();
     this.find('[data-diorama-action="reset-world"]').disabled = this.pending;
     this.find(".world-reset-preset").disabled = this.pending;
     this.refreshFinishForms(selected, info, bindingOpen);

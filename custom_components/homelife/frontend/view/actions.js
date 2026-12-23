@@ -366,7 +366,11 @@ export class ViewActionMethods {
         this.roomDragInvalid = false;
         this.editTab = button.dataset.editTab;
         this.objectCatalogOpen = false;
-        if (this.editTab === "settings") this.requestSettingsFailed = false;
+        if (this.editTab === "settings") {
+          this.requestSettingsFailed = false;
+          this.familyData = null;
+          this.familyRequested = null;
+        }
         this.refresh();
       });
       return;

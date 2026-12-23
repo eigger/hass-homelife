@@ -20,7 +20,7 @@ const RESIDENT_KINDS = [
   "robot",
   "mori",
 ];
-const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
+export const PET_KINDS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 
 export class ViewResidentMethods {
   attendResident() {
@@ -112,7 +112,9 @@ export class ViewResidentMethods {
     const player = member?.player;
     const toldStory = storyText(copy, member?.daily_story);
     const away = Boolean(member?.away);
-    const dialog = away ? copy.outingDialog
+    // Somebody linked to a real person is just out: no library, no book.
+    const real = member?.activity === "family_away";
+    const dialog = away ? (real ? copy.familyDialog : copy.outingDialog)
       : player?.reaction ? (copy[`dialog_${player.reaction}`] ?? "")
       : member?.daily_talk ? (toldStory ?? copy[`thought_recall_${member.memory_recall}`] ?? copy[`dailyTalk_${member.daily_talk}`])
       : player && !player.can_interact ? copy.interactionWait : copy.interactionPrompt;
@@ -135,7 +137,7 @@ export class ViewResidentMethods {
     }
     this.setText(".live-resident-name", member ? this.residentName(member) : "");
     this.setText(".live-resident-kind", copy[`char_${member?.kind}`] ?? member?.kind ?? "");
-    const where = away ? copy.outingPlace : space ? this.roomName(space) : copy.liveResidentUnknown;
+    const where = away ? (real ? copy.familyPlace : copy.outingPlace) : space ? this.roomName(space) : copy.liveResidentUnknown;
     this.setText(".live-resident-room", `${copy.liveResidentRoom}: ${where}`);
     this.setText(".live-resident-activity", `${copy.liveResidentActivity}: ${activity || copy.liveResidentUnknown}`);
     this.setText(".live-resident-project", projectText(copy, member?.project, member?.dish, member?.id, member?.lesson));
@@ -194,7 +196,8 @@ export class ViewResidentMethods {
           const sp = world.spaces.find((s) => s.id === member.current_room_id);
           subEl.textContent = [
             copy[`char_${member.kind}`] ?? member.kind,
-            member.away ? copy.outingPlace : sp ? this.roomName(sp) : null,
+            // The activity of a real absence already says where they are.
+            member.away ? (member.activity === "family_away" ? null : copy.outingPlace) : sp ? this.roomName(sp) : null,
             copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity,
           ].filter(Boolean).join(" · ");
           text.append(nameEl, subEl);
