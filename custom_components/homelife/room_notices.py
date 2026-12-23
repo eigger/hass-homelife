@@ -12,6 +12,7 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from . import hazards
 from . import requests_rules as rules
 from .feelings import unit
 from .room_environment import RAIN_CONDITIONS
@@ -67,6 +68,7 @@ def clean_notice_state(raw: Any) -> dict[str, Any]:
     windows = source.get("windows_open")
     adapted = source.get("adapted")
     return {
+        "hazards": hazards.clean_hazards(source.get("hazards")),
         "adapted": {
             key: value
             for key, value in (adapted if isinstance(adapted, dict) else {}).items()
@@ -246,10 +248,12 @@ class NoticesMixin:
 
     @callback
     def _refresh_notices(self, now: float) -> None:
-        """Bring the window and expiry notices up to date and save if they changed."""
+        """Bring the notices up to date and save if they changed."""
         self._expire_notices(now)
-        if self._update_window_notices(now):
+        changed = self._update_hazards()
+        if self._update_window_notices(now) or changed:
             self.store.async_delay_save(self._storage_data, 1)
+        self._start_looks(now)
 
     async def async_refresh_forecast_notice(self) -> None:
         """Announce rain tomorrow once for that date, from the shared forecast."""
@@ -303,6 +307,11 @@ class NoticesMixin:
     @callback
     def async_dismiss_notice(self, notice_id: str) -> None:
         """Remove a notice for everyone; it is not announced again this episode."""
+        for record in self.notice_state["hazards"].values():
+            if record["id"] == notice_id and not record["dismissed"]:
+                record["dismissed"] = True
+                self._changed(dt_util.utcnow().timestamp())
+                return
         if not any(notice["id"] == notice_id for notice in self.notices):
             raise HomeAssistantError("invalid_notice")
         self.notices = [n for n in self.notices if n["id"] != notice_id]
@@ -310,7 +319,32 @@ class NoticesMixin:
 
     @callback
     def _notices_snapshot(self) -> list[dict[str, Any]]:
-        return [{**notice, "params": dict(notice["params"])} for notice in self.notices]
+        """Safety notices first, derived from what is detected, then the rest.
+
+        They are not part of ``notices``, so no newer message can push one out, and
+        neither quiet hours nor a daily limit applies to them.
+        """
+        safety = sorted(
+            (
+                (hazards.CLASSES.index(record["hazard"]), entity_id, record)
+                for entity_id, record in self.notice_state["hazards"].items()
+                if not record["dismissed"]
+            ),
+        )
+        return [
+            {
+                "id": record["id"],
+                "kind": hazards.NOTICE_KIND,
+                "resident_id": None,
+                "params": {
+                    "entity_id": entity_id,
+                    "room_id": record["room_id"],
+                    "hazard": record["hazard"],
+                    "unknown": record["unknown"],
+                },
+            }
+            for _, entity_id, record in safety
+        ] + [{**notice, "params": dict(notice["params"])} for notice in self.notices]
 
     # -- While you were away -----------------------------------------------------
 

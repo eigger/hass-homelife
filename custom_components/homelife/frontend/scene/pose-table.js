@@ -320,6 +320,8 @@ export const POSES = {
     cycle: { beats: [["reach", 0.5], ["open", 1.2], ["settle", 0.5], ["hold", 1.4]] },
     simple: simple(0.3, [null, -1.2], [0, 0.08]),
   },
+  // HA-06 (ACT-86): a step back and an arm toward the sensor.
+  safety_look: { device: "point", pose: pose([-0.1, 0, 0], [0.04, -0.12, 0], [[-0.15, -0.18], [-1.45, 0.08]], [-0.35, -0.08]), cycle: { beats: [["hold", 3]] }, simple: simple(0.06, [null, -1.45], [0, 0.04]) },
   // HA-15. The still poses capture the most legible moment of each gesture.
   device_start: { device: "notice", pose: pose([0, 0.2, 0], [-0.22, 0.38, 0.08], [[-0.2, 0], [-0.4, 0]], [-0.1, -0.4]), cycle: { beats: [["hold", 3]] } },
   cooking_done: { device: "cheer", glad: true, pose: pose([-0.1, 0, 0], [-0.16, 0, 0], [[-2.25, -0.3], [-2.25, 0.3]], [-0.45, -0.45]), cycle: { beats: [["hold", 4]] } },
@@ -1937,6 +1939,12 @@ function deviceGesture(rig, kind, moving, t) {
         rig.arms[1].rotation.z += 0.43 * Math.sin(t * 9);
         rig.spine.rotation.z += 0.09 * Math.sin(t * 4.5);
       }
+      break;
+    case "point":
+      rig.legs[1].rotation.x = 0.22 * (moving ? Math.min(1, lift * 2) : 1);
+      if (rig.knees) rig.knees[1].rotation.x = rig.legs[1].rotation.x * -0.9; // the shin stays upright, the sole down
+      rig.arms[1].rotation.x += 0.7 * (1 - lift);
+      rig.head.rotation.y += 0.1 * wave;
       break;
     case "notice":
       rig.head.rotation.y -= 0.55 * (1 - lift);

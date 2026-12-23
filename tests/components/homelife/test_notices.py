@@ -212,6 +212,7 @@ async def test_notices_survive_a_reload_and_are_not_repeated(hass, entry, monkey
         "forecast_date": None,
         "windows_open": [],
         "adapted": {},
+        "hazards": {},
     }
 
 

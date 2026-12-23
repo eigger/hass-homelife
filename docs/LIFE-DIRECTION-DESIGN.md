@@ -1,6 +1,6 @@
 # HomeLife 생활 연출과 확장 기능 종합 설계안
 
-2026-12-24 · LIFE-01~11 완료 · LIFE 묶음 종료 · 다음 전체 작업 [HA-06](HA-INTEGRATION-DESIGN.md#ha-06)
+2026-12-24 · LIFE-01~11 완료 · LIFE 묶음 종료 · 다음 전체 작업 [HA-07](HA-INTEGRATION-DESIGN.md#ha-07)
 
 [게임 설계](GAME-DESIGN.md) · [주민 성장](RESIDENT-GROWTH-DESIGN.md) · [월드 이벤트와 방문 인사](WORLD-EVENTS-DESIGN.md) · [통합 구현 지시서](LIFE-DIRECTION-AGENT.md)
 
