@@ -215,11 +215,16 @@ def resident_room(member, space_ids: list[str], now: float) -> str:
     return _room_for_slot(member, space_ids, slot)
 
 
-def _room_for_slot(member, space_ids, slot):
+def visit_index(slot: int) -> int | None:
     """Stay home for three activity ticks before a short visit."""
-    if slot % 4 != 1 or len(space_ids) == 1:
+    return slot // 4 if slot % 4 == 1 else None
+
+
+def _room_for_slot(member, space_ids, slot):
+    visit = visit_index(slot)
+    if visit is None or len(space_ids) == 1:
         return member.room_id
-    return space_ids[(slot // 4) % len(space_ids)]
+    return space_ids[visit % len(space_ids)]
 
 
 def _shared_seconds(first, second, space_ids: list[str], start: int, end: int) -> int:

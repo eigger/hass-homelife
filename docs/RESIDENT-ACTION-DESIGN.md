@@ -2,7 +2,7 @@
 
 [구현 지시서](RESIDENT-ACTION-AGENT.md) · [기존 주민 동작 설계](RESIDENT-MOTION-DESIGN.md) · [전체 개발 순서](GAME-DESIGN.md#전체-개발-순서)
 
-[HA-01~03](HA-INTEGRATION-DESIGN.md#13-진행-기록)은 기존 기기 관찰, 가전 꺼내기, 바닥 난방, 초인종과 정수기 물 마시기 동작을 재사용한다. [HA-15](HA-INTEGRATION-DESIGN.md#ha-15)의 ACT-74~83과 시작·완료 자세도 구현했다.
+[HA-01~03](HA-INTEGRATION-DESIGN.md#13-진행-기록)은 기존 기기 관찰, 가전 꺼내기, 바닥 난방, 초인종과 정수기 물 마시기 동작을 재사용한다. [HA-15](HA-INTEGRATION-DESIGN.md#ha-15)의 ACT-74~83과 시작·완료 자세도 구현했다. [HA-04](HA-INTEGRATION-DESIGN.md#ha-04)는 기존 앉기와 놀이의 방문지만 조정하며 새 모션은 없다.
 
 ## 1. 목표와 구현 전 상태
 

@@ -11,6 +11,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .room_perception import OCCUPANCY_CLASSES
+
 SENSOR_DOMAINS = {"sensor", "binary_sensor", "climate"}
 OPENING_CLASSES = {"door", "garage_door", "opening", "window"}
 RAIN_CONDITIONS = {"rainy", "pouring", "lightning-rainy", "snowy-rainy"}
@@ -101,6 +103,8 @@ class EnvironmentMixin:
                 domain = entity_id.partition(".")[0]
                 attrs = state.attributes if state else {}
                 device_class = attrs.get("device_class")
+                if domain == "binary_sensor" and device_class in OCCUPANCY_CLASSES:
+                    continue
                 value = state.state if state else STATE_UNAVAILABLE
                 unit = attrs.get("unit_of_measurement")
                 if domain == "climate":

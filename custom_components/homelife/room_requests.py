@@ -167,7 +167,6 @@ class RequestsMixin:
                 {
                     "entity_id": state.entity_id,
                     "name": state.name,
-                    "state": state.state,
                 }
             )
         return {
@@ -202,6 +201,11 @@ class RequestsMixin:
         )
         if limits != (cleaned["climate_min"], cleaned["climate_max"]):
             raise HomeAssistantError("invalid_request_settings")
+        if cleaned["room_occupancy"] != self.request_settings.get(
+            "room_occupancy", False
+        ):
+            self._motion_until.clear()
+            self._visit_preferences = (None, {})
         self.request_settings = cleaned
         now = dt_util.utcnow().timestamp()
         self._update_requests(now, create=False)

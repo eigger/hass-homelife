@@ -103,6 +103,7 @@ def default_settings() -> dict[str, Any]:
         "quiet_hours": list(DEFAULT_QUIET_HOURS),
         "daily_limit": DEFAULT_DAILY_LIMIT,
         "presence_entity": None,
+        "room_occupancy": False,
         "climate_min": DEFAULT_CLIMATE_MIN,
         "climate_max": DEFAULT_CLIMATE_MAX,
     }
@@ -125,6 +126,7 @@ def clean_settings(raw: Any) -> dict[str, Any]:
     limit = source.get("daily_limit")
     if isinstance(limit, int) and not isinstance(limit, bool):
         settings["daily_limit"] = max(0, min(MAX_DAILY_LIMIT, limit))
+    settings["room_occupancy"] = source.get("room_occupancy") is True
     entity = source.get("presence_entity")
     if isinstance(entity, str) and entity.partition(".")[0] in PRESENCE_DOMAINS:
         settings["presence_entity"] = entity

@@ -154,7 +154,7 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
     }
     if (hasRequests && data.type === "homelife/set_request_settings") {
       state.request_settings = { quiet_hours: data.quiet_hours, daily_limit: data.daily_limit, presence_entity: data.presence_entity,
-        climate_min: data.climate_min, climate_max: data.climate_max };
+        room_occupancy: data.room_occupancy, climate_min: data.climate_min, climate_max: data.climate_max };
       window.fixture.publish();
       return state.request_settings;
     }

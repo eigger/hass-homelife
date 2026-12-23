@@ -353,6 +353,12 @@ class LightingMixin:
             for sources in self._area_sensor_sources.values()
             for entity_id in sources
         }
+        self._motion_until = {
+            key: until
+            for key, until in self._motion_until.items()
+            if key in self._room_sensor_ids
+        }
+        self._visit_preferences = (None, {})
         weather_entity = getattr(self, "weather_entity_id", None)
         if weather_entity is None:
             candidates = sorted(
@@ -446,9 +452,32 @@ class LightingMixin:
             )
 
     @callback
+    def _observe_motion(self, entity_id, old, new, now):
+        """Only an observed falling edge starts a five-minute hold."""
+        if entity_id in self._room_sensor_ids and entity_id.startswith(
+            "binary_sensor."
+        ):
+            if (
+                not new
+                or new.attributes.get("device_class") != "motion"
+                or new.state != STATE_OFF
+            ):
+                self._motion_until.pop(entity_id, None)
+            elif (
+                old
+                and old.state == STATE_ON
+                and old.attributes.get("device_class") == "motion"
+                and self.request_settings.get("room_occupancy")
+            ):
+                self._motion_until[entity_id] = now + 300
+
+    @callback
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
+        self._observe_motion(
+            entity_id, event.data["old_state"], event.data["new_state"], now
+        )
         device_reactions.changed(self, event)
         power_timer = cycles.changed(self, event)
         if entity_id.startswith("binary_sensor.") and entity_id in self._bound_entities:

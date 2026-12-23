@@ -60,12 +60,13 @@ from .direct_play import throw_site
 from .paper import plan_paper
 from .parcel import plan_parcel
 from .resident_spacing import separate_targets
-from .room_perception import normalize_temperature, normalize_weather
+from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
     choose_activity,
     connected,
     habit_slot,
     resident_room,
+    visit_index,
     watch_weather,
 )
 from .signals import (
@@ -2310,6 +2311,9 @@ class SnapshotMixin:
         ordinary = {}
         simulation_seed = getattr(self, "_simulation_seed", 0)
         slot_base = int(now // MOVEMENT_SECONDS)
+        preferences = self._leisure_visits(
+            now, slot_base, space_ids, simulation_seed, update_plan
+        )
         runs = {}
         cooking = {}
         previous_meals = getattr(self, "_cooking", {})
@@ -4161,6 +4165,47 @@ class SnapshotMixin:
                         conversation_turn.offered[member.id] = interest
                     break
 
+            # Only redirect casual seating or play. Moving a reader can
+            # claim or release a desk needed by a later resident's project.
+            destination = preferences.get(member.id)
+            if (
+                destination
+                and destination != current_room_id
+                and reason == "leisure"
+                and event_phase is None
+                and activity in ("sit", "play")
+                and (target_item is None or target_item.kind != "dining_table")
+                and not (
+                    working
+                    or member.refuge
+                    or refuge_ended
+                    or leisure_step
+                    or care_step
+                    or cat_prop_step
+                    or tree_turn
+                    or ball_role
+                    or held_item
+                )
+                and destination in space_ids
+            ):
+                items, windows, lit = self._room_context(destination, lit_rooms)
+                spot = next(
+                    (
+                        item
+                        for item in items
+                        if target_item is not None
+                        and item.kind == target_item.kind
+                        and not seats.full(item, member.id)
+                    ),
+                    None,
+                )
+                if spot or target_item is None:
+                    current_room_id = destination
+                    room_items, room_windows, room_lit = items, windows, lit
+                    target_item = spot
+                    if spot:
+                        ordinary[member.id] = (activity, spot.id)
+
             seat_index: int | None = care_seat
             if activity in ("tv", "pet_watch_tv") and target_item:
                 tv_id = target_item.id
@@ -5556,6 +5601,38 @@ class SnapshotMixin:
         }
         return ball, step, person
 
+    def _leisure_visits(self, now, slot, rooms, seed, update_plan):
+        """Sample once per plan slot, never add a visit to the routine."""
+        residents = self.apartment.residents
+        limit = len(residents) // 2
+        if (
+            not self.request_settings.get("room_occupancy")
+            or len(rooms) < 2
+            or not limit
+        ):
+            return {}
+        previous, preferences = self._visit_preferences
+        if previous == slot:
+            return preferences
+        readings = self._occupied_readings(now)
+        active = [key for key in rooms if key in readings and readings[key].value]
+        preferences = {}
+        if active and len(active) < len(rooms):
+            # Bias one visit cycle in three and rotate first choice.
+            ids = sorted(residents)
+            offset = slot // (12 * len(rooms)) % len(ids)
+            for key in ids[offset:] + ids[:offset]:
+                visit = visit_index(slot + sum(map(ord, key)))
+                if visit is None or (visit // len(rooms) + seed) % 3:
+                    continue
+                if rooms[visit % len(rooms)] not in active:
+                    preferences[key] = active[visit % len(active)]
+                    if len(preferences) == limit:
+                        break
+        if update_plan:
+            self._visit_preferences = (slot, preferences)
+        return preferences
+
     def _visit_rooms(self):
         """Schedule visits only to rooms with things to use or friends to visit."""
         destinations = {
@@ -5976,6 +6053,13 @@ class SnapshotMixin:
         for key, entity_id in self.apartment.bindings.items():
             entity = self.hass.states.get(entity_id)
             domain = entity.domain if entity else entity_id.partition(".")[0]
+            # A manually linked motion sensor must not bypass area sensor privacy.
+            if (
+                entity
+                and domain == "binary_sensor"
+                and entity.attributes.get("device_class") in OCCUPANCY_CLASSES
+            ):
+                entity = None
             attributes = entity.attributes if entity else {}
             brightness = (
                 attributes.get("brightness") if domain == LIGHT_DOMAIN else None
