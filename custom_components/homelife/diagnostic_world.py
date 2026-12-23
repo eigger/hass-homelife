@@ -261,12 +261,17 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
         relationships[member.id] = []
     revision = uuid4().hex
     at = _utc(now)
+    # A dated decision of somebody linked to a real person would say when that
+    # person went out and came home, so none is kept for them (see family.py).
+    linked = room.family_links
     history_by_resident = {
         who: room.decision_history[who]
         for who in residents
-        if who not in decisions and who in room.decision_history
+        if who not in linked and who not in decisions and who in room.decision_history
     }
     for who, decision in decisions.items():
+        if who in linked:
+            continue
         previous = room.decision_history.get(who, [])
         history_by_resident[who] = [
             decision.export(who, revision, at),

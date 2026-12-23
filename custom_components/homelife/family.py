@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import MOVEMENT_SECONDS
 from .outings import FAMILY_STAGES, can_travel
-from .requests_rules import presence_from_state
+from .requests_rules import ACTIVE_STATES, presence_from_state
 from .welcome import AWAY_SECONDS, SETTLE_SECONDS
 
 DOMAIN_PERSON = "person"
@@ -203,6 +203,26 @@ class FamilyMixin:
         unsubscribe = async_track_state_change_event(self.hass, list(owners), changed)
         self._family_listener = unsubscribe
 
+    def _forget_departed(self) -> None:
+        """Take back the open requests of whoever has left, leaving no time behind.
+
+        Cancelling one would date it, and that date would be the departure.
+        """
+        gone = {
+            who
+            for who, member in self.apartment.residents.items()
+            if member.family and member.family.away
+        }
+        kept = [
+            request
+            for request in self.requests
+            if request["resident_id"] not in gone
+            or request["state"] not in ACTIVE_STATES
+        ]
+        if len(kept) != len(self.requests):
+            self.requests = kept
+            self._world_dirty = True
+
     @callback
     def family_link_data(self) -> dict:
         """The links and the people they may be made to; for administrators only."""
@@ -235,6 +255,9 @@ class FamilyMixin:
             return
         # Nothing observed of one person carries over to another.
         self._presence.pop(resident_id, None)
+        # What was recorded with times before the link goes with it (see
+        # diagnostic_world.observe).
+        self.decision_history.pop(resident_id, None)
         links = dict(self.family_links)
         if entity_id is None:
             links.pop(resident_id, None)

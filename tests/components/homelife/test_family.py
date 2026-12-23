@@ -1,6 +1,7 @@
 """Residents linked to real people (LIFE-11): timing, exclusion, links and privacy."""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 from homeassistant.core import State
@@ -8,7 +9,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.homelife import family, outings
 from custom_components.homelife.const import MOVEMENT_SECONDS, WorldPreset
-from custom_components.homelife.diagnostic_world import observe
+from custom_components.homelife.diagnostic_clone import DebugClones
+from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.family import (
     LEAVE_AFTER,
     RETURN_AFTER,
@@ -458,3 +460,105 @@ async def test_an_unlinked_home_ignores_people(hass, monkeypatch):
         return json.dumps(data, sort_keys=True, default=str)
 
     assert await lived(False) == await lived(True)
+
+
+async def test_diagnostics_keep_no_time_of_a_person(house):
+    """A real tick with diagnostics on, out and back: nothing dated is kept."""
+    runtime = house.runtime
+    ben = house.add("Ben")
+    runtime.diagnostics_enabled = True
+    house.tick(MOVEMENT_SECONDS)
+    assert {"mori", ben} <= set(runtime.decision_history)
+
+    await house.link()
+    assert "mori" not in runtime.decision_history
+    assert runtime.observation is None or (
+        json.loads(runtime.observation.payload)["explain_behavior"].keys() == {ben}
+    )
+    samples = []
+
+    def collect():
+        samples.append(runtime.observation)
+
+    await house.set(WORK)
+    for seconds in (MOVEMENT_SECONDS, LEAVE_AFTER, DOOR, 3600):
+        house.tick(seconds)
+        collect()
+    await house.set("home")
+    for seconds in (RETURN_AFTER, DOOR, MOVEMENT_SECONDS):
+        house.tick(seconds)
+        collect()
+
+    assert "mori" not in runtime.decision_history and ben in runtime.decision_history
+    for sample in samples:
+        assert sample is not None
+        views = json.loads(sample.payload)
+        assert "mori" not in views["explain_behavior"]
+        for name in ("explain_behavior", "get_memories"):
+            text = json.dumps(views[name])
+            assert "family_" not in text
+        with pytest.raises(HomeAssistantError, match="trace_unavailable"):
+            query(sample, "explain_behavior", {"resident_id": "mori"})
+        assert query(sample, "explain_behavior", {"resident_id": ben})
+        assert query(sample, "get_resident", {"resident_id": "mori"})
+        for name in ("get_world", "get_occupancy", "get_daily_summary"):
+            query(sample, name, {})
+        copies = DebugClones()
+        clone = copies.create("0", sample, datetime.fromtimestamp(house.now, UTC))
+        assert await copies.simulate(
+            "0",
+            clone,
+            {
+                "mode": "full",
+                "resident_id": "mori",
+                "start_hour": 7,
+                "steps": 8,
+                "weather": "sunny",
+                "temperature": 22,
+                "seed": 1,
+            },
+        )
+    saved = json.dumps(runtime._storage_data(), default=str)
+    assert "family_leave" not in saved and "family_return" not in saved
+
+
+async def test_a_walk_out_or_in_is_not_remembered(house, hass):
+    await house.link()
+    runtime = house.runtime
+    runtime.weather_entity_id = "weather.home"
+    hass.states.async_set("weather.home", "snowy")
+    await house.set(WORK)
+    runtime.memories.clear()
+    house.mori.memory_marks.clear()
+    house.mori.family.settle(house.now + LEAVE_AFTER, True)
+    house.now += LEAVE_AFTER
+    plan = {"id": "mori", "current_room_id": "home", "activity": "family_leave"}
+    runtime._observe_memories(house.now, [plan])
+    assert not runtime.memories
+    for activity in ("family_leave", "family_return"):
+        runtime._remember(
+            house.mori, "first_interaction", house.now, "home", activity=activity
+        )
+        assert runtime.memories[-1].get("activity") is None
+        runtime.memories.clear()
+        house.mori.memory_marks.clear()
+
+
+async def test_leaving_dates_neither_a_request_nor_a_dream(house):
+    await house.link()
+    runtime = house.runtime
+    runtime.requests = [
+        {"id": "rq_a", "resident_id": "mori", "state": "pending"},
+        {"id": "rq_b", "resident_id": "mori", "state": "resolved"},
+    ]
+    house.mori.sleep_dream = {"asleep": True, "seen": house.now}
+    await house.set(WORK)
+    presence = house.mori.family
+    presence.settle(house.now + LEAVE_AFTER, True)
+    house.now += LEAVE_AFTER
+    runtime._forget_departed()
+    runtime._observe_sleep_dreams(
+        house.now, [{"id": "mori", "activity": "family_leave"}]
+    )
+    assert [r["id"] for r in runtime.requests] == ["rq_b"]
+    assert house.mori.sleep_dream == {}

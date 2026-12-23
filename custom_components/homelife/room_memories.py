@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from homeassistant.util import dt as dt_util
 
-from . import memory_rules
+from . import memory_rules, outings
 from .room_perception import SOURCE_REAL, normalize_weather
 from .sleep_dreams import SleepDreamMixin
 from .welcome import ACTIONS as WELCOME_ACTIONS
@@ -45,7 +45,9 @@ class MemoryMixin(SleepDreamMixin):
             weather=weather.value if weather.valid and not weather.is_stale() else None,
             temperature=temp,
             # A coincident memory must not timestamp a household arrival.
-            activity=None if activity in WELCOME_ACTIONS else activity,
+            activity=None
+            if activity in WELCOME_ACTIONS or activity in outings.FAMILY_ACTIVITIES
+            else activity,
             mood=member.mood.get("valence"),
             request_id=request_id,
             detail=detail,
@@ -90,9 +92,8 @@ class MemoryMixin(SleepDreamMixin):
         current = set()
         for plan in plans:
             member = self.apartment.residents.get(plan["id"])
-            if member is None or (
-                member.family and member.family.away and plan.get("away")
-            ):
+            # Nothing is remembered of a real departure or arrival: it has a time.
+            if member is None or outings.real_stage(member, now):
                 continue
             room_id = plan["current_room_id"]
             activity = plan["activity"]

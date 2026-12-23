@@ -590,6 +590,10 @@ class RequestsMixin:
             for item in self._evaluate_residents(
                 now, self._lit_rooms(), update_plan=False
             )
+            # Nothing is asked by somebody a real departure is taking out.
+            if not (
+                (family := self.apartment.residents[item["id"]].family) and family.away
+            )
         }
         signals = self._request_signals(env, infos, now)
         changed = self._desires_dirty

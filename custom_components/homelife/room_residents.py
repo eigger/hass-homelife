@@ -684,6 +684,7 @@ class ResidentsMixin:
         self._world_dirty = False
         self._advance_outings(now)
         refresh_returning(self.apartment.residents.values(), now)
+        self._forget_departed()
         if conversation_turn is None and not event_tick:
             plans = self._plan_residents(now)
         else:

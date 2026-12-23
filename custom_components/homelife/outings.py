@@ -47,6 +47,7 @@ RETURN = "outing_return"
 FAMILY_LEAVE = "family_leave"
 FAMILY_AWAY = "family_away"
 FAMILY_RETURN = "family_return"
+FAMILY_ACTIVITIES = (FAMILY_LEAVE, FAMILY_RETURN)
 ACTIVITIES = (PREPARE, RETURN, FAMILY_LEAVE, FAMILY_RETURN)
 FAMILY_STAGES = ("prepare", "away", "return")
 # Where the borrowed book is read, most comfortable first.

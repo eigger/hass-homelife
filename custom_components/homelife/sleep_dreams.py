@@ -230,12 +230,19 @@ class SleepDreamMixin:
     def _observe_sleep_dreams(self, now: float, plans) -> None:
         for plan in plans:
             member = self.apartment.residents.get(plan["id"])
-            if (
-                member is None
-                or self._onboarding_pinned(member)
-                # Nothing is timed against a real departure; see family.py.
-                or (member.family and member.family.away)
-            ):
+            if member is None or self._onboarding_pinned(member):
+                continue
+            if member.family and member.family.stage(now):
+                # Waking to leave or on coming home would date it (see family.py),
+                # so a sleep under way is forgotten with no time and no recall.
+                if member.sleep_dream.get("asleep"):
+                    record = dict(member.sleep_dream)
+                    record.pop("asleep")
+                    record.pop("seen", None)
+                    if "from" in record:
+                        record.setdefault("woke", 0.0)
+                    member.sleep_dream = record
+                    self._world_dirty = True
                 continue
             record, changed = advance(
                 member.sleep_dream,

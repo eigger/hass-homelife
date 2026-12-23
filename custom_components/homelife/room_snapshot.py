@@ -4933,8 +4933,17 @@ class SnapshotMixin:
                     or (pause and pause != goal.reason)
                     or (goal.desk and goal.desk not in self.apartment.furniture)
                 ):
+                    # The reason is saved: it must not say a real person left.
                     creativity.commit(
-                        self.apartment, member, now, reason=pause or activity
+                        self.apartment,
+                        member,
+                        now,
+                        reason=pause
+                        or (
+                            "rest"
+                            if activity in outings.FAMILY_ACTIVITIES
+                            else activity
+                        ),
                     )
                     self._world_dirty = True
                 if goal and member.creative.goal is None:
