@@ -217,6 +217,57 @@ async def test_a_restart_observes_again(house, hass_storage):
     assert not at_home(mori, restarted.now)
 
 
+def assert_no_walk_saved(runtime):
+    text = json.dumps(runtime._storage_data(), default=str)
+    for plan in outings.FAMILY_PLANS:
+        assert plan not in text
+
+
+async def test_the_walk_is_never_saved(house):
+    await house.link()
+    mori = house.runtime.apartment.residents["mori"]
+    seen = set()
+
+    def check():
+        seen.add(mori.planned_activity)
+        assert_no_walk_saved(house.runtime)
+
+    await house.set(WORK)
+    for seconds in (LEAVE_AFTER, 1, DOOR, 3600):
+        house.tick(seconds)
+        check()
+    await house.set("home")
+    for seconds in (RETURN_AFTER, 1, DOOR):
+        house.tick(seconds)
+        check()
+    # The walks really happened, and stayed in memory only.
+    assert set(outings.FAMILY_ACTIVITIES) <= seen
+
+
+async def test_a_restart_during_an_absence(house):
+    await house.link()
+    await house.gone()
+    mori = house.runtime.apartment.residents["mori"]
+    assert mori.planned_activity in outings.FAMILY_PLANS
+    saved = house.runtime._storage_data()
+    row = next(r for r in saved["apartment"]["residents"] if r["id"] == "mori")
+    assert row["planned_activity"] is None
+    needs = (mori.energy, mori.hunger, mori.fun)
+
+    # A file written before this rule still loads, and the value is dropped.
+    for plan in (None, *outings.FAMILY_PLANS):
+        row["planned_activity"] = plan
+        restarted = House(house.hass, pytest.MonkeyPatch(), house.now + 60)
+        runtime = restarted.runtime
+        runtime._restore_world(saved, restarted.now)
+        member = runtime.apartment.residents["mori"]
+        assert member.planned_activity is None
+        assert (member.energy, member.hunger, member.fun) == pytest.approx(needs, abs=2)
+        runtime._watch_family()
+        restarted.tick(MOVEMENT_SECONDS)
+        assert member.planned_activity not in (None, *outings.FAMILY_PLANS)
+
+
 def test_saved_links_are_cleaned():
     member = type("M", (), {"kind": "person"})
     robot = type("M", (), {"kind": "robot"})

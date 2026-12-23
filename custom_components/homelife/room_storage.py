@@ -24,6 +24,7 @@ from .conversations import Conversations
 from .family import clean_links
 from .household import clean_household
 from .newsletter import Newsletters
+from .outings import FAMILY_PLANS
 from .requests_rules import clean_settings, default_settings
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
@@ -300,10 +301,15 @@ class StorageMixin:
     @callback
     def _storage_data(self) -> dict[str, Any]:
         """Serialize the current state without advancing the simulation."""
+        apartment = self.apartment.dump()
+        # A walk out or in for a linked person is their movement: memory only.
+        for resident in apartment["residents"]:
+            if resident["planned_activity"] in FAMILY_PLANS:
+                resident["planned_activity"] = None
         return {
             "saved_at": dt_util.utcnow().timestamp(),
             "world_id": self.world_id,
-            "apartment": self.apartment.dump(),
+            "apartment": apartment,
             "weather_entity_id": self.weather_entity_id,
             "lamp_room_id": self.lamp_room_id,
             "lamp_position": list(self.lamp_position) if self.lamp_position else None,

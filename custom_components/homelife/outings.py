@@ -48,6 +48,8 @@ FAMILY_LEAVE = "family_leave"
 FAMILY_AWAY = "family_away"
 FAMILY_RETURN = "family_return"
 FAMILY_ACTIVITIES = (FAMILY_LEAVE, FAMILY_RETURN)
+# Never written to storage: they would tell when a person left or came home.
+FAMILY_PLANS = (FAMILY_LEAVE, FAMILY_AWAY, FAMILY_RETURN)
 ACTIVITIES = (PREPARE, RETURN, FAMILY_LEAVE, FAMILY_RETURN)
 FAMILY_STAGES = ("prepare", "away", "return")
 # Where the borrowed book is read, most comfortable first.
