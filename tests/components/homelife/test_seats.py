@@ -10,6 +10,8 @@ from custom_components.homelife.apartment import (
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_snapshot import _leisure_target, _Seats
 
+from .test_routine import _due
+
 NOON_UTC = 43200  # 12:00 UTC; friends pair on this plan slot.
 
 
@@ -81,14 +83,14 @@ def _seat(item):
 
 def test_two_residents_watch_tv_on_different_seats(hass):
     runtime = _runtime(hass, [_person("a"), _person("b")], chair=True)
-    view = _view(runtime)
+    view = _view(runtime, _due("tv", "tv"))
     assert [view[key]["activity"] for key in "ab"] == ["tv", "tv"]
     assert _seat(view["a"]) == ("sofa", 0)
     assert _seat(view["b"]) == ("sofa", 1)
     # Seated residents keep the sofa position instead of being pushed away.
     assert (view["a"]["x"], view["a"]["y"]) == (view["b"]["x"], view["b"]["y"])
     # The result is stable for the same time and state.
-    again = _view(runtime)
+    again = _view(runtime, _due("tv", "tv"))
     assert [_seat(again[key]) for key in "ab"] == [_seat(view[key]) for key in "ab"]
 
 
@@ -183,11 +185,12 @@ def test_one_resident_leaving_keeps_the_other_seat(hass):
 
 def test_lower_id_newcomer_does_not_displace_sitters(hass):
     runtime = _runtime(hass, [_person("b"), _person("c")], chair=True)
-    first = _plan(runtime)
+    now = _due("tv", "tv")
+    first = _plan(runtime, now)
     assert (_seat(first["b"]), _seat(first["c"])) == (("sofa", 0), ("sofa", 1))
     runtime.apartment.residents["a"] = _person("a")
     for run in (_view, _plan, _view):
-        view = run(runtime)
+        view = run(runtime, now)
         assert _seat(view["b"]) == ("sofa", 0)
         assert _seat(view["c"]) == ("sofa", 1)
         assert view["a"]["furniture_id"] == "chair"

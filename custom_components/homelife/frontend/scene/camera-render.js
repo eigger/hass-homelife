@@ -1,3 +1,4 @@
+import { dancePairs } from "./device-dance.js";
 import { aimRemote } from "./rest-motion.js";
 import { updateGlows } from "./glow.js";
 import { updateEntryLighting } from "./entry-lighting.js";
@@ -616,6 +617,7 @@ export class SceneCameraRenderMethods {
       }
     }
 
+    dancePairs(this, now / 1000, animateMotion);
     // Counter the vertical motion of the parent during breathing, walking and jumps.
     for (const { group, contactShadow } of this.residentGroups.values()) {
       if (!contactShadow) continue;

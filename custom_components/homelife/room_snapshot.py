@@ -32,6 +32,9 @@ from . import (
     pyeongsang,
     yutnori,
 )
+from . import (
+    device_reactions as devices,
+)
 from .apartment import (
     BOWL_FULL,
     FURNITURE_SIZES,
@@ -44,7 +47,6 @@ from .appliances import (
     DONE,
     ERROR,
     FRIDGE_PEEK_WINDOW,
-    RUNNING,
     door_open,
     vacuum_actions,
     vacuum_areas,
@@ -273,7 +275,13 @@ VACUUM_CORNERS = ((15, 15), (85, 15), (15, 85), (85, 85))
 # offset by the item's ID: floor heating for 2 turns in 8, a purifier for 1 in 8.
 AMBIENT_PERIOD = 8
 AMBIENT_TURNS = {
-    "climate_airflow": 2,
+    "airflow": 2,
+    "music": 2,
+    "tv": 2,
+    "await_finish": 1,
+    "wait_cooking": 1,
+    "smell_coffee": 1,
+    "enjoy_mist": 1,
     "warm_floor": 2,
     "warm_hands": 2,
     "fresh_air": 1,
@@ -300,7 +308,6 @@ def _ambient_due(item_id: str, now: float, activity: str) -> bool:
 # ("watch_machine", an ambient reaction: 1 turn in AMBIENT_PERIOD, so a two-hour cycle never
 # pins anyone). A witnessed completion can start one unloading turn. The fridge and
 # water purifier use the contact age instead. Neither history is persisted.
-WATCH_MACHINE = "watch_machine"
 PEEK_FRIDGE = "peek_fridge"
 UNLOAD_ACTIVITIES = {
     "washer": "unload_laundry",
@@ -761,6 +768,8 @@ class _Seats:
     """
 
     def __init__(self, memory: dict[str, tuple[str, int]] | None = None) -> None:
+        self.reactions = {}
+        self.targets = {}
         self._used: dict[str, set[int]] = {}
         self._memory = dict(memory or {})
         self._lent: dict[str, str] = {}
@@ -1674,9 +1683,20 @@ class SnapshotMixin:
             return None
         if domain == "vacuum" and vacuum_phase(domain, value) == "cleaning":
             return "vacuum"
+        if item.kind == "tv":
+            return "tv" if value in ("playing", "on") else None
+        if item.kind == HUMIDIFIER:
+            return (
+                "enjoy_mist"
+                if domain in ("humidifier", "switch")
+                and value == "on"
+                and state.attributes.get("device_class") != "dehumidifier"
+                else None
+            )
+        if item.kind == "turntable" and domain == "switch" and value == STATE_ON:
+            return "music"
         if domain == "media_player" and value == "playing":
-            # The existing TV reaction has its own priority.
-            return None if item.kind == "tv" else "music"
+            return "music"
         if item.kind == "air_purifier" and domain in ("fan", "switch"):
             return "fresh_air" if value == "on" else None
         if domain == "fan" and value == "on":
@@ -1724,11 +1744,10 @@ class SnapshotMixin:
 
         Returns (activity, item) or None. Unloading a finished machine and peeking into an
         open fridge are single-person chores of people only: the item is reserved here, and
-        a second person (or a pet) just carries on. A running cycle is an ambient glance
-        (``_ambient_due``) that several residents may share.
+        a second person (or a pet) just carries on. Running cycles compete with
+        other ambient reactions in _resident_device_reaction.
         """
         pet = member.kind in PET_KINDS
-        watch = None
         for item in room_items:
             if item.kind in ("fridge", WATER_PURIFIER):
                 state = self._contact(f"furniture:{item.id}")
@@ -1755,13 +1774,7 @@ class SnapshotMixin:
             ):
                 seats.take(item, member.id, whole=True)
                 return UNLOAD_ACTIVITIES[item.kind], item
-            if (
-                phase == RUNNING
-                and watch is None
-                and _ambient_due(item.id, now, WATCH_MACHINE)
-            ):
-                watch = item
-        return (WATCH_MACHINE, watch) if watch else None
+        return None
 
     def _notice_context(
         self, now: float, weather: str | None, local_day: int, minute: int
@@ -1988,9 +2001,7 @@ class SnapshotMixin:
         age = now - found[1].last_changed.timestamp()
         return found[0] if VACUUM_HELP_DELAY <= age <= VACUUM_HELP_WINDOW else None
 
-    def _member_device_reaction(
-        self, member, items, windows, now: float, seats, resting
-    ):
+    def _member_device_reaction(self, member, items, windows, now: float, seats):
         """The device reaction of one resident as (activity, item, window, spot, tree).
 
         A pet never just watches a cleaning vacuum: it flees or chases (or, asleep, ignores it).
@@ -1998,65 +2009,109 @@ class SnapshotMixin:
         # Only a robot vacuum object makes a pet flee or chase; any other bound vacuum is
         # watched as before.
         pet = member.kind in PET_KINDS and self._robot_in_phase(items, CLEANING)
-        if (
-            pet
-            and not resting
-            and (reaction := self._pet_vacuum_reaction(member, items, seats, now))
-        ):
+        if pet and (reaction := self._pet_vacuum_reaction(member, items, seats, now)):
             activity, item, spot, tree = reaction
             return activity, item, None, spot, tree
         reaction = self._resident_device_reaction(
-            items, windows, now, skip_vacuum=bool(pet)
+            items, windows, now, skip_vacuum=bool(pet), member=member, seats=seats
         )
         return (*reaction, None, False) if reaction else None
 
     def _resident_device_reaction(
-        self, room_items, room_windows, now: float, *, skip_vacuum: bool = False
+        self,
+        room_items,
+        room_windows,
+        now,
+        *,
+        skip_vacuum=False,
+        member=None,
+        seats=None,
     ):
-        """Read active devices bound in this room without controlling them."""
-        found: dict[str, Any] = {}
-        for item in room_items:
-            entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if (
-                state
-                and (activity := self._device_activity(item, state))
-                and not (skip_vacuum and activity == "vacuum")
-                and _ambient_due(
-                    item.id,
-                    now,
-                    "climate_airflow"
-                    if activity == "airflow" and state.domain == "climate"
-                    else activity,
-                )
-            ):
-                found.setdefault(activity, item)
-        for activity in (
-            "vacuum",
-            "music",
-            "airflow",
-            "warm_floor",
-            "warm_hands",
-            "fresh_air",
-        ):
-            if activity in found:
-                return activity, found[activity], None
-        for opening in room_windows:
-            entity_id = self.apartment.bindings.get(f"opening:{opening.id}")
-            state = self.hass.states.get(entity_id) if entity_id else None
-            if not state:
+        """Rank eligible targets without changing history on snapshot reads."""
+        choices = []
+        pet = member and member.kind in PET_KINDS
+        human = not member or member.kind.startswith("person_")
+        for item in (*room_items, *room_windows):
+            window = item in room_windows
+            key = f"opening:{item.id}" if window else f"furniture:{item.id}"
+            bound, kind, entity, role, platform = devices.source(self, key, item.kind)
+            if not bound:
                 continue
-            is_open = (
-                state.domain == "cover" and state.state in ("open", "opening")
-            ) or (
-                state.domain == "binary_sensor"
-                and state.state == "on"
-                and state.attributes.get("device_class")
-                in ("window", "door", "opening")
+            state = self.hass.states.get(entity)
+            edge = self._device_edges.get(key)
+            flash = edge.current(now) if edge and edge.source[0] == bound else None
+            if not state or state.state in NO_REAL_STATE:
+                continue
+            activity = devices.running_activity(
+                self, item, key, state, role, platform, human, now
             )
-            if is_open:
-                return "fresh_air", None, opening
-        return None
+            if flash == "window" and not (
+                room_windows
+                and self._exposure_context(now, self._weather_condition())["bright"]
+            ):
+                flash = None
+            if flash == "device_start" and activity in (
+                "tv",
+                "warm_floor",
+                "warm_hands",
+            ):
+                # Gathering at the screen or approaching the warmth is the start pose.
+                flash = activity
+            if activity == "vacuum":
+                flash = None
+            if (
+                flash == "device_start"
+                and member
+                and edge.observer
+                and edge.observer != member.id
+            ):
+                continue
+            if flash and (human or pet and flash != "cooking_done"):
+                activity = flash
+            elif activity not in ("vacuum", "watch_cover") and not _ambient_due(
+                item.id, now, activity
+            ):
+                continue
+            if not activity or (skip_vacuum and activity == "vacuum"):
+                continue
+            if not human and activity in devices.HUMAN_ONLY:
+                continue
+            if not human and not pet and activity in ("watch_cover", "device_start"):
+                continue
+            if pet:
+                activity = devices.PET_ACTION.get(activity, activity)
+            limit = 1 if activity in ("cooking_done", "device_start") else 2
+            if activity in ("tv", "pet_watch_tv"):
+                if (
+                    seats
+                    and seats.full(item, member.id)
+                    and not any(
+                        i.kind in ("sofa", "armchair", "chair")
+                        and not seats.full(i, member.id)
+                        for i in room_items
+                    )
+                ):
+                    continue
+            elif (
+                seats
+                and activity not in ("music", "pet_groove", "vacuum")
+                and seats.reactions.get(entity, 0) >= limit
+            ):
+                continue
+            # Replay the pre-turn ranking throughout both slots and on preview reads.
+            last, previous = self._device_recent.get(entity, (-1, -1))
+            recent = previous if last == int(now // 110) else last
+            priority = 0 if flash else 1 if activity in ("vacuum", "watch_cover") else 2
+            choices.append(((priority, recent, key), activity, item, window, entity))
+        if not choices:
+            return None
+        _, activity, item, window, entity = min(choices, key=lambda c: c[0])
+        if seats:
+            seats.reactions[entity] = seats.reactions.get(entity, 0) + 1
+            seats.targets[member.id] = (entity, activity)
+        if activity == "window" and not window:
+            return activity, None, room_windows[0]
+        return (activity, None, item) if window else (activity, item, None)
 
     def _watch_bird(self, scene, awake, urgent, plans, update_plan):
         """Offer two free spots after all ordinary claims. Reads only show confirmed roles."""
@@ -2899,16 +2954,6 @@ class SnapshotMixin:
                 )
             )
 
-            def active_tvs(items):
-                return [
-                    item
-                    for item in items
-                    if item.kind == "tv"
-                    and (binding := self.apartment.bindings.get(f"furniture:{item.id}"))
-                    and (state := self.hass.states.get(binding))
-                    and state.state in (STATE_ON, "playing")
-                ]
-
             def continuing_coffee(items, member=member, slot=slot):
                 return (
                     slot % 2 == 1
@@ -3052,8 +3097,7 @@ class SnapshotMixin:
             ):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
-                    active_tvs(items)
-                    or self._resident_device_reaction(items, windows, now)
+                    self._resident_device_reaction(items, windows, now)
                     or continuing_coffee(items)
                     or (
                         not lit
@@ -3198,8 +3242,7 @@ class SnapshotMixin:
                 def wash_preempted(room_id):
                     items, windows, _ = self._room_context(room_id, lit_rooms)
                     return bool(
-                        active_tvs(items)
-                        or self._resident_device_reaction(items, windows, now)
+                        self._resident_device_reaction(items, windows, now)
                         or continuing_coffee(items)
                     )
 
@@ -3460,7 +3503,6 @@ class SnapshotMixin:
                 target_item = beds[0]
                 activity = "sleep"
             else:
-                tvs = active_tvs(room_items)
                 help_robot = (
                     self._error_robot(room_items, now) if human and not pinned else None
                 )
@@ -3470,26 +3512,6 @@ class SnapshotMixin:
                 ):
                     reason = "vacuum_help"
                     activity, target_item = VACUUM_HELP, help_robot
-                elif tvs:
-                    reason = "active_tv"
-                    target_item = tvs[0]
-                    activity = "tv"
-                elif device_reaction := self._member_device_reaction(
-                    member,
-                    room_items,
-                    room_windows,
-                    now,
-                    seats,
-                    own_run is not None or routine == "sleep",
-                ):
-                    reason = "device_reaction"
-                    (
-                        activity,
-                        target_item,
-                        target_window,
-                        vacuum_spot,
-                        vacuum_tree,
-                    ) = device_reaction
                 elif routine in ("sleep", "cook"):
                     reason = "routine"
                     # The reservation pass below finds a free bed or cooking spot.
@@ -3522,11 +3544,8 @@ class SnapshotMixin:
                 elif appliance := self._appliance_reaction(
                     member, room_items, seats, now
                 ):
-                    # Placed after every flow of a person's own (onboarding and explicit
-                    # reactions, urgent sleep, hunger and fun, climate coping, TV, the
-                    # existing device reactions, the sleep/cook routine, coffee, toilet,
-                    # washbasin, mirror) so none of them is overridden; only the idle
-                    # picks below give way. Chores are single-person, pets only watch.
+                    # An exclusive chore follows personal routines and precedes
+                    # ambient reactions, so a running device cannot hide a completion.
                     activity, target_item = appliance
                     reason = "appliance"
                 elif notice := self._notice_reaction(
@@ -3541,6 +3560,39 @@ class SnapshotMixin:
                     # A step under way goes before the idle picks only, like the notices.
                     # Where they stand is settled below, once both are known to be free.
                     reason = "shared_event"
+                elif (
+                    not event_start
+                    and not own_run
+                    and not any(
+                        member.id in scene.roles.values()
+                        for scene in self.events.active
+                    )
+                    and not (
+                        human
+                        and self.apartment.bindings
+                        and creativity.work_turn(
+                            self.apartment,
+                            member,
+                            now,
+                            slot // 2,
+                            (slot_base - slot % 2) * 55,
+                        )
+                        and any(i.kind == "desk" for i in room_items)
+                    )
+                    and not (
+                        member.creative.goal
+                        and member.creative.goal.since_us is not None
+                    )
+                    and (
+                        device_reaction := self._member_device_reaction(
+                            member, room_items, room_windows, now, seats
+                        )
+                    )
+                ):
+                    reason = "device_reaction"
+                    activity, target_item, target_window, vacuum_spot, vacuum_tree = (
+                        device_reaction
+                    )
                 elif held_item and held_item in room_items:
                     reason = (
                         "travel_hold"
@@ -4105,7 +4157,7 @@ class SnapshotMixin:
                     break
 
             seat_index: int | None = care_seat
-            if activity == "tv" and target_item:
+            if activity in ("tv", "pet_watch_tv") and target_item:
                 tv_id = target_item.id
                 target_item = next(
                     (
@@ -4818,6 +4870,12 @@ class SnapshotMixin:
                     *NOTICE_KINDS,
                 ) or activity in (
                     "music",
+                    "pet_groove",
+                    "pet_breeze",
+                    "pet_bask",
+                    "watch_cover",
+                    "device_start",
+                    "enjoy_mist",
                     "vacuum",
                     CHASE_VACUUM,
                     VACUUM_HELP,
@@ -4828,7 +4886,10 @@ class SnapshotMixin:
                     y = min(84, y + 14)
                 furniture_id = target_item.id
                 furniture_kind = target_item.kind
-            elif activity in ("window", "fresh_air") and room_windows:
+            elif (
+                activity in ("window", "fresh_air", "watch_cover", "device_start")
+                and room_windows
+            ):
                 win = target_window or room_windows[0]
                 space = self.apartment.spaces[current_room_id]
                 along = win.offset + 0.5
@@ -4861,6 +4922,14 @@ class SnapshotMixin:
             # Keep residents in the same room at distinct positions, including shared targets.
             used = occupied.setdefault(current_room_id, set())
             base_x, base_y = x, y
+            # A brief glance turns in place instead of spending the whole edge walking.
+            if (
+                activity == "device_start"
+                and (last := self._device_positions.get(member.id))
+                and last[0] == current_room_id
+            ):
+                x, y = last[1:]
+                base_x, base_y = x, y
             if (x, y) in used and seat_index is None:
                 for index in range(1, 81):
                     candidate = (
@@ -4989,6 +5058,12 @@ class SnapshotMixin:
                     },
                 }
             )
+            if activity == "watch_cover" and human:
+                source = seats.targets[member.id][0]
+                result[-1]["shade_eyes"] = (
+                    self.hass.states.get(source).state == "opening"
+                    and self._exposure_context(now, self._weather_condition())["bright"]
+                )
             if (
                 not pinned
                 and not reaction
@@ -5131,13 +5206,11 @@ class SnapshotMixin:
 
         def quiet(room_id, due) -> bool:
             """Whether nothing in the room would call away somebody who comes in."""
-            items, windows, _ = self._room_context(room_id, lit_rooms)
+            items, _, _ = self._room_context(room_id, lit_rooms)
             who = self.apartment.residents[min(due)]
             # Asked with every seat free: this takes none of those already given out.
             return not (
-                active_tvs(items)
-                or self._resident_device_reaction(items, windows, now)
-                or self._appliance_reaction(who, items, _Seats(), now)
+                self._appliance_reaction(who, items, _Seats(), now)
                 or self._notice_reaction(who, items, _Seats(), notices)
             )
 
@@ -5238,8 +5311,31 @@ class SnapshotMixin:
             (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
         ]
         checkpoint(decisions, "pet_play", result)
+        for index, (member, view) in enumerate(awake):
+            if view["activity"] != "music" or not member.kind.startswith("person_"):
+                continue
+            for peer, other in awake[index + 1 :]:
+                if (
+                    other["activity"] == "music"
+                    and peer.kind.startswith("person_")
+                    and other["furniture_id"] == view["furniture_id"]
+                    and connected(member, peer)
+                ):
+                    view.update(activity="dance_together", dance_peer_id=peer.id)
+                    if update_plan:
+                        member.planned_activity = peer.planned_activity = (
+                            "dance_together"
+                        )
+                    other.update(activity="dance_together", dance_peer_id=member.id)
+                    break
         if slot_base % 3 != 1:
-            _pair_friends(awake)
+            _pair_friends(
+                [
+                    (m, v)
+                    for m, v in awake
+                    if m.id not in seats.targets or v["activity"] == "tv"
+                ]
+            )
             checkpoint(decisions, "friends", result)
         if parcel_candidates is not None:
             site = plan_parcel(
@@ -5349,6 +5445,16 @@ class SnapshotMixin:
                 if key not in self.apartment.residents or entry["slot"] < slot_base - 1
             ]:
                 del errand_log[who]
+            self._device_positions = {
+                v["id"]: (v["current_room_id"], v["x"], v["y"]) for v in result
+            }
+            turn = int(now // 110)
+            for view in result:
+                if target := seats.targets.get(view["id"]):
+                    entity, act = target
+                    last = self._device_recent.get(entity, (-1, -1))[0]
+                    if last != turn and view["activity"] in (act, "dance_together"):
+                        self._device_recent[entity] = (turn, last)
             self._activity_input = (now, turns, seat_input)
             self._activity_turns = pacing.commit(
                 turns, result, ordinary, now, decisions

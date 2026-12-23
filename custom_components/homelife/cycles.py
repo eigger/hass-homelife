@@ -178,7 +178,13 @@ def track(hass, apartment, roles, previous, now):
         signature = (
             bound,
             item.kind,
-            tuple(sorted((k, v) for k, v in sources.items() if k != "door")),
+            tuple(
+                sorted(
+                    (k, v)
+                    for k, v in sources.items()
+                    if k not in ("door", "remaining", "finish")
+                )
+            ),
         )
         if key in previous and previous[key].signature == signature:
             result[key] = previous[key]
@@ -206,7 +212,7 @@ def changed(runtime, event):
         for role, signal in sources.items():
             if (
                 signal.entity_id != data["entity_id"]
-                or role == "door"
+                or role in ("door", "remaining", "finish")
                 or (role == "power" and "phase" in sources)
             ):
                 continue

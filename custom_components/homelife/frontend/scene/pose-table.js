@@ -318,6 +318,15 @@ export const POSES = {
     cycle: { beats: [["reach", 0.5], ["open", 1.2], ["settle", 0.5], ["hold", 1.4]] },
     simple: simple(0.3, [null, -1.2], [0, 0.08]),
   },
+  // HA-15. The still poses capture the most legible moment of each gesture.
+  device_start: { device: "notice", pose: pose([0, 0.2, 0], [-0.22, 0.38, 0.08], [[-0.2, 0], [-0.4, 0]], [-0.1, -0.4]), cycle: { beats: [["hold", 3]] } },
+  cooking_done: { device: "cheer", glad: true, pose: pose([-0.1, 0, 0], [-0.16, 0, 0], [[-2.25, -0.3], [-2.25, 0.3]], [-0.45, -0.45]), cycle: { beats: [["hold", 4]] } },
+  await_finish: { device: "tap", pose: pose([0.26, 0, 0], [0.19, 0.1, 0], [[-0.45, 0], [-0.35, 0]], [-0.6, -0.35]), cycle: { beats: [["hold", 5]] } },
+  wait_cooking: { device: "waft", pose: pose([0.28, 0, 0], [0.19, 0, 0], [[-0.36, 0], [-1.12, -0.16]], [-0.3, -1.25], { crouch: 0.019 }), cycle: { beats: [["hold", 6]] } },
+  smell_coffee: { device: "inhale", pose: pose([0.12, 0, 0], [-0.28, 0, 0], [[-0.4, 0], [-0.52, 0]], [-0.75, -0.9]), cycle: { beats: [["hold", 6]] } },
+  enjoy_mist: { device: "mist", pose: pose([0.08, 0, 0], [-0.06, 0, 0], [[-1.12, 0.1], [-1.12, -0.1]], [-1.64, -1.64]), cycle: { beats: [["hold", 5]] } },
+  dance_together: { device: "dance", together: true, pose: pose([0, 0, 0.12], [-0.1, 0, 0.13], [[-1.38, 0], [-1.38, 0]], [-0.26, -0.26]), cycle: { beats: [["hold", 4]] } },
+  watch_cover: { device: "shade", pose: pose([-0.06, 0, 0], [-0.28, 0.35, 0], [[-0.1, 0], [-1.68, -0.32]], [-0.1, -1.3]), cycle: { beats: [["hold", 4]] } },
   // Watching a machine run: bent in, hands on the knees, the head following the drum.
   watch_machine: {
     pose: pose([0.38, 0, 0], [0.12, 0, 0], [[-0.35, 0.1], [-0.35, -0.1]], [-0.15, -0.15], { crouch: 0.008 }),
@@ -1766,5 +1775,57 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     if (spec.on !== "prop") continue;
     reachHand(rig, spec, furniture, weight, false);
   }
+  if (entry.device) deviceGesture(rig, entry.device, motion, time + phase);
   return true;
+}
+
+function deviceGesture(rig, kind, moving, t) {
+  const wave = moving ? Math.sin(t * Math.PI / 2) : 0;
+  const lift = moving ? (1 + wave) / 2 : 1;
+  switch (kind) {
+    case "notice":
+      rig.head.rotation.y -= 0.55 * (1 - lift);
+      rig.head.rotation.x += 0.24 * (1 - lift);
+      break;
+    case "cheer":
+      for (const arm of rig.arms) arm.rotation.x += 1.45 * (1 - lift);
+      rig.spine.rotation.z = 0.12 * wave;
+      break;
+    case "tap":
+      rig.legs[1].rotation.x = moving ? -0.25 * Math.max(0, Math.sin(8 * t)) * (1 - lift) : -0.17;
+      rig.spine.rotation.x -= 0.31 * (1 - lift);
+      rig.head.rotation.y += 0.22 * wave;
+      break;
+    case "waft":
+      rig.spine.rotation.x -= 0.21 * lift;
+      rig.head.rotation.x -= 0.36 * lift;
+      rig.elbows[1].rotation.x += 0.95 * (1 - lift) + (moving ? 0.39 * lift * Math.sin(8 * t) : 0);
+      break;
+    case "inhale":
+      rig.head.rotation.x += 0.43 * (1 - lift);
+      rig.spine.rotation.x += 0.14 * (1 - lift);
+      for (const arm of rig.arms) arm.rotation.x += 0.32 * (1 - lift);
+      for (const eye of rig.eyes) eye.mesh.scale.y *= 1 - 0.93 * Math.min(1, lift * 2);
+      break;
+    case "mist":
+      for (const elbow of rig.elbows) elbow.rotation.x += 1.52 * (1 - lift);
+      rig.head.rotation.z = 0.15 * wave;
+      break;
+    case "shade":
+      rig.head.rotation.y -= 0.8 * (1 - lift);
+      if (rig.shadeEyes) rig.arms[1].rotation.x += 1.3 * (1 - lift);
+      else {
+        rig.arms[1].rotation.x = -0.26;
+        rig.elbows[1].rotation.x = -0.32;
+      }
+      break;
+    case "dance":
+      if (moving) {
+        const beat = Math.sin(t * Math.PI * 2);
+        rig.spine.rotation.z = 0.18 * beat;
+        rig.head.rotation.z = -0.11 * beat;
+        rig.legs[0].rotation.x = -0.29 * Math.max(0, beat);
+        rig.legs[1].rotation.x = 0.29 * Math.min(0, beat);
+      }
+  }
 }

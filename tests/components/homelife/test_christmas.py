@@ -280,6 +280,10 @@ def test_the_home_goes_first(hass, event, kind, activity, step):
     signal(hass, runtime, kind, now)
     for update in (False, True, False, True):
         views = look(runtime, now, update_plan=update)
+        if kind == "tv":
+            # Passive viewing yields to the shared event, even on the first step.
+            assert steps(views)
+            continue
         assert activity in {v["activity"] for v in views.values()}
         assert not steps(views)
 
