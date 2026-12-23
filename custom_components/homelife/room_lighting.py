@@ -20,8 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .device_roles import resolve
-from . import safety
+from . import cycles, safety
 from .apartment import (
     CeilingLight,
 )
@@ -33,6 +32,7 @@ from .const import (
     ROOM_ID,
     SEAT_KINDS,
 )
+from .device_roles import resolve
 from .feelings import LIGHTS_OUT_SECONDS, lights_out_reaction
 from .room_onboarding import OnboardingStep
 from .room_perception import opening_is_open
@@ -308,6 +308,7 @@ class LightingMixin:
             for entity_id in light_entities
         }
         self._roles = resolve(self.hass, self.apartment)
+        self._cycles = cycles.track(self.hass,self.apartment,self._roles,self._cycles,dt_util.utcnow().timestamp())
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id for roles in self._roles.values() for signal in roles.values()
         }
@@ -415,6 +416,7 @@ class LightingMixin:
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
+        cycles.changed(self,event)
         if entity_id not in self._light_states:
             if entity_id == self._watched_weather or (
                 (

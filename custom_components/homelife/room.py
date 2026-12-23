@@ -23,7 +23,6 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .device_roles import resolve
 from . import feelings, sofa_ball
 from .const import (
     DOMAIN,
@@ -34,6 +33,7 @@ from .const import (
     WorldPreset,
 )
 from .conversations import ConversationTurn
+from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
 from .paper import paper_candidate
@@ -128,6 +128,7 @@ class RoomRuntime(
         self._light_states: dict[str, str] = {}
         self._bound_entities: set[str] = set()
         self._roles = {}
+        self._cycles = {}
         self._toggling_entities: set[str] = set()
         self._watched_weather: str | None = None
         self._room_sensor_sources: SensorSources = {}
@@ -472,6 +473,8 @@ class RoomRuntime(
         if self._stopped:
             return
         now = max(when.timestamp(), dt_util.utcnow().timestamp())
+        for cycle in self._cycles.values():
+            cycle.advance(now)
         if self._observed_at is not None:
             self._observe_until(now)
         previous_needs = {

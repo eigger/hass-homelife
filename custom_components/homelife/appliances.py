@@ -1,12 +1,4 @@
-"""What a bound household appliance is doing, read from its state (never controlled).
-
-LG ThinQ washers, dryers and dishwashers expose ``sensor.*_current_status`` (a
-``device_class: enum``) and a ``switch.*_power``. Either may be bound to the object.
-The classification is deliberately conservative: only a state that clearly means "a
-cycle is in progress" is ``running`` and only ``end`` is ``done``; anything else
-(``power_off``, ``initial``, ``reserved``, ``pause``, ``cancel``, ``error``,
-``power_fail``, unavailable, unknown or a word nobody has heard of) is ``None``.
-"""
+"""Read-only interpretation of appliance sensors and vacuum capabilities."""
 
 from collections.abc import Mapping
 
@@ -42,7 +34,14 @@ RUNNING_STATES = frozenset(
         "add_drain",
     }
 )
-DONE_STATES = frozenset({"end"})
+# Only known platform values qualify. Unknown platforms use the common subset.
+PHASES = {
+    "lg_thinq": (RUNNING_STATES | {"soaking"}, {"end"}, {"pause"}, {"error"}),
+    "smartthings": ({"run"}, {"finish","finished"}, {"pause"}, set()),
+    "home_connect": ({"run"}, {"finished"}, {"pause"}, {"error"}),
+    "miele": ({"in_use","rinse_hold"}, {"program_ended"}, {"pause"}, {"failure"}),
+}
+COMMON = ({"running","run"}, {"end","finished"}, set(), set())
 
 # A robot vacuum's ``vacuum.*`` state. Only a state that clearly says what the robot is
 # doing is classified; anything else (unavailable, unknown, a word nobody has heard of) is ``None``.
@@ -71,16 +70,15 @@ UNLOAD_WINDOW = 10 * 60.0
 FRIDGE_PEEK_WINDOW = 5 * 60.0
 
 
-def appliance_phase(domain: str, value: str) -> str | None:
-    """``running``, ``done`` or ``None`` for a bound appliance state."""
+def appliance_phase(domain: str, value: str, platform: str = "") -> str | None:
+    """Classify a reading. A done reading alone never starts unloading."""
     value = value.strip().lower()
     if domain == "switch":
         return RUNNING if value == STATE_ON else None
     if domain == "sensor":
-        if value in RUNNING_STATES:
-            return RUNNING
-        if value in DONE_STATES:
-            return DONE
+        for phase, states in zip((RUNNING, DONE, "paused", ERROR), PHASES.get(platform, COMMON), strict=True):
+            if value in states:
+                return phase
     return None
 
 

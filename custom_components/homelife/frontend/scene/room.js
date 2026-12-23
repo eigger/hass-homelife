@@ -9,7 +9,7 @@ import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
 import { bindingIndicatorColor, syncAirConditioner } from "./furniture.js";
-import { applyAppliancePhase, appliancePhase, doorOpen } from "../appliance-state.js";
+import { applyAppliancePhase, doorOpen } from "../appliance-state.js";
 import { syncPaper } from "./paper.js";
 import { syncParcel } from "./parcel.js";
 import { syncWindowEvents } from "./window-events.js";
@@ -931,7 +931,7 @@ export class SceneRoomMethods {
         target.setTemperature(room?.environment?.room_temperatures?.[space.id]);
       } else if (target.kind === "appliance") {
         // Washer, dryer and dishwasher: the bound status or power switch says running, done or neither.
-        applyAppliancePhase(target, binding ? appliancePhase(binding.domain, binding.state) : null);
+        applyAppliancePhase(target, binding?.appliance_phase);
       } else if (target.kind === "fridge") {
         if (target.glow) target.glow.visible = Boolean(binding && doorOpen(binding.domain, binding.state));
       } else if (target.kind === "floor_lamp" || target.kind === "practical_lamp") {

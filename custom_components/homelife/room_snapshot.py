@@ -21,6 +21,7 @@ from . import activity as pacing
 from . import (
     birthday,
     creativity,
+    cycles,
     feelings,
     holidays,
     housework,
@@ -43,8 +44,6 @@ from .appliances import (
     ERROR,
     FRIDGE_PEEK_WINDOW,
     RUNNING,
-    UNLOAD_WINDOW,
-    appliance_phase,
     door_open,
     vacuum_actions,
     vacuum_areas,
@@ -1717,11 +1716,10 @@ class SnapshotMixin:
                 continue
             if item.kind not in UNLOAD_ACTIVITIES:
                 continue
-            phase = appliance_phase(state.domain, state.state)
+            phase = cycles.current(self,f"furniture:{item.id}",now)
             if (
                 phase == DONE
                 and not pet
-                and age <= UNLOAD_WINDOW
                 and not seats.full(item, member.id)
             ):
                 seats.take(item, member.id, whole=True)
@@ -5806,6 +5804,8 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            if key in self._cycles:
+                enriched_bindings[key]["appliance_phase"] = cycles.current(self,key,now)
             roles = self._roles.get(key, {})
             extra = sorted({role for role, signal in roles.items() if signal.entity_id != entity_id})
             if extra:

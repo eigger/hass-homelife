@@ -1,21 +1,4 @@
-// What a bound household appliance is doing, read from its state. This mirrors
-// custom_components/homelife/appliances.py (see its comments): only a state that clearly means
-// "a cycle is in progress" is running and only "end" is done; anything else is idle (null).
-const RUNNING_STATES = new Set([
-  "running", "prewash", "rinsing", "rinse_hold", "spinning", "drying", "night_dry", "detecting",
-  "dispensing", "refreshing", "steam_softening", "cooling", "wrinkle_care", "add_drain",
-]);
 const DOOR_OPEN_STATES = new Set(["on", "open"]);
-
-export function appliancePhase(domain, state) {
-  const value = String(state ?? "").trim().toLowerCase();
-  if (domain === "switch") return value === "on" ? "running" : null;
-  if (domain === "sensor") {
-    if (RUNNING_STATES.has(value)) return "running";
-    if (value === "end") return "done";
-  }
-  return null;
-}
 
 // What a bound vacuum is doing; mirrors vacuum_phase in appliances.py. Anything else is null.
 const VACUUM_PHASES = { cleaning: "cleaning", returning: "returning", docked: "docked", idle: "idle", paused: "idle", error: "error" };
