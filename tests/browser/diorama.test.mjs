@@ -2954,7 +2954,7 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
     for (const reducedMotion of ["reduce", "no-preference"]) {
-      const page = await browser.newPage({ reducedMotion });
+      const page = await browser.newPage({ reducedMotion, viewport: { width: 720, height: 540 } });
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -2990,7 +2990,10 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
         ["stew_cook"], ["stew_eat"], ["pork_grill"], ["pork_eat"], ["floor_clear"], null];
       for (const steps of meals) {
         await page.evaluate((steps) => window.show(steps), steps);
-        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout: 15000 }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
+        // On software rendering, leaving the table requires many frames of walking
+        // and turning on both views. Keep the short limit for seated transitions.
+        const timeout = steps === null && reducedMotion === "no-preference" ? 45000 : 15000;
+        await page.waitForFunction((steps) => window.settled(steps), steps, { timeout }).catch((error) => { throw new Error(`${reducedMotion} ${steps}: ${error.message}`); });
       }
       assert.deepEqual(errors, []);
       await page.close();
