@@ -94,7 +94,7 @@ export function requestSignature(models) {
   ]));
 }
 
-const NOTICE_KINDS = ["rain_forecast", "window_open", "adapted"];
+const NOTICE_KINDS = ["rain_forecast", "window_open", "adapted", "hazard"];
 const RAIN_CONDITIONS_TEXT = { calm: "homeRain_calm", playful: "homeRain_playful", social: "homeRain_social" };
 
 // A backend notice as the resident's line: who says it, what, and which entity it is about.
@@ -104,7 +104,12 @@ export function noticeModel(notice, copy, { residents = [], roomName = () => "" 
   const personality = speaker?.personality;
   const params = notice.params ?? {};
   let text;
-  if (notice.kind === "rain_forecast") {
+  if (notice.kind === "hazard") {
+    // Facts and what to do; never a resident's voice, and never a stand-in for a real alarm.
+    const sensor = copy[`hazardName_${params.hazard}`];
+    if (!sensor) return null;
+    text = fill(params.unknown ? copy.hazardUnknown : copy.hazardDetected, { room: roomName(params.room_id), sensor }).trim();
+  } else if (notice.kind === "rain_forecast") {
     text = copy[RAIN_CONDITIONS_TEXT[personality]] ?? copy.homeRainTomorrow;
   } else if (notice.kind === "adapted") {
     text = copy[`adapted_${params.coping}`] ?? copy.adaptedGeneric;
@@ -113,6 +118,12 @@ export function noticeModel(notice, copy, { residents = [], roomName = () => "" 
     text = fill(template, { room: roomName(params.room_id) });
   }
   return { id: notice.id, kind: notice.kind, speaker, text, entityId: params.entity_id ?? null };
+}
+
+// Safety notices are always shown; the others fill what is left of a short list.
+export function visibleNotices(models, limit = 3) {
+  const safety = models.filter(({ kind }) => kind === "hazard");
+  return [...safety, ...models.filter(({ kind }) => kind !== "hazard").slice(0, Math.max(0, limit - safety.length))];
 }
 
 export function noticeSignature(models) {

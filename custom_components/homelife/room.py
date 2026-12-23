@@ -37,6 +37,7 @@ from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
 from .family import FamilyMixin
+from .hazards import HazardsMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
 from .room_editing import EditingMixin
@@ -105,6 +106,7 @@ class RoomRuntime(
     PerceptionMixin,
     RequestsMixin,
     NoticesMixin,
+    HazardsMixin,
     RelationshipMixin,
     MemoryMixin,
 ):
@@ -624,6 +626,9 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
+        for look in self._looks.values():
+            if (deadline := look["until"]) > now:
+                wake_at = min(wake_at, deadline) if wake_at else deadline
         if (deadline := self._welcome.deadline) is not None:
             wake_at = (
                 min(wake_at, max(now, deadline)) if wake_at else max(now, deadline)

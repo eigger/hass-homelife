@@ -59,6 +59,7 @@ from .appliances import (
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
 from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
+from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
 from .resident_spacing import separate_targets
@@ -1668,7 +1669,8 @@ class SnapshotMixin:
         floor heating: no cooling, fan or dry mode and no fan speeds) warms the floor
         instead of moving air.
         """
-        if state.state in NO_REAL_STATE:
+        # A leak or smoke sensor on an appliance says nothing about its running.
+        if state.state in NO_REAL_STATE or is_hazard(state):
             return None
         domain, value = state.domain, state.state
         if item.kind == "thermostat":
@@ -2257,6 +2259,7 @@ class SnapshotMixin:
                     x=throw["x"],
                     y=throw["y"] - 25 / space.height,
                 )
+        self._show_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
         plans.extend(
             self._away_view(member, now)

@@ -127,6 +127,10 @@ class StorageMixin:
         self._desires_dirty = False
         self.notices = []
         self.notice_state = clean_notice_state(None)
+        self._hazards_ready = False  # until the sensors of this world are indexed
+        self._looks: dict[str, dict[str, Any]] = {}
+        self._looks_pending: set[str] = set()
+        self._looked_at: dict[str, float] = {}
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
         self._forecast_cache = None
@@ -342,6 +346,10 @@ class StorageMixin:
                 "forecast_date": self.notice_state["forecast_date"],
                 "windows_open": list(self.notice_state["windows_open"]),
                 "adapted": dict(self.notice_state["adapted"]),
+                "hazards": {
+                    entity_id: dict(record)
+                    for entity_id, record in self.notice_state["hazards"].items()
+                },
             },
             "household_prefs": {
                 axis: dict(stat) for axis, stat in self.household_prefs.items()

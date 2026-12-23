@@ -1,4 +1,4 @@
-import { noticeModel, noticeSignature } from "../request-card.js";
+import { noticeModel, noticeSignature, visibleNotices } from "../request-card.js";
 import { options } from "./catalog.js";
 
 const FORECAST_REFRESH_MS = 10 * 60 * 1000;
@@ -122,17 +122,17 @@ export class ViewHomeConditionMethods {
       const space = world.spaces.find((item) => item.id === id);
       return space ? this.roomName(space) : "";
     };
-    const notices = (room.notices ?? [])
+    const notices = visibleNotices((room.notices ?? [])
       .map((notice) => noticeModel(notice, copy, { residents: world.residents ?? [], roomName }))
-      .filter(Boolean)
-      .slice(0, 3);
+      .filter(Boolean));
 
     list.hidden = !notices.length;
     const signature = `${this.language}:${noticeSignature(notices)}`;
     if (list.dataset.signature === signature) return;
     list.dataset.signature = signature;
     list.replaceChildren();
-    for (const { id, text, speaker, entityId } of notices) {
+    for (const { id, kind, text, speaker, entityId } of notices) {
+      const safety = kind === "hazard";
       const notice = document.createElement("div");
       const message = document.createElement("button");
       message.type = "button";
@@ -140,12 +140,13 @@ export class ViewHomeConditionMethods {
         message.dataset.dioramaAction = "inspect-home-sensor";
         message.dataset.entityId = entityId;
       }
-      message.textContent = `${speaker ? this.residentName(speaker) : copy.residentName} · ${text}`;
+      message.textContent = safety ? text : `${speaker ? this.residentName(speaker) : copy.residentName} · ${text}`;
+      if (safety) notice.className = "hazard-notice";
       const close = document.createElement("button");
       close.type = "button";
       close.dataset.dioramaAction = "dismiss-home-notice";
       close.dataset.noticeId = id;
-      close.setAttribute("aria-label", copy.homeDismissNotice);
+      close.setAttribute("aria-label", safety ? copy.homeDismissHazard : copy.homeDismissNotice);
       close.textContent = "×";
       notice.append(message, close);
       list.append(notice);

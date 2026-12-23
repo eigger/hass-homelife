@@ -359,6 +359,9 @@ class LightingMixin:
             if key in self._room_sensor_ids
         }
         self._visit_preferences = (None, {})
+        self._hazards_ready = True
+        if self._update_hazards():
+            self.store.async_delay_save(self._storage_data, 1)
         weather_entity = getattr(self, "weather_entity_id", None)
         if weather_entity is None:
             candidates = sorted(

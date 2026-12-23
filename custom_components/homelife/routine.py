@@ -21,6 +21,7 @@ NON_HABIT_ACTIVITIES = frozenset(
         "family_return",
         DRINK_ACTIVITY,
         "device_start",
+        "safety_look",
         "cooking_done",
         "await_finish",
         "wait_cooking",

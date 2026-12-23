@@ -1,3 +1,4 @@
+import { hazardRooms } from "./hazard-markers.js";
 export function structureSignature(room) {
   const world = room?.apartment;
   if (!world) return "";
@@ -40,6 +41,7 @@ export function liveStateSignature(room) {
     (world.spaces ?? []).map((s) => [s.id, Boolean(s.lit)]),
     (world.lights ?? []).map((light) => [light.id, light.state, light.brightness ?? null, light.rgb_color ?? null, light.color_temp_kelvin ?? null]),
     room.events ?? null,
+    hazardRooms(room),
     world.throw ?? null,
     world.bindings ?? null,
     world.bowls ?? null,

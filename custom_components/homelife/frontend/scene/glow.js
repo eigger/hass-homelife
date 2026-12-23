@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { rgbToHex } from "./shared.js";
+import { isHazardBinding } from "./hazard-markers.js";
 
 export function lightTint(light, fallback) {
   const kelvin = light?.color_temp_kelvin;
@@ -53,7 +54,7 @@ export function buildGlows(scene) {
     const mat = target.shadeMat ?? target.screenMat ?? target.ledMat ?? target.topRingMat;
     add(group, mat, target.shadeMat ? 0.6 : target.screenMat ? 1.05 : 0.18, () => {
       const binding = scene._lastRoom?.apartment?.bindings?.[`furniture:${id}`];
-      if (!binding || !binding.state || ["off", "unknown", "unavailable"].includes(binding.state)) return 0;
+      if (!binding || isHazardBinding(binding) || !binding.state || ["off", "unknown", "unavailable"].includes(binding.state)) return 0;
       if (target.screenMat && !["on", "playing", "paused"].includes(binding.state)) return 0;
       if (target.shadeMat && binding.state !== "on") return 0;
       return Math.min(0.2, mat.emissiveIntensity * 0.14) * ((binding.brightness ?? 255) / 255);

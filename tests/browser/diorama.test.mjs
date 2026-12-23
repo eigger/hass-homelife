@@ -7279,3 +7279,67 @@ test("panel links a person and both screens follow them out and home", async () 
     await new Promise(done => server.close(done));
   }
 });
+
+test("HA-06 safety notices mark the room on panel and card, and a resident steps back to point", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const { state } = window.fixture;
+      const world = state.apartment;
+      world.furniture = [{ id: "unit", room_id: "home", kind: "washer", x: 50, y: 22 }];
+      world.furniture_sizes.washer = [16, 14];
+      world.bindings = { "furniture:unit": { entity_id: "binary_sensor.probe", domain: "binary_sensor", device_class: "moisture", state: "on", name: "probe" } };
+      world.residents = [{ id: "a", name: "a", kind: "person_casual", color: "#99cbe4", activity: "safety_look", current_room_id: "home",
+        x: 50, y: 65, furniture_id: "unit", furniture_kind: "washer", player: { bond: 0, can_interact: true } }];
+      const hazard = (id, kind, unknown, room_id) => ({ id, kind: "hazard", resident_id: null, params: { entity_id: `binary_sensor.${id}`, room_id, hazard: kind, unknown } });
+      state.notices = [hazard("a", "moisture", false, "home"), hazard("b", "smoke", true, "kitchen"),
+        { id: "nt_rain", kind: "rain_forecast", resident_id: null, params: { date: "2026-12-16" }, created_at: 1 }];
+      window.views06 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => window.views06().every(r => {
+      const v = r?.residentGroups.get("a");
+      return v?.activity === "safety_look" && !v.walk && !v.arrivalTurning && !v.arrivalPose && r.hazardGroup?.children.length === 2;
+    }));
+    const panel = page.locator("homelife-panel .resident-home-notices");
+    await panel.locator(".hazard-notice").first().waitFor();
+    assert.equal(await panel.locator(".hazard-notice").count(), 2);
+    assert.match(await panel.innerText(), /누수 센서가 감지했어요\. 직접 확인해 주세요\./);
+    assert.match(await panel.innerText(), /연기 센서를 확인할 수 없어요/);
+    assert.equal(await page.locator("homelife-card .hazards p").count(), 2);
+    assert.equal(await page.locator("homelife-card .hazards button").count(), 0);
+    const poses = await page.evaluate(() => window.views06().map(r => {
+      r.viewerGreeting = null;
+      r.noticeViewer = () => true;
+      const info = r.residentGroups.get("a");
+      const rig = info.group.userData.rig;
+      r.render(80000, 0.016, true);
+      const toward = r.furnitureGroups.get("unit").group.position.clone().sub(info.group.position);
+      return { arm: rig.arms[1].rotation.x, back: rig.legs[1].rotation.x,
+        facing: Math.cos(info.group.rotation.y - Math.atan2(toward.x, toward.z)) };
+    }));
+    for (const pose of poses) assert.ok(pose.arm < -0.9 && pose.back > 0.15 && pose.facing > 0.9, JSON.stringify(pose));
+    if (process.env.HA06_SHOT) {
+      await page.screenshot({ path: process.env.HA06_SHOT, fullPage: true });
+      await page.evaluate(() => { const r = window.views06()[0]; r.focusRoom("home"); for (let i = 0; i < 60; i += 1) { r.zoomBy?.(1.06); r.render(81000 + i * 100, 0.1, true); } });
+      await page.locator("homelife-panel canvas").first().screenshot({ path: process.env.HA06_SHOT.replace(".png", "-close.png") });
+    }
+    await panel.locator('[data-notice-id="a"]').click();
+    assert.deepEqual(await page.evaluate(() => window.fixture.calls.find(({ type }) => type === "homelife/dismiss_notice")),
+      { type: "homelife/dismiss_notice", notice_id: "a" });
+    await page.evaluate(() => { window.fixture.state.notices = []; window.fixture.publish(); });
+    await page.waitForFunction(() => window.views06().every(r => !r.hazardGroup));
+    assert.equal(await page.locator("homelife-card .hazards").isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

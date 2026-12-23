@@ -11,6 +11,7 @@ export { edgesFor } from "./wall-mount.js";
 import { bindingIndicatorColor, syncAirConditioner } from "./furniture.js";
 import { applyAppliancePhase, doorOpen } from "../appliance-state.js";
 import { syncPaper } from "./paper.js";
+import { quietHazards, syncHazardMarkers } from "./hazard-markers.js";
 import { syncParcel } from "./parcel.js";
 import { syncWindowEvents } from "./window-events.js";
 import { syncRobotVacuums } from "./robot-vacuum.js";
@@ -117,7 +118,7 @@ export class SceneRoomMethods {
       return;
     }
     this._lastRoom = room;
-    const world = room.apartment;
+    const world = quietHazards(room.apartment);
     const spaces = world.spaces;
     for (const s of spaces) this.spacesById.set(s.id, s);
     this.allDoorsList = world.doors ?? [];
@@ -661,6 +662,7 @@ export class SceneRoomMethods {
     this.directThrow = room.apartment?.throw;
     this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     syncRobotVacuums(this, world, room);
+    syncHazardMarkers(this, room);
 
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
     this._buildBedroomSimProps(world, room, byId.get(room.id), byId, cx, cz);
@@ -956,7 +958,7 @@ export class SceneRoomMethods {
 
   updateLiveState(room) {
     this._lastRoom = room;
-    const world = room?.apartment;
+    const world = quietHazards(room?.apartment);
     if (!world || !this.worldOrigin) return;
     syncWindowEvents(this, room);
     syncParcel(this, room);
@@ -1061,6 +1063,8 @@ export class SceneRoomMethods {
 
     // 5b. Pet bowls show the food left in them.
     this._syncBowls(world);
+
+    syncHazardMarkers(this, room);
 
     // 6. Residents
     this.setResidents(room);
