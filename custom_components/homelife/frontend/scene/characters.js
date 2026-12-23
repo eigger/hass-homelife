@@ -12,6 +12,8 @@ import { addHolidayProp } from "./holiday.js";
 import { addYutProp } from "./yutnori.js";
 import { addBirthdayProp } from "./birthday.js";
 import { addChristmasProp, CHRISTMAS_TREE, GIFT_BOXES } from "./christmas.js";
+import { addWarmSeatProp, FIREPLACE, ONDOL_NOOK } from "./warm-seats.js";
+import { addMildSeatProp, AZALEA_POT, HAMMOCK } from "./mild-seats.js";
 import { addJangdokProp, JANGDOKDAE } from "./jangdok.js";
 import { addUpkeepProp, UPKEEP_KINDS, WIPE_KINDS } from "./upkeep.js";
 import { addPetCareProp } from "./pet-care.js";
@@ -64,8 +66,8 @@ const FADE_SECONDS = 0.25;
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
 // Shared steps with the eyes on the camera, the strip in hand, the dartboard or the puzzle.
-const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "gift_open"]);
-const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ...TABLES]);
+const LOOKS_AHEAD = new Set(["booth_pose", "booth_heart", "booth_print", "dart_throw", "dart_watch", "dart_bull", "karaoke_bow", "puzzle_sort", "puzzle_place", "puzzle_find", "kimjang_store", "pyeongsang_slice", "pyeongsang_nap", "seollal_bow", "chuseok_fill", "holiday_wipe", "yut_throw", "yut_move", "yut_point", "yut_gather", "yut_tidy", "stew_cook", "pork_grill", "pork_wait", "floor_wipe", "birthday_wipe", "dol_look", "dol_offer", "dol_pick", "dol_wipe", "cake_light", "cake_wipe", "tree_hang", "tree_star", "tree_cheer", "tree_light", "tree_admire", "gift_open", "ondol_tuck", "fire_light", "fire_gaze", "fire_warm", "fire_bank", "fire_drowse", "azalea_look", "azalea_smell", "azalea_water", "hammock_sway", "hammock_nap", "hammock_push"]);
+const SEAT_KINDS = new Set(["chair", "armchair", "sofa", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", GIFT_BOXES, ONDOL_NOOK, FIREPLACE, AZALEA_POT, ...TABLES]);
 const READING_KINDS = new Set(["desk", "bookcase"]);
 export function toiletVisualAllowed(step, previous, furnitureId) {
   if (step === "use") return true;
@@ -164,7 +166,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addJangdokProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addJangdokProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -553,8 +555,9 @@ export class SceneCharacterMethods {
       const furniture = toiletVisible ? (world.furniture ?? []).find((item) => item.id === member.furniture_id && item.room_id === space.id) : null;
       // Dozing in an armchair is sitting up with eyes closed, not lying down.
       const dozing = member.activity === "nap" && furniture?.kind === "armchair";
-      // The nap on the bench is only one to look at: the server plans it as rest.
-      const benchNap = member.shared_step === "pyeongsang_nap" && furniture?.kind === "pyeongsang";
+      // The nap on the bench or in the hammock is only one to look at: the server plans it as rest.
+      const benchNap = (member.shared_step === "pyeongsang_nap" && furniture?.kind === "pyeongsang")
+        || (["hammock_sway", "hammock_nap"].includes(member.shared_step) && furniture?.kind === HAMMOCK);
       const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
@@ -590,10 +593,10 @@ export class SceneCharacterMethods {
       // A robot lies on its charging station and a pet on an electric blanket as on a bed.
       const filling = member.activity === "drink" && furniture?.kind === "water_purifier";
       const usesFurniturePose = Boolean(member.pet_step || member.pet_care_step) || filling || (member.meal_kind && furniture?.kind === member.meal_kind)
-        || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket", "pyeongsang"].includes(furniture?.kind))
+        || (sleeping && ["bed", "sofa", "charging_station", "electric_blanket", "pyeongsang", HAMMOCK].includes(furniture?.kind))
         || ((member.exercise_step || member.household_step) && ["dumbbells", "exercise_mat", "treadmill", ...HOUSEWORK_KINDS, "washer", "shoe_cabinet", "trash_bin", "turntable", "piano", "guitar", "easel", "aquarium", "planter_box", ...PASTIME_KINDS, ...PARTY_KINDS, ...TREAT_KINDS, ...UPKEEP_KINDS, "robot_vacuum", "litter_box", JANGDOKDAE].includes(furniture?.kind))
         || (member.household_step === "wipe" && WIPE_KINDS.includes(furniture?.kind))
-        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, ...PARTY_STANDS].includes(furniture?.kind))
+        || (member.shared_step && ["photo_booth", "kimchi_fridge", CHRISTMAS_TREE, HAMMOCK, ...PARTY_STANDS].includes(furniture?.kind))
         || onPetBed
         || onCatTree
         || onBall
@@ -640,7 +643,8 @@ export class SceneCharacterMethods {
       let yaw = 0;
       if (anchor) {
         target.set(anchor.x, anchor.y + (furniture?.kind === "cardboard_box" && member.cat_prop_step === "peek" ? 0.13 : 0), anchor.z).multiply(model.scale);
-        const sofaNap = sleeping && furniture.kind === "sofa";
+        // Along the length of it, not across.
+        const sofaNap = sleeping && ["sofa", HAMMOCK].includes(furniture.kind);
         if (sofaNap) target.x = built.centeredSleepZ;
         else if (sleeping) target.z += built.centeredSleepZ;
         target.applyEuler(model.rotation).add(model.position);
@@ -662,7 +666,9 @@ export class SceneCharacterMethods {
       const here = settling ?? start;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
-        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping)));
+        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping))
+          // The hammock has carried whoever sleeps on in it a little to the side.
+          || (furniture.kind === HAMMOCK && sleeping && existing?.sleeping));
       // A booth's doorway is measured in the scaled and rotated model's coordinates.
       const boothFront = (group) => {
         const front = group?.userData.showerApproach;
@@ -944,6 +950,10 @@ export class SceneCharacterMethods {
       built.currentRoomId = initial.roomId;
       // Off a seat, a bed or a platform the body comes down on the first steps.
       const body = existing?.group;
+      if (existing?.lying) {
+        body.rotation.set(existing.lying.tilt, existing.lying.yaw, 0, "YXZ");
+        existing.lying = null;
+      }
       built.departPose = built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
       built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);

@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from . import (
     birthday,
     christmas,
+    comforts,
     creativity,
     direct_play,
     holidays,
@@ -302,6 +303,9 @@ class ResidentsMixin:
         if event in christmas.CHRISTMAS:
             day = local.date()
             return day.isoformat() if event.on(day) else None
+        if event in comforts.COMFORTS:
+            held = comforts.holds(event, self._season(now)[0], self._holiday(now))
+            return local.date().isoformat() if held else None
         if self._season(now)[0] == "summer":
             return local.date().isoformat()
         return None
@@ -318,6 +322,8 @@ class ResidentsMixin:
             return not self._birthdays_due(event, key)
         if event in christmas.CHRISTMAS:
             return getattr(self, "_christmas_held", None) == (event.name, key)
+        if event in comforts.COMFORTS:
+            return (getattr(self, "_comforts_held", None) or {}).get(event.name) == key
         return getattr(self, "_pyeongsang_day", None) == key
 
     def _birthdays_due(self, party, key: str) -> list:
@@ -339,6 +345,9 @@ class ResidentsMixin:
             return
         if event in christmas.CHRISTMAS:
             self._finish_christmas(event, key, pair, room_id, now)
+            return
+        if event in comforts.COMFORTS:
+            self._finish_comfort(event, key, pair, room_id, now)
             return
         if event is not kimjang:
             if event is pyeongsang:
@@ -397,6 +406,22 @@ class ResidentsMixin:
             room_id=room_id,
             event=f"resident_{event.name}" + ("" if friend else "_alone"),
             detail=christmas.present_for(first.id) if gifts else None,
+            peer_id=friend.id if friend else None,
+            peer_name=friend.name if friend else None,
+        )
+        self._world_dirty = True
+
+    @callback
+    def _finish_comfort(self, event, key, people, room_id, now):
+        first, friend = (*people, None)[:2]
+        held = getattr(self, "_comforts_held", None) or {}
+        self._comforts_held = {**held, event.name: key}
+        self._log_journal(
+            now,
+            resident_id=first.id,
+            resident_name=first.name,
+            room_id=room_id,
+            event=f"resident_{event.name}" + ("" if friend else "_alone"),
             peer_id=friend.id if friend else None,
             peer_name=friend.name if friend else None,
         )

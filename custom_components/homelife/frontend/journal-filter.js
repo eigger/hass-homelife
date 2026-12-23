@@ -38,6 +38,7 @@ const priorities = new Map([
   ["resident_seollal", 0], ["resident_chuseok", 0], ["resident_yutnori", 1],
   ["resident_dol", 0], ["resident_dol_alone", 0], ["resident_birthday_soup", 0], ["resident_birthday_soup_alone", 0],
   ["resident_birthday_cake", 0], ["resident_birthday_cake_alone", 0], ["resident_tree_trim", 0], ["resident_tree_trim_alone", 0], ["resident_gifts", 0],
+  ...["ondol", "fireplace", "fireplace_alone", "azalea", "azalea_alone", "hammock", "hammock_alone"].map((name) => ["resident_" + name, 2]),
   ...["exhibition", "author", "garden", "chef"].map((name) => ["memory_ambition_" + name, 0]),
 ]);
 
