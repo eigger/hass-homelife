@@ -23,7 +23,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import feelings, sofa_ball
+from . import feelings, outings, sofa_ball
 from .const import (
     DOMAIN,
     MOVEMENT_SECONDS,
@@ -36,6 +36,7 @@ from .conversations import ConversationTurn
 from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
+from .outings import OutingMixin
 from .paper import paper_candidate
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
@@ -90,6 +91,7 @@ def async_add_subscriber(hass: HomeAssistant) -> Callable[[], None]:
 
 
 class RoomRuntime(
+    OutingMixin,
     StorageMixin,
     LightingMixin,
     OnboardingMixin,
@@ -624,6 +626,9 @@ class RoomRuntime(
         for edge in self._device_edges.values():
             if edge.action and edge.until > now:
                 deadline = edge.since if edge.since > now else edge.until
+                wake_at = min(wake_at, deadline) if wake_at else deadline
+        for member in self.apartment.residents.values():
+            for deadline in outings.deadlines(member, now):
                 wake_at = min(wake_at, deadline) if wake_at else deadline
         for cycle in self._cycles.values():
             for deadline in cycle.deadlines(now):

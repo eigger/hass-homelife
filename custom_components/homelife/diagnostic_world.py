@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from homeassistant.exceptions import HomeAssistantError
 
+from . import outings
 from .const import ROOM_ID
 from .diagnostic_behavior import MAX_DECISIONS
 from .diagnostic_occupancy import inspect_occupancy, occupancy_inputs
@@ -219,9 +220,50 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             if peer != member.id
             and (peer in member.affinity or frozenset((member.id, peer)) in latest)
         ]
+    # Whoever is out has no plan and no place; they are still a resident.
+    for member in home.residents.values():
+        if outings.at_home(member, now):
+            continue
+        world.append(
+            {
+                "type": "resident",
+                "id": member.id,
+                "name": member.name,
+                "kind": member.kind,
+                "room_id": None,
+                "x": None,
+                "y": None,
+            }
+        )
+        routines[member.id] = {
+            "personality": member.personality,
+            "habits": {k: member.habits.get(k, 0) for k in ("play", "cook")},
+            "window": False,
+        }
+        residents[member.id] = {
+            "resident_id": member.id,
+            "assigned_room_id": member.room_id,
+            "current_room_id": None,
+            "activity": outings.AWAY,
+            "furniture_id": None,
+            "opening_id": None,
+            "event_id": None,
+            "social_peer_id": None,
+            "ball_partner_id": None,
+            "needs": {
+                key: round(getattr(member, key))
+                for key in ("energy", "hunger", "fun", "comfort")
+            },
+            "reaction": None,
+        }
+        relationships[member.id] = []
     revision = uuid4().hex
     at = _utc(now)
-    history_by_resident = {}
+    history_by_resident = {
+        who: room.decision_history[who]
+        for who in residents
+        if who not in decisions and who in room.decision_history
+    }
     for who, decision in decisions.items():
         previous = room.decision_history.get(who, [])
         history_by_resident[who] = [

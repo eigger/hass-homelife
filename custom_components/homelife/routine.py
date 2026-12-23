@@ -14,6 +14,9 @@ MAX_OFFLINE = 7 * 86400
 # reaction to the home's state, not a routine of theirs.
 NON_HABIT_ACTIVITIES = frozenset(
     {
+        # A trip to the library (see outings.py) is not a household habit.
+        "outing_prepare",
+        "outing_return",
         DRINK_ACTIVITY,
         "device_start",
         "cooking_done",

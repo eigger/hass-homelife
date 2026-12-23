@@ -1511,6 +1511,20 @@ export const POSES = {
     cycle: { beats: [["hold", 3]] },
     simple: simple(-0.12, [-0.25, -2.65], [-0.28, 0.62]),
   },
+  // LIFE-10 (ACT-36): straightening the clothes at the door before leaving, and setting the
+  // shoulders down again on coming home. With a shoe cabinet, the shoes go on there instead.
+  outing_prepare: {
+    pose: pose([-0.04, 0, 0.07], [0.05, 0.3, -0.05], [[-0.6, 0.1], [-0.6, -0.1]], [-1.5, -1.5]),
+    reach: [{ hand: 0, on: "self", at: [-0.035, 0.222, 0.072] }, { hand: 1, on: "self", at: [0.035, 0.222, 0.072] }],
+    cycle: { beats: [["reach", 0.6], ["tidy", 1.4], ["settle", 0.6], ["hold", 0.8]] },
+    simple: simple(0.1, both(-0.7), both(0.2), { rate: 3, busy: true }),
+  },
+  outing_return: {
+    pose: pose([0, 0, 0], [-0.04, 0, 0], [[-0.1, 0], [-0.2, 0]], [-0.2, -0.3]),
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.215, 0.085] }],
+    cycle: { beats: [["reach", 0.7], ["present", 1.6], ["settle", 0.7], ["hold", 0.8]] },
+    simple: simple(-0.04, [null, -1.1], [0, 0.1]),
+  },
   answer_door: {
     pose: pose([0.06, 0, 0], [0.08, 0, 0], [[-0.1, 0], [-1.5, 0.1]], [-0.1, -0.3]),
     reach: [{ hand: 1, on: "self", at: [0.06, 0.25, 0.115] }],

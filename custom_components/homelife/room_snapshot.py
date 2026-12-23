@@ -29,6 +29,7 @@ from . import (
     housework,
     jangdok,
     kimjang,
+    outings,
     pet_care,
     pyeongsang,
     yutnori,
@@ -1570,6 +1571,7 @@ class SnapshotMixin:
         view.pop("creative", None)
         # Sent as a short public view, only while it can be shown.
         view.pop("sleep_dream", None)
+        view.pop("outing", None)
         if project := creativity.project_view(member):
             view["project"] = project
         view["relationship"] = {
@@ -2254,6 +2256,12 @@ class SnapshotMixin:
                     x=throw["x"],
                     y=throw["y"] - 25 / space.height,
                 )
+        # Those who are out are shown, but never planned (see outings.py).
+        plans.extend(
+            self._away_view(member, now)
+            for member in self.apartment.residents.values()
+            if not outings.at_home(member, now)
+        )
         return plans
 
     def _evaluate_residents(
@@ -2306,9 +2314,14 @@ class SnapshotMixin:
         result: list[dict[str, Any]] = []
         # A publish after a commit must not immediately roll another choice.
         previous_at, turns, prior_seats = self._activity_input
-        replay_input = (
-            previous_at == now
-            and self._activity_turns.keys() == self.apartment.residents.keys()
+        # Whoever is out takes no part in anything here (see outings.py).
+        present = {
+            who: member
+            for who, member in self.apartment.residents.items()
+            if outings.at_home(member, now)
+        }
+        replay_input = previous_at == now and self._activity_turns.keys() == (
+            present.keys()
         )
         if not replay_input:
             turns = self._activity_turns
@@ -2334,15 +2347,11 @@ class SnapshotMixin:
             prior_seats if replay_input else getattr(self, "_seat_memory", None)
         )
         replay = getattr(self, "_shared_seat_input", None)
-        if (
-            replay
-            and replay[0] == slot_base
-            and replay[1] == self.apartment.residents.keys()
-        ):
+        if replay and replay[0] == slot_base and replay[1] == present.keys():
             seat_input = replay[2]
         seats = _Seats(seat_input)
         if seat_input:
-            for departed in seat_input.keys() - self.apartment.residents.keys():
+            for departed in seat_input.keys() - present.keys():
                 seats.done(departed)
         # Humidifiers with no usable real state do their chore in a shared window.
         tanks: dict[str, str] = {}
@@ -2723,7 +2732,7 @@ class SnapshotMixin:
                 error_helpers[room_id] = min(
                     (
                         res.id
-                        for res in self.apartment.residents.values()
+                        for res in present.values()
                         if res.kind.startswith("person_")
                         and res.planned_activity not in ("sleep", "nap", "charge")
                         and res.energy >= 25
@@ -2836,7 +2845,7 @@ class SnapshotMixin:
                 for log in (previous_meals, cooking)
                 for other, meal in log.items()
                 if other != who
-                and other in self.apartment.residents
+                and other in present
                 and meal.kind == kimjang.KIMCHI_FRIDGE
                 and meal.slot >= slot_base - 1
                 and not (other in served and served[other][0] == meal)
@@ -2882,7 +2891,7 @@ class SnapshotMixin:
         # place before a new one starts (or a refill: the pourer waits for the next
         # turn, not the eater).
         for member in sorted(
-            self.apartment.residents.values(),
+            present.values(),
             key=lambda item: (
                 not self._onboarding_pinned(item),
                 not continuing_turn(item),
@@ -3453,6 +3462,8 @@ class SnapshotMixin:
                         None,
                     )
             welcome_door = None
+            outing = outings.stage(member, now)
+            outing_step = None
             if pinned:
                 reason = "onboarding"
                 target_item = next(
@@ -3466,6 +3477,27 @@ class SnapshotMixin:
                     (i for i in room_items if i.id == reaction.get("furniture_id")),
                     None,
                 )
+            elif outing and (door := outings.entry_door(self.apartment)):
+                reason = "outing"
+                activity = outings.PREPARE if outing == "prepare" else outings.RETURN
+                current_room_id = door.room_id
+                room_items, room_windows, room_lit = self._room_context(
+                    current_room_id, lit_rooms
+                )
+                if outing == "prepare" and (
+                    cabinet := next(
+                        (
+                            i
+                            for i in room_items
+                            if i.kind == "shoe_cabinet" and not seats.full(i, member.id)
+                        ),
+                        None,
+                    )
+                ):
+                    # Shoes on at the cabinet by the door (the motion of ACT-36).
+                    target_item, outing_step = cabinet, "shoes"
+                else:
+                    welcome_door = door
             elif urgent_sleep:
                 reason = "urgent_sleep"
                 activity = "sleep"
@@ -3645,6 +3677,18 @@ class SnapshotMixin:
                     reason = "device_reaction"
                     activity, target_item, target_window, vacuum_spot, vacuum_tree = (
                         device_reaction
+                    )
+                elif routine == "rest" and outings.has_book(member, now):
+                    reason = "library_book"
+                    activity = "read"
+                    target_item = next(
+                        (
+                            i
+                            for kind in outings.READING_SEATS
+                            for i in room_items
+                            if i.kind == kind and not seats.full(i, member.id)
+                        ),
+                        None,
                     )
                 elif held_item and held_item in room_items:
                     reason = (
@@ -4097,16 +4141,7 @@ class SnapshotMixin:
                     lux = lux_readings.get(room_id)
                     if lux is not None:
                         return not feelings.darkness(lux)
-                    return (
-                        7 <= hour < 18
-                        and self.light == "unavailable"
-                        and not self.onboarding.light_id
-                        and not any(
-                            light.room_id == room_id
-                            for light in self.apartment.lights.values()
-                        )
-                        and not self._furniture_light_sources(room_id)
-                    )
+                    return self._daylit(room_id, hour)
 
                 if not goal and update_plan:
                     # Only places that can really be used now are drawn from, so
@@ -4453,7 +4488,16 @@ class SnapshotMixin:
 
             if decision:
                 decision.choice("furniture_selection", activity, target_item)
-            if not pinned and reaction is None and coping is None:
+            if (
+                not pinned
+                and reaction is None
+                and coping is None
+                # A borrowed book is read by daylight where no lamp says otherwise,
+                # or a home without lights would keep it for good.
+                and not (
+                    reason == "library_book" and self._daylit(current_room_id, hour)
+                )
+            ):
                 current_room_id, room_items, room_lit, activity, target_item, coping = (
                     self._cope_with_darkness(
                         member,
@@ -5079,9 +5123,13 @@ class SnapshotMixin:
                 if had and had[0] == meal:
                     dish, kimchi = had[1], had[2]
             seats.done(member.id)
+            borrowed = reason == "library_book" and activity == "read"
+            if update_plan and outings.has_book(member, now):
+                self._read_borrowed(member, now, borrowed)
             result.append(
                 {
                     **self._member_view(member),
+                    **({"borrowed_book": True} if borrowed else {}),
                     "current_room_id": current_room_id,
                     "activity": activity,
                     "x": x,
@@ -5111,7 +5159,7 @@ class SnapshotMixin:
                     "exercise_step": leisure_step
                     if target_item and target_item.kind in EXERCISE_KINDS
                     else None,
-                    "household_step": leisure_step
+                    "household_step": outing_step or leisure_step
                     if target_item
                     and target_item.kind
                     in (
@@ -5165,6 +5213,7 @@ class SnapshotMixin:
                 and not reaction
                 and not coping
                 and activity not in WELCOME_ACTIONS
+                and activity not in outings.ACTIVITIES
                 and activity
                 not in (
                     "sleep",
@@ -5423,7 +5472,7 @@ class SnapshotMixin:
         )
         if update_plan:
             self._shared_seat_input = (
-                (slot_base, frozenset(self.apartment.residents), seat_input)
+                (slot_base, frozenset(present), seat_input)
                 if cooking or any(v.get("shared_step") for v in result)
                 else None
             )
@@ -5948,6 +5997,18 @@ class SnapshotMixin:
         if kind in ("cold_rest", "hot_rest"):
             return kind, None
         return None
+
+    def _daylit(self, room_id: str, hour: int) -> bool:
+        """An unconnected home still has daytime light; a configured one decides."""
+        return (
+            7 <= hour < 18
+            and self.light == "unavailable"
+            and not self.onboarding.light_id
+            and not any(
+                light.room_id == room_id for light in self.apartment.lights.values()
+            )
+            and not self._furniture_light_sources(room_id)
+        )
 
     def _cope_with_darkness(
         self,

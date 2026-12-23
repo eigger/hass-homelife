@@ -432,13 +432,15 @@ export class SceneCharacterMethods {
   setResidents(room, previousResidents = new Map()) {
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
+    // Whoever is out of the house has no body here; their projects stay where they are.
+    const atHome = (world.residents ?? []).filter((member) => !member.away);
     for (const member of world.residents ?? []) {
       const existing = this.residentGroups.get(member.id);
       if (existing) { existing.reaction = member.player?.reaction ?? null; existing.personality = member.personality ?? ""; existing.needs = member.needs; existing.comfort = member.comfort; existing.coping = member.coping; }
     }
-    if (this.viewerGreeting && !world.residents?.some((m) => m.id === this.viewerGreeting.id)) this.viewerGreeting = null;
+    if (this.viewerGreeting && !atHome.some((m) => m.id === this.viewerGreeting.id)) this.viewerGreeting = null;
     if (this.residentFocus) {
-      if ((world.residents ?? []).some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
+      if (atHome.some((m) => m.id === this.residentFocus.id)) this.deferredResidentRoom = room;
       else {
         clearTimeout(this.focusTimer);
         this.residentFocus = this.deferredResidentRoom = null;
@@ -461,11 +463,11 @@ export class SceneCharacterMethods {
     }
     syncDisplays(this, world.works);
     syncProjects(this, world.residents ?? []);
-    const { next, changes } = planResidentUpdates(this.residentVisuals, world.residents ?? []);
+    const { next, changes } = planResidentUpdates(this.residentVisuals, atHome);
     // Conversation can start or stop without invalidating a seat or walking route.
     const updateGaze = () => {
       syncPlushes(this, world);
-      for (const member of world.residents ?? []) {
+      for (const member of atHome) {
         const info = this.residentGroups.get(member.id);
         const rig = info?.group.userData.rig;
         if (!rig) continue;
@@ -518,7 +520,7 @@ export class SceneCharacterMethods {
     this.routingWorld = world;
     this.routingLamp = room.lamp;
     if (!changes.length) return updateGaze();
-    const members = new Map((world.residents ?? []).map((member) => [member.id, member]));
+    const members = new Map(atHome.map((member) => [member.id, member]));
     const { cx, cz } = this.worldOrigin;
     // Claim fixed anchors before flexible floor targets, regardless of snapshot order.
     const priority = ({ id }) => {
@@ -994,19 +996,19 @@ export class SceneCharacterMethods {
     updateLeisureEffects(this, 0, false);
     // A monitor shows what its user does; a free one is dark.
     const screens = new Map();
-    for (const member of world.residents ?? []) {
+    for (const member of atHome) {
       if (member.activity === "computer" && member.furniture_id) screens.set(member.furniture_id, member.computer_mode ?? "type");
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setScreenMode?.(screens.get(id) ?? null);
     // A machine brews (cup under it, steam) only while someone makes coffee at it.
     const brewing = new Set();
-    for (const member of world.residents ?? []) {
+    for (const member of atHome) {
       if (member.activity === "coffee" && member.coffee_stage === "brew" && member.furniture_id) brewing.add(member.furniture_id);
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setBrewing?.(brewing.has(id));
     // A station's light pulses only while a robot is charging at it.
     const charging = new Set();
-    for (const member of world.residents ?? []) {
+    for (const member of atHome) {
       if (member.activity === "charge" && member.furniture_id) charging.add(member.furniture_id);
     }
     for (const [id, info] of this.furnitureGroups ?? []) info.group.userData.setCharging?.(charging.has(id));

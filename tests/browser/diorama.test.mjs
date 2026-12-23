@@ -7102,3 +7102,87 @@ test("monthly newsletter shows the collected range and links to works that remai
     await new Promise(done => server.close(done));
   }
 });
+
+test("panel and card follow a trip to the library", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const publish = (changes) => page.evaluate((changes) => {
+      const { state, publish } = window.fixture;
+      const mori = state.apartment.residents[1];
+      for (const key of ["away", "borrowed_book", "opening_id", "furniture_id", "furniture_kind", "household_step"]) delete mori[key];
+      Object.assign(state.apartment, {
+        openings: [{ id: "front", room_id: "home", side: "south", offset: 1, kind: "entry_door" }],
+        furniture: [{ id: "shoes", room_id: "home", kind: "shoe_cabinet", x: 30, y: 80 }, { id: "chair", room_id: "home", kind: "armchair", x: 60, y: 30 }],
+        furniture_sizes: { shoe_cabinet: [14, 8], armchair: [26, 24] },
+      });
+      Object.assign(mori, changes);
+      publish();
+    }, changes);
+    const panel = page.locator("homelife-panel");
+    const card = page.locator("homelife-card");
+    const body = (tag) => page.evaluate((tag) => {
+      const el = document.querySelector(tag);
+      return (el.diorama?.renderer ?? el.renderer).residentGroups.has("mori");
+    }, tag);
+    const until = (text, host = panel.locator(".live-resident-activity")) =>
+      host.filter({ hasText: text }).waitFor();
+    const shot = async (name) => {
+      if (!process.env.OUTING_SHOT) return;
+      await page.waitForTimeout(400);
+      await panel.screenshot({ path: `${process.env.OUTING_SHOT}-${name}.png` });
+    };
+    await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
+
+    await publish({ activity: "outing_prepare", furniture_id: "shoes", furniture_kind: "shoe_cabinet", household_step: "shoes", x: 30, y: 80 });
+    await until("외출 준비 중");
+    assert.equal(await body("homelife-panel"), true);
+    await shot("prepare");
+
+    // Out: no body on either screen, and nothing on the card can be done to them.
+    await publish({ activity: "outing_away", away: true, x: null, y: null });
+    await until("도서관에 갔어요");
+    assert.equal(await body("homelife-panel"), false);
+    assert.match(await panel.locator(".live-resident-room").innerText(), /도서관 \(집 밖\)/);
+    assert.match(await panel.locator(".player-dialog").innerText(), /곧 돌아와요/);
+    for (const action of ["greet", "play"]) {
+      assert.equal(await panel.locator(`[data-interaction="${action}"]`).isDisabled(), true);
+    }
+    assert.equal(await panel.locator('[data-diorama-action="focus-resident"]').isDisabled(), true);
+    assert.equal(await panel.locator(".live-resident-temperature").innerText(), "");
+    await shot("away");
+    await card.scrollIntoViewIfNeeded();
+    await until("모리: 도서관에 갔어요", card.locator(".residents span"));
+    assert.equal(await body("homelife-card"), false);
+    await card.screenshot({ path: process.env.OUTING_SHOT && `${process.env.OUTING_SHOT}-card-away.png` });
+    await panel.scrollIntoViewIfNeeded();
+    // Selecting them again is harmless.
+    await panel.locator('.resident-portrait[data-resident-id="cat1"]').click();
+    await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
+    await until("도서관에 갔어요");
+
+    await publish({ activity: "outing_return", opening_id: "front", x: 50, y: 82 });
+    await until("책을 빌려 돌아오는 중");
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.has("mori"));
+    assert.equal(await panel.locator('[data-interaction="greet"]').isDisabled(), false);
+    await shot("return");
+
+    await publish({ activity: "read", borrowed_book: true, furniture_id: "chair", furniture_kind: "armchair", x: 60, y: 30 });
+    await until("빌린 책을 읽는 중");
+    await settled(page, "mori");
+    await shot("read");
+    await card.scrollIntoViewIfNeeded();
+    await until("모리: 빌린 책을 읽는 중", card.locator(".residents span"));
+    assert.equal(await body("homelife-card"), true);
+    await card.screenshot({ path: process.env.OUTING_SHOT && `${process.env.OUTING_SHOT}-card-read.png` });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
