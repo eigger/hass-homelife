@@ -8,7 +8,7 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "tiger_plush", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
 };
 
@@ -92,6 +92,7 @@ const OBJECT_SVG = {
   console: '<rect x="4" y="8" width="16" height="9" rx="1"/><path d="M4 12h16M7 17v3M17 17v3"/>',
   sofa: '<rect x="3" y="7" width="18" height="5" rx="2"/><rect x="2" y="10" width="20" height="7" rx="2"/><path d="M5 17v2M19 17v2"/>',
   bookcase: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 9h16M4 15h16M9 4v5M14 10v5"/>',
+  tiger_plush: '<path d="M5 7C0 3 7 0 9 5h6c2-5 9-2 4 2 5 6 2 14-7 14S0 13 5 7ZM12 5v4M4 10l3 1m13-1-3 1M9 13h.1m5.9 0h.1M11 16l1 1 1-1"/>',
   plant: '<path d="M8 14h8l-1 6H9z"/><path d="M12 14V7M12 10c-3 0-5-2-5-4 3 0 5 1 5 4M12 11c3 0 5-2 5-4-3 0-5 1-5 4"/>',
   floor_lamp: '<path d="M8 4h8l1.5 5h-11zM12 9v11M9 20h6"/>',
   dresser: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 10h16M4 15h16M11 7h2M11 12.5h2M11 17.5h2"/>',

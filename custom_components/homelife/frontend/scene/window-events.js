@@ -10,29 +10,33 @@ function oval(parent, color, x, y, z, width, height, depth) {
 }
 
 function makeBird(group, seed) {
-  const plumage = ["#446b89", "#91553e", "#49736c"][seed % 3];
+  const magpie = seed % 4 === 0;
+  const plumage = magpie ? "#182439" : ["#446b89", "#91553e", "#49736c"][seed % 3];
   oval(group, plumage, 0, .105, 0, .077, .087, .103);
-  oval(group, "#ffdfac", 0, .092, .042, .071, .073, .075);
-  oval(group, plumage, 0, .09, -.12, .043, .023, .105).rotation.x = .3;
+  oval(group, magpie ? "#faf9f2" : "#ffdfac", 0, magpie ? .076 : .092, .042, .071, .073, .075);
+  oval(group, magpie ? "#175260" : plumage, 0, .09, magpie ? -.19 : -.12, .043, .023, magpie ? .182 : .105).rotation.x = .3;
   const head = new THREE.Group();
   group.add(head);
   head.position.set(0, .198, .038);
   oval(head, plumage, 0, 0, 0, .074, .071, .073);
-  oval(head, "#ffb549", 0, -.01, .075, .021, .015, .039);
+  oval(head, magpie ? "#303a46" : "#ffb549", 0, -.01, .075, .021, .015, .039);
   const wings = [];
   for (const sign of [-1, 1]) {
-    oval(head, "#fff4de", .046 * sign, -.008, .041, .028, .031, .026);
+    if (!magpie) oval(head, "#fff4de", .046 * sign, -.008, .041, .028, .031, .026);
     oval(head, "#182333", .047 * sign, 0, .061, .012, .013, .012);
     oval(head, "#ffffff", .049 * sign, .005, .071, .004, .004, .004);
-    oval(group, "#d78736", .03 * sign, .012, .012, .012, .015, .036);
+    oval(group, magpie ? "#383644" : "#d78736", .03 * sign, .012, .012, .012, .015, .036);
     const wing = new THREE.Group();
     wing.position.set(.056 * sign, .15, 0);
     group.add(wing);
     oval(wing, "#273c51", .029 * sign, -.051, -.026, .028, .061, .095).rotation.x = -.46;
-    oval(wing, "#ebcc9a", .053 * sign, -.053, -.019, .006, .009, .055).rotation.x = -.46;
+    if (magpie) {
+      oval(wing, "#faf9f2", .04 * sign, -.024, .008, .019, .038, .055).rotation.x = -.46;
+      oval(wing, "#206381", .045 * sign, -.076, -.075, .014, .029, .078).rotation.x = -.46;
+    } else oval(wing, "#ebcc9a", .053 * sign, -.053, -.019, .006, .009, .055).rotation.x = -.46;
     wings.push(wing);
   }
-  return { head, wings };
+  return { head, wings, magpie };
 }
 
 function makeFeather(group) {

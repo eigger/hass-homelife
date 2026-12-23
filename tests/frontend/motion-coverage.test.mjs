@@ -61,7 +61,7 @@ const ELSEWHERE = {
   "an easel (characters.js)": ["create"],
   "the tool stand (leisure-effects.js)": ["household_take_tool"],
   "the same activity as fresh_air": ["clean_air"],
-  "a privacy screen or water (shower effects)": ["toilet", "shower"],
+  "a privacy screen or water (shower effects)": ["toilet", "toilet_flush", "shower"],
   "the step it is sent with": ["wash"],
 };
 // Only pets, or only the robot, do these.

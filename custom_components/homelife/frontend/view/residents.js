@@ -104,7 +104,7 @@ export class ViewResidentMethods {
     const space = world.spaces.find((s) => s.id === roomId);
     const travelling = Boolean(member) && travellingResidents(this.renderer, world).has(member.id);
     const action = travelling ? copy.residentTravelling.replace("{room}", this.roomName(space))
-      : member ? (copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
+      : member ? (copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
     const activity = !travelling && member?.social_peer_id && member.activity !== "social"
       ? [action, copy.act_social].join(" · ") : action;
     const temperature = room.environment?.room_temperatures?.[roomId];
@@ -166,7 +166,7 @@ export class ViewResidentMethods {
     const listSig = JSON.stringify([
       this.pending,
       copy.editTabResidents,
-      residents.map((r) => [r.id, r.name, r.kind, r.color, r.current_room_id, r.activity]),
+      residents.map((r) => [r.id, r.name, r.kind, r.color, r.current_room_id, residentActivityKey(r, this.renderer)]),
       world.spaces.map((s) => [s.id, s.name]),
     ]);
     if (listEl && listEl.dataset.sig !== listSig) {
@@ -189,7 +189,7 @@ export class ViewResidentMethods {
           subEl.textContent = [
             copy[`char_${member.kind}`] ?? member.kind,
             sp ? this.roomName(sp) : null,
-            copy[residentActivityKey(member)] ?? copy[`act_${member.activity}`] ?? member.activity,
+            copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity,
           ].filter(Boolean).join(" · ");
           text.append(nameEl, subEl);
           info.append(swatch, text);

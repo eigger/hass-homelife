@@ -10,7 +10,15 @@ export const VACUUM_ACTIVITIES = ["flee_vacuum", "chase_vacuum", "vacuum_help"];
 const sharedKey = ({ shared_step: step, furniture_kind: kind }) => `shared_${step === "clear" && kind === "board_game" ? "pack" : step}`;
 
 // The label for what a resident is doing: the way they cope, else the activity.
-export function residentActivityKey(member) {
+export function residentActivityKey(member, renderer = null) {
+  if (member?.activity === "toilet") {
+    const actor = renderer?.residentGroups?.get(member.id);
+    if (actor?.activity === "toilet_wait") return "act_toilet_wait";
+    if (member.toilet_step === "hands") return "act_wash_hands";
+    if (member.toilet_step === "flush") return "act_toilet_flush";
+  }
+  if (member?.activity === "drink" && member.furniture_kind === "water_purifier"
+      && renderer?.residentGroups?.get(member.id)?.filling === false) return "act_drink";
   if (member?.coping?.kind) return `coping_${member.coping.kind}`;
   if (VACUUM_ACTIVITIES.includes(member?.activity)) return `act_${member.activity}`;
   if (member?.activity === "computer" && member.computer_mode) return `act_computer_${member.computer_mode}`;
