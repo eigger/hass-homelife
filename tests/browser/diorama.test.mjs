@@ -412,6 +412,8 @@ test("a person refilling a pet bowl crouches, reaches toward it and holds the ba
       const rig = info.group.userData.rig;
       const bowl = renderer.furnitureGroups.get("f_bowl").group;
       const body = info.group.children.find((child) => child.isSkinnedMesh);
+      // The bag is put down after two rounds, which a slow machine may reach while still loading: count from here.
+      rig.prop.userData.start = rig.prop.userData.doneAt = undefined;
       const out = [];
       const start = performance.now();
       while (performance.now() - start < 2500) {
