@@ -3088,11 +3088,11 @@ async function seasonalDay({ kind, size, day, check, furniture = {} }) {
         window.settled = (steps) => [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].every(({ renderer }) => {
           const friends = (steps ?? [null, null]).map((_, i) => renderer.residentGroups.get("friend" + i));
           if (friends.some((friend) => !friend || friend.walk || friend.arrivalTurning)) return false;
-          const rigs = friends.map((friend) => friend.group.userData.rig), low = kind !== "christmas_tree";
+          const rigs = friends.map((friend) => friend.group.userData.rig), low = !["christmas_tree", "hammock"].includes(kind);
           if (!friends.every((friend, i) => (friend.sharedStep ?? null) === (steps?.[i] ?? null) && Boolean(friend.sitting) === Boolean(steps && low))) return false;
           if (steps && low && !rigs.every((rig) => rig.knees.every((knee) => knee.rotation.x > 2))) return false;
           if (!steps && !rigs.every((rig) => !rig.prop)) return false;
-          return check(renderer.furnitureGroups.get("table").group.userData, steps, rigs);
+          return check(renderer.furnitureGroups.get("table").group.userData, steps, rigs, friends);
         });
       }, { kind, size, furniture, source: check.toString() });
       for (const [index, entry] of day.entries()) {
@@ -3153,6 +3153,50 @@ test("Christmas presents are swapped, opened and hugged on panel and card", asyn
         && (!open || data.places.every(({ things, inside }, i) => things.visible === (steps[i] !== "gift_show") && inside[i ? 3 : 0].visible))
         && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === !/open|clap/.test(step)));
     },
+  });
+});
+
+test("the warm floor is shared and packed up on panel and card", async () => {
+  await seasonalDay({
+    kind: "ondol_nook", size: [40, 30],
+    day: [["ondol_tuck", "ondol_tuck"], ["ondol_peel", "ondol_peel"], ["ondol_feed", "ondol_taste"], ["ondol_doze", "ondol_warm"], ["ondol_fold", "ondol_gather"], null],
+    check: ({ ondol: data }, steps, rigs) => {
+      const out = Boolean(steps) && steps[0] !== "ondol_fold";
+      return data.work.visible === out && data.folded.visible === !steps
+        && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === /peel|feed|fold|gather/.test(step)));
+    },
+  });
+});
+
+test("the fire is lit, watched and goes down on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "fireplace", size: [40, 32],
+    day: [null, ["fire_light", "fire_wait"], ["fire_gaze", "fire_gaze"], ["fire_gaze", "fire_warm"], ["fire_bank", "fire_drowse"], null, ["fire_light"], ["fire_gaze"], ["fire_warm"], ["fire_bank"]],
+    check: ({ fire: data }, steps, rigs) => {
+      if (!steps) return data.level === 0 && data.flames.every((one) => !one.visible) && !data.light.visible;
+      return (/gaze|warm/.test(steps[0]) ? data.level === 1 : data.level < 1)
+        && steps.every((step, i) => Boolean(rigs[i].prop?.visible) === /light|bank/.test(step));
+    },
+  });
+});
+
+test("the azaleas are looked at, smelled and watered on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "azalea_pot", size: [34, 28],
+    day: [["azalea_look", "azalea_look"], ["azalea_smell", "azalea_point"], ["azalea_water", "azalea_admire"], null, ["azalea_look"], ["azalea_smell"], ["azalea_water"]],
+    check: ({ azalea: data }, steps, rigs) => data.blooming && data.flowers.every((one) => one.visible) && !data.leaves.visible
+      && (!steps || steps.every((step, i) => Boolean(rigs[i].prop?.visible) === (step === "azalea_water"))),
+  });
+});
+
+test("one naps in the hammock while a friend pushes on panel and card, also alone", async () => {
+  await seasonalDay({
+    kind: "hammock", size: [46, 28],
+    day: [["hammock_sway", "hammock_push"], ["hammock_nap", "hammock_push"], ["hammock_nap", "hammock_hum"], ["hammock_stretch", "hammock_greet"], null, ["hammock_sway"], ["hammock_nap"], ["hammock_stretch"]],
+    check: ({ hammock: data }, steps, rigs, friends) => friends.every((friend, i) => {
+      const lies = /sway|nap/.test(steps?.[i] ?? "");
+      return Boolean(friend.sleeping) === lies && (!lies || friend.group.position.y > 0.1);
+    }) && Math.abs(data.swing) < 0.12,
   });
 });
 

@@ -15,6 +15,8 @@ import { FLOOR_TABLE, buildFloorTable } from "./floor-table.js";
 import { buildTigerPlush } from "./tiger-plush.js";
 import { DOL_TABLE, buildDolTable } from "./birthday.js";
 import { CHRISTMAS_TREE, GIFT_BOXES, buildChristmasTree, buildGiftBoxes } from "./christmas.js";
+import { FIREPLACE, ONDOL_NOOK, buildFireplace, buildOndolNook } from "./warm-seats.js";
+import { AZALEA_POT, HAMMOCK, buildAzaleaPot, buildHammock } from "./mild-seats.js";
 import { JANGDOKDAE, buildJangdokdae } from "./jangdok.js";
 import { UPKEEP_KINDS, buildUpkeep } from "./upkeep.js";
 import { PET_CARE_KINDS, buildPetCare } from "./pet-care.js";
@@ -79,6 +81,10 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   DOL_TABLE,
   CHRISTMAS_TREE,
   GIFT_BOXES,
+  ONDOL_NOOK,
+  FIREPLACE,
+  AZALEA_POT,
+  HAMMOCK,
   JANGDOKDAE,
   ...UPKEEP_KINDS,
   ...PET_CARE_KINDS,
@@ -2335,6 +2341,10 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === DOL_TABLE) return buildDolTable(ctx, g, targetW, targetD);
   if (kind === CHRISTMAS_TREE) return buildChristmasTree(ctx, g, targetW, targetD);
   if (kind === GIFT_BOXES) return buildGiftBoxes(ctx, g, targetW, targetD);
+  if (kind === ONDOL_NOOK) return buildOndolNook(ctx, g, targetW, targetD);
+  if (kind === FIREPLACE) return buildFireplace(ctx, g, targetW, targetD);
+  if (kind === AZALEA_POT) return buildAzaleaPot(ctx, g, targetW, targetD);
+  if (kind === HAMMOCK) return buildHammock(ctx, g, targetW, targetD);
   if (kind === JANGDOKDAE) return buildJangdokdae(ctx, g, targetW, targetD);
   if (TREAT_KINDS.includes(kind)) return buildTreat(ctx, g, kind, targetW, targetD);
   if (UPKEEP_KINDS.includes(kind)) return buildUpkeep(ctx, g, kind, targetW, targetD);

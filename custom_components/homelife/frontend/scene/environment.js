@@ -1,3 +1,4 @@
+import { setAzaleaSeason } from "./mild-seats.js";
 import { excludeInterior, makeMotes } from "./season-effects.js";
 import { addInstances } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -640,6 +641,9 @@ export class SceneEnvironmentMethods {
 
   setSeason(season) {
     this.season = ["spring", "summer", "autumn", "winter"].includes(season) ? season : "spring";
+    for (const { group } of this.furnitureGroups?.values() ?? []) {
+      if (group.userData.azalea) setAzaleaSeason(group.userData.azalea, this.season);
+    }
     this.updateGarden();
   }
 
