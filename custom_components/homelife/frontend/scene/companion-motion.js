@@ -92,6 +92,22 @@ function drowsy(rig, t) {
   rig.tailSway = [1.6, 0.05];
 }
 
+// Turn on the spot, then lift the forepaws while facing the door.
+function welcome(rig, t) {
+  const up = pulse(t, 1.25, 1.6, 2.6, 3.1);
+  rig.welcomeTurn = TAU * ramp(t, 0, 1.2);
+  const { body, head } = rig.petPose;
+  body.rotation.set(-0.32 * up, 0, 0);
+  body.position.y = 0.025 * up;
+  head.position.set(0, 0.214 + 0.045 * up, 0.084 - 0.04 * up);
+  head.rotation.set(-0.18 * up, 0, 0.16 * up);
+  for (const [i, leg] of rig.legs.entries()) {
+    leg.rotation.x = i < 2 ? -1.18 * up : 0;
+    if (i < 2) leg.position.y = 0.068 + 0.05 * up;
+  }
+  rig.tailSway = [13, 0.65];
+}
+
 // After the robot vacuum: a gallop, both front paws against both hind ones.
 function gallop(rig, gait, strength) {
   const { body, head } = rig.petPose;
@@ -589,13 +605,13 @@ function followShade(rig, t) {
   ears(rig, 0.22);
 }
 
-const PET_FEELINGS = { pet_breeze: "breeze", pet_bask: "bask", pet_watch_tv: "screen", pet_groove: "groove", watch_cover: "shade", device_start: "notice", hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
+const PET_FEELINGS = { pet_welcome: "welcome", pet_breeze: "breeze", pet_bask: "bask", pet_watch_tv: "screen", pet_groove: "groove", watch_cover: "shade", device_start: "notice", hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
   pet_care_gnaw: "gnaw", pet_care_toss: "toss", pet_care_dig: "dig", pet_care_cover: "cover", pet_care_wait_meal: "wait", pet_care_feed: "feed" };
 // With a person who holds the brush or the leash; only while both are there.
 const PET_PAIRS = { pet_care_brushed: "brushed", pet_care_leash_wag: "walkies", pet_care_leash_sit: "still" };
 // The cycle of an act in seconds and the moment reduced motion holds. Without a moment (idle) reduced
 // motion keeps the ordinary pose.
-const PET_ACTS = { breeze: [breeze, 5, 1], bask: [bask, 9, 2.8], screen: [watchScreen, 5, 1], groove: [groove, 4, 0.25], shade: [followShade, 4, 1], notice: [eager, 7, 1.3], hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
+const PET_ACTS = { welcome: [welcome, 4, 2], breeze: [breeze, 5, 1], bask: [bask, 9, 2.8], screen: [watchScreen, 5, 1], groove: [groove, 4, 0.25], shade: [followShade, 4, 1], notice: [eager, 7, 1.3], hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
   gnaw: [gnaw, 6, 1], toss: [toss, TOSS, 1.35], dig: [dig, 4, 1], cover: [cover, 5, 1], wait: [awaitMeal, 6, 1], feed: [(rig, t, motion) => poseEating(rig, motion, t, 0), 6, 1],
   brushed: [brushed, 4.2, 1], walkies: [walkies, 4, 0.2], still: [holdStill, 5, 0] };
 const CYCLES = { hot: [7.6, 2], cold: [9, 1], tired: [10, 4.6], win: [4, 2.8], lose: [5, 2], breeze: [10, 3], groove: [8, 0.4], follow: [8, 0],
@@ -625,6 +641,7 @@ export function companionPose(rig, activity, state) {
 
 // Undo what only this module moves. Runs before the ordinary pose, every frame.
 export function resetCompanion(rig) {
+  rig.welcomeTurn = 0;
   rig.tailSway = null;
   if (rig.maw) rig.maw.visible = false;
   if (rig.petPose) {

@@ -581,12 +581,16 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     const occupancy = form.locator("[name=roomOccupancy]");
     assert.equal(await occupancy.isChecked(), false);
     await occupancy.check();
+    const welcome = form.locator("[name=welcomeHome]");
+    assert.equal(await welcome.isChecked(), false);
+    await welcome.check();
     await form.getByRole("button", { name: "Save request settings" }).click();
     await form.getByText("Request settings saved.").waitFor();
     assert.equal(await occupancy.isChecked(), true);
+    assert.equal(await welcome.isChecked(), true);
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", room_occupancy: true, climate_min: 18, climate_max: 25 },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();
@@ -6853,7 +6857,7 @@ test("appliance phases reach panel and card and unlocking requires confirmation"
   }
 });
 
-test("HA-15 device transitions, pet poses and dancing on panel and card", async () => {
+test("HA-05 welcome, HA-15 device transitions, pet poses and dancing on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -6868,6 +6872,7 @@ test("HA-15 device transitions, pet poses and dancing on panel and card", async 
       ["oven", "cooking_done", "pet_bask"], ["washer", "await_finish", "pet_watch_tv"],
       ["coffee_machine", "smell_coffee", "pet_groove"], ["humidifier", "enjoy_mist", "pet_breeze"],
       ["curtain", "watch_cover", "watch_cover"], ["turntable", "dance_together", "pet_groove"],
+      ["entry_door", "welcome_home", "pet_welcome"],
       ["turntable", "rest", "rest"],
     ]) {
       await page.evaluate(([kind, human, animal]) => {
@@ -6886,17 +6891,26 @@ test("HA-15 device transitions, pet poses and dancing on panel and card", async 
           shade_eyes: human === "watch_cover" && i < 2,
           player: { bond: 0, can_interact: true },
         }));
+        world.openings = [];
+        if (human === "welcome_home") {
+          world.furniture = [];
+          world.openings = [{ id: "entry", room_id: "home", side: "north", offset: 1, kind }];
+          world.residents.splice(1, 1);
+          for (const member of world.residents) Object.assign(member, {
+            opening_id: "entry", furniture_id: null, furniture_kind: null,
+          });
+        }
         window.views15 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
         window.fixture.publish();
       }, [kind, human, animal]);
-      await page.waitForFunction(([human, animal]) => window.views15().every(r => ["a", "b", "pet"].every(id => {
+      await page.waitForFunction(([human, animal]) => window.views15().every(r => (human === "welcome_home" ? ["a", "pet"] : ["a", "b", "pet"]).every(id => {
         const v = r?.residentGroups.get(id);
         return v?.activity === (id === "pet" ? animal : human) && !v.walk && !v.arrivalTurning && !v.arrivalPose;
       })), [human, animal]);
       const results = await page.evaluate(() => window.views15().map(r => {
         r.viewerGreeting = null;
         r.noticeViewer = () => true;
-        const [a,b,p] = ["a","b","pet"].map(id => r.residentGroups.get(id).group.userData.rig);
+        const [a,b,p] = ["a","b","pet"].map(id => r.residentGroups.get(id)?.group.userData.rig);
         const sample = t => {
           r.render(t, 0.016, true);
           return [a.spine, a.head, ...a.arms, ...a.elbows, p.petPose.head, p.petPose.body].flatMap(v => [v.rotation.x,v.rotation.y,v.rotation.z]);
@@ -6907,6 +6921,14 @@ test("HA-15 device transitions, pet poses and dancing on panel and card", async 
         if (lead.dancePeer) lead.danceStart = 80;
         const poses = [80200, 80900, 81600, 82700, 83900].map(sample);
         const pos = hand => hand.getWorldPosition(hand.position.clone());
+        if (lead.activity === "welcome_home") {
+          const door = r.openingGroups.get("entry").worldPos;
+          const facing = Math.min(...[lead, r.residentGroups.get("pet")].map(info => {
+            const delta = door.clone().sub(info.group.position);
+            return Math.cos(info.finalRotation - Math.atan2(delta.x, delta.z));
+          }));
+          return { poses, facing, clearance: Math.min(...[a.head, ...a.hands].map(part => pos(part).z - door.z)) };
+        }
         const gap = Math.max(...a.hands.map((hand, i) => pos(hand).distanceTo(pos(b.hands[1-i]))));
         const unit = r.furnitureGroups.get("unit").group;
         const toward = unit.position.clone().sub(lead.group.position);

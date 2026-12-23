@@ -67,7 +67,7 @@ test("the pose table covers every activity pose and holds only data", () => {
     "household_bag", "exercise_lift", "exercise_stretch", "exercise_yoga", "ball:throw", "ball:wait",
     "hot_rest", "household_open_shade", "household_close_shade", "household_take_tool",
     "household_clean_floor", "household_return_tool", "sweep", "warm_hands", "wake_alarm",
-    "check_batteries", "answer_door", "check_mail", "take_umbrella", "look_calendar", "check_panel",
+    "check_batteries", "welcome_home", "answer_door", "check_mail", "take_umbrella", "look_calendar", "check_panel",
     "create", "read", "drink", "bathe",
     // O-10
     "household_comic", "household_comic_laugh", "household_focus_scope", "household_stargaze", "household_point_star",

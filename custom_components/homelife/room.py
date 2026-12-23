@@ -138,6 +138,7 @@ class RoomRuntime(
         self._publish_timer: Callable[[], None] | None = None
         self._last_bound_publish = 0.0
         self.light = "unavailable"
+        self._welcome_listener: Callable[[], None] | None = None
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
         self._command_running = False
@@ -145,6 +146,7 @@ class RoomRuntime(
     @callback
     def async_start(self) -> None:
         """Mirror the current light and start listening without synthesizing an event."""
+        self._watch_welcome()
         areas_matched = self._match_unlinked_room_areas()
         self._watch_light()
         self._registry_listeners = [
@@ -183,6 +185,7 @@ class RoomRuntime(
     async def async_stop(self) -> None:
         """Stop receiving events and flush the room to disk."""
         self._stopped = True
+        self._stop_welcome()
         self.diagnostics_enabled = False
         self.proposal = None
         self.debug_clones.clear()
@@ -485,11 +488,18 @@ class RoomRuntime(
         before = self.events.dump()
         previous_talk = self.conversations.dump()
         self._advance_events(now)
+        if self._welcome.pending is not None and self._welcome.pending <= now:
+            source = self.hass.states.get(self.request_settings["presence_entity"])
+            self._welcome.confirm(now, self._welcome.read(source))
         turn = ConversationTurn()
-        decisions = {} if self.diagnostics_enabled else None
+        # Diagnostic decisions are timestamped and retained across ticks.
+        decisions = (
+            {} if self.diagnostics_enabled and not self._welcome.active(now) else None
+        )
         plans = self._advance_world(
             now, conversation_turn=turn, event_tick=True, decisions=decisions
         )
+        self._welcome.lock(plans, now)
         balls = self._ball_opportunities(now, plans)
         sites = self._event_opportunities(now)
         if balls:
@@ -532,7 +542,11 @@ class RoomRuntime(
             self.proposal = None
             self.debug_clones.prune(when)
             try:
-                self.observation = observe(self, now, plans, decisions)
+                self.observation = (
+                    observe(self, now, plans, decisions)
+                    if decisions is not None
+                    else None
+                )
             except KeyError, TypeError, ValueError, OverflowError:
                 # Optional historical data must never interrupt the world clock.
                 self.observation = None
@@ -603,6 +617,10 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
+        if (deadline := self._welcome.deadline) is not None:
+            wake_at = (
+                min(wake_at, max(now, deadline)) if wake_at else max(now, deadline)
+            )
         for edge in self._device_edges.values():
             if edge.action and edge.until > now:
                 deadline = edge.since if edge.since > now else edge.until

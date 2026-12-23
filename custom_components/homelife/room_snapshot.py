@@ -80,6 +80,7 @@ from .signals import (
     thermostat_action,
 )
 from .sofa_ball import plan_ball
+from .welcome import ACTIONS as WELCOME_ACTIONS
 from .world_events import Opportunity
 
 LEISURE_PREFERENCES = {
@@ -2843,6 +2844,8 @@ class SnapshotMixin:
         shared_candidates = []
         pet_candidates = []
         urgent = set()
+        welcoming = self._welcome.active(now)
+        greeted = False
 
         def continuing_turn(res) -> bool:
             """Whether the resident is in the middle of a turn at the mirror or a basin."""
@@ -3446,6 +3449,7 @@ class SnapshotMixin:
                         ),
                         None,
                     )
+            welcome_door = None
             if pinned:
                 reason = "onboarding"
                 target_item = next(
@@ -3550,6 +3554,43 @@ class SnapshotMixin:
                     # nothing can replace it unjudged.
                     activity, target_item = "mirror", mirror
                     seats.take(mirror, member.id)
+                elif (
+                    welcoming
+                    and ((human and not greeted) or member.kind in PET_KINDS)
+                    and (self._welcome.cast is None or member.id in self._welcome.cast)
+                    and not (at_event or member.refuge or continuing_meal(member))
+                    and not (
+                        member.creative.goal
+                        and member.creative.goal.since_us is not None
+                    )
+                    and not (
+                        (meal := previous_meals.get(member.id))
+                        and meal.slot >= slot_base - 1
+                    )
+                    and not (throw and member.id == throw["pet"])
+                ):
+                    reason = "welcome"
+                    activity = "welcome_home" if human else "pet_welcome"
+                    greeted |= human
+                    doors = self.apartment.openings.values()
+                    welcome_door = next(
+                        (op for op in doors if op.kind == "entry_door"), None
+                    )
+                    if welcome_door:
+                        current_room_id = welcome_door.room_id
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
+                    else:
+                        welcome_door = next(
+                            (
+                                op
+                                for op in doors
+                                if op.room_id == current_room_id
+                                and op.kind in ("door", "patio_door")
+                            ),
+                            None,
+                        )
                 elif appliance := self._appliance_reaction(
                     member, room_items, seats, now
                 ):
@@ -4886,7 +4927,9 @@ class SnapshotMixin:
                 # Play with an object is a game: plain play would become urgent when fun is
                 # low, and the reads of this slot would then drop the step.
                 member.planned_activity = (
-                    "shared_game"
+                    "rest"
+                    if activity in WELCOME_ACTIONS
+                    else "shared_game"
                     if activity == "play" and (care_step or cat_prop_step)
                     else activity
                 )
@@ -4936,11 +4979,11 @@ class SnapshotMixin:
                     y = min(84, y + 14)
                 furniture_id = target_item.id
                 furniture_kind = target_item.kind
-            elif (
+            elif welcome_door or (
                 activity in ("window", "fresh_air", "watch_cover", "device_start")
                 and room_windows
             ):
-                win = target_window or room_windows[0]
+                win = welcome_door or target_window or room_windows[0]
                 space = self.apartment.spaces[current_room_id]
                 along = win.offset + 0.5
                 if win.side in ("north", "south"):
@@ -5118,6 +5161,7 @@ class SnapshotMixin:
                 not pinned
                 and not reaction
                 and not coping
+                and activity not in WELCOME_ACTIONS
                 and activity
                 not in (
                     "sleep",

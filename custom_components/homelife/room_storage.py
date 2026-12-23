@@ -30,6 +30,7 @@ from .room_requests import clean_budget, clean_request
 from .room_residents import MAX_JOURNAL_ENTRIES, MAX_MEMORIES
 from .routine import advance_needs
 from .wall_mount import remount_fixtures
+from .welcome import Welcome
 from .world_events import WorldEvents
 
 STORAGE_VERSION = 1
@@ -111,6 +112,7 @@ class StorageMixin:
         self.unlocks = set()
         self.requests = []
         self.request_budget = clean_budget(None)
+        self._welcome = Welcome()
         self.request_settings = default_settings()
         self._requests_checked_at: float | None = None
         self._world_dirty = False
@@ -139,6 +141,7 @@ class StorageMixin:
                 self._observed_at = now
             self.proposal = None
             self.debug_clones.clear()
+            self._stop_welcome()
             self._initialize_world(preset)
             self._match_unlinked_room_areas()
             self._watch_light()

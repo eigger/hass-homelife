@@ -1463,6 +1463,12 @@ export const POSES = {
     cycle: { beats: [["poke", 2.4], ["hold", 1]] },
     simple: simple(0.26, both(-0.95), sides(0.05)),
   },
+  welcome_home: {
+    device: "welcome", glad: true,
+    pose: pose([0, 0, -0.06], [-0.12, 0, 0.07], [[-0.25, -0.28], [-2.65, 0.62]], [-0.21, -0.38]),
+    cycle: { beats: [["hold", 3]] },
+    simple: simple(-0.12, [-0.25, -2.65], [-0.28, 0.62]),
+  },
   answer_door: {
     pose: pose([0.06, 0, 0], [0.08, 0, 0], [[-0.1, 0], [-1.5, 0.1]], [-0.1, -0.3]),
     reach: [{ hand: 1, on: "self", at: [0.06, 0.25, 0.115] }],
@@ -1860,6 +1866,12 @@ function deviceGesture(rig, kind, moving, t) {
   const wave = moving ? Math.sin(t * Math.PI / 2) : 0;
   const lift = moving ? (1 + wave) / 2 : 1;
   switch (kind) {
+    case "welcome":
+      if (moving) {
+        rig.arms[1].rotation.z += 0.43 * Math.sin(t * 9);
+        rig.spine.rotation.z += 0.09 * Math.sin(t * 4.5);
+      }
+      break;
     case "notice":
       rig.head.rotation.y -= 0.55 * (1 - lift);
       rig.head.rotation.x += 0.24 * (1 - lift);
