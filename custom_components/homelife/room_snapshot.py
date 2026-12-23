@@ -1617,6 +1617,7 @@ class SnapshotMixin:
             .isoformat(),
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "newsletters": self.newsletters.view(now),
             "unlocks": sorted(self.unlocks),
             "requests": self._requests_snapshot(),
             "notices": self._notices_snapshot(),

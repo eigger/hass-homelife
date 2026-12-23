@@ -22,6 +22,7 @@ from .const import (
 )
 from .conversations import Conversations
 from .household import clean_household
+from .newsletter import Newsletters
 from .requests_rules import clean_settings, default_settings
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
@@ -102,6 +103,7 @@ class StorageMixin:
         self.lamp_room_id: str | None = None
         self.lamp_position: tuple[int, int] | None = None
         self.lamp_hidden = minimal
+        self.newsletters = Newsletters()
         self.journal = []
         self.memories = []
         self._last_ball_plays = {}
@@ -209,6 +211,17 @@ class StorageMixin:
         self.journal = _dict_list(saved.get("journal"))[-MAX_JOURNAL_ENTRIES:]
         self._tidy_works(now)
         self.memories = _dict_list(saved.get("memories"))[-MAX_MEMORIES:]
+        issues = saved.get("newsletters")
+        if isinstance(issues, dict):
+            self.newsletters = Newsletters.restore(issues)
+        else:
+            self.newsletters = Newsletters()
+            self.newsletters.backfill(
+                self.journal,
+                self.memories,
+                saved.get("saved_at"),
+                self.apartment.works,
+            )
         self._last_ball_plays = {}
         self._throw = None
         self._memory_observations = {}
@@ -288,6 +301,7 @@ class StorageMixin:
             "conversations": self.conversations.dump(),
             "journal": list(self.journal),
             "memories": list(self.memories),
+            "newsletters": self.newsletters.dump(),
             "season_marker": self.season_marker,
             "unlocks": sorted(self.unlocks),
             "onboarding": {

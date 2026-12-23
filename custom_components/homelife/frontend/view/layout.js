@@ -83,6 +83,20 @@ export const dioramaLayout = `
             <ul class="highlight-list"></ul>
             <p class="highlights-empty" data-diorama-text="highlightsEmpty"></p>
           </details>
+          <details class="newsletter">
+            <summary data-diorama-text="newsletterTitle"></summary>
+            <p class="newsletter-empty" data-diorama-text="newsletterPending"></p>
+            <div class="newsletter-issue" hidden>
+              <select class="newsletter-month" data-diorama-label="newsletterMonth"></select>
+              <p class="newsletter-range"></p>
+              <p class="newsletter-partial" data-diorama-text="newsletterPartial"></p>
+              <section data-section="works"><strong data-diorama-text="newsletterWorks"></strong><ul class="newsletter-list"></ul></section>
+              <section data-section="together"><strong data-diorama-text="newsletterTogether"></strong><ul class="newsletter-list"></ul></section>
+              <section data-section="season"><strong data-diorama-text="newsletterSeason"></strong><ul class="newsletter-list"></ul></section>
+              <p class="newsletter-quiet" data-diorama-text="newsletterQuiet"></p>
+              <small data-diorama-text="newsletterNote"></small>
+            </div>
+          </details>
           <details class="works"><summary></summary><div class="work-gallery"></div></details>
           <label class="journal-filter"><span data-diorama-text="journalFilter"></span><select class="journal-filter-select"></select></label>
           <label class="journal-filter"><span data-diorama-text="journalResident"></span><select class="journal-resident-select"></select></label>

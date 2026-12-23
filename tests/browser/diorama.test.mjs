@@ -6980,3 +6980,67 @@ test("HA-05 welcome, HA-15 device transitions, pet poses and dancing on panel an
     await new Promise(done => server.close(done));
   }
 });
+
+test("monthly newsletter shows the collected range and links to works that remain", async () => {
+  await new Promise(done => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const ko of [false, true]) {
+      const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: ko ? 390 : 1100, height: 800 } });
+      await page.goto(`http://127.0.0.1:${server.address().port}/?defer-initial-state${ko ? "&ko" : ""}`);
+      await page.waitForFunction(() => window.fixture?.callbacks.size > 0);
+      await page.evaluate(() => {
+        window.fixture.state.newsletters = [];
+        window.fixture.publish();
+      });
+      const panel = page.locator("homelife-panel");
+      await panel.locator('[data-diorama-action="journal"]').click();
+      const newsletter = panel.locator(".newsletter");
+      await newsletter.locator("summary").click();
+      await newsletter.locator(".newsletter-empty").waitFor();
+      assert.equal(await newsletter.locator(".newsletter-issue").isVisible(), false);
+      await page.evaluate(() => {
+        const { state, publish } = window.fixture;
+        const work = { id: "mori:1", author: "mori", name: "Mori", created_at: 45000, kind: "memo",
+          result: "text", topic: "evening", cause: "daily", version: 1, seed: 7, first: true, display: null };
+        Object.assign(state.apartment, { works: [work], auto_display: true, display_slots: [] });
+        const who = { resident_id: "mori", resident_name: "Mori" };
+        state.newsletters = [
+          { month: "1970-02", from: 2678400, until: 2700000, final: false, partial: false,
+            works: [], together: [], season: [] },
+          { month: "1970-01", from: 45000, until: 2000000, final: true, partial: true,
+            works: [{ ...who, at: 45000, event: "resident_work_finished", detail: "memo", work_id: work.id }],
+            together: [{ ...who, at: 50000, event: "friend_memory", peer_id: "luna", peer_name: "Luna" }],
+            season: [] },
+        ];
+        publish();
+      });
+      await newsletter.locator(".newsletter-quiet").waitFor();
+      assert.equal(await newsletter.locator("li").count(), 0);
+      await newsletter.locator(".newsletter-month").selectOption("1970-01");
+      await newsletter.locator("li").first().waitFor();
+      assert.equal(await newsletter.locator("li").count(), 2);
+      assert.equal(await newsletter.locator('[data-section="season"]').isVisible(), false);
+      assert.equal(await newsletter.locator(".newsletter-partial").isVisible(), true);
+      const text = await newsletter.textContent();
+      assert.match(text, ko ? /집계 범위 1970\. 1\. 1\. ~ 1970\. 1\. 24\./ : /Collected Jan 1, 1970 – Jan 24, 1970/);
+      assert.match(text, ko ? /Luna님과 친구가 되었어요/ : /became friends with Luna/);
+      // Nothing in the list widens the drawer on a small screen.
+      assert.equal(await newsletter.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+      await newsletter.locator("li button").click();
+      await panel.locator(".work-gallery canvas").waitFor();
+      assert.equal(await newsletter.locator("li").first().isVisible(), false);
+      await page.evaluate(() => {
+        window.fixture.state.apartment.works = [];
+        window.fixture.publish();
+      });
+      await newsletter.locator("summary").click();
+      assert.equal(await newsletter.locator("li button").count(), 0);
+      assert.equal(await newsletter.locator("li").count(), 2);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

@@ -64,6 +64,13 @@ class MemoryMixin:
         ):
             return
         retained = memory_rules.retain(self.memories, episode, now)
+        # A repeat of an old "first" returns the old record and is not news.
+        if retained is episode or (
+            retained is not None
+            and not retained.get("pinned")
+            and retained.get("last_at") == round(now, 1)
+        ):
+            self.newsletters.add(episode)
         if retained is not None:
             if episode["pinned"] and marker not in member.memory_marks:
                 member.memory_marks.append(marker)
