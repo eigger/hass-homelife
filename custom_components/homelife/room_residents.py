@@ -620,6 +620,14 @@ class ResidentsMixin:
                 **({"peer_id": peer_id, "peer_name": peer_name} if peer_id else {}),
             }
         )
+        entry = self.journal[-1]
+        work = self.apartment.works.get(work_id)
+        self.newsletters.add(
+            entry,
+            first_work=bool(
+                work and work["first"] and event == "resident_work_finished"
+            ),
+        )
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
 
@@ -633,6 +641,8 @@ class ResidentsMixin:
         decisions=None,
     ) -> list[dict]:
         """Advance social ties, needs, activity plans, seasons and memories to now."""
+        if self.newsletters.observe(now) and schedule_save:
+            self.store.async_delay_save(self._storage_data, 1)
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
             return []

@@ -89,6 +89,7 @@ export class DioramaView {
     this.journalFilter = "all";
     this.journalDate = "";
     this.journalResident = "";
+    this.newsletterMonth = "";
     this.editingResidentId = null;
     this.residentColor = RESIDENT_COLORS[0];
     this.undoMoves = [];
@@ -159,6 +160,10 @@ export class DioramaView {
     });
     this.find(".journal-resident-select").addEventListener("change", (event) => {
       this.journalResident = event.target.value;
+      this.refreshJournalDrawer();
+    });
+    this.find(".newsletter-month").addEventListener("change", (event) => {
+      this.newsletterMonth = event.target.value;
       this.refreshJournalDrawer();
     });
     this.find(".journal-date").addEventListener("change", (event) => {
@@ -692,6 +697,7 @@ export class DioramaView {
     this.journalFilter = "all";
     this.journalDate = "";
     this.journalResident = "";
+    this.newsletterMonth = "";
     this.find(".confirm-dialog")?.close("cancel");
     this.setEditing(false);
     this.selectRoom(roomId);

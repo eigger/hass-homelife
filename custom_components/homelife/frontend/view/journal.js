@@ -2,6 +2,7 @@ import { ALBUM_LIMIT, readAlbum, savePhoto } from "../memory-album.js";
 import { journalParticipants, matchesParticipant, todayHighlights } from "../journal-filter.js";
 import { frameFeather } from "./auto-camera.js";
 import { refreshWorks } from "./works.js";
+import { refreshNewsletter } from "./newsletter.js";
 import { mealVariant } from "../resident-thought.js";
 import { options } from "./catalog.js";
 
@@ -11,6 +12,7 @@ export class ViewJournalMethods {
     this.workId = id;
     this.journalOpen = true;
     this.find(".highlights").open = false;
+    this.find(".newsletter").open = false;
     this.find(".works").open = true;
     this.refresh();
     this.journalDrawerEl.scrollTop = 0;
@@ -73,7 +75,8 @@ export class ViewJournalMethods {
     this.renderJournalList(listEl, entries, ids);
     const highlights = todayHighlights(this.room, this.homeTimeZone);
     this.find(".highlights-empty").hidden = highlights.length > 0;
-    this.renderJournalList(this.find(".highlight-list"), highlights, ids, true);
+    this.renderJournalList(this.find(".highlight-list"), highlights, ids, "highlights");
+    refreshNewsletter(this, ids);
     this.refreshAlbum();
   }
 
@@ -86,7 +89,10 @@ export class ViewJournalMethods {
       this.world?.openings?.some(o => o.id === trace.target && o.room_id === trace.room && o.kind === "window"));
   }
 
-  renderJournalList(listEl, entries, ids, highlights = false) {
+  renderJournalList(listEl, entries, ids, mode) {
+    const highlights = mode === "highlights";
+    // Scenes and newsletters are about days at the home, not where the browser is.
+    const timeZone = mode ? this.homeTimeZone : undefined;
     const feathers = highlights ? entries.map(entry => this.highlightFeather(entry)?.id) : [];
     const sig = JSON.stringify([this.copy.journalTitle, entries, [...ids], feathers, this.homeTimeZone]);
     if (listEl.dataset.sig !== sig) {
@@ -99,7 +105,11 @@ export class ViewJournalMethods {
         if (Number.isFinite(dt.getTime())) {
           timeEl.dateTime = dt.toISOString();
           const locale = this.language === "ko" ? "ko-KR" : "en-US";
-          timeEl.textContent = dt.toLocaleString(locale, { dateStyle: highlights ? undefined : "medium", timeStyle: "short", timeZone: highlights ? this.homeTimeZone : undefined });
+          timeEl.textContent = dt.toLocaleString(locale, {
+            dateStyle: highlights ? undefined : "medium",
+            timeStyle: mode === "newsletter" ? undefined : "short",
+            timeZone,
+          });
         }
         const textEl = document.createElement("span");
         const who = entry.resident_id === "mori" && (!entry.resident_name || entry.resident_name === "Mori")
