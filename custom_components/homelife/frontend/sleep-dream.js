@@ -6,7 +6,7 @@ import { overlayRect, thoughtPosition } from "./render-policy.js";
 
 const SIZE = 44;
 const ICONS = {
-  star: "spark", gift: "gift", rainbow: "rainbow", feather: "feather", ball: "ball",
+  star: "spark", gift: "gift", rainbow: "rainbow", paper: "paper", ball: "ball",
   picture: "picture", book: "book", snow: "snow", rain: "drop", heat: "sun",
   music: "note", food: "bowl", heart: "heart",
 };
@@ -75,7 +75,8 @@ export function updateSleepDreams(bubbles, renderer, time, stage, reduced, {
       }
     }
     const { el } = state;
-    const label = sleepDreamText(copy, dream, `sleep_dream_label_${dream.phase}`)?.replace("{name}", () => member.name);
+    const label = sleepDreamText(copy, dream, `sleep_dream_label_${dream.phase}`)?.replace("{name}", () =>
+      member.id === "mori" && (!member.name || member.name === "Mori") ? copy.residentName : member.name);
     if (label && el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
     el.lastElementChild.textContent = copy.sleep_dream_caption ?? "";
     const pos = renderer.projectTargetLabel({ type: "resident", id: member.id });

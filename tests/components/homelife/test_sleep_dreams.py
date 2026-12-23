@@ -156,7 +156,7 @@ def test_no_experience_no_dream_and_a_forgotten_one_takes_it_along():
     assert view(up, at(3, 23), [], [], "mori") is None
     journal = [line("resident_picked_paper", at(3, 9))]
     night = sleep({}, at(3, 22), [], journal)
-    assert view(night, at(3, 22, 1), [], journal, "mori")["symbol"] == "feather"
+    assert view(night, at(3, 22, 1), [], journal, "mori")["symbol"] == "paper"
     assert view(night, at(3, 22, 1), [], journal[1:], "mori") is None
 
 

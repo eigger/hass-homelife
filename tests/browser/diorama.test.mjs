@@ -3866,7 +3866,7 @@ test("panel and card show a sleeper's dream and its recall", async () => {
     await publish(1000, "sleep", "dream");
     const panel = page.locator("homelife-panel");
     await bubble("homelife-panel").waitFor();
-    assert.equal(await bubble("homelife-panel").getAttribute("aria-label"), "Mori의 잠결 꿈 · 눈");
+    assert.equal(await bubble("homelife-panel").getAttribute("aria-label"), "모리의 잠결 꿈 · 눈");
     assert.equal(await bubble("homelife-panel").getAttribute("data-phase"), "dream");
     assert.equal(await bubble("homelife-panel").evaluate((el) => el.getAnimations({ subtree: true }).length), 0);
     await panel.locator('.resident-portrait[data-resident-id="mori"]').click();
