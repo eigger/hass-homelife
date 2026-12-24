@@ -232,6 +232,7 @@ class RequestsMixin:
         )
         if mower_changed:
             self._reset_mower()
+            self._dismiss_visit_if_mowing(dt_util.utcnow().timestamp())
         if (
             mower_changed
             or previous.get("outdoor_pm25_entity") != cleaned["outdoor_pm25_entity"]

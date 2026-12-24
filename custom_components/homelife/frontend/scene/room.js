@@ -16,6 +16,7 @@ import { syncParcel } from "./parcel.js";
 import { syncWindowEvents } from "./window-events.js";
 import { syncRobotVacuums } from "./robot-vacuum.js";
 import { syncLawnMower } from "./lawn-mower.js";
+import { syncStrayCat } from "./stray-cat.js";
 import { alarmRinging, calendarBusy, doorbellRinging, mailWaiting } from "../notice-state.js";
 
 const CURB_H = 0.14;
@@ -665,6 +666,7 @@ export class SceneRoomMethods {
     this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
     syncRobotVacuums(this, world, room);
     syncLawnMower(this, world);
+    syncStrayCat(this, room);
     syncHazardMarkers(this, room);
 
     // Minimal bedroom simulation hooks (lamp + book) tied strictly to saved objects/state
@@ -1014,6 +1016,7 @@ export class SceneRoomMethods {
     // 3b. Robot vacuums: what the bound vacuum is doing decides how the body moves.
     syncRobotVacuums(this, world, room);
     syncLawnMower(this, world);
+    syncStrayCat(this, room);
 
     // 4. Binding indicator orbs
     const seenIndicators = new Set();

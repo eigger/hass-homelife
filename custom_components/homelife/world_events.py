@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from homeassistant.util import dt as dt_util
 
-from . import sofa_ball
+from . import sofa_ball, visitors
 from .paper import paper_sites
 from .parcel import parcel_sites
 
@@ -27,6 +27,7 @@ RULES = {
     "paper": (600, 600, 6 * 3600, 1),
     "rainbow": (300, 720, 0, 0.5),
     "ball": (300, 300, DAY, 0.1),
+    visitors.STRAY: (180, 420, visitors.STRAY_MINIMUM_GAP, None),
 }
 
 
@@ -82,6 +83,11 @@ class Opportunity:
             return False
         if self.kind in ("rainbow", "parcel"):
             return self.target == self.room
+        if self.kind == visitors.STRAY:
+            return any(
+                item.id == self.target and item.room_id == self.room
+                for item in visitors.yard_windows(home)
+            )
         if self.kind == "bird":
             item = home.openings.get(self.target)
             return bool(item and item.kind == "window" and item.room_id == self.room)
@@ -96,7 +102,7 @@ class Opportunity:
 
     @property
     def key(self):
-        if self.kind in ("parcel", "rainbow"):
+        if self.kind in ("parcel", "rainbow", visitors.STRAY):
             return self.kind
         return f"{self.kind}:{self.room if self.kind == 'paper' else self.target}"
 
@@ -117,6 +123,9 @@ class Scene:
     approaching: float | None = None
     opened: float | None = None
     ball: dict | None = None
+    # A returning visitor's visit: which one it is and how familiar it has become.
+    visit: int = 0
+    level: int = 0
 
     @property
     def cause(self):
@@ -126,6 +135,7 @@ class Scene:
             "rainbow": "weather_change",
             "ball": "play_ended",
             "paper": "window_opened",
+            visitors.STRAY: "daytime",
         }[self.kind]
 
     @property
@@ -145,6 +155,13 @@ class Scene:
             return False
         shortest, longest, _, _ = RULES[self.kind]
         if not _number(self.started):
+            return False
+        if self.kind == visitors.STRAY and not (
+            type(self.visit) is int
+            and 0 < self.visit <= visitors.MAX_COUNT
+            and type(self.level) is int
+            and 0 <= self.level <= len(visitors.FAMILIAR_AFTER)
+        ):
             return False
         phases = ("arrival", "active")
         if self.kind == "rainbow" and self.phase == "fading":
@@ -220,11 +237,16 @@ class WorldEvents:
     active: list[Scene] = field(default_factory=list)
     traces: list[dict] = field(default_factory=list)
     recent: dict[str, dict] = field(default_factory=dict)
+    # One small history per returning visitor (see visitors.py).
+    visitors: dict[str, dict] = field(default_factory=dict)
 
     def witness(self, scene, who, now):
         """Keep one confirmed sighting per resident, independent of props and roles."""
         if who in scene.witnesses:
             return
+        record = self.visitors.get(scene.kind)
+        if record and not scene.witnesses:
+            record["met"] = min(record["met"] + 1, record["visits"])
         scene.witnesses[who] = now
         self.recent[who] = {"id": scene.id, "kind": scene.kind, "at": now}
 
@@ -281,7 +303,7 @@ class WorldEvents:
             if trace["expires"] > now:
                 yield trace["expires"]
 
-    def _start(self, site, now, local, token):
+    def _start(self, site, now, local, token, identity=None):
         background = site.kind == "rainbow"
         if any((scene.kind == "rainbow") == background for scene in self.active):
             return
@@ -297,6 +319,18 @@ class WorldEvents:
             return
         seed = int(token[8:], 16)
         duration = low + seed % (high - low + 1)
+        known = {}
+        if site.kind == visitors.STRAY:
+            record = self.visitors.setdefault(
+                site.kind, {"visits": 0, "met": 0, "last": 0}
+            )
+            record["visits"] = min(record["visits"] + 1, visitors.MAX_COUNT)
+            record["last"] = now
+            known = {
+                "visit": record["visits"],
+                "level": visitors.familiarity(record["met"]),
+            }
+            seed = identity
         self.active.append(
             Scene(
                 token,
@@ -308,6 +342,7 @@ class WorldEvents:
                 now + duration,
                 seed,
                 ball=site.ball,
+                **known,
             )
         )
         if delay:
@@ -331,6 +366,7 @@ class WorldEvents:
         if self.day != day:
             self.day, self.count, self.rainbow = day, 0, False
         timed = set()
+        strays = []
         for site in sorted(
             sites, key=lambda s: (s.observed, s.kind, s.target, s.signal)
         ):
@@ -341,6 +377,9 @@ class WorldEvents:
                     site.kind == "bird" or 10 <= local.hour < 18
                 ) and self.cooldowns.get(site.key, 0) <= now:
                     timed.add((site.kind, site.room, site.target, tuple(site.offset)))
+                continue
+            if site.kind == visitors.STRAY:
+                strays.append(site)
                 continue
             if (
                 not site.signal
@@ -369,6 +408,17 @@ class WorldEvents:
         if timed and int(draw[:8], 16) < 0.1 * 2**32:
             site = Opportunity(*sorted(timed)[int(draw[8:], 16) % len(timed)])
             self._start(site, now, local, _digest(world_id, slot, site.key))
+        # A draw of its own, after the others, so theirs stay as they were.
+        draw = _digest(world_id, slot, visitors.STRAY)
+        if strays and int(draw[:8], 16) < visitors.STRAY_CHANCE * 2**32:
+            self._start(
+                strays[int(draw[8:], 16) % len(strays)],
+                now,
+                local,
+                draw,
+                # The same coat every time: it comes from the world and the key alone.
+                identity=int(_digest(world_id, visitors.STRAY)[:8], 16),
+            )
 
     def fade_rainbow(self, now):
         """Shorten the shared deadline once, including during arrival."""
@@ -536,7 +586,7 @@ class WorldEvents:
         for key, until in list(self.cooldowns.items()):
             kind, _, target = key.partition(":")
             if until <= now or not (
-                key == "parcel"
+                key in ("parcel", visitors.STRAY)
                 or kind == "bird"
                 and target in home.openings
                 or kind == "ball"
@@ -557,6 +607,7 @@ class WorldEvents:
             count = raw.get("count")
             state.count = count if type(count) is int and 0 <= count <= 3 else 0
             state.rainbow = raw.get("rainbow") is True
+        state.visitors = visitors.clean_visitors(raw.get("visitors"), now)
         until = raw.get("next_response")
         if _number(until) and now < until <= now + HALF_HOUR:
             state.next_response = until

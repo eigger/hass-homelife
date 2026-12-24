@@ -65,6 +65,10 @@ class MowerMixin:
         state = self.hass.states.get(entity_id) if entity_id else None
         return state.state if state and state.state in STATUSES else None
 
+    def _mower_working(self) -> bool:
+        """Whether it is moving about the lawn."""
+        return self._mower_status() in (MOWING, "returning")
+
     def _mower_view_data(self, now: float) -> dict[str, Any] | None:
         """What the yard is drawn from."""
         if not (status := self._mower_status()):

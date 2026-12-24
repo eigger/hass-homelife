@@ -322,6 +322,13 @@ export class ViewObjectMethods {
     }
     const feather = this.liveEntityTarget.type === "feather";
     this.entityBadgeEl.style.whiteSpace = feather ? "normal" : "";
+    if (this.liveEntityTarget.type === "stray") {
+      const visit = this.room?.events?.active?.find(({ id }) => id === this.liveEntityTarget.id);
+      if (!visit) this.liveEntityTarget = null;
+      else this.entityBadgeEl.textContent = this.copy.strayVisit.replace("{count}", String(visit.visit));
+      this.entityBadgeEl.hidden = !visit;
+      return;
+    }
     if (feather) {
       const trace = this.room?.events?.traces?.find(({ id }) => id === this.liveEntityTarget.id);
       if (!trace) {

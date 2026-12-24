@@ -53,7 +53,8 @@ class LooksMixin:
 
         Nobody is picked for a look that a newer evaluation would hide. Choosers and
         views are in order of priority: safety, plants, air, the memo board, the meter, the pets
-        at their feeder and litter box, then a pet watching the mower.
+        at their feeder and litter box, a visitor in the yard, then a pet watching the
+        mower.
         """
         for start in (
             self._start_looks,
@@ -65,21 +66,25 @@ class LooksMixin:
             self._start_mower_looks,
         ):
             start(plans, now)
-        views = (
-            self._hazard_view,
-            self._plant_view,
-            self._air_view,
-            self._memo_view,
-            self._meter_view,
-            self._pet_look_view,
-            self._mower_look_view,
-        )
+        # Who watches a visitor was chosen on the server clock (visitors.py).
+        views = (*self._earlier_views(), self._visitor_view, self._mower_look_view)
         for index, plan in enumerate(plans):
             shown = next(filter(None, (view(plan, now) for view in views)), None)
             # What only marks an ordinary plan goes on those with no look of their own.
             plans[index] = shown or self._air_hold_view(plan)
         # Last, around where everybody else is shown (SUN-01).
         self._show_sun_naps(plans, now)
+
+    def _earlier_views(self):
+        """The looks that are shown before a visitor's watcher, in order."""
+        return (
+            self._hazard_view,
+            self._plant_view,
+            self._air_view,
+            self._memo_view,
+            self._meter_view,
+            self._pet_look_view,
+        )
 
     def _taken_for_look(self, now: float) -> set[str]:
         """Who already has a look, so that no other one asks for them."""
@@ -93,6 +98,7 @@ class LooksMixin:
                 self._meter_looks,
                 self._pet_looks,
                 self._mower_looks,
+                self._visitor_looks,
             )
             for who, look in looks.items()
             if now < look["until"]

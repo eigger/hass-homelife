@@ -63,6 +63,7 @@ from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP, next_routine_wake
 from .signals import DOORBELL_WINDOW, parse_timestamp
 from .sunbathe import SunbatheMixin
+from .visitors import STRAY, VisitorsMixin
 from .water_heater import WaterHeaterMixin
 from .world_events import HALF_HOUR, Opportunity
 
@@ -122,6 +123,7 @@ class RoomRuntime(
     EnergyMixin,
     PetDeviceMixin,
     MowerMixin,
+    VisitorsMixin,
     SunbatheMixin,
     WaterHeaterMixin,
     LooksMixin,
@@ -532,6 +534,11 @@ class RoomRuntime(
         sites = self._event_opportunities(now)
         if balls:
             sites = balls + (sites or [])
+        if sites is not None and self._stray_may_come():
+            sites = sites + [
+                Opportunity(STRAY, window.room_id, window.id)
+                for window in self._stray_windows(plans)
+            ]
         if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
         if self.events.active:
@@ -562,6 +569,8 @@ class RoomRuntime(
                     event="resident_picked_paper",
                     detail=scene.id,
                 )
+        self._dismiss_visit_if_mowing(now)
+        self._watch_visitor(plans, now)
         self.conversations.tick(
             self.apartment, self.events, plans, turn.urgent, now, turn.offered
         )
@@ -652,6 +661,7 @@ class RoomRuntime(
             *self._energy_deadlines(now),
             *self._pet_device_deadlines(now),
             *self._mower_deadlines(now),
+            *self._visitor_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

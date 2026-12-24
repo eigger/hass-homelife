@@ -8264,3 +8264,87 @@ test("HA-14 a mower works the front lawn on panel and card, and a bath shows its
     await new Promise(done => server.close(done));
   }
 });
+
+test("STRAY-01 the stray cat visits the front lawn on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      window.strayViews = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    await page.waitForFunction(() => window.strayViews().every(r => r?.mowerYard));
+    const count = () => page.evaluate(() => window.strayViews().map(r => [r.houseRoot.children.length, r.animatedTails.length]));
+    const visit = (level, age = 60) => page.evaluate(([level, age]) => {
+      const state = window.fixture.state;
+      let window_ = (state.apartment.openings ??= []).find(o => o.id === "stray-window");
+      if (!window_) {
+        const space = state.apartment.spaces.reduce((a, b) => (b.y + b.height > a.y + a.height ? b : a));
+        window_ = { id: "stray-window", room_id: space.id, side: "south", offset: 0, kind: "window" };
+        state.apartment.openings.push(window_);
+      }
+      const now = state.event_time ?? Date.now() / 1000;
+      state.events = { traces: [], recent: {}, active: level === null ? [] : [{
+        id: `visit${level}`, kind: "stray", room: window_.room_id, target: window_.id, offset: [0, 0], seed: 7,
+        started: now - age, ends: now + 300, phase: "active", visit: 4, level, witnesses: {}, roles: {},
+      }] };
+      window.fixture.publish();
+    }, [level, age]);
+    await visit(null);
+    await page.waitForFunction(() => window.strayViews().every(r => r.openingGroups.has("stray-window")));
+    const before = await count();
+    const depths = [];
+    for (const level of [0, 1, 2]) {
+      await visit(level);
+      await page.waitForFunction(level => window.strayViews().every(r => r.strayCat?.level === level), level);
+      const shown = await page.evaluate(() => window.strayViews().map(r => {
+        r.render(80000, 0.2, false);
+        const cat = r.strayCat;
+        return { visible: cat.group.visible, z: cat.group.position.z, front: r.mowerYard.houseMaxZ, tails: r.animatedTails.filter(t => t.owner === cat.group).length };
+      }));
+      for (const view of shown) {
+        assert.ok(view.visible && view.z > view.front + 0.2 && view.tails === 1, JSON.stringify(view));
+      }
+      depths.push(shown[0].z);
+      if (process.env.STRAY_SHOT) {
+        const urls = await page.evaluate(() => window.strayViews().map(r => {
+          const target = r.strayCat.group.getWorldPosition(r.strayCat.group.position.clone());
+          const camera = r.camera.clone();
+          Object.assign(camera, { zoom: 1, near: 0.01, left: -0.9, right: 0.9, top: 0.72, bottom: -0.72 });
+          camera.position.copy(target).add(target.clone().set(0.7, 1.2, 1.8));
+          camera.lookAt(target);
+          camera.updateProjectionMatrix();
+          r.renderer.render(r.scene, camera);
+          const close = r.renderer.domElement.toDataURL("image/png");
+          r.render(80000, 0.2, false);
+          return [close, r.renderer.domElement.toDataURL("image/png")];
+        }));
+        const { writeFile } = await import("node:fs/promises");
+        for (const [view, list] of urls.entries()) for (const [i, url] of list.entries()) {
+          await writeFile(`${process.env.STRAY_SHOT}/${["panel", "card"][view]}-${level}-${["close", "home"][i]}.png`, Buffer.from(url.split(",")[1], "base64"));
+        }
+      }
+    }
+    assert.ok(depths[0] > depths[2], `closer when familiar: ${depths}`);
+    // A tap tells which visit this is.
+    const badge = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.liveEntityTarget = { type: "stray", id: "visit2" };
+      view.updateEntityBadge();
+      return view.entityBadgeEl.textContent;
+    });
+    assert.equal(badge, "길고양이 · 4번째 방문");
+    await visit(null);
+    await page.waitForFunction(() => window.strayViews().every(r => !r.strayCat));
+    assert.deepEqual(await count(), before);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
