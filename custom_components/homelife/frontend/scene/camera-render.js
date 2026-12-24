@@ -649,6 +649,7 @@ export class SceneCameraRenderMethods {
       if (spine) contactShadow.position.set(pelvis.position.x, contactShadow.position.y, pelvis.position.z);
     }
     updateGlows(this);
+    this.climate?.animate(now, animateMotion);
     this.renderer.render(this.scene, this.camera);
     drawOutline(this);
   }
@@ -660,6 +661,7 @@ export class SceneCameraRenderMethods {
     this.outlineMask?.dispose();
     this.outlineBox?.dispose();
     this._lastRoom = null;
+    this.setClimate?.(null);
     if (this.dirLight?.shadow?.map) {
       this.dirLight.shadow.map.dispose();
       this.dirLight.shadow.map = null;

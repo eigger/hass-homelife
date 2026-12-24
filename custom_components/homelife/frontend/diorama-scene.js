@@ -11,6 +11,7 @@ import { SceneCharacterMethods } from "./scene/characters.js";
 import { SceneRoomMethods } from "./scene/room.js";
 import { SceneInteractionMethods } from "./scene/interaction.js";
 import { SceneCameraRenderMethods } from "./scene/camera-render.js";
+import { SceneClimateMethods } from "./scene/climate-rugs.js";
 import { installMixin } from "./class-mixin.js";
 export { weatherScene } from "./scene/environment.js";
 
@@ -425,3 +426,4 @@ installMixin(Diorama3DRenderer.prototype, SceneCharacterMethods);
 installMixin(Diorama3DRenderer.prototype, SceneRoomMethods);
 installMixin(Diorama3DRenderer.prototype, SceneInteractionMethods);
 installMixin(Diorama3DRenderer.prototype, SceneCameraRenderMethods);
+installMixin(Diorama3DRenderer.prototype, SceneClimateMethods);
