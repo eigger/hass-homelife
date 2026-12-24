@@ -1118,6 +1118,9 @@ class Apartment:
         target_type, _, target_id = key.partition(":")
         if target_type == "furniture" and target_id in self.furniture:
             item = self.furniture[target_id]
+            # A feeder or litter box is never asked for anything (HA-13).
+            if item.kind in ("pet_feeder", "litter_box"):
+                return None
             entity_id = self.bindings.get(key)
             return (item.room_id, item.kind, entity_id) if entity_id else None
         if target_type == "opening" and target_id in self.openings:

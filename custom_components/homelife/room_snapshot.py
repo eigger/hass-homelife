@@ -35,6 +35,7 @@ from . import (
     memo,
     outings,
     pet_care,
+    pet_devices,
     pyeongsang,
     yutnori,
 )
@@ -60,6 +61,7 @@ from .appliances import (
     vacuum_phase,
 )
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
+from .device_roles import LINK_DOMAINS as SHOWN_ONLY
 from .diagnostic_behavior import Decision, checkpoint
 from .direct_play import throw_site
 from .hazards import is_hazard
@@ -1693,6 +1695,9 @@ class SnapshotMixin:
         floor heating: no cooling, fan or dry mode and no fan speeds) warms the floor
         instead of moving air.
         """
+        # A feeder or litter box (a "vacuum" one too) only shows its own look (HA-13).
+        if item.kind in pet_devices.LINK_DOMAINS:
+            return None
         # A leak or smoke sensor on an appliance says nothing about its running.
         if state.state in NO_REAL_STATE or is_hazard(state):
             return None
@@ -2689,8 +2694,15 @@ class SnapshotMixin:
                 default=None,
             )
 
-        feeding = pet_care.feeding_step(
-            dt_util.as_local(datetime.fromtimestamp(slot_base * MOVEMENT_SECONDS, UTC))
+        # A home with a real feeder that can tell has no pretend meals by the clock.
+        feeding = (
+            None
+            if self._real_feeder()
+            else pet_care.feeding_step(
+                dt_util.as_local(
+                    datetime.fromtimestamp(slot_base * MOVEMENT_SECONDS, UTC)
+                )
+            )
         )
         notices = self._notice_context(
             now, weather, local_day, local_clock.hour * 60 + local_clock.minute
@@ -3906,6 +3918,7 @@ class SnapshotMixin:
                     closed = {i.id for i in room_items if not self._dustbin_in_reach(i)}
                     if not _stars_out(hour, weather):
                         closed.add("telescope")
+                    closed |= self._busy_litter_boxes(room_items)
                     if not airing:
                         closed.add(jangdok.JARS)
                     if not _ice_cream_weather(
@@ -4064,6 +4077,7 @@ class SnapshotMixin:
                 and not (pinned or reaction or coping or climate_axis)
                 and not (urgent_sleep or urgent_food or urgent_fun)
             ):
+                busy_boxes = self._busy_litter_boxes(room_items)
                 offers = [pet_care.solo_step(member.kind, cat_phase)]
                 if feeding:
                     offers.insert(0, (pet_care.PET_FEEDER, feeding))
@@ -4072,7 +4086,9 @@ class SnapshotMixin:
                         (
                             item
                             for item in room_items
-                            if item.kind == kind and not seats.full(item, member.id)
+                            if item.kind == kind
+                            and item.id not in busy_boxes
+                            and not seats.full(item, member.id)
                         ),
                         None,
                     )
@@ -6378,7 +6394,9 @@ class SnapshotMixin:
                 enriched_bindings[key]["ringing"] = self._ringing(key, entity, now)
             if item and item.kind in ("fridge", WATER_PURIFIER):
                 enriched_bindings[key]["door_open"] = self._contact(key) is not None
-            if domain == "vacuum":
+            if domain == "vacuum" and not (
+                item and item.kind in pet_devices.LINK_DOMAINS
+            ):
                 # What the robot is doing, and how long ago that began (the scene places the
                 # robot along its path by it, so a reload shows about the same spot).
                 enriched_bindings[key]["vacuum_phase"] = (
@@ -6403,10 +6421,12 @@ class SnapshotMixin:
                     enriched_bindings[key]["changed_age"] = round(
                         max(0.0, now - changed), 1
                     )
-            if item and item.kind in energy.LINK_DOMAINS:
+            if item and item.kind in SHOWN_ONLY:
                 # Only what was understood: no raw state, unit or attribute.
                 enriched_bindings[key].update(
-                    self._energy_binding(item.id, now),
+                    self._energy_binding(item.id, now)
+                    if item.kind in energy.LINK_DOMAINS
+                    else self._pet_binding(item.id),
                     unit=None,
                     device_class=None,
                     brightness=None,

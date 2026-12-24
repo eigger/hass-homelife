@@ -8067,3 +8067,100 @@ test("people resting on a warm floor sit inside the room, apart and awake, on pa
     await new Promise((done) => server.close(done));
   }
 });
+
+test("HA-13 pets gather at a feeder that fed and a cat looks into its box, on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { pet_feeder: [14, 14], litter_box: [18, 14] });
+      window.pets13 = (rotation, active) => {
+        world.furniture = [
+          { id: "feeder", room_id: "home", kind: "pet_feeder", x: 30, y: 40 },
+          { id: "box", room_id: "home", kind: "litter_box", x: 70, y: 40 },
+        ];
+        world.rotations = { feeder: rotation, box: rotation };
+        const pet = (id, kind, furniture, seat, activity, x) => ({ id, name: id, kind, color: "#99cbe4", current_room_id: "home",
+          activity: active ? activity : "rest", x: active ? x : 50, y: active ? 40 : 75, furniture_id: active ? furniture : null,
+          furniture_kind: active ? (furniture === "feeder" ? "pet_feeder" : "litter_box") : null, seat_index: seat, player: { bond: 0, can_interact: true } });
+        world.residents = [pet("cat", "cat", "feeder", 0, "pet_gather", 30), pet("dog", "dog_husky", "feeder", 1, "pet_gather", 30),
+          pet("fox", "fox", "feeder", 2, "pet_gather", 30), pet("cat2", "cat", "box", null, "cat_inspect", 70)];
+        window.fixture.publish();
+      };
+      window.views13 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    for (const rotation of [0, 90, 180, 270]) {
+      await page.evaluate(rotation => window.pets13(rotation, false), rotation);
+      await page.evaluate(rotation => window.pets13(rotation, true), rotation);
+      await page.waitForFunction(() => window.views13().every(r => ["cat", "dog", "fox", "cat2"].every(id => {
+        const v = r?.residentGroups.get(id);
+        return v && v.activity === (id === "cat2" ? "cat_inspect" : "pet_gather") && v.furnitureId && !v.walk && !v.arrivalTurning && !v.arrivalPose;
+      })));
+      const seen = await page.evaluate(() => window.views13().map(r => {
+        r.viewerGreeting = null;
+        r.noticeViewer = () => true;
+        r.render(80000, 0.2, false);
+        const at = (node, v) => { node.updateWorldMatrix(true, true); return v ? node.localToWorld(v) : node.getWorldPosition(node.position.clone()); };
+        const feeder = r.furnitureGroups.get("feeder").group, box = r.furnitureGroups.get("box").group;
+        const food = feeder.userData.petCare.food;
+        const bowl = at(food);
+        const pets = ["cat", "dog", "fox"].map(id => {
+          const info = r.residentGroups.get(id), rig = info.group.userData.rig;
+          const head = at(rig.petPose.head);
+          return { social: rig.social, head: Math.hypot(head.x - bowl.x, head.z - bowl.z), x: info.group.position.x, z: info.group.position.z };
+        });
+        const cat = r.residentGroups.get("cat2"), rig = cat.group.userData.rig;
+        const head = box.worldToLocal(at(rig.petPose.head));
+        const edge = box.userData.residentSeats?.[1].z - 0.13;
+        return { pets, pouring: food.visible, social: rig.social, head: head.toArray(), edge };
+      }));
+      for (const view of seen) {
+        const context = JSON.stringify({ rotation, ...view });
+        assert.ok(view.pouring, context);
+        for (const pet of view.pets) assert.ok(pet.social === "gather" && pet.head > 0.04 && pet.head < 0.24, context);
+        for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) assert.ok(Math.hypot(view.pets[a].x - view.pets[b].x, view.pets[a].z - view.pets[b].z) > 0.3, context);
+        // The cat stands in front of the box with its nose just at the edge, never through the wall behind.
+        assert.equal(view.social, "inspect", context);
+        assert.ok(Math.abs(view.head[0]) < 0.08, context);
+      }
+      if (process.env.HA13_SHOT) {
+        const shots = await page.evaluate(() => window.views13().map(r => ["feeder", "box"].map(id => {
+          const group = r.furnitureGroups.get(id).group;
+          const target = group.getWorldPosition(group.position.clone());
+          target.y += 0.15;
+          const camera = r.camera.clone();
+          camera.zoom = 1; camera.near = 0.01;
+          const half = 0.75;
+          Object.assign(camera, { left: -half, right: half, top: half * 0.8, bottom: -half * 0.8 });
+          if (camera.isPerspectiveCamera) camera.fov = 30;
+          // From the side and well above, so no wall stands in the way at any rotation.
+          const side = group.position.clone().set(1, 0, 0.45).applyQuaternion(group.quaternion).normalize();
+          camera.position.copy(target).addScaledVector(side, 0.9);
+          camera.position.y += 2.4;
+          camera.lookAt(target);
+          camera.updateProjectionMatrix();
+          r.renderer.render(r.scene, camera);
+          return r.renderer.domElement.toDataURL("image/png");
+        })));
+        const { writeFile } = await import("node:fs/promises");
+        for (const [view, list] of shots.entries()) for (const [i, url] of list.entries()) {
+          await writeFile(`${process.env.HA13_SHOT}/${["panel", "card"][view]}-${["feeder", "box"][i]}-${rotation}.png`, Buffer.from(url.split(",")[1], "base64"));
+        }
+      }
+    }
+    await page.evaluate(() => window.pets13(0, false));
+    await page.waitForFunction(() => window.views13().every(r => ["cat", "cat2"].every(id => r.residentGroups.get(id)?.activity === "rest")
+      && !r.furnitureGroups.get("feeder").group.userData.petCare.food.visible));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

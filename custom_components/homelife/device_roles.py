@@ -4,7 +4,11 @@ from dataclasses import dataclass
 
 from homeassistant.helpers import entity_registry as er
 
-from .energy import LINK_DOMAINS
+from . import pet_devices
+from .energy import LINK_DOMAINS as ENERGY_DOMAINS
+
+# Objects that only show what their device says: what may be linked to each.
+LINK_DOMAINS = {**ENERGY_DOMAINS, **pet_devices.LINK_DOMAINS}
 
 MACHINES = {"washer", "dryer", "dishwasher"}
 COOKERS = {"oven", "microwave", "rice_cooker", "induction"}
@@ -25,6 +29,8 @@ ROLES = {
     "energy_meter": {"power"},
     "solar_panel": {"power"},
     "ev_charger": {"battery", "charging", "plug", "status"},
+    pet_devices.FEEDER: {"fed", "feeding", "food"},
+    pet_devices.LITTER: {"status", "cycle", "use", "waste"},
 }
 ROLES["washer"].add("door")
 CLASSES = {
@@ -144,7 +150,24 @@ def resolve(hass, apartment):
             # An energy object never even reads the rest of a device (a car's location).
             if domain not in LINK_DOMAINS.get(item.kind, (domain,)):
                 continue
-            if item.kind == "robot_vacuum":
+            if item.kind in pet_devices.LINK_DOMAINS:
+                # Judged by the registry alone: no sibling's state is even looked at.
+                cls = (
+                    other and (other.device_class or other.original_device_class)
+                ) or (
+                    eid == bound
+                    and (state := hass.states.get(eid))
+                    and state.attributes.get("device_class")
+                )
+                role = pet_devices.classify(
+                    domain,
+                    cls,
+                    other and other.translation_key,
+                    other.platform if other else "",
+                    item.kind,
+                    eid == bound,
+                )
+            elif item.kind == "robot_vacuum":
                 role = mop_role(other) if other and eid != bound else None
             else:
                 state = hass.states.get(eid)

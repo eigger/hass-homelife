@@ -656,6 +656,8 @@ export class SceneCharacterMethods {
         || (member.activity === "check_mail" && furniture?.kind === "mailbox")
         || (member.activity === "take_memo" && furniture?.kind === "memo_board")
         || (member.activity === "check_meter" && furniture?.kind === "energy_meter")
+        || (member.activity === "pet_gather" && furniture?.kind === "pet_feeder")
+        || (member.activity === "cat_inspect" && furniture?.kind === "litter_box")
         || (member.activity === "check_batteries" && furniture?.kind === "battery_box")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // The backend only knows the dock, so what depends on where the robot body is now is placed
@@ -691,7 +693,7 @@ export class SceneCharacterMethods {
           .find((point) => residentRoute(world, from, point, { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp })) ?? null;
         if (bodySpot) robotBody = pot;
       }
-      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
+      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;

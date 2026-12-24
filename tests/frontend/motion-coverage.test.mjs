@@ -67,7 +67,7 @@ const ELSEWHERE = {
   "the same activity as read": ["read_borrowed"],
 };
 // Only pets, or only the robot, do these.
-const OTHERS = /^(cat_|dog_|pet_(welcome|breeze|bask|groove|watch_tv|wave|pounce|nuzzle|bed|alert|care_|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;
+const OTHERS = /^(cat_|dog_|pet_(welcome|breeze|bask|groove|watch_tv|wave|pounce|nuzzle|bed|alert|care_|gather$|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;
 
 test("every named activity has a motion of its own, or is a known gap", () => {
   const calm = CALM.map((key) => key.replace(":", "_"));
