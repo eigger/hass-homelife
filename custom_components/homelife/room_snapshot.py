@@ -2268,8 +2268,9 @@ class SnapshotMixin:
         self._start_looks(plans, now)
         self._start_plant_looks(plans, now)
         self._start_air_looks(plans, now)
-        self._show_air_looks(plans, now)
+        # Plants are shown on the plans they were chosen from; air never covers them.
         self._show_plant_looks(plans, now)
+        self._show_air_looks(plans, now)
         self._show_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
         plans.extend(

@@ -460,6 +460,8 @@ class AirMixin:
     def _show_air_looks(self, plans: list[dict[str, Any]], now: float) -> None:
         """Replace, on screen only, what a stuffy person was shown doing."""
         for index, plan in enumerate(plans):
+            if plan["id"] in self._plant_looks:
+                continue
             member = self.apartment.residents[plan["id"]]
             look = self._air_looks.get(plan["id"])
             if (

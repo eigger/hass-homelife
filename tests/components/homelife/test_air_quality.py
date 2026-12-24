@@ -571,3 +571,87 @@ async def test_outdoor_sensor_setting(hass, entry, hass_ws_client):
     assert [c["entity_id"] for c in result["outdoor_pm25_candidates"]] == [OUTSIDE]
     assert (await send(None))["success"]
     assert entry.runtime_data.request_settings["outdoor_pm25_entity"] is None
+
+
+# ------------------------------------------------------- together with other looks
+
+
+SOIL = "sensor.soil"
+
+
+async def pot(hass, runtime, value, room="home"):
+    runtime.apartment.furniture["pot"] = Furniture("pot", room, "plant", 40, 40)
+    await soil(hass, value)
+    runtime.async_bind_object("furniture", "pot", SOIL)
+    await hass.async_block_till_done()
+
+
+async def soil(hass, value):
+    hass.states.async_set(
+        SOIL, str(value), {"device_class": "moisture", "unit_of_measurement": "%"}
+    )
+    await hass.async_block_till_done()
+
+
+def pinned_person(runtime):
+    with patch.object(apartment_module, "uuid4", return_value=uuid.UUID(int=7)):
+        return person(runtime)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "activity"),
+    [(50, 10, "check_soil"), (10, 40, "plant_cheer")],
+)
+async def test_a_plant_look_in_the_room_moved_to_is_shown(
+    hass, entry, clock, before, after, activity
+):
+    runtime = entry.runtime_data
+    who = pinned_person(runtime)
+    with picking(air.MOVE_FRESH):
+        await meter(hass, runtime, CO2_B, 600, room="kitchen")
+        await pot(hass, runtime, 50, room="kitchen")
+        await meter(hass, runtime, CO2, 2000)
+        await run(hass, clock, runtime, 300)
+        assert views(runtime)[who]["coping"]["kind"] == air.MOVE_FRESH
+        await soil(hass, before)
+        await soil(hass, after)
+        chosen = False
+        for _ in range(40):
+            view = views(runtime)[who]
+            if look := runtime._plant_looks.get(who):
+                chosen = chosen or look["activity"] == activity
+                assert view["activity"] == look["activity"]
+                assert view["furniture_id"] == "pot"
+            await _advance(hass, clock, 20)
+            refresh(runtime)
+    assert chosen
+
+
+@pytest.mark.parametrize("shown", ["stuffy", "fresh_air"])
+@pytest.mark.parametrize(("before", "after"), [(50, 10), (30, 45)])
+async def test_someone_minding_the_air_is_not_taken_for_a_plant(
+    hass, entry, clock, shown, before, after
+):
+    runtime = entry.runtime_data
+    who = pinned_person(runtime)
+    await pot(hass, runtime, before)
+    with picking(air.AIR_CLEAN if shown == "fresh_air" else air.REST):
+        if shown == "fresh_air":
+            runtime.apartment.furniture["clean"] = Furniture(
+                "clean", "home", "air_purifier", 60, 40
+            )
+            hass.states.async_set("fan.clean", "on")
+            runtime.async_bind_object("furniture", "clean", "fan.clean")
+            await meter(hass, runtime, PM, 80, "pm25")
+        else:
+            await meter(hass, runtime, CO2, 2000)
+    assert views(runtime)[who]["activity"] == shown
+    await soil(hass, after)
+    assert views(runtime)[who]["activity"] == shown
+    assert who not in runtime._plant_looks
+    assert not runtime._soil_checks
+    if after > before:
+        assert runtime._cheers  # still waiting for somebody free
+    # Once they are done with the air, the plant gets its turn.
+    seen = [view async for view in live(hass, clock, runtime, 200, step=20)]
+    assert any(view[who]["activity"] in ("check_soil", "plant_cheer") for view in seen)
