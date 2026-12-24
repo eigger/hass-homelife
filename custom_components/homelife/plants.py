@@ -21,6 +21,8 @@ from homeassistant.util import dt as dt_util
 from .const import SOIL_THRESHOLD_RANGE
 
 PLANT = "plant"
+# A linked planter box is only answered to in the yard (see yard_life.py).
+SOIL_KINDS = (PLANT, "planter_box")
 CHECK = "check_soil"
 CHEER = "plant_cheer"
 
@@ -41,12 +43,12 @@ CHECK_EVERY = 3600.0
 CHECK_LIMIT = 3  # per dry spell
 
 
-def linked_pots(apartment) -> frozenset[str]:
+def linked_pots(apartment, kinds=(PLANT,)) -> frozenset[str]:
     """Pots that stand for a real plant: anything at all is linked to them."""
     return frozenset(
         item.id
         for item in apartment.furniture.values()
-        if item.kind == PLANT and apartment.bindings.get(f"furniture:{item.id}")
+        if item.kind in kinds and apartment.bindings.get(f"furniture:{item.id}")
     )
 
 
@@ -82,7 +84,7 @@ class PlantsMixin:
     def _index_plants(self, now: float) -> None:
         """Follow the sensor of each linked pot. Called when links or roles change."""
         sensors = {}
-        for item_id in sorted(linked_pots(self.apartment)):
+        for item_id in sorted(linked_pots(self.apartment, SOIL_KINDS)):
             key = f"furniture:{item_id}"
             signal = self._roles.get(key, {}).get("moisture")
             entity_id = signal.entity_id if signal else self.apartment.bindings[key]
@@ -121,7 +123,7 @@ class PlantsMixin:
     def async_set_soil_threshold(self, item_id: str, threshold: int) -> None:
         """Choose how dry one pot may get before it shows it."""
         item = self.apartment.furniture.get(item_id)
-        if item is None or item.kind != PLANT:
+        if item is None or item.kind not in SOIL_KINDS:
             raise HomeAssistantError("invalid_furniture")
         low, high = SOIL_THRESHOLD_RANGE
         if type(threshold) is not int or not low <= threshold <= high:
@@ -210,6 +212,27 @@ class PlantsMixin:
             return "fine"
         return "parched" if value < threshold / 2 else "dry"
 
+    def _soil_due(self, item_id: str, now: float) -> str | None:
+        """What a linked pot asks of somebody right now, if anything."""
+        if now < self._cheers.get(self._plant_sensors[item_id], 0):
+            return CHEER
+        check = self._soil_checks.get(item_id, {"count": 0, "next": 0.0})
+        if (
+            check["count"] < CHECK_LIMIT
+            and now >= check["next"]
+            and self._soil_stage(item_id, now) in ("dry", "parched")
+        ):
+            return CHECK
+        return None
+
+    def _use_soil_due(self, item_id: str, activity: str, now: float) -> None:
+        """Count a cheer or a check that somebody has set out for."""
+        if activity == CHEER:
+            del self._cheers[self._plant_sensors[item_id]]
+            return
+        count = self._soil_checks.get(item_id, {}).get("count", 0)
+        self._soil_checks[item_id] = {"count": count + 1, "next": now + CHECK_EVERY}
+
     @callback
     def _start_plant_looks(self, plans: list[dict[str, Any]], now: float) -> None:
         """Send one person to each pot that has something to say.
@@ -230,19 +253,13 @@ class PlantsMixin:
         self._cheers = {key: at for key, at in self._cheers.items() if now < at}
         due = []
         yard = self.apartment.yard
-        for item_id, entity_id in self._plant_sensors.items():
-            # Nothing in the yard calls anybody from indoors (see yard.py).
-            if yard and self.apartment.furniture[item_id].room_id == yard.id:
+        for item_id in self._plant_sensors:
+            pot = self.apartment.furniture[item_id]
+            # Nothing in the yard calls anybody from indoors (see yard_life.py).
+            if pot.kind != PLANT or (yard and pot.room_id == yard.id):
                 continue
-            check = self._soil_checks.get(item_id, {"count": 0, "next": 0.0})
-            if entity_id in self._cheers:
-                due.append((item_id, CHEER))
-            elif (
-                stages[item_id] in ("dry", "parched")
-                and check["count"] < CHECK_LIMIT
-                and now >= check["next"]
-            ):
-                due.append((item_id, CHECK))
+            if activity := self._soil_due(item_id, now):
+                due.append((item_id, activity))
         if not due or self._welcome.active(now):
             return
         from .room_snapshot import _Seats
@@ -274,16 +291,8 @@ class PlantsMixin:
                 free, key=lambda p: (p["current_room_id"] != item.room_id, p["id"])
             )
             seats.take(item, plan["id"])
-            if activity == CHEER:
-                del self._cheers[entity_id]
-                seconds = CHEER_SECONDS
-            else:
-                count = self._soil_checks.get(item_id, {}).get("count", 0)
-                self._soil_checks[item_id] = {
-                    "count": count + 1,
-                    "next": now + CHECK_EVERY,
-                }
-                seconds = CHECK_SECONDS
+            self._use_soil_due(item_id, activity, now)
+            seconds = CHEER_SECONDS if activity == CHEER else CHECK_SECONDS
             self._plant_looks[plan["id"]] = {
                 "activity": activity,
                 "until": now + seconds,

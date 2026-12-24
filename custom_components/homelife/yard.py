@@ -19,7 +19,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from . import feelings, outings
+from . import creativity, feelings, outings
 from .activity import MOVEMENT_SECONDS
 from .const import PET_KINDS
 from .room_perception import normalize_sun
@@ -131,6 +131,11 @@ class YardMixin(YardLifeMixin):
             return False
         return self._yard_weather_fair()
 
+    def _yard_settled(self, now: float) -> bool:
+        """Whether it has been fair for long enough to go out."""
+        since = self._yard_fair_since
+        return since is not None and now - since >= SETTLE_SECONDS
+
     def _yard_may_stay(self, member, now: float) -> bool:
         """Nothing about this resident calls them back indoors."""
         return bool(
@@ -171,6 +176,8 @@ class YardMixin(YardLifeMixin):
         """End the visits that are over and maybe start one; plan ticks only."""
         yard = self.apartment.yard
         if yard is None:
+            for who in self._yard_visits:
+                self._stop_yard_garden(who, now)
             self._reset_yard()
             return
         fair = self._yard_open(now)
@@ -190,10 +197,13 @@ class YardMixin(YardLifeMixin):
                 or slot >= visit["until"]
                 or not self._yard_may_stay(member, now)
             ):
+                self._stop_yard_garden(who, now)
                 del self._yard_visits[who]
                 self._yard_rest[who] = now + REST_SECONDS
         self._advance_yard_tasks(yard, now, slot)
-        if not fair or now - self._yard_fair_since < SETTLE_SECONDS:
+        if fair:
+            self._start_yard_looks(yard, now, slot)
+        if not self._yard_settled(now):
             return
         # Who sets out is decided once a tick. The plan just made changes who is
         # idle, so a second look at the same moment (a read) would send more out.
@@ -275,20 +285,21 @@ class YardMixin(YardLifeMixin):
                 "furniture_kind": item.kind if item else None,
             }
             fields.update(self._yard_doing(who, visit, now))
-            views.append(
-                {
-                    **self._away_view(member, now),
-                    "current_room_id": visit["yard"],
-                    "away": False,
-                    "in_yard": True,
-                    **fields,
-                    "comfort": "cozy",
-                    "player": self._player_snapshot(
-                        member.player_last_at,
-                        member.player_reaction,
-                        member.player_reaction_until,
-                        now,
-                    ),
-                }
-            )
+            view = {
+                **self._away_view(member, now),
+                "current_room_id": visit["yard"],
+                "away": False,
+                "in_yard": True,
+                **fields,
+                "comfort": "cozy",
+                "player": self._player_snapshot(
+                    member.player_last_at,
+                    member.player_reaction,
+                    member.player_reaction_until,
+                    now,
+                ),
+            }
+            if view["activity"] == "create":
+                creativity.scene_view(self.apartment, view)
+            views.append(view)
         return views
