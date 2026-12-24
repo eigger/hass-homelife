@@ -1010,6 +1010,7 @@ def websocket_request_settings(hass, connection, msg) -> None:
         vol.Optional("room_occupancy"): bool,
         vol.Optional("sky_heading"): vol.In(("north", "east", "south", "west")),
         vol.Optional("welcome_home"): bool,
+        vol.Optional("event_props"): bool,
         vol.Optional("climate_min"): vol.All(strict_float, vol.Range(5, 35)),
         vol.Optional("climate_max"): vol.All(strict_float, vol.Range(5, 35)),
     }
@@ -1029,6 +1030,7 @@ def websocket_set_request_settings(hass, connection, msg) -> None:
             "room_occupancy",
             "sky_heading",
             "welcome_home",
+            "event_props",
             "climate_min",
             "climate_max",
         )

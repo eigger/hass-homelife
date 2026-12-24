@@ -752,6 +752,8 @@ class RoomRuntime(
         self.observation = None
         if self._stopped:
             return
+        # An edit comes first: a prop in its way is gone before anything is planned.
+        self._prune_event_props(now)
         self._advance_events(now)
         self.conversations.clean(self.apartment, now)
         if self.conversations.active:

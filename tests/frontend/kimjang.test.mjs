@@ -68,7 +68,7 @@ const at = (node, point = [0, 0, 0]) => node.localToWorld(new THREE.Vector3(...p
 
 test("both objects are in the catalog and every step and record has its words", () => {
   for (const kind of KIMJANG_KINDS) {
-    assert.ok(Object.values(OBJECT_CATEGORIES).some((kinds) => kinds.includes(kind)), kind);
+    assert.equal(Object.values(OBJECT_CATEGORIES).some((kinds) => kinds.includes(kind)), kind === "kimchi_fridge", kind);
     assert.ok(CATALOG.includes(`  ${kind}: '<`), `${kind} has an icon`);
   }
   const has = (key) => { for (const lang of ["en", "ko"]) assert.ok(messages[lang][key], `${lang} ${key}`); };

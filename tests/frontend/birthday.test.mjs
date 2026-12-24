@@ -69,7 +69,7 @@ const mouth = (rig) => at(rig.head, rig.head.userData.contacts.mouth);
 const shown = (list) => list.filter((one) => one.visible).length;
 
 test("the table is in the catalog and every step and record has its words", () => {
-  assert.ok(OBJECT_CATEGORIES.props.includes("dol_table"));
+  assert.ok(!Object.values(OBJECT_CATEGORIES).flat().includes("dol_table"), "it comes out by itself");
   assert.ok(CATALOG.includes("  dol_table: '<"));
   const has = (key) => { for (const lang of ["en", "ko"]) assert.ok(messages[lang][key], `${lang} ${key}`); };
   has("furniture_dol_table");

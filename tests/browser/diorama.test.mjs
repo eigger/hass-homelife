@@ -586,13 +586,16 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     const welcome = form.locator("[name=welcomeHome]");
     assert.equal(await welcome.isChecked(), false);
     await welcome.check();
+    const props = form.locator("[name=eventProps]");
+    assert.equal(await props.isChecked(), true);
+    await props.uncheck();
     await form.getByRole("button", { name: "Save request settings" }).click();
     await form.getByText("Request settings saved.").waitFor();
     assert.equal(await occupancy.isChecked(), true);
     assert.equal(await welcome.isChecked(), true);
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", outdoor_pm25_entity: null, lawn_mower_entity: null, room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", outdoor_pm25_entity: null, lawn_mower_entity: null, room_occupancy: true, welcome_home: true, event_props: false, climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();
@@ -3271,6 +3274,42 @@ test("a game of yut is thrown, moved, won and packed up in hanbok on panel and c
     await page.evaluate(() => window.show(null));
     await page.waitForFunction(() => window.both(({ friends, rigs, data }) => friends.every((friend) => !friend.sharedStep && !friend.sitting)
       && rigs.every((rig) => !rig.prop && rig.outfit === "coat") && data.pouch.visible && [...data.sticks, ...data.pieces.flat()].every((one) => one.visible)), null, { timeout: 8000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test("event props are laid out, used, never picked and put away on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    const kinds = { yut_mat: [40, 30], holiday_table: [42, 34], dol_table: [40, 34], gift_boxes: [40, 30], kimjang_mat: [34, 26] };
+    await page.evaluate((kinds) => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, kinds);
+      world.furniture = [];
+      window.lay = (names) => {
+        const spots = [[22, 25], [78, 25], [22, 75], [78, 75], [50, 50]];
+        world.event_props = names.map((kind) => ({ id: "event_prop_" + kind, kind, room_id: "home", ...Object.fromEntries(["x", "y"].map((axis, i) => [axis, spots[Object.keys(kinds).indexOf(kind)][i]])) }));
+        window.fixture.publish();
+      };
+      window.scenes = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    }, kinds);
+    await page.evaluate((names) => window.lay(names), Object.keys(kinds));
+    await page.waitForFunction((names) => window.scenes().every((renderer) => names.every((kind) => renderer.furnitureGroups.has("event_prop_" + kind))), Object.keys(kinds));
+    // Drawn, but nothing to select: not in the editable world and not under the pointer.
+    assert.ok(await page.evaluate(() => window.scenes().every((renderer) => !renderer.pickFurnitureTargets.length)));
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").diorama.world.furniture.length), 0);
+    await page.evaluate(() => window.lay([]));
+    await page.waitForFunction(() => window.scenes().every((renderer) => !renderer.furnitureGroups.size));
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

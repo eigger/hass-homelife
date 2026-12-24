@@ -303,6 +303,7 @@ export class ViewRequestMethods {
     form.elements.quietTo.value = settings.quiet_hours[1];
     form.elements.dailyLimit.value = settings.daily_limit;
     form.elements.welcomeHome.checked = settings.welcome_home === true;
+    form.elements.eventProps.checked = settings.event_props !== false;
     form.elements.roomOccupancy.checked = settings.room_occupancy === true;
     form.elements.climateMin.value = settings.climate_min;
     form.elements.climateMax.value = settings.climate_max;
@@ -380,7 +381,7 @@ export class ViewRequestMethods {
   async saveRequestSettings(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { quietFrom, quietTo, dailyLimit, presenceEntity, outdoorPm25Entity, lawnMowerEntity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity, outdoorPm25Entity, lawnMowerEntity, welcomeHome, roomOccupancy, eventProps, climateMin, climateMax } = event.currentTarget.elements;
     const done = await this.request("set_request_settings", {
       quiet_hours: [quietFrom.value, quietTo.value],
       daily_limit: Number(dailyLimit.value),
@@ -388,6 +389,7 @@ export class ViewRequestMethods {
       outdoor_pm25_entity: outdoorPm25Entity.value || null,
       lawn_mower_entity: lawnMowerEntity.value || null,
       welcome_home: welcomeHome.checked,
+      event_props: eventProps.checked,
       room_occupancy: roomOccupancy.checked,
       climate_min: Number(climateMin.value),
       climate_max: Number(climateMax.value),

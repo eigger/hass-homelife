@@ -10,6 +10,15 @@ export const YARD_Y = -0.13;
 export const FURNITURE_WALL_CLEARANCE = 0.10;
 export const PLACED_LAMP_DIAMETER = 0.21;
 
+// The room as it is drawn: the props laid out for an event stand among the furniture,
+// marked so that they cannot be picked. Editing keeps reading the saved furniture only.
+export function withEventProps(room) {
+  if (!room?.apartment?.event_props?.length) return room;
+  const { event_props: props, ...apartment } = room.apartment;
+  const furniture = [...(apartment.furniture ?? []), ...props.map((item) => ({ ...item, temporary: true }))];
+  return { ...room, apartment: { ...apartment, furniture } };
+}
+
 export function isFloorCovering(kind) {
   return kind === "rug" || kind === "runner_rug" || kind === "electric_blanket";
 }

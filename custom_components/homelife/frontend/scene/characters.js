@@ -35,7 +35,7 @@ import { residentPace, residentPhase, smoothProgress } from "./resident-animatio
 import { carryPoseBlend } from "./pose-blend.js";
 import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
-import { disposeObjectTree, wallCellOf } from "./shared.js";
+import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
@@ -447,6 +447,7 @@ export class SceneCharacterMethods {
   }
 
   setResidents(room, previousResidents = new Map()) {
+    room = withEventProps(room);
     this.sunNaps = sunNaps(room);
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
