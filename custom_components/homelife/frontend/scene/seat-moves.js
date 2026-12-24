@@ -97,7 +97,8 @@ export function placeOnMove(info, move, t, rest, origin) {
     info.gaitStrength = 0.7;
     info.gaitPhase = (info.gaitPhase ?? 0) + moved * 11;
   }
-  info.seatPose = { walk: walking ? true : null, sitting: move.sits && !walking, sleeping: false };
+  // The legs stretch out once one faces the way out, not while turning beside an arm.
+  info.seatPose = { walk: walking ? true : null, sitting: move.sits && !walking && round > 0.6, sleeping: false };
 }
 
 // A move under way, to carry it into another plan or a rebuilt model.
