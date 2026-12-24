@@ -589,7 +589,7 @@ class RoomRuntime(
             self.debug_clones.prune(when)
             try:
                 self.observation = (
-                    observe(self, now, plans, decisions)
+                    observe(self, now, plans + self._yard_views(now), decisions)
                     if decisions is not None
                     else None
                 )

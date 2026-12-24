@@ -2358,6 +2358,8 @@ class SnapshotMixin(YardMixin):
             for member in self.apartment.residents.values()
             if not outings.at_home(member, now)
         )
+        # Those in the yard too: nothing indoors may choose them or move them.
+        plans.extend(self._yard_views(now))
         return plans
 
     def _evaluate_residents(
@@ -2387,7 +2389,7 @@ class SnapshotMixin(YardMixin):
                 event_tick=event_tick,
                 decisions=decisions,
                 conversation_turn=conversation_turn,
-            ) + self._yard_views(now)
+            )
         finally:
             self._bound_cache = None
 

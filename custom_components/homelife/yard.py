@@ -139,9 +139,21 @@ class YardMixin:
         return bool(
             self._yard_may_stay(member, now)
             and member.id not in busy
+            and not self._yard_held_indoors(member.id, now)
             and not member.outing
             and member.planned_activity in outings.IDLE_PLANS
             and not (member.creative.goal and member.creative.goal.since_us is not None)
+        )
+
+    def _yard_held_indoors(self, who: str, now: float) -> bool:
+        """Whether something shown indoors has this resident right now."""
+        throw, welcome = self._throw, self._welcome
+        return bool(
+            who in self._taken_for_look(now)
+            or self._sun_naps.get(who, {}).get("at")
+            or (throw and now < throw["ends"] and throw["pet"] == who)
+            # Nobody sets out from a welcome before it is known who is in it.
+            or (welcome.active(now) and (welcome.cast is None or who in welcome.cast))
         )
 
     def _advance_yard(self, now: float) -> None:

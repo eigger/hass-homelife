@@ -7,7 +7,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.homelife import outings, room, yard
+from custom_components.homelife import energy, outings, room, yard
 from custom_components.homelife.apartment import Apartment, Furniture
 from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
 from custom_components.homelife.diagnostic_clone import DebugClones
@@ -326,3 +326,45 @@ async def test_reading_after_a_tick_sends_nobody_else_out(hass, monkeypatch):
         visits = dict(clock.runtime._yard_visits)
         clock.runtime.snapshot(clock.now)
         assert clock.runtime._yard_visits == visits
+
+
+def visit(clock, who):
+    clock.runtime._yard_visits[who] = {"yard": clock.out, "until": 10**9, "seat": None}
+
+
+async def test_nobody_in_the_yard_is_called_indoors_for_a_look(hass, monkeypatch):
+    monkeypatch.setattr(energy, "METER_WINDOWS", ((0, 1, 24 * 60),))
+    clock = Clock(hass, monkeypatch)
+    clock.home.furniture["meter"] = Furniture("meter", ROOM_ID, "energy_meter", 40, 10)
+    # The only one who reads a meter: the others here are not people.
+    who = clock.home.add_resident("Anna", "person_casual", ROOM_ID).id
+    member = clock.home.residents[who]
+    # A dim morning room would have them busy at the light switch instead.
+    member.preferences["light"] = 0.0
+    clock.rest()
+    visit(clock, who)
+    for _ in range(3):
+        view = clock.plans()[who]
+        assert view["in_yard"] and view["current_room_id"] == clock.out
+    # Nobody else could look, so the window is kept for later.
+    assert not clock.runtime._meter_used and not clock.runtime._meter_looks
+    del clock.runtime._yard_visits[who]
+    assert clock.plans()[who]["activity"] == "check_meter"
+
+
+@pytest.mark.parametrize("held", ["look", "sun_nap", "welcome", "ball"])
+async def test_nobody_sets_out_from_something_under_way(hass, monkeypatch, held):
+    clock = Clock(hass, monkeypatch)
+    who = clock.cat
+    until = clock.now + 10**6
+    if held == "look":
+        clock.runtime._pet_looks[who] = {"until": until}
+    elif held == "sun_nap":
+        clock.runtime._sun_naps[who] = {"at": (1.0, 1.0)}
+    elif held == "welcome":
+        clock.runtime._welcome.until = until
+        clock.runtime._welcome.cast = {who}
+    else:
+        clock.runtime._throw = {"pet": who, "ends": until}
+    member = clock.home.residents[who]
+    assert not clock.runtime._yard_free_to_go(member, clock.now, set())
