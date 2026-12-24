@@ -22,6 +22,8 @@ NON_HABIT_ACTIVITIES = frozenset(
         DRINK_ACTIVITY,
         "device_start",
         "safety_look",
+        "check_soil",
+        "plant_cheer",
         "cooking_done",
         "await_finish",
         "wait_cooking",

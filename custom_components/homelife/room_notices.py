@@ -253,7 +253,6 @@ class NoticesMixin:
         changed = self._update_hazards()
         if self._update_window_notices(now) or changed:
             self.store.async_delay_save(self._storage_data, 1)
-        self._start_looks(now)
 
     async def async_refresh_forecast_notice(self) -> None:
         """Announce rain tomorrow once for that date, from the shared forecast."""

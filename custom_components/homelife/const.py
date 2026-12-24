@@ -5,6 +5,8 @@ from enum import StrEnum
 DOMAIN = "homelife"
 TITLE = "HomeLife"
 MOVEMENT_SECONDS = 55
+# How dry a potted plant's soil may get, in percent (HA-07).
+SOIL_THRESHOLD_RANGE = (1, 95)
 SIGNAL_ROOM = f"{DOMAIN}_room"
 CONF_INTERACTIONS = "interactions"
 CONF_DIAGNOSTICS = "diagnostics"

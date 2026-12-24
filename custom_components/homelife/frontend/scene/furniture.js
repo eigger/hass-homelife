@@ -3,6 +3,7 @@ import { rgbToHex } from "./shared.js";
 import { addDoorLoad, buildBathtub, buildFurnitureModel } from "./furniture-models.js";
 import { getFurnitureGlbModel, getPropGlbModel, mountGlbToFurnitureGroup } from "./model-contract.js";
 import { syncPlanterPlants } from "./projects.js";
+import { applySoil } from "./plant-soil.js";
 
 // An optional turn from the normal working direction, including floor targets
 // (coffee machine, counter and fridge) that have no fixed resident anchor.
@@ -86,7 +87,9 @@ export class SceneFurnitureMethods {
     let liveTarget = null;
     if (kind === "plant") {
       g = this._addPottedPlant(parent, x, z, Math.min(1.1, Math.max(0.65, targetW * 1.6)), 0, ghost, false);
-      g.userData.contacts = { soil: [0, 0.21, 0] };
+      g.userData.contacts = { soil: [0, 0.21, 0], leaf: [0, 0.35, 0.06] };
+      g.userData.liveTarget = { kind: "plant_soil", setStage: (stage) => applySoil(this, g, stage) };
+      applySoil(this, g, binding?.soil_stage);
     } else {
       g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -378,6 +381,7 @@ export class SceneFurnitureMethods {
         ghost,
       });
       syncPlanterPlants(group);
+      if (group.userData.soilStage) applySoil(this, group, group.userData.soilStage);
     };
     const fail = () => {
       if (this._disposed) return;

@@ -171,6 +171,7 @@ export class ScenePropMethods {
       this._stdMat("#4e3929", 0.92)
     );
     soil.position.y = 0.202;
+    soil.userData.plantPart = "soil";
     g.add(soil);
 
     // Slender angled stems & multi-tiered botanical foliage blades
@@ -214,6 +215,7 @@ export class ScenePropMethods {
       leaf.position.set(lx, ly, lz);
       leaf.rotation.set(rx, ry, rz);
       leaf.castShadow = true;
+      leaf.userData.plantPart = "leaf";
       g.add(leaf);
     }
     parent.add(g);

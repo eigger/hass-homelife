@@ -219,6 +219,11 @@ export const dioramaLayout = `
                 <label><span data-diorama-text="objectCustomName"></span><input name="objectName" maxlength="40"></label>
                 <button type="submit" data-diorama-text="saveObjectName"></button>
               </form>
+              <form class="soil-threshold-form" hidden>
+                <label><span data-diorama-text="soilThreshold"></span><input type="number" name="threshold" min="1" max="95" step="1" required></label>
+                <button type="submit" data-diorama-text="saveSoilThreshold"></button>
+                <p data-diorama-text="soilThresholdHelp"></p>
+              </form>
               <form class="furniture-finish-form" hidden>
                 <strong data-diorama-text="furnitureFinish"></strong>
                 <label><span data-diorama-text="finishColor"></span><select name="color"></select></label>

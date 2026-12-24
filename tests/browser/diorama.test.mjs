@@ -7343,3 +7343,79 @@ test("HA-06 safety notices mark the room on panel and card, and a resident steps
     await new Promise(done => server.close(done));
   }
 });
+
+test("HA-07 a dry plant wilts on panel and card, one person checks its soil, and it perks up", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture = [{ id: "pot", room_id: "home", kind: "plant", x: 50, y: 40 }];
+      world.furniture_sizes.plant = [16, 16];
+      window.plant07 = (stage, activity) => {
+        world.bindings = { "furniture:pot": { entity_id: "sensor.soil", domain: "sensor", device_class: "moisture", unit: "%", state: "9", name: "soil", soil_stage: stage, soil_threshold: 20 } };
+        world.residents = [{ id: "a", name: "a", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
+          x: 50, y: activity === "rest" ? 75 : 54, furniture_id: activity === "rest" ? null : "pot", furniture_kind: activity === "rest" ? null : "plant", player: { bond: 0, can_interact: true } }];
+        window.fixture.publish();
+      };
+      window.views07 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.plant07("parched", "check_soil");
+    });
+    const arrived = (activity) => page.waitForFunction((activity) => window.views07().every(r => {
+      const v = r?.residentGroups.get("a");
+      return v?.activity === activity && !v.walk && !v.arrivalTurning && !v.arrivalPose
+        && r.furnitureGroups.get("pot")?.group.userData.glbVisual;
+    }), activity);
+    const read = () => page.evaluate(() => window.views07().map(r => {
+      r.viewerGreeting = null;
+      r.noticeViewer = () => true;
+      const info = r.residentGroups.get("a");
+      const rig = info.group.userData.rig;
+      // The gesture moves in beats: take its furthest reach and deepest head tilt over one cycle.
+      let reach = Infinity, head = 0, arm = 0;
+      const pot = r.furnitureGroups.get("pot").group;
+      const leaves = pot.getObjectByName("foliage_leaves");
+      const soil = pot.getObjectByName("soil-overlay");
+      pot.updateWorldMatrix(true, true);
+      const spot = pot.localToWorld(pot.position.clone().set(...pot.userData.contacts.soil));
+      const hand = rig.hands?.[1] ?? rig.handSockets?.[1] ?? rig.elbows[1];
+      for (let time = 80000; time < 86000; time += 200) {
+        r.render(time, 0.2, true);
+        info.group.updateWorldMatrix(true, true);
+        reach = Math.min(reach, hand.getWorldPosition(pot.position.clone()).distanceTo(spot));
+        head = Math.max(head, Math.abs(rig.head.rotation.z));
+        arm = Math.min(arm, rig.arms[1].rotation.x);
+      }
+      const toward = pot.position.clone().sub(info.group.position);
+      leaves.geometry.computeBoundingBox();
+      return { dist: info.group.position.distanceTo(pot.position), top: leaves.geometry.boundingBox.max.y, soil: Boolean(soil?.visible), arm, head, reach,
+        facing: Math.cos(info.group.rotation.y - Math.atan2(toward.x, toward.z)) };
+    }));
+    await arrived("check_soil");
+    const dry = await read();
+    for (const view of dry) {
+      assert.ok(view.soil && view.facing > 0.9 && view.arm < -0.6 && view.head > 0.1 && view.reach < 0.16, JSON.stringify(view));
+    }
+    if (process.env.HA07_SHOT) await page.screenshot({ path: process.env.HA07_SHOT, fullPage: true });
+    await page.evaluate(() => window.plant07("fine", "plant_cheer"));
+    await arrived("plant_cheer");
+    const fine = await read();
+    for (const [i, view] of fine.entries()) {
+      assert.ok(!view.soil && view.facing > 0.9 && view.top > dry[i].top + 0.05, JSON.stringify([dry[i], view]));
+    }
+    if (process.env.HA07_SHOT) await page.screenshot({ path: process.env.HA07_SHOT.replace(".png", "-cheer.png"), fullPage: true });
+    await page.evaluate(() => window.plant07(null, "rest"));
+    await arrived("rest");
+    for (const view of await read()) assert.ok(!view.soil && view.head < 0.1, JSON.stringify(view));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

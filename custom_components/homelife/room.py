@@ -40,6 +40,7 @@ from .family import FamilyMixin
 from .hazards import HazardsMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
+from .plants import PlantsMixin
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
 from .room_growth import GrowthMixin
@@ -107,6 +108,7 @@ class RoomRuntime(
     RequestsMixin,
     NoticesMixin,
     HazardsMixin,
+    PlantsMixin,
     RelationshipMixin,
     MemoryMixin,
 ):
@@ -148,6 +150,7 @@ class RoomRuntime(
         self._family_listener: Callable[[], None] | None = None
         self._light_listener: Callable[[], None] | None = None
         self._timer: Callable[[], None] | None = None
+        self._wake_at = 0.0  # when the pending timer fires
         self._command_running = False
 
     @callback
@@ -626,6 +629,9 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
+        for deadline in self._plant_deadlines(now):
+            if deadline > now:
+                wake_at = min(wake_at, deadline) if wake_at else deadline
         for look in self._looks.values():
             if (deadline := look["until"]) > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline
@@ -651,11 +657,21 @@ class RoomRuntime(
         midnight = datetime.combine(tomorrow, time.min, tzinfo=local.tzinfo).timestamp()
         wake_at = min(wake_at, midnight) if wake_at is not None else midnight
         if wake_at is not None:
-            self._timer = async_track_point_in_utc_time(
-                self.hass, self._tick, datetime.fromtimestamp(wake_at, UTC)
-            )
+            self._wake_by(wake_at)
         if _subscribers(self.hass):
             async_dispatcher_send(self.hass, SIGNAL_ROOM, self.snapshot(now))
+
+    @callback
+    def _wake_by(self, deadline: float) -> None:
+        """Tick no later than this, also for what began after the last scheduling."""
+        if self._stopped or (self._timer is not None and self._wake_at <= deadline):
+            return
+        if self._timer is not None:
+            self._timer()
+        self._wake_at = deadline
+        self._timer = async_track_point_in_utc_time(
+            self.hass, self._tick, datetime.fromtimestamp(deadline, UTC)
+        )
 
     @callback
     def _throttle_publish(self) -> None:

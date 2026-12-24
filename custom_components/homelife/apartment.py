@@ -16,6 +16,7 @@ from .const import (
     RESIDENT_ID,
     RESIDENT_KINDS,
     ROOM_ID,
+    SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
 
@@ -374,6 +375,9 @@ class Apartment:
     # Harvests and dishes waiting to be used (see creativity.py).
     pantry: dict[str, dict] = field(default_factory=dict)
 
+    # How dry each pot may get before it shows it (HA-07); no entry means the default.
+    soil_thresholds: dict[str, int] = field(default_factory=dict)
+
     @classmethod
     def _default_openings_for(cls, spaces: dict[str, Space]) -> dict[str, Opening]:
         candidates = (
@@ -471,6 +475,13 @@ class Apartment:
             if v in VALID_ROTATIONS and v != 0
         }
         labels = {str(k): str(v) for k, v in data.get("labels", {}).items() if v}
+        low, high = SOIL_THRESHOLD_RANGE
+        saved = data.get("soil_thresholds")
+        soil_thresholds = {
+            str(k): v
+            for k, v in (saved.items() if isinstance(saved, dict) else ())
+            if type(v) is int and low <= v <= high
+        }
         residents = {
             member.id: member
             for member in _restore_items(
@@ -498,6 +509,7 @@ class Apartment:
             residents,
             safety.clean_requestable(data.get("requestable")),
             cls._restore_bowls(data.get("bowls")),
+            soil_thresholds=soil_thresholds,
         )
         apartment._prune_invalid_openings()
         apartment._prune_invalid_bindings()
@@ -640,6 +652,7 @@ class Apartment:
             ],
             "bindings": dict(self.bindings),
             "rotations": dict(self.rotations),
+            "soil_thresholds": dict(self.soil_thresholds),
             "bowls": dict(self.bowls),
             "auto_display": self.auto_display,
             "works": {key: dict(work) for key, work in self.works.items()},
@@ -1138,6 +1151,12 @@ class Apartment:
             item_id: rot
             for item_id, rot in self.rotations.items()
             if item_id in self.furniture and rot in VALID_ROTATIONS and rot != 0
+        }
+        self.soil_thresholds = {
+            item_id: value
+            for item_id, value in self.soil_thresholds.items()
+            if (item := self.furniture.get(item_id)) is not None
+            and item.kind == "plant"
         }
         self.bowls = {
             item_id: level

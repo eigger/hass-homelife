@@ -204,6 +204,7 @@ class EditingMixin:
         self.apartment.requestable.pop(f"furniture:{item_id}", None)
         self.apartment.rotations.pop(item_id, None)
         self.apartment.bowls.pop(item_id, None)
+        self.apartment.soil_thresholds.pop(item_id, None)
         self.apartment.labels.pop(f"furniture:{item_id}", None)
         self._watch_light()
         now = dt_util.utcnow().timestamp()
@@ -321,6 +322,7 @@ class EditingMixin:
         else:
             del self.apartment.furniture[item_id]
             self.apartment.bowls.pop(item_id, None)
+            self.apartment.soil_thresholds.pop(item_id, None)
         key = f"furniture:{item_id}"
         previous_entity = self.apartment.bindings.get(key)
         self.apartment.rotations.pop(item_id, None)

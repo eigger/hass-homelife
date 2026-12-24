@@ -884,7 +884,9 @@ export class SceneRoomMethods {
         : this._roomIsLit(world, room, space);
       const lightColor = lightTint(binding, target.defaultColor || "#ffbe6f");
 
-      if (target.kind === "tv") {
+      if (target.kind === "plant_soil") {
+        target.setStage(binding?.soil_stage);
+      } else if (target.kind === "tv") {
         const tvActive = Boolean(binding && ["on", "playing", "paused"].includes(binding.state));
         target.screenMat.color.set(tvActive ? "#356c9c" : "#1c2430");
         target.screenMat.emissive.set(tvActive ? "#5aa4e6" : effectiveLit ? "#2c4664" : "#000000");
