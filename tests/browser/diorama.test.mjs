@@ -7816,3 +7816,114 @@ test("HA-11 the memo board hangs notes and one person takes one, on any of the f
     await new Promise(done => server.close(done));
   }
 });
+
+test("people resting on a warm floor sit inside the room, apart and awake, on panel and card", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 720, height: 540 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1")
+      && document.querySelector("homelife-card").renderer?.residentGroups.has("cat1"));
+    await page.evaluate(async () => {
+      const THREE = await import("/vendor/three.module.min.js");
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { thermostat: [12, 4], rug: [40, 30], closet: [40, 90] });
+      window.views = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.stage = ({ width = 3, height = 3, furniture, rotation = 0, residents }) => {
+        Object.assign(world.spaces[0], { width, height });
+        // The neighbouring room and the door to it follow the wall.
+        world.spaces[1].x = width;
+        world.doors = [{ rooms: ["home", "kitchen"], x: width, y: Math.min(1.5, height / 2), axis: "vertical" }];
+        world.furniture = furniture.map((item) => ({ room_id: "home", ...item }));
+        world.rotations = { [furniture[0]?.id]: rotation };
+        world.residents = residents.map(([id, kind, activity, x, y]) => ({ id, name: id, kind, activity, x, y, color: "#99cbe4",
+          current_room_id: "home", furniture_id: furniture[0]?.id ?? null, furniture_kind: furniture[0]?.kind ?? null,
+          player: { bond: 0, can_interact: true } }));
+        window.fixture.publish();
+      };
+      // What the bodies cover on the plan, how they are posed, and their eyes.
+      window.measure = (renderer, ids) => ids.map((id) => {
+        const info = renderer.residentGroups.get(id), box = new THREE.Box3(), part = new THREE.Box3();
+        info.group.updateMatrixWorld(true);
+        info.group.traverseVisible((node) => {
+          if (node.isMesh && node.material.visible !== false && !node.userData.floorShadow) box.union(part.setFromObject(node, true));
+        });
+        const rig = info.group.userData.rig, { cx, cz } = renderer.worldOrigin;
+        return { id, x0: box.min.x + cx, x1: box.max.x + cx, z0: box.min.z + cz, z1: box.max.z + cz, bottom: box.min.y,
+          sitting: info.sitting, sleeping: info.sleeping, activity: info.activity,
+          legs: rig.legs.map((leg) => leg.rotation.x), eyes: (rig.eyes ?? []).map((eye) => eye.mesh.scale.y / (eye.baseScaleY ?? 1)),
+          at: [info.group.position.x + cx, info.group.position.z + cz] };
+      });
+    });
+    const people = (n, x, y, activity = "warm_floor") => Array.from({ length: n }, (_, i) => [`p${i}`, i % 2 ? "person_senior" : "person_casual", activity, x, y]);
+    const thermostat = (x, y) => [{ id: "boiler", kind: "thermostat", x, y }];
+    const cases = {
+      north: { furniture: thermostat(50, 8), residents: people(3, 50, 22) },
+      south: { furniture: thermostat(50, 92), rotation: 180, residents: people(2, 50, 84) },
+      west: { furniture: thermostat(8, 50), rotation: 90, residents: people(2, 8, 64) },
+      // The door to the next room is in this wall.
+      door: { furniture: thermostat(92, 75), rotation: 270, residents: people(2, 92, 58) },
+      narrow: { width: 1, furniture: thermostat(50, 8), residents: people(3, 50, 22) },
+      rug: { furniture: [{ id: "rug", kind: "rug", x: 50, y: 60 }], residents: people(2, 50, 60) },
+      // Nowhere to sit beside the door and the long closet: stands on what floor is left.
+      crowded: { width: 1, height: 1, furniture: [{ id: "closet", kind: "closet", x: 10, y: 50 }], residents: people(1, 75, 50) },
+      nap: { furniture: thermostat(50, 8), residents: people(2, 50, 14, "nap") },
+      pets: { furniture: thermostat(50, 8), residents: [["c", "cat", "pet_bask", 50, 22], ["f", "fox", "pet_bask", 50, 22]] },
+    };
+    for (const [name, scene] of Object.entries(cases)) {
+      const ids = scene.residents.map(([id]) => id);
+      // An empty room first, so nobody stays where the case before left them.
+      await page.evaluate((scene) => window.stage({ ...scene, residents: [] }), scene);
+      await page.waitForFunction(() => window.views().every((r) => r.residentGroups.size === 0 && !r.fadingResidents?.length));
+      await page.evaluate((scene) => window.stage(scene), scene);
+      const settledAll = () => page.waitForFunction((ids) => window.views().every((r) => ids.every((id) => {
+        const v = r.residentGroups.get(id);
+        return v && !v.walk && !v.arrivalTurning && !v.arrivalPose && (v.appearing ?? 1) >= 1;
+      })), ids);
+      await settledAll();
+      const views = await page.evaluate((ids) => window.views().map((r) => {
+        r.viewerGreeting = null;
+        r.noticeViewer = () => true;
+        r.render(90000, 0.2, true);
+        return window.measure(r, ids);
+      }), ids);
+      if (process.env.WARM_SHOT) await page.screenshot({ path: process.env.WARM_SHOT.replace(".png", `-${name}.png`), fullPage: true });
+      const width = scene.width ?? 3, height = scene.height ?? 3;
+      for (const bodies of views) {
+        for (const [index, body] of bodies.entries()) {
+          const context = `${name} ${JSON.stringify(body)}`;
+          // Inside the walls, which reach 0.07 into the room from its edges.
+          if (name !== "crowded") assert.ok(body.x0 > 0.06 && body.x1 < width - 0.06 && body.z0 > 0.06 && body.z1 < height - 0.06, context);
+          if (name === "nap") {
+            assert.ok(body.sleeping && body.eyes.every((open) => open < 0.2), context);
+          } else if (name === "crowded") {
+            assert.ok(!body.sleeping && !body.sitting && body.eyes.every((open) => open > 0.9), context);
+          } else if (name !== "pets") {
+            assert.ok(body.sitting && !body.sleeping && body.activity === "warm_floor", context);
+            assert.ok(body.eyes.length && body.eyes.every((open) => open > 0.9), context);
+            assert.ok(body.legs.every((leg) => leg < -1.4) && Math.abs(body.bottom - 0.02) < 0.01, context);
+          }
+          for (const other of bodies.slice(index + 1)) {
+            // Napping bodies lie side by side; their boxes must not cross either.
+            assert.ok(body.x1 <= other.x0 || other.x1 <= body.x0 || body.z1 <= other.z0 || other.z1 <= body.z0,
+              `${context} ${JSON.stringify(other)}`);
+          }
+        }
+      }
+      // A later snapshot with the same plan moves nobody, nor does a nudge of where the server has them.
+      if (name === "north") {
+        await page.evaluate((scene) => window.stage({ ...scene, residents: scene.residents.map(([id, kind, activity, x]) => [id, kind, activity, x, 26]) }), scene);
+        await settledAll();
+        const after = await page.evaluate((ids) => window.views().map((r) => window.measure(r, ids).map((body) => body.at)), ids);
+        assert.deepEqual(after, views.map((bodies) => bodies.map((body) => body.at)));
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});

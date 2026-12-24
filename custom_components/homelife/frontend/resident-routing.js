@@ -91,9 +91,10 @@ export function finishRoute(world, path, goal, { furnitureId, raised }) {
   return [...path, { x: from.x + dx * along, y: from.y + dy * along, roomId: goal.roomId }];
 }
 
-// Route to safe floor positions. A furniture pose is applied after arriving at
-// the edge of that piece, so the walking animation never enters its footprint.
-export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp, reserved = [], blockers = [] } = {}) {
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// The free floor of every room as a grid of walkable nodes.
+function floorGraph(world, { radius, lamp, blockers = [] }) {
   const inset = WALL_T / 2 + radius + 0.02;
   const rooms = new Map();
   const furniture = furnitureIncludingPlacedLamp(world, lamp);
@@ -137,52 +138,35 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
     }
     rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains });
   }
+  return rooms;
+}
 
-  const destinationRoom = rooms.get(goal.roomId);
-  if (!destinationRoom) return null;
-  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const connect = (graph, point, ignoredId, preferred, strict = false) => {
-    if (strict) {
-      if (!preferred || !graph.contains(preferred) || !graph.clear(preferred) || !graph.clear(point, preferred, ignoredId)) return null;
-      const portal = connect(graph, { ...preferred, roomId: point.roomId });
-      if (!portal) return null;
-      const endpoint = { ...point, pose: true, links: [{ node: portal }] };
-      portal.links.push({ node: endpoint });
-      return endpoint;
-    }
-    const reach = ignoredId ? 1.25 : STEP * 2;
-    let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
-    // Furniture used from one side is entered from that side when a floor node is there.
-    const front = preferred ? nearby.filter((node) => distance(node, preferred) <= 0.5) : [];
-    if (front.length) nearby = front;
-    if (!nearby.length) return null;
-    const endpoint = { ...point, pose: Boolean(ignoredId), links: [] };
-    for (const node of nearby) {
-      node.links.push({ node: endpoint });
-      endpoint.links.push({ node });
-    }
+const connect = (graph, point, ignoredId, preferred, strict = false) => {
+  if (strict) {
+    if (!preferred || !graph.contains(preferred) || !graph.clear(preferred) || !graph.clear(point, preferred, ignoredId)) return null;
+    const portal = connect(graph, { ...preferred, roomId: point.roomId });
+    if (!portal) return null;
+    const endpoint = { ...point, pose: true, links: [{ node: portal }] };
+    portal.links.push({ node: endpoint });
     return endpoint;
-  };
-  // Destinations remain reserved while their owners are still walking.
-  // They do not block corridors until the owner actually reaches them.
-  const available = (p) => !reserved.some((peer) => crossesResident(p, p, peer, radius));
-  const closest = (graph, point) => graph.nodes.reduce((best, node) =>
-    available(node) && (!best || distance(node, point) < distance(best, point)) ? node : best, null);
-  const pointIsClear = available(goal) && destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
-  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach, strictApproach);
-  if (goalFurnitureId && !destination) return null;
-  const target = destination || closest(destinationRoom, goal);
-  if (!target) return null;
-
-  const asPoint = ({ x, y, roomId }) => ({ x, y, roomId });
-  if (!start) return [asPoint(target)];
-  const sourceRoom = rooms.get(start.roomId);
-  if (!sourceRoom) return null;
-  if (!start.furnitureId && !goalFurnitureId && start.roomId === target.roomId
-      && sourceRoom.contains(start) && sourceRoom.clear(start, target)) {
-    return distance(start, target) < 0.001 ? [asPoint(target)] : [asPoint(start), asPoint(target)];
   }
+  const reach = ignoredId ? 1.25 : STEP * 2;
+  let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
+  // Furniture used from one side is entered from that side when a floor node is there.
+  const front = preferred ? nearby.filter((node) => distance(node, preferred) <= 0.5) : [];
+  if (front.length) nearby = front;
+  if (!nearby.length) return null;
+  const endpoint = { ...point, pose: Boolean(ignoredId), links: [] };
+  for (const node of nearby) {
+    node.links.push({ node: endpoint });
+    endpoint.links.push({ node });
+  }
+  return endpoint;
+};
 
+// Join the rooms of ``floor`` by their doors, for a walk that begins at ``start``.
+function linkDoors(world, rooms, start, radius) {
+  const inset = WALL_T / 2 + radius + 0.02;
   const doors = roomDoors(world, [...rooms.values()].map(({ room }) => room));
   for (const door of doors) {
     if (door.rooms?.length !== 2 || radius + 0.02 >= DOOR_HALF_WIDTH) continue;
@@ -226,10 +210,45 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
       if (start.roomId === b.room.id) b.doorStart = exitNode;
     }
   }
+}
 
-  const source = sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
-    ? connect(sourceRoom, start, start.furnitureId, departure, strictDeparture)
+// Where the walk from ``start`` enters the grid.
+function sourceNode(sourceRoom, start, departure, strict = false) {
+  return sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
+    ? connect(sourceRoom, start, start.furnitureId, departure, strict)
     : sourceRoom.doorStart;
+}
+
+// Route to safe floor positions. A furniture pose is applied after arriving at
+// the edge of that piece, so the walking animation never enters its footprint.
+export function residentRoute(world, start, goal, { radius = 0.22, goalFurnitureId, approach, departure, strictApproach = false, strictDeparture = false, lamp, reserved = [], blockers = [] } = {}) {
+  const rooms = floorGraph(world, { radius, lamp, blockers });
+
+  const destinationRoom = rooms.get(goal.roomId);
+  if (!destinationRoom) return null;
+  // Destinations remain reserved while their owners are still walking.
+  // They do not block corridors until the owner actually reaches them.
+  const available = (p) => !reserved.some((peer) => crossesResident(p, p, peer, radius));
+  const closest = (graph, point) => graph.nodes.reduce((best, node) =>
+    available(node) && (!best || distance(node, point) < distance(best, point)) ? node : best, null);
+  const pointIsClear = available(goal) && destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
+  const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach, strictApproach);
+  if (goalFurnitureId && !destination) return null;
+  const target = destination || closest(destinationRoom, goal);
+  if (!target) return null;
+
+  const asPoint = ({ x, y, roomId }) => ({ x, y, roomId });
+  if (!start) return [asPoint(target)];
+  const sourceRoom = rooms.get(start.roomId);
+  if (!sourceRoom) return null;
+  if (!start.furnitureId && !goalFurnitureId && start.roomId === target.roomId
+      && sourceRoom.contains(start) && sourceRoom.clear(start, target)) {
+    return distance(start, target) < 0.001 ? [asPoint(target)] : [asPoint(start), asPoint(target)];
+  }
+
+  linkDoors(world, rooms, start, radius);
+
+  const source = sourceNode(sourceRoom, start, departure, strictDeparture);
   if (!source) return null;
   const open = [{ node: source, score: distance(source, target) }];
   const cost = new Map([[source, 0]]);
@@ -264,4 +283,45 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
     }
   }
   return null;
+}
+
+/**
+ * Whether a walk from ``start`` can end at each of many points, searched out once: the same answer as
+ * residentRoute for a free spot, without a search for every point.
+ */
+export function walkableFrom(world, start, { radius = 0.22, lamp } = {}) {
+  const rooms = floorGraph(world, { radius, lamp });
+  const sourceRoom = rooms.get(start.roomId);
+  if (!sourceRoom) return () => false;
+  linkDoors(world, rooms, start, radius);
+  const source = sourceNode(sourceRoom, start);
+  const reached = new Set(source ? [source] : []);
+  // A set takes in what is added while it is being walked through.
+  for (const node of reached) for (const link of node.links) reached.add(link.node);
+  // Reached nodes by room and by cell of the reach to a point, so a point looks only nearby.
+  const cell = STEP * 2;
+  const near = new Map();
+  for (const node of reached) {
+    const key = `${node.roomId}:${Math.floor(node.x / cell)}:${Math.floor(node.y / cell)}`;
+    if (!near.has(key)) near.set(key, []);
+    near.get(key).push(node);
+  }
+  return (point) => {
+    const room = rooms.get(point.roomId);
+    if (!source || !room) return false;
+    const straight = (end) => !start.furnitureId && room === sourceRoom && room.contains(start) && room.clear(start, end);
+    // Just outside the walkable floor the walk ends at the nearest node, which may be as good as there.
+    if (!room.contains(point) || !room.clear(point)) {
+      const node = room.nodes.reduce((best, next) => (!best || distance(next, point) < distance(best, point) ? next : best), null);
+      return Boolean(node) && distance(node, point) < 0.02 && (reached.has(node) || straight(node));
+    }
+    if (straight(point)) return true;
+    const x = Math.floor(point.x / cell), y = Math.floor(point.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        if (near.get(`${point.roomId}:${x + dx}:${y + dy}`)?.some((node) => distance(node, point) <= cell && room.clear(point, node))) return true;
+      }
+    }
+    return false;
+  };
 }

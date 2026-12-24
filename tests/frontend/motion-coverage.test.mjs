@@ -49,14 +49,14 @@ const MOVES = 0.25;
 // Known gaps and the item of docs/RESIDENT-ACTION-DESIGN.md that closes each one.
 const GAPS = {};
 // Poses of their own that move only a little.
-const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar"];
+const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar", "warm_floor"];
 // Motions this bare person cannot show: they need a partner, a seat, a station, a book or the scene.
 const ELSEWHERE = {
   "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke", "pet_brush", "pet_clip_leash"],
   "a leash in the hand (pet-care.test.mjs)": ["pet_show_leash"],
   "a board and its box (play-motion.test.mjs)": ["shared_pack"],
   "a seat (seat-motion.js, below)": ["sit"],
-  "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "warm_floor", "shared_pyeongsang_nap", "shared_hammock_sway", "shared_hammock_nap"],
+  "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "shared_pyeongsang_nap", "shared_hammock_sway", "shared_hammock_nap"],
   "a dish or a station (work-motion.js, meal-motion.js)": ["meal_induction", "meal_rice_cooker", "meal_oven", "meal_toaster", "meal_microwave", "meal_fruit_basket", "meal_eat", "meal_kimchi", "meal_kimchi_fridge", "wash_dishes"],
   "an easel (characters.js)": ["create"],
   "the tool stand (leisure-effects.js)": ["household_take_tool"],

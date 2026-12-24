@@ -28,6 +28,7 @@ import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
 import { crossesResident, finishRoute, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
+import { floorSpot, footprint, insideWalls, overlaps } from "../resident-floor-spot.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase, smoothProgress } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
@@ -350,7 +351,7 @@ function buildQuilt(ctx, built) {
 }
 
 export class SceneCharacterMethods {
-  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null) {
+  _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null, floorSit = false) {
     const g = new THREE.Group();
     const isPet = PET_KINDS.has(kind);
     const sleepTilt = sleeping && !isPet ? (kind.startsWith("person_") ? HUMAN_SLEEP_TILT : -Math.PI / 2) : 0;
@@ -361,7 +362,7 @@ export class SceneCharacterMethods {
     g.rotation.order = "YXZ";
     g.rotation.x = sleepTilt;
     let contactShadow;
-    if (!sitting && !sleeping) {
+    if (floorSit || (!sitting && !sleeping)) {
       contactShadow = this._addShadowBlob(g, isPet ? 0.28 : 0.34, isPet ? 0.28 : 0.34, 0, 0, 0.72, 0);
     }
 
@@ -418,6 +419,15 @@ export class SceneCharacterMethods {
       sleepBaseY = -bounds.min.y;
       baseY = 0.02 + sleepBaseY;
       centeredSleepZ = -(bounds.min.z + bounds.max.z) / 2;
+    } else if (floorSit) {
+      // Sitting on the floor itself, not on a seat: the lowest point of the legs rests on it.
+      const bounds = new THREE.Box3(), part = new THREE.Box3();
+      g.updateMatrixWorld(true);
+      g.traverseVisible((node) => {
+        if (node.isMesh && !node.userData.floorShadow) bounds.union(part.setFromObject(node, true));
+      });
+      baseY = 0.02 - bounds.min.y;
+      contactShadow.position.y = (0.022 - baseY) / baseScale;
     } else if (sitting && !isPet) {
       const hip = g.userData.rig.legs[0];
       baseY -= (hip ? heightIn(hip, g) : 0) * baseScale;
@@ -568,7 +578,7 @@ export class SceneCharacterMethods {
       // The nap on the bench or in the hammock is only one to look at: the server plans it as rest.
       const benchNap = (member.shared_step === "pyeongsang_nap" && furniture?.kind === "pyeongsang")
         || (["hammock_sway", "hammock_nap"].includes(member.shared_step) && furniture?.kind === HAMMOCK);
-      const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "watch_game", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
+      let sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "watch_game", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).
@@ -577,12 +587,33 @@ export class SceneCharacterMethods {
       let onBall = furniture?.kind === "pet_ball" && Boolean(member.ball_step);
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
-      // Lying on a warm floor (a person stretched out, a pet curled up) is the resting pose on the floor.
-      const sleeping = benchNap || (["sleep", "nap", "warm_floor", "charge"].includes(member.activity) || (furniture?.kind === "dog_cushion" && !member.pet_step) || (furniture?.kind === "cardboard_box" && member.cat_prop_step === "hide")) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      const sleeping = benchNap || (["sleep", "nap", "charge"].includes(member.activity) || (member.activity === "warm_floor" && PET_KINDS.has(member.kind)) || (furniture?.kind === "dog_cushion" && !member.pet_step) || (furniture?.kind === "cardboard_box" && member.cat_prop_step === "hide")) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
-      let built = change.kind === "move" ? existing
-        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member));
+      // Resting on a heated floor, one sits down where the whole body fits; a pet basking on it too.
+      const resting = member.activity === "warm_floor" && !PET_KINDS.has(member.kind) ? "sit"
+        : (member.activity === "pet_bask" && member.furniture_kind !== "heater") || (member.activity === "warm_floor" && sleeping) ? "bask" : null;
+      const floorPeers = () => [...this.residentGroups].filter(([key, peer]) => key !== change.id && !pending.has(key) && peer.floorBody)
+        .flatMap(([, peer]) => peer.floorBody);
+      let spot = null;
+      if (resting) {
+        const centre = { x: space.x + space.width / 2, y: space.y + space.height / 2 };
+        spot = floorSpot(world, space, {
+          shape: resting, kind: member.kind, lamp: room.lamp,
+          preferred: { x: rx + cx, y: rz + cz },
+          from: oldPosition?.roomId === space.id && !oldPosition.furnitureId ? oldPosition : null,
+          keep: existing?.floorSpot?.shape === resting ? existing.floorSpot : null,
+          // Facing into the room, with the wall behind.
+          yaws: (x, y) => [Math.hypot(centre.x - x, centre.y - y) > 0.3 ? Math.atan2(centre.x - x, centre.y - y) : 0],
+          peers: destinations(this, pending, change.id), bodies: floorPeers(),
+        });
+        if (spot) spot = { ...spot, shape: resting };
+      }
+      // No room to sit: stand there instead.
+      const floorSit = resting === "sit" && Boolean(spot);
+      sitting ||= floorSit;
+      let built = change.kind === "move" && Boolean(existing.floorSit) === floorSit ? existing
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
       if (!built) { next.delete(change.id); continue; }
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       if (onBall && model && !PET_KINDS.has(member.kind)) {
@@ -678,6 +709,23 @@ export class SceneCharacterMethods {
         const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
         yaw = !sleeping && Math.hypot(dx, dz) > 0.01 ? Math.atan2(dx, dz) : furnitureYaw;
       }
+      // Lying down without a bed or a sofa, the body must not reach through a wall.
+      if (sleeping && !anchor && !bodySpot && !PET_KINDS.has(member.kind)) {
+        const at = { x: target.x + cx, y: target.z + cz };
+        const body = footprint("lie", at.x, at.y, yaw);
+        if (!insideWalls(space, body) || overlaps(body, floorPeers())) {
+          spot = floorSpot(world, space, {
+            shape: "lie", kind: member.kind, preferred: at, lamp: room.lamp,
+            from: oldPosition?.roomId === space.id && !oldPosition.furnitureId ? oldPosition : null,
+            keep: existing?.floorSpot?.shape === "lie" ? existing.floorSpot : null,
+            yaws: () => [yaw, yaw + Math.PI / 2, yaw - Math.PI / 2, yaw + Math.PI],
+            peers: destinations(this, pending, change.id), bodies: floorPeers(),
+          });
+          if (spot) spot = { ...spot, shape: "lie" };
+        }
+      }
+      if (spot) target.set(spot.x - cx, 0, spot.y - cz);
+      if (spot && resting !== "bask") yaw = spot.yaw;
       let goal = { x: target.x + cx, y: target.z + cz, roomId: goalSpace.id };
       const radius = residentRadius(member.kind);
       let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
@@ -790,9 +838,11 @@ export class SceneCharacterMethods {
         furnitureId = undefined;
         seated = false;
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot, residentOutfit(member));
+        spot = null;
       } else if (!anchor) {
         goal = route.at(-1);
         if (robotBody) yaw = Math.atan2(robotBody.x - goal.x, robotBody.y - goal.y);
+        else if (spot && resting === "sit") yaw = spot.yaw;
         else if (furniture && !sleeping) {
           yaw = Math.atan2(space.x + space.width * furniture.x / 100 - goal.x,
             space.y + space.height * furniture.y / 100 - goal.y);
@@ -819,7 +869,7 @@ export class SceneCharacterMethods {
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
       const appears = Boolean(existing) && !walks && !atSamePose && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
-        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member));
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
       }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
@@ -906,7 +956,9 @@ export class SceneCharacterMethods {
       built.recall = sharedStep ? member.memory_recall ?? null : null;
       built.gameScreen = sharedStep ? member.tv_id : null;
       const waiting = member.activity === "toilet" && !validLeisure;
-      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : member.activity);
+      // A palm on the boards is for one who sits there; with no room to sit one just stands.
+      const standing = member.activity === "warm_floor" && !(floorSit && route) && !PET_KINDS.has(member.kind);
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : member.activity);
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -948,6 +1000,12 @@ export class SceneCharacterMethods {
         (member.activity === "watch_machine" && ["washer", "dryer", "dishwasher"].includes(furniture.kind)) ||
         (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;
+      built.floorSit = floorSit && Boolean(route);
+      built.floorSpot = spot;
+      // What a body settled on the floor covers, for the next one looking for a place.
+      const lies = built.sleeping && !anchor && !PET_KINDS.has(member.kind);
+      built.floorBody = spot ? footprint(spot.shape, spot.x, spot.y, spot.yaw)
+        : lies && route ? footprint("lie", goal.x, goal.y, yaw) : null;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
       resumeChore(built, chore);
