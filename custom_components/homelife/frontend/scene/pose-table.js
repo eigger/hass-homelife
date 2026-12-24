@@ -1533,6 +1533,15 @@ export const POSES = {
     cycle: { beats: [["warm", 3], ["hold", 1]] },
     simple: simple(0.18, both(-1.1), sides(0.04)),
   },
+  // Sitting on a heated floor: legs stretched out, leaning on one palm to feel the warm boards,
+  // the other hand in the lap. The head stays level.
+  warm_floor: {
+    pose: pose([0.1, 0, 0.4], [-0.1, 0, -0.22], [[0.1, -0.3], [-0.5, 0]], [-0.1, -0.7]),
+    reach: [{ hand: 0, on: "self", at: [-0.17, 0.03, 0.01] }, { hand: 1, on: "self", at: [0.02, 0.13, 0.09] }],
+    upright: true,
+    cycle: { beats: [["bask", 4.2], ["sigh", 2.4], ["hold", 1]] },
+    simple: simple(0.06, both(-0.3), sides(0.12), { rate: 1.2, busy: true }),
+  },
   wake_alarm: {
     pose: pose([-0.14, 0, 0], [-0.3, 0, 0], [[-2.8, -0.35], [-2.8, 0.35]], [-0.6, -0.6]),
     cycle: { beats: [["yawn", 2.2], ["hold", 1]] },

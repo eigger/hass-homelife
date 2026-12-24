@@ -838,7 +838,8 @@ test("sleeping characters rest flush on bed, sofa, pet_bed, and floor without le
   room.apartment.residents = [
     { id: "p_bed", kind: "person_active", current_room_id: "home", activity: "sleep", furniture_id: "bed1", furniture_kind: "bed", x: 25, y: 25 },
     { id: "p_sofa", kind: "person_active", current_room_id: "home", activity: "nap", furniture_id: "sofa1", furniture_kind: "sofa", x: 75, y: 25 },
-    { id: "p_floor", kind: "person_active", current_room_id: "home", activity: "warm_floor", x: 60, y: 75 },
+    { id: "p_floor", kind: "person_active", current_room_id: "home", activity: "nap", x: 60, y: 75 },
+    { id: "p_warm", kind: "person_active", current_room_id: "home", activity: "warm_floor", x: 45, y: 60 },
     { id: "c_bed", kind: "cat", current_room_id: "home", activity: "sleep", furniture_id: "petbed1", furniture_kind: "pet_bed", pet_bed_step: "curl", x: 25, y: 75 },
     { id: "c_floor", kind: "cat", current_room_id: "home", activity: "warm_floor", x: 80, y: 75 },
   ];
@@ -857,6 +858,9 @@ test("sleeping characters rest flush on bed, sofa, pet_bed, and floor without le
     const minY = skinnedMinY(info.group);
     assert.ok(Math.abs(minY - surfaceY) < 0.005, `${id} minY=${minY} vs surfaceY=${surfaceY}`);
   }
+  const warm = ctx.residentGroups.get("p_warm");
+  assert.ok(warm.sitting && !warm.sleeping && warm.floorSit);
+  assert.ok(Math.abs(skinnedMinY(warm.group, { ignoreHair: false }) - 0.02) < 0.005, `p_warm minY=${skinnedMinY(warm.group)}`);
   for (const id of ["p_bed", "p_sofa"]) {
     const rig = ctx.residentGroups.get(id).group.userData.rig;
     assert.ok(rig.quilt.visible);
