@@ -323,6 +323,7 @@ class PlantsMixin:
                 "furniture_kind": item.kind,
                 "opening_id": None,
             }
+            self._wake_by(now + seconds)
 
     @callback
     def _show_plant_looks(self, plans: list[dict[str, Any]], now: float) -> None:

@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import ServiceRegistry
+from homeassistant.core import ServiceRegistry, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.apartment import Apartment, Furniture
+from custom_components.homelife.const import SIGNAL_ROOM
 from custom_components.homelife.diagnostic_world import observe
 from custom_components.homelife.plants import (
     CHECK,
@@ -16,10 +18,13 @@ from custom_components.homelife.plants import (
     CHECK_LIMIT,
     CHECK_SECONDS,
     CHEER,
+    CHEER_SECONDS,
     SETTLE_SECONDS,
     STALE_SECONDS,
     WATER_QUIET,
 )
+from custom_components.homelife.room import PUBLISH_DEBOUNCE
+from custom_components.homelife.routine import next_routine_wake
 
 from .helpers import _advance, _command, _set_state
 
@@ -438,3 +443,43 @@ async def test_only_somebody_shown_doing_it_uses_up_a_look(
     member.energy = 100
     member.planned_activity = None
     assert doing(runtime, activity) == [tired]
+
+
+@pytest.mark.parametrize(
+    ("value", "activity", "seconds"),
+    [(10, CHECK, CHECK_SECONDS), (90, CHEER, CHEER_SECONDS)],
+)
+async def test_a_look_ends_on_screen_when_its_time_is_up(
+    hass, entry, clock, hass_ws_client, value, activity, seconds
+):
+    """Through the real timer: the screen is sent the end without another change."""
+    runtime = entry.runtime_data
+    who = person(runtime)
+    await linked(hass, runtime, 40)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "homelife/subscribe"})
+    assert (await client.receive_json())["success"]
+    await client.receive_json()
+    seen = []
+    unsubscribe = async_dispatcher_connect(
+        hass,
+        SIGNAL_ROOM,
+        callback(
+            lambda data: seen.extend(
+                (now(), row["activity"])
+                for row in data["apartment"]["residents"]
+                if row["id"] == who
+            )
+        ),
+    )
+    # Right after a movement tick, so none falls inside the look to end it late.
+    await wait(hass, clock, next_routine_wake(now()) - now() + 1)
+    started = now()
+    await change(hass, value)
+    await wait(hass, clock, PUBLISH_DEBOUNCE)
+    assert seen[-1][1] == activity
+    await wait(hass, clock, seconds - PUBLISH_DEBOUNCE - 1)
+    assert seen[-1][1] == activity
+    await wait(hass, clock, 2)
+    assert seen[-1][1] != activity and seen[-1][0] <= started + seconds + 2
+    unsubscribe()

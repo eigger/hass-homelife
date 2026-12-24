@@ -177,6 +177,7 @@ class HazardsMixin:
                     "y": plan["y"],
                     **target,
                 }
+                self._wake_by(now + LOOK_SECONDS)
 
     @callback
     def _hazard_target(self, entity_id: str, room_id: str) -> dict[str, Any]:

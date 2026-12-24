@@ -5,13 +5,14 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import ServiceRegistry
+from homeassistant.core import ServiceRegistry, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife.apartment import Furniture
-from custom_components.homelife.const import WorldPreset
+from custom_components.homelife.const import SIGNAL_ROOM, WorldPreset
 from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.hazards import (
     CLASSES,
@@ -19,9 +20,11 @@ from custom_components.homelife.hazards import (
     LOOK_SECONDS,
     clean_hazards,
 )
+from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.room_notices import MAX_NOTICES, clean_notice_state
+from custom_components.homelife.routine import next_routine_wake
 
-from .helpers import _command
+from .helpers import _advance, _command
 
 SENSOR = "binary_sensor.water_probe"
 NAME = "Very Private Probe Name"
@@ -390,3 +393,45 @@ async def test_a_look_goes_only_to_somebody_who_is_shown_doing_it(hass, entry, c
         assert view(runtime, who)["activity"] != "safety_look"
     assert not runtime._looks
     assert SENSOR not in runtime._looked_at
+
+
+async def test_a_look_ends_on_screen_after_its_twenty_seconds(
+    hass, entry, clock, hass_ws_client
+):
+    """Through the real timer: the screen is sent the end without another change."""
+    runtime = entry.runtime_data
+    who = awake(runtime)
+    link(hass, runtime)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "homelife/subscribe"})
+    assert (await client.receive_json())["success"]
+    await client.receive_json()
+    seen = []
+    unsubscribe = async_dispatcher_connect(
+        hass,
+        SIGNAL_ROOM,
+        callback(
+            lambda data: seen.extend(
+                (dt_util.utcnow().timestamp(), row["activity"])
+                for row in data["apartment"]["residents"]
+                if row["id"] == who
+            )
+        ),
+    )
+    # Right after a movement tick, so none falls inside the look to end it late.
+    await _advance(
+        hass,
+        clock,
+        next_routine_wake(dt_util.utcnow().timestamp())
+        - dt_util.utcnow().timestamp()
+        + 1,
+    )
+    started = dt_util.utcnow().timestamp()
+    await change(hass, "on")
+    await _advance(hass, clock, PUBLISH_DEBOUNCE)
+    assert seen[-1][1] == "safety_look"
+    await _advance(hass, clock, LOOK_SECONDS - PUBLISH_DEBOUNCE - 1)
+    assert seen[-1][1] == "safety_look"
+    await _advance(hass, clock, 2)
+    assert seen[-1][1] != "safety_look" and seen[-1][0] <= started + LOOK_SECONDS + 2
+    unsubscribe()
