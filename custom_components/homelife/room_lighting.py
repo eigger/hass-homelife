@@ -380,6 +380,8 @@ class LightingMixin:
         self._watched_weather = weather_entity
         self.light = self._light_states.get(self.onboarding.light_id, "unavailable")
         watched = light_entities | self._bound_entities | self._room_sensor_ids
+        if outside := self.request_settings.get("outdoor_pm25_entity"):
+            watched = watched | {outside}
         if weather_entity:
             watched = watched | {weather_entity}
         if watched:
@@ -482,6 +484,9 @@ class LightingMixin:
         self._observe_motion(
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
+        self._observe_air(
+            entity_id, event.data["old_state"], event.data["new_state"], now
+        )
         self._observe_moisture(
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
@@ -498,7 +503,10 @@ class LightingMixin:
                 elif old and old.state == STATE_OFF:
                     self._bell_edges[key] = (entity_id, new.last_changed.timestamp())
         if entity_id not in self._light_states:
-            if entity_id == self._watched_weather or (
+            if entity_id in (
+                self._watched_weather,
+                self.request_settings.get("outdoor_pm25_entity"),
+            ) or (
                 (
                     entity_id in self._bound_entities
                     or entity_id in self._room_sensor_ids

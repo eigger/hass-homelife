@@ -277,6 +277,8 @@ class PlantsMixin:
 
         seats = _Seats()
         busy = {look["furniture_id"] for look in self._plant_looks.values()}
+        # Somebody already shown minding the air finishes that first (see air.py).
+        minding = {who for who, look in self._air_looks.items() if now < look["until"]}
         for plan in plans:
             if plan["id"] not in self._plant_looks and (
                 item := self.apartment.furniture.get(plan["furniture_id"])
@@ -293,6 +295,7 @@ class PlantsMixin:
                 plan
                 for plan in plans
                 if plan["id"] not in self._plant_looks
+                and plan["id"] not in minding
                 and self._plant_eligible(plan, now)
                 # A dry pot is noticed by somebody there; good news calls them in.
                 and (activity == CHEER or plan["current_room_id"] == item.room_id)

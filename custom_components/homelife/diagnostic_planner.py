@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from homeassistant.util import dt as dt_util
 
 from .activity import TRAVEL_SECONDS, target
+from .air import AirMixin
 from .apartment import Apartment, Furniture, Opening, ResidentMember, Space
 from .const import WorldPreset
 from .plants import PlantsMixin
@@ -35,6 +36,7 @@ class _Planner(
     PerceptionMixin,
     MemoryMixin,
     PlantsMixin,
+    AirMixin,
 ):
     """No Home Assistant, devices, storage handle, subscriptions or timers."""
 
@@ -92,6 +94,9 @@ class _Planner(
         return dict.fromkeys(self.apartment.spaces, Reading(50, "real", 0, True))
 
     def _room_illuminance_readings(self, now):
+        return {}
+
+    def _room_air_readings(self, metric, now):
         return {}
 
 

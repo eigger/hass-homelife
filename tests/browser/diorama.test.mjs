@@ -592,7 +592,7 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     assert.equal(await welcome.isChecked(), true);
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", outdoor_pm25_entity: null, room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();
@@ -7413,6 +7413,64 @@ test("HA-07 a dry plant wilts on panel and card, one person checks its soil, and
     await page.evaluate(() => window.plant07(null, "rest"));
     await arrived("rest");
     for (const view of await read()) assert.ok(!view.soil && view.head < 0.1, JSON.stringify(view));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("HA-08 stuffy air: a resident fans one hand by the face and tugs at the collar on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "no-preference", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.residents = [{ id: "a", name: "a", kind: "person_casual", color: "#99cbe4", activity: "stuffy", comfort: "stuffy",
+        current_room_id: "home", x: 50, y: 60, furniture_id: null, player: { bond: 0, can_interact: true } }];
+      window.views08 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => window.views08().every(r => {
+      const v = r?.residentGroups.get("a");
+      return v?.activity === "stuffy" && !v.walk && !v.arrivalTurning && !v.arrivalPose;
+    }));
+    const views = await page.evaluate(() => window.views08().map(r => {
+      r.viewerGreeting = null;
+      r.noticeViewer = () => true;
+      const info = r.residentGroups.get("a");
+      const rig = info.group.userData.rig;
+      const point = info.group.position.clone();
+      const at = part => part.getWorldPosition(point.clone());
+      const samples = [];
+      for (let time = 80000; time < 90000; time += 100) {
+        r.render(time, 0.1, true);
+        info.group.updateWorldMatrix(true, true);
+        const head = at(rig.head);
+        const hands = [0, 1].map(i => at(rig.hands?.[i] ?? rig.handSockets?.[i] ?? rig.elbows[i]));
+        samples.push({ fanner: hands[1].distanceTo(head), collar: hands[0].distanceTo(head), drop: head.y - hands[0].y,
+          arm: rig.arms[1].rotation.x, elbow: rig.elbows[1].rotation.x });
+      }
+      return samples;
+    }));
+    for (const samples of views) {
+      const span = key => Math.max(...samples.map(s => s[key])) - Math.min(...samples.map(s => s[key]));
+      const least = key => Math.min(...samples.map(s => s[key]));
+      // One hand swings by the face while the other stays at the collar, tugging.
+      assert.ok(least("arm") < -1.2 && span("elbow") > 0.5 && least("fanner") < 0.24, JSON.stringify(samples[0]));
+      assert.ok(least("collar") < 0.26 && least("drop") > 0.1 && span("collar") > 0.02, JSON.stringify(samples[0]));
+    }
+    if (process.env.HA08_SHOT) {
+      await page.screenshot({ path: process.env.HA08_SHOT, fullPage: true });
+      await page.evaluate(() => { const r = window.views08()[0]; r.focusRoom("home"); for (let i = 0; i < 60; i += 1) { r.zoomBy?.(1.08); r.render(92000 + i * 100, 0.1, true); } r.render(81000, 0.1, true); });
+      await page.locator("homelife-panel canvas").first().screenshot({ path: process.env.HA08_SHOT.replace(".png", "-close.png") });
+    }
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

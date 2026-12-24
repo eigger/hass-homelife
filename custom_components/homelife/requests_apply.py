@@ -80,6 +80,16 @@ def plan_apply(
         and _features(attributes) & COVER_OPEN
     ):
         return ApplyPlan("cover", "open_cover", entity)
+    if kind == "ventilate":
+        if domain in ("fan", "switch") and state == "off":
+            return ApplyPlan(domain, "turn_on", entity)
+        if (
+            domain == "cover"
+            and attributes.get("device_class") == "window"
+            and state in ("closed", "closing")
+            and _features(attributes) & COVER_OPEN
+        ):
+            return ApplyPlan("cover", "open_cover", entity)
     if kind == "music" and domain == "media_player":
         return _music(state, attributes, entity)
     raise ApplyRefused(REFUSED)

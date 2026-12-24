@@ -284,6 +284,7 @@ export class ViewRequestMethods {
         this.requestSettingsLoading = false;
         if (data) {
           this.requestCandidates = data.presence_candidates ?? [];
+          this.outdoorCandidates = data.outdoor_pm25_candidates ?? [];
           this.requestSettingsFailed = false;
           form.dataset.signature = "";
           this.refreshRequestSettings();
@@ -294,7 +295,7 @@ export class ViewRequestMethods {
     }
     const { copy } = this;
     const candidates = this.requestCandidates ?? [];
-    const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id)]);
+    const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id), (this.outdoorCandidates ?? []).map((item) => item.entity_id)]);
     if (form.dataset.signature === signature || form.contains(this.root.getRootNode?.()?.activeElement ?? document.activeElement)) return;
     form.dataset.signature = signature;
     form.elements.quietFrom.value = settings.quiet_hours[0];
@@ -309,6 +310,11 @@ export class ViewRequestMethods {
       entries.push([settings.presence_entity, settings.presence_entity]);
     }
     options(form.elements.presenceEntity, [["", copy.requestPresenceNone], ...entries], settings.presence_entity ?? "");
+    const outdoor = (this.outdoorCandidates ?? []).map((item) => [item.entity_id, `${item.name} (${item.entity_id})`]);
+    if (settings.outdoor_pm25_entity && !outdoor.some(([id]) => id === settings.outdoor_pm25_entity)) {
+      outdoor.push([settings.outdoor_pm25_entity, settings.outdoor_pm25_entity]);
+    }
+    options(form.elements.outdoorPm25Entity, [["", copy.requestPresenceNone], ...outdoor], settings.outdoor_pm25_entity ?? "");
   }
 
   // Which resident stands for which real person, in the settings tab.
@@ -368,11 +374,12 @@ export class ViewRequestMethods {
   async saveRequestSettings(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { quietFrom, quietTo, dailyLimit, presenceEntity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity, outdoorPm25Entity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
     const done = await this.request("set_request_settings", {
       quiet_hours: [quietFrom.value, quietTo.value],
       daily_limit: Number(dailyLimit.value),
       presence_entity: presenceEntity.value || null,
+      outdoor_pm25_entity: outdoorPm25Entity.value || null,
       welcome_home: welcomeHome.checked,
       room_occupancy: roomOccupancy.checked,
       climate_min: Number(climateMin.value),

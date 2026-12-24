@@ -24,6 +24,7 @@ NON_HABIT_ACTIVITIES = frozenset(
         "safety_look",
         "check_soil",
         "plant_cheer",
+        "stuffy",
         "cooking_done",
         "await_finish",
         "wait_cooking",

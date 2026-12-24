@@ -1,7 +1,7 @@
 // What a resident's request looks like on the card: phrasing, status and the
 // answers the user may give. Pure functions of the snapshot and the strings.
 
-export const REQUEST_KINDS = ["light_up", "light_down", "heat", "cool", "sunlight", "music"];
+export const REQUEST_KINDS = ["light_up", "light_down", "heat", "cool", "sunlight", "music", "ventilate"];
 export const REQUEST_VARIANTS = ["direct", "hesitant"];
 export const DEFER_CHOICES = ["30m", "1h", "tonight"];
 export const DECLINE_REASONS = ["not_now", "i_like_it"];

@@ -254,7 +254,7 @@ def test_safety_policy_is_fixed_in_code():
     assert not safety.domain_requestable("humidifier")
     assert safety.eligible_kinds("furniture:x", "climate") == ("heat", "cool")
     assert safety.eligible_kinds("furniture:x", "media_player") == ("music",)
-    assert safety.eligible_kinds("furniture:x", "fan") == ("cool",)
+    assert safety.eligible_kinds("furniture:x", "fan") == ("cool", "ventilate")
     assert safety.eligible_kinds("opening:x", "cover", "curtain", "window") == (
         "sunlight",
     )
@@ -1097,6 +1097,7 @@ async def test_request_settings_commands(hass, entry, hass_ws_client):
         "quiet_hours": ["22:30", "07:15"],
         "daily_limit": 2,
         "presence_entity": "person.me",
+        "outdoor_pm25_entity": None,
         "room_occupancy": False,
         "welcome_home": False,
         "climate_min": 18.0,

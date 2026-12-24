@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from . import feelings, household, requests_apply, safety
 from . import requests_rules as rules
+from .air import causes
 from .const import LIGHT_CONTROL_DOMAINS, REQUEST_KINDS
 from .room_onboarding import OnboardingStep
 from .room_perception import parse_number
@@ -177,6 +178,13 @@ class RequestsMixin:
             },
             "eligible": self._request_eligible(),
             "presence_candidates": candidates,
+            "outdoor_pm25_candidates": [
+                {"entity_id": state.entity_id, "name": state.name}
+                for state in sorted(
+                    self.hass.states.async_all("sensor"), key=lambda s: s.entity_id
+                )
+                if state.attributes.get("device_class") == "pm25"
+            ],
         }
 
     @callback
@@ -190,6 +198,8 @@ class RequestsMixin:
         ):
             raise HomeAssistantError("invalid_request_settings")
         cleaned = rules.clean_settings(merged)
+        if cleaned["outdoor_pm25_entity"] != merged.get("outdoor_pm25_entity"):
+            raise HomeAssistantError("invalid_request_settings")
         if cleaned["presence_entity"] != entity:
             raise HomeAssistantError("invalid_request_settings")
         if "quiet_hours" in changes and cleaned["quiet_hours"] != list(
@@ -209,6 +219,8 @@ class RequestsMixin:
             self._visit_preferences = (None, {})
         previous = self.request_settings
         self.request_settings = cleaned
+        if previous.get("outdoor_pm25_entity") != cleaned["outdoor_pm25_entity"]:
+            self._watch_light()
         if any(
             previous.get(k) != cleaned[k] for k in ("presence_entity", "welcome_home")
         ):
@@ -317,6 +329,9 @@ class RequestsMixin:
                 del requestable[key]
                 continue
             device_class = state.attributes.get("device_class") if state else None
+            if domain == "cover" and (state is None or state.state in UNAVAILABLE):
+                # A cover that is not there yet cannot say it is a window.
+                device_class = device_class or "window"
             eligible = safety.eligible_kinds(key, domain, device_class, target[1])
             kept = [kind for kind in requestable[key] if kind in eligible]
             if kept:
@@ -422,6 +437,16 @@ class RequestsMixin:
                 reading = None
                 if kind == "light_up":
                     reading_ok = _reading_ok(view.lit) and view.lit.value is False
+                elif kind == "ventilate":
+                    reading_ok = bool(
+                        causes(
+                            {
+                                "co2": view.co2.value,
+                                "pm25": view.pm25.value,
+                            },
+                            True,
+                        )
+                    )
                 else:
                     pressure = feelings.temperature_pressures(
                         view.temperature, member.preferences, member.traits
@@ -490,6 +515,8 @@ class RequestsMixin:
     def _request_device(self, room_id: str, kind: str):
         """The opted-in, available real device in this room for this kind."""
         fallback = None
+        ranked: list[tuple] = []
+        now = dt_util.utcnow().timestamp()
         for key in sorted(self.apartment.requestable):
             if kind not in self.apartment.requestable[key]:
                 continue
@@ -508,10 +535,18 @@ class RequestsMixin:
                 target[1],
             ):
                 candidate = (key, target[2], state)
+                if kind == "ventilate":
+                    # Only a device that would help now, never one as a stand-in.
+                    rank = self._ventilate_rank(key, target[1], state, room_id, now)
+                    if rank is not None:
+                        ranked.append((rank, key, candidate))
+                    continue
                 if self._device_actionable(kind, state):
                     return candidate
                 if fallback is None:
                     fallback = candidate
+        if ranked:
+            return min(ranked, key=lambda item: item[:2])[2]
         return fallback
 
     def _request_observation(
@@ -565,7 +600,9 @@ class RequestsMixin:
             setpoint=setpoint,
             brightness=brightness if type(brightness) is int else None,
             fan_on=state.state == "on"
-            if state is not None and state.domain == "fan"
+            if state is not None
+            and (state.domain == "fan" or kind == "ventilate")
+            and state.domain != "cover"
             else None,
         )
 
@@ -740,6 +777,18 @@ class RequestsMixin:
         member = self.apartment.residents[resident_id]
         key, entity_id, _state = found
         params: dict[str, Any] = {"room_id": signal.room_id}
+        message_key = f"request_{kind}"
+        if kind == "ventilate":
+            # What is asked for differs by device, so the sentence does too.
+            item = self.apartment.requestable_target(key)[1]
+            device = (
+                "window"
+                if _state.domain == "cover"
+                else "purifier"
+                if item == "air_purifier"
+                else "fan"
+            )
+            message_key = f"request_ventilate_{device}"
         if kind in rules.CLIMATE_KINDS and purpose["baseline"] is not None:
             params["temperature"] = purpose["baseline"]
         self.requests.append(
@@ -761,7 +810,7 @@ class RequestsMixin:
                 "response": None,
                 "resolution": None,
                 "message": {
-                    "key": f"request_{kind}",
+                    "key": message_key,
                     "variant": rules.message_variant(member.traits),
                     "params": params,
                 },
@@ -802,6 +851,13 @@ class RequestsMixin:
         state = self.hass.states.get(target[2])
         if state is None:
             return False
+        if (
+            req["kind"] == "ventilate"
+            and state.domain == "cover"
+            and state.state in ("closed", "closing")
+            and not self._window_allowed(req["room_id"], dt_util.utcnow().timestamp())
+        ):
+            return False  # it rains now, or the air outside is not known to be better
         return safety.allowed(
             key,
             req["kind"],
@@ -1076,6 +1132,18 @@ class RequestsMixin:
         if (
             entity_id == self.onboarding.light_id
             and self.onboarding.state != OnboardingStep.DONE
+        ):
+            raise HomeAssistantError(requests_apply.REFUSED)
+        if (
+            req["kind"] == "ventilate"
+            and self._ventilate_rank(
+                key,
+                target[1],
+                state,
+                req["room_id"],
+                dt_util.utcnow().timestamp(),
+            )
+            is None
         ):
             raise HomeAssistantError(requests_apply.REFUSED)
         try:
