@@ -254,7 +254,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     // The body twists as the pet turns round; a stretch tips it nose down, back up.
     body.rotation.set(
       stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0)
-        : climbing ? -0.5 : perching ? -0.28 : descending ? 0.6 : chasing ? -0.12 : rolling ? 0.22 : 0,
+        : climbing ? -0.34 : perching ? -0.28 : descending ? 0.6 : chasing ? -0.12 : rolling ? 0.22 : 0,
       circling ? (motion ? Math.sin(time * 3.2 + phase) * 0.55 : 0.55) : 0,
       walking && motion ? swing * 0.035 : 0,
     );

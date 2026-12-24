@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { playWand, releaseCat, restWand } from "./cat-play.js";
 import { handSocket } from "./character-rig.js";
 import { updatePetCare } from "./pet-care.js";
 import { enjoyStroke } from "./social-motion.js";
@@ -78,36 +79,30 @@ export function ballWorldPosition(out, { thrower = null, fetcher = null, chaser 
   return null;
 }
 
+const PLAYING = new Set();
+
 // Both partners must actually reach the same object. Walking, interruption or
 // a blocked approach leaves the wand in its stand and the residents at rest.
 function updatePetPairs(renderer, time, motion) {
+  const there = (info) => info && !info.walk && !info.arrivalPose && !info.arrivalTurning && !info.seatMove;
+  PLAYING.clear();
   for (const [id, person] of renderer.residentGroups) {
     if (person.petStep !== "wave" && person.petStep !== "stroke") continue;
     const pet = renderer.residentGroups.get(person.petPartner);
-    if (person.walk || !pet || pet.walk || pet.petPartner !== id ||
+    if (!there(person) || !there(pet) || pet.petPartner !== id ||
         pet.furnitureId !== person.furnitureId || !pet.petStep) continue;
-    const arm = person.group.userData.rig.arms[1];
-    const rig = pet.group.userData.rig;
-    const beat = motion ? Math.sin(time * 4) : -.45;
     if (person.petStep === "stroke") {
       // The person's hand is posed with the rest of the body (social-motion.js).
-      enjoyStroke(rig, motion, time);
+      enjoyStroke(pet.group.userData.rig, motion, time);
       continue;
     }
     const model = renderer.furnitureGroups.get(person.furnitureId)?.group;
-    const wand = model?.userData.wand;
-    if (!wand) continue;
-    arm.rotation.x = -2 + .28 * beat;
-    const socket = handSocket(person.group.userData.rig, 1);
-    socket.updateWorldMatrix(true, false);
-    socket.localToWorld(HAND.set(0, 0, .003));
-    wand.position.copy(model.worldToLocal(HAND));
-    wand.rotation.set(-.24 + .16 * beat, motion ? .24 * Math.cos(time * 4) : .08, 0);
-    const jump = Math.max(0, 1 - Math.pow((beat + .45) * 1.2, 2));
-    pet.group.position.y = pet.baseY + .15 * jump;
-    rig.petPose.body.rotation.x = -.22 - .48 * jump;
-    rig.petPose.head.rotation.x = -.42;
-    for (let i = 0; i < 2; i++) rig.legs[i].rotation.x = -.7 - .95 * jump;
+    if (!model?.userData.wand) continue;
+    playWand(model, person, pet, time, motion);
+    PLAYING.add(pet);
+  }
+  for (const info of renderer.residentGroups.values()) {
+    if ((info.playShift || info.group.userData.rig?.playing) && !PLAYING.has(info)) releaseCat(info, time, motion);
   }
 }
 
@@ -116,11 +111,7 @@ export function updateBallEffects(renderer, time, motion) {
   updatePetCare(renderer, time, motion);
   for (const [id, entry] of renderer.furnitureGroups) {
     const group = entry.group;
-    const wand = group?.userData?.wand;
-    if (wand) {
-      wand.position.set(0, .035, -.08);
-      wand.rotation.set(-1.25, 0, 0);
-    }
+    if (group?.userData?.wand) restWand(group);
     const mesh = group?.userData?.ballMesh;
     if (!mesh) continue;
     const direct = renderer.directThrow?.target === id;

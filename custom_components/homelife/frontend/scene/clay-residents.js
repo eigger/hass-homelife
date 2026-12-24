@@ -4,6 +4,7 @@
 // pose in character-motion.js drives it unchanged. Joint positions match the previous models so
 // props, seats and gestures still line up; a hand socket at each hand ball holds props.
 import { buildCuteHead } from "./cute-head.js";
+import { attachHead, PET_HEAD_AT } from "./pet-neck.js";
 import * as THREE from "../vendor/three.module.min.js";
 import {
   chain, cone, ellipsoid, fieldOf, frontZ, grow, paintSurface,
@@ -1033,7 +1034,10 @@ export function buildClayHuman(ctx, g, kind, accentColor, outfit) {
 // Joint positions shared with character-motion.js (leg pivots, head, tail).
 const LEGS = [[-0.048, 0.046], [0.048, 0.046], [-0.048, -0.068], [0.048, -0.068]];
 const LEG_Y = 0.068;
-const HEAD_AT = [0, 0.218, 0.072];
+const HEAD_AT = PET_HEAD_AT;
+// Where the skin of the neck passes from the body to the head.
+const NECK_CUT = [[0, (x, y) => y - 0.168], [5]];
+const NECK_SEAM = 0.028;
 const HEAD_SCALE = 0.92;
 const TAIL_AT = [0, 0.118, -0.112];
 
@@ -1050,7 +1054,7 @@ function petTraits(kind, accent) {
   };
 }
 
-// Bones: 0 body group, 1-4 the leg pivots.
+// Bones: 0 body group, 1-4 the leg pivots, 5 the top of the neck, which goes with the head.
 function petBodyOps(t) {
   const fur = new THREE.Color(t.fur), cream = new THREE.Color(t.cream);
   const furColor = (x, y, z, c) => {
@@ -1065,9 +1069,9 @@ function petBodyOps(t) {
   const ops = [
     { op: "add", f: ellipsoid(0, 0.108, -0.012, 0.074, 0.07, 0.094), bone: 0, color: furColor },
     { op: "add", f: sphere(0, 0.12, 0.042, 0.06), k: 0.03, bone: 0, color: furColor },
-    { op: "add", f: cone([0, 0.14, 0.05], [0, 0.19, 0.068], 0.05, 0.044), k: 0.02, bone: 0, color: furColor },
+    { op: "add", f: cone([0, 0.14, 0.05], [0, 0.19, 0.068], 0.05, 0.044), k: 0.02, bone: 0, bones: NECK_CUT, seam: NECK_SEAM, color: furColor },
     ...(t.stray ? [] : [
-      { op: "add", f: (x, y, z) => { const py = y - 0.166, pz = z - 0.062; return ring(x, py * ca - pz * sa, py * sa + pz * ca); }, k: 0.004, bone: 0, color: t.collar },
+      { op: "add", f: (x, y, z) => { const py = y - 0.166, pz = z - 0.062; return ring(x, py * ca - pz * sa, py * sa + pz * ca); }, k: 0.004, bone: 0, bones: NECK_CUT, seam: NECK_SEAM, color: t.collar },
       { op: "add", f: sphere(0, 0.143, 0.108, 0.011), k: 0.002, bone: 0, color: "#f0c24b" },
     ]),
   ];
@@ -1184,15 +1188,19 @@ export function buildClayPet(ctx, g, kind, accentColor, x, z, { stray = false } 
   const headField = fieldOf(headShape);
   const bodyOps = petBodyOps(t);
   const bodySurface = surfaceFor(`pet-body|${kind}|${quality}${tag}`, () => surfaceOf(bodyOps, {
-    bounds: [-0.115, -0.02, -0.17, 0.115, 0.255, 0.16], cell, boneCount: 5, boneBlend: 0.008,
+    bounds: [-0.115, -0.02, -0.17, 0.115, 0.255, 0.16], cell, boneCount: 6, boneBlend: 0.008,
     occluder: (px, py, pz) => headField((px - HEAD_AT[0]) / HEAD_SCALE, (py - HEAD_AT[1]) / HEAD_SCALE, (pz - HEAD_AT[2]) / HEAD_SCALE) * HEAD_SCALE,
   }));
-  const bodyMesh = skinTo(ctx, surfaceGeometry(bodySurface, colorsFor(`pet-body|${kind}|${quality}|${t.fur}${tag}`, () => paintSurface(bodySurface, bodyOps))), [body, ...rig.legs], clay(ctx, 0.68, 0.14));
-  g.add(bodyMesh.mesh);
-
   const head = new THREE.Group();
   head.position.set(...HEAD_AT);
+  // At rest the neck bone lies on the pet's own frame; from there it moves rigidly with the head.
+  const neck = new THREE.Group();
+  neck.position.set(...HEAD_AT).negate();
+  head.add(neck);
+  const bodyMesh = skinTo(ctx, surfaceGeometry(bodySurface, colorsFor(`pet-body|${kind}|${quality}|${t.fur}${tag}`, () => paintSurface(bodySurface, bodyOps))), [body, ...rig.legs, neck], clay(ctx, 0.68, 0.14));
+  g.add(bodyMesh.mesh);
   g.add(head);
+  attachHead(body, head);
   const face = new THREE.Group();
   face.scale.setScalar(HEAD_SCALE);
   head.add(face);

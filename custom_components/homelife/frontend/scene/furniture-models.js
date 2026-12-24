@@ -1,4 +1,5 @@
 import { addInstances } from "./shared.js";
+import { restWand } from "./cat-play.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { buildBoardGame } from "./board-game.js";
 import { buildKitchen, FOOD_KINDS } from "./kitchen.js";
@@ -2615,16 +2616,20 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     const wood = ctx._stdMat("#975f42", .8), cord = ctx._stdMat("#51405a", .9);
     ctx._addRoundedBox(wand, .018, .018, .48, 0, 0, .22, wood, .006);
     ctx._addRoundedBox(wand, .034, .034, .13, 0, 0, .035, cord, .01);
-    ctx._addRoundedBox(wand, .006, .18, .006, 0, -.09, .46, cord, .002);
+    // The string and the feather hang from the tip on their own (cat-play.js).
+    const string = g.userData.cord = new THREE.Mesh(new THREE.BoxGeometry(.004, 1, .004), cord);
+    const lure = g.userData.lure = new THREE.Group();
     for (const side of [-1, 1]) {
       const feather = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), ctx._stdMat(side < 0 ? "#eb6379" : "#39b9bb", .7));
-      feather.scale.set(.025, .066, .016);
-      feather.position.set(side * .021, -.215, .46);
-      feather.rotation.z = side * .42;
-      wand.add(feather);
+      feather.scale.set(.025, .064, .016);
+      feather.position.set(side * .025, -.018, 0);
+      feather.rotation.z = side * .5;
+      lure.add(feather);
     }
-    wand.rotation.x = -1.25;
-    wand.position.set(0, .035, -.08);
+    g.add(string, lure);
+    restWand(g);
+    // The stand's size, whatever the wand and the feather are doing: the cat and the person sit by it.
+    g.userData.footprint = new THREE.Box3(new THREE.Vector3(-.056, .004, -.103), new THREE.Vector3(.056, .474, .326));
     const cat = { x: 0, y: 0, z: .36, yaw: Math.PI };
     return { liveTarget: null, height: .5, residentAnchor: cat, residentSeats: [cat, { x: -.11, y: 0, z: -.36, yaw: 0 }] };
   }

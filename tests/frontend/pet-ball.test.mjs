@@ -5,6 +5,9 @@ import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/dio
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
+import { buildClayHuman, buildClayPet } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
+import { handSocket } from "../../custom_components/homelife/frontend/scene/character-rig.js";
+import { BODY_SHAPE, HEAD_SHAPE, PLAY_SECONDS, wandSpots } from "../../custom_components/homelife/frontend/scene/cat-play.js";
 import { ballWorldPosition, updateBallEffects, BALL_REST } from "../../custom_components/homelife/frontend/scene/pet-ball.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
@@ -12,6 +15,147 @@ import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { residentActivityKey, residentThought } from "../../custom_components/homelife/frontend/resident-thought.js";
 import { planResidentUpdates } from "../../custom_components/homelife/frontend/resident-diff.js";
 import { residentSeatAnchor } from "../../custom_components/homelife/frontend/resident-seats.js";
+
+// A clay person and a clay cat facing each other across a wand, as the furniture seats them.
+function wandPair(group, { apart = .72 } = {}) {
+  const built = (kind, x, z, yaw, scale) => {
+    const g = new THREE.Group();
+    g.userData.rig = { legs: [], arms: [], eyes: [], leaves: [], pet: kind === "cat", root: g };
+    const ctx = { quality: "low", sharedMaterials: new Set(), animatedTails: [] };
+    (kind === "cat" ? buildClayPet : buildClayHuman)(ctx, g, kind, "#c86a4a", kind === "cat" ? 0 : null, 0);
+    g.position.set(x, .02, z);
+    g.rotation.y = yaw;
+    g.scale.setScalar(scale);
+    return { group: g, baseY: .02, baseScale: scale, furnitureId: "toy", home: new THREE.Vector3(x, .02, z) };
+  };
+  const owner = Object.assign(built("person_casual", -.11, .36 - apart, 0, 1.55), { petStep: "wave", petPartner: "cat" });
+  const cat = Object.assign(built("cat", 0, .36, Math.PI, 1.25), { petStep: "pounce", petPartner: "owner" });
+  const renderer = { furnitureGroups: new Map([["toy", { group }]]), residentGroups: new Map([["owner", owner], ["cat", cat]]) };
+  return { renderer, owner, cat };
+}
+
+// How deep the feather is in one part of the cat: under 1 is inside the shape grown by the feather.
+function depthIn(point, node, shape) {
+  const local = node.worldToLocal(point.clone()).sub(new THREE.Vector3(...shape.center));
+  return Math.hypot(...shape.radius.map((r, i) => local.getComponent(i) / r));
+}
+
+test("the cat looks at the feather, swats it, and the feather never goes into it", () => {
+  // .41 is how close the stand seats them at its usual size.
+  for (const apart of [.41, .72, .92]) {
+    const group = new THREE.Group();
+    buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+    const { lure } = group.userData;
+    const { renderer, owner, cat } = wandPair(group, { apart });
+    const rig = cat.group.userData.rig, { head, body } = rig.petPose;
+    let worstGaze = 0, nearest = 9, sum = 0, count = 0;
+    const paws = [9, 9];
+    for (let time = 0; time < 2 * PLAY_SECONDS + 1; time += .05) {
+      cat.group.position.y = cat.baseY;
+      applyCharacterMotion(rig, { activity: "play", residentKind: "cat", time });
+      applyCharacterMotion(owner.group.userData.rig, { activity: "play", time });
+      updateBallEffects(renderer, time, true);
+      cat.group.updateMatrixWorld(true);
+      group.updateMatrixWorld(true);
+      const feather = lure.getWorldPosition(new THREE.Vector3());
+      const toward = feather.clone().sub(head.getWorldPosition(new THREE.Vector3())).normalize();
+      const gaze = new THREE.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new THREE.Quaternion()));
+      for (const [node, shape] of [[head, HEAD_SHAPE], [body, BODY_SHAPE]]) {
+        nearest = Math.min(nearest, depthIn(feather, node, { center: shape.center, radius: shape.radius.map((r) => r + .01) }));
+      }
+      assert.ok(Math.hypot(feather.x - owner.group.position.x, feather.z - owner.group.position.z) > .12, `feather in the person at ${apart}`);
+      if (time < 1) continue;
+      const angle = gaze.angleTo(toward) * 180 / Math.PI;
+      worstGaze = Math.max(worstGaze, angle);
+      sum += angle;
+      count++;
+      for (const index of [0, 1]) {
+        const leg = rig.legs[index];
+        const paw = leg.localToWorld(new THREE.Vector3(0, -.051, .012));
+        paws[index] = Math.min(paws[index], paw.distanceTo(feather) / cat.baseScale);
+      }
+    }
+    assert.ok(nearest >= 1, `feather inside the cat at ${apart}: ${nearest.toFixed(2)}`);
+    assert.ok(worstGaze < 30 && sum / count < 3, `gaze at ${apart}: worst ${worstGaze.toFixed(0)}, mean ${(sum / count).toFixed(0)}`);
+    for (const reach of paws) assert.ok(reach < .05, `paw at ${apart}: ${reach.toFixed(3)}`);
+    assert.ok(cat.group.position.distanceTo(owner.group.position) > .24);
+  }
+});
+
+test("the stick keeps its length in a stand pressed to its footprint", () => {
+  for (const apart of [.41, .92]) {
+    const group = new THREE.Group();
+    buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+    group.scale.set(.9, 1, .55);
+    group.rotation.y = Math.PI / 2;
+    const { wand } = group.userData;
+    const { renderer, owner, cat } = wandPair(group, { apart });
+    const arm = owner.group.userData.rig.arms[1];
+    const swung = [];
+    for (let time = 0; time < PLAY_SECONDS; time += .05) {
+      applyCharacterMotion(cat.group.userData.rig, { activity: "play", residentKind: "cat", time });
+      applyCharacterMotion(owner.group.userData.rig, { activity: "play", time });
+      updateBallEffects(renderer, time, true);
+      group.updateMatrixWorld(true);
+      const length = wand.localToWorld(new THREE.Vector3(0, 0, .46)).distanceTo(wand.getWorldPosition(new THREE.Vector3()));
+      assert.ok(Math.abs(length - .46) < 1e-6, `stick ${length.toFixed(3)} long at ${apart}, ${time.toFixed(2)}s`);
+      swung.push(arm.rotation.x);
+    }
+    assert.ok(Math.max(...swung) - Math.min(...swung) > .5, "the arm drives the stick");
+  }
+});
+
+test("a partner without arms is played with all the same", () => {
+  const group = new THREE.Group();
+  buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+  const { renderer, owner } = wandPair(group);
+  owner.group.userData.rig = { legs: [], arms: [], eyes: [] };
+  updateBallEffects(renderer, 0, true);
+  updateBallEffects(renderer, 3, true);
+  assert.ok(group.userData.wand.position.y > .2);
+});
+
+test("the two stand apart on free floor and keep today's places where there is none", () => {
+  const space = { id: "room", kind: "living", x: 0, y: 0, width: 4, height: 4 };
+  const home = (furniture, more = []) => ({ spaces: [space], doors: [], rotations: {}, openings: [], furniture: [furniture, ...more] });
+  const wand = (x, y) => ({ id: "toy", kind: "cat_wand", room_id: "room", x, y });
+  for (const turn of [0, 90, 180, 270]) {
+    const toy = wand(50, 50), world = home(toy);
+    world.rotations.toy = turn;
+    const [cat, person] = wandSpots(world, space, toy);
+    assert.ok(Math.abs(Math.hypot(cat.x - person.x, cat.y - person.y) - .92) < 1e-9, `${turn}`);
+    // Facing each other.
+    assert.ok(Math.sin(cat.yaw) * (person.x - cat.x) + Math.cos(cat.yaw) * (person.y - cat.y) > .9);
+    assert.ok(Math.sin(person.yaw) * (cat.x - person.x) + Math.cos(person.yaw) * (cat.y - person.y) > .9);
+  }
+  // Against the far wall: the pair moves along, inside the room.
+  const near = wand(50, 93);
+  for (const spot of wandSpots(home(near), space, near)) assert.ok(spot.y < 4 - .14 && spot.x > 0);
+  // A passage no wider than the stand.
+  const toy = wand(50, 50);
+  const narrow = { ...space, y: 1.7, height: .6 };
+  assert.equal(wandSpots({ ...home(toy), spaces: [narrow] }, narrow, toy), null);
+});
+
+test("reduced motion holds both still with the cat looking at the feather", () => {
+  const group = new THREE.Group();
+  buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+  const { renderer, cat } = wandPair(group);
+  const rig = cat.group.userData.rig;
+  const seen = [];
+  for (const time of [0, 7]) {
+    applyCharacterMotion(rig, { activity: "play", residentKind: "cat", motion: false });
+    updateBallEffects(renderer, time, false);
+    cat.group.updateMatrixWorld(true);
+    group.updateMatrixWorld(true);
+    const feather = group.userData.lure.getWorldPosition(new THREE.Vector3());
+    const toward = feather.clone().sub(rig.petPose.head.getWorldPosition(new THREE.Vector3()));
+    const gaze = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.petPose.head.getWorldQuaternion(new THREE.Quaternion()));
+    assert.ok(gaze.angleTo(toward) < .2);
+    seen.push([...feather.toArray(), ...cat.group.position.toArray()]);
+  }
+  for (const [i, value] of seen[0].entries()) assert.ok(Math.abs(value - seen[1][i]) < 1e-9);
+});
 
 function context() {
   const ctx = Object.create(Diorama3DRenderer.prototype);
@@ -212,24 +356,28 @@ test("the sofa visit follows server time through arrival and timeout on a rotate
 test("wand waits for both partners, follows the hand, then returns on interruption", () => {
   const group = new THREE.Group();
   buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
-  const wand = group.userData.wand;
-  const arm = new THREE.Group();
-  arm.position.y = .4;
-  const owner = { group: new THREE.Group(), petStep: "wave", petPartner: "cat", furnitureId: "toy" };
-  owner.group.userData.rig = { arms: [new THREE.Group(), arm] };
-  const cat = { group: new THREE.Group(), baseY: .02, petStep: "pounce", petPartner: "owner", furnitureId: "toy", walk: true };
-  cat.group.userData.rig = pet();
-  const renderer = { furnitureGroups: new Map([["toy", { group }]]), residentGroups: new Map([["owner", owner], ["cat", cat]]) };
+  const { wand, lure } = group.userData;
+  const rest = lure.position.clone();
+  const { renderer, owner, cat } = wandPair(group);
+  cat.walk = true;
   updateBallEffects(renderer, 0, true);
   assert.equal(wand.position.y, .035);
   cat.walk = false;
   updateBallEffects(renderer, 0, true);
-  assert.ok(cat.group.position.y > cat.baseY && wand.position.y > .4);
-  const raised = wand.position.y;
-  updateBallEffects(renderer, Math.PI / 8, true);
-  assert.equal(cat.group.position.y, cat.baseY);
-  assert.notEqual(wand.position.y, raised);
+  updateBallEffects(renderer, 3, true);
+  const socket = handSocket(owner.group.userData.rig, 1);
+  socket.updateWorldMatrix(true, false);
+  const held = group.worldToLocal(socket.localToWorld(new THREE.Vector3(0, 0, .003)));
+  assert.ok(wand.position.distanceTo(held) < 1e-6, "the hand stays on the handle");
+  assert.ok(lure.position.distanceTo(rest) > .05);
+  assert.ok(wand.position.y > .2, `held in the hand: ${wand.position.y}`);
+  assert.ok(cat.group.position.distanceTo(cat.home) > .05, "the cat goes after the feather");
   cat.petPartner = "other";
-  updateBallEffects(renderer, 0, true);
+  updateBallEffects(renderer, 3.05, true);
   assert.equal(wand.position.y, .035);
+  assert.ok(lure.position.distanceTo(rest) < 1e-6);
+  for (let time = 3.1; time < 4.5; time += .05) updateBallEffects(renderer, time, true);
+  assert.equal(cat.playShift, null, "the cat is back on its place");
+  assert.ok(Math.hypot(cat.group.position.x - cat.home.x, cat.group.position.z - cat.home.z) < 1e-9);
+  assert.ok(Math.abs(cat.group.rotation.y - Math.PI) < 1e-9);
 });

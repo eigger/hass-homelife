@@ -248,6 +248,8 @@ function awaitMeal(rig, t, motion) {
 function gather(rig, t, motion) {
   const look = motion ? pulse(t, 2.6, 3, 3.6, 4) : 0;
   lie(rig, 0, 1);
+  // Sitting up tips the neck back (MOT-10): the whole body leans in so the head still reaches the bowl.
+  rig.petPose.body.position.z = 0.025;
   for (const index of [0, 1]) rig.legs[index].rotation.x = -0.6 * (motion ? Math.max(0, side(index) * Math.sin(t * TAU)) * (1 - look) : index);
   rig.petPose.head.position.set(0, 0.226 - 0.028 * look, 0.07 + 0.016 * look);
   rig.petPose.head.rotation.set(-0.24 + 0.66 * look, 0, motion ? 0.1 * Math.sin(t * TAU / 2) * (1 - look) : 0.18);
@@ -673,7 +675,7 @@ export function resetCompanion(rig) {
   rig.tailSway = null;
   if (rig.maw) rig.maw.visible = false;
   if (rig.petPose) {
-    rig.petPose.body.position.x = 0;
+    rig.petPose.body.position.x = rig.petPose.body.position.z = 0;
     for (const leg of rig.legs) {
       if (leg.userData.restX !== undefined) {
         leg.position.x = leg.userData.restX;
