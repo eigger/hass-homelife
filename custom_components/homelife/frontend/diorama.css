@@ -432,6 +432,44 @@
   padding: 4px 10px !important;
   font-size: 13px !important;
 }
+.inspector-ha-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inspector-ha-controls[hidden] {
+  display: none;
+}
+.inspector-ha-controls button {
+  min-height: 34px !important;
+  padding: 4px 10px !important;
+  font-size: 13px !important;
+}
+.inspector-ha-controls .object-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  flex: 1 0 100%;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.object-control output {
+  color: var(--muted, #c4c4ae);
+}
+.object-control input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  /* A vertical swipe over a slider scrolls the panel instead of changing the device. */
+  touch-action: pan-y;
+  accent-color: var(--emphasis);
+}
 .fixture-switches button[aria-current="true"] {
   border-color: var(--emphasis);
   background: var(--lime);

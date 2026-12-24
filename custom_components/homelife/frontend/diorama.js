@@ -18,6 +18,7 @@ import { ViewJournalMethods } from "./view/journal.js";
 import { ViewRequestMethods } from "./view/requests.js";
 import { ViewActionMethods } from "./view/actions.js";
 import { installMixin } from "./class-mixin.js";
+import { ObjectControls } from "./view/controls.js";
 import { computeLoadingState, loadingStageLabel } from "./loading-progress.js";
 export { dioramaLayout } from "./view/layout.js";
 
@@ -49,6 +50,8 @@ export class DioramaView {
     this.onHeadingChange = onHeadingChange;
     // A host that shows its own loader returns true to keep the stage overlay hidden.
     this.onLoadingState = onLoadingState;
+
+    this.objectControls = new ObjectControls(this.find(".inspector-ha-controls"), (data) => this.request("control_object", data));
 
     this.roomId = "home";
     this.lightId = undefined;
@@ -447,6 +450,7 @@ export class DioramaView {
   }
 
   disconnect() {
+    this.objectControls.cancel();
     clearActivityIcons(this.activityIcons);
     clearSleepDreams(this.sleepDreams);
     this.endDirection?.();

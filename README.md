@@ -57,6 +57,7 @@ Residents gradually adapt their preferred temperature to fresh, real room readin
 - Link a virtual room to a Home Assistant area to use its name and get entity suggestions. Device and sensor links can show real state, including temperature, open windows, airflow, or a playing TV. Use **Sensors** to display linked readings and long-press a linked object in **Live** to open its Home Assistant details.
 - Tapping a linked controllable object in **Live** can operate a real device, including lights, switches, fans, humidifiers, media players, covers, and locks.
 - A linked robot vacuum also cleans from room to room in the diorama. Select it in **Edit** to start, pause, or send it back to its dock.
+- Select a linked device in **Edit** to adjust what it supports: light brightness and color temperature, climate target temperature, cover position and stop, play/pause and volume, fan speed, and target humidity. Nothing runs unless you use a control, and the dashboard card has none. Door, garage and gate covers have no position control.
 
 ## Residents and memories
 

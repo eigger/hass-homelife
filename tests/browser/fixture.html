@@ -179,6 +179,10 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return state.requests[0];
     }
+    if (data.type === "homelife/control_object") {
+      if (window.fixture.failNext) { const code = window.fixture.failNext; window.fixture.failNext = null; throw Error(code); }
+      return true;
+    }
     if (data.type === "homelife/dismiss_notice") {
       state.notices = state.notices.filter(({ id }) => id !== data.notice_id);
       window.fixture.publish();

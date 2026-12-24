@@ -1612,6 +1612,7 @@ class SnapshotMixin:
                 "room_id": self.lamp_room_id or ROOM_ID,
                 "position": list(self.lamp_position) if self.lamp_position else None,
                 "hidden": self.lamp_hidden,
+                **self._object_controls(self.onboarding.light_id),
             },
             "onboarding": {
                 "state": self.onboarding.state,
@@ -6249,6 +6250,7 @@ class SnapshotMixin:
                 and all(type(channel) is int and 0 <= channel <= 255 for channel in rgb)
             ):
                 rgb = None
+            item.update(self._object_controls(fixture.entity_id))
             item.update(
                 state=state,
                 name=entity.name if entity else fixture.entity_id,
@@ -6363,6 +6365,8 @@ class SnapshotMixin:
                     enriched_bindings[key]["changed_age"] = round(
                         max(0.0, now - changed), 1
                     )
+            if entity:
+                enriched_bindings[key].update(self._object_controls(entity_id))
             furniture_id = key.removeprefix("furniture:")
             if (
                 key.startswith("furniture:")
