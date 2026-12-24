@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from .media import stored
+
 MAX_CHECKS = 16
 MAX_DECISIONS = 8
 _PLAN_FIELDS = (
@@ -34,6 +36,8 @@ class Decision:
     plan: dict = field(default_factory=dict)
 
     def record(self, reason, **details):
+        if "previous_activity" in details:
+            details["previous_activity"] = stored(details["previous_activity"])
         if len(self.checks) < MAX_CHECKS:
             self.checks.append({"reason": reason, **details})
         else:
@@ -41,6 +45,7 @@ class Decision:
 
     def choice(self, reason, activity, item):
         """Retain the branch that first chose or subsequently changed a target."""
+        activity = stored(activity)
         target = item.id if item else None
         if (activity, target) != (
             self.plan.get("activity"),
@@ -51,6 +56,7 @@ class Decision:
 
     def checkpoint(self, reason, view):
         current = {key: view.get(key) for key in _PLAN_FIELDS}
+        current["activity"] = stored(current["activity"])
         changes = {k: v for k, v in current.items() if v != self.plan.get(k)}
         if changes:
             self.record(reason, **changes)

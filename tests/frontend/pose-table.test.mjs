@@ -59,7 +59,7 @@ test("the pose table covers every activity pose and holds only data", () => {
     "wash:hands", "wash:face", "wash:teeth", "wash:dry", "refill_bowl", "vacuum_help", "household_hang",
     "cook", "peek_fridge", "water_plant",
     // MOT-04
-    "mirror:brush", "mirror:turn", "mirror:straighten", "refill_water", "empty_tank", "watch_machine", "device_start", "cooking_done", "await_finish", "wait_cooking", "smell_coffee", "enjoy_mist", "dance_together", "watch_cover",
+    "mirror:brush", "mirror:turn", "mirror:straighten", "refill_water", "empty_tank", "watch_machine", "device_start", "cooking_done", "await_finish", "wait_cooking", "smell_coffee", "enjoy_mist", "dance_together", "watch_cover", "music_nod", "watch_game",
     "household_choose_outfit", "household_fold", "household_load", "household_store", "household_collect",
     "shared_console", "shared_move", "shared_think", "shared_clear", "shared_win", "shared_lose",
     "household_piano", "household_guitar", "household_paint", "household_clean_tank", "household_feed_fish",

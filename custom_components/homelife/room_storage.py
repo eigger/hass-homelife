@@ -81,6 +81,7 @@ class StorageMixin:
         self._roles = {}
         self._cycles = {}
         self._device_edges = {}
+        self._media = {}
         self._device_recent = {}
         self._device_positions = {}
         self._device_starts = {}

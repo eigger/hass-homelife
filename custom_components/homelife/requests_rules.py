@@ -184,6 +184,18 @@ def light_down_level(energy: float, hour: int) -> float:
     return clamp((70 - energy) * 1.5, 0.0, 100.0)
 
 
+# A video started in a lit room in the evening is a reason of its own to ask for
+# softer light. It is as strong as moderate sleepiness.
+VIDEO_EVENING_START = 18
+VIDEO_LIGHT_LEVEL = 50.0
+
+
+def video_light_level(video: bool, hour: int) -> float:
+    """Wanting less light because something is being watched in the evening."""
+    evening = hour >= VIDEO_EVENING_START or hour < NIGHT_END
+    return VIDEO_LIGHT_LEVEL if video and evening else 0.0
+
+
 def sunlight_level(preference: float, bright_day: bool) -> float:
     """Wanting the curtain open on a bright day, as much as the resident likes sun."""
     return preference * 60 if bright_day else 0.0

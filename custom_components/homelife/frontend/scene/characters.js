@@ -564,7 +564,7 @@ export class SceneCharacterMethods {
       // The nap on the bench or in the hammock is only one to look at: the server plans it as rest.
       const benchNap = (member.shared_step === "pyeongsang_nap" && furniture?.kind === "pyeongsang")
         || (["hammock_sway", "hammock_nap"].includes(member.shared_step) && furniture?.kind === HAMMOCK);
-      const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
+      const sitting = !benchNap && ((Boolean(member.shared_step) && SEAT_KINDS.has(furniture?.kind)) || member.exercise_step === "rest" || dozing || ["sit", "tv", "watch_game", "pet_watch_tv", "bathe"].includes(member.activity) || (member.activity === "computer" && furniture?.kind === "computer") || (["read", "snack", "drink", "coffee", "hot_rest", "tired_rest"].includes(member.activity) && SEAT_KINDS.has(furniture?.kind)));
       // A pet at its bed circles and stretches awake, standing on the cushion; only the curl is lying down.
       const onPetBed = ["pet_bed", "dog_cushion"].includes(furniture?.kind) && PET_KINDS.has(member.kind);
       // A cat on its tree stands on a platform (the middle one climbing and coming down, the top one perched).

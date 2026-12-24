@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from homeassistant.util import dt as dt_util
 
-from . import memory_rules, outings
+from . import media, memory_rules, outings
 from .room_perception import SOURCE_REAL, normalize_weather
 from .sleep_dreams import SleepDreamMixin
 from .welcome import ACTIONS as WELCOME_ACTIONS
@@ -96,7 +96,7 @@ class MemoryMixin(SleepDreamMixin):
             if member is None or outings.real_stage(member, now):
                 continue
             room_id = plan["current_room_id"]
-            activity = plan["activity"]
+            activity = media.stored(plan["activity"])
             reading = readings.get(room_id)
             valid_temp = (
                 reading

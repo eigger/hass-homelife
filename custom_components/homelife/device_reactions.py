@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from . import media
 from .appliances import DONE, RUNNING, appliance_phase
 from .const import PET_KINDS
 from .cycles import current, watts
@@ -20,6 +21,8 @@ PET_ACTION = {
     "music": "pet_groove",
 }
 HUMAN_ONLY = {
+    "music_nod",
+    "watch_game",
     "wait_cooking",
     "smell_coffee",
     "enjoy_mist",
@@ -129,6 +132,12 @@ def running_activity(runtime, item, key, state, role, platform, human, now):
         ):
             return "fresh_air"
         return None
+    if state.domain == "media_player":
+        decided, action = media.scene(
+            runtime._media.get(state.entity_id), item.kind, now
+        )
+        if decided:
+            return action
     return runtime._device_activity(item, state)
 
 
@@ -176,6 +185,9 @@ def changed(runtime, event):
             continue
         if before == after:
             continue
+        session = runtime._media.get(entity)
+        if session and session.resumed and media.item_kind_of(kind, session.kind):
+            continue  # the same scene going on, not something starting
         edge.action = None
         edge.since = now
         if kind in COOKERS and before == RUNNING and after in (DONE, "off"):

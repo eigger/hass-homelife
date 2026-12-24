@@ -31,6 +31,9 @@ OUTSIDE = "sensor.air_outside"
 async def clock(hass, entry, freezer):
     freezer.move_to(MOMENT)
     await _set_state(hass, "on")
+    # No window bird or parcel: whether one comes depends on the random world ID, and
+    # an event's participant is rightly not shown minding the air.
+    entry.runtime_data.events.offer = lambda *args, **kwargs: None
     return freezer
 
 

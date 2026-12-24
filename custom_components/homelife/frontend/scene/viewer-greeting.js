@@ -3,7 +3,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { heightIn } from "./character-rig.js";
 
 const birdPosition = new THREE.Vector3();
-const resting = new Set(["sit", "rest", "idle", "stand", "tv", "hot_rest", "cold_rest", "relax"]);
+const resting = new Set(["sit", "rest", "idle", "stand", "tv", "watch_game", "hot_rest", "cold_rest", "relax"]);
 
 function asleep(info) {
   return info.sleeping || info.activity === "nap" || (info.petBedStep === "circle" && info.bedCircleTime >= 3.7);

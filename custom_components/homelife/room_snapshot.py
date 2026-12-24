@@ -30,6 +30,7 @@ from . import (
     housework,
     jangdok,
     kimjang,
+    media,
     outings,
     pet_care,
     pyeongsang,
@@ -276,6 +277,9 @@ VACUUM_HELP_WINDOW = 120.0
 VACUUM_CORNERS = ((15, 15), (85, 15), (15, 85), (85, 85))
 
 
+# Reactions that gather on the seats before a screen.
+SCREEN_REACTIONS = ("tv", "watch_game", "pet_watch_tv")
+
 # Ambient devices (an air purifier that is always on, floor heating that runs for hours)
 # would otherwise pin every resident of the room to one reaction all day. They react only
 # in a short share of a shared AMBIENT_PERIOD-turn cycle (a turn is two plan slots),
@@ -284,7 +288,9 @@ AMBIENT_PERIOD = 8
 AMBIENT_TURNS = {
     "airflow": 2,
     "music": 2,
+    "music_nod": 2,
     "tv": 2,
+    "watch_game": 2,
     "await_finish": 1,
     "wait_cooking": 1,
     "smell_coffee": 1,
@@ -1320,7 +1326,18 @@ EVENTS = (
 )
 # What the two leave to begin one.
 EVENT_LEAVES = frozenset(
-    ("play", "rest", "sit", "sweep", "tv", "read", "window", "listen", "computer")
+    (
+        "play",
+        "rest",
+        "sit",
+        "sweep",
+        "tv",
+        "watch_game",
+        "read",
+        "window",
+        "listen",
+        "computer",
+    )
 )
 
 
@@ -2070,6 +2087,7 @@ class SnapshotMixin:
                 flash = None
             if flash == "device_start" and activity in (
                 "tv",
+                "watch_game",
                 "warm_floor",
                 "warm_hands",
             ):
@@ -2092,6 +2110,9 @@ class SnapshotMixin:
                 continue
             if not activity or (skip_vacuum and activity == "vacuum"):
                 continue
+            if not human:
+                # Pets, the robot and Mori have no motion of their own for these.
+                activity = media.stored(activity)
             if not human and activity in devices.HUMAN_ONLY:
                 continue
             if not human and not pet and activity in ("watch_cover", "device_start"):
@@ -2099,7 +2120,7 @@ class SnapshotMixin:
             if pet:
                 activity = devices.PET_ACTION.get(activity, activity)
             limit = 1 if activity in ("cooking_done", "device_start") else 2
-            if activity in ("tv", "pet_watch_tv"):
+            if activity in SCREEN_REACTIONS:
                 if (
                     seats
                     and seats.full(item, member.id)
@@ -2112,7 +2133,7 @@ class SnapshotMixin:
                     continue
             elif (
                 seats
-                and activity not in ("music", "pet_groove", "vacuum")
+                and activity not in ("music", "music_nod", "pet_groove", "vacuum")
                 and seats.reactions.get(entity, 0) >= limit
             ):
                 continue
@@ -4369,7 +4390,7 @@ class SnapshotMixin:
                         ordinary[member.id] = (activity, spot.id)
 
             seat_index: int | None = care_seat
-            if activity in ("tv", "pet_watch_tv") and target_item:
+            if activity in SCREEN_REACTIONS and target_item:
                 tv_id = target_item.id
                 target_item = next(
                     (
@@ -5070,7 +5091,7 @@ class SnapshotMixin:
                     if activity in WELCOME_ACTIONS
                     else "shared_game"
                     if activity == "play" and (care_step or cat_prop_step)
-                    else activity
+                    else media.stored(activity)
                 )
 
             opening_id = None
@@ -5102,6 +5123,7 @@ class SnapshotMixin:
                     *NOTICE_KINDS,
                 ) or activity in (
                     "music",
+                    "music_nod",
                     "pet_groove",
                     "pet_breeze",
                     "pet_bask",
@@ -5328,7 +5350,7 @@ class SnapshotMixin:
                 if (
                     leisure_pick
                     and member.kind.startswith("person_")
-                    and activity in ("play", "rest", "sit", "sweep", "tv")
+                    and activity in ("play", "rest", "sit", "sweep", "tv", "watch_game")
                     and not (urgent_sleep or urgent_food or urgent_fun or climate_axis)
                 ):
                     shared_candidates.append((member, result[-1]))
@@ -5596,7 +5618,8 @@ class SnapshotMixin:
                 [
                     (m, v)
                     for m, v in awake
-                    if m.id not in seats.targets or v["activity"] == "tv"
+                    if m.id not in seats.targets
+                    or v["activity"] in ("tv", "watch_game")
                 ]
             )
             checkpoint(decisions, "friends", result)

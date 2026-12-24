@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import controls, cycles, device_reactions, safety
+from . import controls, cycles, device_reactions, media, safety
 from .apartment import (
     CeilingLight,
 )
@@ -413,6 +413,7 @@ class LightingMixin:
             if self.apartment.bindings.get(key) == edge[0]
         }
         self._roles = resolve(self.hass, self.apartment)
+        self._refresh_media(dt_util.utcnow().timestamp())
         device_reactions.refresh(self)
         self._cycles = cycles.track(
             self.hass,
@@ -469,6 +470,33 @@ class LightingMixin:
             self._light_listener = async_track_state_change_event(
                 self.hass, watched, self._light_changed
             )
+
+    def _refresh_media(self, now: float) -> None:
+        """Keep the sessions of linked players; a new one starts only from playing."""
+        sessions = {}
+        for entity_id in self.apartment.bindings.values():
+            if not entity_id.startswith("media_player."):
+                continue
+            session = self._media.get(entity_id) or media.observe(
+                None, self.hass.states.get(entity_id), now
+            )
+            if session:
+                sessions[entity_id] = session
+        self._media = sessions
+
+    @callback
+    def _observe_media(self, entity_id: str, state: State | None, now: float) -> None:
+        if not entity_id.startswith("media_player.") or (
+            entity_id not in self.apartment.bindings.values()
+        ):
+            return
+        session = media.observe(self._media.get(entity_id), state, now)
+        if session is None:
+            self._media.pop(entity_id, None)
+            return
+        self._media[entity_id] = session
+        if session.until is not None:
+            self._wake_by(session.until)
 
     def _readers(self, now: float, lit_rooms: set[str]) -> list[dict]:
         """Find readers under the given lighting."""
@@ -571,6 +599,7 @@ class LightingMixin:
         self._observe_moisture(
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
+        self._observe_media(entity_id, event.data["new_state"], now)
         device_reactions.changed(self, event)
         power_timer = cycles.changed(self, event)
         if entity_id.startswith("binary_sensor.") and entity_id in self._bound_entities:
