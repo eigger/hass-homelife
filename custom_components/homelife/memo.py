@@ -112,24 +112,12 @@ class MemoMixin:
                 watched["due"] = None
         if self._welcome.active(now):
             return
-        taken = {
-            who
-            for looks in (self._plant_looks, self._air_looks)
-            for who, look in looks.items()
-            if now < look["until"]
-        }
         for item_id, entity_id in self._memo_boards.items():
             watched = self._memo_watch[entity_id]
             if not watched["due"]:
                 continue
             item = self.apartment.furniture[item_id]
-            free = [
-                plan
-                for plan in plans
-                if plan["id"] not in taken
-                and plan["id"] not in self._memo_looks
-                and self._free_for_look(plan, now)
-            ]
+            free = [plan for plan in plans if self._available_for_look(plan, now)]
             if not free:
                 continue
             plan = min(
@@ -149,21 +137,17 @@ class MemoMixin:
             }
             self._wake_by(now + TAKE_SECONDS)
 
-    @callback
-    def _show_memo_looks(self, plans: list[dict[str, Any]], now: float) -> None:
-        """Replace, on screen only, what a resident at the board was shown doing."""
-        for index, plan in enumerate(plans):
-            look = self._memo_looks.get(plan["id"])
-            if (
-                not look
-                or now >= look["until"]
-                or look["furniture_id"] not in self.apartment.furniture
-                or not self._free_for_look(plan, now)
-            ):
-                continue
-            plans[index] = self._shown_look(
-                plan, {k: v for k, v in look.items() if k != "until"}
-            )
+    def _memo_view(self, plan: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What a resident at the board is shown doing instead, on screen only."""
+        look = self._memo_looks.get(plan["id"])
+        if (
+            not look
+            or now >= look["until"]
+            or look["furniture_id"] not in self.apartment.furniture
+            or not self._free_for_look(plan, now)
+        ):
+            return None
+        return self._shown_look(plan, {k: v for k, v in look.items() if k != "until"})
 
     def _memo_deadlines(self, now: float):
         yield from (look["until"] for look in self._memo_looks.values())

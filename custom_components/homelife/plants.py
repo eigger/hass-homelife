@@ -245,13 +245,6 @@ class PlantsMixin:
 
         seats = _Seats()
         busy = {look["furniture_id"] for look in self._plant_looks.values()}
-        # Somebody already shown with something else finishes that first.
-        minding = {
-            who
-            for looks in (self._air_looks, self._memo_looks)
-            for who, look in looks.items()
-            if now < look["until"]
-        }
         for plan in plans:
             if plan["id"] not in self._plant_looks and (
                 item := self.apartment.furniture.get(plan["furniture_id"])
@@ -267,9 +260,7 @@ class PlantsMixin:
             free = [
                 plan
                 for plan in plans
-                if plan["id"] not in self._plant_looks
-                and plan["id"] not in minding
-                and self._free_for_look(plan, now)
+                if self._available_for_look(plan, now)
                 # A dry pot is noticed by somebody there; good news calls them in.
                 and (activity == CHEER or plan["current_room_id"] == item.room_id)
             ]
@@ -301,21 +292,17 @@ class PlantsMixin:
             }
             self._wake_by(now + seconds)
 
-    @callback
-    def _show_plant_looks(self, plans: list[dict[str, Any]], now: float) -> None:
-        """Replace, on screen only, what a resident looking at a pot was shown doing."""
-        for index, plan in enumerate(plans):
-            look = self._plant_looks.get(plan["id"])
-            if (
-                not look
-                or now >= look["until"]
-                or look["furniture_id"] not in self.apartment.furniture
-                or not self._free_for_look(plan, now)
-            ):
-                continue
-            plans[index] = self._shown_look(
-                plan, {k: v for k, v in look.items() if k != "until"}
-            )
+    def _plant_view(self, plan: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What a resident looking at a pot is shown doing instead, on screen only."""
+        look = self._plant_looks.get(plan["id"])
+        if (
+            not look
+            or now >= look["until"]
+            or look["furniture_id"] not in self.apartment.furniture
+            or not self._free_for_look(plan, now)
+        ):
+            return None
+        return self._shown_look(plan, {k: v for k, v in look.items() if k != "until"})
 
     def _plant_deadlines(self, now: float):
         """When a look ends, a reading goes stale or the next check is due."""

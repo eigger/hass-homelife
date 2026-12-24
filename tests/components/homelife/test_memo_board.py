@@ -2,6 +2,7 @@
 
 import json
 import logging
+import uuid
 from datetime import UTC, datetime
 from unittest.mock import patch
 
@@ -10,6 +11,8 @@ from homeassistant.core import ServiceRegistry, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife import air, feelings
+from custom_components.homelife import apartment as apartment_module
 from custom_components.homelife.apartment import (
     FURNITURE_SIZES,
     Apartment,
@@ -30,6 +33,17 @@ from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.routine import next_routine_wake
 
 from .helpers import _advance, _set_state
+from .test_air_quality import (
+    CO2,
+    CO2_B,
+    meter,
+    picking,
+    pinned_person,
+    pot,
+    refresh,
+    run,
+    soil,
+)
 
 LIST = "todo.pantry_list"
 NAME = "Very Private List Name"
@@ -426,3 +440,69 @@ async def test_board_is_a_saved_wall_fixture(hass, entry, clock):
     assert restored.rotations["board"] == 90
     assert restored.labels["furniture:board"] == "Fridge notes"
     assert restored.bindings["furniture:board"] == LIST
+
+
+async def test_somebody_staying_in_fresher_air_is_still_shown(hass, entry, clock):
+    runtime = entry.runtime_data
+    who = pinned_person(runtime)
+    with picking(air.MOVE_FRESH):
+        await meter(hass, runtime, CO2_B, 600, room="kitchen")
+        await meter(hass, runtime, CO2, 2000)
+        await run(hass, clock, runtime, 300)
+        assert views(runtime)[who]["coping"]["kind"] == air.MOVE_FRESH
+        await linked(hass, runtime, 5)
+        await put(hass, 4)
+        view = views(runtime)[who]
+    assert who in runtime._memo_looks
+    assert view["activity"] == TAKE and view["furniture_id"] == "board"
+
+
+async def test_every_chosen_look_is_on_screen(hass, entry, clock):
+    runtime = entry.runtime_data
+    ids = [uuid.UUID(int=n) for n in range(7, 11)]
+    with patch.object(apartment_module, "uuid4", side_effect=ids):
+        people = [person(runtime, name) for name in ("Ana", "Bo", "Cy", "Di")]
+    choose = feelings.choose_coping
+
+    def coping(level, traits, values, options, key):
+        # Two of them leave for better air, the others fan themselves where they are.
+        kind = air.MOVE_FRESH if key.split(":")[0] in people[:2] else air.REST
+        return kind if kind in options else choose(level, traits, values, options, key)
+
+    shown = set()
+    with patch.object(feelings, "choose_coping", coping):
+        await meter(hass, runtime, CO2_B, 600, room="kitchen")
+        await meter(hass, runtime, CO2, 2000)
+        await pot(hass, runtime, 50, room="kitchen")
+        runtime.apartment.furniture["sink"] = Furniture("sink", "home", "rug", 70, 70)
+        hass.states.async_set("binary_sensor.leak", "off", {"device_class": "moisture"})
+        runtime.async_bind_object("furniture", "sink", "binary_sensor.leak")
+        item = await linked(hass, runtime, 40)
+        item.room_id = "kitchen"  # where the two who left are: they are asked first
+        await run(hass, clock, runtime, 300)
+        for turn in range(120):
+            if turn % 20 == 0:
+                await put(hass, 39 - turn // 20)
+                await soil(hass, 50)
+                await soil(hass, 10 if turn % 40 == 0 else 40)
+                hass.states.async_set(
+                    "binary_sensor.leak",
+                    "on" if turn % 40 == 20 else "off",
+                    {"device_class": "moisture"},
+                )
+                await hass.async_block_till_done()
+            screen = views(runtime)
+            for looks in (
+                runtime._plant_looks,
+                runtime._air_looks,
+                runtime._memo_looks,
+            ):
+                for who, look in looks.items():
+                    if now() >= look["until"] or who in runtime._looks:
+                        continue
+                    assert screen[who]["activity"] == look["activity"], (turn, who)
+                    shown.add(look["activity"])
+            shown.update(LOOK for who in runtime._looks if screen[who])
+            await _advance(hass, clock, 20)
+            refresh(runtime)
+    assert {TAKE, LOOK, "stuffy"} <= shown and shown & {CHECK, "plant_cheer"}, shown

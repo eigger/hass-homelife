@@ -199,18 +199,15 @@ class HazardsMixin:
                     break
         return target
 
-    @callback
-    def _show_looks(self, plans: list[dict[str, Any]], now: float) -> None:
-        """Replace, on screen only, what a looking resident was shown doing."""
-        for index, plan in enumerate(plans):
-            look = self._looks.get(plan["id"])
-            if not look or now >= look["until"] or asleep(plan):
-                continue
-            member = self.apartment.residents[plan["id"]]
-            if not outings.at_home(member, now):
-                continue
-            plans[index] = self._shown_look(
-                plan,
-                {k: v for k, v in look.items() if k not in ("entity_id", "until")},
-                activity=LOOK,
-            )
+    def _hazard_view(self, plan: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What a resident looking at a sensor is shown doing instead, on screen only."""
+        look = self._looks.get(plan["id"])
+        if not look or now >= look["until"] or asleep(plan):
+            return None
+        if not outings.at_home(self.apartment.residents[plan["id"]], now):
+            return None
+        return self._shown_look(
+            plan,
+            {k: v for k, v in look.items() if k not in ("entity_id", "until")},
+            activity=LOOK,
+        )
