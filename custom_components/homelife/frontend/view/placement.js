@@ -1,6 +1,6 @@
 import { isWallMounted, wallPlacement } from "../scene/wall-mount.js";
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
-import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard } from "../scene/shared.js";
+import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard, sharesDoorway } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
 
 function validSlotsForKind(world, kind, ignoreTarget = null) {
@@ -8,7 +8,7 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
   const isOccupied = (cell) => {
     for (const d of world.doors ?? []) {
       if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
-      if (d.axis !== cell.axis) continue;
+      if (d.axis !== cell.axis || sharesDoorway(world.spaces, kind, d)) continue;
       const df = cell.axis === "horizontal" ? d.y : d.x;
       const da = cell.axis === "horizontal" ? d.x : d.y;
       if (Math.abs(df - cell.fixed) < 0.05 && da > cell.along - 0.01 && da < cell.along + 1.01) return true;

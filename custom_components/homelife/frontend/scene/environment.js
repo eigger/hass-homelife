@@ -3,7 +3,7 @@ import { excludeInterior, makeMotes } from "./season-effects.js";
 import { addInstances, isYard } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { makeRoundedPlateGeo, makeSkyTexture, makeMoonPhaseTexture } from "../diorama-materials.js";
-import { YARD_Y, disposeObjectTree } from "./shared.js";
+import { LIGHT_DISTANCE, YARD_FLOOR_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { STARS, CONSTELLATION_LINES } from "./constellations.js";
 import {
   SKY_HEADING_DEG,
@@ -228,12 +228,11 @@ export class SceneEnvironmentMethods {
   _buildDioramaBase(spaces, balcony, entrance, minX, maxX, minY, maxY, cx, cz) {
     let entranceOutDx = 0;
     let entranceOutDz = 0;
-    // A front door onto the yard opens onto its grass: no path or mailbox out there.
+    // The path and mailbox stay in front of a front door onto the yard, on the yard's grass.
     const yard = spaces.find(isYard);
     const rooms = yard ? spaces.filter((space) => space !== yard) : spaces;
-    const ontoYard = Boolean(yard && entrance) && (entrance.axis === "vertical"
-      ? entrance.y > yard.y && entrance.y < yard.y + yard.height && (entrance.x === yard.x || entrance.x === yard.x + yard.width)
-      : entrance.x > yard.x && entrance.x < yard.x + yard.width && (entrance.y === yard.y || entrance.y === yard.y + yard.height));
+    const inYard = (x, z) => Boolean(yard) && x + cx > yard.x && x + cx < yard.x + yard.width
+      && z + cz > yard.y && z + cz < yard.y + yard.height;
     if (entrance) {
       if (entrance.axis === "vertical") {
         entranceOutDx = rooms.some(
@@ -286,7 +285,7 @@ export class SceneEnvironmentMethods {
 
     // Stepping stones + mailbox aligned to entrance
     const puddleSpots = [];
-    if (entrance && !ontoYard) {
+    if (entrance) {
       const ex = entrance.x - cx;
       const ez = entrance.y - cz;
       const stepDx = entranceOutDx;
@@ -297,43 +296,46 @@ export class SceneEnvironmentMethods {
         const dist = 0.58 + i * 0.31;
         const sx = ex + stepDx * dist + (stepDz ? (i % 2 ? 0.05 : -0.05) : 0);
         const sz = ez + stepDz * dist + (stepDx ? (i % 2 ? 0.05 : -0.05) : 0);
+        // Nearly flush with the yard's grass, where residents walk over it.
+        const stoneY = inYard(sx, sz) ? YARD_FLOOR_Y - 0.016 : YARD_Y;
         const st = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 14), this.kit.matSteppingStone);
         st.scale.set(1.2, 1, 0.88);
-        st.position.set(sx, YARD_Y + 0.015, sz);
+        st.position.set(sx, stoneY + 0.015, sz);
         st.receiveShadow = true;
         this.houseRoot.add(st);
         occupy(sx, sz, 0.23, 0.17);
         // Trim the outer stone's footprint where the path reaches the plinth edge.
         const left = Math.max(-baseW / 2, sx - 0.295);
         const right = Math.min(baseW / 2, sx + 0.295);
-        contacts.push([(left + right) / 2, sz, right - left, 0.44]);
+        contacts.push([(left + right) / 2, sz, right - left, 0.44, inYard(sx, sz) ? YARD_FLOOR_Y : YARD_Y]);
 
         const stSnow = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.024, 14), this.kit.matSnow);
         stSnow.scale.set(1.18, 1, 0.86);
-        stSnow.position.set(sx, YARD_Y + 0.032, sz);
+        stSnow.position.set(sx, stoneY + 0.032, sz);
         this.snowGroup.add(stSnow);
       }
 
       const mbX = ex + stepDx * 0.68 + (stepDz ? 0.55 : 0);
       const mbZ = ez + stepDz * 0.68 + (stepDx ? 0.55 : 0);
-      const mailbox = this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
-      contacts.push([mbX, mbZ, 0.23, 0.23]);
+      const mbY = inYard(mbX, mbZ) ? YARD_FLOOR_Y : YARD_Y;
+      const mailbox = this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, mbY + 0.005);
+      contacts.push([mbX, mbZ, 0.23, 0.23, mbY]);
       this.entryShadows = { mailbox, contacts };
       occupy(mbX, mbZ, 0.12);
-      this._addBox(this.houseRoot, 0.08, 0.025, 0.08, mbX, YARD_Y + 0.012, mbZ, this.kit.matMetalDark);
-      this._addBox(this.houseRoot, 0.055, 0.3, 0.055, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
+      this._addBox(this.houseRoot, 0.08, 0.025, 0.08, mbX, mbY + 0.012, mbZ, this.kit.matMetalDark);
+      this._addBox(this.houseRoot, 0.055, 0.3, 0.055, mbX, mbY + 0.15, mbZ, this.kit.matWoodMid);
       const mbMat = this._stdMat("#d66857", 0.72);
-      this._addRoundedBox(this.houseRoot, 0.16, 0.085, 0.22, mbX, YARD_Y + 0.33, mbZ, mbMat, 0.014);
+      this._addRoundedBox(this.houseRoot, 0.16, 0.085, 0.22, mbX, mbY + 0.33, mbZ, mbMat, 0.014);
       const mbTop = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.215, 12), mbMat);
       mbTop.rotation.x = Math.PI / 2;
-      mbTop.position.set(mbX, YARD_Y + 0.37, mbZ);
+      mbTop.position.set(mbX, mbY + 0.37, mbZ);
       mbTop.castShadow = true;
       this.houseRoot.add(mbTop);
-      this._addBox(this.houseRoot, 0.11, 0.022, 0.016, mbX, YARD_Y + 0.34, mbZ + 0.11, this.kit.matMetalDark, false, false);
-      this._addBox(this.houseRoot, 0.012, 0.075, 0.02, mbX + 0.086, YARD_Y + 0.36, mbZ - 0.02, this._stdMat("#d94e45", 0.65));
-      this._addBox(this.snowGroup, 0.15, 0.034, 0.21, mbX, YARD_Y + 0.44, mbZ, this.kit.matSnow);
+      this._addBox(this.houseRoot, 0.11, 0.022, 0.016, mbX, mbY + 0.34, mbZ + 0.11, this.kit.matMetalDark, false, false);
+      this._addBox(this.houseRoot, 0.012, 0.075, 0.02, mbX + 0.086, mbY + 0.36, mbZ - 0.02, this._stdMat("#d94e45", 0.65));
+      this._addBox(this.snowGroup, 0.15, 0.034, 0.21, mbX, mbY + 0.44, mbZ, this.kit.matSnow);
 
-      puddleSpots.push([ex + stepDx * 0.9 - (stepDz ? 0.48 : 0), ez + stepDz * 0.9 - (stepDx ? 0.48 : 0), 0.36, 0.24]);
+      if (!inYard(ex + stepDx * 0.5, ez + stepDz * 0.5)) puddleSpots.push([ex + stepDx * 0.9 - (stepDz ? 0.48 : 0), ez + stepDz * 0.9 - (stepDx ? 0.48 : 0), 0.36, 0.24]);
     }
 
     const entEx = entrance ? entrance.x - cx : Infinity;
@@ -816,7 +818,7 @@ export class SceneEnvironmentMethods {
       ? dioramaLightElevation(sun.altitudeDeg, 39, 71)
       : lightSource ? dioramaLightElevation(lightSource.altitudeDeg) : 66;
     const lightAzim = lightSource?.azimuthDeg ?? 210;
-    const lightVec = horizontalToSkyVector(lightElev, lightAzim, 11.5, heading);
+    const lightVec = horizontalToSkyVector(lightElev, lightAzim, LIGHT_DISTANCE, heading);
     const lightPosition = this._scratchVec.set(lightVec.x, lightVec.y, lightVec.z).add(this.dirLight.target.position);
     const movedLight = this.dirLight.position.distanceToSquared(lightPosition) > 0.000001;
     if (movedLight) {

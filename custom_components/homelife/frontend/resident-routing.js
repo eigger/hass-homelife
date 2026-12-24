@@ -43,11 +43,11 @@ function intersects(a, b, box) {
 }
 
 // Every doorway between two of ``spaces``: the plan's own doors and door openings placed on a wall
-// that another room shares.
+// that another room shares. A front door joins the yard it opens onto.
 export function roomDoors(world, spaces) {
   const doors = [...(world.doors ?? [])];
   for (const opening of world.openings ?? []) {
-    if (opening.kind !== "door") continue;
+    if (opening.kind !== "door" && opening.kind !== "entry_door") continue;
     const home = spaces.find(({ id }) => id === opening.room_id);
     if (!home) continue;
     const cell = wallCellOf(home, opening.side, opening.offset);

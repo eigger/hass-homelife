@@ -1114,6 +1114,44 @@ test("a resident walks out into the yard, and the editor offers only what may st
     await panel.locator('[data-action="edit-mode"]').click();
     await page.evaluate(() => document.querySelector("homelife-panel").diorama.selectRoom("out"));
     await panel.locator(".room-lighting").waitFor({ state: "hidden" });
+    // A front door on the doorway to the yard stands as itself, once.
+    const front = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.openings = [{ id: "front", room_id: "home", side: "south", offset: 1, kind: "entry_door", color: "default" }];
+      publish();
+      const { renderer } = document.querySelector("homelife-panel").diorama;
+      const shade = renderer.entryShadows;
+      return {
+        drawn: renderer.openingGroups.has("front"), doorways: renderer.doorGroups.size,
+        path: shade.contacts.length, mailboxOnGrass: shade.mailbox.position.y > 0,
+      };
+    });
+    // The path and mailbox stay as they are without a yard, up on its grass.
+    assert.deepEqual(front, { drawn: true, doorways: 0, path: 4, mailboxOnGrass: true });
+    const shot = async (name) => {
+      if (!process.env.YARD_SHOTS) return;
+      await page.waitForTimeout(1500);
+      await panel.screenshot({ path: `${process.env.YARD_SHOTS}/${name}.png` });
+    };
+    await shot("yard-front");
+    // The largest room and yard still fit the view and the shadow.
+    const fits = await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const [home, out] = state.apartment.spaces;
+      Object.assign(home, { width: 20, height: 20 });
+      Object.assign(out, { y: 20, width: 20, height: 20 });
+      state.apartment.doors[0] = { rooms: ["home", "out"], x: 9.5, y: 20, axis: "horizontal" };
+      state.apartment.openings[0].offset = 9;
+      publish();
+      const { renderer } = document.querySelector("homelife-panel").diorama;
+      renderer.resetCamera();
+      const { bounds, camera, defaultRadius, dirLight } = renderer;
+      const span = Math.hypot(bounds.width, bounds.depth);
+      return camera.far >= defaultRadius * 1.65 + span / 2
+        && dirLight.shadow.camera.far - dirLight.shadow.camera.near >= span;
+    });
+    assert.equal(fits, true);
+    await shot("yard-large");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

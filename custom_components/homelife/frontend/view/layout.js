@@ -1,4 +1,5 @@
 import { hudIcon } from "../hud-icons.js";
+import { MAX_ROOM_SIZE } from "../scene/shared.js";
 
 const cameraDirectionButtons = ["rotateLeft", "panForward", "rotateRight", "panLeft", "panBack", "panRight"]
   .map((control) => `<button type="button" data-diorama-action="camera-direction" data-direction="${control}" data-diorama-label="${control}" data-diorama-title="${control}">${hudIcon(control)}</button>`)
@@ -292,8 +293,8 @@ export const dioramaLayout = `
         <form class="plan-add-room" hidden>
           <label class="room-kind"><span data-diorama-text="roomType"></span><select name="kind"></select></label>
           <div class="room-size-inputs">
-            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="10" value="3" required></label>
-            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="10" value="3" required></label>
+            <label><span data-diorama-text="roomWidth"></span><input type="number" name="roomWidth" min="1" max="${MAX_ROOM_SIZE}" value="3" required></label>
+            <label><span data-diorama-text="roomHeight"></span><input type="number" name="roomHeight" min="1" max="${MAX_ROOM_SIZE}" value="3" required></label>
           </div>
           <p class="room-preview-status" role="status"></p>
           <details class="placement-details">
@@ -326,8 +327,8 @@ export const dioramaLayout = `
             <form class="plan-resize-room">
               <strong data-diorama-text="roomSizeSection"></strong>
               <div class="room-size-inputs">
-                <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="10" required></label>
-                <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="10" required></label>
+                <label><span data-diorama-text="roomWidth"></span><input type="number" name="width" min="1" max="${MAX_ROOM_SIZE}" required></label>
+                <label><span data-diorama-text="roomHeight"></span><input type="number" name="height" min="1" max="${MAX_ROOM_SIZE}" required></label>
               </div>
               <button type="submit" data-diorama-text="resizeRoom"></button>
             </form>

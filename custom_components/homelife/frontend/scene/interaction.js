@@ -1,7 +1,7 @@
 import { isWallMounted, wallPosition } from "./wall-mount.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
-import { WALL_H, WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, cellTakes, isYard } from "./shared.js";
+import { WALL_H, WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, cellTakes, isYard, sharesDoorway } from "./shared.js";
 
 function isObjectVisible(obj) {
   for (let cur = obj; cur; cur = cur.parent) {
@@ -289,10 +289,10 @@ export class SceneInteractionMethods {
     return true;
   }
 
-  _isCellOccupied(cell, ignoreTarget = null) {
+  _isCellOccupied(cell, ignoreTarget = null, kind = null) {
     for (const d of this.allDoorsList) {
       if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
-      if (d.axis !== cell.axis) continue;
+      if (d.axis !== cell.axis || sharesDoorway([...this.spacesById.values()], kind, d)) continue;
       const dFixed = cell.axis === "horizontal" ? d.y : d.x;
       const dAlong = cell.axis === "horizontal" ? d.x : d.y;
       if (Math.abs(dFixed - cell.fixed) < 0.05 && dAlong > cell.along - 0.01 && dAlong < cell.along + 1.01) {
@@ -345,7 +345,7 @@ export class SceneInteractionMethods {
           const key = `${cell.axis},${cell.fixed},${cell.along}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          if (!cellTakes([...this.spacesById.values()], kind, cell) || this._isCellOccupied(cell, ignoreTarget)) continue;
+          if (!cellTakes([...this.spacesById.values()], kind, cell) || this._isCellOccupied(cell, ignoreTarget, kind)) continue;
 
           if (!slotWireMat) {
             slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });

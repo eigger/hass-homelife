@@ -1,7 +1,7 @@
 // The yard: the shared rules the editor and the scene read it by.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cellTakes, furniturePlacementError, indoorWorld, ownDoors } from "../../custom_components/homelife/frontend/scene/shared.js";
+import { cellTakes, furniturePlacementError, indoorWorld, ownDoors, sharesDoorway } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { edgesFor, wallPlacement } from "../../custom_components/homelife/frontend/scene/wall-mount.js";
 import { residentRoute } from "../../custom_components/homelife/frontend/resident-routing.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
@@ -33,6 +33,12 @@ test("a window may face the yard, and only a door joins it", () => {
   const cell = { axis: "horizontal", fixed: 3, along: 1 };
   assert.equal(cellTakes(world.spaces, "window", cell), true);
   assert.equal(cellTakes(world.spaces, "door", cell), true);
+});
+
+test("the front door, and nothing else, shares the doorway to the yard", () => {
+  assert.equal(sharesDoorway(world.spaces, "entry_door", world.doors[0]), true);
+  assert.equal(sharesDoorway(world.spaces, "window", world.doors[0]), false);
+  assert.equal(sharesDoorway(world.spaces, "entry_door", { rooms: ["home", "hall"] }), false);
 });
 
 test("only what may stand outdoors goes into the yard, and nothing hangs on it", () => {

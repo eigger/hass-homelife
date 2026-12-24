@@ -27,6 +27,8 @@ import { updateVacuumPet } from "./vacuum-pets.js";
 import { wagTail } from "./companion-motion.js";
 import { smoothProgress } from "./resident-animation.js";
 
+const ZOOM_OUT = 1.65;
+
 export class SceneCameraRenderMethods {
   _updateDefaultFraming(snap = false) {
     const w = this.canvas.clientWidth;
@@ -46,6 +48,12 @@ export class SceneCameraRenderMethods {
     const distW = near + (width + 0.12) / (2 * aspect * tanHalf * 0.94);
     const distH = front * sin - 0.82 * cos + (front * cos + 0.82 * sin) / (tanHalf * 0.84);
     this.defaultRadius = Math.max(10.8, distW, distH);
+    // A large home is seen whole from the farthest zoom.
+    const far = Math.max(80, this.defaultRadius * ZOOM_OUT + Math.hypot(width, depth));
+    if (this.camera.far !== far) {
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
     if (snap || !this.hasFramed) {
       if (!this.focusedRoomId && !this.savedCamera) {
         if (!this.hasFramed || this.targetPhi === previousPhi) {
@@ -94,7 +102,7 @@ export class SceneCameraRenderMethods {
     this.targetRadius = THREE.MathUtils.clamp(
       this.targetRadius + deltaY * 0.006,
       Math.min(3.6, this.defaultRadius * 0.34),
-      this.defaultRadius * 1.65
+      this.defaultRadius * ZOOM_OUT
     );
   }
 
