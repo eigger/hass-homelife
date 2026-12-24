@@ -37,6 +37,7 @@ from . import (
     pet_care,
     pet_devices,
     pyeongsang,
+    together,
     water_heater,
     yutnori,
 )
@@ -1588,6 +1589,26 @@ def _add_light_temperature(item: dict[str, Any], value: Any) -> None:
         item["color_temp_kelvin"] = value
 
 
+def _listen_to_recitals(awake, urgent, views):
+    """Residents with nothing else going on listen to a song played in their room.
+
+    Only the outgoing view says so: their activity, seat and needs stay as planned.
+    """
+    for performer in views:
+        if performer.get("music", {}).get("step") != "recital":
+            continue
+        for member, view in awake:
+            if (
+                together.eligible(member)
+                and member.id not in urgent
+                and view["current_room_id"] == performer["current_room_id"]
+                and view["activity"] in ("rest", "sit", "window", "play")
+                and not view.get("player", {}).get("reaction")
+                and not view.get("event_id")
+            ):
+                view["listening_to"] = performer["id"]
+
+
 class SnapshotMixin:
     """Building the state snapshot sent to the frontend."""
 
@@ -2260,7 +2281,7 @@ class SnapshotMixin:
         wanted = {
             kind
             for task in creativity.TASKS.values()
-            if task.field not in creativity.GALLERY
+            if task.field not in creativity.DESK
             for kind in task.furniture
         }
         return desks + [i for i in others if i.kind in wanted]
@@ -4274,6 +4295,68 @@ class SnapshotMixin:
             working = goal is not None and goal.since_us is not None
             pause = None
             drawn = None
+
+            def usable(room_id, lit_rooms=lit_rooms, hour=hour):
+                """Whether there is enough light to work in this room."""
+                if self._room_context(room_id, lit_rooms)[2]:
+                    return True
+                # An unconnected starter home still has daytime light. A real
+                # reading or a configured light takes precedence over that.
+                lux = lux_readings.get(room_id)
+                if lux is not None:
+                    return not feelings.darkness(lux)
+                return self._daylit(room_id, hour)
+
+            # A finished song is played once, in one leisure turn of its composer.
+            recital = None
+            if update_plan and creativity.drop_recital(member, now, slot // 2):
+                self._world_dirty = True
+            if (
+                leisure_pick
+                and not event_start
+                and not urgent_fun
+                and leisure_step is None
+                and (
+                    activity in ("read", "rest", "window")
+                    or (activity == "play" and target_item is None)
+                )
+                and (
+                    song := creativity.recital_due(
+                        member, now, slot // 2, (slot_base - slot % 2) * 55
+                    )
+                )
+            ):
+                free = [
+                    i
+                    for i in self._project_places(current_room_id, room_items, member)
+                    if i.kind in creativity.INSTRUMENTS
+                    and not seats.full(i, member.id)
+                    and usable(i.room_id)
+                ]
+                spot = next((i for i in free if i.id == song["spot"]), None)
+                if spot or (update_plan and free):
+                    spot = spot or free[0]
+                    recital = song
+                    activity, target_item = "create", spot
+                    if spot.room_id != current_room_id:
+                        current_room_id = spot.room_id
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
+                    if update_plan and song["turn"] is None:
+                        song.update(turn=slot // 2, spot=spot.id)
+                        self._world_dirty = True
+                        self._log_journal(
+                            now,
+                            resident_id=member.id,
+                            resident_name=member.name,
+                            room_id=current_room_id,
+                            event="resident_recital",
+                            detail=song["kind"],
+                            work_id=song["work"]
+                            if song["work"] in self.apartment.works
+                            else None,
+                        )
             if (
                 leisure_pick
                 and not event_start
@@ -4301,17 +4384,6 @@ class SnapshotMixin:
                 places = self._project_places(current_room_id, room_items, member)
                 # Someone who left stuffy air still goes back to work at their desk.
                 places += self._left_desks(member.id, current_room_id)
-
-                def usable(room_id, lit_rooms=lit_rooms, hour=hour):
-                    """Whether there is enough light to work in this room."""
-                    if self._room_context(room_id, lit_rooms)[2]:
-                        return True
-                    # An unconnected starter home still has daytime light. A real
-                    # reading or a configured light takes precedence over that.
-                    lux = lux_readings.get(room_id)
-                    if lux is not None:
-                        return not feelings.darkness(lux)
-                    return self._daylit(room_id, hour)
 
                 if not goal and update_plan:
                     # Only places that can really be used now are drawn from, so
@@ -4346,7 +4418,7 @@ class SnapshotMixin:
                 # A garden or kitchen in another room is dark only if a free spot
                 # there is; with none free it is busy, whatever this room is like.
                 elsewhere = project is not None and project.field not in (
-                    creativity.GALLERY
+                    creativity.DESK
                 )
                 dark = (
                     not usable(spot.room_id)
@@ -4374,7 +4446,12 @@ class SnapshotMixin:
                             current_room_id, lit_rooms
                         )
 
-            if update_plan and goal and (pause == "dark" or activity == "create"):
+            if (
+                update_plan
+                and goal
+                and not recital
+                and (pause == "dark" or activity == "create")
+            ):
                 # Held by darkness for a day, a garden or kitchen goal is given up.
                 if creativity.shade(member, now, pause == "dark"):
                     self._world_dirty = True
@@ -5070,7 +5147,7 @@ class SnapshotMixin:
             # Account for this chosen plan until the next state change or schedule tick.
             if update_plan:
                 old_skill = member.creative.skill[goal.field] if goal else None
-                if activity == "create":
+                if activity == "create" and not recital:
                     if not goal:
                         goal = (
                             creativity.start(member, drawn)
@@ -5101,7 +5178,7 @@ class SnapshotMixin:
                         self.apartment,
                         member,
                         now,
-                        reason=pause
+                        reason=("recital" if recital else pause)
                         or (
                             "rest"
                             if activity in outings.FAMILY_ACTIVITIES
@@ -5151,6 +5228,21 @@ class SnapshotMixin:
                             "prev": errands.get(member.id)
                             and {**errands[member.id], "prev": None},
                         }
+            if (
+                update_plan
+                and target_item is not None
+                and target_item.kind == "turntable"
+                and (activity == "music" or leisure_step == "music")
+                and creativity.listen(
+                    member,
+                    now,
+                    dt_util.as_local(datetime.fromtimestamp(now, UTC))
+                    .date()
+                    .toordinal(),
+                )
+            ):
+                self._world_dirty = True
+
             if update_plan or member.planned_activity is None:
                 if member.planned_activity is None:
                     member.needs_updated_at = now
@@ -5386,6 +5478,20 @@ class SnapshotMixin:
                     },
                 }
             )
+            if (
+                activity == "create"
+                and target_item is not None
+                and target_item.kind in creativity.INSTRUMENTS
+            ):
+                result[-1]["music"] = {
+                    "step": "recital" if recital else "practice",
+                    "level": creativity.level(member),
+                    **(
+                        {key: recital[key] for key in ("kind", "topic", "seed")}
+                        if recital
+                        else {}
+                    ),
+                }
             if activity == "watch_cover" and human:
                 source = seats.targets[member.id][0]
                 result[-1]["shade_eyes"] = (
@@ -5666,6 +5772,8 @@ class SnapshotMixin:
             (m, v) for m, v in awake if not (v.get("shared_step") or v.get("pet_step"))
         ]
         checkpoint(decisions, "pet_play", result)
+        _listen_to_recitals(awake, urgent, result)
+        awake = [(m, v) for m, v in awake if not v.get("listening_to")]
         for index, (member, view) in enumerate(awake):
             if view["activity"] != "music" or not member.kind.startswith("person_"):
                 continue

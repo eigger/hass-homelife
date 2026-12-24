@@ -517,45 +517,67 @@ function paint(rig, t, { parts }, canvas) {
   rig.head.rotation.z = 0.17 * admire;
 }
 
+// How a song is played (ACT-96). Without `rig.music` this is the casual playing of before.
+// A beginner is slow, bent over the hands and stops often; practised hands sway with the head up;
+// playing a finished song to the home, the face turns out to the room now and then.
+function musicStyle(rig, t) {
+  const level = rig.music?.level ?? 1;
+  return {
+    pace: level === 0 ? 0.5 : 1,
+    lean: level === 0 ? 0.08 : level === 2 ? -0.04 : 0,
+    sway: level === 2 ? 2 : level === 0 ? 0.3 : 1,
+    bow: level === 0 ? 0.14 : level === 2 ? -0.1 : 0,
+    rest: level === 0 ? pulse(t, 2.2, 2.6, 3.4, 3.8) : 0,
+    out: rig.music?.step === "recital" ? pulse(t, 1.6, 2.2, 3.6, 4.2) : 0,
+  };
+}
+
 // Left and right hands keep their own rhythm. The body leans into the slower one.
 function piano(rig, t, keys) {
   const bed = keys ? inRoot(rig, keys.model, keys.at, from) : from.set(0, 0.2, 0.1);
   stepTo(rig, bed, 0.096);
-  const play = 1 - pulse(t, 5.1, 5.4, 5.75, 6);
-  const beat = t * Math.PI * 8 / 6;
-  rig.spine.rotation.set(0.16 + 0.03 * Math.sin(beat), 0, 0.055 * Math.sin(beat / 2));
+  const style = musicStyle(rig, t);
+  const play = (1 - pulse(t, 5.1, 5.4, 5.75, 6)) * (1 - style.rest);
+  const beat = t * Math.PI * 8 / 6 * style.pace;
+  rig.spine.rotation.set(0.16 + style.lean + 0.03 * Math.sin(beat), 0, 0.055 * style.sway * Math.sin(beat / 2));
   for (let hand = 0; hand < 2; hand++) {
-    const run = hand ? 0.034 * Math.sin(t * Math.PI) + 0.008 * Math.sin(t * Math.PI * 3) : 0.018 * Math.sin(t * Math.PI * 2 / 3);
-    const press = Math.max(0, Math.sin(hand ? t * Math.PI * 5 : beat));
+    const run = hand ? 0.034 * Math.sin(t * Math.PI * style.pace) + 0.008 * Math.sin(t * Math.PI * 3 * style.pace)
+      : 0.018 * Math.sin(t * Math.PI * 2 / 3 * style.pace);
+    const press = Math.max(0, Math.sin(hand ? t * Math.PI * 5 * style.pace : beat));
     goal.set(rig.pelvis.position.x + (hand ? 0.062 : -0.062) + run, bed.y + 0.015 + 0.02 * (1 - press) + 0.03 * (1 - play), bed.z);
     reach(rig, hand, goal);
   }
   lookAt(rig, goal, 0.45, 0.2);
-  rig.head.rotation.x += 0.05 * Math.sin(beat);
-  rig.head.rotation.z = -0.08 * Math.sin(beat / 2);
+  rig.head.rotation.x += style.bow + 0.05 * Math.sin(beat);
+  rig.head.rotation.z = -0.08 * style.sway * Math.sin(beat / 2);
+  rig.head.rotation.y += 0.7 * style.out;
 }
 
 const FRETS = [0.115, 0.095, 0.135, 0.105];
 function guitar(rig, t, { parts }) {
   const { guitar: body } = parts;
   const { neck, strings } = body.userData.contacts;
-  rig.spine.rotation.set(0.22, 0.3, 0.03 * Math.sin(t * Math.PI));
+  const style = musicStyle(rig, t);
+  rig.spine.rotation.set(0.22 + style.lean, 0.3, 0.03 * style.sway * Math.sin(t * Math.PI));
   // The face tips up a little, so the short arm comes over the edge onto the strings.
   body.scale.setScalar(0.8);
   body.position.set(-0.012, 0.17, 0.106);
   body.rotation.set(-0.55, 0.05, 0.36);
-  // One chord every beat and a half. The other hand only ever crosses the strings.
-  const chord = Math.floor(t / 1.5), change = ramp(t % 1.5, 1.25, 1.5);
-  const fret = mix(FRETS[chord], FRETS[(chord + 1) % 4], change);
+  // One chord every beat and a half, half as often for a beginner. The other hand only ever
+  // crosses the strings.
+  const step = 1.5 / style.pace;
+  const chord = Math.floor(t / step), change = ramp(t % step, step - 0.25, step);
+  const fret = mix(FRETS[chord % 4], FRETS[(chord + 1) % 4], change);
   on(body, neck, goal);
   goal.addScaledVector(direction.set(1, 0, 0).applyQuaternion(body.quaternion), (fret - neck[0]) * body.scale.x);
   goal.addScaledVector(direction.set(0, 0, 1).applyQuaternion(body.quaternion), 0.012 * Math.sin(Math.PI * change));
   reach(rig, 1, goal);
   goal.fromArray(strings);
-  goal.y += 0.018 + 0.036 * Math.cos(t * Math.PI * 4);
-  goal.z += 0.006 * Math.max(0, Math.sin(t * Math.PI * 4));
+  goal.y += 0.018 + 0.036 * Math.cos(t * Math.PI * 4 * style.pace) * (1 - style.rest);
+  goal.z += 0.006 * Math.max(0, Math.sin(t * Math.PI * 4 * style.pace));
   reach(rig, 0, on(body, goal.toArray(), a));
-  rig.head.rotation.set(0.16 + 0.05 * Math.sin(t * Math.PI * 2), 0.34 + 0.1 * Math.sin(t * Math.PI / 3), 0.05 * Math.sin(t * Math.PI), "YXZ");
+  rig.head.rotation.set(0.16 + style.bow + 0.05 * Math.sin(t * Math.PI * 2 * style.pace),
+    0.34 + 0.1 * style.sway * Math.sin(t * Math.PI / 3) - 0.6 * style.out, 0.05 * style.sway * Math.sin(t * Math.PI), "YXZ");
 }
 
 // ------------------------------------------------------------------ ACT-34

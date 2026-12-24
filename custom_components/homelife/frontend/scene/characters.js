@@ -21,7 +21,7 @@ import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
-import { addStool, equipArtist, syncDisplays, syncProjects } from "./projects.js";
+import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
@@ -511,6 +511,8 @@ export class SceneCharacterMethods {
               work.created_at <= room.event_time && (!info.work || work.created_at > info.work.created_at)) info.work = work;
         }
         rig.shadeEyes = member.shade_eyes ?? false;
+        rig.music = member.music ?? null;
+        rig.listening = Boolean(member.listening_to);
         info.dancePeer = member.dance_peer_id ?? null;
         info.socialPeer = member.social_peer_id ?? null;
         // Someone at the same table or board is company too, without being a conversation.
@@ -902,6 +904,7 @@ export class SceneCharacterMethods {
       if (member.activity === "create" && validLeisure) {
         equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
       }
+      if (member.music && member.kind === "mori" && validLeisure) equipPlayer(built.group.userData.rig);
       const sharedStep = validLeisure ? member.shared_step : null;
       const sharedPose = sharedStep && !["meal", "tea"].includes(sharedStep) ? `shared_${sharedStep}` : null;
       const validMeal = member.meal_kind && (validLeisure || (route && !member.furniture_id && member.activity === "snack"));

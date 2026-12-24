@@ -578,7 +578,8 @@ def test_pacing_with_two_friends(hass, days):
     """Shared events appear over weeks and leave room for ordinary hobbies."""
     _, home = run_days(hass, days, people=1)
     skills = [member.creative.skill for member in home.residents.values()]
-    for field in art.FIELDS:
+    # This home has no instrument, so nobody takes up music.
+    for field in (*art.DESK, "gardening", "cooking"):
         assert any(skill[field] for skill in skills), field
     works = home.works.values()
     assert {w["result"] for w in works} >= {"text", "picture"}

@@ -49,6 +49,8 @@ See the [installation and smoke checks](docs/TESTING-BETA.md).
 
 Open **HomeLife Journal → Works** to see writing and pictures completed at a desk. Administrators can store works, display them on available desks, or turn off automatic display for new works. Storage keeps 48 works plus displayed pieces and each current resident’s first work.
 
+With a piano or guitar, residents practise a game-named song over several days and take on longer ones as their skill grows. A finished song is kept as a sheet of music (12 are stored separately) and played once at home. No real songs, lyrics or melodies are used, and nothing is played through a speaker.
+
 Residents gradually adapt their preferred temperature to fresh, real room readings, within monthly and long-term limits. Other environmental preferences keep their initial values.
 
 ## Build and connect your home

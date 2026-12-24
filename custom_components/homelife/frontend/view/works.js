@@ -1,4 +1,4 @@
-import { workArt } from "../work-art.js";
+import { songTitle, workArt } from "../work-art.js";
 import { options } from "./catalog.js";
 
 export function refreshWorks(view) {
@@ -45,14 +45,16 @@ export function refreshWorks(view) {
     w.coauthor && fill(copy.worksCredits, { writer: name(w), friend: person(w.coauthor, w.coauthor_name) }),
     w.given && fill(copy.worksGiven, { from: person(w.given.from, w.given.from_name), to: person(w.given.to, w.given.to_name) }),
   ].filter(Boolean);
-  const title = w => name(w) + " · " + copy["project_" + w.kind] + " 〈" + copy["project_" + w.topic] + "〉";
+  const title = w => name(w) + " · " + copy["project_" + w.kind] + " 〈"
+    + (w.result === "score" ? songTitle(copy, w.seed) : copy["project_" + w.topic]) + "〉";
   const select = document.createElement("select");
   select.setAttribute("aria-label", copy.worksTitle);
   options(select, works.map(w => [w.id, title(w) + " · " + (labels.get(w.display) ?? copy.worksStored) + " #" + w.id.split(":").at(-1)]), work.id);
   select.onchange = () => view.openWork(select.value);
   const metadata = document.createElement("div");
   const created = new Date(work.created_at * 1000).toLocaleString(view.language, { dateStyle: "medium", timeStyle: "short" });
-  metadata.textContent = [title(work), ...credits(work), created, work.topic === "harvest" ? copy.worksHarvest
+  metadata.textContent = [title(work), ...credits(work), created,
+    work.result === "score" && copy["project_" + work.topic], work.topic === "harvest" ? copy.worksHarvest
     : { daily: copy.worksDaily, season: copy.worksSeason, weather: copy.worksWeather }[work.cause] ?? null,
     labels.get(work.display) ?? copy.worksStored, work.first ? copy.worksFirst : null].filter(Boolean).join(" · ");
   gallery.append(select, workArt(work), metadata);

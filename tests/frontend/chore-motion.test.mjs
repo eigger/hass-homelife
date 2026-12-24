@@ -9,6 +9,7 @@ import { addChoreProp } from "../../custom_components/homelife/frontend/scene/ch
 import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { blendPose } from "../../custom_components/homelife/frontend/scene/pose-blend.js";
+import { equipPlayer } from "../../custom_components/homelife/frontend/scene/projects.js";
 import { animateParcel, syncParcel } from "../../custom_components/homelife/frontend/scene/parcel.js";
 import { humanBodyOps, humanHeadOps, humanPalette } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
 import { fieldOf } from "../../custom_components/homelife/frontend/scene/sdf-mesh.js";
@@ -715,6 +716,59 @@ test("both hands play their own part of the instrument", () => {
   }
   assert.ok(Math.max(...across) - Math.min(...across) > 0.02, "the hand crosses the strings");
   assert.ok(frets.size > 2, "chords change");
+});
+
+test("a beginner, practised hands and a recital look different on both instruments (ACT-96)", () => {
+  for (const activity of ["household_piano", "household_guitar"]) {
+    const played = (music) => {
+      const { rig, show } = working(activity);
+      rig.music = music;
+      return steps(0, 6, 0.1).map((time) => {
+        show(time);
+        return [rig.head.rotation.x, rig.head.rotation.y, rig.spine.rotation.x];
+      });
+    };
+    const casual = played(null), beginner = played({ step: "practice", level: 0 });
+    const skilled = played({ step: "practice", level: 2 }), recital = played({ step: "recital", level: 1 });
+    const mean = (rows, i) => rows.reduce((sum, row) => sum + row[i], 0) / rows.length;
+    assert.ok(mean(beginner, 2) > mean(casual, 2) + 0.05 && mean(skilled, 2) < mean(casual, 2) - 0.02, `${activity} leans`);
+    assert.ok(mean(beginner, 0) > mean(skilled, 0) + 0.1, `${activity} head`);
+    assert.ok(Math.max(...recital.map((row, i) => Math.abs(row[1] - casual[i][1]))) > 0.4, `${activity} turns to the room`);
+    // An ordinary level plays exactly as casual playing always has.
+    assert.deepEqual(played({ step: "practice", level: 1 }), casual, activity);
+  }
+});
+
+test("Mori plays with two little arms, slower as a beginner (ACT-96)", () => {
+  const { group } = context()._buildCharacterGroup("mori", "#98bd5e", 0, 0, false);
+  const rig = group.userData.rig;
+  equipPlayer(rig);
+  equipPlayer(rig);
+  assert.equal(rig.playing.length, 2);
+  const played = (level) => {
+    rig.music = { step: "practice", level };
+    return steps(0, 4, 0.05).map((time) => {
+      applyCharacterMotion(rig, { activity: "play", motion: true, time, phase: 0 });
+      return [rig.playing[0].rotation.x, rig.root.rotation.z];
+    });
+  };
+  const turns = (rows) => rows.filter((row, i) => i > 1 && (row[0] - rows[i - 1][0]) * (rows[i - 1][0] - rows[i - 2][0]) < 0).length;
+  const beginner = played(0), skilled = played(2);
+  assert.ok(turns(skilled) > turns(beginner) && turns(beginner) > 0);
+  const sway = (rows) => Math.max(...rows.map((row) => Math.abs(row[1])));
+  assert.ok(sway(skilled) > sway(beginner) * 3);
+});
+
+test("a listener tilts the head and closes the eyes (ACT-97)", () => {
+  const { group } = context()._buildCharacterGroup("person_casual", "#6c92b8", 0, 0, false);
+  const rig = group.userData.rig;
+  const pose = (listening) => {
+    rig.listening = listening;
+    applyCharacterMotion(rig, { activity: "rest", motion: true, time: 0.5, phase: 0 });
+    return [rig.head.rotation.z, rig.eyes[0].mesh.scale.y];
+  };
+  const before = pose(false), heard = pose(true);
+  assert.ok(heard[0] > before[0] + 0.1 && heard[1] < before[1]);
 });
 
 test("exercise breathes, strains and rests on one clock", () => {

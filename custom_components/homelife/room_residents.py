@@ -495,7 +495,7 @@ class ResidentsMixin:
                     event="resident_work_learned",
                     detail=kind,
                     work_id=work["id"]
-                    if work["result"] in ("text", "picture")
+                    if work["result"] in ("text", "picture", "score")
                     else None,
                 )
 
