@@ -7792,6 +7792,9 @@ test("HA-11 the memo board hangs notes and one person takes one, on any of the f
           else empty++;
         }
         const toward = note.clone().sub(info.group.position);
+        // Drain the GPU queue of the frames drawn here, so that the next timed wait does not.
+        const gl = r.renderer.getContext();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
         let shown = 0;
         board.traverse(node => { if (node.name === "memo-note" && node.visible) shown++; });
         const mounted = !board.children.some(node => node.isMesh);
