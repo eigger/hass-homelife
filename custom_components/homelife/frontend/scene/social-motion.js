@@ -370,12 +370,12 @@ function tired(rig, t, sitting, motion) {
 
 // ------------------------------------------------------------------ ACT-45
 const IDLE = 16;
-// Standing on one leg more than the other: the hips slide over while both shoes stay put.
+// Standing on one leg more than the other: the hips slide over while both shoes stay put
+// (foot-steps.js holds them).
 function shiftWeight(rig, amount) {
   rig.pelvis.position.x = 0.013 * amount;
   rig.pelvis.rotation.z = -0.035 * amount;
-  const leg = 0.108;
-  for (const hip of rig.legs) hip.rotation.z = 0.035 * amount - Math.asin(0.013 * amount / leg);
+  for (const hip of rig.legs) hip.rotation.z = 0.035 * amount;
   rig.spine.rotation.z = 0.05 * amount;
   rig.head.rotation.z -= 0.03 * amount;
 }

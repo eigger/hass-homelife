@@ -6,6 +6,7 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { plantFeet } from "../../custom_components/homelife/frontend/scene/foot-steps.js";
 import { applyResidentGesture, gestureKind } from "../../custom_components/homelife/frontend/scene/resident-gestures.js";
 import { addBreath, addTongue, enjoyStroke, linkPartners, mealTogether, strokePoint, teaTogether } from "../../custom_components/homelife/frontend/scene/social-motion.js";
 
@@ -224,8 +225,12 @@ test("standing feelings keep the shoes in place", () => {
     const feet = () => info.group.userData.rig.legs.map((leg) => at(leg, [0, -0.108, 0]));
     act(info, activity, null);
     const planted = feet();
+    plantFeet(info.group.userData.rig, { standing: true, time: -0.1 });
     for (const time of steps(0, FEELINGS[activity])) {
       act(info, activity, time);
+      // The hips shift over the feet; the planted feet are the renderer's last step (MOT-07).
+      plantFeet(info.group.userData.rig, { standing: true, time });
+      info.group.updateMatrixWorld(true);
       feet().forEach((foot, i) => assert.ok(foot.distanceTo(planted[i]) < 0.004, `${activity} ${time} ${foot.distanceTo(planted[i])}`));
     }
   }

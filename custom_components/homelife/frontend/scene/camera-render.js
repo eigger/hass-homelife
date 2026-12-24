@@ -11,6 +11,7 @@ import { applyResidentGesture, resetGestureAxes } from "./resident-gestures.js";
 import { alignMeal } from "./meal-motion.js";
 import { alignCup } from "./cup-motion.js";
 import { blendPose } from "./pose-blend.js";
+import { plantFeet } from "./foot-steps.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shadowRefreshDue } from "../render-policy.js";
 import { animatePaper } from "./paper.js";
@@ -649,6 +650,12 @@ export class SceneCameraRenderMethods {
     }
 
     dancePairs(this, now / 1000, animateMotion);
+    // Last word on the legs: standing residents keep their shoes on the floor and step.
+    for (const info of this.residentGroups.values()) {
+      const standing = !info.walk && !info.sitting && !info.sleeping && !info.arrivalPose && !info.reclined;
+      const upright = !info.walk && !info.sleeping && !info.arrivalPose && !info.reclined;
+      plantFeet(info.group.userData.rig, { standing, upright, time: now / 1000, motion: animateMotion });
+    }
     // Counter the vertical motion of the parent during breathing, walking and jumps.
     for (const { group, contactShadow } of this.residentGroups.values()) {
       if (!contactShadow) continue;

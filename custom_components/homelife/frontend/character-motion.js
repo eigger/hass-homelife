@@ -9,6 +9,7 @@ import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js"
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
 import { listenNod, mealTogether, poseEating, poseSocial, poseTableTalk, resetFace, socialPose, teaTogether } from "./scene/social-motion.js";
+import { unplantFeet } from "./scene/foot-steps.js";
 
 // The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
 function simpleWave(spec, index, live, time, phase) {
@@ -120,6 +121,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.root) rig.root.rotation.z = legacy?.sway && motion && !walking && !focused ? Math.sin(time * legacy.sway[1] + phase) * legacy.sway[0] : 0;
   // Bending joints (clay people only) rest straight until poses use them.
   if (rig.spine) {
+    unplantFeet(rig);
     rig.pelvis.rotation.set(0, 0, 0);
     // Work at a piece of furniture may have taken a step toward it.
     rig.pelvis.position.x = rig.pelvis.position.z = 0;

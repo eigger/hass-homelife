@@ -33,6 +33,7 @@ import { sunNapSpot, sunNaps } from "./sun-nap.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase, smoothProgress } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
+import { carryFeet } from "./foot-steps.js";
 import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
@@ -1082,7 +1083,10 @@ export class SceneCharacterMethods {
       if (rig?.spine && existing?.sleeping && !existing.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
         rig.waking = true;
       }
-      if (existing && built !== existing) carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
+      if (existing && built !== existing) {
+        carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
+        carryFeet(existing.group.userData.rig, built.group.userData.rig);
+      }
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
     }
