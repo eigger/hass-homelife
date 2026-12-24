@@ -8,6 +8,8 @@ const RELEASE = 100;
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 const BUTTONS = new Set(["stop", "play", "pause"]);
 const ORDER = ["brightness", "color_temp", "temperature", "position", "stop", "play", "pause", "volume", "fan_speed", "humidity"];
+// Play and pause are one button that changes its name, so it keeps the focus.
+const slot = (id) => (id === "play" || id === "pause" ? "playback" : id);
 const UNITS = { brightness: "%", color_temp: " K", position: "%", volume: "%", fan_speed: "%", humidity: "%" };
 
 export function controlText(id, value, spec) {
@@ -35,13 +37,16 @@ export class ObjectControls {
     this.pending = false;
   }
 
+  drop(row) {
+    row.dead = true;
+    clearTimeout(row.timer);
+    clearTimeout(row.releaseTimer);
+    clearTimeout(row.holdTimer);
+    row.element.remove();
+  }
+
   cancel() {
-    for (const row of this.rows) {
-      row.dead = true;
-      clearTimeout(row.timer);
-      clearTimeout(row.releaseTimer);
-      clearTimeout(row.holdTimer);
-    }
+    for (const row of this.rows) this.drop(row);
     this.rows = [];
     this.signature = "";
     this.host.replaceChildren();
@@ -58,47 +63,65 @@ export class ObjectControls {
       return;
     }
     const target = { target_type: info.targetType, target_id: info.id, link: info.link };
-    // Another object or device, other controls or another language start afresh.
-    const signature = JSON.stringify([target, ids, info.label, copy.controlBrightness]);
+    // Another object, device or language starts afresh.
+    const signature = JSON.stringify([target, copy.controlBrightness]);
     if (signature !== this.signature) {
       this.cancel();
       this.signature = signature;
-      this.rows = ids.map((id) => this.build(id, target, copy, info.label));
-      this.host.replaceChildren(...this.rows.map((row) => row.element));
     }
+    this.reconcile(ids, target);
     this.host.hidden = false;
     for (const row of this.rows) {
+      this.name(row, copy, info.label);
       row.spec = specs[row.id];
       this.sync(row);
     }
   }
 
-  build(id, target, copy, label) {
-    const row = { id, target, draft: null, held: null, dead: false };
-    const name = copy[`control${id.replace(/(^|_)(\w)/g, (_, __, letter) => letter.toUpperCase())}`];
+  // Rows that stay keep their nodes, so a drag or the focus survives a change beside them.
+  reconcile(ids, target) {
+    const kept = new Map(this.rows.map((row) => [row.slot, row]));
+    const slots = new Set(ids.map(slot));
+    for (const row of this.rows) if (!slots.has(row.slot)) this.drop(row);
+    this.rows = ids.map((id) => {
+      const row = kept.get(slot(id)) ?? this.build(id, target);
+      row.id = id;
+      return row;
+    });
+    let next = null;
+    for (const row of [...this.rows].reverse()) {
+      if (!row.element.parentNode) this.host.insertBefore(row.element, next);
+      next = row.element;
+    }
+  }
+
+  name(row, copy, label) {
+    const name = copy[`control${row.id.replace(/(^|_)(\w)/g, (_, __, letter) => letter.toUpperCase())}`];
+    const control = row.input ?? row.element;
+    control.dataset.control = row.id;
+    control.setAttribute("aria-label", `${label} ${name}`);
+    (row.title ?? row.element).textContent = name;
+  }
+
+  build(id, target) {
+    const row = { id, slot: slot(id), target, draft: null, held: null, dead: false };
     const doc = this.host.ownerDocument;
     if (BUTTONS.has(id)) {
       const button = doc.createElement("button");
       button.type = "button";
-      button.dataset.control = id;
-      button.textContent = name;
-      button.setAttribute("aria-label", `${label} ${name}`);
       button.addEventListener("click", () => {
-        if (!this.pending && !row.dead) void this.send({ ...row.target, control: id });
+        if (!this.pending && !row.dead) void this.send({ ...row.target, control: row.id });
       });
       row.element = button;
       return row;
     }
     const element = doc.createElement("label");
     element.className = "object-control";
-    const title = doc.createElement("span");
-    title.textContent = name;
+    row.title = doc.createElement("span");
     row.output = doc.createElement("output");
     row.input = doc.createElement("input");
     row.input.type = "range";
-    row.input.dataset.control = id;
-    row.input.setAttribute("aria-label", `${label} ${name}`);
-    element.append(title, row.output, row.input);
+    element.append(row.title, row.output, row.input);
     row.element = element;
     this.listen(row);
     return row;
@@ -189,7 +212,8 @@ export class ObjectControls {
 
   sync(row) {
     if (!row.input) {
-      row.element.disabled = this.pending;
+      // Not ``disabled``: that would take the focus from a button just pressed.
+      row.element.setAttribute("aria-disabled", String(this.pending));
       return;
     }
     // What the person is moving is left alone until they let go.

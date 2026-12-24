@@ -7613,6 +7613,41 @@ test("fine controls send once on release, follow HA, and never send what was can
     await page.locator('homelife-panel [data-control="pause"]').click();
     assert.deepEqual((await sent()).at(-1), { target_type: "furniture", target_id: "f_tv", link: "bbb", control: "pause" });
 
+    // Playback changing under a drag swaps only that button: the slider being moved stays.
+    const media = (state, names) => page.evaluate(([state, names]) => {
+      const binding = window.fixture.state.apartment.bindings["furniture:f_tv"];
+      const volume = binding.controls.volume ?? { value: 20, min: 0, max: 100, step: 1 };
+      binding.state = state;
+      binding.controls = Object.fromEntries(names.map((name) => [name, name === "volume" ? volume : {}]));
+      window.fixture.publish();
+    }, [state, names]);
+    const count = (await sent()).length;
+    await press("volume", 0.7);
+    const node = await slider("volume").elementHandle();
+    const chosen = await slider("volume").inputValue();
+    await media("paused", ["play", "volume"]);
+    assert.ok(await node.evaluate((element) => element.isConnected));
+    assert.equal(await slider("volume").inputValue(), chosen);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    assert.deepEqual((await sent()).slice(count), [{ target_type: "furniture", target_id: "f_tv", link: "bbb", control: "volume", value: Number(chosen) }]);
+
+    // A button pressed with the keyboard keeps the focus when it turns into the other one.
+    await media("playing", ["pause", "volume"]);
+    await page.locator('homelife-panel [data-control="pause"]').focus();
+    await page.keyboard.press("Enter");
+    await media("paused", ["play", "volume"]);
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").shadowRoot.activeElement?.dataset.control), "play");
+
+    // A control that goes away while it is being moved sends nothing.
+    const before = (await sent()).length;
+    await press("volume", 0.4);
+    await media("paused", ["play"]);
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    assert.equal((await sent()).length, before);
+    assert.equal(await slider("volume").count(), 0);
+
     // The read-only card has none, and a narrow screen cuts nothing off.
     assert.equal(await page.locator("homelife-card [data-control]").count(), 0);
     await page.setViewportSize({ width: 320, height: 720 });

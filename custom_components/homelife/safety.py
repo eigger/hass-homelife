@@ -50,7 +50,10 @@ def domain_requestable(domain: str, device_class: str | None = None) -> bool:
     """Whether entities of this domain (and cover class) may ever be requestable."""
     if domain in EXCLUDED_DOMAINS or domain not in REQUESTABLE_DOMAINS:
         return False
-    return not (domain == "cover" and device_class in EXCLUDED_COVER_CLASSES)
+    if domain != "cover" or device_class is None:
+        return True
+    # A class that is not a name could be any of the excluded ones.
+    return isinstance(device_class, str) and device_class not in EXCLUDED_COVER_CLASSES
 
 
 def eligible_kinds(

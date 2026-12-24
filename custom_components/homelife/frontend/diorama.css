@@ -445,6 +445,9 @@
   padding: 4px 10px !important;
   font-size: 13px !important;
 }
+.inspector-ha-controls button[aria-disabled="true"] {
+  opacity: 0.55;
+}
 .inspector-ha-controls .object-control {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -75,6 +75,8 @@ def _span(
     low, high, step = _number(low), _number(high), _number(step)
     if low is None or high is None or step is None or step <= 0:
         return None
+    if not math.isfinite(low / step) or not math.isfinite(high / step):
+        return None
     first = math.ceil(low / step - 1e-6) * step
     last = math.floor(high / step + 1e-6) * step
     if first > last:
@@ -94,7 +96,9 @@ def _light(state: State, features: int, unit: str) -> dict[str, Any]:
         return {}
     attributes = state.attributes
     modes = attributes.get("supported_color_modes")
-    if not isinstance(modes, (list, tuple, set)):
+    if not isinstance(modes, (list, tuple, set)) or not all(
+        isinstance(mode, str) for mode in modes
+    ):
         return {}
     result: dict[str, Any] = {}
     if any(mode not in UNDIMMABLE_MODES for mode in modes):
@@ -138,9 +142,13 @@ def _cover(state: State, features: int, unit: str) -> dict[str, Any]:
     result: dict[str, Any] = {}
     # A door, garage or gate is only opened or shut whole, never left part way from
     # here. Stopping one that is moving is offered all the same.
-    if (
-        features & COVER_SET_POSITION
-        and state.attributes.get("device_class") not in EXCLUDED_COVER_CLASSES
+    # A class that is not a name could be any of those, so it gets no position either.
+    device_class = state.attributes.get("device_class")
+    if features & COVER_SET_POSITION and (
+        device_class is None
+        or (
+            isinstance(device_class, str) and device_class not in EXCLUDED_COVER_CLASSES
+        )
     ):
         result["position"] = _span(state.attributes.get("current_position"), 0, 100, 1)
     if features & COVER_STOP:
@@ -152,7 +160,8 @@ def _media_player(state: State, features: int, unit: str) -> dict[str, Any]:
     if state.state in (STATE_OFF, "standby"):
         return {}
     result: dict[str, Any] = {}
-    if state.state == "playing":
+    # Buffering is the gap between songs: still playing, so the button does not flicker.
+    if state.state in ("playing", "buffering"):
         if features & MEDIA_PAUSE:
             result["pause"] = {}
     elif features & MEDIA_PLAY:
@@ -169,7 +178,8 @@ def _fan(state: State, features: int, unit: str) -> dict[str, Any]:
     if state.state not in (STATE_ON, STATE_OFF) or not features & FAN_SET_SPEED:
         return {}
     step = _number(state.attributes.get("percentage_step", 1))
-    if step is None or not 0 < step <= 100:
+    # A step under one percent is no real speed list, and would be a huge one.
+    if step is None or not 1 <= step <= 100:
         return {}
     current = _number(state.attributes.get("percentage"))
     value = None if current is None else _tidy(current)

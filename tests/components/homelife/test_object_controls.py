@@ -356,6 +356,47 @@ async def test_only_what_the_device_supports_is_offered_and_done(
         )
 
 
+@pytest.mark.parametrize(
+    ("entity_id", "state", "attributes", "offered"),
+    [
+        ("light.lamp", "on", {"supported_color_modes": [["hs"]]}, []),
+        ("light.lamp", "on", {"supported_color_modes": [{"a": 1}, "hs"]}, []),
+        ("light.lamp", "on", {"supported_color_modes": "hs"}, []),
+        (
+            "cover.c",
+            "open",
+            {"supported_features": 15, "device_class": ["garage"]},
+            ["stop"],
+        ),
+        ("cover.c", "open", {"supported_features": 15, "device_class": {}}, ["stop"]),
+        ("cover.c", "open", {"supported_features": 15, "device_class": 3}, ["stop"]),
+        ("fan.f", "on", {"supported_features": 1, "percentage_step": 1e-9}, []),
+        (
+            "climate.ac",
+            "cool",
+            {**CLIMATE_ATTRIBUTES, "max_temp": 1e308, "target_temp_step": 1e-308},
+            [],
+        ),
+    ],
+)
+async def test_odd_attributes_hide_the_control_and_keep_the_snapshot(
+    hass, entry, hass_ws_client, entity_id, state, attributes, offered
+):
+    client = await hass_ws_client()
+    await _bound(hass, entry.runtime_data, entity_id, state, attributes)
+
+    binding = (await _room(client))["apartment"]["bindings"][f"furniture:{TARGET}"]
+    assert list(binding.get("controls", {})) == offered
+
+
+@pytest.mark.parametrize(
+    ("state", "offered"), [("buffering", ["pause"]), ("playing", ["pause"])]
+)
+def test_buffering_between_songs_still_offers_pause(hass, state, offered):
+    hass.states.async_set("media_player.m", state, {"supported_features": 16385})
+    assert list(describe(hass.states.get("media_player.m"), "°C")) == offered
+
+
 def test_limits_follow_the_device_and_its_steps(hass):
     def spec(entity_id, state, attributes, unit="°C"):
         hass.states.async_set(entity_id, state, attributes)
