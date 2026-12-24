@@ -268,13 +268,15 @@ class RoomView:
     curtain: Reading = MISSING
     music: Reading = MISSING
     occupied: Reading = MISSING
+    co2: Reading = MISSING
+    pm25: Reading = MISSING
 
     def as_dict(self) -> dict[str, dict[str, Any]]:
         """Return each reading in its JSON form."""
         return {
             name: getattr(self, name).as_dict()
             for name in self.__dataclass_fields__
-            if name != "occupied"
+            if name not in ("occupied", "co2", "pm25")
         }
 
 
@@ -521,6 +523,7 @@ class PerceptionMixin:
         temperatures = self._room_temperature_readings(now)
         rooms: dict[str, RoomView] = {}
         occupancy = self._occupied_readings(now)
+        air = self._air_readings(now)
         for room_id in self.apartment.spaces:
             items = bound.get(room_id, [])
             candidates = self._room_candidate_states(room_id, items)
@@ -531,6 +534,8 @@ class PerceptionMixin:
             ]
             rooms[room_id] = RoomView(
                 occupied=occupancy.get(room_id, MISSING),
+                co2=air["co2"].get(room_id, MISSING),
+                pm25=air["pm25"].get(room_id, MISSING),
                 temperature=temperatures.get(room_id, MISSING),
                 humidity=first_valid(
                     [normalize_humidity(state, now) for state in candidates]

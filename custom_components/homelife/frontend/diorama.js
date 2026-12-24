@@ -1028,7 +1028,7 @@ export class DioramaView {
         thought.hidden = true;
       } else {
         const attention = /^(story_|recall_|interaction_|coping_)/.test(key)
-          || ["cold", "hot", "humid", "dry", "hungry", "unsettled"].includes(key);
+          || ["cold", "hot", "humid", "dry", "stuffy", "hungry", "unsettled"].includes(key);
         const speech = Boolean(speaking && sentence);
         thought.classList.toggle("speech", speech);
         const marker = speaking ? sentence || "···" : attention ? "!" : "?";

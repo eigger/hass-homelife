@@ -67,7 +67,15 @@ RESIDENT_KINDS = (
 PET_KINDS = ("cat", "dog", "dog_shiba", "dog_husky", "fox")
 MAX_RESIDENTS = 8
 VALID_ROTATIONS = (0, 90, 180, 270)
-REQUEST_KINDS = ("light_up", "light_down", "heat", "cool", "sunlight", "music")
+REQUEST_KINDS = (
+    "light_up",
+    "light_down",
+    "heat",
+    "cool",
+    "sunlight",
+    "music",
+    "ventilate",
+)
 
 # The starter room and the first resident every world begins with.
 ROOM_ID = "home"

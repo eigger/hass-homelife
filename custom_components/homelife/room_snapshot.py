@@ -2267,6 +2267,8 @@ class SnapshotMixin:
         # for a look that a newer evaluation would hide.
         self._start_looks(plans, now)
         self._start_plant_looks(plans, now)
+        self._start_air_looks(plans, now)
+        self._show_air_looks(plans, now)
         self._show_plant_looks(plans, now)
         self._show_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
@@ -2321,6 +2323,9 @@ class SnapshotMixin:
         temp_readings = self._room_temperature_readings(now)
         humidity_readings = self._room_humidity_readings(now)
         lux_readings = self._room_illuminance_readings(now)
+        air_readings = self._air_readings(now)
+        if update_plan:
+            self._drop_air_holds()
         weather = self._weather_condition()
         exposure = self._exposure_context(now, weather) if update_plan else None
         space_ids = self._visit_rooms()
@@ -2720,6 +2725,8 @@ class SnapshotMixin:
             room_id = resident_room(res, space_ids, now)
             if res_pinned or res_reaction is not None:
                 return room_id, False
+            if not res.refuge and (held := self._air_refuge(res, air_readings, now)):
+                return held, False
             if res.refuge:
                 refuge = feelings.sticky_refuge(
                     res, temp_readings, lit_rooms, now, humidity_readings
@@ -3043,6 +3050,18 @@ class SnapshotMixin:
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
             )
+            # Meals, sleep and work in progress are not spent away for the air.
+            air_free = (
+                human
+                and routine in ("rest", "play")
+                and not (pinned or reaction or urgent_sleep or urgent_food)
+                and not urgent_fun
+                and not (
+                    member.creative.goal and member.creative.goal.since_us is not None
+                )
+            )
+            if update_plan and not air_free:
+                self._air_holds.pop(member.id, None)
             current_room_id, refuge_ended = base_room(member)
             prior = turns.get(member.id)
             held_item = None
@@ -3406,9 +3425,40 @@ class SnapshotMixin:
                         room_items, room_windows, room_lit = self._room_context(
                             current_room_id, lit_rooms
                         )
+            stuffy_felt = False
+            if not pinned:
+                if update_plan and self._feel_air(
+                    member, current_room_id, air_readings, now
+                ):
+                    self._world_dirty = True
+                entry = member.discomfort.get("stuffy")
+                stuffy_felt = bool(entry and entry["active"])
+                # Cold, heat and damp are the louder complaints.
+                if (
+                    stuffy_felt
+                    and not (temp_felt or humidity_felt)
+                    and reaction is None
+                    and update_plan
+                ):
+                    moved = self._cope_with_air(
+                        member,
+                        current_room_id,
+                        room_items,
+                        air_readings,
+                        (temp_readings, humidity_readings),
+                        now,
+                        air_free and not member.refuge,
+                    )
+                    if moved != current_room_id:
+                        current_room_id = moved
+                        room_items, room_windows, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
             tv_id = None
             climate_axis = temp_axis or (None if temp_felt else humidity_axis)
-            comfort = temp_felt or humidity_felt or "cozy"
+            comfort = (
+                temp_felt or humidity_felt or ("stuffy" if stuffy_felt else "cozy")
+            )
             coping: dict[str, str] | None = None
             # Whether the chosen way of coping really ran (None: no climate coping).
             climate_coped: bool | None = None
@@ -4156,6 +4206,8 @@ class SnapshotMixin:
                 # A desk is used where the resident is; a planter or a stove is
                 # worth walking to, unless the resident is sheltering in a room.
                 places = self._project_places(current_room_id, room_items, member)
+                # Someone who left stuffy air still goes back to work at their desk.
+                places += self._left_desks(member.id, current_room_id)
 
                 def usable(room_id, lit_rooms=lit_rooms, hour=hour):
                     """Whether there is enough light to work in this room."""
@@ -4219,6 +4271,10 @@ class SnapshotMixin:
                         pause = "missing_desk"
                 elif update_plan or desk:
                     activity, target_item = "create", spot
+                    if update_plan and spot in self._left_desks(
+                        member.id, current_room_id
+                    ):
+                        self._air_holds.pop(member.id, None)
                     if spot.room_id != current_room_id:
                         current_room_id = spot.room_id
                         room_items, room_windows, room_lit = self._room_context(

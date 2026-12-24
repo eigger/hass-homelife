@@ -20,6 +20,8 @@ REQUESTABLE_DOMAINS = frozenset(
 )
 # Furniture whose switch is a lamp; any other switch could be a socket for anything.
 LAMP_FURNITURE = frozenset({"floor_lamp"})
+# The one other furniture whose switch is known: it can only be asked to clean the air.
+PURIFIER_FURNITURE = frozenset({"air_purifier"})
 # Furniture whose media player is never "music": a TV plays programmes. Perception,
 # growth and memories read this too, so what can be asked for is what counts.
 NON_MUSIC_FURNITURE = frozenset({"tv"})
@@ -30,6 +32,7 @@ KIND_DOMAINS: dict[str, frozenset[str]] = {
     "cool": frozenset({"climate", "fan"}),
     "sunlight": frozenset({"cover"}),
     "music": frozenset({"media_player"}),
+    "ventilate": frozenset({"cover", "fan", "switch"}),
 }
 
 
@@ -61,8 +64,10 @@ def eligible_kinds(
     if parsed is None or not domain_requestable(domain, device_class):
         return ()
     target_type = parsed[0]
+    purifier = target_type == "furniture" and object_kind in PURIFIER_FURNITURE
     if domain == "switch" and not (
         target_type == "light"
+        or purifier
         or (target_type == "furniture" and object_kind in LAMP_FURNITURE)
     ):
         return ()
@@ -78,6 +83,15 @@ def eligible_kinds(
         kind
         for kind in REQUEST_KINDS
         if domain in KIND_DOMAINS[kind]
+        # A purifier's switch turns on a purifier, never a light.
+        and not (domain == "switch" and purifier and kind != "ventilate")
+        and not (domain == "switch" and not purifier and kind == "ventilate")
+        # Only a window that says it is one: not a curtain, blind or unknown cover.
+        and not (
+            kind == "ventilate"
+            and domain == "cover"
+            and not (target_type == "opening" and device_class == "window")
+        )
         and not (
             kind == "music"
             and target_type == "furniture"

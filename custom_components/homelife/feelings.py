@@ -78,7 +78,7 @@ WET_WEATHER = ("rainy", "pouring", "snowy", "snowy-rainy", "lightning-rainy", "h
 # unlit room is; without one the lit / unlit switch alone decides, as before.
 LUX_ENOUGH = 100.0
 
-AXES = ("cold", "hot", "dark", "humid", "dry")
+AXES = ("cold", "hot", "dark", "humid", "dry", "stuffy")
 TEMPERATURE_AXES = ("cold", "hot")
 HUMIDITY_AXES = ("humid", "dry")
 CLIMATE_AXES = TEMPERATURE_AXES + HUMIDITY_AXES
@@ -152,12 +152,22 @@ COPING_WEIGHTS: dict[str, tuple[float, dict[str, float]]] = {
     "dry_rest": (0.05, {}),
     "water_drink": (0.9, {"sociability": 0.2}),
     "move_moister": (0.4, {"activity": 0.8, "curiosity": 0.3}),
+    "stuffy_rest": (0.05, {}),
+    "air_clean": (0.8, {"activity": 0.1, "curiosity": 0.2}),
+    "move_fresh": (0.8, {"activity": 0.6, "curiosity": 0.2}),
 }
 # Coping drinks (warm/cool/water) are their own activity, not "cook": a glass of
 # water is not a meal, so it neither restores hunger nor builds the cooking habit
 # (routine.NON_HABIT_ACTIVITIES, growth light activities and memories ignore it).
 DRINK_ACTIVITY = "drink"
-MOVE_KINDS = ("move_warmer", "move_cooler", "move_lit", "move_drier", "move_moister")
+MOVE_KINDS = (
+    "move_warmer",
+    "move_cooler",
+    "move_lit",
+    "move_drier",
+    "move_moister",
+    "move_fresh",
+)
 PLAIN_COPING = (
     "cold_rest",
     "hot_rest",
@@ -165,6 +175,7 @@ PLAIN_COPING = (
     "humid_rest",
     "dry_rest",
     "check_thermometer",  # a glance at a thermometer fixes nothing
+    "stuffy_rest",
 )  # just putting up with it
 COPING_AXIS = {
     "blanket": "cold",
@@ -191,6 +202,9 @@ COPING_AXIS = {
     "dry_rest": "dry",
     "water_drink": "dry",
     "move_moister": "dry",
+    "stuffy_rest": "stuffy",
+    "air_clean": "stuffy",
+    "move_fresh": "stuffy",
 }
 
 
@@ -715,7 +729,8 @@ def close_episode(
     if now - float(entry.get("since", now)) >= INDEPENDENCE_MIN_EPISODE:
         if not humidity:
             nudge_independence(member, INDEPENDENCE_UP)
-        if kind not in PLAIN_COPING and not abandoned:
+        # Nothing about the air is told as a story: a memory would keep its time.
+        if kind not in PLAIN_COPING and not abandoned and axis != "stuffy":
             moved = kind in MOVE_KINDS
             stories.record_event(
                 member,

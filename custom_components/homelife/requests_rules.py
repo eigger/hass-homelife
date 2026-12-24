@@ -23,7 +23,12 @@ ACTIVE_STATES = (PENDING, ACCEPTED, DEFERRED)
 TERMINAL_STATES = (DECLINED, RESOLVED, EXPIRED, CANCELLED)
 
 # The discomfort axis a kind relieves; the other kinds follow a desire instead.
-AXIS_FOR_KIND = {"heat": "cold", "cool": "hot", "light_up": "dark"}
+AXIS_FOR_KIND = {
+    "heat": "cold",
+    "cool": "hot",
+    "light_up": "dark",
+    "ventilate": "stuffy",
+}
 CLIMATE_KINDS = ("heat", "cool")
 
 # How long a feeling must have lasted before a resident considers asking.
@@ -34,6 +39,7 @@ MIN_DURATION = {
     "light_down": 900.0,
     "sunlight": 900.0,
     "music": 900.0,
+    "ventilate": 1200.0,
 }
 LEVEL_ON = 25.0
 LEVEL_OFF = 10.0
@@ -103,6 +109,7 @@ def default_settings() -> dict[str, Any]:
         "quiet_hours": list(DEFAULT_QUIET_HOURS),
         "daily_limit": DEFAULT_DAILY_LIMIT,
         "presence_entity": None,
+        "outdoor_pm25_entity": None,
         "room_occupancy": False,
         "welcome_home": False,
         "climate_min": DEFAULT_CLIMATE_MIN,
@@ -132,6 +139,9 @@ def clean_settings(raw: Any) -> dict[str, Any]:
     entity = source.get("presence_entity")
     if isinstance(entity, str) and entity.partition(".")[0] in PRESENCE_DOMAINS:
         settings["presence_entity"] = entity
+    outside = source.get("outdoor_pm25_entity")
+    if isinstance(outside, str) and outside.startswith("sensor."):
+        settings["outdoor_pm25_entity"] = outside
     low = clean_climate_limit(source.get("climate_min"))
     high = clean_climate_limit(source.get("climate_max"))
     if low is not None and high is not None and low < high:
@@ -362,6 +372,8 @@ def make_purpose(
             "bound": bound,
             "device_domain": device_domain,
         }
+    if kind == "ventilate":
+        return {"axis": "air"}  # no reading is kept
     if kind in ("light_up", "light_down"):
         return {
             "axis": "light",
@@ -421,6 +433,8 @@ def purpose_met(kind: str, purpose: Mapping[str, Any], obs: Observation) -> bool
             and bound is not None
             and obs.setpoint <= bound
         )
+    if kind == "ventilate":
+        return obs.curtain_open is True or obs.fan_on is True
     if kind == "light_up":
         return obs.lit is True
     if kind == "light_down":

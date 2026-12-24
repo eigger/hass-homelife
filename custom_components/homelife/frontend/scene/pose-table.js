@@ -338,6 +338,14 @@ export const POSES = {
     reach: [{ hand: 1, on: "furniture", contact: "leaf", at: [0.05, 0.22, 0.17] }],
     cycle: { beats: [["reach", 0.8], ["present", 1.4], ["settle", 0.8], ["hold", 2]] },
   },
+  // HA-08 (ACT-89): a hand fanning the face while the other pulls the collar away from the neck.
+  stuffy: {
+    device: "waft",
+    pose: pose([-0.06, 0, 0], [-0.16, 0, 0.08], [[-0.55, 0.05], [-1.35, 0.12]], [-1.6, -1.55]),
+    reach: [{ hand: 0, on: "self", at: [-0.025, 0.232, 0.085] }],
+    cycle: { beats: [["reach", 0.4], ["fan", 2.6], ["tug", 1.6], ["settle", 0.4], ["hold", 0.6]] },
+    simple: simple(-0.12, [null, -1.55], [0, 0.22], { rate: 9 }),
+  },
   // HA-15. The still poses capture the most legible moment of each gesture.
   device_start: { device: "notice", pose: pose([0, 0.2, 0], [-0.22, 0.38, 0.08], [[-0.2, 0], [-0.4, 0]], [-0.1, -0.4]), cycle: { beats: [["hold", 3]] } },
   cooking_done: { device: "cheer", glad: true, pose: pose([-0.1, 0, 0], [-0.16, 0, 0], [[-2.25, -0.3], [-2.25, 0.3]], [-0.45, -0.45]), cycle: { beats: [["hold", 4]] } },

@@ -24,6 +24,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import feelings, outings, sofa_ball
+from .air import AirMixin
 from .const import (
     DOMAIN,
     MOVEMENT_SECONDS,
@@ -109,6 +110,7 @@ class RoomRuntime(
     NoticesMixin,
     HazardsMixin,
     PlantsMixin,
+    AirMixin,
     RelationshipMixin,
     MemoryMixin,
 ):
@@ -629,7 +631,7 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
-        for deadline in self._plant_deadlines(now):
+        for deadline in (*self._plant_deadlines(now), *self._air_deadlines(now)):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline
         for look in self._looks.values():

@@ -150,6 +150,7 @@ export function residentThought(member) {
   if (member.comfort === "hot" || activeDiscomfort(member, "hot")) return "hot";
   if (member.comfort === "humid" || activeDiscomfort(member, "humid")) return "humid";
   if (member.comfort === "dry" || activeDiscomfort(member, "dry")) return "dry";
+  if (member.activity === "stuffy" || member.comfort === "stuffy") return "stuffy";
   // Going out and coming back say what they are, whatever the mood.
   if (["outing_prepare", "outing_away", "outing_return", "family_leave", "family_away", "family_return"].includes(member.activity)) return member.activity;
   if (member.activity === "read" && member.borrowed_book) return "read_borrowed";
