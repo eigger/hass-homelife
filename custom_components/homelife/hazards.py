@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
 
 from . import outings
 
@@ -115,7 +116,7 @@ class HazardsMixin:
                         "id": f"hz_{uuid4().hex[:10]}",
                         "dismissed": False,
                     }
-                    self._looks_pending.add(entity_id)
+                    self._looks_pending[entity_id] = dt_util.utcnow().timestamp()
                 record.update(
                     hazard=state.attributes["device_class"],
                     room_id=room_id,
@@ -129,7 +130,7 @@ class HazardsMixin:
     @callback
     def _drop_hazard(self, entity_id: str) -> None:
         self.notice_state["hazards"].pop(entity_id, None)
-        self._looks_pending.discard(entity_id)
+        self._looks_pending.pop(entity_id, None)
         self._looks = {
             who: look
             for who, look in self._looks.items()
@@ -137,24 +138,23 @@ class HazardsMixin:
         }
 
     @callback
-    def _start_looks(self, now: float) -> None:
+    def _start_looks(self, plans: list[dict[str, Any]], now: float) -> None:
         """Turn the awake people of a room with a new detection toward it, once.
 
         The look lives in memory and only changes what screens are shown: no plan,
-        need, seat, memory or saved value knows of it.
+        need, seat, memory or saved value knows of it. ``plans`` are the ones about
+        to be shown; a detection nobody was watching in time is not acted out later.
         """
         self._looks = {
             who: look for who, look in self._looks.items() if now < look["until"]
         }
-        pending, self._looks_pending = self._looks_pending, set()
+        pending, self._looks_pending = self._looks_pending, {}
         due = [
             entity_id
-            for entity_id in sorted(pending)
-            if now - self._looked_at.get(entity_id, -LOOK_COOLDOWN) >= LOOK_COOLDOWN
+            for entity_id, detected in sorted(pending.items())
+            if now - detected < LOOK_SECONDS
+            and now - self._looked_at.get(entity_id, -LOOK_COOLDOWN) >= LOOK_COOLDOWN
         ]
-        if not due:
-            return
-        plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
         for entity_id in due:
             room_id = self.notice_state["hazards"][entity_id]["room_id"]
             target = self._hazard_target(entity_id, room_id)

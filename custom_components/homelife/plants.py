@@ -243,8 +243,12 @@ class PlantsMixin:
         )
 
     @callback
-    def _start_plant_looks(self, now: float) -> None:
-        """Send one person to each pot that has something to say."""
+    def _start_plant_looks(self, plans: list[dict[str, Any]], now: float) -> None:
+        """Send one person to each pot that has something to say.
+
+        ``plans`` are the ones about to be shown. With nobody free among them, no
+        cheer or check is used up.
+        """
         stages = {
             item_id: self._soil_stage(item_id, now) for item_id in self._plant_sensors
         }
@@ -271,7 +275,6 @@ class PlantsMixin:
             return
         from .room_snapshot import _Seats
 
-        plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
         seats = _Seats()
         busy = {look["furniture_id"] for look in self._plant_looks.values()}
         for plan in plans:

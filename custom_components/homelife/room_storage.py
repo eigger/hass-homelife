@@ -129,7 +129,7 @@ class StorageMixin:
         self.notice_state = clean_notice_state(None)
         self._hazards_ready = False  # until the sensors of this world are indexed
         self._looks: dict[str, dict[str, Any]] = {}
-        self._looks_pending: set[str] = set()
+        self._looks_pending: dict[str, float] = {}  # sensor -> detected
         self._looked_at: dict[str, float] = {}
         self._reset_plants()
         self._window_closed_at = {}

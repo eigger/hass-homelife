@@ -2263,6 +2263,10 @@ class SnapshotMixin:
                     x=throw["x"],
                     y=throw["y"] - 25 / space.height,
                 )
+        # Who reacts is chosen from the very plans that are shown, so nobody is picked
+        # for a look that a newer evaluation would hide.
+        self._start_looks(plans, now)
+        self._start_plant_looks(plans, now)
         self._show_plant_looks(plans, now)
         self._show_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).

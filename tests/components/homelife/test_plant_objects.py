@@ -413,3 +413,28 @@ async def test_threshold_is_saved_checked_and_removed(
     assert (await choose(30))["error"]["code"] == "unauthorized"
     runtime.async_remove_furniture("pot")
     assert runtime.apartment.soil_thresholds == {}
+
+
+@pytest.mark.parametrize(("value", "activity"), [(10, CHECK), (90, CHEER)])
+async def test_only_somebody_shown_doing_it_uses_up_a_look(
+    hass, entry, clock, value, activity
+):
+    """Somebody the next settlement of needs puts to sleep is not picked."""
+    runtime = entry.runtime_data
+    tired = person(runtime)
+    await linked(hass, runtime, 40)
+    member = runtime.apartment.residents[tired]
+    settle = runtime._advance_world
+
+    def tire(*args, **kwargs):
+        member.energy = 5
+        return settle(*args, **kwargs)
+
+    with patch.object(runtime, "_advance_world", tire):
+        await change(hass, value)
+        assert doing(runtime, activity) == []
+    assert not runtime._plant_looks and not runtime._soil_checks
+    assert bool(runtime._cheers) == (activity == CHEER)
+    member.energy = 100
+    member.planned_activity = None
+    assert doing(runtime, activity) == [tired]

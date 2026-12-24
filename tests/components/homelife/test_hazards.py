@@ -43,8 +43,12 @@ async def change(hass, value, **kwargs):
     await hass.async_block_till_done()
 
 
-def awake(runtime, kind="person_casual"):
+def awake(runtime, kind="person_casual", *, stay=True):
     """Give the home one rested person beside Mori, in the living room."""
+    if stay:  # nothing elsewhere to visit, whatever the random resident ID
+        for item_id, item in list(runtime.apartment.furniture.items()):
+            if item.room_id != "home":
+                del runtime.apartment.furniture[item_id]
     before = set(runtime.apartment.residents)
     runtime.async_add_resident("Ana", kind, "home")
     (who,) = set(runtime.apartment.residents) - before
@@ -288,7 +292,7 @@ async def test_the_awake_people_of_the_room_look_briefly(hass, entry, clock):
 @pytest.mark.parametrize("state", ["asleep", "elsewhere"])
 async def test_sleepers_and_other_rooms_are_left_alone(hass, entry, clock, state):
     runtime = entry.runtime_data
-    who = awake(runtime)
+    who = awake(runtime, stay=False)
     member = runtime.apartment.residents[who]
     link(hass, runtime)
     if state == "asleep":
@@ -296,8 +300,11 @@ async def test_sleepers_and_other_rooms_are_left_alone(hass, entry, clock, state
     else:
         member.room_id = "kitchen"
     await change(hass, "on")
-    assert who not in runtime._looks
-    assert view(runtime, who)["activity"] != "safety_look"
+    shown = view(runtime, who)
+    # Somebody from the kitchen may be visiting the living room just then.
+    if state == "asleep" or shown["current_room_id"] != "home":
+        assert who not in runtime._looks
+        assert shown["activity"] != "safety_look"
 
 
 async def test_a_look_changes_no_plan(hass, entry, clock):
@@ -306,9 +313,10 @@ async def test_a_look_changes_no_plan(hass, entry, clock):
     who = awake(runtime)
     link(hass, runtime)
     now = dt_util.utcnow().timestamp()
+    view(runtime, who)  # settle the household as any screen would
     before = runtime._evaluate_residents(now, {"home"}, update_plan=False)
     await change(hass, "on")
-    assert who in runtime._looks
+    assert view(runtime, who)["activity"] == "safety_look"
     after = runtime._evaluate_residents(now, {"home"}, update_plan=False)
     drop = ("needs", "daily_talk", "daily_story", "memory_recall")
     assert [{k: v for k, v in p.items() if k not in drop} for p in before] == [
@@ -363,3 +371,22 @@ async def test_reset_forgets(hass, entry, clock):
     await runtime.async_reset_world(WorldPreset.MINIMAL)
     assert runtime.notice_state["hazards"] == {}
     assert runtime._looks == {}
+
+
+async def test_a_look_goes_only_to_somebody_who_is_shown_doing_it(hass, entry, clock):
+    """Somebody the next settlement of needs puts to sleep is not picked."""
+    runtime = entry.runtime_data
+    who = awake(runtime)
+    link(hass, runtime)
+    member = runtime.apartment.residents[who]
+    settle = runtime._advance_world
+
+    def tire(*args, **kwargs):
+        member.energy = 5
+        return settle(*args, **kwargs)
+
+    with patch.object(runtime, "_advance_world", tire):
+        await change(hass, "on")
+        assert view(runtime, who)["activity"] != "safety_look"
+    assert not runtime._looks
+    assert SENSOR not in runtime._looked_at
