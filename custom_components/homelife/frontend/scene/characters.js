@@ -38,6 +38,9 @@ import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
+
+// How far from a pot's centre somebody looking at it stands.
+const PLANT_STAND = 0.26;
 import { roomAt } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 import { addYawn } from "./companion-motion.js";
@@ -242,7 +245,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
         side * 0.03, 0.051, 0.012);
       if (cooking) part(new THREE.BoxGeometry(0.04, 0.012, 0.023), "#544843", side * 0.08, 0.01, 0);
     }
-  } else if (activity === "household_water" || activity === "water_plant" || activity === "refill_water") {
+  } else if (activity === "household_water" || activity === "water_plant" || activity === "check_soil" || activity === "refill_water") {
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
@@ -640,6 +643,16 @@ export class SceneCharacterMethods {
           bodySpot = path?.at(-1) ?? (besideRobot ? sideSpots(body, from, bodyDistance(options.radius))[0] : null);
         }
       }
+      // A look at a pot is from within arm's reach of it, on whichever side can be walked to.
+      if (["check_soil", "plant_cheer"].includes(member.activity) && furniture?.kind === "plant") {
+        const pot = { x: space.x + (space.width * furniture.x) / 100, y: space.y + (space.height * furniture.y) / 100, roomId: space.id };
+        const from = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
+        const turned = -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
+        bodySpot = [0, Math.PI / 2, -Math.PI / 2, Math.PI]
+          .map((side) => ({ x: pot.x + Math.sin(turned + side) * PLANT_STAND, y: pot.y + Math.cos(turned + side) * PLANT_STAND, roomId: space.id }))
+          .find((point) => residentRoute(world, from, point, { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp })) ?? null;
+        if (bodySpot) robotBody = pot;
+      }
       const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
@@ -700,7 +713,9 @@ export class SceneCharacterMethods {
       // the other resident's server plan did not change.
       const displaced = anchor ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
       const reserved = claims.filter(peer => !displaced.includes(peer));
-      const routeOptions = { radius, goalFurnitureId: wantedFurniture, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
+      // The pot being looked at is not in one's way while walking up to it.
+      const lookedAt = bodySpot && furniture?.kind === "plant" ? furniture.id : undefined;
+      const routeOptions = { radius, goalFurnitureId: wantedFurniture ?? lookedAt, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };
       const pastRobot = awayFromRobot && bodySpot ? [{ x: robotBody.x, y: robotBody.y, radius: ROBOT_RADIUS }] : null;
       // Another step or seat of the piece one is at already: straight there, not out and back in.
       const near = start ? Math.hypot(start.x - goal.x, start.y - goal.y) : Infinity;
@@ -924,7 +939,7 @@ export class SceneCharacterMethods {
       built.reaction = member.player?.reaction ?? null;
       // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
       // real machine keeps its door shut.
-      built.nearbyId = !anchor && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (member.activity === "water_plant" && furniture.kind === "plant") ||
+      built.nearbyId = !anchor && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (["water_plant", "check_soil", "plant_cheer"].includes(member.activity) && furniture.kind === "plant") ||
         (member.activity === "watch_machine" && ["washer", "dryer", "dishwasher"].includes(furniture.kind)) ||
         (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;

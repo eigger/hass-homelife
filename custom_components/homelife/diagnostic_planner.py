@@ -10,6 +10,7 @@ from homeassistant.util import dt as dt_util
 from .activity import TRAVEL_SECONDS, target
 from .apartment import Apartment, Furniture, Opening, ResidentMember, Space
 from .const import WorldPreset
+from .plants import PlantsMixin
 from .room_editing import EditingMixin
 from .room_growth import GrowthMixin
 from .room_lighting import LightingMixin
@@ -33,6 +34,7 @@ class _Planner(
     OnboardingMixin,
     PerceptionMixin,
     MemoryMixin,
+    PlantsMixin,
 ):
     """No Home Assistant, devices, storage handle, subscriptions or timers."""
 

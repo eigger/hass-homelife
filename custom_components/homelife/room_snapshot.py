@@ -62,6 +62,7 @@ from .direct_play import throw_site
 from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
+from .plants import PLANT, linked_pots
 from .resident_spacing import separate_targets
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
@@ -946,12 +947,14 @@ def _leisure_target(
     hour=None,
     expired=None,
     recent=(),
+    real_pots=frozenset(),
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
     ``refill`` holds the IDs of pet bowls that want food; a resident who is not a
     pet fills the first free one on the first plan turn of a pair of slots. ``tanks``
-    maps the IDs of humidifiers due for their chore to its activity.
+    maps the IDs of humidifiers due for their chore to its activity. ``real_pots`` are
+    plants with something linked to them: nobody pretends to water those.
     """
     free = [
         item
@@ -1051,6 +1054,7 @@ def _leisure_target(
             item
             for item in free
             if item.kind in CHORES
+            and item.id not in real_pots
             and not (dishwasher and item.kind == "kitchen_counter")
         ]
         if not pet and chores and turn % (4 if choices else 2) == 0:
@@ -2259,6 +2263,7 @@ class SnapshotMixin:
                     x=throw["x"],
                     y=throw["y"] - 25 / space.height,
                 )
+        self._show_plant_looks(plans, now)
         self._show_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
         plans.extend(
@@ -2342,6 +2347,7 @@ class SnapshotMixin:
         if served is None:
             served = self._served = {}
         previous_runs = getattr(self, "_housework", {})
+        real_pots = linked_pots(self.apartment)
         shades = dict(getattr(self, "_shades", {}))
         lids = dict(getattr(self, "_lids", {}))
         occupied: dict[str, set[tuple[int, int]]] = {}
@@ -3729,6 +3735,7 @@ class SnapshotMixin:
                         fun_only=routine == "play",
                         expired=prior.excluded(now) if prior else None,
                         recent=prior.recent if prior and now >= prior.since else (),
+                        real_pots=real_pots,
                         hour=local_hour((slot_base - slot % 2) * 55),
                         refill=frozenset(
                             item.id
@@ -6230,6 +6237,12 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            item_id = key.removeprefix("furniture:")
+            if (pot := self.apartment.furniture.get(item_id)) and pot.kind == PLANT:
+                enriched_bindings[key].update(
+                    soil_stage=self._soil_stage(item_id, now),
+                    soil_threshold=self._soil_threshold(item_id),
+                )
             if key in self._cycles:
                 enriched_bindings[key]["appliance_phase"] = cycles.current(
                     self, key, now

@@ -40,6 +40,7 @@ from .family import FamilyMixin
 from .hazards import HazardsMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
+from .plants import PlantsMixin
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
 from .room_growth import GrowthMixin
@@ -107,6 +108,7 @@ class RoomRuntime(
     RequestsMixin,
     NoticesMixin,
     HazardsMixin,
+    PlantsMixin,
     RelationshipMixin,
     MemoryMixin,
 ):
@@ -626,6 +628,9 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
+        for deadline in self._plant_deadlines(now):
+            if deadline > now:
+                wake_at = min(wake_at, deadline) if wake_at else deadline
         for look in self._looks.values():
             if (deadline := look["until"]) > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

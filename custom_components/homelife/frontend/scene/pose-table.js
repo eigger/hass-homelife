@@ -322,6 +322,22 @@ export const POSES = {
   },
   // HA-06 (ACT-86): a step back and an arm toward the sensor.
   safety_look: { device: "point", pose: pose([-0.1, 0, 0], [0.04, -0.12, 0], [[-0.15, -0.18], [-1.45, 0.08]], [-0.35, -0.08]), cycle: { beats: [["hold", 3]] }, simple: simple(0.06, [null, -1.45], [0, 0.04]) },
+  // HA-07 (ACT-87): crouched, a finger in the soil, then the head tipped to one side. The watering
+  // can waits in the other hand; nothing is poured.
+  check_soil: {
+    device: "wonder",
+    pose: pose([0.68, 0, 0], [0.04, 0, 0], [[-0.2, -0.12], [-0.9, 0]], [-0.3, -0.3], { crouch: 0.029 }),
+    prop: { hand: 0, upright: true, offset: [0, -0.01, 0.055], rotation: [0, 0, 0] },
+    reach: [{ hand: 1, on: "furniture", contact: "soil", at: [0.04, 0.13, 0.19] }],
+    cycle: { beats: [["reach", 0.7], ["poke", 1.6], ["settle", 0.7], ["ponder", 1.6], ["hold", 0.6]] },
+  },
+  // HA-07 (ACT-88): a leaf lifted to look at, then both hands together in delight.
+  plant_cheer: {
+    device: "bloom", glad: true,
+    pose: pose([0.1, 0, 0], [0.08, 0, 0], [[-0.9, 0.3], [-0.9, -0.3]], [-1.5, -1.5]),
+    reach: [{ hand: 1, on: "furniture", contact: "leaf", at: [0.05, 0.22, 0.17] }],
+    cycle: { beats: [["reach", 0.8], ["present", 1.4], ["settle", 0.8], ["hold", 2]] },
+  },
   // HA-15. The still poses capture the most legible moment of each gesture.
   device_start: { device: "notice", pose: pose([0, 0.2, 0], [-0.22, 0.38, 0.08], [[-0.2, 0], [-0.4, 0]], [-0.1, -0.4]), cycle: { beats: [["hold", 3]] } },
   cooking_done: { device: "cheer", glad: true, pose: pose([-0.1, 0, 0], [-0.16, 0, 0], [[-2.25, -0.3], [-2.25, 0.3]], [-0.45, -0.45]), cycle: { beats: [["hold", 4]] } },
@@ -1945,6 +1961,15 @@ function deviceGesture(rig, kind, moving, t) {
       if (rig.knees) rig.knees[1].rotation.x = rig.legs[1].rotation.x * -0.9; // the shin stays upright, the sole down
       rig.arms[1].rotation.x += 0.7 * (1 - lift);
       rig.head.rotation.y += 0.1 * wave;
+      break;
+    case "wonder":
+      rig.head.rotation.z = moving ? 0.24 * Math.max(0, Math.sin(t * 1.3)) : 0.2;
+      break;
+    case "bloom":
+      // A little bounce while the hands are together; a still pose keeps the head tipped up.
+      rig.spine.rotation.z = 0.09 * wave;
+      if (moving) for (const elbow of rig.elbows) elbow.rotation.x += 0.34 * Math.max(0, Math.sin(t * 7));
+      rig.head.rotation.x -= moving ? 0.12 * lift : 0.1;
       break;
     case "notice":
       rig.head.rotation.y -= 0.55 * (1 - lift);

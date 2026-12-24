@@ -131,6 +131,7 @@ class StorageMixin:
         self._looks: dict[str, dict[str, Any]] = {}
         self._looks_pending: set[str] = set()
         self._looked_at: dict[str, float] = {}
+        self._reset_plants()
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
         self._forecast_cache = None

@@ -220,6 +220,7 @@ export class DioramaView {
       const { wallpaper, floor } = event.currentTarget.elements;
       await this.request("set_room_finishes", { room_id: this.roomId, wallpaper: wallpaper.value, floor: floor.value });
     });
+    this.find(".soil-threshold-form").addEventListener("submit", (event) => void this.saveSoilThreshold(event));
     this.find(".furniture-finish-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const item = this.furniture;

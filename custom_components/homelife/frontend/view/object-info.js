@@ -185,6 +185,7 @@ export class ViewObjectMethods {
         canLink: true,
         hasLink: Boolean(binding),
         canUnlink: Boolean(binding),
+        soilThreshold: item.kind === "plant" ? binding?.soil_threshold ?? null : null,
         vacuumActions: vacuumControls(binding),
         canToggle,
         toggleLabel: toggleActionLabel(binding, copy),
@@ -608,6 +609,14 @@ export class ViewObjectMethods {
     const binding = item && this.world?.bindings?.[`furniture:${item.id}`];
     if (this.pending || !vacuumControls(binding)?.[action]) return;
     await this.request("control_vacuum", { item_id: item.id, entity_id: binding.entity_id, control: action });
+  }
+
+  async saveSoilThreshold(event) {
+    event.preventDefault();
+    const item = this.furniture;
+    const threshold = Number(event.currentTarget.elements.threshold.value);
+    if (this.pending || !item || !Number.isInteger(threshold)) return;
+    await this.request("set_soil_threshold", { item_id: item.id, threshold });
   }
 
   async renameSelectedObject(event) {

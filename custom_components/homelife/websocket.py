@@ -36,6 +36,7 @@ from .const import (
     REQUEST_KINDS,
     RESIDENT_KINDS,
     SIGNAL_ROOM,
+    SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
     WorldPreset,
 )
@@ -1003,6 +1004,23 @@ def websocket_set_request_settings(hass, connection, msg) -> None:
     connection.send_result(msg["id"], runtime.request_settings)
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_soil_threshold",
+        vol.Required("item_id"): str,
+        vol.Required("threshold"): vol.All(
+            strict_int, vol.Range(*SOIL_THRESHOLD_RANGE)
+        ),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_set_soil_threshold(hass, connection, msg) -> None:
+    """Choose how dry one linked pot may get."""
+    _runtime(hass).async_set_soil_threshold(msg["item_id"], msg["threshold"])
+    connection.send_result(msg["id"])
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/family_links"})
 @websocket_api.require_admin
 @callback
@@ -1145,6 +1163,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_control_vacuum,
         websocket_rotate_furniture,
         websocket_rename_object,
+        websocket_set_soil_threshold,
         websocket_set_room_finishes,
         websocket_set_furniture_finish,
         websocket_set_opening_finish,

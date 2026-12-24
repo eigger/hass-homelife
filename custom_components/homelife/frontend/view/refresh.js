@@ -338,6 +338,18 @@ export class ViewRefreshMethods {
       renameForm.hidden = true;
     }
 
+    const soilForm = this.find(".soil-threshold-form");
+    soilForm.hidden = bindingOpen || info?.soilThreshold == null;
+    if (!soilForm.hidden) {
+      const input = soilForm.elements.threshold;
+      const saved = `${info.id}:${info.soilThreshold}`;
+      // What the person is typing is kept until the stored value or the selection changes.
+      if (soilForm.dataset.saved !== saved) {
+        soilForm.dataset.saved = saved;
+        input.value = info.soilThreshold;
+      }
+      input.disabled = this.pending;
+    }
     this.refreshRequestable(bindingOpen ? null : info);
     this.refreshRequestSettings();
     this.refreshFamilyLinks();

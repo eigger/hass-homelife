@@ -340,6 +340,7 @@ class LightingMixin:
             self._cycles,
             dt_util.utcnow().timestamp(),
         )
+        self._index_plants(dt_util.utcnow().timestamp())
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id
             for roles in self._roles.values()
@@ -479,6 +480,9 @@ class LightingMixin:
         entity_id = event.data["entity_id"]
         now = event.time_fired.timestamp()
         self._observe_motion(
+            entity_id, event.data["old_state"], event.data["new_state"], now
+        )
+        self._observe_moisture(
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
         device_reactions.changed(self, event)
