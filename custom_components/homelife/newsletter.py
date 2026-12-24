@@ -37,6 +37,7 @@ _RANKS = {
         "resident_lesson": 1,
         "memory_ball_help": 1,
         "memory_stray_friend": 1,
+        "memory_first_flight": 1,
         "memory_first_music": 1,
         "resident_yutnori": 2,
         "resident_frame": 2,

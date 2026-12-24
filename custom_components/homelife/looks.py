@@ -53,8 +53,8 @@ class LooksMixin:
 
         Nobody is picked for a look that a newer evaluation would hide. Choosers and
         views are in order of priority: safety, plants, air, the memo board, the meter, the pets
-        at their feeder and litter box, a visitor in the yard, then a pet watching the
-        mower.
+        at their feeder and litter box, a visitor in the yard, the birds' nest, then a
+        pet watching the mower.
         """
         for start in (
             self._start_looks,
@@ -66,8 +66,13 @@ class LooksMixin:
             self._start_mower_looks,
         ):
             start(plans, now)
-        # Who watches a visitor was chosen on the server clock (visitors.py).
-        views = (*self._earlier_views(), self._visitor_view, self._mower_look_view)
+        # Who watches a visitor or the nest was chosen on the server clock.
+        views = (
+            *self._earlier_views(),
+            self._visitor_view,
+            self._nest_look_view,
+            self._mower_look_view,
+        )
         for index, plan in enumerate(plans):
             shown = next(filter(None, (view(plan, now) for view in views)), None)
             # What only marks an ordinary plan goes on those with no look of their own.
@@ -99,6 +104,7 @@ class LooksMixin:
                 self._pet_looks,
                 self._mower_looks,
                 self._visitor_looks,
+                self._nest_looks,
             )
             for who, look in looks.items()
             if now < look["until"]

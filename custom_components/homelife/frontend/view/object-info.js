@@ -329,6 +329,15 @@ export class ViewObjectMethods {
       this.entityBadgeEl.hidden = !visit;
       return;
     }
+    if (this.liveEntityTarget.type === "nest") {
+      const nest = this.room?.events?.nest;
+      const leaving = this.room?.events?.active?.some(({ kind }) => kind === "fledge");
+      const stage = leaving ? "flying" : nest?.stage;
+      if (!stage) this.liveEntityTarget = null;
+      else this.entityBadgeEl.textContent = this.copy[`nest_${stage}`];
+      this.entityBadgeEl.hidden = !stage;
+      return;
+    }
     if (feather) {
       const trace = this.room?.events?.traces?.find(({ id }) => id === this.liveEntityTarget.id);
       if (!trace) {

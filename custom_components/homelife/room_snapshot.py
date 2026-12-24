@@ -1618,11 +1618,14 @@ class SnapshotMixin:
             else None
         )
         season = self._record_season(now)
+        events = self.events.view(now)
+        if nest := self._nest_view(now):
+            events["nest"] = nest
         return {
             "id": ROOM_ID,
             "world_id": self.world_id,
             "season": season,
-            "events": self.events.view(now),
+            "events": events,
             "event_time": now,
             "weather_entity_id": self.weather_entity_id,
             "apartment": self._apartment_snapshot(now),

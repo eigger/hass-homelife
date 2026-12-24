@@ -1,4 +1,5 @@
 import * as THREE from "../vendor/three.module.min.js";
+import { BIRD_ASIDE, animateBirdNest, syncBirdNest } from "./bird-nest.js";
 import { disposeObjectTree } from "./shared.js";
 
 function oval(parent, color, x, y, z, width, height, depth) {
@@ -94,22 +95,26 @@ export function syncWindowEvents(scene, room) {
   scene.windowEvents ??= new Map();
   scene.eventClock = (room.event_time ?? Date.now() / 1000) - performance.now() / 1000;
   const keep = new Set();
+  syncBirdNest(scene, room);
   for (const data of [...(events?.active ?? []), ...(events?.traces ?? [])]) {
     if (data.kind !== "bird" && data.kind !== "feather") continue;
     const window = scene.openingGroups.get(data.target);
     if (!window?.interiorSign) continue;
     const key = data.kind + data.id;
     keep.add(key);
+    // It moves aside for a nest at the same window.
+    const aside = data.kind === "bird" && events.nest?.target === data.target ? BIRD_ASIDE : 0;
     const existing = scene.windowEvents.get(key);
     if (existing) {
       existing.data = data;
+      existing.group.position.x = (data.offset?.[0] ?? 0) + aside;
       continue;
     }
     const group = new THREE.Group();
     window.group.add(group);
     const { interiorSign: sign, sillH } = window;
     const feather = data.kind === "feather";
-    group.position.set(data.offset?.[0] ?? 0, sillH + .019, sign * (feather ? .091 : -.096));
+    group.position.set((data.offset?.[0] ?? 0) + aside, sillH + .019, sign * (feather ? .091 : -.096));
     group.rotation.y = sign < 0 ? Math.PI : 0;
     const model = feather ? makeFeather(group) : makeBird(group, data.seed);
     scene._tagPick(group, { type: data.kind, id: data.id, roomId: data.room, openingId: data.target });
@@ -124,6 +129,7 @@ export function syncWindowEvents(scene, room) {
 }
 
 export function animateWindowEvents(scene, now, motion) {
+  animateBirdNest(scene, now, motion);
   if (scene.rainbow) {
     const arc = scene.rainbow;
     const { started, ends } = arc.userData.event;

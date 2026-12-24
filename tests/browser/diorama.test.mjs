@@ -8348,3 +8348,104 @@ test("STRAY-01 the stray cat visits the front lawn on panel and card", async () 
     await new Promise(done => server.close(done));
   }
 });
+
+test("NEST-01 the nest outside a window and the first flight show on panel and card", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      window.nestViews = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    const show = (stage, flying = false) => page.evaluate(([stage, flying]) => {
+      const state = window.fixture.state;
+      let window_ = (state.apartment.openings ??= []).find(o => o.id === "nest-window");
+      if (!window_) {
+        const space = state.apartment.spaces.reduce((a, b) => (b.y < a.y ? b : a));
+        window_ = { id: "nest-window", room_id: space.id, side: "north", offset: 0, kind: "window" };
+        state.apartment.openings.push(window_);
+      }
+      const now = state.event_time ?? Date.now() / 1000;
+      state.events = {
+        traces: [], recent: {},
+        nest: stage === null ? undefined : { target: window_.id, room: window_.room_id, stage, seed: 4 },
+        active: flying ? [{
+          id: "first-flight", kind: "fledge", room: window_.room_id, target: window_.id, offset: [0, 0], seed: 7,
+          started: now - 60, ends: now + 3.5, phase: "active", witnesses: {}, roles: {},
+        }] : [],
+      };
+      window.fixture.publish();
+    }, [stage, flying]);
+    await show(null);
+    await page.waitForFunction(() => window.nestViews().every(r => r?.openingGroups.has("nest-window")));
+    const count = () => page.evaluate(() => window.nestViews().map(r => r.openingGroups.get("nest-window").group.children.length));
+    const before = await count();
+    const shot = async (name) => {
+      if (!process.env.NEST_SHOT) return;
+      const urls = await page.evaluate(name => window.nestViews().map(r => {
+        // The flight itself, seen in motion.
+        r.render(name === "flight" ? (r.fledgling.data.ends - 4 - r.eventClock) * 1000 : 80000, 0.2, name === "flight");
+        const nest = (r.birdNest ?? r.fledgling).group;
+        const target = nest.getWorldPosition(nest.position.clone());
+        const camera = r.camera.clone();
+        Object.assign(camera, { zoom: 1, near: 0.01, left: -0.5, right: 0.5, top: 0.4, bottom: -0.4 });
+        camera.position.copy(target).add(target.clone().set(0.35, 0.55, 1.4));
+        camera.lookAt(target);
+        camera.updateProjectionMatrix();
+        r.renderer.render(r.scene, camera);
+        const close = r.renderer.domElement.toDataURL("image/png");
+        r.render(80000, 0.2, false);
+        return [close, r.renderer.domElement.toDataURL("image/png")];
+      }), name);
+      const { writeFile } = await import("node:fs/promises");
+      for (const [view, list] of urls.entries()) for (const [i, url] of list.entries()) {
+        await writeFile(`${process.env.NEST_SHOT}/${["panel", "card"][view]}-${name}-${["close", "home"][i]}.png`, Buffer.from(url.split(",")[1], "base64"));
+      }
+    };
+    for (const stage of ["building", "eggs", "chicks", "ready", "empty"]) {
+      await show(stage);
+      await page.waitForFunction(stage => window.nestViews().every(r => r.birdNest?.stage === stage), stage);
+      const shown = await page.evaluate(() => window.nestViews().map(r => {
+        r.render(80000, 0.2, false);
+        return { visible: r.birdNest.group.visible, chicks: r.birdNest.chicks.length };
+      }));
+      for (const view of shown) assert.deepEqual(view, { visible: true, chicks: { chicks: 3, ready: 1 }[stage] ?? 0 });
+      await shot(stage);
+    }
+    await page.evaluate(() => {
+      const { events, event_time: now = Date.now() / 1000 } = window.fixture.state;
+      events.nest.stage = "eggs";
+      events.active = [{ id: "parent", kind: "bird", room: events.nest.room, target: events.nest.target,
+        offset: [0, 0], seed: 1, started: now - 60, ends: now + 300, transition: now - 55, phase: "active", witnesses: {}, roles: {} }];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => window.nestViews().every(r => r.windowEvents?.has("birdparent") && r.birdNest?.stage === "eggs"));
+    await shot("parent");
+    await show("empty", true);
+    await page.waitForFunction(() => window.nestViews().every(r => r.fledgling));
+    await shot("flight");
+    // A tap tells what the nest is up to.
+    const badge = () => page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.liveEntityTarget = { type: "nest", id: "nest" };
+      view.updateEntityBadge();
+      return view.entityBadgeEl.textContent;
+    });
+    assert.equal(await badge(), "새 둥지 · 첫 비행!");
+    await show("eggs");
+    await page.waitForFunction(() => window.nestViews().every(r => !r.fledgling && r.birdNest?.stage === "eggs"));
+    assert.equal(await badge(), "새 둥지 · 알을 품는 중");
+    await show(null);
+    await page.waitForFunction(() => window.nestViews().every(r => !r.birdNest));
+    assert.deepEqual(await count(), before);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

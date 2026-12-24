@@ -135,6 +135,7 @@ class VisitorsMixin:
                 self._meter_looks,
                 self._pet_looks,
                 self._visitor_looks,
+                self._nest_looks,
             )
             for other, look in looks.items()
             if other != who
@@ -145,6 +146,59 @@ class VisitorsMixin:
         return all(
             ((ox - x) * space.width) ** 2 + ((oy - y) * space.height) ** 2 >= _SPOT_GAP
             for ox, oy in taken
+        )
+
+    def _window_watcher_spot(
+        self, plan, window, plans, now: float, earlier
+    ) -> tuple[float, float] | None:
+        """A free spot at the window for one of its room, or None if they cannot look.
+
+        ``earlier`` are the views shown before the caller's, which would hide it.
+        """
+        who = plan["id"]
+        room_id = window.room_id
+        if (
+            plan["current_room_id"] != room_id
+            or window.id not in {w.id for w in self._watch_windows(room_id, now)}
+            or self._sun_naps.get(who, {}).get("at")  # lying in the sun
+            or self._onboarding_pinned(self.apartment.residents[who])
+            or not (
+                self._available_for_pet_look(plan, now)
+                if self._is_pet(who)
+                else self._available_for_look(plan, now)
+            )
+            or any(view(plan, now) for view in earlier)
+        ):
+            return None
+        return next(
+            (
+                (x, y)
+                for x, y in self._window_spots(self.apartment.spaces[room_id], window)
+                if self._spot_free(who, room_id, x, y, plans, now)
+            ),
+            None,
+        )
+
+    def _window_look_view(self, plan, look, now: float) -> dict[str, Any] | None:
+        """A watcher at the window on screen, while their plan still lets them."""
+        if (
+            plan["current_room_id"] != look["current_room_id"]
+            or not (
+                self._free_for_pet_look(plan, now)
+                if self._is_pet(plan["id"])
+                else self._free_for_look(plan, now)
+            )
+            or look["opening_id"]
+            not in {w.id for w in self._watch_windows(look["current_room_id"], now)}
+        ):
+            return None
+        return self._shown_look(
+            plan,
+            {},
+            activity=WATCH,
+            furniture_id=None,
+            furniture_kind=None,
+            **{k: look[k] for k in ("current_room_id", "opening_id", "x", "y")},
         )
 
     @callback
@@ -173,7 +227,6 @@ class VisitorsMixin:
         window = self.apartment.openings[scene.target]
         if scene.target not in {w.id for w in self._watch_windows(scene.room, now)}:
             return
-        space = self.apartment.spaces[scene.room]
         # Who has watched this visit, and which kind of watcher that leaves open.
         seen = {
             self._is_pet(who)
@@ -184,28 +237,10 @@ class VisitorsMixin:
         for plan in sorted(plans, key=lambda p: (self._is_pet(p["id"]), p["id"])):
             who = plan["id"]
             pet = self._is_pet(who)
-            if (
-                pet in seen
-                or plan["current_room_id"] != scene.room
-                or who in scene.witnesses
-                or self._sun_naps.get(who, {}).get("at")  # lying in the sun
-                or self._onboarding_pinned(self.apartment.residents[who])
-                or not (
-                    self._available_for_pet_look(plan, now)
-                    if pet
-                    else self._available_for_look(plan, now)
-                )
-                # A look shown before this one would hide it.
-                or any(view(plan, now) for view in self._earlier_views())
-            ):
+            if pet in seen or who in scene.witnesses:
                 continue
-            spot = next(
-                (
-                    (x, y)
-                    for x, y in self._window_spots(space, window)
-                    if self._spot_free(who, scene.room, x, y, plans, now)
-                ),
-                None,
+            spot = self._window_watcher_spot(
+                plan, window, plans, now, self._earlier_views()
             )
             if spot is None:
                 continue
@@ -246,24 +281,9 @@ class VisitorsMixin:
             or scene.id != look["scene_id"]
             or not now < min(look["until"], scene.ends)
             or not self._stray_may_come()
-            or plan["current_room_id"] != look["current_room_id"]
-            or not (
-                self._free_for_pet_look(plan, now)
-                if self._is_pet(plan["id"])
-                else self._free_for_look(plan, now)
-            )
-            or look["opening_id"]
-            not in {w.id for w in self._watch_windows(look["current_room_id"], now)}
         ):
             return None
-        return self._shown_look(
-            plan,
-            {},
-            activity=WATCH,
-            furniture_id=None,
-            furniture_kind=None,
-            **{k: look[k] for k in ("current_room_id", "opening_id", "x", "y")},
-        )
+        return self._window_look_view(plan, look, now)
 
     def _visitor_deadlines(self, now: float):
         yield from (look["until"] for look in self._visitor_looks.values())

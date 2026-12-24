@@ -451,7 +451,7 @@ export class SceneInteractionMethods {
         }
         if (pick.type === "opening" && this.windowEvents?.size && !this.editMode) {
           opening = pick;
-        } else if (this.editMode && ["bird", "feather", "work"].includes(pick.type)) {
+        } else if (this.editMode && ["bird", "feather", "work", "nest"].includes(pick.type)) {
           continue;
         } else return pick;
       }
