@@ -632,6 +632,10 @@ function wearShoe(rig, side, shoe, t, start) {
   self(rig, side ? 0.07 : -0.07, 0.16, 0.068, shoe.position).sub(b.fromArray(shoe.userData.contacts.grip).multiply(shoe.scale)).lerp(a, worn);
   shoe.rotation.set((rig.legs[side].rotation.x + knee.rotation.x) * worn, 0, 0);
   shoe.userData.lace.visible = u > 0 && u < 1.35;
+  // Off the floor at once, so that the swing does not brush along it (foot-steps.js).
+  (rig.footLift ??= [])[side] = 0.012 * Math.min(1, up * 8);
+  // The planted foot may still move under it.
+  if (worn > 0.5) (rig.footwear ??= [])[side] = shoe;
   return pulse(u, 0, 0.3, 1.2, 1.5);
 }
 
@@ -648,10 +652,10 @@ function shoes(rig, t, { parts }, first) {
   for (let side = 0; side < 2; side++) {
     const grip = wearShoe(rig, side, side ? parts.right : parts.left, clock, side * 2);
     if (tap && side === (t < 1 ? 0 : 1)) {
-      rig.legs[side].rotation.x = -0.24 * Math.abs(Math.sin(t * 9)) * tap;
+      // Straight up and down (foot-steps.js): a swung leg would scrape the floor.
+      (rig.footLift ??= [])[side] = 0.014 * Math.abs(Math.sin(t * 9)) * tap;
       const shoe = side ? parts.right : parts.left;
-      inRoot(rig, rig.knees[side], [0, -0.079, 0.012], shoe.position);
-      shoe.rotation.x = rig.legs[side].rotation.x;
+      (rig.footwear ??= [])[side] = shoe;
     }
     restHand(rig, side, goal);
     const shoe = side ? parts.right : parts.left;
