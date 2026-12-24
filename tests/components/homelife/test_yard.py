@@ -1,13 +1,22 @@
 """The yard (YARD-01): a space with no walls, how it is edited and who goes out."""
 
+import itertools
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.homelife import energy, outings, room, yard
+from custom_components.homelife import (
+    apartment,
+    energy,
+    outings,
+    room,
+    room_storage,
+    yard,
+)
 from custom_components.homelife.apartment import Apartment, Furniture
 from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
 from custom_components.homelife.diagnostic_clone import DebugClones
@@ -145,6 +154,14 @@ async def utc(hass):
     dt_util.set_default_time_zone(UTC)
     yield
     dt_util.set_default_time_zone(previous)
+
+
+@pytest.fixture(autouse=True)
+def fixed_ids(monkeypatch):
+    """The same ids in every run: routines are drawn from them and the world's."""
+    count = itertools.count(1)
+    for module in (apartment, room_storage):
+        monkeypatch.setattr(module, "uuid4", lambda: UUID(int=next(count) << 64))
 
 
 def at(hour, minute=0):
@@ -335,6 +352,9 @@ def visit(clock, who):
 async def test_nobody_in_the_yard_is_called_indoors_for_a_look(hass, monkeypatch):
     monkeypatch.setattr(energy, "METER_WINDOWS", ((0, 1, 24 * 60),))
     clock = Clock(hass, monkeypatch)
+    # Nothing else to do indoors: what Anna does must not hang on a draw of her
+    # routine, such as a turn at the desk.
+    clock.home.furniture.clear()
     clock.home.furniture["meter"] = Furniture("meter", ROOM_ID, "energy_meter", 40, 10)
     # The only one who reads a meter: the others here are not people.
     who = clock.home.add_resident("Anna", "person_casual", ROOM_ID).id
