@@ -278,7 +278,12 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 <a id="card-climate"></a>
 ### 대시보드 카드의 방별 환경 표시 (CARD-01)
 
-카드 옵션 `view: top`, `climate`, `show_residents`, `comfort`로 방마다 러그에 온습도를 보여주고 쾌적 범위를 벗어난 방을 색과 공기 효과로 알린다([README](../README.ko.md#대시보드-카드)). 모두 선택 사항이며 패널과 옵션 없는 카드는 그대로다. 판정·배치 규칙은 `frontend/climate-model.js`, 장면 물체는 `frontend/scene/climate-rugs.js`에 있고 서버 변경은 없다. 카드에서의 기기 조작(`controls`)은 별도 작업으로 뒤이어 진행한다.
+카드 옵션 `view: top`, `climate`, `show_residents`, `comfort`로 방마다 러그에 온습도를 보여주고 쾌적 범위를 벗어난 방을 색과 공기 효과로 알린다([README](../README.ko.md#대시보드-카드)). 모두 선택 사항이며 패널과 옵션 없는 카드는 그대로다. 판정·배치 규칙은 `frontend/climate-model.js`, 장면 물체는 `frontend/scene/climate-rugs.js`에 있고 서버 변경은 없다.
+
+<a id="card-controls"></a>
+### 대시보드 카드의 기기 조작 (CARD-02)
+
+카드는 기본적으로 읽기 전용이며, `controls: true`를 지정한 카드만 예외로 연결된 실제 기기를 조작한다([README](../README.ko.md#대시보드-카드)). 탭은 패널과 같은 관리자용 명령(`set_fixture`, `light`, `toggle_object`)을 같은 값으로 보내고, 길게 누르면 HA 상세 화면을 연다. 가상 조명과 미연결 오브제는 반응하지 않아 가상 집의 상태를 바꾸지 않는다. 잠금 해제와 `garage`·`gate`·`door` 덮개(종류를 알 수 없는 현관문·방문의 덮개 포함) 열기는 확인을 거치며, 확인 중에 연결이나 상태가 바뀌면 취소한다. 규칙은 `frontend/card-controls.js`에 있고 서버 변경은 없다. 실제 HA 기기로는 확인하지 않았다.
 
 ## 전체 개발 순서
 

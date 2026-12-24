@@ -93,7 +93,21 @@ quality: balanced       # optional graphics preset (low, balanced, high)
 # room: <virtual-room-id>  # optional initial room focus
 ```
 
-The administrator-only card is read-only. It shows the live diorama and resident activities, with room selection, orbit, and zoom controls.
+The administrator-only card is read-only by default. It shows the live diorama and resident activities, with room selection, orbit, and zoom controls.
+
+### Device control on the card (optional)
+
+```yaml
+type: custom:homelife-card
+controls: true   # default: false
+```
+
+- **Tap** a light, lamp, piece of furniture, window or door that is linked to a real device to switch, open or close it. **Long press** opens its Home Assistant details. Dragging, the wheel and pinching never touch a device. Unlinked (virtual) lights and objects, and residents, do nothing.
+- Devices that are not switched, such as sensors, vacuums and climate, open their details on tap. Unavailable devices are not commanded.
+- **Unlocking**, and **opening a garage door, gate or door**, need a second tap in a confirmation dialog. Locks that need a code open the details.
+- A short message under the view shows the result. If the state has not changed within a few seconds it only says the request was sent.
+- With a keyboard or screen reader, Tab moves through a list of device buttons; the menu key (Shift+F10) opens the details.
+- A dashboard is easy to touch by accident, so think twice before turning this on for a wall tablet anyone can reach.
 
 ### Room climate on the card (optional)
 

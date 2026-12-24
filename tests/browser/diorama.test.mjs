@@ -8734,3 +8734,72 @@ test("the card's climate rugs tint the faulty room and keep the top view", async
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
 });
+
+test("card controls: real taps send for a light and confirm a lock; drag and read-only send nothing", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 700 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-card")?.renderer);
+    await page.evaluate(() => {
+      document.querySelector("homelife-panel").remove();
+      const { state } = window.fixture;
+      state.lamp = { id: "lamp", entity_id: "light.lamp", name: "Lamp", state: "off", room_id: "home" };
+      state.apartment.openings = [{ id: "front", room_id: "home", side: "north", offset: 1, kind: "entry_door" }];
+      state.apartment.bindings = { "opening:front": { entity_id: "lock.front", domain: "lock", name: "Front door", state: "locked", code_required: false } };
+      state.apartment.residents = [];
+      document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card", controls: true });
+      window.fixture.publish();
+    });
+    // The middle of the pixels that pick the wanted object.
+    const spot = async (type) => {
+      await page.waitForTimeout(300);
+      const point = await page.evaluate((type) => {
+        const card = document.querySelector("homelife-card");
+        const box = card.canvas.getBoundingClientRect();
+        const found = [];
+        for (let x = box.left + 2; x < box.right; x += 4) {
+          for (let y = box.top + 2; y < box.bottom; y += 4) if (card.renderer.pickAt(x, y)?.type === type) found.push({ x, y });
+        }
+        const mean = (key) => found.reduce((sum, point) => sum + point[key], 0) / found.length;
+        const centre = { x: mean("x"), y: mean("y") };
+        return found.sort((a, b) => Math.hypot(a.x - centre.x, a.y - centre.y) - Math.hypot(b.x - centre.x, b.y - centre.y))[0];
+      }, type);
+      assert.ok(point, `no ${type} on screen`);
+      return point;
+    };
+    const sent = () => page.evaluate(() => window.fixture.calls.filter(({ type }) => ["homelife/light", "homelife/toggle_object", "homelife/set_fixture"].includes(type)));
+    const tap = async (type) => { const { x, y } = await spot(type); await page.mouse.click(x, y); };
+    const drag = async (type) => {
+      const { x, y } = await spot(type);
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y, { steps: 4 }); await page.mouse.move(x, y, { steps: 4 }); await page.mouse.up();
+    };
+    await drag("lamp");
+    assert.deepEqual(await sent(), []);
+    await tap("lamp");
+    assert.deepEqual(await sent(), [{ type: "homelife/light", entity_id: "light.lamp", on: true }]);
+    await tap("opening");
+    const dialog = page.locator("homelife-card .control-confirm");
+    await dialog.getByRole("button", { name: "Unlock" }).waitFor();
+    assert.equal((await sent()).length, 1);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal((await sent()).length, 1);
+    await tap("opening");
+    await dialog.getByRole("button", { name: "Unlock" }).click();
+    await page.waitForFunction(() => window.fixture.calls.some(({ type }) => type === "homelife/toggle_object"));
+    assert.deepEqual((await sent())[1], { type: "homelife/toggle_object", target_type: "opening", target_id: "front", confirmed_unlock: "lock.front" });
+    await page.evaluate(() => { document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card" }); });
+    await tap("lamp");
+    await tap("opening");
+    assert.equal((await sent()).length, 2);
+    assert.equal(await dialog.isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
