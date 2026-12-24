@@ -21,6 +21,7 @@ import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
+import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
@@ -65,10 +66,19 @@ function faceWork(info, scene) {
   if (info.group.userData.rig) info.group.userData.rig.workTurn = work.turn;
 }
 
+// The camera over the floor, for a body turning a little its way.
+function eyeOnFloor({ theta, phi, radius, lookTarget }) {
+  if (!lookTarget) return null;
+  const distance = radius * Math.sin(phi);
+  return { x: lookTarget.x + distance * Math.sin(theta), z: lookTarget.z + distance * Math.cos(theta) };
+}
+
 const HUMAN_SCALE = 1.55;
 const COMPANION_SCALE = 1.25;
 export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
 const FADE_SECONDS = 0.25;
+// How far from a step the walk ends and the climb begins.
+const STEP_UP = 0.24;
 // Seats with a back and nothing in front.
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
@@ -135,9 +145,11 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
   if (addChoreParts(rig, prop, activity, id)) {
     if (STOOLS[activity] && inPlace && !rig.stool) addStool(rig, STOOLS[activity]);
-  } else if (mealKind) {
-    addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
-    prop.userData.dish = mealKind;
+  } else if (mealKind || (activity === "cook" && furnitureKind === "kitchen_counter")) {
+    // At the counter's hob it is the same pan as on the induction stand.
+    const dish = mealKind || "induction";
+    addDish(prop, part, dish, activity === "cook", Boolean(eating));
+    prop.userData.dish = dish;
     prop.userData.served = activity === "snack";
   } else if (activity === "take_memo") {
     // The note taken off the board: plain paper, no writing.
@@ -706,7 +718,26 @@ export class SceneCharacterMethods {
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
-      if (anchor) {
+      // At a hob, a sink or a basin the hands name the spot. A blocked front falls back to the
+      // nearest free floor before it, without a step or a reach for the piece (MOT-08).
+      let work = bodySpot ? null : workSpot(member, furniture, model, {
+        previous: furniture && existing?.workTurn?.id === furniture.id ? existing.workTurn.turn : null,
+        eye: eyeOnFloor(this),
+      });
+      const blocked = work && !residentRoute(world, null, { x: work.x + cx, y: work.z + cz, roomId: space.id },
+        { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp });
+      // What the server placed south of a turned piece stands before its front instead.
+      if (furniture && (blocked || (!anchor && !bodySpot && ["cook", "wash_dishes", "peek_fridge"].includes(member.activity)))) {
+        const ox = space.x + (space.width * furniture.x) / 100 - cx, oz = space.y + (space.height * furniture.y) / 100 - cz;
+        const dx = rx - ox, dz = rz - oz, cos = Math.cos(furnitureYaw), sin = Math.sin(furnitureYaw);
+        target.set(ox + dx * cos + dz * sin, 0, oz - dx * sin + dz * cos);
+      }
+      if (blocked) work = null;
+      const stationAnchor = blocked ? null : anchor;
+      if (work) {
+        target.set(work.x, 0, work.z);
+        yaw = work.yaw;
+      } else if (stationAnchor) {
         target.set(anchor.x, anchor.y + (furniture?.kind === "cardboard_box" && member.cat_prop_step === "peek" ? 0.13 : 0), anchor.z).multiply(model.scale);
         // Along the length of it, not across.
         const sofaNap = sleeping && ["sofa", HAMMOCK].includes(furniture.kind);
@@ -718,12 +749,14 @@ export class SceneCharacterMethods {
         target.set(bodySpot.x - cx, 0, bodySpot.y - cz);
         yaw = Math.atan2(robotBody.x - bodySpot.x, robotBody.y - bodySpot.y);
       } else if (furniture) {
-        const dx = space.x + (space.width * furniture.x) / 100 - cx - rx;
-        const dz = space.y + (space.height * furniture.y) / 100 - cz - rz;
+        const dx = space.x + (space.width * furniture.x) / 100 - cx - target.x;
+        const dz = space.y + (space.height * furniture.y) / 100 - cz - target.z;
         yaw = !sleeping && Math.hypot(dx, dz) > 0.01 ? Math.atan2(dx, dz) : furnitureYaw;
       }
+      // A work spot holds the piece as a fixed anchor does.
+      const held = work ?? stationAnchor;
       // Lying down without a bed or a sofa, the body must not reach through a wall.
-      if (sleeping && !anchor && !bodySpot && !PET_KINDS.has(member.kind)) {
+      if (sleeping && !held && !bodySpot && !PET_KINDS.has(member.kind)) {
         const at = { x: target.x + cx, y: target.z + cz };
         const body = footprint("lie", at.x, at.y, yaw);
         if (!insideWalls(space, body) || overlaps(body, floorPeers())) {
@@ -742,9 +775,17 @@ export class SceneCharacterMethods {
       let goal = { x: target.x + cx, y: target.z + cz, roomId: goalSpace.id };
       const radius = residentRadius(member.kind);
       let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;
-      const wantedFurniture = anchor ? furniture.id : undefined;
+      const wantedFurniture = held ? furniture.id : undefined;
       // Sitting down, one is as good as there.
       const settling = existing?.arrivalPose?.at ?? null;
+      // Up on a step and wanted elsewhere: get down first, and walk on from the floor beside it.
+      let foot = existing?.stepDown?.to ?? null;
+      const stays = work?.lift && start && Math.hypot((settling ?? start).x - goal.x, (settling ?? start).y - goal.y) < 0.02;
+      if (!foot && !stays && existing && !existing.walk && existing.group.userData.rig?.step?.visible && existing.group.position.y > 0.05) {
+        foot = stepFoot(existing, (spot) => residentRoute(world, null,
+          { x: spot.x + cx, y: spot.z + cz, roomId: existing.currentRoomId }, { radius, lamp: room.lamp }));
+      }
+      if (foot && start) start = { ...start, x: foot.x + cx, y: foot.z + cz };
       const here = settling ?? start;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
@@ -777,7 +818,7 @@ export class SceneCharacterMethods {
       const claims = destinations(this, pending, change.id, wantedFurniture);
       // A newly occupied fixed seat can displace a floor target even when
       // the other resident's server plan did not change.
-      const displaced = anchor ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
+      const displaced = held ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
       // Nor does someone standing close by keep a sunbather off the place the server holds.
       const reserved = claims.filter(peer => !displaced.includes(peer) && !(member.sun_spot && crossesResident(goal, goal, peer, radius)));
       // The pot being looked at is not in one's way while walking up to it.
@@ -853,7 +894,7 @@ export class SceneCharacterMethods {
         seated = false;
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, false, false, false, this.residentRoot, residentOutfit(member));
         spot = null;
-      } else if (!anchor) {
+      } else if (!held) {
         goal = route.at(-1);
         if (robotBody) yaw = Math.atan2(robotBody.x - goal.x, robotBody.y - goal.y);
         else if (spot && resting === "sit") yaw = spot.yaw;
@@ -891,6 +932,8 @@ export class SceneCharacterMethods {
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
+      const down = foot && existing && !appears ? existing.stepDown ?? detachStep(existing, this.residentRoot, foot) : null;
+      if (down) existing.stepDown = null;
       if (existing && built !== existing) {
         if (appears) {
           const oldRig = existing.group.userData.rig;
@@ -901,7 +944,7 @@ export class SceneCharacterMethods {
           (this.fadingResidents ??= []).push({ info: existing, elapsed: 0 });
         } else this._disposeResident(existing);
       }
-      const validLeisure = Boolean(anchor && furnitureId);
+      const validLeisure = Boolean(held && furnitureId);
       const householdStep = validLeisure ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
       const choreMember = householdStep && householdStep !== "music"
@@ -1014,19 +1057,21 @@ export class SceneCharacterMethods {
       built.reaction = member.player?.reaction ?? null;
       // A plant or a washer has no seat, but the hands still work at it. A washer that follows a
       // real machine keeps its door shut.
-      built.nearbyId = !anchor && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (["water_plant", "check_soil", "plant_cheer"].includes(member.activity) && furniture.kind === "plant") ||
+      built.nearbyId = !held && furniture && ((member.activity === "vacuum" && furniture.kind === "robot_vacuum") || (["water_plant", "check_soil", "plant_cheer"].includes(member.activity) && furniture.kind === "plant") ||
         (member.activity === "watch_machine" && ["washer", "dryer", "dishwasher"].includes(furniture.kind)) ||
         (member.activity === "laundry" && furniture.kind === "washer" && !world.bindings?.[`furniture:${furniture.id}`])) ? furniture.id : null;
       built.sitting = seated;
       built.floorSit = floorSit && Boolean(route);
       built.floorSpot = spot;
       // What a body settled on the floor covers, for the next one looking for a place.
-      const lies = built.sleeping && !anchor && !PET_KINDS.has(member.kind);
+      const lies = built.sleeping && !held && !PET_KINDS.has(member.kind);
       built.floorBody = spot ? footprint(spot.shape, spot.x, spot.y, spot.yaw)
         : lies && route ? footprint("lie", goal.x, goal.y, yaw) : null;
       built.reclined = seated && furniture?.kind === "armchair";
       built.furnitureId = furnitureId;
       resumeChore(built, chore);
+      setStep(built.group.userData.rig, work && route ? work.lift : 0, work?.turn);
+      built.workTurn = work && route ? { id: furniture.id, turn: work.turn } : null;
       const poseOffset = built.sleeping && target.y > 0 && built.sleepBaseY != null
         ? built.sleepBaseY
         : (built.poseBaseY ?? built.baseY);
@@ -1036,6 +1081,9 @@ export class SceneCharacterMethods {
       const previousWalk = existing?.walk;
       built.routeOptions = routeOptions;
       built.walk = walks ? { points: steps, index: 0, goal, finish, leaving: start.furnitureId, departure, oneDoor: leavingBooth } : null;
+      built.stepDown = down;
+      // Getting down is the first part of a walk, even one that goes nowhere else.
+      if (down && !built.walk) built.walk = { points: [goal], index: 0, goal };
       if (built.walk && previousWalk && !previousWalk.cleaning) {
         built.gaitPhase = existing.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
@@ -1058,13 +1106,14 @@ export class SceneCharacterMethods {
         body.rotation.set(existing.lying.tilt, existing.lying.yaw, 0, "YXZ");
         existing.lying = null;
       }
-      built.departPose = built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
+      built.departPose = !down && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
       built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
+      if (down) built.group.position.copy(body.position);
       built.danceOrigin = null;
       built.finalRotation = yaw;
       const angle = model?.userData.viewYaw;
-      const working = route && angle && !seated && (
+      const working = route && angle && !seated && !work && !blocked && (
         (furniture.kind === "coffee_machine" && built.coffeeStage === "brew") ||
         (furniture.kind === "washbasin" && built.washStep) ||
         (furniture.kind === "fridge" && built.activity === "peek_fridge") ||
@@ -1114,11 +1163,12 @@ export class SceneCharacterMethods {
     this.updateShowerEffects();
     updateGaze();
     this.residentVisuals = next;
-    this.pickResidentTargets = this.residentRoot.children.filter((group) => !this.fadingResidents?.some(({ info }) => info.group === group));
+    this.pickResidentTargets = this.residentRoot.children.filter((group) => !group.userData.leftBehind && !this.fadingResidents?.some(({ info }) => info.group === group));
     this.renderer.shadowMap.needsUpdate = true;
   }
 
   _disposeResident(info) {
+    dropStep(info);
     this.residentRoot.remove(info.group);
     disposeObjectTree(info.group, this.sharedMaterials, this.sharedGeometries);
     this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== info.group);
@@ -1172,6 +1222,11 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
+    if (info.stepDown) {
+      // Reduced motion may simply switch.
+      if (!animateMotion) dropStep(info);
+      else if (!stepOff(info, dt)) return true;
+    }
     // A pet runs after the robot vacuum or away from it.
     const maxSpeed = (walk.cleaning ? 0.33 : info.vacuumPet ? 1.15 : 0.85) * residentPace(info.personality);
     if (!walk.remainingLengths) {
@@ -1193,6 +1248,9 @@ export class SceneCharacterMethods {
     // Radians per unit travelled. Pets take shorter steps at the same speed.
     const gaitRate = (info.group.userData.rig?.pet ? 11 : 9) / 0.85;
     while (walk.index < walk.points.length) {
+      // The last bit onto a step is a step up, not a walk into it.
+      if (animateMotion && info.group.userData.rig?.step && walk.index === walk.points.length - 1
+          && Math.hypot(walk.goal.x - cx - info.group.position.x, walk.goal.y - cz - info.group.position.z) <= STEP_UP) break;
       if (animateMotion && walk.index === walk.pauseAt) {
         walk.speed = info.gaitStrength = 0;
         if ((walk.pauseSeconds -= dt) > 0) return true;
@@ -1244,7 +1302,7 @@ export class SceneCharacterMethods {
     const slide = Math.hypot(walk.goal.x - cx - info.group.position.x, walk.goal.y - cz - info.group.position.z);
     info.departPose = null;
     info.arrivalPose = animateMotion && (info.sitting || info.sleeping || slide > 0.02) ? {
-      elapsed: 0, seconds: Math.max(0.55, slide / 0.85), at: walk.goal, x: info.group.position.x, z: info.group.position.z, y: info.group.position.y, tilt: info.group.rotation.x,
+      elapsed: 0, seconds: Math.max(rig?.step ? 0.8 : 0.55, slide / 0.85), at: walk.goal, x: info.group.position.x, z: info.group.position.z, y: info.group.position.y, tilt: info.group.rotation.x,
       legs: (rig?.legs ?? []).map((leg) => leg.rotation.x),
       arms: (rig?.arms ?? []).map((arm) => arm.rotation.x),
     } : null;

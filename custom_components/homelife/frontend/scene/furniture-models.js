@@ -708,7 +708,7 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   };
   setBrewing(false);
 
-  return { liveTarget: null, height: bodyH, setBrewing };
+  return { liveTarget: null, height: bodyH, setBrewing, contacts: { brew: [0, 0.06, cupZ], front: d / 2 } };
 }
 
 // A tall, thin standing mirror in a wooden frame. The glass is only a bright,
@@ -1109,7 +1109,7 @@ function buildWashbasin(ctx, g, targetW, targetD, ghost) {
     liveTarget: null,
     height: spoutY + 0.009,
     residentAnchor: { x: 0, y: 0, z: d / 2 + 0.2, yaw: Math.PI },
-    contacts: { basin: [0, counterH, bowlZ] },
+    contacts: { basin: [0, counterH + 0.072, bowlZ + d * 0.11], front: d / 2 },
     setRunning,
   };
 }

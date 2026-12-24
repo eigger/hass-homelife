@@ -1,4 +1,5 @@
 import { dancePairs } from "./device-dance.js";
+import { climbStep } from "./work-stations.js";
 import { aimRemote } from "./rest-motion.js";
 import { updateGlows } from "./glow.js";
 import { updateEntryLighting } from "./entry-lighting.js";
@@ -449,6 +450,7 @@ export class SceneCameraRenderMethods {
           info.group.position.z = at.y - this.worldOrigin.cz;
         }
         info.arrivalPose = info.departPose = info.appearing = null;
+        info.group.userData.rig?.step?.position.set(0, 0, 0);
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
         info.group.scale.setScalar(info.baseScale);
         if (info.activity === "pet_welcome" && !info.walk) info.group.rotation.y = info.finalRotation;
@@ -475,7 +477,7 @@ export class SceneCameraRenderMethods {
           info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
           const hop = info.group.userData.rig?.pet ? 0.005 : info.residentKind === "mori" ? 0.032 : 0.015;
-          info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
+          info.group.position.y = info.stepDown?.y ?? 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
           info.group.scale.setScalar(info.baseScale);
         } else if (info.sleeping || curledAfterCircle) {
           info.group.position.y = info.baseY;
@@ -519,9 +521,13 @@ export class SceneCameraRenderMethods {
           const blend = this.settleResident(info, dt);
           info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
           info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
+          if (rig?.step) climbStep(info, pose, blend, this.worldOrigin);
           for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
           for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
-          if (blend === 1) info.arrivalPose = null;
+          if (blend === 1) {
+            info.arrivalPose = null;
+            rig?.step?.position.set(0, 0, 0);
+          }
         }
         if (rig?.remote) aimRemote(rig);
         // Blending, gestures and seating can all move the socket after the pose.

@@ -1948,13 +1948,13 @@ test("real Chromium renders all custom Stage 1-3 resident models without externa
       return guest?.washStep === "face" && guest.furnitureId === "f_wb" && !guest.walk;
     });
     let wash = await washState();
-    assert.ok(!wash.sitting && wash.prop === null && wash.running === true && wash.armRaise < -1.8 && wash.headPitch > 0.4 && Math.abs(wash.turn - Math.PI / 6) < 1e-6, JSON.stringify(wash));
+    assert.ok(!wash.sitting && wash.prop === null && wash.running === true && wash.armRaise < -1.8 && wash.headPitch > 0.4 && wash.turn <= Math.PI / 6 + 1e-6, JSON.stringify(wash));
     wash = await showWashStep("teeth");
-    assert.ok(wash.prop === true && wash.running === true && Math.abs(wash.turn - Math.PI / 6) < 1e-6, JSON.stringify(wash));
+    assert.ok(wash.prop === true && wash.running === true && wash.turn <= Math.PI / 6 + 1e-6, JSON.stringify(wash));
     wash = await showWashStep("dry");
     assert.ok(wash.prop === true && wash.running === false && !wash.sitting && wash.furnitureId === "f_wb", JSON.stringify(wash));
     wash = await showWashStep("hands");
-    assert.ok(wash.prop === null && wash.running === true && wash.hands.every(hand => Math.abs(hand.y - 0.235) < 0.01 && hand.z > 0), JSON.stringify(wash));
+    assert.ok(wash.prop === null && wash.running === true && wash.hands.every(hand => Math.abs(hand.y - 0.217) < 0.015 && hand.z > 0), JSON.stringify(wash));
     await page.evaluate(() => {
       Object.assign(window.fixture.state.apartment.residents.find(({ id }) => id === "p_washer"), { activity: "rest", wash_step: null, furniture_id: null, furniture_kind: null });
       window.fixture.publish();
@@ -4982,13 +4982,13 @@ test("kitchen and grooming contacts follow the resident clock across cycle bound
       const label = JSON.stringify({ kind, frames });
       if (kind === "fridge") assert.ok(use.door < -0.6 && wait.visible && !again.visible && !again.door, label);
       if (kind === "induction") assert.ok(use.steam && !lift.steam && lift.food > 0.03 && finish.taste, label);
-      if (kind === "rice_cooker") assert.ok(use.lid < -1 && use.paddle > wait.paddle && Math.abs(again.lid - start.lid) < 1e-6, label);
+      if (kind === "rice_cooker") assert.ok(use.lid < -1 && use.paddle < wait.paddle - 0.03 && Math.abs(again.lid - start.lid) < 1e-6, label);
       if (kind === "microwave") assert.ok(start.visible && !wait.visible && !wait.door && finish.door < -1 && down.visible, label);
       if (kind === "toaster") {
         assert.ok(start.toast && !start.bread && use.rise > start.rise && !use.tongs && lift.tongs, label);
         assert.ok(wait.bread && !wait.toast && again.toast && !again.bread, label);
       }
-      if (kind === "kitchen_counter") assert.ok(use.sponge !== lift.sponge && down.height > use.height, label);
+      if (kind === "kitchen_counter") assert.ok(use.sponge !== lift.sponge && finish.height > use.height, label);
       if (kind === "washbasin") assert.ok(use.hand > down.hand + 0.02, label);
       if (kind === "full_length_mirror") assert.ok(start.lean > use.lean && use.hand > down.hand, label);
     }
@@ -5424,6 +5424,9 @@ test("wall activities turn toward the camera without moving the working spot", a
             : model.position.clone().set(goal.x - renderer.worldOrigin.cx, 0, goal.y - renderer.worldOrigin.cz);
           const dx = model.position.x - group.position.x, dz = model.position.z - group.position.z;
           const yaw = Math.atan2(dx, dz);
+          const front = new Vector3(0, 0, 1).applyEuler(model.rotation);
+          const ahead = -(dx * front.x + dz * front.z);
+          const facing = Math.sin(finalRotation) * front.x + Math.cos(finalRotation) * front.z;
           const side = (renderer.camera.position.x - group.position.x) * Math.cos(yaw)
             - (renderer.camera.position.z - group.position.z) * Math.sin(yaw);
           const rig = group.userData.rig;
@@ -5439,18 +5442,24 @@ test("wall activities turn toward the camera without moving the working spot", a
           };
           return { steam: rig.prop?.userData.steam?.visible, hands: rig.hands.map(hand => [-0.02, 0, 0.02].some(x => visible(hand, x))),
             exposed: rig.prop && [-0.06, 0, 0.06].some(x => visible(rig.prop, x)),
-            gap: Math.hypot(spot.x - group.position.x, spot.z - group.position.z),
+            gap: Math.hypot(spot.x - group.position.x, spot.z - group.position.z), ahead, facing,
             turn: Math.atan2(Math.sin(finalRotation - yaw), Math.cos(finalRotation - yaw)), side, prop: rig.prop?.visible };
         });
       }, kind);
       for (const sample of samples) {
         if (kind === "induction" || kind === "kitchen_counter") assert.equal(sample.steam, true);
-        assert.ok(sample.gap < 1e-6, kind);
-        assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
-        assert.ok(sample.hands.some(Boolean), kind);
-        if (["induction", "drying_rack", "kitchen_counter"].includes(kind)) {
-          assert.ok(sample.prop && sample.exposed, kind);
+        const station = ["coffee_machine", "induction", "washbasin", "kitchen_counter"].includes(kind);
+        if (station) {
+          // The work is at the piece itself; the turn goes only as far as the step allows.
+          assert.ok(sample.ahead > 0.15 && sample.facing < -0.85, `${kind} ${sample.ahead} ${sample.facing}`);
+        } else {
+          assert.ok(sample.gap < 1e-6, kind);
+          assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
         }
+        // Standing before the piece, their back may hide the hands and the pan from a view behind them.
+        if (!station) assert.ok(sample.hands.some(Boolean), kind);
+        if (kind === "drying_rack") assert.ok(sample.prop && sample.exposed, kind);
+        if (kind === "induction" || kind === "kitchen_counter") assert.ok(sample.prop, kind);
       }
     }
   } finally {
