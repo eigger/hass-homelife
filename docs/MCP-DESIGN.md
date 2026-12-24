@@ -31,7 +31,7 @@ HA 내부 LLM 에이전트 ────────────┴→ HomeLife l
 
 ### 연결과 검증 범위
 
-[연결 안내](../README.ko.md#관리자용-mcp-진단) · 진단을 켜면 구독자 수와 무관하게 다음 정상 틱에서 [조회용 사본](../custom_components/homelife/diagnostic_world.py)을 만든다. 편집·투척·초기화 뒤에는 새 틱까지 `data.ready=false`이며 `revision`과 `observed_at`은 null이다. 주민이 없으면 다음 틱까지 오래 걸릴 수 있다. 진단 해제와 언로드 시에도 사본을 폐기한다.
+[연결 안내](USER-GUIDE.ko.md#관리자용-mcp-진단) · 진단을 켜면 구독자 수와 무관하게 다음 정상 틱에서 [조회용 사본](../custom_components/homelife/diagnostic_world.py)을 만든다. 편집·투척·초기화 뒤에는 새 틱까지 `data.ready=false`이며 `revision`과 `observed_at`은 null이다. 주민이 없으면 다음 틱까지 오래 걸릴 수 있다. 진단 해제와 언로드 시에도 사본을 폐기한다.
 
 HA 2026.9.3과 2026.10.4에서 도구 테스트와 공식 MCP 서버의 로컬 HTTP 목록·호출을 확인했다. 운영 HA 로그인과 여러 API를 함께 노출한 공용 경로 검증은 남아 있다.
 
