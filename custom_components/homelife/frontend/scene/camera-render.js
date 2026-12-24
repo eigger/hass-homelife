@@ -477,7 +477,7 @@ export class SceneCameraRenderMethods {
           info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
           const hop = info.group.userData.rig?.pet ? 0.005 : info.residentKind === "mori" ? 0.032 : 0.015;
-          info.group.position.y = 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
+          info.group.position.y = info.stepDown?.y ?? 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
           info.group.scale.setScalar(info.baseScale);
         } else if (info.sleeping || curledAfterCircle) {
           info.group.position.y = info.baseY;

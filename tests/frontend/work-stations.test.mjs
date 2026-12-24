@@ -5,6 +5,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { climbStep } from "../../custom_components/homelife/frontend/scene/work-stations.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
 const FRAME = 1 / 30;
@@ -37,8 +38,14 @@ function scene(kind, rotation = 0, at = { x: 50, y: 50 }) {
   ctx.furnitureGroups.set("it", { group: piece });
   const world = { spaces, doors: [{ x: 4, y: 2, rooms: ["a", "b"] }], openings: [], rotations: { it: rotation }, furniture_sizes: SIZES,
     furniture: [{ id: "it", kind, room_id: "b", ...at }] };
+  const plan = (use, kindOfBody = "person_casual", extra = {}) => {
+    const member = { id: "p", kind: kindOfBody, color: "#fff", current_room_id: "b", x: at.x, y: at.y + SERVER_BELOW,
+      ...(use === "rest" ? { activity: "rest", x: 20, y: 80 } : { furniture_id: "it", furniture_kind: kind, ...USE[use](kind) }), ...extra };
+    ctx.setResidents({ id: "b", apartment: { ...world, residents: [member] } });
+    return ctx.residentGroups.get("p");
+  };
   return {
-    ctx, piece,
+    ctx, piece, plan,
     // Walk there and settle.
     send(use, kindOfBody = "person_casual") {
       const member = { id: "p", kind: kindOfBody, color: "#fff", current_room_id: "b", x: at.x, y: at.y + SERVER_BELOW,
@@ -178,4 +185,102 @@ test("a front that is walled off leaves them on the free floor, without a step",
   assert.ok(info.group.position.z <= 2 - 0.1, `inside the room: ${info.group.position.z.toFixed(2)}`);
   assert.ok(!info.group.userData.rig.step && !info.furnitureId);
   assert.ok(flat(info.group.position, piece.position) > 0.2, "not inside the counter");
+});
+
+// One frame of the body as the render loop moves it.
+function frame(ctx, motion = true) {
+  const info = ctx.residentGroups.get("p");
+  if (info.walk) {
+    ctx.advanceResidentWalk(info, FRAME, motion);
+    info.group.position.y = info.stepDown?.y ?? (info.walk ? 0.02 : info.group.position.y);
+  } else if (info.arrivalPose) {
+    const pose = info.arrivalPose, blend = ctx.settleResident(info, FRAME);
+    info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
+    if (info.group.userData.rig.step) climbStep(info, pose, blend, ctx.worldOrigin);
+    if (blend === 1) { info.arrivalPose = null; info.group.userData.rig.step?.position.set(0, 0, 0); }
+  }
+  return info;
+}
+
+// Above the floor there is a step under the body, and that step stands on the floor.
+function supported(ctx, name) {
+  const info = ctx.residentGroups.get("p"), y = info.group.position.y;
+  if (y < 0.08) return;
+  const step = info.stepDown?.step ?? info.group.userData.rig.step;
+  assert.ok(step, `${name}: up at ${y.toFixed(2)} with no step`);
+  info.group.updateMatrixWorld(true);
+  step.updateWorldMatrix(true, true);
+  const top = world(step.children[0]);
+  assert.ok(flat(info.group.position, top) < 0.24, `${name}: up at ${y.toFixed(2)}, ${flat(info.group.position, top).toFixed(2)} off the step`);
+}
+
+function run(ctx, name, frames = 600) {
+  for (let i = 0; i < frames; i++) {
+    const info = frame(ctx);
+    supported(ctx, name);
+    if (!info.walk && !info.arrivalPose) return info;
+  }
+  return ctx.residentGroups.get("p");
+}
+const leftovers = (ctx) => ctx.residentRoot.children.filter((node) => node.userData.leftBehind).length;
+
+test("leaving a step goes over its edge and down, and only then walks on", () => {
+  for (const kindOfBody of ["person_casual", "mori", "robot"]) for (const extra of [{}, { color: "#123456" }]) {
+    const { ctx, send, plan } = scene("kitchen_counter", 90);
+    const up = send("cook", kindOfBody);
+    assert.ok(up.group.position.y > 0.1, `${kindOfBody} is up on the step`);
+    const stood = up.group.position.clone();
+    plan("rest", kindOfBody, extra);
+    const info = ctx.residentGroups.get("p");
+    assert.ok(info.stepDown && leftovers(ctx) === 1, "the step stays behind");
+    assert.ok(flat(info.group.position, stood) < 1e-6 && info.group.position.y === stood.y, "no jump on the first frame");
+    const step = info.stepDown.step, at = step.position.clone();
+    let last = stood.y;
+    while (info.stepDown) {
+      frame(ctx);
+      supported(ctx, kindOfBody);
+      assert.ok(step.position.equals(at), "the step does not move");
+      assert.ok(Math.abs(info.group.position.y - last) < 0.08, `a jump of ${(last - info.group.position.y).toFixed(2)}`);
+      last = info.group.position.y;
+    }
+    assert.ok(last < 0.05 && flat(info.group.position, stood) > 0.2, "down beside the step");
+    assert.equal(leftovers(ctx), 0);
+    run(ctx, kindOfBody);
+    assert.equal(ctx.residentGroups.get("p").walk, null);
+  }
+});
+
+test("a plan that changes on the way up or down leaves nobody in the air and no step behind", () => {
+  for (const [first, second, wait] of [["rest", "cook", 5], ["rest", "dishes", 5], ["dishes", "cook", 5], ["cook", "dishes", 0]]) {
+    const { ctx, send, plan } = scene("kitchen_counter", 180);
+    send("cook");
+    plan(first);
+    for (let i = 0; i < wait; i++) { frame(ctx); supported(ctx, first); }
+    plan(second);
+    const info = run(ctx, `${first} then ${second}`);
+    assert.equal(info.walk, null);
+    assert.equal(leftovers(ctx), 0);
+    assert.ok(info.group.userData.rig.step && info.group.position.y > 0.1, `${second}: up on a step again`);
+  }
+  // Called away while still climbing.
+  const { ctx, send, plan } = scene("kitchen_counter", 0);
+  send("cook");
+  plan("rest");
+  run(ctx, "down");
+  const info = plan("cook");
+  for (let i = 0; i < 600 && !(info.arrivalPose?.elapsed > 0.5); i++) frame(ctx);
+  assert.ok(info.group.position.y > 0.08, "part way up");
+  plan("rest");
+  run(ctx, "called away climbing");
+  assert.equal(leftovers(ctx), 0);
+  assert.ok(ctx.residentGroups.get("p").group.position.y < 0.05);
+});
+
+test("reduced motion just leaves the step", () => {
+  const { ctx, send, plan } = scene("kitchen_counter");
+  send("cook");
+  const info = plan("rest");
+  frame(ctx, false);
+  assert.equal(info.stepDown, null);
+  assert.equal(leftovers(ctx), 0);
 });

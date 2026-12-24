@@ -21,7 +21,7 @@ import { addPetCareProp } from "./pet-care.js";
 import { HOUSEWORK_KINDS } from "./housework.js";
 import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
-import { setStep, workSpot } from "./work-stations.js";
+import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
@@ -778,6 +778,14 @@ export class SceneCharacterMethods {
       const wantedFurniture = held ? furniture.id : undefined;
       // Sitting down, one is as good as there.
       const settling = existing?.arrivalPose?.at ?? null;
+      // Up on a step and wanted elsewhere: get down first, and walk on from the floor beside it.
+      let foot = existing?.stepDown?.to ?? null;
+      const stays = work?.lift && start && Math.hypot((settling ?? start).x - goal.x, (settling ?? start).y - goal.y) < 0.02;
+      if (!foot && !stays && existing && !existing.walk && existing.group.userData.rig?.step?.visible && existing.group.position.y > 0.05) {
+        foot = stepFoot(existing, (spot) => residentRoute(world, null,
+          { x: spot.x + cx, y: spot.z + cz, roomId: existing.currentRoomId }, { radius, lamp: room.lamp }));
+      }
+      if (foot && start) start = { ...start, x: foot.x + cx, y: foot.z + cz };
       const here = settling ?? start;
       const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
@@ -924,6 +932,8 @@ export class SceneCharacterMethods {
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
+      const down = foot && existing && !appears ? existing.stepDown ?? detachStep(existing, this.residentRoot, foot) : null;
+      if (down) existing.stepDown = null;
       if (existing && built !== existing) {
         if (appears) {
           const oldRig = existing.group.userData.rig;
@@ -1071,6 +1081,9 @@ export class SceneCharacterMethods {
       const previousWalk = existing?.walk;
       built.routeOptions = routeOptions;
       built.walk = walks ? { points: steps, index: 0, goal, finish, leaving: start.furnitureId, departure, oneDoor: leavingBooth } : null;
+      built.stepDown = down;
+      // Getting down is the first part of a walk, even one that goes nowhere else.
+      if (down && !built.walk) built.walk = { points: [goal], index: 0, goal };
       if (built.walk && previousWalk && !previousWalk.cleaning) {
         built.gaitPhase = existing.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
@@ -1093,9 +1106,10 @@ export class SceneCharacterMethods {
         body.rotation.set(existing.lying.tilt, existing.lying.yaw, 0, "YXZ");
         existing.lying = null;
       }
-      built.departPose = built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
+      built.departPose = !down && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
       built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
+      if (down) built.group.position.copy(body.position);
       built.danceOrigin = null;
       built.finalRotation = yaw;
       const angle = model?.userData.viewYaw;
@@ -1149,11 +1163,12 @@ export class SceneCharacterMethods {
     this.updateShowerEffects();
     updateGaze();
     this.residentVisuals = next;
-    this.pickResidentTargets = this.residentRoot.children.filter((group) => !this.fadingResidents?.some(({ info }) => info.group === group));
+    this.pickResidentTargets = this.residentRoot.children.filter((group) => !group.userData.leftBehind && !this.fadingResidents?.some(({ info }) => info.group === group));
     this.renderer.shadowMap.needsUpdate = true;
   }
 
   _disposeResident(info) {
+    dropStep(info);
     this.residentRoot.remove(info.group);
     disposeObjectTree(info.group, this.sharedMaterials, this.sharedGeometries);
     this.animatedTails = this.animatedTails.filter((tail) => tail.owner !== info.group);
@@ -1207,6 +1222,11 @@ export class SceneCharacterMethods {
     const walk = info.walk;
     if (!walk) return false;
     const { cx, cz } = this.worldOrigin;
+    if (info.stepDown) {
+      // Reduced motion may simply switch.
+      if (!animateMotion) dropStep(info);
+      else if (!stepOff(info, dt)) return true;
+    }
     // A pet runs after the robot vacuum or away from it.
     const maxSpeed = (walk.cleaning ? 0.33 : info.vacuumPet ? 1.15 : 0.85) * residentPace(info.personality);
     if (!walk.remainingLengths) {

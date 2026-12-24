@@ -17,6 +17,11 @@ const STATIONS = {
   induction: { reach: 0.32 }, rice_cooker: { reach: 0.3 }, toaster: { reach: 0.33 },
   fruit_basket: { reach: 0.3 }, microwave: { reach: 0.27 }, brew: { reach: 0.24, step: false },
 };
+// Getting down takes this long, onto the floor this far from the step's middle.
+const DOWN_SECONDS = 0.55;
+const STEP_OFF = 0.26;
+const FLOOR = 0.02;
+const smooth = (a) => { const v = Math.max(0, Math.min(1, a)); return v * v * (3 - 2 * v); };
 const APPLIANCES = new Set(["induction", "rice_cooker", "toaster", "fruit_basket", "microwave"]);
 
 function stationOf(member, kind) {
@@ -80,8 +85,7 @@ export function setStep(rig, lift, turn = 0) {
   const old = rig.step;
   if (old && Math.abs(old.userData.height - lift) < 0.005) return;
   if (old) {
-    rig.root.remove(old);
-    old.traverse((node) => { node.geometry?.dispose(); node.material?.dispose(); });
+    discard(old);
     rig.step = null;
     rig.lift = 0;
   }
@@ -106,7 +110,6 @@ export function setStep(rig, lift, turn = 0) {
 // Getting up onto the step: up first, then over its edge, the step itself staying on the floor.
 // `u` runs from 0 (on the floor beside it) to 1 (standing on it).
 export function climbStep(info, pose, u, origin) {
-  const smooth = (a) => { const v = Math.max(0, Math.min(1, a)); return v * v * (3 - 2 * v); };
   const up = smooth(u / 0.65), over = smooth((u - 0.3) / 0.7);
   const { group } = info, step = group.userData.rig.step;
   group.position.x = pose.x + (pose.at.x - origin.cx - pose.x) * over;
@@ -116,4 +119,48 @@ export function climbStep(info, pose, u, origin) {
   const dx = pose.at.x - origin.cx - group.position.x, dz = pose.at.y - origin.cz - group.position.z;
   const cos = Math.cos(group.rotation.y), sin = Math.sin(group.rotation.y);
   step.position.set((dx * cos - dz * sin) / s, (info.baseY - group.position.y) / s, (dx * sin + dz * cos) / s);
+}
+
+function discard(step) {
+  step.removeFromParent();
+  step.traverse((node) => { node.geometry?.dispose(); node.material?.dispose(); });
+}
+
+// The floor beside the step somebody is up on: straight back from the piece, else to a side.
+export function stepFoot(info, free) {
+  const { group } = info, step = group.userData.rig.step;
+  const yaw = group.rotation.y + step.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const spots = [[-sin, -cos], [cos, -sin], [-cos, sin]].map(([x, z]) =>
+    ({ x: group.position.x + x * STEP_OFF, z: group.position.z + z * STEP_OFF }));
+  return spots.find(free) ?? spots[0];
+}
+
+// The step is left standing where it is, apart from the body and its model, until they are down.
+export function detachStep(info, root, foot) {
+  const rig = info.group.userData.rig, step = rig.step;
+  info.group.updateMatrixWorld(true);
+  root.attach(step);
+  step.userData.leftBehind = true;
+  rig.step = null;
+  rig.lift = 0;
+  const { x, y, z } = info.group.position;
+  return { step, from: { x, y, z }, to: foot, elapsed: 0, y };
+}
+
+export function dropStep(info) {
+  if (info.stepDown) discard(info.stepDown.step);
+  info.stepDown = null;
+}
+
+// The climb backwards: over the step's edge first, then down. True once the feet are on the floor.
+export function stepOff(info, dt) {
+  const down = info.stepDown, { from, to } = down;
+  down.elapsed += dt;
+  const u = Math.min(1, down.elapsed / DOWN_SECONDS), v = 1 - u;
+  const up = smooth(v / 0.65), over = smooth((v - 0.3) / 0.7);
+  down.y = FLOOR + (from.y - FLOOR) * up + 0.035 * Math.sin(Math.PI * u);
+  info.group.position.set(to.x + (from.x - to.x) * over, down.y, to.z + (from.z - to.z) * over);
+  if (u < 1) return false;
+  dropStep(info);
+  return true;
 }
