@@ -14,6 +14,7 @@ from .const import WorldPreset
 from .energy import EnergyMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
+from .mower import MowerMixin
 from .pet_devices import PetDeviceMixin
 from .plants import PlantsMixin
 from .room_editing import EditingMixin
@@ -26,6 +27,7 @@ from .room_residents import ResidentsMixin
 from .room_snapshot import SnapshotMixin
 from .room_storage import StorageMixin
 from .routine import STEP, advance_needs, next_routine_wake
+from .water_heater import WaterHeaterMixin
 from .world_events import HALF_HOUR
 
 
@@ -44,6 +46,8 @@ class _Planner(
     MemoMixin,
     EnergyMixin,
     PetDeviceMixin,
+    MowerMixin,
+    WaterHeaterMixin,
     LooksMixin,
 ):
     """No Home Assistant, devices, storage handle, subscriptions or timers."""

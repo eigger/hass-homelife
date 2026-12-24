@@ -110,6 +110,7 @@ def default_settings() -> dict[str, Any]:
         "daily_limit": DEFAULT_DAILY_LIMIT,
         "presence_entity": None,
         "outdoor_pm25_entity": None,
+        "lawn_mower_entity": None,
         "room_occupancy": False,
         "welcome_home": False,
         "climate_min": DEFAULT_CLIMATE_MIN,
@@ -142,6 +143,9 @@ def clean_settings(raw: Any) -> dict[str, Any]:
     outside = source.get("outdoor_pm25_entity")
     if isinstance(outside, str) and outside.startswith("sensor."):
         settings["outdoor_pm25_entity"] = outside
+    mower = source.get("lawn_mower_entity")
+    if isinstance(mower, str) and mower.startswith("lawn_mower."):
+        settings["lawn_mower_entity"] = mower
     low = clean_climate_limit(source.get("climate_min"))
     high = clean_climate_limit(source.get("climate_max"))
     if low is not None and high is not None and low < high:

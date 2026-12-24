@@ -401,6 +401,7 @@ export const dioramaLayout = `
           <label><span data-diorama-text="requestDailyLimit"></span><input type="number" name="dailyLimit" min="0" max="10" step="1" required></label>
           <label><span data-diorama-text="requestPresence"></span><select name="presenceEntity"></select></label>
           <label><span data-diorama-text="requestOutdoorPm25"></span><select name="outdoorPm25Entity"></select></label>
+          <label><span data-diorama-text="requestLawnMower"></span><select name="lawnMowerEntity"></select></label>
           <label class="room-occupancy"><input type="checkbox" name="welcomeHome"><span data-diorama-text="welcomeHome"></span></label>
           <label class="room-occupancy"><input type="checkbox" name="roomOccupancy"><span data-diorama-text="roomOccupancy"></span></label>
           <fieldset>

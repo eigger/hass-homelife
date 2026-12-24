@@ -39,6 +39,8 @@ ENTITY_LINK_DOMAINS = (
     "weather",
     # A memo board reads only how many items are open (HA-11).
     "todo",
+    # Only a bathtub or shower booth, and never controlled (HA-14).
+    "water_heater",
 )
 TOGGLEABLE_ENTITY_DOMAINS = (
     "light",

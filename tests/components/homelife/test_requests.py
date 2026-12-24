@@ -1102,6 +1102,7 @@ async def test_request_settings_commands(hass, entry, hass_ws_client):
         "welcome_home": False,
         "climate_min": 18.0,
         "climate_max": 26.0,
+        "lawn_mower_entity": None,
     }
     assert (await _command(client, "set_request_settings", presence_entity=None))[
         "success"

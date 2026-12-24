@@ -99,7 +99,7 @@ class EnvironmentMixin:
         for group_id, sources in groups.items():
             sensors = []
             for entity_id, hint in sources.items():
-                if entity_id in self._pet_private:
+                if entity_id in self._pet_private | self._mower_private:
                     continue
                 state = self.hass.states.get(entity_id)
                 domain = entity_id.partition(".")[0]

@@ -104,7 +104,7 @@ function makeFormElements(names) {
 }
 
 test("refreshRequestSettings does not loop when pending or failing, and detects Shadow DOM focus", async () => {
-  const form = makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"]);
+  const form = makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "lawnMowerEntity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"]);
   let requestCalls = 0;
   let rootActive = null;
   const view = Object.create(DioramaView.prototype);
@@ -206,7 +206,7 @@ test("draftTargetIsCurrent and refresh preserve ceiling light across cross-room 
     [".plan-resize-room", resizeForm],
     [".object-rename-form", renameForm],
     [".plan-placement", placementForm],
-    [".request-settings-form", makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"])],
+    [".request-settings-form", makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "lawnMowerEntity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"])],
   ]);
   ctx.find = (sel) => {
     if (!map.has(sel)) map.set(sel, makeElement());
@@ -648,7 +648,7 @@ test("HomeLifePanel guards disconnected render and chooseLight races/null lamp",
 });
 
 test("late request_settings responses are ignored on reset/disconnect and reconnect clears requestSettingsFailed", async () => {
-  const form = makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"]);
+  const form = makeFormElements(["quietFrom", "quietTo", "dailyLimit", "presenceEntity", "outdoorPm25Entity", "lawnMowerEntity", "roomOccupancy", "welcomeHome", "climateMin", "climateMax"]);
   const view = Object.create(DioramaView.prototype);
   let resolveReq;
   view.copy = messages.en;

@@ -42,6 +42,7 @@ from .family import FamilyMixin
 from .hazards import HazardsMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
+from .mower import MowerMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
 from .pet_devices import PetDeviceMixin
@@ -61,6 +62,7 @@ from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP, next_routine_wake
 from .signals import DOORBELL_WINDOW, parse_timestamp
+from .water_heater import WaterHeaterMixin
 from .world_events import HALF_HOUR, Opportunity
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,6 +120,8 @@ class RoomRuntime(
     MemoMixin,
     EnergyMixin,
     PetDeviceMixin,
+    MowerMixin,
+    WaterHeaterMixin,
     LooksMixin,
     RelationshipMixin,
     MemoryMixin,
@@ -645,6 +649,7 @@ class RoomRuntime(
             *self._memo_deadlines(now),
             *self._energy_deadlines(now),
             *self._pet_device_deadlines(now),
+            *self._mower_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

@@ -159,11 +159,12 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       return { links: { ...window.fixture.familyLinks }, candidates: [{ entity_id: "person.anna", name: "Anna" }, { entity_id: "person.ben", name: "Ben" }] };
     }
     if (hasRequests && data.type === "homelife/request_settings") {
-      return { ...state.request_settings, presence_candidates: [{ entity_id: "person.me", name: "Me", state: "home" }] };
+      return { ...state.request_settings, presence_candidates: [{ entity_id: "person.me", name: "Me", state: "home" }],
+        lawn_mower_candidates: [{ entity_id: "lawn_mower.example", name: "Mower" }] };
     }
     if (hasRequests && data.type === "homelife/set_request_settings") {
       state.request_settings = { quiet_hours: data.quiet_hours, daily_limit: data.daily_limit, presence_entity: data.presence_entity,
-        welcome_home: data.welcome_home, room_occupancy: data.room_occupancy, climate_min: data.climate_min, climate_max: data.climate_max };
+        welcome_home: data.welcome_home, room_occupancy: data.room_occupancy, lawn_mower_entity: data.lawn_mower_entity, climate_min: data.climate_min, climate_max: data.climate_max };
       window.fixture.publish();
       return state.request_settings;
     }

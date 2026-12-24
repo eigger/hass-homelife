@@ -592,7 +592,7 @@ test("the editor offers the opt-in switch for eligible objects and the house req
     assert.equal(await welcome.isChecked(), true);
     assert.deepEqual(
       await page.evaluate(() => window.fixture.calls.find((item) => item.type === "homelife/set_request_settings")),
-      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", outdoor_pm25_entity: null, room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
+      { type: "homelife/set_request_settings", quiet_hours: ["23:00", "08:00"], daily_limit: 2, presence_entity: "person.me", outdoor_pm25_entity: null, lawn_mower_entity: null, room_occupancy: true, welcome_home: true, climate_min: 18, climate_max: 25 },
     );
   } finally {
     await browser.close();
@@ -8161,6 +8161,103 @@ test("HA-13 pets gather at a feeder that fed and a cat looks into its box, on pa
     await page.evaluate(() => window.pets13(0, false));
     await page.waitForFunction(() => window.views13().every(r => ["cat", "cat2"].every(id => r.residentGroups.get(id)?.activity === "rest")
       && !r.furnitureGroups.get("feeder").group.userData.petCare.food.visible));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
+test("HA-14 a mower works the front lawn on panel and card, and a bath shows its water in one word", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      window.views14 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.mow = data => {
+        const world = window.fixture.state.apartment;
+        if (data) world.mower = data;
+        else delete world.mower;
+        window.fixture.publish();
+      };
+    });
+    const shot = async name => {
+      if (!process.env.HA14_SHOT) return;
+      const urls = await page.evaluate(() => window.views14().map(r => {
+        const mower = r.lawnMower;
+        const target = mower.robot.getWorldPosition(mower.robot.position.clone());
+        const camera = r.camera.clone();
+        camera.zoom = 1; camera.near = 0.01;
+        Object.assign(camera, { left: -0.9, right: 0.9, top: 0.72, bottom: -0.72 });
+        camera.position.copy(target).add(target.clone().set(0.7, 1.6, 1.8));
+        camera.lookAt(target);
+        camera.updateProjectionMatrix();
+        r.renderer.render(r.scene, camera);
+        const close = r.renderer.domElement.toDataURL("image/png");
+        r.render(80000, 0.2, false);
+        return [close, r.renderer.domElement.toDataURL("image/png")];
+      }));
+      const { writeFile } = await import("node:fs/promises");
+      for (const [view, list] of urls.entries()) for (const [i, url] of list.entries()) {
+        await writeFile(`${process.env.HA14_SHOT}/${["panel", "card"][view]}-${name}-${["close", "home"][i]}.png`, Buffer.from(url.split(",")[1], "base64"));
+      }
+    };
+    await page.waitForFunction(() => window.views14().every(r => r?.mowerYard));
+    assert.deepEqual(await page.evaluate(() => window.views14().map(r => Boolean(r.lawnMower))), [false, false]);
+    const before = await page.evaluate(() => window.views14().map(r => r.houseRoot.children.length));
+    await page.evaluate(() => window.mow({ status: "mowing" }));
+    await page.waitForFunction(() => window.views14().every(r => r.lawnMower?.status === "mowing"));
+    // Without motion it stands still, wherever the clock is.
+    const still = await page.evaluate(() => window.views14().map(r => {
+      const at = () => { r.render(80000, 0.2, false); return r.lawnMower.robot.position.toArray(); };
+      return [at(), at()];
+    }));
+    for (const [first, second] of still) assert.deepEqual(first, second);
+    await shot("mowing");
+    // With motion the clock moves it, always on the lawn in front of the house.
+    const moved = await page.evaluate(async () => {
+      const { updateLawnMower } = await import("./scene/lawn-mower.js");
+      return window.views14().map(r => {
+        const spots = [];
+        let wall = 1_000_000;
+        updateLawnMower(r, 0, false, wall);
+        r.lawnMower.placed = false;
+        for (let i = 0; i < 200; i++) {
+          updateLawnMower(r, 0.5, true, wall += 500);
+          spots.push(r.lawnMower.robot.position.toArray());
+        }
+        return { spots, front: r.mowerYard.houseMaxZ };
+      });
+    });
+    for (const { spots, front } of moved) {
+      assert.ok(spots.every(([, , z]) => z > front + 0.15));
+      assert.ok(Math.hypot(spots.at(-1)[0] - spots[0][0], spots.at(-1)[2] - spots[0][2]) > 0.2);
+    }
+    for (const status of ["docked", "returning", "paused", "error"]) {
+      await page.evaluate(status => window.mow(status === "docked" ? { status } : { status, changed_age: 2 }), status);
+      await page.waitForFunction(status => window.views14().every(r => r.lawnMower?.status === status), status);
+      if (status === "error") await shot(status);
+    }
+    await page.evaluate(() => { window.mow({ status: "docked" }); });
+    await page.waitForFunction(() => window.views14().every(r => r.lawnMower?.status === "docked"));
+    await shot("docked");
+    assert.ok(await page.evaluate(() => window.views14().every(r => r.lawnMower.robot.position.x === r.lawnMower.loop.dock[0])));
+    await page.evaluate(() => window.mow(null));
+    await page.waitForFunction(() => window.views14().every(r => !r.lawnMower));
+    assert.deepEqual(await page.evaluate(() => window.views14().map(r => r.houseRoot.children.length)), before);
+    // A bath with a heater says one word, and offers no switch.
+    const info = await page.evaluate(async () => {
+      const view = document.querySelector("homelife-panel").diorama;
+      return ["ready", "on", "off"].map(status => view.formatEntityState({ domain: "water_heater", state: "ok", water: { status } }))
+        .concat(view.formatEntityState({ domain: "water_heater", state: "unknown", water: { status: null } }));
+    });
+    assert.deepEqual(info, ["따뜻한 물 준비됨", "온수기 켜짐", "온수기 꺼짐", "온수기 상태를 알 수 없음"]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

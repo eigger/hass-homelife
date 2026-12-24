@@ -285,6 +285,7 @@ export class ViewRequestMethods {
         if (data) {
           this.requestCandidates = data.presence_candidates ?? [];
           this.outdoorCandidates = data.outdoor_pm25_candidates ?? [];
+          this.mowerCandidates = data.lawn_mower_candidates ?? [];
           this.requestSettingsFailed = false;
           form.dataset.signature = "";
           this.refreshRequestSettings();
@@ -295,7 +296,7 @@ export class ViewRequestMethods {
     }
     const { copy } = this;
     const candidates = this.requestCandidates ?? [];
-    const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id), (this.outdoorCandidates ?? []).map((item) => item.entity_id)]);
+    const signature = JSON.stringify([this.language, settings, candidates.map((item) => item.entity_id), (this.outdoorCandidates ?? []).map((item) => item.entity_id), (this.mowerCandidates ?? []).map((item) => item.entity_id)]);
     if (form.dataset.signature === signature || form.contains(this.root.getRootNode?.()?.activeElement ?? document.activeElement)) return;
     form.dataset.signature = signature;
     form.elements.quietFrom.value = settings.quiet_hours[0];
@@ -315,6 +316,11 @@ export class ViewRequestMethods {
       outdoor.push([settings.outdoor_pm25_entity, settings.outdoor_pm25_entity]);
     }
     options(form.elements.outdoorPm25Entity, [["", copy.requestPresenceNone], ...outdoor], settings.outdoor_pm25_entity ?? "");
+    const mowers = (this.mowerCandidates ?? []).map((item) => [item.entity_id, `${item.name} (${item.entity_id})`]);
+    if (settings.lawn_mower_entity && !mowers.some(([id]) => id === settings.lawn_mower_entity)) {
+      mowers.push([settings.lawn_mower_entity, settings.lawn_mower_entity]);
+    }
+    options(form.elements.lawnMowerEntity, [["", copy.requestPresenceNone], ...mowers], settings.lawn_mower_entity ?? "");
   }
 
   // Which resident stands for which real person, in the settings tab.
@@ -374,12 +380,13 @@ export class ViewRequestMethods {
   async saveRequestSettings(event) {
     event.preventDefault();
     if (this.pending) return;
-    const { quietFrom, quietTo, dailyLimit, presenceEntity, outdoorPm25Entity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
+    const { quietFrom, quietTo, dailyLimit, presenceEntity, outdoorPm25Entity, lawnMowerEntity, welcomeHome, roomOccupancy, climateMin, climateMax } = event.currentTarget.elements;
     const done = await this.request("set_request_settings", {
       quiet_hours: [quietFrom.value, quietTo.value],
       daily_limit: Number(dailyLimit.value),
       presence_entity: presenceEntity.value || null,
       outdoor_pm25_entity: outdoorPm25Entity.value || null,
+      lawn_mower_entity: lawnMowerEntity.value || null,
       welcome_home: welcomeHome.checked,
       room_occupancy: roomOccupancy.checked,
       climate_min: Number(climateMin.value),

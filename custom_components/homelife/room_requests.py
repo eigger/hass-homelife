@@ -178,6 +178,12 @@ class RequestsMixin:
             },
             "eligible": self._request_eligible(),
             "presence_candidates": candidates,
+            "lawn_mower_candidates": [
+                {"entity_id": state.entity_id, "name": state.name}
+                for state in sorted(
+                    self.hass.states.async_all("lawn_mower"), key=lambda s: s.entity_id
+                )
+            ],
             "outdoor_pm25_candidates": [
                 {"entity_id": state.entity_id, "name": state.name}
                 for state in sorted(
@@ -200,6 +206,8 @@ class RequestsMixin:
         cleaned = rules.clean_settings(merged)
         if cleaned["outdoor_pm25_entity"] != merged.get("outdoor_pm25_entity"):
             raise HomeAssistantError("invalid_request_settings")
+        if cleaned["lawn_mower_entity"] != merged.get("lawn_mower_entity"):
+            raise HomeAssistantError("invalid_request_settings")
         if cleaned["presence_entity"] != entity:
             raise HomeAssistantError("invalid_request_settings")
         if "quiet_hours" in changes and cleaned["quiet_hours"] != list(
@@ -219,7 +227,15 @@ class RequestsMixin:
             self._visit_preferences = (None, {})
         previous = self.request_settings
         self.request_settings = cleaned
-        if previous.get("outdoor_pm25_entity") != cleaned["outdoor_pm25_entity"]:
+        mower_changed = (
+            previous.get("lawn_mower_entity") != cleaned["lawn_mower_entity"]
+        )
+        if mower_changed:
+            self._reset_mower()
+        if (
+            mower_changed
+            or previous.get("outdoor_pm25_entity") != cleaned["outdoor_pm25_entity"]
+        ):
             self._watch_light()
         if any(
             previous.get(k) != cleaned[k] for k in ("presence_entity", "welcome_home")
