@@ -16,7 +16,10 @@ function fitFurnitureFootprint(group, width, depth, breezeGroup) {
   const transform = new THREE.Matrix4();
   const bounds = new THREE.Box3();
   const part = new THREE.Box3();
-  group.traverse((node) => {
+  // A piece whose parts move about (the cat wand) states the room it takes.
+  const stated = group.userData.footprint;
+  if (stated) bounds.copy(stated);
+  else group.traverse((node) => {
     if (!node.isMesh || node.userData.floorShadow || node.parent === breezeGroup) return;
     if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
     transform.multiplyMatrices(inverse, node.matrixWorld);

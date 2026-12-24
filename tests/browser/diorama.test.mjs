@@ -2627,7 +2627,7 @@ test("the panel and card place residents at their leisure objects and release th
       const group = renderer.residentGroups;
       const cat = group.get("pounce");
       const dog = group.get("nuzzle");
-      return cat && dog && cat.group.position.y > cat.baseY + .1 && !dog.sleeping
+      return cat && dog && cat.group.userData.rig.playing && !dog.sleeping
         && dog.group.userData.rig.petPose.head.rotation.z > .1
         && group.get("stroke").group.userData.rig.arms[1].rotation.x < -1.5
         && renderer.furnitureGroups.get("cat_wand").group.userData.wand.position.y > .2;

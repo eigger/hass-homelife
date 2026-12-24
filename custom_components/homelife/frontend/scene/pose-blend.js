@@ -10,7 +10,7 @@ const smooth = (x) => x * x * (3 - 2 * x);
 
 // The motion inputs that pick a pose. Time, phase and speech only animate within one. Written into
 // a reused array so a steady frame allocates nothing.
-const KEY_LENGTH = 23;
+const KEY_LENGTH = 24;
 const scratch = new Array(KEY_LENGTH);
 function writeKey(values, info, rig, sleeping) {
   scratch[0] = info.activity; scratch[1] = Boolean(info.walk); scratch[2] = Boolean(info.sitting);
@@ -23,6 +23,8 @@ function writeKey(values, info, rig, sleeping) {
   scratch[19] = rig.choreReady ?? null;
   // A change of speaker, partner or feeling (social-motion.js).
   scratch[20] = rig.speaking ?? null; scratch[21] = rig.social ?? null; scratch[22] = rig.pairRole ?? null;
+  // Play with the cat wand poses the cat on top (cat-play.js).
+  scratch[23] = Boolean(rig.playing);
   let changed = false;
   for (let i = 0; i < KEY_LENGTH; i++) {
     if (values[i] !== scratch[i]) { values[i] = scratch[i]; changed = true; }
@@ -94,6 +96,13 @@ export function blendPose(rig, info, time, sleeping = info.sleeping) {
     last[i] = target[axis];
   }
   return weight;
+}
+
+// What was posed on top of the blend counts as the last pose, so the next change starts from it.
+export function keepPose(rig) {
+  const state = rig.poseBlend;
+  if (!state) return;
+  for (let i = 0; i < state.channels.length; i++) state.last[i] = state.channels[i][0][state.channels[i][1]];
 }
 
 // A changed pose rebuilds the resident's model. The new rig starts from the old one's last pose so

@@ -577,7 +577,9 @@ export class SceneCharacterMethods {
       }
       const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
       const oldPosition = existing ? {
-        x: existing.group.position.x + cx, y: existing.group.position.z + cz,
+        // A cat at play is a little off its place (cat-play.js); it sets off from the place.
+        x: existing.group.position.x - (existing.playShift?.x ?? 0) + cx,
+        y: existing.group.position.z - (existing.playShift?.z ?? 0) + cz,
         roomId: existing.currentRoomId, furnitureId: onFurniture(existing),
       } : previousResidents.get(change.id);
       if (change.kind === "remove") {
