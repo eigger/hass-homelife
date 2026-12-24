@@ -565,6 +565,8 @@ export class SceneCharacterMethods {
       const m = members.get(id);
       if (!m || this.residentFocus?.id === id) return 0;
       if (m.seat_index != null || m.furniture_kind === "water_purifier") return 1;
+      // The two at the cat wand spread out, so they look after the other anchors have been claimed.
+      if (m.furniture_kind === "cat_wand") return 2.5;
       return m.furniture_id ? 2 : 3;
     };
     changes.sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
@@ -751,8 +753,10 @@ export class SceneCharacterMethods {
         yaw = furnitureYaw + anchor.yaw + (sofaNap ? Math.PI / 2 : 0);
         // With the floor for it the two at the cat wand stand further apart (cat-play.js).
         const playing = furniture.kind === "cat_wand" && member.pet_step ? wandSpots(world, space, furniture, room.lamp) : null;
-        if (playing) {
-          const own = playing[PET_KINDS.has(member.kind) ? 0 : 1];
+        const own = playing?.[PET_KINDS.has(member.kind) ? 0 : 1];
+        // Someone already standing there keeps the place: this one plays from the stand's own.
+        if (own && !destinations(this, pending, change.id, furniture.id)
+          .some((peer) => crossesResident(own, own, peer, residentRadius(member.kind)))) {
           target.set(own.x - cx, target.y, own.y - cz);
           yaw = own.yaw;
         }
