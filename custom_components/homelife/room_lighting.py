@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import controls, cycles, device_reactions, media, safety
+from . import controls, cycles, device_reactions, energy, media, safety
 from .apartment import (
     CeilingLight,
 )
@@ -103,6 +103,12 @@ class LightingMixin:
             state = self.hass.states.get(entity_id)
             if state is None or state.domain not in ENTITY_LINK_DOMAINS:
                 raise HomeAssistantError("invalid_entity")
+            if target_type == "furniture" and (
+                (item := self.apartment.furniture.get(target_id))
+                and state.domain
+                not in energy.LINK_DOMAINS.get(item.kind, (state.domain,))
+            ):
+                raise HomeAssistantError("invalid_entity")
         self.apartment.set_binding(target_type, target_id, entity_id)
         self._watch_light()
         self._changed(dt_util.utcnow().timestamp())
@@ -117,7 +123,7 @@ class LightingMixin:
     ) -> None:
         """Toggle or actuate the Home Assistant entity linked to a diorama object."""
         entity_id = self.apartment.bindings.get(f"{target_type}:{target_id}")
-        if not entity_id:
+        if not entity_id or self._display_only(target_type, target_id):
             raise HomeAssistantError("invalid_entity")
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unavailable", "unknown"):
@@ -170,6 +176,13 @@ class LightingMixin:
             "vacuum", VACUUM_ACTIONS[action][0], entity_id, context
         )
 
+    def _display_only(self, target_type: str, target_id: str) -> bool:
+        """The energy objects only show what their device says."""
+        item = self.apartment.furniture.get(target_id)
+        return bool(
+            target_type == "furniture" and item and item.kind in energy.LINK_DOMAINS
+        )
+
     def _controlled_entity(self, target_type: str, target_id: str) -> str | None:
         """The entity behind a selected object, window or lamp."""
         if target_type == "lamp":
@@ -209,6 +222,8 @@ class LightingMixin:
     ) -> None:
         """Do one fine control the user asked for on the device their screen showed."""
         entity_id = self._controlled_entity(target_type, target_id)
+        if self._display_only(target_type, target_id):
+            raise HomeAssistantError("unsupported_action")
         if not entity_id or controls.link_token(entity_id) != link:
             raise HomeAssistantError("binding_changed")
         state = self.hass.states.get(entity_id)
@@ -424,6 +439,7 @@ class LightingMixin:
         )
         self._index_plants(dt_util.utcnow().timestamp())
         self._index_memos()
+        self._index_energy(dt_util.utcnow().timestamp())
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id
             for roles in self._roles.values()
@@ -642,6 +658,11 @@ class LightingMixin:
                     and opening_is_open(new) is True
                 ):
                     self._window_opened(entity_id, now, f"{entity_id}:{now}")
+                if (
+                    self._energy_moved(entity_id, now) is False
+                    and entity_id != self._watched_weather
+                ):
+                    return  # A power reading too small to move anything.
                 self._observe_household_setpoint(event)
                 self._refresh_notices(event.time_fired.timestamp())
                 self._requests_state_changed(event.time_fired.timestamp())

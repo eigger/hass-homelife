@@ -24,6 +24,7 @@ from . import (
     comforts,
     creativity,
     cycles,
+    energy,
     family,
     feelings,
     holidays,
@@ -6240,6 +6241,8 @@ class SnapshotMixin:
                 piece["memo_notes"] = self._memo_notes(
                     piece["id"], clock.date().toordinal()
                 )
+            elif piece["kind"] in energy.LINK_DOMAINS:
+                piece["energy"] = self._energy_piece(piece["id"], piece["kind"], clock)
             elif piece["kind"] == christmas.TRIM.MAT:
                 piece["trimmed"] = self._tree_trimmed(clock)
         data["room_sizes"] = ROOM_SIZES
@@ -6400,7 +6403,19 @@ class SnapshotMixin:
                     enriched_bindings[key]["changed_age"] = round(
                         max(0.0, now - changed), 1
                     )
-            if entity:
+            if item and item.kind in energy.LINK_DOMAINS:
+                # Only what was understood: no raw state, unit or attribute.
+                enriched_bindings[key].update(
+                    self._energy_binding(item.id, now),
+                    unit=None,
+                    device_class=None,
+                    brightness=None,
+                    rgb_color=None,
+                    current_temperature=None,
+                    temperature=None,
+                )
+                enriched_bindings[key].pop("hvac_action", None)
+            elif entity:
                 enriched_bindings[key].update(self._object_controls(entity_id))
             furniture_id = key.removeprefix("furniture:")
             if (

@@ -99,6 +99,7 @@ export class SceneRoomMethods {
     this.frostPanes = [];
     this.hoverHit = null;
     this.breezeFX = [];
+    this.shineFX = [];
     this.pulseFX = [];
     this.animatedTails = [];
     this.lampPulseMat = null;

@@ -7817,6 +7817,146 @@ test("HA-11 the memo board hangs notes and one person takes one, on any of the f
   }
 });
 
+test("HA-12 the meter, panel and charger show their values, and a face comes to the dial on any wall", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { energy_meter: [12, 6], solar_panel: [30, 20], ev_charger: [12, 10] });
+      world.spaces.push({ id: "hall", kind: "living", x: 0, y: 3, width: 3, height: 2, lit: false });
+      window.energy12 = (rotation, activity, meter, shine, charge, bars) => {
+        const [x, y] = { 0: [50, 7], 90: [93, 17], 180: [50, 93], 270: [7, 50] }[rotation];
+        world.furniture = [
+          { id: "meter", room_id: "home", kind: "energy_meter", x, y, energy: { needle: meter } },
+          { id: "panel", room_id: "home", kind: "solar_panel", x: 24, y: 76, energy: { shine } },
+          { id: "charger", room_id: "home", kind: "ev_charger", x: 76, y: 70, energy: { charge, bars } },
+        ];
+        world.rotations = rotation ? { meter: rotation } : {};
+        const at = activity === "rest" ? [50, 72] : [x + ({ 90: -14, 270: 14 }[rotation] ?? 0), y + ({ 0: 14, 180: -14 }[rotation] ?? 0)];
+        world.residents = [{ id: "a", name: "a", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
+          x: at[0], y: at[1], furniture_id: activity === "rest" ? null : "meter", furniture_kind: activity === "rest" ? null : "energy_meter", player: { bond: 0, can_interact: true } }];
+        window.fixture.publish();
+      };
+      window.views12 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    const arrived = (activity) => page.waitForFunction((activity) => window.views12().every(r => {
+      const v = r?.residentGroups.get("a");
+      return v?.activity === activity && !v.walk && !v.arrivalTurning && !v.arrivalPose && r.furnitureGroups.get("meter")?.group.userData.energy;
+    }), activity);
+    const read = () => page.evaluate(() => window.views12().map(r => {
+      const group = id => r.furnitureGroups.get(id).group;
+      const named = (id, name) => { const found = []; group(id).traverse(n => { if (n.name === name) found.push(n); }); return found; };
+      const needle = named("meter", "meter-needle")[0];
+      return { needle: needle.visible ? needle.rotation.z : null,
+        shine: named("panel", "solar-glints")[0].visible,
+        stars: named("panel", "solar-glints")[0].children.length,
+        bars: named("charger", "charger-bar").filter(b => b.material.color.getHexString() === "66dd8c").length,
+        cable: named("charger", "charger-cable-out")[0].visible,
+        stowed: named("charger", "charger-cable-stowed")[0].visible };
+    }));
+    for (const [rotation, needle, shine, charge, bars] of [[0, 0.5, true, "charging", 3], [90, -0.5, false, "unplugged", null], [180, null, true, "done", 5], [270, 0.2, false, null, null]]) {
+      await page.evaluate(args => window.energy12(...args), [rotation, "rest", needle, shine, charge, bars]);
+      await arrived("rest");
+      await page.evaluate(args => window.energy12(...args), [rotation, "check_meter", needle, shine, charge, bars]);
+      await arrived("check_meter");
+      for (const view of await read()) {
+        const context = JSON.stringify({ rotation, ...view });
+        assert.ok(needle === null ? view.needle === null : Math.abs(view.needle + needle * 1.3) < 1e-6, context);
+        assert.equal(view.shine, shine, context);
+        assert.equal(view.stars, 3, context);
+        assert.equal(view.bars, bars ?? 0, context);
+        assert.equal(view.cable, charge === "charging" || charge === "done", context);
+        assert.equal(view.stowed, !view.cable, context);
+      }
+      const faces = await page.evaluate(() => window.views12().map(r => {
+        r.viewerGreeting = null;
+        r.noticeViewer = () => true;
+        const info = r.residentGroups.get("a");
+        const rig = info.group.userData.rig;
+        const meter = r.furnitureGroups.get("meter").group;
+        r.render(80000, 0.2, true);
+        meter.updateWorldMatrix(true, true);
+        info.group.updateWorldMatrix(true, true);
+        const dial = meter.localToWorld(meter.position.clone().set(...meter.userData.contacts.dial));
+        const front = meter.position.clone().set(0, 0, 1).applyQuaternion(meter.quaternion);
+        const eyes = rig.eyes.map(e => e.mesh.getWorldPosition(meter.position.clone()));
+        const face = eyes[0].clone().add(eyes[1]).multiplyScalar(0.5);
+        const off = face.clone().sub(dial);
+        const toward = dial.clone().sub(info.group.position);
+        const nearest = [];
+        info.group.traverseVisible(node => {
+          if (!node.isMesh || node.material.visible === false || node.userData.floorShadow) return;
+          const at = node.geometry.attributes.position;
+          const point = meter.position.clone();
+          for (let i = 0; i < at.count; i++) nearest.push(point.fromBufferAttribute(at, i).applyMatrix4(node.matrixWorld).sub(dial).dot(front));
+        });
+        let turns = [];
+        for (let time = 80000; time < 86000; time += 400) {
+          r.render(time, 0.4, true);
+          turns.push(rig.head.rotation.y);
+        }
+        return { ahead: off.dot(front), aside: off.clone().addScaledVector(front, -off.dot(front)).setY(0).length(), height: off.y,
+          facing: Math.cos(info.group.rotation.y - Math.atan2(toward.x, toward.z)),
+          through: nearest.reduce((a, b) => Math.min(a, b), Infinity), sweep: Math.max(...turns) - Math.min(...turns) };
+      }));
+      for (const face of faces) {
+        const context = JSON.stringify({ rotation, ...face });
+        assert.ok(face.ahead > 0.02 && face.ahead < 0.2 && face.aside < 0.06 && Math.abs(face.height) < 0.09, context);
+        assert.ok(face.facing > 0.95 && face.through > -0.01 && face.sweep > 0.2, context);
+      }
+      if (process.env.HA12_SHOT) await page.screenshot({ path: process.env.HA12_SHOT.replace(".png", `-${rotation}.png`), fullPage: true });
+    }
+    // Reduced motion: the loop leaves the glints as they are.
+    await page.evaluate(() => window.energy12(0, "rest", 0.3, true, "charging", 2));
+    await arrived("rest");
+    const still = await page.evaluate(() => window.views12().map(r => {
+      const sizes = () => r.shineFX.filter(fx => fx.mesh).map(fx => fx.mesh.scale.x);
+      r.render(1000, 0.1, false);
+      const before = sizes();
+      r.render(2500, 0.1, false);
+      return { count: before.length, same: JSON.stringify(before) === JSON.stringify(sizes()) };
+    }));
+    assert.deepEqual(still, [{ count: 3, same: true }, { count: 3, same: true }]);
+    // The object's information states the values and the sign rule, and never offers a switch.
+    const told = await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      const world = window.fixture.state.apartment;
+      const bound = (domain, state, energy) => ({ entity_id: `${domain}.example`, domain, name: "Example", state, energy });
+      world.bindings = {
+        "furniture:meter": bound("sensor", "ok", { watts: -1200, flow: "export" }),
+        "furniture:panel": bound("sensor", "stale", { watts: null, flow: null }),
+        "furniture:charger": bound("switch", "ok", { charge: "done", battery: 80 }),
+      };
+      window.fixture.publish();
+      return ["meter", "panel", "charger"].map((id) => {
+        view.world.bindings = world.bindings;
+        view.itemId = id;
+        const info = view.selectedObjectInfo();
+        return { text: info.haText, toggle: info.canToggle };
+      });
+    });
+    assert.match(told[0].text, /1,200 W 내보내는 중.*음수는 내보내기/);
+    assert.match(told[1].text, /오래된 값/);
+    assert.match(told[2].text, /충전 완료 · 배터리 80%/);
+    assert.deepEqual(told.map((item) => item.toggle), [false, false, false]);
+    // Removing them leaves no glint behind.
+    await page.evaluate(() => { window.fixture.state.apartment.furniture = []; window.fixture.publish(); });
+    await page.waitForFunction(() => window.views12().every(r => !r.furnitureGroups.has("panel")));
+    assert.deepEqual(await page.evaluate(() => window.views12().map(r => r.shineFX.length)), [0, 0]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("people resting on a warm floor sit inside the room, apart and awake, on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

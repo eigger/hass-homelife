@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from homeassistant.helpers import entity_registry as er
 
+from .energy import LINK_DOMAINS
+
 MACHINES = {"washer", "dryer", "dishwasher"}
 COOKERS = {"oven", "microwave", "rice_cooker", "induction"}
 BREWERS = COOKERS | {"coffee_machine"}
@@ -20,6 +22,9 @@ ROLES = {
     "planter_box": {"moisture"},
     "air_purifier": {"pm25", "co2"},
     "robot_vacuum": {"mop", "intensity"},
+    "energy_meter": {"power"},
+    "solar_panel": {"power"},
+    "ev_charger": {"battery", "charging", "plug", "status"},
 }
 ROLES["washer"].add("door")
 CLASSES = {
@@ -46,6 +51,10 @@ def classify(domain, device_class, key, options, kind, direct):
             return "door"
         if device_class == "battery":
             return "battery"
+        if device_class == "battery_charging":
+            return "charging"
+        if device_class == "plug":
+            return "plug"
     if domain == "event" and key == "notification":
         return "complete"
     if domain != "sensor":
@@ -62,6 +71,14 @@ def classify(domain, device_class, key, options, kind, direct):
         return "finish"
     if device_class in CLASSES:
         return CLASSES[device_class]
+    if kind == "ev_charger":
+        # A status sensor names "charging" among its states; a linked one may name none.
+        words = {value.lower() for value in options or () if isinstance(value, str)}
+        if device_class in (None, "enum") and (
+            "charging" in words or (direct and not words)
+        ):
+            return "status"
+        return None
     if device_class not in (None, "enum"):
         return None
     if key == f"{kind}_job_state":
@@ -124,6 +141,9 @@ def resolve(hass, apartment):
         for other in (entry, *siblings(registry, bound)):
             eid = other.entity_id if other else bound
             domain = eid.partition(".")[0]
+            # An energy object never even reads the rest of a device (a car's location).
+            if domain not in LINK_DOMAINS.get(item.kind, (domain,)):
+                continue
             if item.kind == "robot_vacuum":
                 role = mop_role(other) if other and eid != bound else None
             else:
@@ -143,6 +163,8 @@ def resolve(hass, apartment):
                     item.kind,
                     eid == bound,
                 )
+            if role == "battery" and item.kind == "ev_charger" and domain != "sensor":
+                continue  # a low-battery contact is not a charge level
             if role in ROLES[item.kind]:
                 candidates.setdefault(role, {})[eid] = Signal(
                     eid, other.platform if other else ""
