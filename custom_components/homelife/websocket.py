@@ -40,6 +40,7 @@ from .const import (
     VALID_ROTATIONS,
     WorldPreset,
 )
+from .controls import SCHEMAS as CONTROL_SCHEMAS
 from .room import RoomRuntime, async_add_subscriber
 from .websocket_validators import strict_float, strict_int
 
@@ -511,6 +512,34 @@ async def websocket_toggle_object(hass, connection, msg) -> None:
         msg["target_id"],
         context=connection.context(msg),
         confirmed_unlock=msg.get("confirmed_unlock"),
+    )
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/control_object",
+        vol.Required("target_type"): vol.In(
+            ("furniture", "opening", "fixture", "lamp")
+        ),
+        vol.Required("target_id"): str,
+        vol.Required("link"): str,
+        vol.Required("control"): vol.In(tuple(CONTROL_SCHEMAS)),
+        # Checked by the control's own schema, and again against the device.
+        vol.Optional("value"): object,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def websocket_control_object(hass, connection, msg) -> None:
+    """Set one value or press one button on the device linked to an object."""
+    await _runtime(hass).async_control_object(
+        msg["target_type"],
+        msg["target_id"],
+        msg["link"],
+        msg["control"],
+        {"value": msg["value"]} if "value" in msg else {},
+        context=connection.context(msg),
     )
     connection.send_result(msg["id"])
 
@@ -1162,6 +1191,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_entities,
         websocket_bind_object,
         websocket_toggle_object,
+        websocket_control_object,
         websocket_control_vacuum,
         websocket_rotate_furniture,
         websocket_rename_object,

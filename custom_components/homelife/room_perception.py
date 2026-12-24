@@ -355,9 +355,13 @@ class PerceptionMixin:
             ):
                 continue
             state = self.hass.states.get(entity_id)
-            if (
-                state is not None
-                and state.attributes.get("device_class") not in EXCLUDED_COVER_CLASSES
+            if state is None:
+                continue
+            # A class that is not a name could be any of the excluded ones.
+            device_class = state.attributes.get("device_class")
+            if device_class is None or (
+                isinstance(device_class, str)
+                and device_class not in EXCLUDED_COVER_CLASSES
             ):
                 found.append(state)
         return found

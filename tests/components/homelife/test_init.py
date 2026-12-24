@@ -245,6 +245,16 @@ async def test_panel_visibility(entry, hass_ws_client, hass_read_only_access_tok
         ),
         ("toggle_object", {"target_type": "furniture", "target_id": "starter_chair"}),
         (
+            "control_object",
+            {
+                "target_type": "furniture",
+                "target_id": "starter_chair",
+                "link": "0",
+                "control": "brightness",
+                "value": 50,
+            },
+        ),
+        (
             "control_vacuum",
             {"item_id": "starter_chair", "entity_id": "vacuum.r", "control": "start"},
         ),

@@ -337,6 +337,8 @@ export class ViewRefreshMethods {
     } else {
       renameForm.hidden = true;
     }
+    // Controls not on screen are dropped with whatever was being chosen on them.
+    this.objectControls?.update(showObjectEdit && !bindingOpen ? info : null, copy, this.pending);
 
     const soilForm = this.find(".soil-threshold-form");
     soilForm.hidden = bindingOpen || info?.soilThreshold == null;

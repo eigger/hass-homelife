@@ -7477,3 +7477,201 @@ test("HA-08 stuffy air: a resident fans one hand by the face and tugs at the col
     await new Promise(done => server.close(done));
   }
 });
+
+test("fine controls send once on release, follow HA, and never send what was cancelled", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer?.residentGroups.has("cat1"));
+    await page.evaluate(() => {
+      const state = window.fixture.state.apartment;
+      state.furniture.push({ id: "f_light", kind: "floor_lamp", room_id: "home", x: 30, y: 30 }, { id: "f_tv", kind: "tv", room_id: "home", x: 70, y: 30 });
+      state.bindings["furniture:f_light"] = { entity_id: "light.floor", domain: "light", name: "Floor", state: "on", link: "aaa", controls: {
+        brightness: { value: 40, min: 1, max: 100, step: 1 }, color_temp: { value: 3000, min: 2000, max: 6500, step: 50 } } };
+      state.bindings["furniture:f_tv"] = { entity_id: "media_player.tv", domain: "media_player", name: "TV", state: "playing", link: "bbb", controls: {
+        pause: {}, volume: { value: 20, min: 0, max: 100, step: 1 } } };
+      window.fixture.publish();
+      const view = document.querySelector("homelife-panel").diorama;
+      view.setEditing(true);
+      view.selectRoom("home");
+      view.itemId = "f_light";
+      view.refresh();
+      view.find(".object-details").open = true;
+    });
+    const slider = (id) => page.locator(`homelife-panel .inspector-ha-controls input[data-control="${id}"]`);
+    const sent = () => page.evaluate(() => window.fixture.calls.filter(({ type }) => type === "homelife/control_object")
+      .map(({ type, ...data }) => data));
+    const report = (key, id, value) => page.evaluate(([key, id, value]) => {
+      window.fixture.state.apartment.bindings[key].controls[id].value = value;
+      window.fixture.publish();
+    }, [key, id, value]);
+    const select = (itemId) => page.evaluate((itemId) => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.itemId = itemId;
+      view.refresh();
+      view.find(".object-details").open = true;
+    }, itemId);
+    const press = async (id, fraction) => {
+      await slider(id).scrollIntoViewIfNeeded();
+      const box = await slider(id).boundingBox();
+      await page.mouse.move(box.x + box.width * fraction, box.y + box.height / 2);
+      await page.mouse.down();
+      return box;
+    };
+    const brightness = "furniture:f_light";
+
+    // A drag sends nothing until the hand lets go, and a snapshot meanwhile does not move it.
+    const box = await press("brightness", 0.3);
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2, { steps: 5 });
+    const dragged = await slider("brightness").inputValue();
+    await report(brightness, "brightness", 10);
+    assert.equal(await slider("brightness").inputValue(), dragged);
+    assert.deepEqual(await sent(), []);
+    await page.mouse.up();
+    assert.deepEqual(await sent(), [{ target_type: "furniture", target_id: "f_light", link: "aaa", control: "brightness", value: Number(dragged) }]);
+    // Then it shows what HA reports.
+    await report(brightness, "brightness", 66);
+    assert.equal(await slider("brightness").inputValue(), "66");
+    assert.equal(await slider("brightness").getAttribute("aria-valuetext"), "66%");
+    assert.equal(await slider("brightness").getAttribute("aria-label"), "Floor lamp Brightness");
+
+    // A failed command returns to the value HA has and says why.
+    await page.evaluate(() => { window.fixture.failNext = "binding_changed"; });
+    await press("brightness", 0.2);
+    await page.mouse.up();
+    await page.locator("homelife-panel .error").filter({ hasText: "linked device changed" }).waitFor();
+    assert.equal(await slider("brightness").inputValue(), "66");
+    assert.equal((await sent()).length, 2);
+
+    // Arrow keys are gathered into one command.
+    await slider("color_temp").focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    assert.equal((await sent()).length, 2);
+    await page.waitForFunction(() => window.fixture.calls.filter(({ type }) => type === "homelife/control_object").length === 3);
+    await page.waitForTimeout(900);
+    assert.deepEqual((await sent()).slice(2), [{ target_type: "furniture", target_id: "f_light", link: "aaa", control: "color_temp", value: 3200 }]);
+
+    // Escape, a cancelled gesture, another object and a closed editor all send nothing.
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+    await press("brightness", 0.9);
+    await slider("brightness").dispatchEvent("pointercancel");
+    await page.mouse.up();
+    assert.equal(await slider("brightness").inputValue(), "66");
+    await press("brightness", 0.5);
+    await select("f_tv");
+    await page.mouse.up();
+    await select("f_light");
+    await slider("brightness").focus();
+    await page.keyboard.press("ArrowLeft");
+    await select("f_tv");
+    await select("f_light");
+    await slider("brightness").focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(false));
+    await page.waitForTimeout(900);
+    assert.equal((await sent()).length, 3);
+
+    // A finger sends once, when it lifts.
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(true));
+    await select("f_light");
+    await slider("brightness").scrollIntoViewIfNeeded();
+    const track = await slider("brightness").boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const finger = (type, fraction) => touch.send("Input.dispatchTouchEvent", {
+      type, touchPoints: fraction == null ? [] : [{ x: track.x + track.width * fraction, y: track.y + track.height / 2 }] });
+    await finger("touchStart", 0.3);
+    for (const fraction of [0.4, 0.55, 0.7]) await finger("touchMove", fraction);
+    assert.equal((await sent()).length, 3);
+    await finger("touchEnd", null);
+    await page.waitForTimeout(400);
+    const touched = (await sent()).slice(3);
+    assert.equal(touched.length, 1, JSON.stringify(touched));
+    assert.ok(touched[0].value > 60 && touched[0].value < 80, JSON.stringify(touched));
+
+    // A value chosen while another command is out goes right after it.
+    await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.objectControls.pending = true;
+    });
+    await press("brightness", 0.1);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    assert.equal((await sent()).length, 4);
+    await page.evaluate(() => window.fixture.publish());
+    await page.waitForFunction(() => window.fixture.calls.filter(({ type }) => type === "homelife/control_object").length === 5);
+
+    // Only what the server offers is shown; a button is one command without a value.
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(true));
+    await select("f_tv");
+    assert.equal(await slider("brightness").count(), 0);
+    assert.equal(await page.locator('homelife-panel [data-control="play"]').count(), 0);
+    await page.locator('homelife-panel [data-control="pause"]').click();
+    assert.deepEqual((await sent()).at(-1), { target_type: "furniture", target_id: "f_tv", link: "bbb", control: "pause" });
+
+    // Playback changing under a drag swaps only that button: the slider being moved stays.
+    const media = (state, names) => page.evaluate(([state, names]) => {
+      const binding = window.fixture.state.apartment.bindings["furniture:f_tv"];
+      const volume = binding.controls.volume ?? { value: 20, min: 0, max: 100, step: 1 };
+      binding.state = state;
+      binding.controls = Object.fromEntries(names.map((name) => [name, name === "volume" ? volume : {}]));
+      window.fixture.publish();
+    }, [state, names]);
+    const count = (await sent()).length;
+    await press("volume", 0.7);
+    const node = await slider("volume").elementHandle();
+    const chosen = await slider("volume").inputValue();
+    await media("paused", ["play", "volume"]);
+    assert.ok(await node.evaluate((element) => element.isConnected));
+    assert.equal(await slider("volume").inputValue(), chosen);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    assert.deepEqual((await sent()).slice(count), [{ target_type: "furniture", target_id: "f_tv", link: "bbb", control: "volume", value: Number(chosen) }]);
+
+    // A button pressed with the keyboard keeps the focus when it turns into the other one.
+    await media("playing", ["pause", "volume"]);
+    await page.locator('homelife-panel [data-control="pause"]').focus();
+    await page.keyboard.press("Enter");
+    await media("paused", ["play", "volume"]);
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").shadowRoot.activeElement?.dataset.control), "play");
+
+    // A control that goes away while it is being moved sends nothing.
+    const before = (await sent()).length;
+    await press("volume", 0.4);
+    await media("paused", ["play"]);
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    assert.equal((await sent()).length, before);
+    assert.equal(await slider("volume").count(), 0);
+
+    // The read-only card has none, and a narrow screen cuts nothing off.
+    assert.equal(await page.locator("homelife-card [data-control]").count(), 0);
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.evaluate(() => {
+      const view = document.querySelector("homelife-panel").diorama;
+      view.find(".diorama-sidebar").removeAttribute("data-collapsed");
+      view.itemId = "f_light";
+      view.refresh();
+      view.find(".object-details").open = true;
+    });
+    await slider("color_temp").scrollIntoViewIfNeeded();
+    const fits = await page.evaluate(() => {
+      const host = document.querySelector("homelife-panel").diorama.find(".inspector-ha-controls");
+      const bounds = host.getBoundingClientRect();
+      return bounds.width > 0 && [...host.querySelectorAll("*")].every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.right <= Math.min(bounds.right, window.innerWidth) + 1 && node.scrollWidth <= node.clientWidth + 1 || node.tagName === "INPUT";
+      });
+    });
+    assert.ok(fits);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/object-controls.png` });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

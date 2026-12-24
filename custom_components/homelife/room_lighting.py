@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import cycles, device_reactions, safety
+from . import controls, cycles, device_reactions, safety
 from .apartment import (
     CeilingLight,
 )
@@ -63,6 +63,21 @@ _SNAPSHOT_ATTRIBUTES = (
     "hvac_action",
     "supported_features",
     "code_format",
+    # What the fine controls show and accept.
+    "supported_color_modes",
+    "min_color_temp_kelvin",
+    "max_color_temp_kelvin",
+    "min_temp",
+    "max_temp",
+    "target_temp_step",
+    "current_position",
+    "volume_level",
+    "percentage",
+    "percentage_step",
+    "humidity",
+    "min_humidity",
+    "max_humidity",
+    "target_humidity_step",
 )
 
 
@@ -155,8 +170,74 @@ class LightingMixin:
             "vacuum", VACUUM_ACTIONS[action][0], entity_id, context
         )
 
+    def _controlled_entity(self, target_type: str, target_id: str) -> str | None:
+        """The entity behind a selected object, window or lamp."""
+        if target_type == "lamp":
+            return self.onboarding.light_id if target_id == "lamp" else None
+        if target_type == "fixture":
+            fixture = self.apartment.lights.get(target_id)
+            return fixture.entity_id if fixture else None
+        return self.apartment.bindings.get(f"{target_type}:{target_id}")
+
+    def _object_controls(self, entity_id: str | None) -> dict:
+        """What a snapshot adds for a linked object that has fine controls."""
+        if not entity_id or self._onboarding_light(entity_id):
+            return {}
+        specs = controls.describe(
+            self.hass.states.get(entity_id), self.hass.config.units.temperature_unit
+        )
+        if not specs:
+            return {}
+        return {"controls": specs, "link": controls.link_token(entity_id)}
+
+    def _onboarding_light(self, entity_id: str) -> bool:
+        """The first light is only switched until the tour is over."""
+        return (
+            entity_id == self.onboarding.light_id
+            and self.onboarding.state != OnboardingStep.DONE
+        )
+
+    async def async_control_object(
+        self,
+        target_type: str,
+        target_id: str,
+        link: str,
+        control: str,
+        payload: dict,
+        *,
+        context: Context,
+    ) -> None:
+        """Do one fine control the user asked for on the device their screen showed."""
+        entity_id = self._controlled_entity(target_type, target_id)
+        if not entity_id or controls.link_token(entity_id) != link:
+            raise HomeAssistantError("binding_changed")
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unavailable", "unknown"):
+            raise HomeAssistantError("entity_unavailable")
+        if self._onboarding_light(entity_id):
+            raise HomeAssistantError("unsupported_action")
+        domain, service, data = controls.plan(
+            state, self.hass.config.units.temperature_unit, control, payload
+        )
+        if domain != "light":
+            await self._async_call_bound(domain, service, entity_id, context, data)
+            return
+        # A light may also be a ceiling fixture, which is switched one at a time.
+        if self._command_running:
+            raise HomeAssistantError("light_busy")
+        self._command_running = True
+        try:
+            await self._async_call_bound(domain, service, entity_id, context, data)
+        finally:
+            self._command_running = False
+
     async def _async_call_bound(
-        self, domain: str, service: str, entity_id: str, context: Context
+        self,
+        domain: str,
+        service: str,
+        entity_id: str,
+        context: Context,
+        data: dict | None = None,
     ) -> None:
         """Call one action for a linked entity, one at a time per entity."""
         if entity_id in self._toggling_entities:
@@ -166,7 +247,7 @@ class LightingMixin:
             await self.hass.services.async_call(
                 domain,
                 service,
-                {"entity_id": entity_id},
+                {"entity_id": entity_id, **(data or {})},
                 blocking=True,
                 context=context,
             )

@@ -250,6 +250,7 @@ export const dioramaLayout = `
                   <button type="button" data-diorama-action="control-vacuum" data-vacuum-action="pause" data-diorama-text="vacuumPause" hidden></button>
                   <button type="button" data-diorama-action="control-vacuum" data-vacuum-action="return" data-diorama-text="vacuumReturn" hidden></button>
                 </div>
+                <div class="inspector-ha-controls" hidden></div>
               </div>
               <label class="object-requestable" hidden><input type="checkbox" name="requestable"><span data-diorama-text="requestableToggle"></span></label>
               <p class="object-requestable-help" data-diorama-text="requestableHelp" hidden></p>
