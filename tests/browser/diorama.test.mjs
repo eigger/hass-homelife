@@ -8755,21 +8755,27 @@ test("card controls: real taps send for a light and confirm a lock; drag and rea
       window.fixture.publish();
     });
     // The middle of the pixels that pick the wanted object.
+    const find = (type) => page.evaluate((type) => {
+      const card = document.querySelector("homelife-card");
+      const box = card.canvas.getBoundingClientRect();
+      const found = [];
+      for (let x = box.left + 2; x < box.right; x += 4) {
+        for (let y = box.top + 2; y < box.bottom; y += 4) if (card.renderer.pickAt(x, y)?.type === type) found.push({ x, y });
+      }
+      const mean = (key) => found.reduce((sum, point) => sum + point[key], 0) / found.length;
+      const centre = { x: mean("x"), y: mean("y") };
+      return found.sort((a, b) => Math.hypot(a.x - centre.x, a.y - centre.y) - Math.hypot(b.x - centre.x, b.y - centre.y))[0];
+    }, type);
+    // A slow runner draws the published home late, so wait until the object is there and holds still.
     const spot = async (type) => {
-      await page.waitForTimeout(300);
-      const point = await page.evaluate((type) => {
-        const card = document.querySelector("homelife-card");
-        const box = card.canvas.getBoundingClientRect();
-        const found = [];
-        for (let x = box.left + 2; x < box.right; x += 4) {
-          for (let y = box.top + 2; y < box.bottom; y += 4) if (card.renderer.pickAt(x, y)?.type === type) found.push({ x, y });
-        }
-        const mean = (key) => found.reduce((sum, point) => sum + point[key], 0) / found.length;
-        const centre = { x: mean("x"), y: mean("y") };
-        return found.sort((a, b) => Math.hypot(a.x - centre.x, a.y - centre.y) - Math.hypot(b.x - centre.x, b.y - centre.y))[0];
-      }, type);
-      assert.ok(point, `no ${type} on screen`);
-      return point;
+      let last;
+      for (const end = Date.now() + 20000; Date.now() < end;) {
+        await page.waitForTimeout(300);
+        const point = await find(type);
+        if (point && last && point.x === last.x && point.y === last.y) return point;
+        last = point;
+      }
+      return assert.fail(`no ${type} on screen`);
     };
     const sent = () => page.evaluate(() => window.fixture.calls.filter(({ type }) => ["homelife/light", "homelife/toggle_object", "homelife/set_fixture"].includes(type)));
     const tap = async (type) => { const { x, y } = await spot(type); await page.mouse.click(x, y); };
