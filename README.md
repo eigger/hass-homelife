@@ -95,6 +95,24 @@ quality: balanced       # optional graphics preset (low, balanced, high)
 
 The administrator-only card is read-only. It shows the live diorama and resident activities, with room selection, orbit, and zoom controls.
 
+### Room climate on the card (optional)
+
+These options apply to the card only; the sidebar panel does not change.
+
+```yaml
+type: custom:homelife-card
+view: top              # lock a top view (zoom and room selection still work)
+climate: auto          # auto, temperature, humidity, co2 or off (default: off)
+show_residents: false  # hide the resident list under the view (default: true)
+comfort:               # any subset; these are the defaults
+  temperature: [20, 27]  # written in your HA temperature unit (68–80.6 °F by default)
+  humidity: [30, 60]
+  co2: 1000
+  pm25: 35
+```
+
+A rug in each indoor room shows its readings. With `auto`, a room outside the comfort range also gets a tinted floor and a slow air effect (snow, heat, droplets, dust or haze) for the problem furthest out, and the value at fault is coloured; a warning clears once the value is back inside by a small margin. The other modes show one value and tint every room that has it on a colour scale. Rooms without a reading, and the yard, show nothing. Sensors bound to objects in the room are used first; otherwise the card takes the median of the plausible sensors in the room's area, skipping values older than 24 hours and sensors named like appliances or computers (fridge, freezer, CPU, water and so on).
+
 ## MCP diagnostics for administrators
 
 1. In **Settings → Devices & services → HomeLife → Configure**, turn on **Allow LLM and MCP diagnostics for administrators**. It is off by default.

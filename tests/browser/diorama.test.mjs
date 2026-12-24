@@ -8619,3 +8619,48 @@ test("NEST-01 the nest outside a window and the first flight show on panel and c
     await new Promise(done => server.close(done));
   }
 });
+
+test("the card's climate rugs tint the faulty room and keep the top view", async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-card")?.renderer);
+    await page.evaluate(() => {
+      document.querySelector("homelife-panel").remove();
+      const sensor = (id, state) => ({ entity_id: id, name: id, device_class: "temperature", state, unit: "°C", updated_at: new Date().toISOString() });
+      window.fixture.state.room_sensors = { home: [sensor("sensor.a", "17")], kitchen: [sensor("sensor.b", "23")] };
+      window.fixture.publish();
+      document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card", view: "top", climate: "auto", show_residents: false });
+    });
+    const read = () => page.evaluate(() => {
+      const card = document.querySelector("homelife-card"), renderer = card.renderer;
+      return { rooms: [...(renderer.climate?.rooms ?? [])].map(([id, room]) => [id, Boolean(room.tint)]),
+        theta: renderer.targetTheta, phi: renderer.targetPhi, top: renderer.isTopView, focus: renderer.focusedRoomId,
+        list: card.shadowRoot.querySelector(".climate-list").textContent, residents: card.shadowRoot.querySelector(".residents").hidden };
+    });
+    const start = await read();
+    assert.deepEqual(start.rooms.sort(), [["home", true], ["kitchen", false]]);
+    assert.deepEqual([start.phi, start.top, start.residents], [0.14, true, true]);
+    assert.match(start.list, /17\.0°C\. cold.*23\.0°C\. comfortable/);
+    const box = await page.locator("homelife-card canvas").boundingBox();
+    await page.mouse.move(box.x + 50, box.y + 50);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 250, box.y + 200, { steps: 4 });
+    await page.mouse.up();
+    assert.deepEqual(await read(), start);
+    await page.locator("homelife-card").locator("select").selectOption("kitchen");
+    const focused = await read();
+    assert.deepEqual([focused.focus, focused.phi, focused.theta, focused.top], ["kitchen", 0.14, 0, true]);
+    await page.locator("homelife-card").locator(".reset").click();
+    assert.equal((await read()).phi, 0.14);
+    await page.evaluate(() => document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card" }));
+    const off = await read();
+    assert.deepEqual([off.rooms, off.top, off.list, off.residents], [[], false, "", false]);
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-card").shadowRoot.querySelector(".climate-list").hidden), true);
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); await new Promise((resolve) => server.close(resolve)); }
+});
