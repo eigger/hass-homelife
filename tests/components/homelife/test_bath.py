@@ -3,6 +3,7 @@
 from datetime import timedelta
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import room_snapshot, water_heater
 from custom_components.homelife.apartment import Furniture
@@ -74,12 +75,18 @@ def test_a_booth_that_comes_free_does_not_end_a_bath(hass, monkeypatch):
     assert (view["activity"], view["furniture_kind"]) == ("bathe", "bathtub")
 
 
-def test_a_warm_extra_bath_leaves_the_ordinary_one(hass, monkeypatch):
-    runtime, start = home(hass, ("bathtub",))
-    tub = runtime.apartment.furniture["bathtub0"]
+@pytest.mark.parametrize(
+    ("kinds", "activity"),
+    [(("bathtub",), "bathe"), (("shower_booth", "bathtub"), "shower")],
+)
+def test_a_warm_extra_bath_leaves_the_ordinary_one(hass, monkeypatch, kinds, activity):
+    runtime, start = home(hass, kinds)
+    warm = f"{kinds[0]}0"
     start += 7 * 3600 // TICK * TICK
     monkeypatch.setattr(
-        water_heater.WaterHeaterMixin, "_heater_status", lambda *args: "ready"
+        water_heater.WaterHeaterMixin,
+        "_heater_status",
+        lambda self, item_id, now: "ready" if item_id == warm else None,
     )
     monkeypatch.setattr(water_heater, "bath_roll", lambda *args: True)
     real = room_snapshot._leisure_target
@@ -87,11 +94,12 @@ def test_a_warm_extra_bath_leaves_the_ordinary_one(hass, monkeypatch):
         room_snapshot, "_leisure_target", lambda *args, **kwargs: ("rest", None)
     )
     view = plan(runtime, start)["a"]
-    assert (view["activity"], view["furniture_id"]) == ("bathe", tub.id)
+    assert (view["activity"], view["furniture_id"]) == (activity, warm)
     assert runtime._warm_baths and not runtime._baths
+    plan(runtime, start + TICK)
     monkeypatch.setattr(room_snapshot, "_leisure_target", real)
-    assert washes(runtime, start + 2 * TICK, 60)
-    assert runtime._baths
+    found = washes(runtime, start + 2 * TICK, 200)
+    assert [kind for _, kind, _ in found] == ["bathe"]
 
 
 def test_the_record_goes_with_the_person(hass):
@@ -101,3 +109,23 @@ def test_the_record_goes_with_the_person(hass):
     del runtime.apartment.residents["a"]
     plan(runtime, now + TICK)
     assert "a" not in runtime._baths
+
+
+def test_a_bath_over_midnight_leaves_the_next_day_its_own(hass, monkeypatch):
+    runtime, start = home(hass, ("bathtub",))
+    tub = runtime.apartment.furniture["bathtub0"]
+    # The last tick of the day (it began at noon, give or take a tick).
+    midnight = start + 12 * 3600
+    last = start + (midnight - start - 1) // TICK * TICK
+    while dt_util.as_local(dt_util.utc_from_timestamp(last)).hour != 23:
+        last -= TICK
+    real = room_snapshot._leisure_target
+    monkeypatch.setattr(
+        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", tub)
+    )
+    for now in (last, last + TICK, last + TICK, last + TICK):
+        assert plan(runtime, now)["a"]["activity"] == "bathe"
+    assert dt_util.as_local(dt_util.utc_from_timestamp(last + TICK)).hour == 0
+    monkeypatch.setattr(room_snapshot, "_leisure_target", real)
+    found = washes(runtime, last + 2 * TICK, 11 * 3600 // TICK)
+    assert [kind for _, kind, _ in found] == ["bathe"]

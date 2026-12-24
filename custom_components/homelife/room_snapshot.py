@@ -3028,6 +3028,7 @@ class SnapshotMixin(YardMixin):
                 and shower["step"] == "dry"
                 and shower["day"] == local_day
                 and shower["slot"] != slot_base
+                and not shower["warm"]
             )
 
         # Pinned residents choose first so nobody takes their desk; a turn at the
@@ -4927,6 +4928,10 @@ class SnapshotMixin(YardMixin):
                     "booth": target_item.id,
                     "step": shower_step,
                     "day": local_day,
+                    # The extra one of warm water, up to its towel.
+                    "warm": record["warm"]
+                    if shower_step == "dry"
+                    else self._warm_baths.get(member.id) == day_turn,
                 }
             # The extra bath of warm water has its own count and does not use this one up.
             if activity == "bathe" and target_item and update_plan:
@@ -5664,7 +5669,9 @@ class SnapshotMixin(YardMixin):
             self._baths = {
                 who: bath
                 for who, bath in self._baths.items()
-                if who in self.apartment.residents and bath[0] == local_day
+                if who in self.apartment.residents
+                # One that began before midnight stays until it is over.
+                and (bath[0] == local_day or 0 <= slot_base - bath[1] < BATH_TICKS)
             }
             self._shower_slot = slot_base
             for who in list(shower_log):

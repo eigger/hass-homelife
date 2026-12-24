@@ -187,7 +187,13 @@ def test_due_toilet_does_not_preempt_a_shower_towel(hass):
     slot = int(now // TICK)
     runtime.apartment.residents["a"].planned_activity = "shower"
     runtime._shower_log = {
-        "a": {"slot": slot - 1, "step": "shower", "booth": "shower_booth1", "day": 0}
+        "a": {
+            "slot": slot - 1,
+            "step": "shower",
+            "booth": "shower_booth1",
+            "day": 0,
+            "warm": False,
+        }
     }
     view = plan(runtime, now)["a"]
     assert view["shower_step"] == "dry"
