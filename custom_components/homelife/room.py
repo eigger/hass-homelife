@@ -641,6 +641,10 @@ class RoomRuntime(
             wake_at = (
                 min(wake_at, max(now, deadline)) if wake_at else max(now, deadline)
             )
+        # A paused or between-tracks media scene ends on time.
+        for session in self._media.values():
+            if session.until is not None and session.until > now:
+                wake_at = min(wake_at, session.until) if wake_at else session.until
         for edge in self._device_edges.values():
             if edge.action and edge.until > now:
                 deadline = edge.since if edge.since > now else edge.until

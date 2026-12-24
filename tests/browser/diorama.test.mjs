@@ -7478,6 +7478,66 @@ test("HA-08 stuffy air: a resident fans one hand by the face and tugs at the col
   }
 });
 
+test("HA-10 quiet music and a game: a small nod on foot, and a seated watcher who clenches a fist", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "no-preference", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      Object.assign(world.furniture_sizes, { sofa: [42, 24], tv: [38, 16] });
+      world.furniture.push({ id: "sofa10", kind: "sofa", room_id: "home", x: 50, y: 35 }, { id: "tv10", kind: "tv", room_id: "home", x: 50, y: 86 });
+      const person = (id, more) => ({ id, name: id, kind: "person_casual", color: "#99cbe4", current_room_id: "home", furniture_id: null,
+        player: { bond: 0, can_interact: true }, ...more });
+      world.residents = [person("a", { activity: "music_nod", x: 20, y: 60 }),
+        person("b", { activity: "watch_game", x: 50, y: 35, furniture_id: "sofa10", seat_index: 0, tv_id: "tv10" })];
+      window.views10 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+      window.fixture.publish();
+    });
+    await page.waitForFunction(() => window.views10().every(r => ["a", "b"].every(id => {
+      const v = r?.residentGroups.get(id);
+      return r.furnitureGroups?.has("tv10") && v && ["music_nod", "watch_game"].includes(v.activity) && !v.walk && !v.arrivalTurning && !v.arrivalPose;
+    })));
+    const views = await page.evaluate(() => window.views10().map(r => {
+      r.viewerGreeting = null;
+      r.noticeViewer = () => true;
+      const nod = r.residentGroups.get("a"), game = r.residentGroups.get("b");
+      const tv = r.furnitureGroups.get("tv10").group;
+      const toTv = Math.atan2(tv.position.x - game.group.position.x, tv.position.z - game.group.position.z);
+      const samples = [];
+      for (let time = 80000; time < 90000; time += 100) {
+        r.render(time, 0.1, true);
+        const a = nod.group.userData.rig, b = game.group.userData.rig;
+        samples.push({ head: a.head.rotation.x, toe: a.legs[1].rotation.x, arm: a.arms[1].rotation.x,
+          fist: b.arms[1].rotation.x, elbow: b.elbows[1].rotation.x, lean: b.spine.rotation.x, leg: b.legs[1].rotation.x,
+          off: Math.abs(Math.atan2(Math.sin(game.group.rotation.y - toTv), Math.cos(game.group.rotation.y - toTv))) });
+      }
+      return samples;
+    }));
+    for (const samples of views) {
+      const span = key => Math.max(...samples.map(s => s[key])) - Math.min(...samples.map(s => s[key]));
+      // Quiet music: head and toe keep time while the arms stay down.
+      assert.ok(span("head") > 0.25 && span("toe") > 0.1 && span("arm") < 0.1, JSON.stringify(samples[0]));
+      // The game: seated toward the screen, the fist comes up and pumps.
+      assert.ok(span("fist") > 0.4 && span("elbow") > 0.6 && span("lean") > 0.08, JSON.stringify(samples[0]));
+      assert.ok(samples.every(s => s.leg < -1 && s.off < 1), JSON.stringify(samples[0]));
+    }
+    if (process.env.HA10_SHOT) {
+      await page.evaluate(() => { const r = window.views10()[0]; r.focusRoom("home"); for (let i = 0; i < 60; i += 1) { r.zoomBy?.(1.04); r.render(92000 + i * 100, 0.1, true); } r.render(83600, 0.1, true); });
+      await page.locator("homelife-panel canvas").first().screenshot({ path: process.env.HA10_SHOT });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});
+
 test("fine controls send once on release, follow HA, and never send what was cancelled", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

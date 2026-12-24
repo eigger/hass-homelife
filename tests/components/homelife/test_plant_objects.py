@@ -37,6 +37,9 @@ MOMENT = datetime(2026, 11, 4, 20, 0, tzinfo=UTC)
 async def clock(hass, entry, freezer):
     freezer.move_to(MOMENT)
     await _set_state(hass, "on")  # a lit room: nobody is busy coping with the dark
+    # No window bird or parcel: whether one comes depends on the random world ID, and
+    # an event's participant is rightly not shown looking at a pot.
+    entry.runtime_data.events.offer = lambda *args, **kwargs: None
     return freezer
 
 

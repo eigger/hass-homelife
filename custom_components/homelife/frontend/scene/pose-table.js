@@ -355,6 +355,10 @@ export const POSES = {
   enjoy_mist: { device: "mist", pose: pose([0.08, 0, 0], [-0.06, 0, 0], [[-1.12, 0.1], [-1.12, -0.1]], [-1.64, -1.64]), cycle: { beats: [["hold", 5]] } },
   dance_together: { device: "dance", together: true, pose: pose([0, 0, 0.12], [-0.1, 0, 0.13], [[-1.38, 0], [-1.38, 0]], [-0.26, -0.26]), cycle: { beats: [["hold", 4]] } },
   watch_cover: { device: "shade", pose: pose([-0.06, 0, 0], [-0.28, 0.35, 0], [[-0.1, 0], [-1.68, -0.32]], [-0.1, -1.3]), cycle: { beats: [["hold", 4]] } },
+  // HA-10 (ACT-90): soft music, so only the head and a toe keep time; the arms stay down.
+  music_nod: { device: "nod", pose: pose([0.02, 0, 0], [0.04, 0, 0], [[-0.06, 0], [-0.06, 0]], [-0.18, -0.18]), cycle: { beats: [["hold", 4]] } },
+  // HA-10 (ACT-91): leaning in toward the screen, then a fist clenched at the decisive moment.
+  watch_game: { device: "clutch", pose: pose([0.16, 0, 0], [-0.08, 0, 0], [[-0.5, 0], [-0.55, 0]], [-0.95, -0.95]), cycle: { beats: [["hold", 5]] } },
   // Watching a machine run: bent in, hands on the knees, the head following the drum.
   watch_machine: {
     pose: pose([0.38, 0, 0], [0.12, 0, 0], [[-0.35, 0.1], [-0.35, -0.1]], [-0.15, -0.15], { crouch: 0.008 }),
@@ -1979,6 +1983,24 @@ function deviceGesture(rig, kind, moving, t) {
       if (moving) for (const elbow of rig.elbows) elbow.rotation.x += 0.34 * Math.max(0, Math.sin(t * 7));
       rig.head.rotation.x -= moving ? 0.12 * lift : 0.1;
       break;
+    case "nod": {
+      // Two beats a second. A still pose keeps the head down and the toe up.
+      const beat = moving ? Math.max(0, Math.sin(t * Math.PI * 2)) : 1;
+      rig.head.rotation.x += 0.3 * beat;
+      rig.head.rotation.z += moving ? 0.05 * Math.sin(t * Math.PI) : 0.05;
+      rig.legs[1].rotation.x -= 0.14 * beat;
+      break;
+    }
+    case "clutch": {
+      // Every five seconds: in closer, the fist comes up and pumps, then back.
+      const at = moving ? t % 5 : 3.4;
+      const rise = Math.max(0, Math.min(1, (at - 2.6) / 0.5, (4.6 - at) / 0.5));
+      rig.spine.rotation.x += 0.12 * rise + (moving ? 0.03 * Math.sin(t * 2) : 0);
+      rig.arms[1].rotation.x -= 0.6 * rise;
+      rig.elbows[1].rotation.x -= (0.85 + (moving ? 0.25 * Math.sin(t * 14) : 0)) * rise;
+      rig.head.rotation.y += moving ? 0.08 * Math.sin(t * 1.7) * (1 - rise) : 0;
+      break;
+    }
     case "notice":
       rig.head.rotation.y -= 0.55 * (1 - lift);
       rig.head.rotation.x += 0.24 * (1 - lift);

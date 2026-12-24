@@ -36,6 +36,8 @@ NON_HABIT_ACTIVITIES = frozenset(
         "pet_bask",
         "pet_watch_tv",
         "pet_groove",
+        "music_nod",
+        "watch_game",
         "watch_machine",
         "peek_fridge",
         "unload_laundry",

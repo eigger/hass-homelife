@@ -37,7 +37,18 @@ MIN_HUNGER = 50
 MIN_FUN = 40
 # Only an ordinary free moment is left for a trip.
 IDLE_PLANS = frozenset(
-    {"rest", "sit", "window", "read", "play", "computer", "tv", "music"}
+    {
+        "rest",
+        "sit",
+        "window",
+        "read",
+        "play",
+        "computer",
+        "tv",
+        "music",
+        "music_nod",
+        "watch_game",
+    }
 )
 
 PREPARE = "outing_prepare"

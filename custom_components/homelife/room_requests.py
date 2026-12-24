@@ -17,7 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from . import feelings, household, requests_apply, safety
+from . import feelings, household, media, requests_apply, safety
 from . import requests_rules as rules
 from .air import causes
 from .const import LIGHT_CONTROL_DOMAINS, REQUEST_KINDS
@@ -462,6 +462,7 @@ class RequestsMixin:
                     reading_ok,
                     reading,
                 )
+            video = self._video_light_since(room_id, hour, now)
             desires = (
                 (
                     "light_down",
@@ -493,10 +494,32 @@ class RequestsMixin:
                 elif held:
                     del member.desire_since[kind]
                     self._desires_dirty = True
+                if kind == "light_down" and video is not None:
+                    # Kept in memory only: a saved start would tell when it was watched.
+                    on = True
+                    level = max(level, rules.VIDEO_LIGHT_LEVEL)
+                    since = video if since is None else min(since, video)
                 signals[member.id, kind] = Signal(
                     room_id, level, since, on, True, reading_ok
                 )
         return signals
+
+    def _video_light_since(self, room_id: str, hour: int, now: float) -> float | None:
+        """Since when a video, started in the evening, plays in this room."""
+        if not rules.video_light_level(True, hour):
+            return None
+        return min(
+            (
+                session.since
+                for kind, obj, entity_id in self._bound_by_room().get(room_id, [])
+                if kind == "furniture"
+                and (session := self._media.get(entity_id)) is not None
+                and session.live(now)
+                and media.item_kind_of(obj, session.kind) == media.VIDEO
+                and rules.video_light_level(True, self._local(session.since).hour)
+            ),
+            default=None,
+        )
 
     @staticmethod
     def _device_actionable(kind: str, state) -> bool:

@@ -42,7 +42,18 @@ CHECK_EVERY = 3600.0
 CHECK_LIMIT = 3  # per dry spell
 # The idle things a person can be called away from.
 IDLE = frozenset(
-    ("rest", "sit", "play", "read", "window", "listen", "computer", "tv", "sweep")
+    (
+        "rest",
+        "sit",
+        "play",
+        "read",
+        "window",
+        "listen",
+        "computer",
+        "tv",
+        "watch_game",
+        "sweep",
+    )
 )
 BUSY_KEYS = (
     "social_peer_id",

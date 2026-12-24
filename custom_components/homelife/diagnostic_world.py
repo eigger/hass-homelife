@@ -14,6 +14,7 @@ from . import outings
 from .const import ROOM_ID
 from .diagnostic_behavior import MAX_DECISIONS
 from .diagnostic_occupancy import inspect_occupancy, occupancy_inputs
+from .media import stored
 from .room_perception import normalize_temperature
 
 if TYPE_CHECKING:
@@ -201,7 +202,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "resident_id": member.id,
             "assigned_room_id": member.room_id,
             "current_room_id": plan["current_room_id"],
-            "activity": plan["activity"],
+            "activity": stored(plan["activity"]),
             "furniture_id": plan.get("furniture_id"),
             "opening_id": plan.get("opening_id"),
             "event_id": plan.get("event_id"),
@@ -297,6 +298,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
                                 "furniture_id",
                             )
                         },
+                        "activity": stored(p["activity"]),
                         "player": {"reaction": p["player"]["reaction"]},
                         **{
                             k: bool(p.get(k))
