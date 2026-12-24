@@ -45,7 +45,7 @@ def linked_pots(apartment) -> frozenset[str]:
     """Pots that stand for a real plant: anything at all is linked to them."""
     return frozenset(
         item.id
-        for item in apartment.indoor_furniture()
+        for item in apartment.furniture.values()
         if item.kind == PLANT and apartment.bindings.get(f"furniture:{item.id}")
     )
 
@@ -229,7 +229,11 @@ class PlantsMixin:
         }
         self._cheers = {key: at for key, at in self._cheers.items() if now < at}
         due = []
+        yard = self.apartment.yard
         for item_id, entity_id in self._plant_sensors.items():
+            # Nothing in the yard calls anybody from indoors (see yard.py).
+            if yard and self.apartment.furniture[item_id].room_id == yard.id:
+                continue
             check = self._soil_checks.get(item_id, {"count": 0, "next": 0.0})
             if entity_id in self._cheers:
                 due.append((item_id, CHEER))

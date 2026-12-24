@@ -615,6 +615,7 @@ export class SceneRoomMethods {
         lightColor,
         binding
       );
+      const outdoors = group && isYard(space);
       if (group) {
         group.userData.furnitureFinish = {
           color: item.color ?? "default",
@@ -625,6 +626,7 @@ export class SceneRoomMethods {
         const swapped = rotDeg % 180 === 90;
         const effW = swapped ? targetD : targetW;
         const effD = swapped ? targetW : targetD;
+        if (outdoors) this._weatherYardPiece(group, fx, fz, effW, effD);
         const mount = group.userData.mount ?? MOUNT_HEIGHTS[item.kind];
         const indY = mount?.indicator ?? (item.kind === "floor_lamp" ? 1.24 : 0.72);
         this._addBindingIndicator(group, 0, indY, 0, binding, `furniture:${item.id}`);
@@ -1096,6 +1098,31 @@ export class SceneRoomMethods {
 
     this._assignPracticalLightPool();
     if (geometryChanged) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // What the sky leaves on a piece standing out (YARD-02): snow or a wet sheen wherever a drop
+  // from above would land, shown with the snow and the puddles of the house.
+  _weatherYardPiece(group, x, z, width, depth) {
+    group.updateWorldMatrix(true, true);
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    const spots = [];
+    for (const i of [-1, -0.5, 0, 0.5, 1]) {
+      for (const k of [-1, -0.5, 0, 0.5, 1]) {
+        const from = this.houseRoot.localToWorld(new THREE.Vector3(x + i * width * 0.4, 4, z + k * depth * 0.4));
+        ray.set(from, down);
+        const hit = ray.intersectObject(group, true).find(({ object }) => object.isMesh && !object.material.transparent);
+        if (!hit) continue;
+        const at = this.houseRoot.worldToLocal(hit.point.clone());
+        // The ground around a piece has its own snow and puddles.
+        if (at.y > 0.04) spots.push([at.x, at.y + 0.004, at.z, width * 0.32, 0.022, depth * 0.32]);
+      }
+    }
+    if (!spots.length) return;
+    const film = new THREE.MeshStandardMaterial({ color: "#8fb3cf", roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.42, depthWrite: false });
+    addInstances(this.snowGroup, new THREE.SphereGeometry(0.5, 10, 6), this.kit.matSnow, spots);
+    addInstances(this.puddleGroup, new THREE.SphereGeometry(0.5, 10, 6), film,
+      spots.map(([sx, y, sz, w, , d]) => [sx, y - 0.004, sz, w, 0.008, d]));
   }
 
   // The yard: grass at floor height that runs into the lawn, and a low fence along the

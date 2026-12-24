@@ -90,11 +90,18 @@ export function furnitureIncludingPlacedLamp(world, lamp) {
   return [...furniture, { id: "lamp", kind: "lamp", room_id: lamp.room_id, x, y }];
 }
 
+// Whether this room takes no new piece of the kind: it belongs out in the yard (yard.py).
+export function yardOnly(world, kind, space) {
+  return Boolean(space && !isYard(space) && world?.yard_only_furniture?.includes(kind));
+}
+
 export function furniturePlacementError(world, draft, lamp) {
   const space = world?.spaces?.find(({ id }) => id === draft.roomId);
   const size = world?.furniture_sizes?.[draft.kind];
   if (!space || (!size && draft.targetType !== "lamp")) return null;
   if (isYard(space) && !world.yard_furniture?.includes(draft.kind)) return "furniture_not_outdoor";
+  if (yardOnly(world, draft.kind, space)
+      && world.furniture?.find((item) => item.id === draft.objectId)?.room_id !== space.id) return "furniture_yard_only";
   const rect = furnitureRect(space, size, draft.x, draft.y, draft.rotation);
   const minX = Math.min(rect.x - space.x, space.x + space.width - rect.x);
   const minY = Math.min(rect.y - space.y, space.y + space.height - rect.y);

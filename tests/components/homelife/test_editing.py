@@ -5,6 +5,9 @@ from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.homelife.apartment import Furniture
+from custom_components.homelife.yard import YARD_ONLY
+
 from .helpers import LIGHT, _command, _layout, _room, _set_state
 
 
@@ -2108,11 +2111,21 @@ async def test_leisure_object_round_trip(hass, entry, hass_ws_client, kind):
             x, start_y, y = 27, 73, 73
         for item in ("starter_chair", "starter_bed"):
             await _command(client, "remove_furniture", item_id=item)
-    added = await _command(
-        client, "add_furniture", room_id="home", kind=kind, x=x, y=start_y
-    )
-    assert added["success"], added
-    item_id = added["result"]["item_id"]
+    if kind in YARD_ONLY:
+        # No longer put indoors, but one already there goes on as before (YARD-02).
+        refused = await _command(
+            client, "add_furniture", room_id="home", kind=kind, x=x, y=start_y
+        )
+        assert refused["error"]["message"] == "furniture_yard_only", refused
+        item_id = "kept"
+        home = entry.runtime_data.apartment
+        home.furniture[item_id] = Furniture(item_id, "home", kind, x, start_y)
+    else:
+        added = await _command(
+            client, "add_furniture", room_id="home", kind=kind, x=x, y=start_y
+        )
+        assert added["success"], added
+        item_id = added["result"]["item_id"]
     moved = await _command(
         client,
         "move_furniture",

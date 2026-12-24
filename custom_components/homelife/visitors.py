@@ -217,6 +217,10 @@ class VisitorsMixin:
     def _watch_visitor(self, plans: list[dict[str, Any]], now: float) -> None:
         """On the server clock: one person and one pet of the window's room look out."""
         scene = self._visit()
+        # With somebody out in the yard the cat comes over there instead (YARD-02).
+        if self._yard_visitor(scene, now):
+            self._visitor_looks = {}
+            return
         # One whose spot somebody's new plan has taken steps away.
         self._visitor_looks = {
             who: look

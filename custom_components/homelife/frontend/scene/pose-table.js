@@ -354,6 +354,13 @@ export const POSES = {
     cycle: { beats: [["hold", 5]] },
     simple: simple(0.18, [0.25, 0.25]),
   },
+  // YARD-02 (ACT-98): crouched with the hands on the knees, looking down at the cat in the yard.
+  watch_stray: {
+    pose: pose([0.34, 0, 0], [0.18, 0, 0], [[-0.7, 0.05], [-0.7, -0.05]], [-0.35, -0.35], { crouch: 0.026 }),
+    reach: [{ hand: 1, on: "self", at: [0.05, 0.15, 0.13] }],
+    cycle: { beats: [["reach", 0.7], ["open", 1.1], ["poke", 1.4], ["settle", 0.6], ["hold", 1.2]] },
+    simple: simple(0.3, both(-0.8), sides(0.06), { legs: -0.75 }),
+  },
   // HA-08 (ACT-89): a hand fanning the face while the other pulls the collar away from the neck.
   stuffy: {
     device: "waft",

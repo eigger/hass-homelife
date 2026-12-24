@@ -861,7 +861,10 @@ export class SceneCharacterMethods {
         }
         const opening = member.opening_id && world.openings?.find((item) => item.id === member.opening_id && item.room_id === space.id);
         const prop = member.event_id && room.events?.active?.find((event) => event.id === member.event_id && ["parcel", "paper", "ball"].includes(event.kind));
-        if (prop) {
+        if (member.stray_at) {
+          yaw = Math.atan2(space.x + space.width * member.stray_at[0] / 100 - goal.x,
+            space.y + space.height * member.stray_at[1] / 100 - goal.y);
+        } else if (prop) {
           yaw = Math.atan2(space.x + prop.offset[0] - goal.x, space.y + prop.offset[1] - goal.y);
         } else if (opening) {
           const cell = wallCellOf(space, opening.side, opening.offset);
