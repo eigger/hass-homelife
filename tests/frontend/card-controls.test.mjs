@@ -25,7 +25,7 @@ globalThis.window = {};
 globalThis.customElements = { get() {}, define() {} };
 globalThis.document = { hidden: false, createElement: () => new Node() };
 globalThis.CustomEvent ??= class extends Event { constructor(type, init) { super(type, init); this.detail = init?.detail; } };
-const { CardControls, CONFIRM_WAIT_MS } = await import("../../custom_components/homelife/frontend/card-controls.js");
+const { CardControls, CONFIRM_GUARD_MS, CONFIRM_WAIT_MS } = await import("../../custom_components/homelife/frontend/card-controls.js");
 const { HomeLifeCard } = await import("../../custom_components/homelife/frontend/lovelace-card.js");
 const { messages } = await import("../../custom_components/homelife/frontend/strings.js");
 
@@ -41,11 +41,12 @@ function room() {
     "furniture:hum": binding("humidifier.a", "on"),
     "furniture:plug": binding("switch.a", "off"),
     "furniture:ac": binding("climate.ac", "cool"),
-    "furniture:meter": binding("sensor.power", "12", { energy: { mode: "power" }, unit: "W" }),
+    "furniture:meter": binding("sensor.power", "ok", { energy: { watts: 350, flow: "use" }, unit: null }),
+    "furniture:feeder": binding("sensor.feeder", "ok", { pet: { kind: "pet_feeder", status: "food_low" }, unit: null }),
     "furniture:vac": binding("vacuum.a", "docked"),
     "furniture:cal": binding("calendar.a", "off"),
-    "furniture:boiler": binding("water_heater.a", "eco"),
-    "furniture:todo": binding("todo.a", "ok"),
+    "furniture:boiler": binding("water_heater.a", "ok", { water: { status: "ready" } }),
+    "furniture:todo": binding("todo.a", "ok", { memo_notes: 2, unit: null }),
     "furniture:dead": binding("light.dead", "unavailable"),
     "opening:curtain": binding("cover.curtain", "closed", { device_class: "curtain" }),
     "opening:garage": binding("cover.garage", "closed", { device_class: "garage" }),
@@ -83,14 +84,14 @@ function setup({ enabled = true, call } = {}) {
   controls.update();
   const fire = (type, extra = {}) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }),
     { pointerId: 1, button: 0, buttons: 0, pointerType: "touch", clientX: 10, clientY: 10, deltaY: 1, ...extra }));
-  const tap = async (hit) => { card.hit = hit; fire("pointerdown"); fire("pointerup"); await flush(); };
+  const tap = async (hit) => { card.hit = hit; fire("pointerdown"); fire("pointerup"); fire("click"); await flush(); };
   return { card, controls, sent, info, dialog, toast, list, fire, tap };
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 const at = (type, id) => ({ type, id });
 const LAMP = at("lamp", "lamp");
 const obj = (id) => at(id.startsWith("o:") ? "opening" : "furniture", id.replace("o:", ""));
-const answer = async (view, value = "confirm") => { view.dialog.close(value); await flush(); };
+const answer = async (view, value = "confirm") => { mock.timers.tick(CONFIRM_GUARD_MS); view.dialog.close(value); await flush(); };
 
 test("controls are off by default, send nothing, and the option must be boolean", async () => {
   const view = setup({ enabled: false });
@@ -108,22 +109,24 @@ test("controls are off by default, send nothing, and the option must be boolean"
 
 test("a tap sends; drag, pinch, wheel, cancel and a second button do not", async () => {
   const view = setup(); view.card.hit = LAMP;
-  view.fire("pointerdown"); view.fire("pointermove", { clientX: 30 }); view.fire("pointermove"); view.fire("pointerup");
-  view.fire("pointerdown"); view.fire("pointerup", { clientY: 40 });
-  view.fire("pointerdown"); view.fire("pointerdown", { pointerId: 2 }); view.fire("pointerup", { pointerId: 2 }); view.fire("pointerup");
-  view.fire("pointerdown"); view.fire("wheel"); view.fire("pointerup");
-  view.fire("pointerdown"); view.fire("pointercancel"); view.fire("pointerup");
-  view.fire("pointerdown", { button: 2 }); view.fire("pointerup", { button: 2 });
+  view.fire("pointerdown"); view.fire("pointermove", { clientX: 30 }); view.fire("pointermove"); view.fire("pointerup"); view.fire("click");
+  view.fire("pointerdown"); view.fire("pointerup", { clientY: 40 }); view.fire("click");
+  view.fire("pointerdown"); view.fire("pointerdown", { pointerId: 2 }); view.fire("pointerup", { pointerId: 2 }); view.fire("pointerup"); view.fire("click");
+  view.fire("pointerdown"); view.fire("wheel"); view.fire("pointerup"); view.fire("click");
+  view.fire("pointerdown"); view.fire("pointercancel"); view.fire("pointerup"); view.fire("click");
+  view.fire("pointerdown", { button: 2 }); view.fire("pointerup", { button: 2 }); view.fire("click");
+  view.fire("pointerdown", { ctrlKey: true }); view.fire("pointerup", { ctrlKey: true }); view.fire("click");
+  view.fire("click");
   await flush();
   assert.deepEqual(view.sent, []);
-  view.fire("pointerdown"); view.fire("pointermove", { clientX: 13 }); view.fire("pointerup", { clientX: 13 });
+  view.fire("pointerdown"); view.fire("pointermove", { clientX: 13 }); view.fire("pointerup", { clientX: 13 }); view.fire("click");
   await flush();
   assert.equal(view.sent.length, 1);
 });
 
 test("long press opens more-info and never toggles", async () => {
   const view = setup(); view.card.hit = LAMP;
-  view.fire("pointerdown"); mock.timers.tick(600); view.fire("pointerup");
+  view.fire("pointerdown"); mock.timers.tick(600); view.fire("pointerup"); view.fire("click");
   await flush();
   assert.deepEqual([view.sent, view.info], [[], ["light.lamp"]]);
 });
@@ -131,20 +134,20 @@ test("long press opens more-info and never toggles", async () => {
 test("each toggleable domain sends exactly the panel's payload", async () => {
   const view = setup();
   for (const hit of [LAMP, at("fixture", "c1"), obj("fan"), obj("tv"), obj("hum"), obj("plug"), obj("o:curtain")]) await view.tap(hit);
-  const object = (target_type, target_id) => ({ type: "homelife/toggle_object", target_type, target_id });
+  const object = (target_type, target_id, expected_state) => ({ type: "homelife/toggle_object", target_type, target_id, expected_state });
   assert.deepEqual(view.sent, [
     { type: "homelife/light", entity_id: "light.lamp", on: true },
     { type: "homelife/set_fixture", light_id: "c1", entity_id: "light.ceil", on: false },
-    object("furniture", "fan"), object("furniture", "tv"), object("furniture", "hum"), object("furniture", "plug"),
-    object("opening", "curtain"),
+    object("furniture", "fan", "off"), object("furniture", "tv", "playing"), object("furniture", "hum", "on"), object("furniture", "plug", "off"),
+    object("opening", "curtain", "closed"),
   ]);
   assert.deepEqual(view.info, []);
 });
 
 test("display-only bindings open more-info; unavailable ones only say so", async () => {
   const view = setup();
-  for (const id of ["ac", "meter", "vac", "cal", "boiler", "todo"]) await view.tap(obj(id));
-  assert.deepEqual(view.info, ["climate.ac", "sensor.power", "vacuum.a", "calendar.a", "water_heater.a", "todo.a"]);
+  for (const id of ["ac", "meter", "feeder", "vac", "cal", "boiler", "todo"]) await view.tap(obj(id));
+  assert.deepEqual(view.info, ["climate.ac", "sensor.power", "sensor.feeder", "vacuum.a", "calendar.a", "water_heater.a", "todo.a"]);
   await view.tap(obj("dead"));
   assert.equal(view.toast.textContent, "Living room Sofa is unavailable");
   assert.deepEqual(view.sent, []);
@@ -167,7 +170,7 @@ test("unlocking asks first; cancel and Escape send nothing, confirm sends confir
   await view.tap(obj("o:front")); await answer(view, "");
   assert.deepEqual(view.sent, []);
   await view.tap(obj("o:front")); await answer(view);
-  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "front", confirmed_unlock: "lock.front" }]);
+  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "front", expected_state: "locked", confirmed_unlock: "lock.front" }]);
 });
 
 test("the dialog survives an unrelated snapshot and closes when its device changes", async () => {
@@ -203,7 +206,7 @@ test("a coded lock opens more-info and locking is immediate", async () => {
   assert.deepEqual([view.info, view.dialog.open, view.sent], [["lock.back"], false, []]);
   view.card.room.apartment.bindings["opening:front"].state = "unlocked";
   await view.tap(obj("o:front"));
-  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "front" }]);
+  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "front", expected_state: "unlocked" }]);
 });
 
 test("garage, gate and door covers ask before opening only", async () => {
@@ -211,16 +214,18 @@ test("garage, gate and door covers ask before opening only", async () => {
   for (const hit of [obj("o:garage"), obj("o:entry")]) {
     await view.tap(hit); assert.equal(view.dialog.open, true); await answer(view, "cancel");
   }
+  view.card.room.apartment.openings.find(({ id }) => id === "entry").kind = "patio_door";
+  await view.tap(obj("o:entry")); assert.equal(view.dialog.open, true); await answer(view, "cancel");
   for (const device_class of ["gate", "door", 7]) {
     view.card.room.apartment.bindings["opening:curtain"].device_class = device_class;
     await view.tap(obj("o:curtain")); assert.equal(view.dialog.open, true); await answer(view, "cancel");
   }
   view.card.room.apartment.bindings["opening:curtain"].device_class = null;
-  view.card._hass.states["cover.curtain"] = { attributes: { device_class: "garage" } };
+  view.card._hass.states["cover.curtain"] = { state: "closed", attributes: { device_class: "garage" } };
   await view.tap(obj("o:curtain")); assert.equal(view.dialog.open, true); await answer(view, "cancel");
   assert.deepEqual(view.sent, []);
   await view.tap(obj("o:garage")); await answer(view);
-  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "garage" }]);
+  assert.deepEqual(view.sent, [{ type: "homelife/toggle_object", target_type: "opening", target_id: "garage", expected_state: "closed" }]);
   const closing = setup();
   closing.card.room.apartment.bindings["opening:garage"].state = "open";
   await closing.tap(obj("o:garage"));
@@ -267,14 +272,14 @@ test("nothing is sent once the card is hidden, disconnected or has no room", asy
   ];
   for (const stop of breaks) {
     const view = setup(); view.card.hit = LAMP;
-    view.fire("pointerdown"); stop(view); view.fire("pointerup");
+    view.fire("pointerdown"); stop(view); view.fire("pointerup"); view.fire("click");
     view.fire("pointerdown"); mock.timers.tick(700); view.fire("pointerup");
     await flush();
     assert.deepEqual([view.sent, view.info], [[], []]);
   }
   // Coming back before the release does not revive the old gesture.
   const view = setup(); view.card.hit = LAMP;
-  view.fire("pointerdown"); view.controls.invalidate(); view.controls.update(); view.fire("pointerup");
+  view.fire("pointerdown"); view.controls.invalidate(); view.controls.update(); view.fire("pointerup"); view.fire("click");
   await flush();
   assert.deepEqual(view.sent, []);
 });
@@ -298,10 +303,13 @@ test("the accessible list names linked devices, uses the same path and keeps its
   const view = setup();
   const buttons = () => view.list.children.map((item) => item.firstChild);
   const texts = () => buttons().map((button) => button.textContent);
-  assert.equal(buttons().length, 18);
+  assert.equal(buttons().length, 19);
   assert.equal(texts()[0], "Desk lamp, Living room: Off");
   assert.ok(texts().includes("Ceiling, Living room: On"));
-  assert.ok(texts().includes("Sofa, Living room: 12 W"));
+  for (const shown of ["350", messages.en.pet_feeder_food_low, messages.en.water_ready, messages.en.memoNotes.replace("{count}", "2")]) {
+    assert.ok(texts().some((text) => text.includes(shown)), shown);
+  }
+  assert.ok(!texts().some((text) => /: (ok|eco)\b/.test(text)));
   const [lamp] = buttons();
   view.card.room.lamp.state = "on"; view.controls.update();
   assert.equal(buttons()[0], lamp);
@@ -321,4 +329,42 @@ test("the pointer cursor marks only controllable objects under a mouse", () => {
   assert.equal(view.card.canvas.style.cursor, "pointer");
   view.card.hit = at("room"); view.fire("pointermove", { pointerType: "mouse" });
   assert.equal(view.card.canvas.style.cursor, "");
+});
+
+test("a held key neither repeats a command nor answers the dialog, and OK waits", async () => {
+  const view = setup();
+  const repeat = () => Object.assign(new Event("keydown", { cancelable: true }), { repeat: true });
+  for (const node of [view.list.children[0].firstChild, view.dialog]) {
+    const event = repeat(); node.dispatchEvent(event); assert.equal(event.defaultPrevented, true);
+  }
+  await view.tap(obj("o:front"));
+  assert.equal(view.dialog.nodes[".ok"].disabled, true);
+  mock.timers.tick(CONFIRM_GUARD_MS - 1);
+  assert.equal(view.dialog.nodes[".ok"].disabled, true);
+  mock.timers.tick(1);
+  assert.equal(view.dialog.nodes[".ok"].disabled, false);
+});
+
+test("a state that is already old is not acted on", async () => {
+  const stale = `Living room Sofa: the state changed, try again`;
+  const view = setup();
+  view.card._hass.states["fan.a"] = { state: "on" };
+  await view.tap(obj("fan"));
+  assert.deepEqual([view.sent, view.toast.textContent], [[], stale]);
+  view.card.hit = obj("plug"); view.fire("pointerdown");
+  view.card.room.apartment.bindings["furniture:plug"].state = "on";
+  view.fire("pointerup"); view.fire("click"); await flush();
+  assert.deepEqual(view.sent, []);
+  view.card.room.apartment.bindings["opening:garage"].state = "open";
+  view.card._hass.states["cover.garage"] = { state: "closed", attributes: {} };
+  await view.tap(obj("o:garage"));
+  assert.deepEqual([view.sent, view.dialog.open], [[], false]);
+  // Home Assistant moves while the question is open.
+  await view.tap(obj("o:front"));
+  view.card._hass.states["lock.front"] = { state: "unlocked" };
+  await answer(view);
+  assert.deepEqual(view.sent, []);
+  const refused = setup({ call: () => { throw { code: "home_assistant_error", message: "state_changed" }; } });
+  await refused.tap(obj("o:curtain"));
+  assert.equal(refused.toast.textContent, `Living room Window: ${messages.en.state_changed}`);
 });

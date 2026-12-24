@@ -499,6 +499,7 @@ def websocket_bind_object(hass, connection, msg) -> None:
     {
         vol.Required("type"): f"{DOMAIN}/toggle_object",
         vol.Optional("confirmed_unlock"): str,
+        vol.Optional("expected_state"): str,
         vol.Required("target_type"): vol.In(("furniture", "opening")),
         vol.Required("target_id"): str,
     }
@@ -512,6 +513,7 @@ async def websocket_toggle_object(hass, connection, msg) -> None:
         msg["target_id"],
         context=connection.context(msg),
         confirmed_unlock=msg.get("confirmed_unlock"),
+        expected_state=msg.get("expected_state"),
     )
     connection.send_result(msg["id"])
 

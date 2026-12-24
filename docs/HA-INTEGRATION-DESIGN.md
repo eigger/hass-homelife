@@ -32,7 +32,7 @@
 | 난방 | `thermostat`은 `hvac_action`이 `heating`일 때만 반응 | `hvac_action`은 선택 속성이라 제공하지 않는 기기는 반응이 없다 |
 | 초인종 | `device_class`가 `doorbell`인 엔티티만 인정 | `device_class` 없이 접점만 제공하는 초인종은 울리지 않는다 |
 | 동작 중 반응 | 바람, 음악, 난로, 공기청정기, 바닥 난방, 로봇청소기, 세탁기·건조기·식기세척기에 반응 | 조리 기기, 커피 머신, 가습기, 움직이는 커튼에는 반응이 없다. 반려동물은 바람과 음악에 전용 자세가 없다 |
-| 조작 | [`async_toggle_object`](../custom_components/homelife/room_lighting.py)로 켜기/끄기, 열기/닫기, 잠금/해제 | 밝기, 온도, 위치, 음량을 바꿀 수 없다. **잠금장치도 한 번 누르면 확인 없이 해제된다** |
+| 조작 | [`async_toggle_object`](../custom_components/homelife/room_lighting.py)로 켜기/끄기, 열기/닫기, 잠금/해제(`expected_state`를 보내면 그 상태일 때만 실행) | 밝기, 온도, 위치, 음량을 바꿀 수 없다. **잠금장치도 한 번 누르면 확인 없이 해제된다** |
 | 공기 | 온도, 습도, 조도는 [인지 계층](../custom_components/homelife/room_perception.py)이 처리 | CO₂와 미세먼지는 주민 카드에 수치로만 나온다 |
 | 재실 | 부탁 설정의 `presence_entity`로 집 전체의 재실만 판단 | 방별 재실과 귀가 순간을 쓰지 않는다 |
 

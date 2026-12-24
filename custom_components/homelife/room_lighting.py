@@ -124,6 +124,7 @@ class LightingMixin:
         *,
         context: Context,
         confirmed_unlock: str | None = None,
+        expected_state: str | None = None,
     ) -> None:
         """Toggle or actuate the Home Assistant entity linked to a diorama object."""
         entity_id = self.apartment.bindings.get(f"{target_type}:{target_id}")
@@ -132,6 +133,10 @@ class LightingMixin:
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unavailable", "unknown"):
             raise HomeAssistantError("entity_unavailable")
+        # The direction below comes from this same state, so a screen that showed
+        # another one must not decide it.
+        if expected_state is not None and expected_state != state.state:
+            raise HomeAssistantError("state_changed")
         domain = state.domain
         if confirmed_unlock is not None and (
             confirmed_unlock != entity_id or domain != "lock" or state.state != "locked"

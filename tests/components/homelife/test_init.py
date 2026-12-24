@@ -861,6 +861,47 @@ async def test_toggle_object_covers_all_domains_and_errors(hass, entry, hass_ws_
     await first
 
 
+@pytest.mark.parametrize(
+    ("entity_id", "state", "other", "service", "confirmation"),
+    [
+        ("lock.expected", "locked", "unlocked", "unlock", True),
+        ("lock.expected", "unlocked", "locked", "lock", False),
+        ("cover.expected", "closed", "open", "open_cover", False),
+        ("cover.expected", "open", "closed", "close_cover", False),
+    ],
+)
+async def test_toggle_object_expected_state(
+    hass, entry, hass_ws_client, entity_id, state, other, service, confirmation
+):
+    """A stale screen calls nothing; a matching or omitted expectation still works."""
+    client = await hass_ws_client()
+    domain = entity_id.partition(".")[0]
+    calls = []
+
+    @callback
+    def _handler(call):
+        calls.append(call.service)
+
+    hass.services.async_register(domain, service, _handler)
+    hass.states.async_set(entity_id, state)
+    target = {"target_type": "furniture", "target_id": "starter_desk"}
+    assert (await _command(client, "bind_object", entity_id=entity_id, **target))[
+        "success"
+    ]
+    extra = {"confirmed_unlock": entity_id} if confirmation else {}
+
+    stale = await _command(
+        client, "toggle_object", expected_state=other, **target, **extra
+    )
+    assert stale["error"]["message"] == "state_changed"
+    assert calls == []
+    assert (
+        await _command(client, "toggle_object", expected_state=state, **target, **extra)
+    )["success"]
+    assert (await _command(client, "toggle_object", **target, **extra))["success"]
+    assert calls == [service, service]
+
+
 async def test_control_vacuum_calls_only_supported_actions(hass, entry, hass_ws_client):
     """The buttons map to vacuum actions; stale links and unsupported ones are refused."""
     client = await hass_ws_client()

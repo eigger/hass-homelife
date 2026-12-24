@@ -8787,16 +8787,125 @@ test("card controls: real taps send for a light and confirm a lock; drag and rea
     assert.equal((await sent()).length, 1);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.querySelector("homelife-card").controls.asking);
     assert.equal((await sent()).length, 1);
     await tap("opening");
     await dialog.getByRole("button", { name: "Unlock" }).click();
     await page.waitForFunction(() => window.fixture.calls.some(({ type }) => type === "homelife/toggle_object"));
-    assert.deepEqual((await sent())[1], { type: "homelife/toggle_object", target_type: "opening", target_id: "front", confirmed_unlock: "lock.front" });
+    assert.deepEqual((await sent())[1], { type: "homelife/toggle_object", target_type: "opening", target_id: "front", expected_state: "locked", confirmed_unlock: "lock.front" });
     await page.evaluate(() => { document.querySelector("homelife-card").setConfig({ type: "custom:homelife-card" }); });
     await tap("lamp");
     await tap("opening");
     assert.equal((await sent()).length, 2);
     assert.equal(await dialog.isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("card controls on touch: the tap that opens a confirmation cannot answer it, and held keys do not repeat", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-card")?.renderer);
+    // Put the canvas under the place where the OK button appears, as scrolling can.
+    const ok = await page.evaluate(() => {
+      document.querySelector("homelife-panel").remove();
+      const { state } = window.fixture;
+      state.lamp = { id: "lamp", entity_id: "light.lamp", name: "Lamp", state: "off", room_id: "home" };
+      state.apartment.openings = [{ id: "front", room_id: "home", side: "north", offset: 1, kind: "entry_door" }];
+      state.apartment.bindings = { "opening:front": { entity_id: "lock.front", domain: "lock", name: "Front door", state: "locked", code_required: false } };
+      state.apartment.residents = [];
+      const card = document.querySelector("homelife-card");
+      card.setConfig({ type: "custom:homelife-card", controls: true });
+      window.fixture.publish();
+      window.picked = { type: "opening", id: "front" };
+      card.renderer.pickAt = () => window.picked;
+      const dialog = card.controls.dialog;
+      dialog.querySelector("p").textContent = "Unlock Front door?";
+      dialog.querySelector(".ok").textContent = "Unlock";
+      dialog.querySelector(".cancel").textContent = "Cancel";
+      dialog.showModal();
+      const button = dialog.querySelector(".ok").getBoundingClientRect();
+      dialog.close();
+      const offset = card.canvas.getBoundingClientRect().top - card.getBoundingClientRect().top;
+      Object.assign(card.style, { position: "absolute", left: "0", right: "0", top: `${button.top - 60 - offset}px` });
+      return { x: button.x + button.width / 2, y: button.y + button.height / 2 };
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(({ x, y }) => document.querySelector("homelife-card").shadowRoot.elementFromPoint(x, y)?.tagName, ok), "CANVAS");
+    const sent = () => page.evaluate(() => window.fixture.calls.filter(({ type }) => ["homelife/light", "homelife/toggle_object"].includes(type)));
+    const dialog = page.locator("homelife-card .control-confirm");
+    const dismiss = async () => {
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      // The answer arrives with the dialog's close event, a frame after it hides.
+      await page.waitForFunction(() => !document.querySelector("homelife-card").controls.asking);
+    };
+    for (const press of [() => page.touchscreen.tap(ok.x, ok.y), () => page.mouse.click(ok.x, ok.y)]) {
+      await press();
+      await dialog.waitFor();
+      await page.waitForTimeout(700);
+      assert.deepEqual([await sent(), await dialog.isVisible()], [[], true]);
+      await dismiss();
+    }
+    for (const twice of [async () => { await page.touchscreen.tap(ok.x, ok.y); await page.touchscreen.tap(ok.x, ok.y); }, () => page.mouse.dblclick(ok.x, ok.y)]) {
+      await twice();
+      await page.waitForTimeout(700);
+      assert.deepEqual([await sent(), await dialog.isVisible()], [[], true]);
+      await dismiss();
+    }
+    await page.keyboard.down("Control");
+    await page.mouse.click(ok.x, ok.y);
+    await page.keyboard.up("Control");
+    assert.deepEqual([await sent(), await dialog.isVisible()], [[], false]);
+    await page.touchscreen.tap(ok.x, ok.y);
+    await page.waitForTimeout(700);
+    await page.touchscreen.tap(ok.x, ok.y);
+    await page.waitForFunction(() => window.fixture.calls.some(({ type }) => type === "homelife/toggle_object"));
+    assert.equal((await sent()).length, 1);
+    // A lamp: one ordinary tap sends exactly once, by touch and by mouse.
+    await page.evaluate(() => {
+      window.picked = { type: "lamp", id: "lamp" };
+      const card = document.querySelector("homelife-card");
+      card.controls.clearResults();
+      window.fixture.calls.length = 0;
+    });
+    await page.touchscreen.tap(ok.x, ok.y);
+    await page.waitForTimeout(300);
+    assert.equal((await sent()).length, 1);
+    await page.evaluate(() => { document.querySelector("homelife-card").controls.clearResults(); });
+    await page.mouse.click(ok.x, ok.y);
+    await page.waitForTimeout(300);
+    assert.equal((await sent()).length, 2);
+    // The device answers at once, so only the key itself could repeat the command.
+    await page.evaluate(() => {
+      window.fixture.calls.length = 0;
+      const card = document.querySelector("homelife-card");
+      card.controls.clearResults();
+      const real = card._hass.callWS;
+      card._hass.callWS = async (message) => {
+        await real.call(card._hass, message);
+        window.fixture.state.lamp.state = message.on ? "on" : "off";
+        window.fixture.publish();
+      };
+      card.shadowRoot.querySelector(".devices button").focus();
+    });
+    for (let index = 0; index < 8; index++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    assert.equal((await sent()).length, 1);
+    await page.evaluate(() => { [...document.querySelector("homelife-card").shadowRoot.querySelectorAll(".devices button")].at(-1).focus(); });
+    for (let index = 0; index < 8; index++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.waitForTimeout(700);
+    assert.deepEqual([(await sent()).length, await dialog.isVisible()], [1, true]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
