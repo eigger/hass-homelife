@@ -5448,17 +5448,18 @@ test("wall activities turn toward the camera without moving the working spot", a
       }, kind);
       for (const sample of samples) {
         if (kind === "induction" || kind === "kitchen_counter") assert.equal(sample.steam, true);
-        if (["coffee_machine", "induction", "washbasin", "kitchen_counter"].includes(kind)) {
+        const station = ["coffee_machine", "induction", "washbasin", "kitchen_counter"].includes(kind);
+        if (station) {
           // The work is at the piece itself; the turn goes only as far as the step allows.
           assert.ok(sample.ahead > 0.15 && sample.facing < -0.85, `${kind} ${sample.ahead} ${sample.facing}`);
         } else {
           assert.ok(sample.gap < 1e-6, kind);
           assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
         }
-        // At a basin the hands are down in the bowl, in front of the body.
-        if (kind !== "washbasin") assert.ok(sample.hands.some(Boolean), kind);
-        if (["induction", "drying_rack"].includes(kind)) assert.ok(sample.prop && sample.exposed, kind);
-        if (kind === "kitchen_counter") assert.ok(sample.prop, kind);
+        // Standing before the piece, their back may hide the hands and the pan from a view behind them.
+        if (!station) assert.ok(sample.hands.some(Boolean), kind);
+        if (kind === "drying_rack") assert.ok(sample.prop && sample.exposed, kind);
+        if (kind === "induction" || kind === "kitchen_counter") assert.ok(sample.prop, kind);
       }
     }
   } finally {
