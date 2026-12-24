@@ -29,6 +29,7 @@ import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from
 import { crossesResident, finishRoute, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { floorSpot, footprint, insideWalls, overlaps } from "../resident-floor-spot.js";
+import { sunNaps } from "./sun-nap.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase, smoothProgress } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
@@ -446,6 +447,7 @@ export class SceneCharacterMethods {
   }
 
   setResidents(room, previousResidents = new Map()) {
+    this.sunNaps = sunNaps(room);
     const world = room?.apartment;
     if (!world || !this.worldOrigin) return;
     // Whoever is out of the house has no body here; their projects stay where they are.
@@ -593,7 +595,9 @@ export class SceneCharacterMethods {
       const rz = space.y + (space.height * member.y) / 100 - cz;
       // Resting on a heated floor, one sits down where the whole body fits; a pet basking on it too.
       const resting = member.activity === "warm_floor" && !PET_KINDS.has(member.kind) ? "sit"
-        : (member.activity === "pet_bask" && member.furniture_kind !== "heater") || (member.activity === "warm_floor" && sleeping) ? "bask" : null;
+        : member.sun_spot || (member.activity === "pet_bask" && member.furniture_kind !== "heater") || (member.activity === "warm_floor" && sleeping) ? "bask" : null;
+      // The server moves a sunbather with the light: a spot is only kept while it names the same one.
+      const sunKey = member.sun_spot ? `${member.x},${member.y}` : null;
       const floorPeers = () => [...this.residentGroups].filter(([key, peer]) => key !== change.id && !pending.has(key) && peer.floorBody)
         .flatMap(([, peer]) => peer.floorBody);
       let spot = null;
@@ -603,12 +607,12 @@ export class SceneCharacterMethods {
           shape: resting, kind: member.kind, lamp: room.lamp,
           preferred: { x: rx + cx, y: rz + cz },
           from: oldPosition?.roomId === space.id && !oldPosition.furnitureId ? oldPosition : null,
-          keep: existing?.floorSpot?.shape === resting ? existing.floorSpot : null,
+          keep: existing?.floorSpot?.shape === resting && existing.floorSpot.sun === sunKey ? existing.floorSpot : null,
           // Facing into the room, with the wall behind.
-          yaws: (x, y) => [Math.hypot(centre.x - x, centre.y - y) > 0.3 ? Math.atan2(centre.x - x, centre.y - y) : 0],
+          yaws: (x, y) => [member.sun_spot?.yaw ?? (Math.hypot(centre.x - x, centre.y - y) > 0.3 ? Math.atan2(centre.x - x, centre.y - y) : 0)],
           peers: destinations(this, pending, change.id), bodies: floorPeers(),
         });
-        if (spot) spot = { ...spot, shape: resting };
+        if (spot) spot = { ...spot, shape: resting, sun: sunKey };
       }
       // No room to sit: stand there instead.
       const floorSit = resting === "sit" && Boolean(spot);
@@ -729,7 +733,7 @@ export class SceneCharacterMethods {
         }
       }
       if (spot) target.set(spot.x - cx, 0, spot.y - cz);
-      if (spot && resting !== "bask") yaw = spot.yaw;
+      if (spot && (resting !== "bask" || member.sun_spot)) yaw = spot.yaw;
       let goal = { x: target.x + cx, y: target.z + cz, roomId: goalSpace.id };
       const radius = residentRadius(member.kind);
       let start = this.spacesById.has(oldPosition?.roomId) ? oldPosition : null;

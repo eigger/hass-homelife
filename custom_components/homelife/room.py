@@ -62,6 +62,7 @@ from .room_snapshot import SnapshotMixin
 from .room_storage import STORAGE_KEY, STORAGE_VERSION, StorageMixin
 from .routine import STEP, next_routine_wake
 from .signals import DOORBELL_WINDOW, parse_timestamp
+from .sunbathe import SunbatheMixin
 from .water_heater import WaterHeaterMixin
 from .world_events import HALF_HOUR, Opportunity
 
@@ -121,6 +122,7 @@ class RoomRuntime(
     EnergyMixin,
     PetDeviceMixin,
     MowerMixin,
+    SunbatheMixin,
     WaterHeaterMixin,
     LooksMixin,
     RelationshipMixin,

@@ -158,6 +158,7 @@ export class DioramaView {
       try { localStorage.setItem("homelife.skyHeading", this.skyHeading); } catch { /* Keep session preference. */ }
       this.renderer?.setSkyHeading(this.skyHeading);
       this.wake();
+      void this.shareSkyHeading();
     });
     this.find(".journal-filter-select").addEventListener("change", (event) => {
       this.journalFilter = event.target.value;
@@ -763,6 +764,23 @@ export class DioramaView {
     return true;
   }
 
+  // The home keeps one direction, so that the light a pet naps in is the same for every screen.
+  async shareSkyHeading() {
+    if (!this.live || !this.manageWorks) return false;
+    return this.request("set_request_settings", { sky_heading: this.skyHeading }, "card");
+  }
+
+  adoptSkyHeading(room) {
+    const shared = room?.request_settings?.sky_heading ?? null;
+    if (shared === this.serverHeading) return;
+    this.serverHeading = shared;
+    if (!shared || shared === this.skyHeading) return;
+    this.skyHeading = shared;
+    const select = this.find(".orientation-select");
+    if (select) select.value = shared;
+    this.renderer?.setSkyHeading(shared);
+  }
+
   update(room, hass, copy, live, pending, prepareNow = false) {
     const reconnected = Boolean(live) && !this.live;
     this.copy = copy;
@@ -775,6 +793,13 @@ export class DioramaView {
       this.language = (hass.locale?.language ?? hass.language ?? "en").startsWith("ko") ? "ko" : "en";
       this.homeTimeZone = hass.config?.time_zone;
       this.tempUnit = hass.config?.unit_system?.temperature === "°F" ? "°F" : "°C";
+    }
+
+    this.adoptSkyHeading(room);
+    // A direction chosen in this browser before the home kept one is handed over once.
+    if (room?.request_settings && !this.serverHeading && this.skyHeading !== "south" && !this.headingShared && live && !this.pending && this.manageWorks) {
+      this.headingShared = true;
+      queueMicrotask(() => void this.shareSkyHeading());
     }
 
     const world = room?.apartment;
