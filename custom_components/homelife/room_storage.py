@@ -134,6 +134,7 @@ class StorageMixin:
         self._looked_at: dict[str, float] = {}
         self._reset_plants()
         self._reset_air()
+        self._reset_memos()
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
         self._forecast_cache = None

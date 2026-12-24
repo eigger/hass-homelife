@@ -407,10 +407,8 @@ class AirMixin:
             if (member := self.apartment.residents.get(plan["id"]))
             and (entry := _stuffy(member))
             and entry.get("coping")
-            and plan["id"] not in self._air_looks
-            and plan["id"] not in self._plant_looks
             and now >= self._air_next.get(plan["id"], 0.0)
-            and self._plant_eligible(plan, now)
+            and self._available_for_look(plan, now)
         ]
         if not due or self._welcome.active(now):
             return
@@ -456,46 +454,37 @@ class AirMixin:
             self._air_next[plan["id"]] = now + LOOK_EVERY
             self._wake_by(now + seconds)
 
-    @callback
-    def _show_air_looks(self, plans: list[dict[str, Any]], now: float) -> None:
-        """Replace, on screen only, what a stuffy person was shown doing."""
-        for index, plan in enumerate(plans):
-            if plan["id"] in self._plant_looks:
-                continue
-            member = self.apartment.residents[plan["id"]]
-            look = self._air_looks.get(plan["id"])
-            if (
-                not look
-                or now >= look["until"]
-                or not self._plant_eligible(plan, now)
-                or (
-                    look["furniture_id"]
-                    and look["furniture_id"] not in self.apartment.furniture
-                )
-            ):
-                hold = self._air_holds.get(plan["id"])
-                if (
-                    hold
-                    and _stuffy(member)
-                    and plan["current_room_id"] == hold["room_id"]
-                    and not plan.get("coping")
-                ):
-                    plans[index] = {
-                        **plan,
-                        "coping": {"axis": STUFFY, "kind": MOVE_FRESH},
-                    }
-                continue
-            plans[index] = {
-                **self._member_view(member),
-                **{key: plan[key] for key in ("player", "needs", "adaptation")},
-                **{k: v for k, v in look.items() if k != "until"},
-                "seat_index": None,
-                "social_peer_id": None,
-                "comfort": STUFFY,
-                "daily_talk": None,
-                "daily_story": None,
-                "memory_recall": None,
-            }
+    def _air_view(self, plan: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What a stuffy person is shown doing instead, on screen only."""
+        look = self._air_looks.get(plan["id"])
+        if (
+            not look
+            or now >= look["until"]
+            or not self._free_for_look(plan, now)
+            or (
+                look["furniture_id"]
+                and look["furniture_id"] not in self.apartment.furniture
+            )
+        ):
+            return None
+        return self._shown_look(
+            plan,
+            {k: v for k, v in look.items() if k not in ("until", "coping")},
+            coping=look["coping"],
+            comfort=STUFFY,
+        )
+
+    def _air_hold_view(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """The plan, saying why its resident is in the room they left for."""
+        hold = self._air_holds.get(plan["id"])
+        if (
+            not hold
+            or not _stuffy(self.apartment.residents[plan["id"]])
+            or plan["current_room_id"] != hold["room_id"]
+            or plan.get("coping")
+        ):
+            return plan
+        return {**plan, "coping": {"axis": STUFFY, "kind": MOVE_FRESH}}
 
     def _air_deadlines(self, now: float):
         yield from (look["until"] for look in self._air_looks.values())

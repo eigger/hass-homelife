@@ -162,6 +162,7 @@ FURNITURE_SIZES = {
     "doorbell": (8, 8),
     "mailbox": (10, 10),
     "wall_calendar": (16, 6),
+    "memo_board": (16, 6),
     "alarm_clock": (8, 8),
     "umbrella_stand": (10, 10),
     "battery_box": (12, 10),

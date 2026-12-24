@@ -6,7 +6,7 @@ export const OBJECT_CATEGORIES = {
   ],
   appliances: [
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
-    "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
+    "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "memo_board", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
   props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "christmas_tree", "gift_boxes", "ondol_nook", "fireplace", "azalea_pot", "hammock", "play_tent", "photo_frame", "tiger_plush", "teddy_bear", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
@@ -35,6 +35,7 @@ const OBJECT_SVG = {
   doorbell: '<rect x="8" y="3" width="8" height="12" rx="2"/><circle cx="12" cy="10.5" r="1.8"/><circle cx="12" cy="6" r=".8"/>',
   mailbox: '<path d="M4 9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v6H4z"/><path d="M4 15h16M12 15v6M9 21h6M18 9V4h3"/>',
   wall_calendar: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M8 2.5v3M16 2.5v3M8 13h2M12 13h2M16 13h.01M8 16.5h2M12 16.5h2"/>',
+  memo_board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 7h5v5H6zM13 8h5v5h-5zM8 14h5v3H8z"/>',
   alarm_clock: '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 1.5M4.5 6.5l3-2.5M19.5 6.5l-3-2.5M7 20l-1.5 1.5M17 20l1.5 1.5"/>',
   umbrella_stand: '<path d="M7 11h10l-1.2 9a1.5 1.5 0 0 1-1.5 1.3H9.7A1.5 1.5 0 0 1 8.2 20z"/><path d="M12 3v8M9 5.5l-1 5.5M15 5.5l1 5.5M12 3c1.5 0 2 1 2 2"/>',
   battery_box: '<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 11h16M10 3.5h4"/><rect x="8" y="13.5" width="7" height="3.5" rx=".8"/><path d="M16 14.5v1.5"/>',

@@ -39,6 +39,8 @@ from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
 from .family import FamilyMixin
 from .hazards import HazardsMixin
+from .looks import LooksMixin
+from .memo import MemoMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
 from .plants import PlantsMixin
@@ -111,6 +113,8 @@ class RoomRuntime(
     HazardsMixin,
     PlantsMixin,
     AirMixin,
+    MemoMixin,
+    LooksMixin,
     RelationshipMixin,
     MemoryMixin,
 ):
@@ -631,7 +635,11 @@ class RoomRuntime(
                     )
                     deadline = stamp + DOORBELL_WINDOW + 1
                     wake_at = min(wake_at, deadline) if wake_at else deadline
-        for deadline in (*self._plant_deadlines(now), *self._air_deadlines(now)):
+        for deadline in (
+            *self._plant_deadlines(now),
+            *self._air_deadlines(now),
+            *self._memo_deadlines(now),
+        ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline
         for look in self._looks.values():

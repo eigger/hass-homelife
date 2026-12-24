@@ -7735,3 +7735,84 @@ test("fine controls send once on release, follow HA, and never send what was can
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("HA-11 the memo board hangs notes and one person takes one, on any of the four walls", async () => {
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1000, height: 900 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const world = window.fixture.state.apartment;
+      world.furniture_sizes.memo_board = [16, 6];
+      // A room to the south, so that the fourth wall is a full one too (a low curb holds nothing).
+      world.spaces.push({ id: "hall", kind: "living", x: 0, y: 3, width: 3, height: 2, lit: false });
+      window.memo11 = (rotation, notes, activity) => {
+        const [x, y] = { 0: [50, 7], 90: [93, 17], 180: [50, 93], 270: [7, 50] }[rotation];
+        world.furniture = [{ id: "memo", room_id: "home", kind: "memo_board", x, y, memo_notes: notes }];
+        world.rotations = rotation ? { memo: rotation } : {};
+        const at = activity === "rest" ? [50, 50] : [x + { 90: -14, 270: 14 }[rotation] || x, y + { 0: 14, 180: -14 }[rotation] || y];
+        world.residents = [{ id: "a", name: "a", kind: "person_casual", color: "#99cbe4", activity, current_room_id: "home",
+          x: at[0], y: at[1], furniture_id: activity === "rest" ? null : "memo", furniture_kind: activity === "rest" ? null : "memo_board", player: { bond: 0, can_interact: true } }];
+        window.fixture.publish();
+      };
+      window.views11 = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    const arrived = (activity) => page.waitForFunction((activity) => window.views11().every(r => {
+      const v = r?.residentGroups.get("a");
+      return v?.activity === activity && !v.walk && !v.arrivalTurning && !v.arrivalPose && r.furnitureGroups.get("memo")?.group.userData.memo;
+    }), activity);
+    for (const [rotation, count] of [[0, 4], [90, 0], [180, 5], [270, 2]]) {
+      await page.evaluate(([rotation, count]) => window.memo11(rotation, count, "rest"), [rotation, count]);
+      await arrived("rest");
+      await page.evaluate(([rotation, count]) => window.memo11(rotation, count, "take_memo"), [rotation, count]);
+      await arrived("take_memo");
+      const views = await page.evaluate(() => window.views11().map(r => {
+        r.viewerGreeting = null;
+        r.noticeViewer = () => true;
+        const info = r.residentGroups.get("a");
+        const rig = info.group.userData.rig;
+        const board = r.furnitureGroups.get("memo").group;
+        board.updateWorldMatrix(true, true);
+        const note = board.localToWorld(board.position.clone().set(...board.userData.contacts.memo));
+        const front = board.position.clone().set(0, 0, 1).applyQuaternion(board.quaternion);
+        // The gesture moves in beats: the hand reaches the note, then comes back holding paper.
+        let gap = Infinity, ahead = Infinity, paper = 0, empty = 0;
+        for (let time = 80000; time < 92000; time += 200) {
+          r.render(time, 0.2, true);
+          info.group.updateWorldMatrix(true, true);
+          const hand = rig.hands[1].getWorldPosition(board.position.clone());
+          gap = Math.min(gap, hand.distanceTo(note));
+          ahead = Math.min(ahead, hand.clone().sub(note).dot(front));
+          if (rig.prop?.visible) paper++;
+          else empty++;
+        }
+        const toward = note.clone().sub(info.group.position);
+        let shown = 0;
+        board.traverse(node => { if (node.name === "memo-note" && node.visible) shown++; });
+        const mounted = !board.children.some(node => node.isMesh);
+        return { mounted, shown, gap, ahead, paper, empty, body: info.group.position.clone().sub(note).dot(front),
+          facing: Math.cos(info.group.rotation.y - Math.atan2(toward.x, toward.z)) };
+      }));
+      for (const view of views) {
+        const context = JSON.stringify({ rotation, ...view });
+        assert.ok(view.mounted, context);
+        assert.equal(view.shown, count, context);
+        assert.ok(view.gap < 0.08 && view.ahead > -0.04, context);
+        assert.ok(view.body > 0.14 && view.facing > 0.9 && view.paper && view.empty, context);
+      }
+      if (process.env.HA11_SHOT) await page.screenshot({ path: process.env.HA11_SHOT.replace(".png", `-${rotation}.png`), fullPage: true });
+    }
+    await page.evaluate(() => window.memo11(0, 3, "rest"));
+    await arrived("rest");
+    assert.deepEqual(await page.evaluate(() => window.views11().map(r => Boolean(r.residentGroups.get("a").group.userData.rig.prop))), [false, false]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise(done => server.close(done));
+  }
+});

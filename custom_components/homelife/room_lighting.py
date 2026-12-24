@@ -423,6 +423,7 @@ class LightingMixin:
             dt_util.utcnow().timestamp(),
         )
         self._index_plants(dt_util.utcnow().timestamp())
+        self._index_memos()
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id
             for roles in self._roles.values()
@@ -600,6 +601,9 @@ class LightingMixin:
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
         self._observe_media(entity_id, event.data["new_state"], now)
+        self._observe_memos(
+            entity_id, event.data["old_state"], event.data["new_state"], now
+        )
         device_reactions.changed(self, event)
         power_timer = cycles.changed(self, event)
         if entity_id.startswith("binary_sensor.") and entity_id in self._bound_entities:

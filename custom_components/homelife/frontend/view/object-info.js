@@ -18,6 +18,7 @@ const LINK_DOMAINS = [
   "event",
   "calendar",
   "weather",
+  "todo",
 ];
 
 const DEFAULT_DOMAIN_BY_KIND = {
@@ -43,6 +44,7 @@ const DEFAULT_DOMAIN_BY_KIND = {
   doorbell: "event",
   mailbox: "binary_sensor",
   wall_calendar: "calendar",
+  memo_board: "todo",
   alarm_clock: "sensor",
   umbrella_stand: "weather",
   battery_box: "sensor",
@@ -94,6 +96,8 @@ export class ViewObjectMethods {
   formatEntityState(binding) {
     if (!binding) return "";
     const raw = binding.state;
+    // A to-do list is shown as the notes on the board, never as its count or items.
+    if (binding.domain === "todo" && raw === "ok") return this.copy.memoNotes.replace("{count}", String(binding.memo_notes));
     const stateText = this.copy[raw] ?? raw;
     if (binding.domain === "climate" && Number.isFinite(binding.current_temperature)) {
       const unit = binding.unit || "";

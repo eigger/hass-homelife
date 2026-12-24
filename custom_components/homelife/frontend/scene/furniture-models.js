@@ -51,6 +51,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "doorbell",
   "mailbox",
   "wall_calendar",
+  "memo_board",
   "alarm_clock",
   "umbrella_stand",
   "battery_box",
@@ -1690,6 +1691,39 @@ function buildWallCalendar(ctx, parent, depth) {
   };
 }
 
+// A cork board low enough to reach, with up to five plain paper notes (never any writing). setNotes
+// shows how many; `contacts.memo` is where a right hand takes one, on the lower row.
+function buildMemoBoard(ctx, parent, depth) {
+  const center = 0.55, back = 0.011;
+  const g = wallFixture(parent, center, 0.34, depth, back);
+  ctx._addRoundedBox(g, 0.42, 0.34, 0.02, 0, 0, 0, ctx.kit.matWoodMid, 0.009);
+  ctx._addRoundedBox(g, 0.375, 0.295, 0.008, 0, 0, 0.011, ctx._stdMat("#c99a6b", 0.95), 0.003);
+  const paper = ["#ffe27a", "#f8c3c9", "#bfe3f2", "#d5ecb2", "#fff6e3"].map((color) => ctx._stdMat(color, 0.85));
+  const pin = ctx._stdMat("#cf5c4f", 0.5);
+  const spots = [[-0.118, 0.063, 0.05], [0, 0.07, -0.06], [0.118, 0.062, 0.04], [-0.06, -0.066, -0.04], [0.062, -0.07, 0.07]];
+  const notes = spots.map(([x, y, tilt], index) => {
+    const note = new THREE.Group();
+    note.name = "memo-note";
+    note.position.set(x, y, 0.018);
+    note.rotation.z = tilt;
+    ctx._addBox(note, 0.092, 0.098, 0.004, 0, 0, 0, paper[index], false, false);
+    ctx._addBox(note, 0.018, 0.018, 0.008, 0, 0.034, 0.004, pin, false, false);
+    note.visible = false;
+    g.add(note);
+    return note;
+  });
+  const paperZ = -depth / 2 + back + 0.024;
+  parent.userData.memo = (count) => notes.forEach((note, index) => { note.visible = index < count; });
+  return {
+    liveTarget: null,
+    height: center + 0.17,
+    // At arm's length from the lower notes, square to the board whichever wall it hangs on, and
+    // no nearer the wall than anybody can walk (the route keeps 0.31 from a wall's centre line).
+    residentAnchor: { x: 0, y: 0, z: Math.max(paperZ + 0.19, 0.25 - depth / 2), yaw: Math.PI },
+    contacts: { memo: [-0.06, center - 0.068, paperZ] },
+  };
+}
+
 // A twin-bell alarm clock on little feet: a round face, two bells and two hands. The face lights up
 // for a few minutes after the bound alarm time (setRinging).
 function buildAlarmClock(ctx, g, targetW, targetD, ghost) {
@@ -2327,6 +2361,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === "doorbell") return buildDoorbell(ctx, g, targetD);
   if (kind === "mailbox") return buildMailbox(ctx, g, targetW, targetD, ghost);
   if (kind === "wall_calendar") return buildWallCalendar(ctx, g, targetD);
+  if (kind === "memo_board") return buildMemoBoard(ctx, g, targetD);
   if (kind === "alarm_clock") return buildAlarmClock(ctx, g, targetW, targetD, ghost);
   if (kind === "umbrella_stand") return buildUmbrellaStand(ctx, g, targetW, targetD, ghost);
   if (kind === "battery_box") return buildBatteryBox(ctx, g, targetW, targetD, ghost);

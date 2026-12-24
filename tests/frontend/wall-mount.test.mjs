@@ -11,7 +11,7 @@ const world = {
 const draft = { kind: "wall_air_conditioner", roomId: "r", rotation: 0 };
 
 test("wall fixtures face inward on all four sides with server-compatible integer coordinates", () => {
-  for (const kind of ["wall_air_conditioner", "thermostat", "doorbell", "wall_calendar", "smart_panel", "thermometer"]) {
+  for (const kind of ["wall_air_conditioner", "thermostat", "doorbell", "wall_calendar", "memo_board", "smart_panel", "thermometer"]) {
     assert.ok(isWallMounted(kind));
   }
   assert.equal(isWallMounted("air_conditioner"), false);

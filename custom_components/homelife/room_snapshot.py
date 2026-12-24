@@ -31,6 +31,7 @@ from . import (
     jangdok,
     kimjang,
     media,
+    memo,
     outings,
     pet_care,
     pyeongsang,
@@ -2285,15 +2286,7 @@ class SnapshotMixin:
                     x=throw["x"],
                     y=throw["y"] - 25 / space.height,
                 )
-        # Who reacts is chosen from the very plans that are shown, so nobody is picked
-        # for a look that a newer evaluation would hide.
-        self._start_looks(plans, now)
-        self._start_plant_looks(plans, now)
-        self._start_air_looks(plans, now)
-        # Plants are shown on the plans they were chosen from; air never covers them.
-        self._show_plant_looks(plans, now)
-        self._show_air_looks(plans, now)
-        self._show_looks(plans, now)
+        self._stage_looks(plans, now)
         # Those who are out are shown, but never planned (see outings.py).
         plans.extend(
             self._away_view(member, now)
@@ -6243,6 +6236,10 @@ class SnapshotMixin:
                     if seen and seen[0] == int(now // MOVEMENT_SECONDS)
                     else clock.date().toordinal(),
                 )
+            elif piece["kind"] == memo.MEMO_BOARD:
+                piece["memo_notes"] = self._memo_notes(
+                    piece["id"], clock.date().toordinal()
+                )
             elif piece["kind"] == christmas.TRIM.MAT:
                 piece["trimmed"] = self._tree_trimmed(clock)
         data["room_sizes"] = ROOM_SIZES
@@ -6323,6 +6320,21 @@ class SnapshotMixin:
                 "current_temperature": attributes.get("current_temperature"),
                 "temperature": attributes.get("temperature"),
             }
+            if domain == "todo":
+                # Only how many notes to hang: the exact count stays on the server.
+                count = memo.open_items(entity)
+                enriched_bindings[key].update(
+                    state="ok"
+                    if count is not None
+                    else "unknown"
+                    if entity and entity.state != "unavailable"
+                    else "unavailable",
+                    unit=None,
+                    device_class=None,
+                    current_temperature=None,
+                    temperature=None,
+                    memo_notes=memo.note_count(count),
+                )
             item_id = key.removeprefix("furniture:")
             if (pot := self.apartment.furniture.get(item_id)) and pot.kind == PLANT:
                 enriched_bindings[key].update(

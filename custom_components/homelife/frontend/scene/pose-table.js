@@ -338,6 +338,15 @@ export const POSES = {
     reach: [{ hand: 1, on: "furniture", contact: "leaf", at: [0.05, 0.22, 0.17] }],
     cycle: { beats: [["reach", 0.8], ["present", 1.4], ["settle", 0.8], ["hold", 2]] },
   },
+  // HA-11 (ACT-92): a look along the board, one note taken off and folded in both hands.
+  take_memo: {
+    glad: true,
+    pose: pose([0.06, 0, 0], [-0.04, 0, 0], [[-0.85, 0.22], [-0.9, -0.22]], [-1.45, -1.45]),
+    prop: { hand: 1, upright: true, offset: [0, 0.008, 0.026], hidden: ["reach", "ponder"], fold: "fold" },
+    reach: [{ hand: 1, on: "furniture", contact: "memo", at: [0.03, 0.31, 0.15] }],
+    cycle: { rest: "fold", beats: [["reach", 0.8], ["ponder", 1.4], ["pull", 0.7], ["settle", 0.7], ["fold", 1.5], ["hold", 0.9]] },
+    simple: simple(-0.06, [null, -1.45], [0, 0.08]),
+  },
   // HA-08 (ACT-89): a hand fanning the face while the other pulls the collar away from the neck.
   stuffy: {
     device: "waft",
@@ -1723,7 +1732,9 @@ export function beatAt(cycle, time, phase = 0) {
     if (local < own || name === beats.at(-1)[0]) {
       const u = Math.max(0, Math.min(1, local / own));
       beat.name = name; beat.u = u; beat.length = own;
-      beat.reach = name === "reach" ? smooth(u) : name === "settle" ? 1 - smooth(u) : name === "hold" && settles ? 0 : 1;
+      // `rest` names a use beat played with the hands already back, after settle.
+      beat.reach = name === "reach" ? smooth(u) : name === "settle" ? 1 - smooth(u)
+        : (name === "hold" || name === cycle.rest) && settles ? 0 : 1;
       return beat;
     }
     local -= own;
@@ -1943,7 +1954,15 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     rig.arms[hand].rotation.z += u.armZ[spec.hand];
     rig.elbows[hand].rotation.x += u.elbow[spec.hand];
   }
-  if (entry.prop && rig.prop && !rig.prop.userData?.contacts?.grip) placeProp(rig, entry.prop, weight, u.prop, u.lift);
+  if (entry.prop && rig.prop && !rig.prop.userData?.contacts?.grip) {
+    placeProp(rig, entry.prop, weight, u.prop, u.lift);
+    // Something not yet taken is not in the hand, and paper folded stays folded.
+    if (entry.prop.hidden) rig.prop.visible = !entry.prop.hidden.includes(current?.name);
+    if (entry.prop.fold) {
+      const folded = current?.name === entry.prop.fold ? current.u : current?.name === "hold" ? 1 : 0;
+      rig.prop.scale.x = 1 - folded / 2;
+    }
+  }
   else if (entry.propShift && rig.prop) {
     const offset = rig.workTurn < 0 ? entry.leftShift : rig.workTurn > 0 ? entry.rightShift : null;
     rig.prop.position.add(shift.fromArray(offset ?? entry.propShift));
