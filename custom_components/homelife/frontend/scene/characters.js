@@ -40,6 +40,7 @@ import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
 import { updateBallEffects } from "./pet-ball.js";
+import { wandSpots } from "./cat-play.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
 
@@ -748,6 +749,13 @@ export class SceneCharacterMethods {
         else if (sleeping) target.z += built.centeredSleepZ;
         target.applyEuler(model.rotation).add(model.position);
         yaw = furnitureYaw + anchor.yaw + (sofaNap ? Math.PI / 2 : 0);
+        // With the floor for it the two at the cat wand stand further apart (cat-play.js).
+        const playing = furniture.kind === "cat_wand" && member.pet_step ? wandSpots(world, space, furniture, room.lamp) : null;
+        if (playing) {
+          const own = playing[PET_KINDS.has(member.kind) ? 0 : 1];
+          target.set(own.x - cx, target.y, own.y - cz);
+          yaw = own.yaw;
+        }
       } else if (bodySpot) {
         target.set(bodySpot.x - cx, 0, bodySpot.y - cz);
         yaw = Math.atan2(robotBody.x - bodySpot.x, robotBody.y - bodySpot.y);

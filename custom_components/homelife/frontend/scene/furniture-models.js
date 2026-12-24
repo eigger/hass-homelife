@@ -2621,8 +2621,8 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     const lure = g.userData.lure = new THREE.Group();
     for (const side of [-1, 1]) {
       const feather = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), ctx._stdMat(side < 0 ? "#eb6379" : "#39b9bb", .7));
-      feather.scale.set(.021, .05, .012);
-      feather.position.set(side * .018, -.014, 0);
+      feather.scale.set(.025, .064, .016);
+      feather.position.set(side * .025, -.018, 0);
       feather.rotation.z = side * .5;
       lure.add(feather);
     }

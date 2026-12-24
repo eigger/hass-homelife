@@ -4,20 +4,27 @@
 // feather is or was a moment ago. A cat that is interrupted is put back the way it was posed.
 // Lengths along the path are in the cat's own units (scaled with the cat).
 import * as THREE from "../vendor/three.module.min.js";
+import { residentRadius, residentRoute } from "../resident-routing.js";
 import { handSocket } from "./character-rig.js";
 import { PET_HEAD_AT, seatHead } from "./pet-neck.js";
 import { keepPose } from "./pose-blend.js";
 
 export const PLAY_SECONDS = 10;
-export const LURE_RADIUS = 0.038;
+export const LURE_RADIUS = 0.045;
 const WAND_LENGTH = 0.46;
+// The feather stays this far from the middle of the person.
+const PERSON_ROOM = 0.13;
+// How far apart the two stand when the floor allows: the stick, the string and the cat's room to
+// play between them. Each pair of numbers is tried along the stand's own axis, the widest first.
+const APART = [0.92, 0.8, 0.68, 0.58];
+const SHIFTS = [0, 0.16, -0.16, 0.32, -0.32, 0.48, -0.48];
 // [seconds, side, height, ahead]: drag on the floor, stop, be pounced on, jerk up, offer to each paw,
 // circle overhead and settle again.
 const PATH = [
-  [0, -0.14, 0.04, 0.29], [0.8, 0.13, 0.04, 0.31], [1.6, -0.09, 0.035, 0.28], [2.3, 0.02, 0.035, 0.27],
-  [3.15, 0.015, 0.035, 0.26], [3.6, -0.05, 0.21, 0.31], [4.3, -0.1, 0.16, 0.24], [5, 0.075, 0.12, 0.2],
-  [5.4, 0.045, 0.115, 0.17], [5.85, 0.13, 0.18, 0.25], [6.4, -0.045, 0.125, 0.17], [6.85, -0.14, 0.19, 0.25],
-  [7.6, 0, 0.28, 0.3], [8.4, 0.17, 0.21, 0.29], [9.2, 0.03, 0.08, 0.32], [PLAY_SECONDS, -0.14, 0.04, 0.29],
+  [0, -0.22, 0.04, 0.36], [0.8, 0.2, 0.04, 0.4], [1.6, -0.14, 0.035, 0.34], [2.3, 0.03, 0.035, 0.36],
+  [3.15, 0.02, 0.035, 0.36], [3.6, -0.08, 0.28, 0.38], [4.3, -0.16, 0.2, 0.28], [5, 0.11, 0.13, 0.22],
+  [5.4, 0.07, 0.12, 0.17], [5.85, 0.22, 0.22, 0.28], [6.4, -0.07, 0.13, 0.17], [6.85, -0.22, 0.23, 0.28],
+  [7.6, 0, 0.38, 0.34], [8.4, 0.26, 0.26, 0.36], [9.2, 0.06, 0.08, 0.4], [PLAY_SECONDS, -0.22, 0.04, 0.36],
 ];
 // Held still with reduced motion.
 const CALM = [0.03, 0.12, 0.26];
@@ -128,6 +135,31 @@ function world(out, path, scale, reach) {
     .setY(HOME.y + path.y * scale);
 }
 
+// Where the cat (first) and the person (second) stand to play at `furniture`, in plan coordinates
+// with the way each faces; null when there is no more room than the stand's own two places. It reads
+// only the room and its furniture, so both of the pair arrive at the same answer.
+export function wandSpots(world, space, furniture, lamp) {
+  const turn = -(world.rotations?.[furniture.id] ?? 0) * Math.PI / 180;
+  const ax = Math.sin(turn), ay = Math.cos(turn);
+  const x = space.x + (space.width * furniture.x) / 100, y = space.y + (space.height * furniture.y) / 100;
+  const free = (px, py, radius) => {
+    if (px < space.x + radius || px > space.x + space.width - radius ||
+        py < space.y + radius || py > space.y + space.height - radius) return false;
+    const end = residentRoute(world, null, { x: px, y: py, roomId: space.id }, { radius, goalFurnitureId: furniture.id, lamp })?.at(-1);
+    return Boolean(end) && Math.hypot(end.x - px, end.y - py) < 1e-6;
+  };
+  for (const apart of APART) {
+    for (const shift of SHIFTS) {
+      const at = (along) => ({ x: x + ax * (shift + along), y: y + ay * (shift + along), roomId: space.id });
+      const cat = at(apart / 2), person = at(-apart / 2), between = at(0);
+      if (!free(cat.x, cat.y, residentRadius("cat")) || !free(person.x, person.y, residentRadius("person_casual")) ||
+          !free(between.x, between.y, residentRadius("cat"))) continue;
+      return [{ ...cat, yaw: turn + Math.PI }, { ...person, yaw: turn }];
+    }
+  }
+  return null;
+}
+
 // One frame of play. `person` and `pet` have both arrived at `model`, a cat wand.
 export function playWand(model, person, pet, time, motion) {
   const { wand, lure, cord } = model.userData;
@@ -148,7 +180,7 @@ export function playWand(model, person, pet, time, motion) {
   AHEAD.divideScalar(apart);
   SIDE.set(AHEAD.z, 0, -AHEAD.x);
   // Short of the person's feet however close the two sit.
-  const reach = Math.max(0.245 * scale, apart - 0.12);
+  const reach = Math.max(Math.min(0.245 * scale, apart - 0.13), apart - 0.2);
   const path = (seconds, out) => (motion ? featherPath(seconds, out) : out.set(...CALM));
 
   // What the cat is reacting to: the feather a moment ago.
@@ -161,12 +193,12 @@ export function playWand(model, person, pet, time, motion) {
   const wiggle = motion ? bump(u, 1.9, 2.15, 2.6, 2.75) : 0;
   const swipes = [motion ? bump(u, 6.05, 6.38, 6.48, 6.75) : 0, motion ? bump(u, 5.05, 5.38, 5.48, 5.75) : 0];
   // A lunge only as long as there is floor in front of the person.
-  const ahead = (clamp(reach / scale - 0.245, 0, 0.1) * pounce + (motion ? 0.02 * bump(u, 7.4, 8, 8.8, 9.4) : 0)) * scale;
-  const across = clamp(LATE.x * 0.25, -0.035, 0.035) * scale;
+  const ahead = (clamp(reach / scale - 0.2, 0, 0.18) * pounce + (motion ? 0.02 * bump(u, 7.4, 8, 8.8, 9.4) : 0)) * scale;
+  const across = clamp(LATE.x * 0.4, -0.08, 0.08) * scale;
   const forward = Math.atan2(AHEAD.x, AHEAD.z);
   const turned = Math.atan2(Math.sin(forward - pet.group.rotation.y), Math.cos(forward - pet.group.rotation.y));
   shiftCat(pet, into * (AHEAD.x * ahead + SIDE.x * across), into * (AHEAD.z * ahead + SIDE.z * across),
-    into * (turned + clamp(Math.atan2(LATE.x, LATE.z) * 0.6, -0.55, 0.55)));
+    into * (turned + clamp(Math.atan2(LATE.x, LATE.z) * 0.8, -0.75, 0.75)));
   pet.group.position.y += into * hop * 0.09 * scale;
 
   const mix = (from, to) => from + (to - from) * into;
@@ -209,35 +241,53 @@ export function playWand(model, person, pet, time, motion) {
   keepPose(rig);
   FEATHER.copy(AIM);
   pet.group.localToWorld(FEATHER);
+  // Nor in the person.
+  const off = Math.hypot(FEATHER.x - person.group.position.x, FEATHER.z - person.group.position.z);
+  if (off < PERSON_ROOM && off > 0) {
+    FEATHER.x = person.group.position.x + (FEATHER.x - person.group.position.x) * PERSON_ROOM / off;
+    FEATHER.z = person.group.position.z + (FEATHER.z - person.group.position.z) * PERSON_ROOM / off;
+  }
 
-  // The person: the hand follows the feather, the eyes rest on it.
+  // The person: the arm drives the stick after the feather, the eyes rest on it.
   path(t + 0.15, NOW);
-  const arm = human.arms[1];
-  arm.rotation.x = -1.25 - 1.7 * (NOW.y - 0.1);
-  arm.rotation.z = (arm.rotation.z || 0) + clamp(NOW.x, -0.15, 0.15) * 1.6;
+  const arm = human.arms?.[1];
+  if (arm) {
+    arm.rotation.x = clamp(-1.2 - 2.6 * (NOW.y - 0.12), -2.2, -0.6);
+    arm.rotation.z = (arm.rotation.z || 0) + clamp(NOW.x * 2.2, -0.3, 0.55);
+  }
   if (human.head) {
     person.group.updateWorldMatrix(true, false);
     person.group.worldToLocal(EYE.copy(FEATHER));
     human.head.rotation.set(clamp(Math.atan2(0.36 - EYE.y, Math.hypot(EYE.x, EYE.z)), -0.2, 0.55),
       clamp(Math.atan2(EYE.x, EYE.z), -0.7, 0.7), 0);
   }
-  const socket = handSocket(human, 1);
-  socket.updateWorldMatrix(true, false);
-  socket.localToWorld(HAND.set(0, 0, 0.003));
-  // The tip leads the feather from above and toward the person.
+  const socket = arm ? handSocket(human, 1) : null;
+  if (socket) {
+    socket.updateWorldMatrix(true, false);
+    socket.localToWorld(HAND.set(0, 0, 0.003));
+  } else {
+    // No hand to hold it: in front of the chest.
+    HAND.copy(person.group.position).addScaledVector(AHEAD, -0.15).y += 0.35;
+  }
+  // The stick keeps its length and turns about the hand: its tip hangs over the feather, raised the
+  // higher the nearer the feather is. The string takes up the rest.
   world(TIP, NOW, scale, reach);
-  TIP.addScaledVector(AHEAD, 0.05 * scale).y = Math.max(TIP.y, FEATHER.y) + 0.13 * scale;
+  DIR.subVectors(TIP, HAND);
+  const flat = Math.hypot(DIR.x, DIR.z) || 1;
+  const lift = clamp(Math.acos(clamp(flat / WAND_LENGTH, 0, 0.97)), 0.2, 1.3);
+  TIP.set(HAND.x + (DIR.x / flat) * Math.cos(lift) * WAND_LENGTH, HAND.y + Math.sin(lift) * WAND_LENGTH,
+    HAND.z + (DIR.z / flat) * Math.cos(lift) * WAND_LENGTH);
   model.updateWorldMatrix(true, false);
   model.worldToLocal(HAND);
   model.worldToLocal(TIP);
   model.worldToLocal(FEATHER);
   wand.position.copy(HAND);
   DIR.subVectors(TIP, HAND);
-  const stretch = clamp(DIR.length() / WAND_LENGTH, 0.55, 1.2);
+  // The stand is pressed to its footprint, so the length is given back along the way it points.
+  wand.scale.set(1, 1, DIR.length() / WAND_LENGTH);
   wand.quaternion.setFromUnitVectors(Z, DIR.normalize());
-  wand.scale.set(1, 1, stretch);
-  TIP.copy(HAND).addScaledVector(DIR, WAND_LENGTH * stretch);
   placeLure(lure, cord, TIP, FEATHER, motion ? Math.sin(t * 7) * 0.3 : 0.2);
+  lure.scale.set(1 / model.scale.x, 1 / model.scale.y, 1 / model.scale.z);
 }
 
 // The feather and its string: from the wand's tip to the feather, in the model's frame.
@@ -258,6 +308,7 @@ export function restWand(model) {
   wand.rotation.set(-1.25, 0, 0);
   wand.scale.set(1, 1, 1);
   if (!lure) return;
+  lure.scale.set(1, 1, 1);
   TIP.set(0, 0, WAND_LENGTH).applyQuaternion(wand.quaternion).add(wand.position);
   FEATHER.set(0, -0.2, WAND_LENGTH).applyQuaternion(wand.quaternion).add(wand.position);
   placeLure(lure, cord, TIP, FEATHER, 0);

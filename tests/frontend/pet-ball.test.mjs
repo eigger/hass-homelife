@@ -7,7 +7,7 @@ import { disposeObjectTree } from "../../custom_components/homelife/frontend/sce
 import { buildFurnitureModel, PROCEDURAL_FURNITURE_KINDS } from "../../custom_components/homelife/frontend/scene/furniture-models.js";
 import { buildClayHuman, buildClayPet } from "../../custom_components/homelife/frontend/scene/clay-residents.js";
 import { handSocket } from "../../custom_components/homelife/frontend/scene/character-rig.js";
-import { BODY_SHAPE, HEAD_SHAPE, PLAY_SECONDS } from "../../custom_components/homelife/frontend/scene/cat-play.js";
+import { BODY_SHAPE, HEAD_SHAPE, PLAY_SECONDS, wandSpots } from "../../custom_components/homelife/frontend/scene/cat-play.js";
 import { ballWorldPosition, updateBallEffects, BALL_REST } from "../../custom_components/homelife/frontend/scene/pet-ball.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { OBJECT_CATEGORIES, furnitureIcon } from "../../custom_components/homelife/frontend/view/furniture-catalog.js";
@@ -42,7 +42,7 @@ function depthIn(point, node, shape) {
 
 test("the cat looks at the feather, swats it, and the feather never goes into it", () => {
   // .41 is how close the stand seats them at its usual size.
-  for (const apart of [.41, .72, 1]) {
+  for (const apart of [.41, .72, .92]) {
     const group = new THREE.Group();
     buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
     const { lure } = group.userData;
@@ -63,6 +63,7 @@ test("the cat looks at the feather, swats it, and the feather never goes into it
       for (const [node, shape] of [[head, HEAD_SHAPE], [body, BODY_SHAPE]]) {
         nearest = Math.min(nearest, depthIn(feather, node, { center: shape.center, radius: shape.radius.map((r) => r + .01) }));
       }
+      assert.ok(Math.hypot(feather.x - owner.group.position.x, feather.z - owner.group.position.z) > .12, `feather in the person at ${apart}`);
       if (time < 1) continue;
       const angle = gaze.angleTo(toward) * 180 / Math.PI;
       worstGaze = Math.max(worstGaze, angle);
@@ -79,6 +80,61 @@ test("the cat looks at the feather, swats it, and the feather never goes into it
     for (const reach of paws) assert.ok(reach < .05, `paw at ${apart}: ${reach.toFixed(3)}`);
     assert.ok(cat.group.position.distanceTo(owner.group.position) > .24);
   }
+});
+
+test("the stick keeps its length in a stand pressed to its footprint", () => {
+  for (const apart of [.41, .92]) {
+    const group = new THREE.Group();
+    buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+    group.scale.set(.9, 1, .55);
+    group.rotation.y = Math.PI / 2;
+    const { wand } = group.userData;
+    const { renderer, owner, cat } = wandPair(group, { apart });
+    const arm = owner.group.userData.rig.arms[1];
+    const swung = [];
+    for (let time = 0; time < PLAY_SECONDS; time += .05) {
+      applyCharacterMotion(cat.group.userData.rig, { activity: "play", residentKind: "cat", time });
+      applyCharacterMotion(owner.group.userData.rig, { activity: "play", time });
+      updateBallEffects(renderer, time, true);
+      group.updateMatrixWorld(true);
+      const length = wand.localToWorld(new THREE.Vector3(0, 0, .46)).distanceTo(wand.getWorldPosition(new THREE.Vector3()));
+      assert.ok(Math.abs(length - .46) < 1e-6, `stick ${length.toFixed(3)} long at ${apart}, ${time.toFixed(2)}s`);
+      swung.push(arm.rotation.x);
+    }
+    assert.ok(Math.max(...swung) - Math.min(...swung) > .5, "the arm drives the stick");
+  }
+});
+
+test("a partner without arms is played with all the same", () => {
+  const group = new THREE.Group();
+  buildFurnitureModel(context(), group, "cat_wand", .4, .4, {});
+  const { renderer, owner } = wandPair(group);
+  owner.group.userData.rig = { legs: [], arms: [], eyes: [] };
+  updateBallEffects(renderer, 0, true);
+  updateBallEffects(renderer, 3, true);
+  assert.ok(group.userData.wand.position.y > .2);
+});
+
+test("the two stand apart on free floor and keep today's places where there is none", () => {
+  const space = { id: "room", kind: "living", x: 0, y: 0, width: 4, height: 4 };
+  const home = (furniture, more = []) => ({ spaces: [space], doors: [], rotations: {}, openings: [], furniture: [furniture, ...more] });
+  const wand = (x, y) => ({ id: "toy", kind: "cat_wand", room_id: "room", x, y });
+  for (const turn of [0, 90, 180, 270]) {
+    const toy = wand(50, 50), world = home(toy);
+    world.rotations.toy = turn;
+    const [cat, person] = wandSpots(world, space, toy);
+    assert.ok(Math.abs(Math.hypot(cat.x - person.x, cat.y - person.y) - .92) < 1e-9, `${turn}`);
+    // Facing each other.
+    assert.ok(Math.sin(cat.yaw) * (person.x - cat.x) + Math.cos(cat.yaw) * (person.y - cat.y) > .9);
+    assert.ok(Math.sin(person.yaw) * (cat.x - person.x) + Math.cos(person.yaw) * (cat.y - person.y) > .9);
+  }
+  // Against the far wall: the pair moves along, inside the room.
+  const near = wand(50, 93);
+  for (const spot of wandSpots(home(near), space, near)) assert.ok(spot.y < 4 - .14 && spot.x > 0);
+  // A passage no wider than the stand.
+  const toy = wand(50, 50);
+  const narrow = { ...space, y: 1.7, height: .6 };
+  assert.equal(wandSpots({ ...home(toy), spaces: [narrow] }, narrow, toy), null);
 });
 
 test("reduced motion holds both still with the cat looking at the feather", () => {
