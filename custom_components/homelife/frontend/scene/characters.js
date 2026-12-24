@@ -48,7 +48,7 @@ const PLANT_STAND = 0.26;
 import { roomAt } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 import { addYawn } from "./companion-motion.js";
-import { hasOpenSides, placeOnMove, seatExits, seatMove, seatState } from "./seat-moves.js";
+import { facesRest, hasOpenSides, headFirst, placeOnMove, seatExits, seatMove, seatState } from "./seat-moves.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 // Choose once at arrival. The camera may not have rendered its first frame yet.
@@ -850,6 +850,8 @@ export class SceneCharacterMethods {
         return { sits, drop: hip ? heightIn(hip, built.group) * built.baseScale : 0,
           hop: member.kind === "mori" ? 0.07 : sits ? 0.03 : 0.08 };
       };
+      // Pets jump on the way they are heading, and so does Mori or the robot about to lie down.
+      const headsIn = PET_KINDS.has(member.kind) || (sleeping && ["mori", "robot"].includes(member.kind));
       let offs = [];
       if (moving && !backOn && moving.move.furnitureId !== wantedFurniture && start) {
         // Carry on from where the body is, also back the way it came.
@@ -863,6 +865,7 @@ export class SceneCharacterMethods {
           offs = seatExits(world, itemSpace, item, start, radius, goal).filter((exit) => free(exit.floor)).map((exit) => {
             const move = seatMove(item.id, exit, start, { surface: existing.surface, ...gait() });
             move.rest = { y: body.position.y, yaw: body.rotation.y, tilt: body.rotation.x };
+            move.facing = body.rotation.y;
             return { move, t: 0 };
           });
         }
@@ -1146,7 +1149,13 @@ export class SceneCharacterMethods {
       const previousWalk = existing?.walk;
       built.routeOptions = routeOptions;
       built.surface = route && wantedFurniture && stationAnchor && !work ? target.y : null;
-      const climb = walks && onto ? seatMove(furniture.id, onto, goal, { surface: target.y, ...gait() }) : null;
+      let climb = null;
+      if (walks && onto) {
+        const { sits, drop, hop } = gait();
+        // Head first one hops up on one's feet.
+        climb = seatMove(furniture.id, onto, goal, { surface: target.y, hop, sits: sits && !headsIn, drop: headsIn ? 0 : drop });
+        climb.headFirst = headsIn;
+      }
       built.walk = walks ? { points: steps, index: 0, goal, finish: climb ? { mount: climb } : finish,
         leaving: off ? off.move.furnitureId : start.furnitureId, off: Boolean(off), departure: off ? undefined : departure, oneDoor: leavingBooth } : null;
       built.seatMove = built.walk && off ? { move: off.move, t: off.t } : null;
@@ -1168,7 +1177,10 @@ export class SceneCharacterMethods {
       built.arrivalTurning = Boolean(turning);
       built.arrivalPose = atSamePose && settling ? existing.arrivalPose : null;
       // Wanted back on the seat half way off it, or a model rebuilt half way on.
-      if (backOn) built.arrivalPose = { at: goal, mount: { move: moving.move, t: moving.t } };
+      if (backOn) {
+        moving.move.forward = headsIn;
+        built.arrivalPose = { at: goal, mount: { move: moving.move, t: moving.t } };
+      }
       built.appearing = appears ? 0 : existing?.appearing ?? null;
       const initial = built.walk || (built.arrivalPose && start) ? start : goal;
       built.currentRoomId = initial.roomId;
@@ -1187,7 +1199,7 @@ export class SceneCharacterMethods {
       const resume = () => {
         const state = built.seatMove ?? built.arrivalPose.mount;
         const rest = built.seatMove ? state.move.rest : { y: built.baseY, yaw, tilt: built.sleepTilt };
-        placeOnMove(built, state.move, state.t, rest, this.worldOrigin);
+        placeOnMove(built, state.move, state.t, rest, this.worldOrigin, !built.seatMove);
       };
       const angle = model?.userData.viewYaw;
       const working = route && angle && !seated && !work && !blocked && (
@@ -1260,10 +1272,12 @@ export class SceneCharacterMethods {
     if (pose.mount) {
       const { mount } = pose;
       mount.t = Math.max(0, mount.t - dt);
-      placeOnMove(info, mount.move, mount.t, { y: info.baseY, yaw: info.finalRotation, tilt: info.sleepTilt }, this.worldOrigin);
+      placeOnMove(info, mount.move, mount.t, { y: info.baseY, yaw: info.finalRotation, tilt: info.sleepTilt }, this.worldOrigin, true, dt);
       // Up on it, the pose is its own again.
       if (mount.t <= 0.3) info.seatPose = null;
-      return mount.t ? 1 - mount.t / mount.move.seconds : 1;
+      // A body sent back half way may still be turning when it arrives.
+      if (!mount.t) return facesRest(mount.move, info.finalRotation) ? 1 : 0.99;
+      return Math.max(0, 1 - mount.t / mount.move.seconds);
     }
     pose.elapsed += dt;
     const blend = smoothProgress(pose.elapsed, pose.seconds);
@@ -1306,9 +1320,9 @@ export class SceneCharacterMethods {
     }
   }
 
-  advanceResidentWalk(info, dt, animateMotion) {
-    const walk = info.walk;
-    if (!walk) return false;
+  // Getting down off a step, a seat or a bed comes before the walk, and is finished also by
+  // someone who has been picked. True while it lasts.
+  advanceGettingOff(info, dt, animateMotion) {
     const { cx, cz } = this.worldOrigin;
     if (info.stepDown) {
       // Reduced motion may simply switch.
@@ -1319,14 +1333,22 @@ export class SceneCharacterMethods {
       const off = info.seatMove;
       off.t += dt;
       if (animateMotion && off.t < off.move.seconds) {
-        placeOnMove(info, off.move, off.t, off.move.rest, this.worldOrigin);
+        placeOnMove(info, off.move, off.t, off.move.rest, this.worldOrigin, false, dt);
         return true;
       }
-      if (animateMotion) placeOnMove(info, off.move, off.move.seconds, off.move.rest, this.worldOrigin);
+      if (animateMotion) placeOnMove(info, off.move, off.move.seconds, off.move.rest, this.worldOrigin, false, dt);
       else info.group.position.set(off.move.floor.x - cx, 0.02, off.move.floor.y - cz);
       info.seatMove = info.seatPose = null;
       info.gaitStrength = 0;
     }
+    return false;
+  }
+
+  advanceResidentWalk(info, dt, animateMotion) {
+    const walk = info.walk;
+    if (!walk) return false;
+    const { cx, cz } = this.worldOrigin;
+    if (this.advanceGettingOff(info, dt, animateMotion)) return true;
     // A pet runs after the robot vacuum or away from it.
     const maxSpeed = (walk.cleaning ? 0.33 : info.vacuumPet ? 1.15 : 0.85) * residentPace(info.personality);
     if (!walk.remainingLengths) {
@@ -1403,9 +1425,11 @@ export class SceneCharacterMethods {
     info.departPose = null;
     const climb = walk.finish?.mount;
     if (climb && animateMotion) {
-      climb.floorYaw = info.group.rotation.y;
-      info.arrivalPose = { at: walk.goal, mount: { move: climb, t: climb.seconds } };
+      climb.floorYaw = climb.facing = info.group.rotation.y;
+      info.arrivalPose = { at: walk.goal, mount: { move: climb, t: climb.headFirst ? headFirst(climb) : climb.seconds } };
       info.arrivalTurning = false;
+      // Still on one's feet until the climb itself says otherwise.
+      info.seatPose = { walk: null, sitting: false, sleeping: false };
       this.updateShowerEffects();
       this.renderer.shadowMap.needsUpdate = true;
       return false;

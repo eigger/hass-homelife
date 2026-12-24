@@ -199,6 +199,93 @@ test("two people on one sofa get up side by side, each straight forward", () => 
   assert.ok(["p", "q"].every((id) => !info(id).walk));
 });
 
+const turnBetween = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+
+// Frame by frame while climbing on: how far the body looks from the way it is going.
+function climbHeadings(name, who, rotation, from) {
+  const { plan, step, info } = scene(name.split(" ")[0], rotation);
+  const pet = who === "cat" || who === "dog";
+  plan([elsewhere(who, from)]);
+  plan([seated(name, { kind: who, ...(pet && { activity: name === "bed" || name === "sofa nap" ? "nap" : "pet_watch_tv" }) })]);
+  const headings = [];
+  let turns = 0;
+  for (let i = 0; i < 600 && (info().walk || info().arrivalPose); i++) {
+    const { x, z } = info().group.position, yaw = info().group.rotation.y, climbing = Boolean(info().arrivalPose?.mount);
+    step();
+    const dx = info().group.position.x - x, dz = info().group.position.z - z, gone = Math.hypot(dx, dz);
+    if (!climbing) continue;
+    turns = Math.max(turns, turnBetween(yaw, info().group.rotation.y));
+    if (gone > 0.008) headings.push((Math.sin(info().group.rotation.y) * dx + Math.cos(info().group.rotation.y) * dz) / gone);
+  }
+  assert.ok(turnBetween(info().group.rotation.y, info().finalRotation) < 0.03, `${who} ${name} ${rotation}: ends turned as it rests`);
+  assert.ok(turns < 0.6, `${who} ${name} ${rotation}: snapped round by ${turns.toFixed(2)}`);
+  return headings;
+}
+
+test("pets, and Mori or the robot about to lie down, climb on head first", () => {
+  const cases = [];
+  for (const who of ["cat", "dog"]) for (const name of Object.keys(SEATED)) cases.push([who, name]);
+  for (const who of ["mori", "robot"]) for (const name of ["sofa nap", "bed"]) cases.push([who, name]);
+  for (const [who, name] of cases) for (const rotation of [0, 90, 180, 270]) for (const from of AWAY) {
+    const headings = climbHeadings(name, who, rotation, from);
+    assert.ok(headings.length && headings.every((facing) => facing > 0.9),
+      `${who} ${name} ${rotation} from ${from}: ${headings.map((facing) => facing.toFixed(1))}`);
+  }
+});
+
+test("people and a sitting Mori still back onto a seat", () => {
+  for (const [who, name] of [["person_casual", "chair"], ["person_casual", "bed"], ["mori", "armchair"]]) {
+    const headings = climbHeadings(name, who, 90, [15, 80]);
+    // The turn is on the way up; across the seat the back leads.
+    assert.ok(headings.length && headings.slice(headings.length >> 1).every((facing) => facing < -0.9), `${who} ${name}: ${headings}`);
+  }
+});
+
+test("sent back half way on or off, a pet turns round and does not snap", () => {
+  for (const who of ["cat", "mori"]) for (const wait of [3, 9, 18, 27]) {
+    const { plan, step, trace, info } = scene("sofa", 0);
+    const there = seated("sofa nap", { kind: who, activity: who === "cat" ? "nap" : "sleep" });
+    let yaw = null;
+    const some = (count) => {
+      for (let i = 0; i < count; i++) {
+        const moving = () => Boolean(info().seatMove || info().arrivalPose?.mount);
+        const was = moving();
+        step();
+        const next = info().group.rotation.y;
+        // Walking on the floor turns as quickly as it ever did.
+        if (yaw !== null && was && moving()) assert.ok(turnBetween(yaw, next) < 0.6, `${who} ${wait}: snapped ${turnBetween(yaw, next).toFixed(2)}`);
+        yaw = next;
+      }
+    };
+    plan([elsewhere(who, [15, 80])]);
+    plan([there]);
+    for (let i = 0; i < 400 && !info().arrivalPose?.mount; i++) some(1);
+    some(wait);
+    plan([elsewhere(who, [15, 80])]);
+    some(wait);
+    plan([there]);
+    some(200);
+    trace();
+    assert.ok(info().furnitureId === "it" && !info().arrivalPose, `${who} ${wait}`);
+  }
+});
+
+test("someone picked half way off a seat or a step still gets down, and then holds still", () => {
+  for (const [name, wait] of [["armchair", 6], ["armchair", 14], ["bed", 3], ["bed", 20]]) {
+    const kind = name.split(" ")[0], { ctx, plan, step, info } = scene(kind, 0);
+    plan([seated(name)]);
+    plan([elsewhere("person_casual", [15, 80])]);
+    for (let i = 0; i < wait; i++) step();
+    assert.ok(info().seatMove, `${name} is half way`);
+    // Picked: the picture's loop only finishes what is under way (camera-render.js).
+    for (let i = 0; i < 200 && info().seatMove; i++) ctx.advanceGettingOff(info(), FRAME, true);
+    const at = info().group.position.clone();
+    assert.ok(!info().seatMove && Math.abs(at.y - 0.02) < 1e-6 && info().walk, `${name} ${wait}: stands at y ${at.y}`);
+    assert.equal(ctx.advanceGettingOff(info(), FRAME, true), false);
+    assert.ok(info().group.position.distanceTo(at) < 1e-9, "no walking on while picked");
+  }
+});
+
 test("with motion reduced the body is simply there", () => {
   const { ctx, plan, info } = scene("bed");
   plan([seated("bed")]);

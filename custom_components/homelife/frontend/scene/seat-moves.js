@@ -16,6 +16,11 @@ const LEAST = 0.5;
 const PAST = 0.08;
 // Beyond the body's radius, the floor point keeps this from the piece (routes keep 0.025).
 const CLEAR = 0.04;
+// Jumping on head first, a pet (or Mori about to lie down) turns on the floor, then at the seat.
+const AIM = 0.2;
+const SETTLE = 0.5;
+// The fastest a body turns, also when it is sent back half way.
+const TURN_RATE = 16;
 
 // The open sides of each piece in its own frame (its front is +z); a later group is only for when
 // nothing in an earlier one is free. `rails` and `rim` are how high one has to get to pass a side.
@@ -68,20 +73,30 @@ export function seatMove(furnitureId, exit, seat, { surface, drop, sits, hop }) 
     furnitureId, seat: { x: seat.x, y: seat.y }, floor: exit.floor, yaw: exit.yaw, sits, hop,
     sitY: Math.max(surface, exit.lip) + FLOOR - drop,
     edge: across ? Math.min(0.9, gap(seat, exit.edge) / across) : 0,
-    seconds: RISE + Math.max(LEAST, across / SPEED),
-    // The pose on the seat, and the way one faces on the floor.
-    rest: null, floorYaw: exit.yaw,
+    hold: RISE, seconds: RISE + Math.max(LEAST, across / SPEED),
+    // The pose on the seat, the way one faces on the floor and the way one faces now.
+    rest: null, floorYaw: exit.yaw, forward: false, facing: null,
   };
+}
+
+// Onto the seat head first instead of backwards. Returns how long the whole climb then takes.
+export function headFirst(move) {
+  move.forward = true;
+  move.seconds += SETTLE - move.hold;
+  move.hold = SETTLE;
+  return move.seconds + AIM;
 }
 
 const turned = (from, to, k) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
 // Place the body `t` seconds away from the seat. `rest` is the pose on it: height, turn and tilt.
-export function placeOnMove(info, move, t, rest, origin) {
+// `on` is the way onto it, `dt` the time since the last placing.
+export function placeOnMove(info, move, t, rest, origin, on = false, dt = 0) {
   const { group } = info;
+  const ahead = on && move.forward;
   const rise = smoothProgress(t, UP);
-  const round = smoothProgress(t - RISE + UP, UP);
-  const along = smoothProgress(t - RISE, move.seconds - RISE);
+  const round = smoothProgress(t - move.hold + (ahead ? move.hold - UP : UP), ahead ? move.hold - UP : UP);
+  const along = smoothProgress(t - move.hold, move.seconds - move.hold);
   const down = Math.max(0, (along - move.edge) / (1 - move.edge));
   const x = move.seat.x + (move.floor.x - move.seat.x) * along - origin.cx;
   const z = move.seat.y + (move.floor.y - move.seat.y) * along - origin.cz;
@@ -91,15 +106,23 @@ export function placeOnMove(info, move, t, rest, origin) {
     ? move.sitY + (FLOOR - move.sitY) * down * down + move.hop * Math.sin(Math.PI * down)
     : rest.y + (move.sitY - rest.y) * rise;
   group.position.set(x, y, z);
-  group.rotation.set(rest.tilt * (1 - rise), turned(turned(rest.yaw, move.yaw, round), move.floorYaw, down), 0, "YXZ");
-  const walking = down > 0 || (!move.sits && along > 0);
+  const out = ahead ? move.yaw + Math.PI : move.yaw;
+  const aim = turned(turned(rest.yaw, out, round), move.floorYaw, ahead ? smoothProgress(t - move.seconds, AIM) : down);
+  const from = move.facing ?? aim;
+  const left = Math.atan2(Math.sin(aim - from), Math.cos(aim - from));
+  move.facing = from + Math.max(-TURN_RATE * dt, Math.min(TURN_RATE * dt, left));
+  group.rotation.set(rest.tilt * (1 - rise), move.facing, 0, "YXZ");
+  const walking = down > 0 || ((!move.sits || ahead) && along > 0);
   if (walking) {
     info.gaitStrength = 0.7;
     info.gaitPhase = (info.gaitPhase ?? 0) + moved * 11;
   }
   // The legs stretch out once one faces the way out, not while turning beside an arm.
-  info.seatPose = { walk: walking ? true : null, sitting: move.sits && !walking && round > 0.6, sleeping: false };
+  info.seatPose = { walk: walking ? true : null, sitting: move.sits && !ahead && !walking && round > 0.6, sleeping: false };
 }
+
+// Whether the body has come round to the way it faces on the seat.
+export const facesRest = (move, yaw) => Math.abs(Math.atan2(Math.sin(yaw - move.facing), Math.cos(yaw - move.facing))) < 0.02;
 
 // A move under way, to carry it into another plan or a rebuilt model.
 export function seatState(info) {

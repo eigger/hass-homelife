@@ -390,7 +390,14 @@ export class SceneCameraRenderMethods {
 
     let residentWalking = false;
     for (const [id, info] of this.residentGroups) {
-      if (id === this.residentFocus?.id) continue;
+      if (id === this.residentFocus?.id) {
+        // Picked half way off something, one still gets down, and only then holds still.
+        if (info.stepDown || info.seatMove) {
+          this.advanceGettingOff(info, dt, animateMotion);
+          residentWalking = true;
+        }
+        continue;
+      }
       updateVacuumPet(this, id, info, now, animateMotion);
       const cleaning = info.cleaning;
       if (animateMotion && !info.walk && cleaning && (cleaning.delay -= dt) <= 0) {
@@ -475,7 +482,7 @@ export class SceneCameraRenderMethods {
         const curledAfterCircle = info.petBedStep === "circle" && (info.bedCircleTime ?? 0) >= 3.7;
         if (info.seatMove) {
           info.group.scale.setScalar(info.baseScale);
-        } else if (info.walk && selected) {
+        } else if (info.walk && selected && !info.stepDown) {
           info.group.position.y = 0.02;
           info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
