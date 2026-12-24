@@ -28,6 +28,7 @@ from .room_snapshot import SnapshotMixin
 from .room_storage import StorageMixin
 from .routine import STEP, advance_needs, next_routine_wake
 from .sunbathe import SunbatheMixin
+from .visitors import VisitorsMixin
 from .water_heater import WaterHeaterMixin
 from .world_events import HALF_HOUR
 
@@ -48,6 +49,7 @@ class _Planner(
     EnergyMixin,
     PetDeviceMixin,
     MowerMixin,
+    VisitorsMixin,
     SunbatheMixin,
     WaterHeaterMixin,
     LooksMixin,

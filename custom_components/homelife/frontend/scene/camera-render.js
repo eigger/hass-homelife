@@ -22,6 +22,7 @@ import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
 import { updateRobotVacuumEffects } from "./robot-vacuum.js";
 import { updateLawnMower } from "./lawn-mower.js";
+import { updateStrayCat } from "./stray-cat.js";
 import { updateVacuumPet } from "./vacuum-pets.js";
 import { wagTail } from "./companion-motion.js";
 import { smoothProgress } from "./resident-animation.js";
@@ -452,6 +453,7 @@ export class SceneCameraRenderMethods {
       updateLeisureEffects(this, 0, false, true);
       updateRobotVacuumEffects(this, 0, false);
       updateLawnMower(this, 0, false);
+      updateStrayCat(this, now, false);
     }
     if (animateMotion) {
       const t = now / 1000;
@@ -527,6 +529,7 @@ export class SceneCameraRenderMethods {
       updateLeisureEffects(this, t);
       updateRobotVacuumEffects(this, t, true);
       updateLawnMower(this, dt, true);
+      updateStrayCat(this, now, true);
       for (const tail of this.animatedTails) {
         const ownerId = tail.owner?.userData?.pick?.id;
         const owner = this.residentGroups.get(ownerId);

@@ -667,6 +667,8 @@ class LightingMixin:
                 )
             ):
                 old, new = event.data["old_state"], event.data["new_state"]
+                if entity_id == self._mower_entity():
+                    self._dismiss_visit_if_mowing(now)
                 if (
                     old
                     and new

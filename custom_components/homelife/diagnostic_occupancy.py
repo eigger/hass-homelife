@@ -108,7 +108,12 @@ def inspect_occupancy(views):
             for index in range(SEAT_COUNTS.get(item["kind"], 1))
         ]
 
-    targets = {"bird": inputs["openings"], "rainbow": rooms, "parcel": rooms}
+    targets = {
+        "bird": inputs["openings"],
+        "stray": inputs["openings"],
+        "rainbow": rooms,
+        "parcel": rooms,
+    }
     for event_id, event in events.items():
         room_id = event["room_id"]
         check(room_id, "room_id", room_id, rooms, event_id=event_id)

@@ -141,7 +141,7 @@ export class ViewInputMethods {
         press.start(null);
         if (!this.pending) {
           const hit = this.renderer.pickAt(event.clientX, event.clientY);
-          if (["paper", "parcel", "bird", "feather", "work"].includes(hit?.type)) pressedEvent = hit;
+          if (["paper", "parcel", "bird", "feather", "work", "stray"].includes(hit?.type)) pressedEvent = hit;
           if (!this.mode && this.editing && this.editTab === "rooms") {
             const roomId = this.renderer.roomAt(event.clientX, event.clientY);
             if (this.movableRoomDoor(roomId)) roomMoveCandidate = roomId;
@@ -424,9 +424,9 @@ export class ViewInputMethods {
       }
       return;
     }
-    if (hit.type === "paper" || hit.type === "parcel" || hit.type === "feather" || hit.type === "bird") {
+    if (hit.type === "paper" || hit.type === "parcel" || hit.type === "feather" || hit.type === "bird" || hit.type === "stray") {
       if (!this.editing) {
-        this.liveEntityTarget = hit.type === "feather" ? hit : null;
+        this.liveEntityTarget = hit.type === "feather" || hit.type === "stray" ? hit : null;
         this.updateEntityBadge();
         this.wake();
       }
