@@ -144,6 +144,7 @@ class StorageMixin:
         self._reset_visitors()
         self._reset_nest()
         self._reset_yard()
+        self._baths = {}  # who -> (local day, first tick) of the day's ordinary bath
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12

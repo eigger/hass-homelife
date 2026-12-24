@@ -649,6 +649,8 @@ CHORES = {
     "bathtub": "bathe",
     "shower_booth": "bathe",
 }
+# A bath lasts one leisure turn, which is this many ticks.
+BATH_TICKS = 2
 
 
 # Shared leisure: first tick in the 53-tick cycle and how many ticks it lasts.
@@ -961,13 +963,15 @@ def _leisure_target(
     expired=None,
     recent=(),
     real_pots=frozenset(),
+    washed=False,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
     ``refill`` holds the IDs of pet bowls that want food; a resident who is not a
     pet fills the first free one on the first plan turn of a pair of slots. ``tanks``
     maps the IDs of humidifiers due for their chore to its activity. ``real_pots`` are
-    plants with something linked to them: nobody pretends to water those.
+    plants with something linked to them: nobody pretends to water those. Who has
+    ``washed`` today leaves the bath to the other chores.
     """
     free = [
         item
@@ -1068,6 +1072,7 @@ def _leisure_target(
             for item in free
             if item.kind in CHORES
             and item.id not in real_pots
+            and not (washed and CHORES[item.kind] == "bathe")
             and not (dishwasher and item.kind == "kitchen_counter")
         ]
         if not pet and chores and turn % (4 if choices else 2) == 0:
@@ -3002,6 +3007,29 @@ class SnapshotMixin(YardMixin):
             shower_log = self._shower_log = {}
         shower_frozen = getattr(self, "_shower_slot", None) == slot_base
 
+        def bathing(who) -> bool:
+            """Whether the bath of this turn started on the tick before."""
+            bath = self._baths.get(who)
+            return bool(bath and 0 < slot_base - bath[1] < BATH_TICKS)
+
+        def washed(who) -> bool:
+            """Whether an ordinary bath or shower is over for today. The one under way,
+            on its own tick or the next of its turn, is not."""
+            bath = self._baths.get(who)
+            if (
+                bath
+                and bath[0] == local_day
+                and not 0 <= slot_base - bath[1] < BATH_TICKS
+            ):
+                return True
+            shower = shower_log.get(who)
+            return bool(
+                shower
+                and shower["step"] == "dry"
+                and shower["day"] == local_day
+                and shower["slot"] != slot_base
+            )
+
         # Pinned residents choose first so nobody takes their desk; a turn at the
         # mirror, a meal at a bowl or a sleep in a pet bed that is under way keeps its
         # place before a new one starts (or a refill: the pourer waits for the next
@@ -3885,6 +3913,7 @@ class SnapshotMixin(YardMixin):
                         expired=prior.excluded(now) if prior else None,
                         recent=prior.recent if prior and now >= prior.since else (),
                         real_pots=real_pots,
+                        washed=washed(member.id),
                         hour=local_hour((slot_base - slot % 2) * 55),
                         refill=frozenset(
                             item.id
@@ -4225,6 +4254,8 @@ class SnapshotMixin(YardMixin):
                     activity == "bathe"
                     and target_item
                     and target_item.kind == "shower_booth"
+                    # Nobody leaves the tub half way because the booth came free.
+                    and not bathing(member.id)
                     and (
                         not record
                         or (
@@ -4897,6 +4928,14 @@ class SnapshotMixin(YardMixin):
                     "step": shower_step,
                     "day": local_day,
                 }
+            # The extra bath of warm water has its own count and does not use this one up.
+            if activity == "bathe" and target_item and update_plan:
+                bath = self._baths.get(member.id)
+                if (
+                    not (bath and 0 <= slot_base - bath[1] < BATH_TICKS)
+                    and self._warm_baths.get(member.id) != day_turn
+                ):
+                    self._baths[member.id] = (local_day, slot_base)
             toilet_step = (
                 toilet["step"]
                 if toilet and activity == "toilet" and target_item
@@ -5622,6 +5661,11 @@ class SnapshotMixin(YardMixin):
                     )
                 ):
                     del toilet_log[who]
+            self._baths = {
+                who: bath
+                for who, bath in self._baths.items()
+                if who in self.apartment.residents and bath[0] == local_day
+            }
             self._shower_slot = slot_base
             for who in list(shower_log):
                 entry = shower_log[who]

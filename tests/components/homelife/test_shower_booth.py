@@ -200,7 +200,7 @@ def test_completed_shower_is_not_repeated_on_the_same_day(hass):
 
 
 def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch):
-    runtime, start = home(hass, ("shower_booth", "bathtub"))
+    runtime, start = home(hass, ("shower_booth",))
     for tick in range(100):
         now = start + tick * TICK
         if plan(runtime, now)["a"]["shower_step"] == "dry":
@@ -209,6 +209,9 @@ def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch
             break
     else:
         raise AssertionError("no completed shower")
+    # A free tub does not tempt somebody who has showered today.
+    tub = Furniture("tub", "bath", "bathtub", 50, 40)
+    runtime.apartment.furniture[tub.id] = tub
     booth = runtime.apartment.furniture["shower_booth0"]
     monkeypatch.setattr(
         room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", booth)
@@ -226,13 +229,16 @@ def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch
 
 
 def test_completed_day_survives_booth_replacement(hass, monkeypatch):
-    runtime, start = home(hass, ("shower_booth", "bathtub"))
+    runtime, start = home(hass, ("shower_booth",))
     for tick in range(100):
         now = start + tick * TICK
         if plan(runtime, now)["a"]["shower_step"] == "dry":
             break
     else:
         raise AssertionError("no completed shower")
+    # A free tub does not tempt somebody who has showered today.
+    tub = Furniture("tub", "bath", "bathtub", 50, 40)
+    runtime.apartment.furniture[tub.id] = tub
     del runtime.apartment.furniture["shower_booth0"]
     plan(runtime, now + TICK)
     replacement = Furniture("replacement", "bath", "shower_booth", 30, 40)
