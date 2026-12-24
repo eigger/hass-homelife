@@ -9,9 +9,10 @@ import { activeRequests, noticeModel, requestCardModel } from "./request-card.js
 import { travellingResidents, residentActivityKey } from "./resident-thought.js";
 import { roomNameKind } from "./view/catalog.js";
 import { frameDue, advanceFrameTime } from "./render-policy.js";
+import { CardControls } from "./card-controls.js";
 import { climateView, formatValue, parseClimateConfig, placeRug, placementKey, resolveComfort, roomReadings } from "./climate-model.js";
 
-// This card deliberately exposes only the existing admin-only subscription.
+// Read-only by default: it only uses the admin-only subscription unless `controls: true`.
 export class HomeLifeCard extends HTMLElement {
   constructor() {
     super();
@@ -30,10 +31,18 @@ export class HomeLifeCard extends HTMLElement {
       .requests{display:grid;gap:6px;padding:0 12px 12px;font-size:.85em} .requests p{margin:0;padding:6px 10px;border-radius:10px;background:var(--secondary-background-color,#eef3ea)} .requests small{display:block;opacity:.7}
       :host([mini]) .stage{height:var(--homelife-card-height,220px)}
       .climate-list{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-    </style><ha-card><div class="toolbar"><label for="room"></label><select id="room"></select><button type="button" class="zoom-in" aria-label="+">+</button><button type="button" class="zoom-out" aria-label="−">−</button><button type="button" class="reset"></button></div><div class="card-loading" role="status" aria-live="polite"><div class="card-loading-box"><strong class="loading-title"></strong><progress class="loading-bar" max="100" value="20"></progress><span class="loading-label"></span></div></div><div class="hazards" role="status" aria-live="polite" hidden></div><div class="stage"><canvas aria-hidden="true"></canvas></div><ul class="climate-list" hidden></ul><p class="status" role="status"></p><div class="residents" aria-live="polite"></div><div class="requests" aria-live="polite" hidden></div></ha-card>`;
+      .devices{position:relative;height:0;z-index:2}.devices ul{margin:0;padding:0;list-style:none}
+      .devices button{position:absolute;left:8px;top:8px;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+      .devices button:focus-visible{width:auto;height:auto;max-width:calc(100% - 16px);padding:8px 12px;clip:auto;white-space:normal;text-align:left;border-radius:10px;color:var(--primary-text-color,#253329);background:var(--card-background-color,#fff);outline:3px solid var(--accent-color,#4c8bf5)}
+      .toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);margin:0;padding:8px 14px;border-radius:12px;background:#253329;color:#fff;font-size:.9em;text-align:center;word-break:keep-all;pointer-events:none}.toast:empty{padding:0;background:none}
+      .control-confirm{box-sizing:border-box;width:min(320px,calc(100vw - 32px));padding:18px;border:0;border-radius:16px;color:var(--primary-text-color,#253329);background:var(--card-background-color,#fff);box-shadow:0 12px 40px #0006}.control-confirm::backdrop{background:#0007}
+      .control-confirm p{margin:0 0 16px;overflow-wrap:anywhere;word-break:keep-all}.control-confirm form{display:flex;gap:8px;justify-content:flex-end}
+      .control-confirm button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--divider-color,#8e9a8d66);color:inherit;background:var(--secondary-background-color,#eef3ea);cursor:pointer}.control-confirm .ok{background:#a3432f;border-color:#a3432f;color:#fff}.control-confirm .ok:disabled{opacity:.45;cursor:default}
+    </style><ha-card><div class="toolbar"><label for="room"></label><select id="room"></select><button type="button" class="zoom-in" aria-label="+">+</button><button type="button" class="zoom-out" aria-label="−">−</button><button type="button" class="reset"></button></div><div class="card-loading" role="status" aria-live="polite"><div class="card-loading-box"><strong class="loading-title"></strong><progress class="loading-bar" max="100" value="20"></progress><span class="loading-label"></span></div></div><div class="hazards" role="status" aria-live="polite" hidden></div><div class="devices"><ul hidden></ul></div><div class="stage"><canvas aria-hidden="true"></canvas><p class="toast" role="status" aria-live="polite"></p></div><ul class="climate-list" hidden></ul><p class="status" role="status"></p><div class="residents" aria-live="polite"></div><div class="requests" aria-live="polite" hidden></div><dialog class="control-confirm" aria-labelledby="control-question"><p id="control-question"></p><form method="dialog"><button class="cancel" value="cancel"></button><button class="ok" value="confirm"></button></form></dialog></ha-card>`;
     this.activityIcons = new Map();
     this.sleepDreams = new Map();
     this.canvas = this.shadowRoot.querySelector("canvas");
+    this.controls = new CardControls(this);
     this.select = this.shadowRoot.querySelector("select");
     this.select.addEventListener("change", () => { this.focus = this.select.value; this.applyFocus(); });
     this.shadowRoot.querySelector(".reset").addEventListener("click", () => { this.renderer?.resetCamera(); if (this.options?.top) this.renderer?.frameTopView(); this.wake(); });
@@ -62,7 +71,7 @@ export class HomeLifeCard extends HTMLElement {
     this.rendererFailed = false;
     this.firstFrameRendered = false;
     this.canvas.addEventListener("webglcontextlost", (event) => {
-      event.preventDefault(); this.contextLost = true; this.needsEnvRebuild = true; this.firstFrameRendered = false; this.pointers.clear(); this.pinchDistance = 0; this.stop(); this.status("contextLost");
+      event.preventDefault(); this.controls.invalidate(); this.contextLost = true; this.needsEnvRebuild = true; this.firstFrameRendered = false; this.pointers.clear(); this.pinchDistance = 0; this.stop(); this.status("contextLost");
     });
     this.canvas.addEventListener("webglcontextrestored", () => {
       queueMicrotask(() => {
@@ -74,6 +83,7 @@ export class HomeLifeCard extends HTMLElement {
           this.status("");
           this.renderer?.rebuildEnvironment?.();
           this.drawRoom();
+          this.controls.update();
         }
       });
     });
@@ -120,12 +130,13 @@ export class HomeLifeCard extends HTMLElement {
     };
   }
   setConfig(config) {
-    if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
+    if (!config || (config.room != null && typeof config.room !== "string") || (config.mini != null && typeof config.mini !== "boolean") || (config.controls != null && typeof config.controls !== "boolean") || (config.quality != null && !["low", "balanced", "high"].includes(config.quality))) throw new Error("Invalid HomeLife card configuration");
     const options = parseClimateConfig(config);
     this.options = options;
     this.comfortMemory = new Map();
     this.showResidents();
     this.config = config; this.renderer?.setQuality(config.quality ?? "balanced", this.room); this.focus = config.room || ""; this.toggleAttribute("mini", Boolean(config.mini));
+    this.controls?.configure(config.controls === true);
     this.translate?.();
     if (this.room) { this.drawRoom(); this.updateClimate(); this.applyFocus(); }
   }
@@ -211,12 +222,12 @@ export class HomeLifeCard extends HTMLElement {
   syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && !this.rendererFailed && this.room?.apartment && (!this.renderer || this.needsEnvRebuild)) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.rendererFailed = false; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }
   unwatch() { this.connection?.removeEventListener("ready", this.ready); this.connection?.removeEventListener("disconnected", this.disconnected); this.connection = null; }
-  endSubscription() { this.subscription = null; clearTimeout(this.retry); this.retry = undefined; if (this.unsubscribe) Promise.resolve(this.unsubscribe()).catch(() => {}); this.unsubscribe = null; }
+  endSubscription() { this.controls?.invalidate(); this.subscription = null; clearTimeout(this.retry); this.retry = undefined; if (this.unsubscribe) Promise.resolve(this.unsubscribe()).catch(() => {}); this.unsubscribe = null; }
   async subscribe() {
     if (!this.connection || !this.active()) return;
     this.endSubscription(); const token = Symbol(); this.subscription = token; this.status("");
     try {
-      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; this.showLive(Boolean(room?.apartment)); if (room?.apartment) { if (!this.contextLost && !this.rendererFailed) this.status(""); this.drawRoom(); } else this.status("room_unavailable"); }, { type: "homelife/subscribe" }, { resubscribe: false });
+      const unsubscribe = await this.connection.subscribeMessage((room) => { if (this.subscription !== token) return; this.room = room; this.showLive(Boolean(room?.apartment)); if (room?.apartment) { if (!this.contextLost && !this.rendererFailed) this.status(""); this.drawRoom(); this.controls?.update(); } else { this.controls?.invalidate(); this.status("room_unavailable"); } }, { type: "homelife/subscribe" }, { resubscribe: false });
       if (this.subscription === token) this.unsubscribe = unsubscribe; else await unsubscribe();
     } catch (error) {
       if (this.subscription === token) {
@@ -226,7 +237,7 @@ export class HomeLifeCard extends HTMLElement {
       }
     }
   }
-  translate() { if (!this.copy) return; this.shadowRoot.querySelector("label").textContent = this.copy.dioramaRoom; this.shadowRoot.querySelector(".reset").textContent = this.options?.top ? this.copy.resetView : this.copy.frontView; this.shadowRoot.querySelector(".zoom-in").setAttribute("aria-label", this.copy.zoomIn); this.shadowRoot.querySelector(".zoom-out").setAttribute("aria-label", this.copy.zoomOut); if (this.error) this.status(this.error); this.updateLoadingProgress?.(); if (this.room) { this.renderInfo(); this.updateClimate(); } }
+  translate() { if (!this.copy) return; this.shadowRoot.querySelector("label").textContent = this.copy.dioramaRoom; this.shadowRoot.querySelector(".reset").textContent = this.options?.top ? this.copy.resetView : this.copy.frontView; this.shadowRoot.querySelector(".zoom-in").setAttribute("aria-label", this.copy.zoomIn); this.shadowRoot.querySelector(".zoom-out").setAttribute("aria-label", this.copy.zoomOut); if (this.error) this.status(this.error); this.updateLoadingProgress?.(); if (this.room) { this.renderInfo(); this.updateClimate(); } this.controls?.render(); }
   showLive(live) { if (!live) { this.shadowRoot.querySelector(".requests").hidden = true; this.shadowRoot.querySelector(".hazards").hidden = true; } this.shadowRoot.querySelector(".stage").hidden = !live; this.live = live; this.showResidents(); if (!live) { const list = this.shadowRoot.querySelector(".climate-list"); if (list) list.hidden = true; } this.shadowRoot.querySelector(".toolbar").hidden = !live; if (!live) this.stop(); this.updateLoadingProgress?.(); }
   status(key) { this.error = key; const node = this.shadowRoot.querySelector(".status"); node.textContent = key ? (this.copy?.[key] ?? key) : ""; node.hidden = !key; this.updateLoadingProgress?.(); }
   updateLoadingProgress() {
@@ -374,4 +385,4 @@ export class HomeLifeCard extends HTMLElement {
 
 if (!customElements.get("homelife-card")) customElements.define("homelife-card", HomeLifeCard);
 window.customCards = window.customCards || [];
-if (!window.customCards.some((card) => card.type === "homelife-card")) window.customCards.push({ type: "homelife-card", name: "HomeLife", description: "Read-only HomeLife diorama" });
+if (!window.customCards.some((card) => card.type === "homelife-card")) window.customCards.push({ type: "homelife-card", name: "HomeLife", description: "HomeLife diorama, read-only by default" });

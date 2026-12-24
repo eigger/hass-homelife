@@ -1,6 +1,7 @@
 import { lightingEntityType } from "../lighting.js";
 import { rankAreaMatches } from "../ha-area.js";
 import { vacuumPhase } from "../appliance-state.js";
+import { entityStateText } from "../entity-state-text.js";
 import { TOGGLEABLE_DOMAINS, options } from "./catalog.js";
 
 const LINK_DOMAINS = [
@@ -31,26 +32,8 @@ const SHOWN_ONLY_DOMAINS = {
   ev_charger: ["sensor", "binary_sensor", "switch"],
 };
 
-function petText(copy, binding) {
-  const { pet, state } = binding;
-  if (state !== "ok") return copy[state === "unavailable" ? "unavailable" : "petUnknown"];
-  return copy[`${pet.kind}_${pet.status}`] ?? copy.petUnknown;
-}
-
 // Only a bathtub or shower booth takes a water heater (HA-14).
 const HEATED_KINDS = ["bathtub", "shower_booth"];
-
-function energyText(copy, kind, binding) {
-  const { energy, state } = binding;
-  const fill = (key, value) => copy[key].replace("{value}", value);
-  if (state !== "ok") return copy[state === "stale" ? "energyStale" : state === "unavailable" ? "unavailable" : "energyUnknown"];
-  if (kind === "ev_charger") {
-    const parts = [copy["charge_" + energy.charge] ?? copy.charge_unknown];
-    if (energy.battery != null) parts.push(fill("energyBattery", energy.battery));
-    return parts.join(" · ");
-  }
-  return fill("flow_" + energy.flow, Math.abs(energy.watts).toLocaleString());
-}
 
 const DEFAULT_DOMAIN_BY_KIND = {
   floor_lamp: "light",
@@ -130,29 +113,7 @@ export class ViewObjectMethods {
   }
 
   formatEntityState(binding) {
-    if (!binding) return "";
-    const raw = binding.state;
-    if (binding.pet) return petText(this.copy, binding);
-    if (binding.water) {
-      if (binding.state === "ok") return this.copy[`water_${binding.water.status}`];
-      return this.copy[binding.state === "unavailable" ? "unavailable" : "waterUnknown"];
-    }
-    if (binding.energy) {
-      const kind = "charge" in binding.energy ? "ev_charger" : "power";
-      return energyText(this.copy, kind, binding);
-    }
-    // A to-do list is shown as the notes on the board, never as its count or items.
-    if (binding.domain === "todo" && raw === "ok") return this.copy.memoNotes.replace("{count}", String(binding.memo_notes));
-    const stateText = this.copy[raw] ?? raw;
-    if (binding.domain === "climate" && Number.isFinite(binding.current_temperature)) {
-      const unit = binding.unit || "";
-      return `${stateText} · ${binding.current_temperature}${unit}`;
-    }
-    // A thermometer's reading that is too old to show is said to be outdated.
-    if (binding.reading?.stale) return `${stateText} (${this.copy.readingStale ?? "outdated"})`;
-    return binding.unit && !["unavailable", "unknown"].includes(raw)
-      ? `${stateText} ${binding.unit}`
-      : stateText;
+    return entityStateText(this.copy, binding);
   }
 
   selectedObjectInfo() {
