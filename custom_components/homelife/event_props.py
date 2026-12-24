@@ -26,7 +26,7 @@ EVENTS = (
     yutnori,
 )
 # Nobody has a party or a kimjang in the bathroom.
-BARRED_ROOMS = frozenset({"bathroom"})
+BARRED_ROOMS = frozenset({"bathroom", "yard"})
 # Free floor kept around the prop, in plan units.
 FURNITURE_GAP = 0.12
 # More where something comes out of a piece or drives off it.

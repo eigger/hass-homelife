@@ -667,8 +667,10 @@ class RequestsMixin:
             for item in self._evaluate_residents(
                 now, self._lit_rooms(), update_plan=False
             )
-            # Nothing is asked by somebody a real departure is taking out.
-            if not (
+            # Nothing is asked by somebody out in the yard, or whom a real
+            # departure is taking out.
+            if not item.get("in_yard")
+            and not (
                 (family := self.apartment.residents[item["id"]].family) and family.away
             )
         }

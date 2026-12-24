@@ -1,9 +1,10 @@
 import { isWallMounted } from "../scene/wall-mount.js";
+import { isYard, ownDoors } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
 import { OBJECT_CATEGORIES, USE_HINTS, furnitureIcon } from "./furniture-catalog.js";
 
-const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
+const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway", "yard"];
 
 export class ViewRefreshMethods {
   refresh() {
@@ -211,12 +212,16 @@ export class ViewRefreshMethods {
       }
     }
     const protectedRoom = selected.id === room.id;
-    const doorCount = world.doors.filter((door) => door.rooms.includes(selected.id)).length;
+    const yard = world.spaces.find(isYard);
+    const doorCount = ownDoors(world, selected.id).length;
+    // The yard may always go: nothing is reached through it.
+    const held = !isYard(selected) && doorCount > 1;
     this.find(".remove-room-reason").textContent = protectedRoom
       ? copy.protectedRoom
-      : doorCount > 1 ? copy.room_connects_spaces : "";
-    this.find(".remove-room").disabled = this.pending || protectedRoom || doorCount > 1;
-    this.find("[data-diorama-action=move-space]").disabled = this.pending || protectedRoom || doorCount !== 1;
+      : held ? copy.room_connects_spaces : "";
+    this.find(".remove-room").disabled = this.pending || protectedRoom || held;
+    this.find("[data-diorama-action=move-space]").disabled = this.pending || protectedRoom
+      || (isYard(selected) ? !doorCount : doorCount !== 1);
     const resizeForm = this.find(".plan-resize-room");
     const resizeDims = `${selected.width}x${selected.height}`;
     const activeEl = this.root.getRootNode().activeElement;
@@ -236,7 +241,8 @@ export class ViewRefreshMethods {
     }
     nameInput.disabled = this.pending;
     this.find("[data-diorama-action=create-room]").disabled = this.pending;
-    options(this.find(".plan-add-room [name=kind]"), kinds.map((k) => [k, copy[k]]));
+    // One yard to a home.
+    options(this.find(".plan-add-room [name=kind]"), kinds.filter((k) => k !== "yard" || !yard).map((k) => [k, copy[k]]));
     options(this.find(".plan-add-room [name=side]"), sides.map((s) => [s, copy[s]]));
 
     // Objects tab (placement / unified inspector / inline picker / room lighting)
@@ -359,7 +365,9 @@ export class ViewRefreshMethods {
     this.find(".world-reset-preset").disabled = this.pending;
     this.refreshFinishForms(selected, info, bindingOpen);
     this.find(".plan-binding").hidden = !bindingOpen;
-    this.find(".room-lighting").hidden = this.editing && !showObjectEdit;
+    // Nothing hangs over the yard.
+    this.find(".room-lighting").hidden = (this.editing && !showObjectEdit)
+      || Boolean(this.world?.spaces?.some((space) => space.id === this.roomId && isYard(space)));
     this.refreshFurniturePicker(objectPlacement);
     for (const button of this.root.querySelectorAll(
       "form button[type=submit]:not(.plan-resize-room button, .opening-placement button, .plan-placement button), [data-diorama-action=connect-existing]",
@@ -425,7 +433,9 @@ export class ViewRefreshMethods {
     const areaNames = new Map((this.areas ?? []).map(({ id, name }) => [id, name]));
     const choices = [["", copy.selectArea], ...areaNames];
     const busy = this.pending || this.areaLoading;
-    const roomIds = new Set(world.spaces.map(({ id }) => id));
+    // The yard is linked to no area.
+    const rooms = world.spaces.filter((space) => !isYard(space));
+    const roomIds = new Set(rooms.map(({ id }) => id));
     for (const [id, row] of this.roomAreaRows) {
       if (!roomIds.has(id)) {
         row.remove();
@@ -435,7 +445,7 @@ export class ViewRefreshMethods {
 
     let next = list.firstElementChild;
     let hasUnlinked = false;
-    for (const room of world.spaces) {
+    for (const room of rooms) {
       let row = this.roomAreaRows.get(room.id);
       if (!row) {
         row = template.content.firstElementChild.cloneNode(true);
@@ -530,6 +540,8 @@ export class ViewRefreshMethods {
         form.dataset.saved = sig;
       }
     };
+    // The yard has no wallpaper or floor to choose.
+    this.find(".room-finish-form").hidden = isYard(room);
     setup(this.find(".room-finish-form"), room, [["wallpaper", ["default", "cream", "sage", "blue", ...["blush", "lavender", "gold"].filter((finish) => this.room?.unlocks?.includes(finish))]], ["floor", ["default", "oak", "tile", "dark"]]]);
     const furnitureForm = this.find(".furniture-finish-form");
     furnitureForm.hidden = bindingOpen || info?.targetType !== "furniture";
@@ -579,7 +591,8 @@ export class ViewRefreshMethods {
       roomHeight.value = dh;
       this.addKind = kind.value;
     }
-    const targets = this.world.spaces.filter(({ id }) => !moving || id !== selected.id);
+    // Nothing hangs off the yard.
+    const targets = this.world.spaces.filter((space) => !isYard(space) && (!moving || space.id !== selected.id));
     options(
       anchor,
       targets.map((space) => [space.id, this.roomName(space)]),
@@ -717,7 +730,10 @@ export class ViewRefreshMethods {
       const kinds = category === "openings"
         ? (this.world.opening_kinds ?? [])
         : OBJECT_CATEGORIES[category].filter((kind) =>
-          kind === "ceiling_light" || Boolean(this.world.furniture_sizes[kind]));
+          kind === "ceiling_light" || Boolean(this.world.furniture_sizes[kind]))
+          // Only what can stand outdoors is offered in the yard.
+          .filter((kind) => !isYard(this.world.spaces.find(({ id }) => id === this.roomId))
+            || Boolean(this.world.yard_furniture?.includes(kind)));
       return { category, label, kinds };
     }).filter(({ kinds }) => kinds.length);
     options(filter, [["", this.copy.allObjectCategories], ...categories.map(({ category, label }) => [category, label])]);

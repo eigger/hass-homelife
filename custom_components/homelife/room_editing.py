@@ -428,7 +428,7 @@ class EditingMixin:
             areas_by_name[_room_name_key(area.name)].add(area.id)
         counts = Counter()
         changed = False
-        for space in self.apartment.spaces.values():
+        for space in self.apartment.indoor_spaces().values():
             kind = "living" if space.id == ROOM_ID else space.kind
             counts[kind] += 1
             if space.area_id is not None or space.area_unlinked:
@@ -453,7 +453,7 @@ class EditingMixin:
     @callback
     def async_set_room_area(self, room_id: str, area_id: str | None) -> None:
         """Link a room explicitly to an existing Home Assistant area."""
-        space = self.apartment.spaces.get(room_id)
+        space = self.apartment.indoor_spaces().get(room_id)
         if space is None:
             raise HomeAssistantError("invalid_space")
         if area_id is not None:
@@ -575,7 +575,7 @@ class EditingMixin:
             raise HomeAssistantError("fixture_moved")
         now = dt_util.utcnow().timestamp()
         if room_id is not None and room_id != light.room_id:
-            if room_id not in self.apartment.spaces:
+            if room_id not in self.apartment.indoor_spaces():
                 raise HomeAssistantError("invalid_space")
             if light.entity_id:
                 self._validate_fixture_binding(room_id, light.entity_id)

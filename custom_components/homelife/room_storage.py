@@ -143,6 +143,7 @@ class StorageMixin:
         self._reset_sun_naps()
         self._reset_visitors()
         self._reset_nest()
+        self._reset_yard()
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
@@ -212,7 +213,8 @@ class StorageMixin:
         lamp_room_id = saved.get("lamp_room_id")
         self.lamp_room_id = (
             lamp_room_id
-            if isinstance(lamp_room_id, str) and lamp_room_id in self.apartment.spaces
+            if isinstance(lamp_room_id, str)
+            and lamp_room_id in self.apartment.indoor_spaces()
             else None
         )
         raw_lamp_pos = saved.get("lamp_position")

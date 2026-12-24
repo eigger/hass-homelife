@@ -1,11 +1,14 @@
-import { WALL_T, FURNITURE_WALL_CLEARANCE, furnitureFootprint, furniturePlacementError, wallCellOf } from "./shared.js";
+import { WALL_T, FURNITURE_WALL_CLEARANCE, furnitureFootprint, furniturePlacementError, isYard, wallCellOf } from "./shared.js";
 
 const MOUNTED = new Set(["wall_air_conditioner", "thermostat", "thermometer", "doorbell", "wall_calendar", "memo_board", "energy_meter", "smart_panel"]);
 export const isWallMounted = kind => MOUNTED.has(kind);
 
 export function edgesFor(spaces) {
   const edges = new Map();
+  // The yard has no walls of its own, so a wall it touches is an outer wall of the house.
+  // It still counts below, to keep that wall low enough to see over.
   for (const room of spaces) {
+    if (isYard(room)) continue;
     const { x, y, width, height } = room;
     for (const [axis, fixed, start, length, rear] of [
       ["horizontal", y, x, width, true],

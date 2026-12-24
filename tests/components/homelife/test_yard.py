@@ -1,0 +1,328 @@
+"""The yard (YARD-01): a space with no walls, how it is edited and who goes out."""
+
+from datetime import UTC, datetime
+
+import pytest
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_mock_service
+
+from custom_components.homelife import outings, room, yard
+from custom_components.homelife.apartment import Apartment, Furniture
+from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
+from custom_components.homelife.diagnostic_clone import DebugClones
+from custom_components.homelife.diagnostic_world import observe
+from custom_components.homelife.room import RoomRuntime
+
+WEATHER = "weather.home"
+
+
+def add_yard(home: Apartment, anchor=ROOM_ID, side="south") -> str:
+    return home.add_space(anchor, "yard", side)
+
+
+def refused(code, call, *args):
+    with pytest.raises(HomeAssistantError, match=code):
+        call(*args)
+
+
+def test_one_yard_reached_through_a_door_and_nothing_hangs_off_it():
+    home = Apartment.starter()
+    out = add_yard(home)
+    assert home.yard.id == out
+    assert [door for door in home.doors if out in door.rooms]
+    assert out not in home.indoor_spaces()
+    refused("yard_exists", home.add_space, "kitchen", "yard", "south")
+    refused("invalid_space", home.add_space, out, "living", "south")
+    refused(
+        "invalid_space", home.move_space, "kitchen", out, "south", 0, (4, 0), (0, 6)
+    )
+
+
+def test_the_house_keeps_windows_and_outer_doors_that_face_the_yard():
+    home = Apartment.starter()
+    out = add_yard(home, "kitchen", "north")
+    # The window kept; the new doorway took the other cell of the wall.
+    assert "starter_win_kit" in home.openings
+    add = home.add_opening
+    refused("invalid_opening", add, out, "south", 0, "window")
+    assert home.add_opening(ROOM_ID, "south", 0, "window")
+
+
+def test_a_wall_taken_by_a_patio_door_gives_it_up_only_when_unlinked():
+    home = Apartment.starter()
+    home.set_binding("opening", "starter_patio_hall", "binary_sensor.patio")
+    refused("opening_occupied", home.add_space, "hall", "yard", "north", 3, 3, 0)
+    assert home.yard is None
+    home.set_binding("opening", "starter_patio_hall", None)
+    home.add_space("hall", "yard", "north", 3, 3, 0)
+    assert "starter_patio_hall" not in home.openings
+
+
+def test_no_room_is_reached_only_through_the_yard():
+    home = Apartment.starter(minimal=True)
+    second = home.add_space(ROOM_ID, "living", "east")
+    out = home.add_space(ROOM_ID, "yard", "south", 6, 2)
+    # A second way into the yard, from the other room.
+    home.add_opening(second, "south", 0, "door")
+    door = home.doors[0]
+    refused("door_disconnects", home.remove_door, door.x, door.y, door.axis)
+    # The room still comes and goes: its yard door holds nothing up.
+    home.remove_space(second)
+    assert home.yard.id == out
+
+
+def test_the_room_with_the_only_yard_door_stays_until_the_yard_goes():
+    home = Apartment.starter(minimal=True)
+    second = home.add_space(ROOM_ID, "living", "east")
+    out = home.add_space(second, "yard", "east")
+    refused("door_disconnects", home.remove_space, second)
+    home.remove_space(out)
+    home.remove_space(second)
+
+
+def test_the_yard_may_not_be_walled_in():
+    home = Apartment.starter(minimal=True)
+    home.add_space(ROOM_ID, "yard", "east", 1, 3)
+    north = home.add_space(ROOM_ID, "living", "north", 4, 2, 0)
+    assert home.add_space(ROOM_ID, "living", "south", 4, 2, 0)
+    refused("yard_enclosed", home.add_space, north, "living", "east", 1, 4, 1)
+
+
+def test_only_outdoor_pieces_stand_in_the_yard_and_there_is_no_ceiling():
+    home = Apartment.starter()
+    out = add_yard(home)
+    home.add_furniture(out, "chair", 50, 50)
+    for kind in ("bed", "tv", "computer", "curtain", "fridge"):
+        refused("furniture_not_outdoor", home.add_furniture, out, kind, 25, 25)
+    refused("invalid_space", home.add_light, out, 50, 50)
+    refused("invalid_space", home.set_room_finishes, out, "default", "default")
+    refused("invalid_space", home.add_resident, "A", "cat", out)
+    bed = home.furniture["starter_bed"]
+    refused(
+        "furniture_not_outdoor",
+        home.move_furniture,
+        bed.id,
+        20,
+        20,
+        (bed.x, bed.y),
+        out,
+    )
+    assert [item.kind for item in home.indoor_furniture()].count("chair") == 1
+
+
+def test_removing_the_yard_takes_its_furniture_and_keeps_the_house():
+    home = Apartment.starter()
+    before = home.dump()
+    out = add_yard(home)
+    home.add_furniture(out, "chair", 50, 50)
+    home.remove_space(out)
+    assert home.dump() == before
+
+
+def test_saved_yard_returns_and_a_broken_one_takes_only_its_own_things():
+    home = Apartment.starter()
+    out = add_yard(home)
+    piece = home.add_furniture(out, "chair", 50, 50)
+    data = home.dump()
+    restored = Apartment.restore(data)
+    assert restored.yard.id == out
+    assert piece.id in restored.furniture
+    broken = next(space for space in data["spaces"] if space["id"] == out)
+    broken["width"] = "wide"
+    data["residents"][0]["room_id"] = out
+    restored = Apartment.restore(data)
+    assert restored.yard is None
+    assert piece.id not in restored.furniture
+    assert set(restored.spaces) == {ROOM_ID, "hall", "kitchen"}
+    assert "starter_bed" in restored.furniture
+    assert restored.residents["mori"].room_id == ROOM_ID
+
+
+@pytest.fixture(autouse=True)
+async def utc(hass):
+    previous = dt_util.DEFAULT_TIME_ZONE
+    dt_util.set_default_time_zone(UTC)
+    yield
+    dt_util.set_default_time_zone(previous)
+
+
+def at(hour, minute=0):
+    return datetime(2026, 5, 6, hour, minute, tzinfo=UTC).timestamp()
+
+
+class Clock:
+    def __init__(self, hass, monkeypatch, start=None, weather="sunny"):
+        self.hass = hass
+        self.now = start or at(10)
+        monkeypatch.setattr(
+            dt_util, "utcnow", lambda: datetime.fromtimestamp(self.now, UTC)
+        )
+        monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *a: None)
+        if weather:
+            hass.states.async_set(WEATHER, weather, {"temperature": 20})
+        self.runtime = RoomRuntime(hass)
+        monkeypatch.setattr(self.runtime.store, "async_delay_save", lambda *a: None)
+        self.home = self.runtime.apartment
+        self.out = add_yard(self.home)
+        self.seat = self.home.add_furniture(self.out, "chair", 50, 50).id
+        self.cat = self.home.add_resident("Nabi", "cat", ROOM_ID).id
+        self.rest()
+
+    def rest(self):
+        for member in self.home.residents.values():
+            member.energy = member.hunger = member.fun = 90.0
+            member.planned_activity = "rest"
+            member.needs_updated_at = self.now
+
+    def run(self, seconds, *, rested=True):
+        """Tick along; return every tick's set of residents in the yard."""
+        seen = []
+        for _ in range(int(seconds // MOVEMENT_SECONDS)):
+            self.now += MOVEMENT_SECONDS
+            if rested:
+                self.rest()
+            self.runtime._tick(dt_util.utcnow())
+            seen.append(self.runtime._yard_guests(self.now))
+        return seen
+
+    def until_out(self):
+        for _ in range(120):
+            if self.run(MOVEMENT_SECONDS)[0]:
+                return next(iter(self.runtime._yard_guests(self.now)))
+        raise AssertionError("nobody went out")
+
+    def plans(self):
+        return {
+            plan["id"]: plan
+            for plan in self.runtime._resident_members_snapshot(
+                self.now, self.runtime._lit_rooms()
+            )
+        }
+
+
+async def test_visits_are_short_spaced_and_shown_in_the_yard(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch)
+    # Nobody goes out before the sky has stayed fair a while.
+    assert not any(clock.run(yard.SETTLE_SECONDS - MOVEMENT_SECONDS))
+    ticks = clock.run(6 * 3600)
+    starts, lengths = [], []
+    for who in (clock.cat, "mori"):
+        inside = [who in guests for guests in ticks]
+        spans = "".join("o" if flag else "." for flag in inside).split(".")
+        lengths += [len(span) for span in spans if span]
+        starts += [
+            (who, i) for i, flag in enumerate(inside) if flag and not inside[i - 1]
+        ]
+    assert starts
+    assert all(1 <= length <= yard.VISIT_SLOTS + 2 for length in lengths)
+    assert all(len(guests) <= 1 for guests in ticks)
+    for who in (clock.cat, "mori"):
+        mine = [i for name, i in starts if name == who]
+        gaps = [b - a for a, b in zip(mine, mine[1:], strict=False)]
+        assert all(gap * MOVEMENT_SECONDS >= yard.REST_SECONDS for gap in gaps)
+
+
+async def test_who_is_out_is_at_home_and_planned_apart(hass, monkeypatch):
+    calls = async_mock_service(hass, "homeassistant", "turn_on")
+    clock = Clock(hass, monkeypatch)
+    who = clock.until_out()
+    before = clock.home.dump()
+    view = clock.plans()[who]
+    assert view["current_room_id"] == clock.out
+    assert view["in_yard"] and not view["away"]
+    assert outings.at_home(clock.home.residents[who], clock.now)
+    # Reading decides nothing.
+    assert clock.home.dump() == before
+    visits = {key: dict(value) for key, value in clock.runtime._yard_visits.items()}
+    clock.runtime.snapshot(clock.now)
+    assert clock.runtime._yard_visits == visits
+    for plan in clock.plans().values():
+        if plan["id"] != who:
+            assert plan["current_room_id"] != clock.out
+            assert plan["furniture_id"] != clock.seat
+    assert clock.runtime.async_interact_resident(who, "greet")["reaction"]
+    clock.runtime.diagnostics_enabled = True
+    clock.run(MOVEMENT_SECONDS)
+    sample = clock.runtime.observation
+    copies = DebugClones()
+    clone = copies.create("0", sample, dt_util.utcnow())
+    for mode in ("full", "needs"):
+        assert await copies.simulate(
+            "0",
+            clone,
+            {
+                "resident_id": "mori",
+                "mode": mode,
+                "start_hour": 10,
+                "steps": 48,
+                "weather": "sunny",
+                "temperature": 22,
+                "seed": 1,
+            },
+        )
+    assert observe(clock.runtime, clock.now, [], {})
+    assert not calls
+
+
+@pytest.mark.parametrize("state", ["rainy", "snowy", "unavailable", "fog"])
+async def test_bad_or_unknown_weather_calls_everybody_in(hass, monkeypatch, state):
+    clock = Clock(hass, monkeypatch)
+    clock.until_out()
+    hass.states.async_set(WEATHER, state, {"temperature": 20})
+    assert clock.run(MOVEMENT_SECONDS) == [set()]
+    assert not any(clock.run(1800))
+    # A dry spell must last before anybody goes out again.
+    hass.states.async_set(WEATHER, "sunny", {"temperature": 20})
+    assert not any(clock.run(yard.SETTLE_SECONDS))
+
+
+@pytest.mark.parametrize("degrees", [2, 33])
+async def test_cold_and_heat_keep_everybody_in(hass, monkeypatch, degrees):
+    clock = Clock(hass, monkeypatch)
+    hass.states.async_set(WEATHER, "sunny", {"temperature": degrees})
+    assert not any(clock.run(3 * 3600))
+
+
+async def test_night_keeps_everybody_in_and_brings_them_back(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch, at(17, 0))
+    clock.until_out()
+    assert not any(clock.run(2 * 3600)[int(3600 // MOVEMENT_SECONDS) :])
+
+
+async def test_a_home_without_any_weather_uses_the_yard_by_day(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch, weather=None)
+    assert clock.until_out()
+
+
+async def test_urgent_need_a_warning_and_a_removed_yard_end_a_visit(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch)
+    who = clock.until_out()
+    clock.home.residents[who].hunger = 5
+    assert who not in clock.run(MOVEMENT_SECONDS, rested=False)[0]
+    who = clock.until_out()
+    clock.runtime.notice_state["hazards"]["binary_sensor.smoke"] = {}
+    assert clock.run(MOVEMENT_SECONDS) == [set()]
+    clock.runtime.notice_state["hazards"].clear()
+    who = clock.until_out()
+    clock.home.remove_space(clock.out)
+    assert not clock.runtime._yard_guests(clock.now)
+    assert clock.plans()[who]["current_room_id"] != clock.out
+
+
+async def test_props_and_events_stay_out_of_the_yard():
+    home = Apartment.starter()
+    out = add_yard(home)
+    home.furniture["mat"] = Furniture("mat", out, "pyeongsang", 50, 50)
+    assert "mat" not in [item.id for item in home.floor_items()]
+
+
+async def test_reading_after_a_tick_sends_nobody_else_out(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch)
+    for name in ("Bori", "Kong", "Dal"):
+        clock.home.add_resident(name, "cat", ROOM_ID)
+    for _ in range(200):
+        clock.run(MOVEMENT_SECONDS)
+        visits = dict(clock.runtime._yard_visits)
+        clock.runtime.snapshot(clock.now)
+        assert clock.runtime._yard_visits == visits

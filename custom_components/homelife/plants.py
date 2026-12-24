@@ -45,7 +45,7 @@ def linked_pots(apartment) -> frozenset[str]:
     """Pots that stand for a real plant: anything at all is linked to them."""
     return frozenset(
         item.id
-        for item in apartment.furniture.values()
+        for item in apartment.indoor_furniture()
         if item.kind == PLANT and apartment.bindings.get(f"furniture:{item.id}")
     )
 

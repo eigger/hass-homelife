@@ -19,6 +19,43 @@ export function withEventProps(room) {
   return { ...room, apartment: { ...apartment, furniture } };
 }
 
+// The yard is a space with no walls and no ceiling (see yard.py).
+export const isYard = (space) => space?.kind === "yard";
+
+// A room's own doors. A door to the yard holds nothing up, so it does not count.
+export function ownDoors(world, roomId) {
+  const yard = world.spaces.find(isYard);
+  return world.doors.filter((door) => door.rooms.includes(roomId)
+    && (!yard || yard.id === roomId || !door.rooms.includes(yard.id)));
+}
+
+// Whether two spaces meet at a wall cell (two rooms only, without the yard among them).
+export function isSharedCell(spaces, cell) {
+  if (cell.axis === "horizontal") {
+    return spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
+      && spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
+  }
+  return spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
+    && spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
+}
+
+// A door joins any two spaces; a window or outer door faces no other room.
+export function cellTakes(spaces, kind, cell) {
+  return kind === "door" ? isSharedCell(spaces, cell) : !isSharedCell(spaces.filter((s) => !isYard(s)), cell);
+}
+
+// The home as the indoor things see it: without the yard, its doors and what stands in it.
+export function indoorWorld(world) {
+  const yard = world?.spaces?.find(isYard);
+  if (!yard) return world;
+  return {
+    ...world,
+    spaces: world.spaces.filter((space) => space !== yard),
+    doors: (world.doors ?? []).filter((door) => !door.rooms?.includes(yard.id)),
+    furniture: (world.furniture ?? []).filter((item) => item.room_id !== yard.id),
+  };
+}
+
 export function isFloorCovering(kind) {
   return kind === "rug" || kind === "runner_rug" || kind === "electric_blanket";
 }
@@ -57,6 +94,7 @@ export function furniturePlacementError(world, draft, lamp) {
   const space = world?.spaces?.find(({ id }) => id === draft.roomId);
   const size = world?.furniture_sizes?.[draft.kind];
   if (!space || (!size && draft.targetType !== "lamp")) return null;
+  if (isYard(space) && !world.yard_furniture?.includes(draft.kind)) return "furniture_not_outdoor";
   const rect = furnitureRect(space, size, draft.x, draft.y, draft.rotation);
   const minX = Math.min(rect.x - space.x, space.x + space.width - rect.x);
   const minY = Math.min(rect.y - space.y, space.y + space.height - rect.y);

@@ -1,6 +1,6 @@
 import { setAzaleaSeason } from "./mild-seats.js";
 import { excludeInterior, makeMotes } from "./season-effects.js";
-import { addInstances } from "./shared.js";
+import { addInstances, isYard } from "./shared.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { makeRoundedPlateGeo, makeSkyTexture, makeMoonPhaseTexture } from "../diorama-materials.js";
 import { YARD_Y, disposeObjectTree } from "./shared.js";
@@ -228,13 +228,19 @@ export class SceneEnvironmentMethods {
   _buildDioramaBase(spaces, balcony, entrance, minX, maxX, minY, maxY, cx, cz) {
     let entranceOutDx = 0;
     let entranceOutDz = 0;
+    // A front door onto the yard opens onto its grass: no path or mailbox out there.
+    const yard = spaces.find(isYard);
+    const rooms = yard ? spaces.filter((space) => space !== yard) : spaces;
+    const ontoYard = Boolean(yard && entrance) && (entrance.axis === "vertical"
+      ? entrance.y > yard.y && entrance.y < yard.y + yard.height && (entrance.x === yard.x || entrance.x === yard.x + yard.width)
+      : entrance.x > yard.x && entrance.x < yard.x + yard.width && (entrance.y === yard.y || entrance.y === yard.y + yard.height));
     if (entrance) {
       if (entrance.axis === "vertical") {
-        entranceOutDx = spaces.some(
+        entranceOutDx = rooms.some(
           (s) => entrance.x + 0.5 >= s.x && entrance.x + 0.5 < s.x + s.width && entrance.y >= s.y && entrance.y < s.y + s.height
         ) ? -1 : 1;
       } else {
-        entranceOutDz = spaces.some(
+        entranceOutDz = rooms.some(
           (s) => entrance.x >= s.x && entrance.x < s.x + s.width && entrance.y + 0.5 >= s.y && entrance.y + 0.5 < s.y + s.height
         ) ? -1 : 1;
       }
@@ -280,7 +286,7 @@ export class SceneEnvironmentMethods {
 
     // Stepping stones + mailbox aligned to entrance
     const puddleSpots = [];
-    if (entrance) {
+    if (entrance && !ontoYard) {
       const ex = entrance.x - cx;
       const ez = entrance.y - cz;
       const stepDx = entranceOutDx;
@@ -608,8 +614,9 @@ export class SceneEnvironmentMethods {
     this.weatherFxGroup.add(this.constellationLines);
 
     this.houseHalfSize = new THREE.Vector2();
+    this.openSky = new THREE.Vector4();
     for (const system of [this.rainSystem, this.snowNear, this.snowFar]) {
-      excludeInterior(system.material, this.houseHalfSize);
+      excludeInterior(system.material, this.houseHalfSize, this.openSky);
     }
     this.petals = makeMotes(this.weatherFxGroup, 32, this.kit.texPetal);
     this.petalsAlt = makeMotes(this.weatherFxGroup, 16, this.kit.texLeafAlt ?? this.kit.texLeaf);
