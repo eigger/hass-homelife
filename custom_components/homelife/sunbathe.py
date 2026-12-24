@@ -30,12 +30,28 @@ BODY = 0.36  # the "bask" footprint of resident-floor-spot.js
 WALL_CLEAR = 0.07 + BODY + 0.01
 DOOR_CLEAR = 0.22 + BODY + 0.02
 WALKER = 0.25  # the widest walking pet
+# One already asleep only gives way to a body that is really on it.
+HOLD_GAP = BODY + 0.09
+LYING_GAP = BODY + 0.35  # to someone lying on the floor without a bed
 REACH = 0.15  # how far past the light's edge a body still lies in it
 GRID = 0.1
 STEP = 0.25  # the grid of the screen's routes
 INSET = 0.33
 MOVES = 3
 MOVE_GAP = 600.0
+_SEATS = ("chair", "armchair", "sofa", "dining_table", "tea_table")
+_SITTING = (
+    "sit",
+    "read",
+    "tv",
+    "watch_game",
+    "pet_watch_tv",
+    "snack",
+    "drink",
+    "coffee",
+    "hot_rest",
+    "tired_rest",
+)
 _INWARD = {"north": (0, 1), "south": (0, -1), "east": (-1, 0), "west": (1, 0)}
 _BUSY = (
     "social_peer_id",
@@ -183,6 +199,17 @@ def _walkable(space, blocks, doors, body=None) -> list[set]:
     return reached
 
 
+def _on_the_furniture(view) -> bool:
+    """Whether the screen draws this one on a seat or bed (characters.js)."""
+    kind, activity = view.get("furniture_kind"), view["activity"]
+    return bool(view.get("furniture_id")) and (
+        kind in _SEATS
+        and activity in _SITTING
+        or kind in ("bed", "sofa")
+        and activity in ("sleep", "nap")
+    )
+
+
 class SunbatheMixin:
     """Move where a napping or resting pet is shown into the sun."""
 
@@ -252,7 +279,7 @@ class SunbatheMixin:
         fits = self._fits(plan, plans, space)
         return next((p for p in points if dist(p, (px, py)) <= reach and fits(p)), None)
 
-    def _fits(self, plan, plans, space):
+    def _fits(self, plan, plans, space, *, held: bool = False):
         """Whether the whole body may lie at a point of the room and be walked to."""
         blocks = _blocks(self.apartment, space, self._placed_lamp())
         doors = door_points(self.apartment, space)
@@ -264,7 +291,7 @@ class SunbatheMixin:
 
         def fits(point) -> bool:
             nonlocal before
-            if not self._lies_clear(plan, plans, space, point, blocks, doors):
+            if not self._lies_clear(plan, plans, space, point, blocks, doors, held):
                 return False
             if not doors:
                 return True
@@ -290,7 +317,7 @@ class SunbatheMixin:
             for b in range(a + 1, len(before))
         )
 
-    def _lies_clear(self, plan, plans, space, point, blocks, doors) -> bool:
+    def _lies_clear(self, plan, plans, space, point, blocks, doors, held) -> bool:
         x, y = point
         if not (
             WALL_CLEAR <= x <= space.width - WALL_CLEAR
@@ -304,18 +331,24 @@ class SunbatheMixin:
         for other in plans:
             if other["id"] == plan["id"] or other["current_room_id"] != space.id:
                 continue
+            # One on a seat is drawn on the furniture, which is kept clear of anyway.
+            if _on_the_furniture(other):
+                continue
             # Someone lying on the floor without a bed reaches much further.
             lying = (
                 other["kind"] not in PET_KINDS
                 and other["activity"] in ("sleep", "nap", "tired_rest")
                 and not other.get("furniture_id")
             )
-            size = 0.7 if lying else 0.25
             there = (
                 other["x"] * space.width / 100,
                 other["y"] * space.height / 100,
             )
-            if dist(point, there) < BODY + size + 0.1:
+            if held:
+                apart = LYING_GAP if lying else HOLD_GAP
+            else:
+                apart = BODY + (0.7 if lying else 0.25) + 0.1
+            if dist(point, there) < apart:
                 return False
         return True
 
@@ -338,70 +371,132 @@ class SunbatheMixin:
 
     @callback
     def _show_sun_naps(self, plans: list[dict[str, Any]], now: float) -> None:
-        """Lay the pets that nap or rest into the sun, in the views about to be shown."""
-        kept: dict[str, dict[str, Any]] = {}
+        """Lay the pets that nap or rest into the sun, in the views about to be shown.
+
+        Those already lying keep their places first, so that nobody who starts a nap
+        is given a sleeper's spot; only then are new spots chosen.
+        """
         napping = sorted(
             (i for i, plan in enumerate(plans) if self._may_sunbathe(plan, now)),
             key=lambda i: plans[i]["id"],
         )
+        naps: dict[int, dict[str, Any]] = {}
+        for index in napping:
+            plan = plans[index]
+            nap = self._sun_naps.get(plan["id"])
+            if (
+                nap
+                and nap["room"] == plan["current_room_id"]
+                and nap["room"] in self.apartment.spaces
+            ):
+                naps[index] = nap
+        # Where everybody is shown: the sleepers at their places, the others as planned.
+        seen = list(plans)
+        holding = [index for index, nap in naps.items() if nap["at"]]
+        for index in holding:
+            seen[index] = self._lain_at(plans[index], naps[index]["at"])
+        moving = set(napping) - set(holding)
+        for index in holding:
+            space = self.apartment.spaces[naps[index]["room"]]
+            # Those still to be given a place are not in anybody's way yet.
+            others = [plan for i, plan in enumerate(seen) if i not in moving]
+            fits = self._fits(plans[index], others, space, held=True)
+            if not fits(naps[index]["at"]):
+                naps[index] = {**naps[index], "at": None}
+                seen[index] = plans[index]
         if napping:
             light = self._sun_light(now)
             busy_rooms = {scene.room for scene in self.events.active}
+        lights: dict[int, tuple] = {}
         for index in napping:
             plan = plans[index]
             space = self.apartment.spaces.get(plan["current_room_id"])
             if not space:
                 continue
-            nap = self._sun_naps.get(plan["id"])
-            if nap and nap["room"] != space.id:
-                nap = None
+            nap = naps.get(index)
             patches = self._sun_patches(space, light, now)
-            lit = (
-                nap
-                and nap["at"]
-                and next(
+            if nap and nap["at"]:
+                lit = next(
                     (p for p in patches if dist(nap["at"], p[:2]) <= p[2] + REACH), None
                 )
-            )
-            if nap and nap["at"] and not self._fits(plan, plans, space)(nap["at"]):
-                # Something or someone is there now.
-                nap, lit = {**nap, "at": None}, None
-            if (
-                not lit
-                and space.id not in busy_rooms
-                and (
-                    not nap
-                    or nap["moves"] < MOVES
-                    and (not nap["at"] or now - nap["moved_at"] >= MOVE_GAP)
-                )
+                if lit:
+                    lights[index] = lit
+                    continue
+            # A move, also one out of somebody's way, waits out the gap: until then
+            # one who had to get up is shown where the plan has them.
+            if space.id in busy_rooms or (
+                nap and (nap["moves"] >= MOVES or now - nap["moved_at"] < MOVE_GAP)
             ):
-                for patch in patches:
-                    if point := self._sun_spot(plan, plans, space, patch):
-                        lit = patch
-                        nap = {
-                            "room": space.id,
-                            "at": point,
-                            "yaw": round(atan2(*_INWARD[patch[3]]), 4),
-                            "moves": nap["moves"] + 1 if nap else 0,
-                            "moved_at": now,
-                        }
-                        break
-            if not nap:
                 continue
-            # Also without a spot, so that the moves of this run stay counted.
-            kept[plan["id"]] = nap
+            for patch in patches:
+                if point := self._sun_spot(plan, seen, space, patch):
+                    lights[index] = patch
+                    naps[index] = {
+                        "room": space.id,
+                        "at": point,
+                        "yaw": round(atan2(*_INWARD[patch[3]]), 4),
+                        "moves": nap["moves"] + 1 if nap else 0,
+                        "moved_at": now,
+                    }
+                    seen[index] = self._lain_at(plan, point)
+                    break
+        # One who got no place and is planned right on a sleeper goes beside them.
+        for index in napping:
+            plan = plans[index]
+            space = self.apartment.spaces.get(plan["current_room_id"])
+            if naps.get(index, {}).get("at") or not space:
+                continue
+            if any(
+                nap["at"]
+                and nap["room"] == space.id
+                and dist(nap["at"], self._where(seen[index], space)) < HOLD_GAP
+                for nap in naps.values()
+            ) and (point := self._aside(seen[index], seen, space)):
+                plans[index] = seen[index] = self._lain_at(plan, point)
+        # With no room beside them, or somebody else standing on one, a sleeper gets up.
+        for index, nap in naps.items():
             if not nap["at"]:
                 continue
+            space = self.apartment.spaces[nap["room"]]
+            others = [seen[i] for i in range(len(plans)) if i != index]
+            if not self._fits(plans[index], others, space, held=True)(nap["at"]):
+                naps[index] = {**nap, "at": None}
+                lights.pop(index, None)
+        # Also those without a place, so that the moves of this run stay counted.
+        self._sun_naps = {plans[index]["id"]: nap for index, nap in naps.items()}
+        for index, nap in naps.items():
+            if not nap["at"]:
+                continue
+            plan, lit = plans[index], lights.get(index)
             spot: dict[str, Any] = {"yaw": nap["yaw"], "lit": bool(lit)}
             if lit:
                 spot["light"] = [round(value, 3) for value in lit[:3]]
-            shown = {
-                **plan,
-                "x": nap["at"][0] * 100 / space.width,
-                "y": nap["at"][1] * 100 / space.height,
-                "sun_spot": spot,
-            }
+            shown = {**self._lain_at(plan, nap["at"]), "sun_spot": spot}
             if lit and plan["activity"] == "rest":
                 shown["activity"] = "pet_bask"
             plans[index] = shown
-        self._sun_naps = kept
+
+    @staticmethod
+    def _where(plan, space) -> tuple[float, float]:
+        return plan["x"] * space.width / 100, plan["y"] * space.height / 100
+
+    def _aside(self, plan, plans, space) -> tuple | None:
+        """The clear floor nearest to where a pet was planned."""
+        px, py = self._where(plan, space)
+        fits = self._fits(plan, plans, space)
+        steps = range(-15, 16)
+        points = (
+            (round(px + i * GRID, 3), round(py + j * GRID, 3))
+            for i, j in sorted(
+                product(steps, steps), key=lambda s: (s[0] ** 2 + s[1] ** 2, s)
+            )
+        )
+        return next((p for p in points if fits(p)), None)
+
+    def _lain_at(self, plan, point) -> dict[str, Any]:
+        space = self.apartment.spaces[plan["current_room_id"]]
+        return {
+            **plan,
+            "x": point[0] * 100 / space.width,
+            "y": point[1] * 100 / space.height,
+        }

@@ -610,7 +610,8 @@ export class SceneCharacterMethods {
           keep: existing?.floorSpot?.shape === resting && existing.floorSpot.sun === sunKey ? existing.floorSpot : null,
           // Facing into the room, with the wall behind.
           yaws: (x, y) => [member.sun_spot?.yaw ?? (Math.hypot(centre.x - x, centre.y - y) > 0.3 ? Math.atan2(centre.x - x, centre.y - y) : 0)],
-          peers: destinations(this, pending, change.id), bodies: floorPeers(),
+          // The server keeps a sunbather clear of others: only walls and furniture move one here.
+          peers: member.sun_spot ? [] : destinations(this, pending, change.id), bodies: member.sun_spot ? [] : floorPeers(),
         });
         if (spot) spot = { ...spot, shape: resting, sun: sunKey };
       }
@@ -773,7 +774,8 @@ export class SceneCharacterMethods {
       // A newly occupied fixed seat can displace a floor target even when
       // the other resident's server plan did not change.
       const displaced = anchor ? claims.filter(peer => !peer.fixed && crossesResident(goal, goal, peer, radius)) : [];
-      const reserved = claims.filter(peer => !displaced.includes(peer));
+      // Nor does someone standing close by keep a sunbather off the place the server holds.
+      const reserved = claims.filter(peer => !displaced.includes(peer) && !(member.sun_spot && crossesResident(goal, goal, peer, radius)));
       // The pot being looked at is not in one's way while walking up to it.
       const lookedAt = bodySpot && furniture?.kind === "plant" ? furniture.id : undefined;
       const routeOptions = { radius, goalFurnitureId: wantedFurniture ?? lookedAt, approach, strictApproach: Boolean(enteringBooth), lamp: room.lamp };

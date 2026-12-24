@@ -289,3 +289,70 @@ def test_the_patch_matches_the_drawn_one():
     assert round(y, 3) == 0.737
     assert round(radius, 3) == 0.55
     assert not window_patches(Space, [Window], sun_direction(35, 0, "south"))
+
+
+def person(runtime, view, offset):
+    """Someone standing ``offset`` units to the side of where a pet is shown."""
+    space = runtime.apartment.spaces["home"]
+    return {
+        **napping(runtime),
+        "id": "p",
+        "kind": "person_casual",
+        "activity": "window",
+        "x": view["x"] + offset * 100 / space.width,
+        "y": view["y"],
+    }
+
+
+async def test_a_newcomer_does_not_take_a_sleepers_spot(hass, entry, clock):
+    runtime = entry.runtime_data
+    pet(runtime, "b")
+    bare(runtime)
+    window(runtime)
+    sun(hass)
+    first = shown(runtime, napping(runtime, "b"))
+    pet(runtime, "a", "dog")  # comes first by ID
+    later(clock, 55)
+    plans = [napping(runtime, "a"), napping(runtime, "b")]
+    # Even one planned right on the sleeper is the one to go elsewhere.
+    plans[0].update(x=first["x"], y=first["y"])
+    runtime._show_sun_naps(plans, now())
+    assert (plans[1]["x"], plans[1]["y"]) == (first["x"], first["y"])
+    assert dist(spot(runtime, plans[0]), spot(runtime, plans[1])) >= 0.45
+
+
+async def test_someone_near_does_not_wake_a_sleeper(hass, entry, clock):
+    runtime = entry.runtime_data
+    ready(hass, runtime)
+    first = shown(runtime)
+    for offset in (0.5, 0.6, 0.7):
+        later(clock, 55)
+        view = shown(runtime, napping(runtime), person(runtime, first, offset))
+        assert (view["x"], view["y"]) == (first["x"], first["y"]), offset
+
+
+async def test_one_on_a_seat_does_not_wake_a_sleeper(hass, entry, clock):
+    runtime = entry.runtime_data
+    ready(hass, runtime)
+    first = shown(runtime)
+    seated = {
+        **person(runtime, first, 0.1),
+        "furniture_id": "c",
+        "furniture_kind": "chair",
+        "activity": "sit",
+    }
+    assert shown(runtime, napping(runtime), seated)["y"] == first["y"]
+
+
+async def test_one_who_had_to_get_up_waits_before_moving_again(hass, entry, clock):
+    runtime = entry.runtime_data
+    ready(hass, runtime)
+    first = shown(runtime)
+    later(clock, 55)
+    on_top = person(runtime, first, 0.1)
+    assert shown(runtime, napping(runtime), on_top) == napping(runtime)
+    for _ in range(int(MOVE_GAP // 55) - 2):
+        later(clock, 55)
+        assert shown(runtime) == napping(runtime)
+    later(clock, 3 * 55)
+    assert shown(runtime)["sun_spot"]["lit"]
