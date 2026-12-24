@@ -69,7 +69,7 @@ from .direct_play import throw_site
 from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
-from .plants import PLANT, linked_pots
+from .plants import PLANT, SOIL_KINDS, linked_pots
 from .resident_spacing import separate_targets
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
@@ -2285,6 +2285,18 @@ class SnapshotMixin(YardMixin):
                 )
                 break
 
+    def _start_project(self, member, drawn, room_id, now):
+        goal = creativity.start(member, drawn)
+        self._log_journal(
+            now,
+            resident_id=member.id,
+            resident_name=member.name,
+            room_id=room_id,
+            event="resident_project_started",
+            detail=goal.kind,
+        )
+        return goal
+
     def _project_places(self, room_id, room_items, member):
         """Desks of this room, then planters and stoves here before other rooms."""
         desks = [i for i in room_items if i.kind == "desk"]
@@ -4449,10 +4461,18 @@ class SnapshotMixin(YardMixin):
                             i.kind
                             for i in places
                             if not seats.full(i, member.id) and usable(i.room_id)
-                        },
+                        }
+                        # A garden in the yard is chosen here and worked on there.
+                        | (
+                            {"planter_box"}
+                            if self._yard_garden_open(member, now)
+                            else set()
+                        ),
                         season=self._season(now)[0],
                         weather=weather if room_windows else None,
                     )
+                    if drawn and creativity.outdoors(self.apartment, drawn.kind):
+                        goal = self._start_project(member, drawn, current_room_id, now)
                 project = goal or drawn
                 kinds = (
                     creativity.TASKS[project.kind].furniture if project else ("desk",)
@@ -4478,7 +4498,15 @@ class SnapshotMixin(YardMixin):
                     if spot
                     else not (elsewhere and desks) and not usable(current_room_id)
                 )
-                if dark:
+                waiting = (
+                    not desks
+                    and project is not None
+                    and creativity.outdoors(self.apartment, project.kind)
+                )
+                if waiting:
+                    # No lamp indoors would help it.
+                    pause = "yard"
+                elif dark:
                     pause = "dark"
                 elif not spot:
                     if desks:
@@ -4503,10 +4531,11 @@ class SnapshotMixin(YardMixin):
                 update_plan
                 and goal
                 and not recital
-                and (pause == "dark" or activity == "create")
+                and (pause in ("dark", "yard") or activity == "create")
             ):
-                # Held by darkness for a day, a garden or kitchen goal is given up.
-                if creativity.shade(member, now, pause == "dark"):
+                # Held by darkness, or by a yard nobody goes to, for a day, a garden
+                # or kitchen goal is given up.
+                if creativity.shade(member, now, pause in ("dark", "yard")):
                     self._world_dirty = True
                 if member.creative.goal is None:
                     goal, working = None, False
@@ -5214,18 +5243,11 @@ class SnapshotMixin(YardMixin):
                 old_skill = member.creative.skill[goal.field] if goal else None
                 if activity == "create" and not recital:
                     if not goal:
-                        goal = (
-                            creativity.start(member, drawn)
-                            if drawn
-                            else creativity.choose(self.apartment, member, now)
-                        )
-                        self._log_journal(
+                        goal = self._start_project(
+                            member,
+                            drawn or creativity.draw(self.apartment, member, now),
+                            current_room_id,
                             now,
-                            resident_id=member.id,
-                            resident_name=member.name,
-                            room_id=current_room_id,
-                            event="resident_project_started",
-                            detail=goal.kind,
                         )
                     before_work = (goal.since_us, goal.desk)
                     creativity.commit(
@@ -6597,7 +6619,11 @@ class SnapshotMixin(YardMixin):
                     memo_notes=memo.note_count(count),
                 )
             item_id = key.removeprefix("furniture:")
-            if (pot := self.apartment.furniture.get(item_id)) and pot.kind == PLANT:
+            yard = self.apartment.yard
+            if (pot := self.apartment.furniture.get(item_id)) and (
+                pot.kind == PLANT
+                or (pot.kind in SOIL_KINDS and yard and pot.room_id == yard.id)
+            ):
                 enriched_bindings[key].update(
                     soil_stage=self._soil_stage(item_id, now),
                     soil_threshold=self._soil_threshold(item_id),

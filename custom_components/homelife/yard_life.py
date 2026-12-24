@@ -4,7 +4,12 @@ A visit (``yard.py``) may carry one task: the pyeongsang, the hammock, the azale
 jars, a plant or a planter. It uses the indoor rules for season, hours, steps and once
 a day, and it is only shown: no indoor plan knows of it. What is held once a day is
 left to the indoor piece whenever the home still has one of that kind indoors, so the
-two never add up. Nothing here is saved.
+two never add up. Nothing of that is saved.
+
+A gardening project (``creativity.py``) is the exception: in a home whose only planters
+stand in the yard, it is worked on there, visit by visit, and its progress is saved with
+the goal as always. A plant or planter with a real sensor is looked at by somebody who
+is out there already (HA-07); it never calls anybody out.
 
 A stray visit (STRAY-01) comes over to the yard while somebody is out there.
 """
@@ -16,9 +21,10 @@ from typing import Any
 
 from homeassistant.util import dt as dt_util
 
-from . import comforts, feelings, jangdok, pyeongsang
+from . import comforts, creativity, feelings, jangdok, pyeongsang
 from .activity import MOVEMENT_SECONDS
 from .const import PET_KINDS
+from .plants import CHECK, CHEER
 from .routine import connected
 
 # Held once a day, the first that can be held. Each is (event, whether one may alone).
@@ -30,6 +36,11 @@ YARD_EVENTS = (
 PLANT_STEPS = {"plant": ("water_plant",), "planter_box": ("sow", "water", "harvest")}
 RESTING = pyeongsang.RESTFUL | comforts.RESTFUL | {jangdok.CHECK, jangdok.COVER}
 WATCH_STRAY = "watch_stray"
+# Plan ticks a visit for a gardening project lasts, unless something ends it before.
+GARDEN_SLOTS = 12
+# When somebody may take up a garden project that has to wait for the yard: early
+# enough that the first visit can still be made the same day.
+GARDEN_HOURS = range(9, 15)
 # How far from the cat somebody sits, in room units, by how familiar it is.
 CAT_DISTANCE = (1.2, 0.9, 0.6)
 
@@ -80,6 +91,7 @@ class YardLifeMixin:
         visit = self._yard_visits[member.id]
         if not (
             self._start_yard_event(member, visit, yard, now, slot, room, busy)
+            or self._start_yard_garden(member, visit, yard, now, slot)
             or self._start_yard_jars(member, visit, yard, now, slot)
         ):
             self._start_yard_tending(member, visit, yard, now, slot)
@@ -157,6 +169,125 @@ class YardLifeMixin:
             return True
         return False
 
+    def _growing_in(self, apart_from: str | None = None) -> set[str | None]:
+        """Where the unfinished projects of the residents stand."""
+        return {
+            other.creative.goal.desk
+            for who, other in self.apartment.residents.items()
+            if other.creative.goal and who != apart_from
+        }
+
+    def _yard_garden_open(self, member, now: float) -> bool:
+        """Whether this resident could take up a project in the yard's garden today."""
+        return bool(
+            self._yard_settled(now)
+            and self._yard_local(now).hour in GARDEN_HOURS
+            and not member.outing
+            and creativity.outdoors(self.apartment, "sprouts")
+        )
+
+    def _start_yard_garden(self, member, visit, yard, now, slot) -> bool:
+        """Go on with a gardening project that has no place indoors."""
+        goal = member.creative.goal
+        if (
+            not goal
+            or goal.field != "gardening"
+            or not creativity.outdoors(self.apartment, goal.kind)
+        ):
+            return False
+        taken = self._yard_taken() - {visit["seat"]}
+        free = [
+            item.id
+            for item in self._yard_pieces(yard.id, "planter_box")
+            if item.id not in taken
+            and not self.apartment.bindings.get(f"furniture:{item.id}")
+        ]
+        if not free:
+            return False
+        # One's own crop, else a planter nobody else's crop is growing in.
+        growing = self._growing_in(member.id)
+        planter = (
+            goal.desk
+            if goal.desk in free
+            else next((one for one in free if one not in growing), free[0])
+        )
+        self._give_yard_chore(member, visit, planter, slot, ())
+        visit["task"]["goal"] = goal.id
+        visit["until"] = slot + GARDEN_SLOTS
+        creativity.shade(member, now, False)
+        self._work_yard_garden(member.id, now)
+        self._world_dirty = True
+        return True
+
+    def _work_yard_garden(self, who: str, now: float, stop: bool = False) -> None:
+        """Settle the time spent on a project out here, and go on unless told to stop."""
+        task = self._yard_visits[who]["task"]
+        member = self.apartment.residents.get(who)
+        goal = member.creative.goal if member else None
+        if not goal or goal.id != task["goal"]:
+            self._yard_visits[who]["task"] = None
+            return
+        yard = self.apartment.yard
+        item = self.apartment.furniture.get(task["item"])
+        here = bool(yard and item and item.room_id == yard.id)
+        old_skill = member.creative.skill[goal.field]
+        creativity.commit(
+            self.apartment,
+            member,
+            now,
+            goal.id if here and not stop else None,
+            task["item"],
+            reason="yard",
+        )
+        if goal.since_us is not None and member.creative.goal is goal:
+            return
+        self._yard_visits[who]["task"] = None
+        self._world_dirty = True
+        if row := self.apartment.pantry.get(goal.id):
+            self._record_produce(row, self._yard_visits[who]["yard"], old_skill, now)
+
+    def _stop_yard_garden(self, who: str, now: float) -> None:
+        """Put a project down, keeping what was done of it."""
+        if "goal" in (self._yard_visits[who].get("task") or {}):
+            self._work_yard_garden(who, now, stop=True)
+
+    def _start_yard_looks(self, yard, now: float, slot: int) -> None:
+        """Let somebody already out look at a real plant that has something to say."""
+        for item_id in self._plant_sensors:
+            item = self.apartment.furniture.get(item_id)
+            if (
+                not item
+                or item.room_id != yard.id
+                or item_id in self._yard_taken()
+                or not (activity := self._soil_due(item_id, now))
+            ):
+                continue
+            watching = (self._stray_yard or {}).get("who", {})
+            who = next(
+                (
+                    who
+                    for who, visit in sorted(self._yard_visits.items())
+                    if self.apartment.residents[who].kind.startswith("person_")
+                    and who not in watching
+                    and _idle(visit, slot)
+                ),
+                None,
+            )
+            if who is None:
+                return
+            self._use_soil_due(item_id, activity, now)
+            visit = self._yard_visits[who]
+            seat = visit["seat"]
+            self._give_yard_chore(
+                self.apartment.residents[who], visit, item_id, slot, (activity,)
+            )
+            # Back to the same seat afterwards. A sensor may report at any moment, so
+            # this is timed by the clock and not by the tick it began in.
+            visit["seat"] = seat
+            visit["task"]["ends"] = now + MOVEMENT_SECONDS
+            visit["until"] = max(visit["until"], slot + 2)
+            self._wake_by(now + MOVEMENT_SECONDS)
+
     def _start_yard_jars(self, member, visit, yard, now, slot) -> bool:
         local = self._yard_local(now)
         day = local.date().toordinal()
@@ -183,10 +314,13 @@ class YardLifeMixin:
     def _start_yard_tending(self, member, visit, yard, now, slot) -> None:
         day = self._yard_local(now).date().toordinal()
         taken = self._yard_taken() - {visit["seat"]}
+        growing = self._growing_in()
         for kind, steps in PLANT_STEPS.items():
             for item in self._yard_pieces(yard.id, kind):
                 if (
                     item.id in taken
+                    # Somebody's crop is growing in it.
+                    or item.id in growing
                     or self._yard_tended.get(item.id) == day
                     # A linked pot is a real plant: nobody pretends to water it.
                     or self.apartment.bindings.get(f"furniture:{item.id}")
@@ -258,6 +392,7 @@ class YardLifeMixin:
         if member is None:
             return
         visit = self._yard_visits.setdefault(member.id, {"yard": yard.id})
+        self._stop_yard_garden(member.id, now)
         visit["until"] = slot + 1
         self._lift_lid(jar.id, slot, day, member.id, jangdok.COVER)
         self._give_yard_chore(member, visit, jar.id, slot, (jangdok.COVER,))
@@ -265,9 +400,19 @@ class YardLifeMixin:
 
     def _advance_yard_tasks(self, yard, now: float, slot: int) -> None:
         """Drop what cannot go on and note what has reached its last step."""
-        for visit in self._yard_visits.values():
+        for who, visit in self._yard_visits.items():
             task = visit.get("task")
             if not task:
+                continue
+            if "goal" in task:
+                self._work_yard_garden(who, now)
+                if not visit["task"]:
+                    # Done, or its planter is gone: not much longer out here.
+                    visit["until"] = min(visit["until"], slot + 2)
+                continue
+            if "ends" in task:
+                if now >= task["ends"]:
+                    visit["task"] = None
                 continue
             item = self.apartment.furniture.get(task["item"])
             if (
@@ -309,7 +454,26 @@ class YardLifeMixin:
         if not task:
             return {}
         index = int(now // MOVEMENT_SECONDS) - task["start"]
+        if "ends" in task:
+            index = 0 if now < task["ends"] else 1
         item = self.apartment.furniture.get(task["item"])
+        if "goal" in task:
+            goal = self.apartment.residents[who].creative.goal
+            if (
+                not item
+                or item.room_id != visit["yard"]
+                or not goal
+                or goal.id != task["goal"]
+                or goal.since_us is None
+            ):
+                return {}
+            return {
+                "activity": "create",
+                "x": item.x,
+                "y": item.y,
+                "furniture_id": item.id,
+                "furniture_kind": item.kind,
+            }
         if (
             not 0 <= index < len(task["steps"])
             or not item
@@ -332,7 +496,7 @@ class YardLifeMixin:
                 shared_peer_id=peers[0] if peers else None,
                 seat_index=task["role"],
             )
-        elif step == "water_plant":
+        elif step in ("water_plant", CHECK, CHEER):
             shown.update(activity=step, y=min(84, item.y + 14))
         else:
             shown.update(household_step=step)
@@ -403,6 +567,15 @@ class YardLifeMixin:
             if scene["id"] == stray["id"]:
                 x, y = stray["cat"]
                 scene["yard"] = {"room_id": self.apartment.yard.id, "x": x, "y": y}
+
+
+def _idle(visit, slot: int) -> bool:
+    """Whether a visitor has nothing to do, or has done it."""
+    task = visit.get("task")
+    return not task or (
+        not task.keys() & {"goal", "ends"}
+        and slot >= task["start"] + len(task["steps"])
+    )
 
 
 def _name(event) -> str:

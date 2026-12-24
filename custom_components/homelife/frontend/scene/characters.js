@@ -661,6 +661,7 @@ export class SceneCharacterMethods {
         || (["load_dishwasher", "unload_dishes"].includes(member.activity) && furniture?.kind === "dishwasher")
         || (member.activity === "unload_laundry" && furniture?.kind === "washer")
         || (member.activity === "check_mail" && furniture?.kind === "mailbox")
+        || (["check_soil", "plant_cheer"].includes(member.activity) && furniture?.kind === "planter_box")
         || (member.activity === "take_memo" && furniture?.kind === "memo_board")
         || (member.activity === "check_meter" && furniture?.kind === "energy_meter")
         || (member.activity === "pet_gather" && furniture?.kind === "pet_feeder")
