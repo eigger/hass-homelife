@@ -1192,7 +1192,7 @@ export class SceneCharacterMethods {
       }
       built.departPose = !down && !off && !backOn && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
-      built.group.position.set(initial.x - cx, built.departPose || built.arrivalPose ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
+      built.group.position.set(initial.x - cx, built.departPose || (built.arrivalPose && body) ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
       if (down) built.group.position.copy(body.position);
       built.danceOrigin = null;
       built.finalRotation = yaw;

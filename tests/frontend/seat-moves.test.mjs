@@ -6,6 +6,7 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { heightIn } from "../../custom_components/homelife/frontend/scene/character-rig.js";
+import { seatState } from "../../custom_components/homelife/frontend/scene/seat-moves.js";
 
 const FRAME = 1 / 30;
 const SIZES = { chair: [22, 22], armchair: [26, 24], sofa: [42, 24], bed: [28, 42] };
@@ -122,7 +123,7 @@ const steady = (frames, label) => {
 
 test("a change of mind at any moment of getting up or down turns the body without a jump", () => {
   for (const name of ["chair", "sofa nap", "bed"]) for (const wait of [3, 9, 15, 24]) {
-    const kind = name.split(" ")[0], { ctx, plan, trace, step, info, local } = scene(kind, 90);
+    const kind = name.split(" ")[0], { ctx, world, plan, trace, step, info, local } = scene(kind, 90);
     const there = seated(name), away = elsewhere("person_casual", [15, 80]), label = `${name} after ${wait}`;
     const frames = [];
     const some = (count) => {
@@ -138,14 +139,12 @@ test("a change of mind at any moment of getting up or down turns the body withou
     plan([there]);
     some(wait);
     // A rebuilt model carries the move on.
-    const before = new Map([...ctx.residentGroups].map(([id, old]) => [id, {
-      x: old.group.position.x + 4, y: old.group.position.z + 2, roomId: old.currentRoomId, furnitureId: old.furnitureId,
-      seat: old.seatMove ? { ...old.seatMove, off: true } : null }]));
-    plan([{ ...away, color: "#abc" }]);
+    rebuild(ctx, world, there);
     some(wait);
+    plan([away]);
     frames.push(...trace());
     steady(frames, label);
-    assert.ok(before.size && !info().seatMove && !info().arrivalPose && info().group.position.y < 0.06, label);
+    assert.ok(!info().seatMove && !info().arrivalPose && info().group.position.y < 0.06, label);
     plan([there]);
     frames.push(...trace());
     steady(frames, label);
@@ -283,6 +282,35 @@ test("someone picked half way off a seat or a step still gets down, and then hol
     assert.ok(!info().seatMove && Math.abs(at.y - 0.02) < 1e-6 && info().walk, `${name} ${wait}: stands at y ${at.y}`);
     assert.equal(ctx.advanceGettingOff(info(), FRAME, true), false);
     assert.ok(info().group.position.distanceTo(at) < 1e-9, "no walking on while picked");
+  }
+});
+
+// As `setRoom` does it: the old models are gone, and only what they reported is carried on.
+function rebuild(ctx, world, resident) {
+  const before = new Map([...ctx.residentGroups].map(([id, info]) => [id, {
+    x: info.group.position.x + 4, y: info.group.position.z + 2, roomId: info.currentRoomId,
+    furnitureId: info.walk || info.seatMove ? undefined : info.furnitureId, seat: seatState(info) }]));
+  ctx.residentRoot.clear();
+  ctx.residentGroups.clear();
+  ctx.residentVisuals.clear();
+  ctx.setResidents({ id: "a", apartment: { ...world, residents: [resident] } }, before);
+}
+
+test("a room drawn again while someone is getting onto a seat carries the move on", () => {
+  for (const who of ["person_casual", "cat"]) for (const name of ["chair", "bed"]) {
+    const activity = who === "cat" ? { activity: name === "bed" ? "nap" : "pet_watch_tv" } : {};
+    const { ctx, world, plan, step, trace, info, local } = scene(name), there = seated(name, { kind: who, ...activity });
+    plan([elsewhere(who, [15, 80])]);
+    plan([there]);
+    for (let i = 0; i < 600 && !info().arrivalPose; i++) step();
+    assert.ok(info().arrivalPose, `${who} ${name} is on the way on`);
+    for (let i = 0; i < 6; i++) step();
+    const at = local(info().group.position);
+    rebuild(ctx, world, there);
+    const moved = local(info().group.position);
+    assert.ok(Math.hypot(moved.x - at.x, moved.z - at.z) < 0.02, `${who} ${name} does not jump`);
+    trace();
+    assert.equal(info().furnitureId, "it");
   }
 });
 
