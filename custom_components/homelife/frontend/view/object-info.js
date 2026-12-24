@@ -19,6 +19,7 @@ const LINK_DOMAINS = [
   "calendar",
   "weather",
   "todo",
+  "water_heater",
 ];
 
 // The energy and pet objects take only what they read, and show it without any control.
@@ -35,6 +36,9 @@ function petText(copy, binding) {
   if (state !== "ok") return copy[state === "unavailable" ? "unavailable" : "petUnknown"];
   return copy[`${pet.kind}_${pet.status}`] ?? copy.petUnknown;
 }
+
+// Only a bathtub or shower booth takes a water heater (HA-14).
+const HEATED_KINDS = ["bathtub", "shower_booth"];
 
 function energyText(copy, kind, binding) {
   const { energy, state } = binding;
@@ -129,6 +133,10 @@ export class ViewObjectMethods {
     if (!binding) return "";
     const raw = binding.state;
     if (binding.pet) return petText(this.copy, binding);
+    if (binding.water) {
+      if (binding.state === "ok") return this.copy[`water_${binding.water.status}`];
+      return this.copy[binding.state === "unavailable" ? "unavailable" : "waterUnknown"];
+    }
     if (binding.energy) {
       const kind = "charge" in binding.energy ? "ev_charger" : "power";
       return energyText(this.copy, kind, binding);
@@ -408,6 +416,9 @@ export class ViewObjectMethods {
     this.refresh();
     try {
       let entities = isObjectMode ? await this.listEntities() : await this.listLights();
+      if (isObjectMode && !(targetType === "furniture" && HEATED_KINDS.includes(this.furniture?.kind))) {
+        entities = entities.filter((e) => (e.domain || e.entity_id.split(".")[0]) !== "water_heater");
+      }
       const only = isObjectMode && targetType === "furniture" ? SHOWN_ONLY_DOMAINS[this.furniture?.kind] : null;
       if (only) {
         entities = entities.filter((e) => only.includes(e.domain || e.entity_id.split(".")[0]));

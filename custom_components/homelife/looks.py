@@ -52,8 +52,8 @@ class LooksMixin:
         """Choose who reacts from the very plans that are shown, then show it.
 
         Nobody is picked for a look that a newer evaluation would hide. Choosers and
-        views are in order of priority: safety, plants, air, the memo board, the meter, then
-        the pets at their feeder and litter box.
+        views are in order of priority: safety, plants, air, the memo board, the meter, the pets
+        at their feeder and litter box, then a pet watching the mower.
         """
         for start in (
             self._start_looks,
@@ -62,6 +62,7 @@ class LooksMixin:
             self._start_memo_looks,
             self._start_meter_looks,
             self._start_pet_looks,
+            self._start_mower_looks,
         ):
             start(plans, now)
         views = (
@@ -71,6 +72,7 @@ class LooksMixin:
             self._memo_view,
             self._meter_view,
             self._pet_look_view,
+            self._mower_look_view,
         )
         for index, plan in enumerate(plans):
             shown = next(filter(None, (view(plan, now) for view in views)), None)
@@ -88,6 +90,7 @@ class LooksMixin:
                 self._memo_looks,
                 self._meter_looks,
                 self._pet_looks,
+                self._mower_looks,
             )
             for who, look in looks.items()
             if now < look["until"]

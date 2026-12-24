@@ -37,6 +37,7 @@ from . import (
     pet_care,
     pet_devices,
     pyeongsang,
+    water_heater,
     yutnori,
 )
 from . import (
@@ -1687,6 +1688,23 @@ class SnapshotMixin:
             if low_battery(state)
         )
 
+    def _shade_shown_open(self, item_id: str, clock: datetime) -> bool:
+        """Whether a curtain or blind object is drawn open right now."""
+        stamp = getattr(self, "_shades", {}).get(item_id)
+        if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour):
+            return stamp[1] == 7
+        return 8 <= clock.hour <= 19
+
+    def _virtual_shade(self, item) -> bool:
+        """A curtain or blind with no real cover: only the drawing opens and shuts it."""
+        return item.kind in housework.SHADES and not self.apartment.bindings.get(
+            f"furniture:{item.id}", ""
+        ).startswith("cover.")
+
+    def _window_spots(self, space, window) -> list[tuple[float, float]]:
+        """Clear floor at a window, the same spots a visiting bird is watched from."""
+        return _bird_spots(self.apartment, space, window, self._placed_lamp())
+
     @staticmethod
     def _device_activity(item, state) -> str | None:
         """The read-only reaction an item's bound entity state calls for, if any.
@@ -1697,6 +1715,9 @@ class SnapshotMixin:
         """
         # A feeder or litter box (a "vacuum" one too) only shows its own look (HA-13).
         if item.kind in pet_devices.LINK_DOMAINS:
+            return None
+        # A water heater says nothing about a bath being run (HA-14).
+        if state.domain == water_heater.DOMAIN:
             return None
         # A leak or smoke sensor on an appliance says nothing about its running.
         if state.state in NO_REAL_STATE or is_hazard(state):
@@ -4098,6 +4119,42 @@ class SnapshotMixin:
                         break
             if decision:
                 decision.choice("pet_care", activity, target_item)
+            # Warm water may turn an idle evening into a bath; nothing else is replaced.
+            record = shower_log.get(member.id)
+            day_turn = (local_day, slot_base // 2)
+            if (
+                leisure_pick
+                and reason == "leisure"
+                and member.kind.startswith("person_")
+                and activity in water_heater.IDLE
+                and (target_item is None or target_item.kind in RUG_KINDS)
+                and hour in water_heater.BATH_HOURS
+                and leisure_step is None
+                and care_step is None
+                and not event_start
+                and not (pinned or reaction or coping or climate_axis)
+                and not (urgent_sleep or urgent_food or urgent_fun)
+                and not (
+                    member.creative.goal and member.creative.goal.since_us is not None
+                )
+                and (
+                    tub := self._warm_bath(
+                        member.id,
+                        room_items,
+                        seats,
+                        now,
+                        *day_turn,
+                        bool(
+                            record
+                            and record["step"] == "dry"
+                            and record["day"] == local_day
+                        ),
+                    )
+                )
+            ):
+                activity, target_item = "bathe", tub
+                if update_plan:
+                    self._warm_baths[member.id] = day_turn
             # The booth takes an ordinary bath choice, without adding another daily
             # clock. A towel follows only a shower planned on the previous tick.
             # The first plan of a slot freezes its stage, including no stage.
@@ -6239,12 +6296,7 @@ class SnapshotMixin:
         clock = dt_util.as_local(datetime.fromtimestamp(now, UTC))
         for piece in data["furniture"]:
             if piece["kind"] in housework.SHADES:
-                stamp = getattr(self, "_shades", {}).get(piece["id"])
-                piece["shade_open"] = (
-                    stamp[1] == 7
-                    if stamp and stamp[:2] == (clock.date().toordinal(), clock.hour)
-                    else 8 <= clock.hour <= 19
-                )
+                piece["shade_open"] = self._shade_shown_open(piece["id"], clock)
             elif piece["kind"] == jangdok.JARS:
                 seen = getattr(self, "_lids_seen", None)
                 piece["lid_open"] = jangdok.is_open(
@@ -6421,6 +6473,17 @@ class SnapshotMixin:
                     enriched_bindings[key]["changed_age"] = round(
                         max(0.0, now - changed), 1
                     )
+            if domain == water_heater.DOMAIN:
+                # Only what was understood: no temperature, mode or attribute.
+                enriched_bindings[key].update(
+                    self._heater_binding(item_id, now),
+                    unit=None,
+                    device_class=None,
+                    brightness=None,
+                    rgb_color=None,
+                    current_temperature=None,
+                    temperature=None,
+                )
             if item and item.kind in SHOWN_ONLY:
                 # Only what was understood: no raw state, unit or attribute.
                 enriched_bindings[key].update(
@@ -6452,6 +6515,8 @@ class SnapshotMixin:
                     "stale": reading.valid and reading.is_stale(),
                 }
         data["bindings"] = enriched_bindings
+        if mower := self._mower_view_data(now):
+            data["mower"] = mower
         data["residents"] = self._resident_members_snapshot(now, lit_rooms)
         for item in data["residents"]:
             if dream := self._sleep_dream_view(item["id"], now):

@@ -274,6 +274,10 @@ export class SceneEnvironmentMethods {
     turf.receiveShadow = true;
     this.houseRoot.add(turf);
 
+    // What stands on the lawn, for the lawn mower to keep clear of.
+    const obstacles = [];
+    const occupy = (x, z, hw, hd = hw) => obstacles.push({ x, z, hw, hd });
+
     // Stepping stones + mailbox aligned to entrance
     const puddleSpots = [];
     if (entrance) {
@@ -292,6 +296,7 @@ export class SceneEnvironmentMethods {
         st.position.set(sx, YARD_Y + 0.015, sz);
         st.receiveShadow = true;
         this.houseRoot.add(st);
+        occupy(sx, sz, 0.23, 0.17);
         // Trim the outer stone's footprint where the path reaches the plinth edge.
         const left = Math.max(-baseW / 2, sx - 0.295);
         const right = Math.min(baseW / 2, sx + 0.295);
@@ -308,6 +313,7 @@ export class SceneEnvironmentMethods {
       const mailbox = this._addShadowBlob(this.houseRoot, 0.28, 0.28, mbX, mbZ, 0.48, YARD_Y + 0.005);
       contacts.push([mbX, mbZ, 0.23, 0.23]);
       this.entryShadows = { mailbox, contacts };
+      occupy(mbX, mbZ, 0.12);
       this._addBox(this.houseRoot, 0.08, 0.025, 0.08, mbX, YARD_Y + 0.012, mbZ, this.kit.matMetalDark);
       this._addBox(this.houseRoot, 0.055, 0.3, 0.055, mbX, YARD_Y + 0.15, mbZ, this.kit.matWoodMid);
       const mbMat = this._stdMat("#d66857", 0.72);
@@ -341,8 +347,14 @@ export class SceneEnvironmentMethods {
       const x = side * (baseW / 2 - 0.54);
       const treeZ = baseZ - (side < 0 ? 0.98 : 0.53);
       const bushZ = baseZ + baseD / 2 - 0.54;
-      if (clearOfAccess(x, treeZ)) this._addGardenTree(this.houseRoot, x, treeZ, side < 0 ? 1.33 : 1.19);
-      if (clearOfAccess(x, bushZ)) this._addGardenBush(this.houseRoot, x, bushZ, side < 0 ? 1.28 : 1.16);
+      if (clearOfAccess(x, treeZ)) {
+        this._addGardenTree(this.houseRoot, x, treeZ, side < 0 ? 1.33 : 1.19);
+        occupy(x, treeZ, 0.5);
+      }
+      if (clearOfAccess(x, bushZ)) {
+        this._addGardenBush(this.houseRoot, x, bushZ, side < 0 ? 1.28 : 1.16);
+        occupy(x, bushZ, 0.36);
+      }
     }
 
     // Low miniature timber garden fences along outer rear corners.
@@ -360,6 +372,7 @@ export class SceneEnvironmentMethods {
         }
         rails.push([fMid, YARD_Y + 0.18, rearFenceZ, span + 0.04, 0.032, 0.024]);
         rails.push([fMid, YARD_Y + 0.095, rearFenceZ, span + 0.04, 0.032, 0.024]);
+        occupy(fMid, rearFenceZ, span / 2 + 0.03, 0.03);
         this._addBox(this.snowGroup, span + 0.04, 0.022, 0.032, fMid, YARD_Y + 0.205, rearFenceZ, this.kit.matSnow);
       }
     }
@@ -387,11 +400,13 @@ export class SceneEnvironmentMethods {
       stone.position.set(sx, YARD_Y + sr * 0.4, sz);
       stone.receiveShadow = true;
       this.houseRoot.add(stone);
+      occupy(sx, sz, sr * 1.35);
     }
 
     const lanternZ = baseZ + baseD / 2 - 0.28;
     for (const lx of [-baseW / 2 + 0.92, baseW / 2 - 0.92]) {
       if (!clearOfAccess(lx, lanternZ)) continue;
+      occupy(lx, lanternZ, 0.05);
       this._addShadowBlob(this.houseRoot, 0.22, 0.22, lx, lanternZ, 0.42, YARD_Y + 0.005);
       this._addBox(this.houseRoot, 0.06, 0.025, 0.06, lx, YARD_Y + 0.012, lanternZ, this.kit.matMetalDark);
       this._addBox(this.houseRoot, 0.042, 0.2, 0.042, lx, YARD_Y + 0.12, lanternZ, this.kit.matMetalDark);
@@ -440,6 +455,9 @@ export class SceneEnvironmentMethods {
       const bz = balcony.y - cz + balcony.depth / 2;
       this._createRainSplash(bx - 0.15, 0.012, bz, 0.55);
     }
+
+    if (balcony) occupy((balMinX + balMaxX) / 2, (balMinZ + balMaxZ) / 2, (balMaxX - balMinX) / 2, (balMaxZ - balMinZ) / 2);
+    this.mowerYard = { baseW, baseD, baseZ, houseMaxZ: maxY - cz, obstacles };
 
     return { baseW, baseD, baseZ };
   }

@@ -45,6 +45,7 @@ export function liveStateSignature(room) {
     world.throw ?? null,
     world.bindings ?? null,
     world.bowls ?? null,
+    world.mower ?? null,
     (world.furniture ?? []).filter((item) => item.lid_open != null).map((item) => [item.id, item.lid_open]),
     (world.furniture ?? []).filter((item) => item.trimmed != null).map((item) => [item.id, item.trimmed]),
     (world.furniture ?? []).filter((item) => item.energy).map((item) => [item.id, item.energy]),

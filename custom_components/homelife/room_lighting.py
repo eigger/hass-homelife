@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import controls, cycles, device_reactions, media, safety
+from . import controls, cycles, device_reactions, media, safety, water_heater
 from .apartment import (
     CeilingLight,
 )
@@ -102,6 +102,11 @@ class LightingMixin:
         if entity_id is not None:
             state = self.hass.states.get(entity_id)
             if state is None or state.domain not in ENTITY_LINK_DOMAINS:
+                raise HomeAssistantError("invalid_entity")
+            item = self.apartment.furniture.get(target_id)
+            if state.domain == water_heater.DOMAIN and not (
+                target_type == "furniture" and item and item.kind in water_heater.KINDS
+            ):
                 raise HomeAssistantError("invalid_entity")
             if target_type == "furniture" and (
                 (item := self.apartment.furniture.get(target_id))
@@ -439,6 +444,7 @@ class LightingMixin:
         self._index_plants(dt_util.utcnow().timestamp())
         self._index_memos()
         self._index_pet_devices()
+        self._index_mower()
         self._index_energy(dt_util.utcnow().timestamp())
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id
@@ -481,6 +487,8 @@ class LightingMixin:
         watched = light_entities | self._bound_entities | self._room_sensor_ids
         if outside := self.request_settings.get("outdoor_pm25_entity"):
             watched = watched | {outside}
+        if mower := self._mower_entity():
+            watched = watched | {mower}
         if weather_entity:
             watched = watched | {weather_entity}
         if watched:
@@ -636,16 +644,26 @@ class LightingMixin:
                 elif old and old.state == STATE_OFF:
                     self._bell_edges[key] = (entity_id, new.last_changed.timestamp())
         if entity_id not in self._light_states:
-            if entity_id in (
-                self._watched_weather,
-                self.request_settings.get("outdoor_pm25_entity"),
-            ) or (
+            old, new = event.data["old_state"], event.data["new_state"]
+            # Of a mower only its activity is read: an attribute alone says nothing.
+            if (
                 (
-                    entity_id in self._bound_entities
-                    or entity_id in self._room_sensor_ids
+                    entity_id == self._mower_entity()
+                    and (old and old.state) != (new and new.state)
                 )
-                and _bound_state_changed(
-                    event.data["old_state"], event.data["new_state"]
+                or entity_id
+                in (
+                    self._watched_weather,
+                    self.request_settings.get("outdoor_pm25_entity"),
+                )
+                or (
+                    (
+                        entity_id in self._bound_entities
+                        or entity_id in self._room_sensor_ids
+                    )
+                    and _bound_state_changed(
+                        event.data["old_state"], event.data["new_state"]
+                    )
                 )
             ):
                 old, new = event.data["old_state"], event.data["new_state"]
