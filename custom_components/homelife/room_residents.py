@@ -1,5 +1,6 @@
 """Residents, player interaction, memories and seasons."""
 
+from collections import Counter
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -15,6 +16,7 @@ from . import (
     comforts,
     creativity,
     direct_play,
+    event_props,
     holidays,
     kimjang,
     outings,
@@ -22,7 +24,8 @@ from . import (
     together,
     yutnori,
 )
-from .const import PET_KINDS, RESIDENT_ID, ROOM_ID
+from .apartment import Furniture
+from .const import MOVEMENT_SECONDS, PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .family import refresh_returning
 from .room_relationship import add_familiarity, local_date
@@ -291,6 +294,137 @@ class ResidentsMixin:
             peer_id=dish["cook"] if other else None,
             peer_name=dish["cook_name"] if other else None,
             extra=extra,
+        )
+
+    def _prop_key(self, kind: str, now: float) -> str | None:
+        """The day a prop of this kind is wanted on, or None when none is."""
+        if not self.request_settings.get("event_props", True) or any(
+            item.kind == kind for item in self.apartment.furniture.values()
+        ):
+            return None
+        day = dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().isoformat()
+        # A step being shown keeps its prop, though it is the last one.
+        run = getattr(self, "_event_run", None)
+        if (
+            run
+            and run["mat"] == event_props.prop_id(kind)
+            and run["slot"] == int(now // MOVEMENT_SECONDS)
+        ):
+            return day
+        people = [
+            member
+            for member in self.apartment.residents.values()
+            if member.kind.startswith("person_")
+            and not self._onboarding_pinned(member)
+            and outings.at_home(member, now)
+        ]
+        pair = any(
+            connected(a, b) for n, a in enumerate(people) for b in people[n + 1 :]
+        )
+        for event in event_props.EVENTS:
+            if kind != event.MAT:
+                continue
+            key = self._event_key(event, now)
+            if key is None or self._event_done(event, key):
+                continue
+            if event in birthday.PARTIES:
+                # A party may be held alone, by whose day it is.
+                due = self._birthdays_due(event, key)
+                if any(member in people for member in due):
+                    return day
+            elif pair:
+                return day
+        return None
+
+    @callback
+    def _prune_event_props(self, now: float) -> None:
+        """Put away each prop that is no longer wanted or no longer has its spot."""
+        home = self.apartment
+        lamp = self._placed_lamp()
+        for key, item in list(home.props.items()):
+            space = home.spaces.get(item.room_id)
+            if (
+                space
+                and self._prop_key(item.kind, now) == self._prop_days.get(key)
+                and event_props.is_clear(home, lamp, space, item.kind, item.x, item.y)
+            ):
+                continue
+            del home.props[key]
+            self._prop_days.pop(key, None)
+            run = getattr(self, "_event_run", None)
+            if run and run["mat"] == key:
+                # What was under way there begins anew wherever it is held next.
+                self._event_run = None
+            self._world_dirty = True
+
+    @callback
+    def _add_event_props(self, now: float, plans: list[dict]) -> None:
+        """Lay out each prop that is due, where there is free floor for it."""
+        home = self.apartment
+        due = [
+            (kind, day)
+            for kind in event_props.KINDS
+            if event_props.prop_id(kind) not in home.props
+            and (day := self._prop_key(kind, now))
+        ]
+        if not due:
+            return
+        points: dict[str, list] = {}
+        bodies: dict[str, list] = {}
+        for scene in self.events.active:
+            if scene.kind in ("parcel", "paper", "ball"):
+                points.setdefault(scene.room, []).append(tuple(scene.offset))
+        for plan in plans:
+            if (space := home.spaces.get(plan["current_room_id"])) is not None:
+                bodies.setdefault(space.id, []).append(
+                    (plan["x"] * space.width / 100, plan["y"] * space.height / 100)
+                )
+        for kind, day in due:
+            spot = event_props.find_spot(
+                home,
+                self._placed_lamp(),
+                kind,
+                self._prop_rooms(kind, now, plans),
+                points=points,
+                bodies=bodies,
+            )
+            if spot is None:
+                continue
+            key = event_props.prop_id(kind)
+            home.props[key] = Furniture(key, spot[0], kind, *spot[1:])
+            self._prop_days[key] = day
+            self._world_dirty = True
+
+    def _prop_rooms(self, kind: str, now: float, plans: list[dict]) -> list[str]:
+        """The rooms to look for free floor in, best first."""
+        home = self.apartment
+        near = {
+            kimjang.MAT: kimjang.KIMCHI_FRIDGE,
+            christmas.GIFTS.MAT: christmas.TRIM.MAT,
+        }.get(kind)
+        beside = {i.room_id for i in home.furniture.values() if i.kind == near}
+        day = dt_util.as_local(datetime.fromtimestamp(now, UTC)).date()
+        hosts = (
+            {who.id for who in birthday.celebrants(home, birthday.SOUP, day)}
+            if kind == birthday.MAT
+            else set()
+        )
+        # Where the people are now: those who do it must meet there, or come there.
+        there = Counter(
+            plan["current_room_id"]
+            for plan in plans
+            if plan["kind"].startswith("person_")
+        )
+        theirs = {p["current_room_id"] for p in plans if p["id"] in hosts}
+        return sorted(
+            home.spaces,
+            key=lambda room: (
+                room not in beside,
+                room not in theirs,
+                -min(there[room], 2),
+                home.spaces[room].kind != "living",
+                room,
+            ),
         )
 
     def _event_key(self, event, now: float) -> int | str | None:
@@ -653,6 +787,7 @@ class ResidentsMixin:
             self.store.async_delay_save(self._storage_data, 1)
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
+            self._prune_event_props(now)
             return []
         living = {
             member_id: member
@@ -685,6 +820,7 @@ class ResidentsMixin:
         self._advance_outings(now)
         refresh_returning(self.apartment.residents.values(), now)
         self._forget_departed()
+        self._prune_event_props(now)
         if conversation_turn is None and not event_tick:
             plans = self._plan_residents(now)
         else:
@@ -697,6 +833,7 @@ class ResidentsMixin:
                 decisions=decisions,
             )
         self._commit_unloading(plans, now)
+        self._add_event_props(now, plans)
         self._observe_memories(now, plans)
         self._collect_memories(now, schedule_save=schedule_save)
         # Last, so that what happened in this tick can be dreamed of.

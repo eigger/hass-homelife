@@ -4,7 +4,7 @@ import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -122,6 +122,7 @@ export class SceneRoomMethods {
       this._lastRoom = null;
       return;
     }
+    room = withEventProps(room);
     this._lastRoom = room;
     const world = quietHazards(room.apartment);
     const spaces = world.spaces;
@@ -640,9 +641,11 @@ export class SceneRoomMethods {
             -targetD / 2 + 0.013, this.kit.matMetalDark);
         }
         const pick = { type: "furniture", id: item.id, roomId: item.room_id, kind: item.kind };
-        this._tagPick(group, pick);
-        this._tagPick(hitPad, pick);
-        this.pickFurnitureTargets.push(group, hitPad);
+        if (!item.temporary) {
+          this._tagPick(group, pick);
+          this._tagPick(hitPad, pick);
+          this.pickFurnitureTargets.push(group, hitPad);
+        }
         if (group.userData.liveTarget) {
           this.furnitureLiveTargets.set(item.id, { item, space, target: group.userData.liveTarget });
         }
@@ -966,6 +969,7 @@ export class SceneRoomMethods {
   }
 
   updateLiveState(room) {
+    room = withEventProps(room);
     this._lastRoom = room;
     const world = quietHazards(room?.apartment);
     if (!world || !this.worldOrigin) return;

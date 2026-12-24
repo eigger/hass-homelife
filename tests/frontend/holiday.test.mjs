@@ -62,7 +62,7 @@ const at = (node, point = [0, 0, 0]) => node.localToWorld(new THREE.Vector3(...p
 const mouth = (rig) => at(rig.head, rig.head.userData.contacts.mouth);
 
 test("the table is in the catalog and every step and record has its words", () => {
-  assert.ok(OBJECT_CATEGORIES.props.includes("holiday_table"));
+  assert.ok(!Object.values(OBJECT_CATEGORIES).flat().includes("holiday_table"), "it comes out by itself");
   assert.ok(CATALOG.includes("  holiday_table: '<"));
   const has = (key) => { for (const lang of ["en", "ko"]) assert.ok(messages[lang][key], `${lang} ${key}`); };
   for (const step of STEPS) {

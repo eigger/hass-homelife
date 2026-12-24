@@ -1,7 +1,7 @@
 import { isWallMounted } from "../scene/wall-mount.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
-import { OBJECT_CATEGORIES, furnitureIcon } from "./furniture-catalog.js";
+import { OBJECT_CATEGORIES, USE_HINTS, furnitureIcon } from "./furniture-catalog.js";
 
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway"];
 
@@ -726,20 +726,25 @@ export class ViewRefreshMethods {
       const action = kind === "ceiling_light" ? "add-fixture" : category === "openings" ? "opening-kind" : "furniture-kind";
       const label = kind === "ceiling_light" ? this.copy.ceilingLight
         : category === "openings" ? this.openingName(kind) : this.furnitureName(kind);
-      return { kind, action, label };
+      return { kind, action, label, hint: USE_HINTS[kind] ? this.copy[USE_HINTS[kind]] : null };
     }));
     const list = this.find(".furniture-options");
     const sig = JSON.stringify(items);
     if (list.dataset.sig === sig) return;
     list.dataset.sig = sig;
     list.replaceChildren(
-      ...items.map(({ kind, action, label }) => {
+      ...items.map(({ kind, action, label, hint }) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "furniture-option";
         button.dataset.dioramaAction = action;
         button.dataset.kind = kind;
         button.append(furnitureIcon(kind), document.createTextNode(label));
+        if (hint) {
+          const note = document.createElement("small");
+          note.textContent = hint;
+          button.append(note);
+        }
         return button;
       }),
     );

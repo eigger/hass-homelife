@@ -1100,10 +1100,13 @@ async def test_request_settings_commands(hass, entry, hass_ws_client):
         "outdoor_pm25_entity": None,
         "room_occupancy": False,
         "welcome_home": False,
+        "event_props": True,
         "climate_min": 18.0,
         "climate_max": 26.0,
         "lawn_mower_entity": None,
     }
+    off = await _command(client, "set_request_settings", event_props=False)
+    assert off["success"] and not entry.runtime_data.request_settings["event_props"]
     assert (await _command(client, "set_request_settings", presence_entity=None))[
         "success"
     ]

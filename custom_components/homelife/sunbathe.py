@@ -116,7 +116,7 @@ def window_patches(space, windows, light) -> list[tuple]:
 def _blocks(home, space, lamp) -> list[tuple]:
     """Standing furniture as (x, y, half width, half depth) in room units."""
     blocks = []
-    for item in (*home.furniture.values(), lamp):
+    for item in (*home.floor_items(), lamp):
         if (
             not item
             or item.room_id != space.id

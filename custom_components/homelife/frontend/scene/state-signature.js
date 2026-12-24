@@ -17,6 +17,7 @@ export function structureSignature(room) {
     world.openings,
     // A lid is moved, a tree trimmed and a meter read on the model, without building the room again.
     (world.furniture ?? []).map(({ lid_open, trimmed, energy, ...item }) => item),
+    world.event_props ?? null,
     world.furniture_sizes,
     world.rotations,
     (world.lights ?? []).map((light) => [light.id, light.room_id, light.x, light.y]),

@@ -113,6 +113,7 @@ def default_settings() -> dict[str, Any]:
         "lawn_mower_entity": None,
         "room_occupancy": False,
         "welcome_home": False,
+        "event_props": True,
         "climate_min": DEFAULT_CLIMATE_MIN,
         "climate_max": DEFAULT_CLIMATE_MAX,
     }
@@ -137,6 +138,7 @@ def clean_settings(raw: Any) -> dict[str, Any]:
         settings["daily_limit"] = max(0, min(MAX_DAILY_LIMIT, limit))
     settings["room_occupancy"] = source.get("room_occupancy") is True
     settings["welcome_home"] = source.get("welcome_home") is True
+    settings["event_props"] = source.get("event_props") is not False
     entity = source.get("presence_entity")
     if isinstance(entity, str) and entity.partition(".")[0] in PRESENCE_DOMAINS:
         settings["presence_entity"] = entity

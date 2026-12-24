@@ -67,7 +67,8 @@ const held = (rig) => rig.prop.userData.christmas.thing;
 test("both are in the catalog and every step and record has its words", () => {
   const has = (key) => { for (const lang of ["en", "ko"]) assert.ok(messages[lang][key], `${lang} ${key}`); };
   for (const kind of ["christmas_tree", "gift_boxes"]) {
-    assert.ok(OBJECT_CATEGORIES.props.includes(kind) && CATALOG.includes(`  ${kind}: '<`));
+    assert.equal(OBJECT_CATEGORIES.props.includes(kind), kind === "christmas_tree");
+    assert.ok(CATALOG.includes(`  ${kind}: '<`));
     has(`furniture_${kind}`);
   }
   for (const step of STEPS) {

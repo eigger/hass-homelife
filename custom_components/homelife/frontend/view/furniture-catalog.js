@@ -8,8 +8,19 @@ export const OBJECT_CATEGORIES = {
     "tv", "fridge", "kitchen_counter", "induction", "rice_cooker", "kimchi_fridge", "oven", "toaster", "microwave", "air_conditioner", "wall_air_conditioner",
     "air_purifier", "humidifier", "fan", "circulator", "heater", "thermostat", "electric_blanket", "charging_station", "robot_vacuum", "thermometer", "washer", "dryer", "dishwasher", "ice_cream_freezer", "blender", "food_waste_bin", "water_purifier", "doorbell", "mailbox", "wall_calendar", "memo_board", "energy_meter", "solar_panel", "ev_charger", "alarm_clock", "umbrella_stand", "battery_box", "smart_panel", "bathtub", "washbasin", "shower_booth", "toilet", "coffee_machine",
   ],
-  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "kimjang_mat", "pyeongsang", "holiday_table", "yut_mat", "floor_table", "dol_table", "christmas_tree", "gift_boxes", "ondol_nook", "fireplace", "azalea_pot", "hammock", "play_tent", "photo_frame", "tiger_plush", "teddy_bear", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
+  props: ["fruit_basket", "plant", "rug", "runner_rug", "pet_bowl", "pet_bed", "dog_cushion", "cat_wand", "scratching_post", "cardboard_box", "dog_chew", "pet_feeder", "pet_brush", "litter_box", "leash_stand", "dumbbells", "pyeongsang", "floor_table", "christmas_tree", "ondol_nook", "fireplace", "azalea_pot", "hammock", "play_tent", "photo_frame", "tiger_plush", "teddy_bear", "jangdokdae", "exercise_mat", "treadmill", "vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds", "shoe_cabinet", "trash_bin", "cleaning_cabinet", "ironing_board", "storage_box", "turntable", "comic_shelf", "telescope", "sewing_machine", "camera", "photo_booth", "dartboard", "karaoke", "headphone_stand", "piano", "guitar", "easel", "aquarium", "planter_box", "cat_tree", "pet_ball"],
   openings: ["window", "patio_door", "entry_door", "door"],
+};
+
+// When the seasonal ones are used, by the string key; matches comforts.py, pyeongsang.py and christmas.py.
+export const USE_HINTS = {
+  pyeongsang: "useSummerDay",
+  hammock: "useSpringSummerDay",
+  azalea_pot: "useSpringDay",
+  ondol_nook: "useWinterDay",
+  fireplace: "useColdEvening",
+  play_tent: "useNight",
+  christmas_tree: "useChristmasEve",
 };
 
 const OBJECT_SVG = {

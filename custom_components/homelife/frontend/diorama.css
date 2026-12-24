@@ -642,17 +642,25 @@
 .furniture-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* A hint under a name must make its row taller, not be squeezed into it. */
+  grid-auto-rows: max-content;
   gap: 8px;
   max-height: 310px;
   overflow-y: auto;
 }
 .furniture-option {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
   align-items: center;
-  gap: 8px;
-  justify-content: flex-start;
+  column-gap: 8px;
   text-align: start;
   font-size: 13px;
+}
+.furniture-option small {
+  grid-column: 2;
+  font-size: 11px;
+  opacity: 0.75;
 }
 .furniture-icon {
   flex: none;

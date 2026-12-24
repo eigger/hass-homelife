@@ -161,8 +161,10 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "kind": f.kind,
             "x": f.x,
             "y": f.y,
+            # Laid out for an event (event_props.py); not part of the saved layout.
+            **({"temporary": True} if f.id in home.props else {}),
         }
-        for f in home.furniture.values()
+        for f in home.floor_items()
     )
     window_rooms = {
         op.room_id

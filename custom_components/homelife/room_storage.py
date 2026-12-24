@@ -15,6 +15,7 @@ from homeassistant.exceptions import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import event_props
 from .apartment import Apartment
 from .const import (
     DOMAIN,
@@ -94,6 +95,7 @@ class StorageMixin:
         minimal = preset == WorldPreset.MINIMAL
         self.world_id: str | None = uuid4().hex
         self.apartment = Apartment.starter(minimal=minimal)
+        self._prop_days: dict[str, str] = {}
         self.onboarding = Onboarding(
             OnboardingStep.DONE if minimal else OnboardingStep.CONNECT
         )
@@ -224,6 +226,7 @@ class StorageMixin:
             self.lamp_position = None
         self.lamp_hidden = bool(saved.get("lamp_hidden", False))
         remount_fixtures(apartment, self._placed_lamp())
+        self._prop_days = event_props.restore(apartment, saved.get("event_props"))
         self.events = WorldEvents.restore(
             saved.get("events"), apartment, now, lamp=self._placed_lamp()
         )
@@ -321,7 +324,7 @@ class StorageMixin:
         for resident in apartment["residents"]:
             if resident["planned_activity"] in FAMILY_PLANS:
                 resident["planned_activity"] = None
-        return {
+        data = {
             "saved_at": dt_util.utcnow().timestamp(),
             "world_id": self.world_id,
             "apartment": apartment,
@@ -369,3 +372,6 @@ class StorageMixin:
             "user_rhythm": list(self.user_rhythm),
             "rhythm_date": self.rhythm_date,
         }
+        if props := event_props.dump(self.apartment, self._prop_days):
+            data["event_props"] = props
+        return data

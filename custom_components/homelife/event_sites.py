@@ -41,7 +41,7 @@ def _crosses(start, end, blocker):
 
 def clear_sites(home, space, lamp, sites, origin=None, *, desk=None, ignore=None):
     blockers = []
-    for item in (*home.furniture.values(), lamp):
+    for item in (*home.floor_items(), lamp):
         if (
             not item
             or item is ignore

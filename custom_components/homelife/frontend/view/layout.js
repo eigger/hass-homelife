@@ -404,6 +404,8 @@ export const dioramaLayout = `
           <label><span data-diorama-text="requestLawnMower"></span><select name="lawnMowerEntity"></select></label>
           <label class="room-occupancy"><input type="checkbox" name="welcomeHome"><span data-diorama-text="welcomeHome"></span></label>
           <label class="room-occupancy"><input type="checkbox" name="roomOccupancy"><span data-diorama-text="roomOccupancy"></span></label>
+          <label class="room-occupancy"><input type="checkbox" name="eventProps"><span data-diorama-text="eventProps"></span></label>
+          <p class="request-settings-help" data-diorama-text="eventPropsHelp"></p>
           <fieldset>
             <legend data-diorama-text="requestClimateBounds"></legend>
             <label><span data-diorama-text="requestClimateMin"></span><input type="number" name="climateMin" min="5" max="35" step="0.5" required></label>

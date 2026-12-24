@@ -378,6 +378,13 @@ class Apartment:
     works: dict[str, dict] = field(default_factory=dict)
     # Harvests and dishes waiting to be used (see creativity.py).
     pantry: dict[str, dict] = field(default_factory=dict)
+    # Props laid out for an event for the time being (see event_props.py). They are not
+    # furniture: not saved with the layout, not edited and not counted.
+    props: dict[str, Furniture] = field(default_factory=dict)
+
+    def floor_items(self) -> tuple[Furniture, ...]:
+        """Everything that stands in the rooms right now, temporary props included."""
+        return (*self.furniture.values(), *self.props.values())
 
     # How dry each pot may get before it shows it (HA-07); no entry means the default.
     soil_thresholds: dict[str, int] = field(default_factory=dict)
@@ -978,6 +985,7 @@ class Apartment:
             for item_id, item in self.furniture.items()
             if item.room_id != room_id
         }
+        self.props = {k: v for k, v in self.props.items() if v.room_id != room_id}
         for member in self.residents.values():
             if member.room_id == room_id:
                 member.room_id = ROOM_ID
