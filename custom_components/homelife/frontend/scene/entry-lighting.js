@@ -8,8 +8,8 @@ function buildContacts(scene, contacts) {
   }), contacts.length);
   const transform = new THREE.Object3D();
   transform.rotation.x = -Math.PI / 2;
-  contacts.forEach(([x, z, width, depth], index) => {
-    transform.position.set(x, YARD_Y + 0.002, z);
+  contacts.forEach(([x, z, width, depth, ground = YARD_Y], index) => {
+    transform.position.set(x, ground + 0.002, z);
     transform.scale.set(width, depth, 1);
     transform.updateMatrix();
     mesh.setMatrixAt(index, transform.matrix);

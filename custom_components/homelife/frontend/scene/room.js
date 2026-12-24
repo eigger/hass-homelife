@@ -4,7 +4,7 @@ import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, isYard, addInstances } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, LIGHT_DISTANCE, isSharedCell, isYard, addInstances } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -353,7 +353,9 @@ export class SceneRoomMethods {
         this._addRoundedBox(leafPivot, 0.32, 0.26, 0.058, 0.26, 0.24, 0, this._stdMat(entryPanelHex, 0.72), 0.008, false, false);
         this._addBox(leafPivot, 0.07, 0.025, 0.04, 0.42, 0.43, 0.03, this._stdMat("#d7aa64", 0.35, 0.45));
         doorGroup.add(leafPivot);
-        this._addBox(doorGroup, 1.0, 0.14, 0.44, 0, -0.07, 0.22, this.kit.matSlab, true, true);
+        // Over the grass where the door opens onto the yard.
+        const ontoYard = isSharedCell(spaces, { axis, fixed, along });
+        this._addBox(doorGroup, 1.0, 0.14, 0.44, 0, ontoYard ? -0.058 : -0.07, 0.22, this.kit.matSlab, true, true);
         // Textured cozy doormat on exterior threshold step
         this._addRoundedBox(doorGroup, 0.52, 0.016, 0.28, -0.08, 0.008, 0.26, this._stdMat("#b98b60", 0.94), 0.008, false, true);
         this._addRoundedBox(doorGroup, 0.42, 0.018, 0.2, -0.08, 0.01, 0.26, this._stdMat("#936a46", 0.95), 0.006, false, true);
@@ -890,6 +892,9 @@ export class SceneRoomMethods {
     this.dirLight.shadow.camera.right = halfSpan;
     this.dirLight.shadow.camera.top = halfSpan;
     this.dirLight.shadow.camera.bottom = -halfSpan;
+    // The light hangs LIGHT_DISTANCE from the middle, so a large home reaches behind it.
+    this.dirLight.shadow.camera.near = Math.min(1, LIGHT_DISTANCE - halfSpan);
+    this.dirLight.shadow.camera.far = Math.max(28, LIGHT_DISTANCE + halfSpan);
     this.dirLight.target?.position.set(0, 0, this.bounds.baseZ ?? 0);
     this.dirLight.target?.updateMatrixWorld();
     this.dirLight.shadow.camera.updateProjectionMatrix();

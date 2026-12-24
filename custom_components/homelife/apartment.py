@@ -47,7 +47,9 @@ ROOM_SIZES = {
     YARD: (3, 3),
 }
 MIN_ROOM_SIZE = 1
-MAX_ROOM_SIZE = 10
+# Furniture stands on whole percents of a room, so a longer side would leave steps
+# too coarse to set pieces next to each other (20 cells: a fifth of a cell).
+MAX_ROOM_SIZE = 20
 SIDES = ("north", "east", "south", "west")
 DEFAULT_THEME = "korean-apartment"
 FURNITURE_SIZES = {
@@ -1099,11 +1101,12 @@ class Apartment:
         return [door for door in doors if yard.id not in door.rooms]
 
     def _yard_door(self, yard: Space, anchor: Space, centered: Door) -> Door:
-        """A doorway on a free stretch of the shared wall.
+        """A doorway on the shared wall, clear of what stands on it.
 
-        The house keeps the windows and patio door that look onto the yard, so
-        the new door takes a cell none of them stands on. A wall with no free
-        cell gives up a patio door or window with nothing linked to it.
+        A front door on this wall becomes the way out and stays as it is. Else
+        the new door takes a free cell, so the windows and patio door that look
+        onto the yard are kept, and a wall with no free cell gives up a patio
+        door or window with nothing linked to it.
         """
         horizontal = centered.axis == "horizontal"
         fixed = int(centered.y if horizontal else centered.x)
@@ -1130,6 +1133,7 @@ class Apartment:
             )
 
         for fits in (
+            lambda op: op is not None and op.kind == "entry_door",
             lambda op: op is None,
             lambda op: op is None or (op.kind == "patio_door" and spare(op)),
             lambda op: op is None or spare(op),
@@ -1243,9 +1247,16 @@ class Apartment:
             return (first, second)
         return None
 
-    def _door_on_cell(self, axis: str, fixed: int, along: int) -> bool:
+    def _door_on_cell(
+        self, axis: str, fixed: int, along: int, kind: str | None = None
+    ) -> bool:
+        """Whether a doorway already takes this wall cell from an opening of a kind.
+
+        The front door may be the way into the yard, so the two share a cell.
+        """
+        yard = self.yard if kind == "entry_door" else None
         for door in self.doors:
-            if door.axis != axis:
+            if door.axis != axis or (yard is not None and yard.id in door.rooms):
                 continue
             door_fixed = door.y if axis == "horizontal" else door.x
             door_along = door.x if axis == "horizontal" else door.y
@@ -1269,7 +1280,7 @@ class Apartment:
                 continue
             if not self._opening_fits(space, op.kind, cell):
                 continue
-            if self._door_on_cell(*cell) or cell in seen_cells:
+            if self._door_on_cell(*cell, op.kind) or cell in seen_cells:
                 continue
             seen_cells.add(cell)
             kept[op_id] = op
@@ -1503,7 +1514,7 @@ class Apartment:
         cell = self._wall_cell(space, side, offset)
         if not self._opening_fits(space, kind, cell):
             raise HomeAssistantError("invalid_opening")
-        if self._door_on_cell(*cell) or any(
+        if self._door_on_cell(*cell, kind) or any(
             (s := self.spaces.get(op.room_id)) is not None
             and self._wall_cell(s, op.side, op.offset) == cell
             for op in self.openings.values()
@@ -1536,7 +1547,7 @@ class Apartment:
         cell = self._wall_cell(space, side, offset)
         if not self._opening_fits(space, opening.kind, cell):
             raise HomeAssistantError("invalid_opening")
-        if self._door_on_cell(*cell) or any(
+        if self._door_on_cell(*cell, opening.kind) or any(
             op.id != opening_id
             and (s := self.spaces.get(op.room_id)) is not None
             and self._wall_cell(s, op.side, op.offset) == cell

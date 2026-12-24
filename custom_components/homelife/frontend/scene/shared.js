@@ -1,5 +1,9 @@
 import * as THREE from "../vendor/three.module.min.js";
 
+// The longest side of a room or yard, in cells (see apartment.py).
+export const MAX_ROOM_SIZE = 20;
+// How far the sun or moon light stands from the middle of the home.
+export const LIGHT_DISTANCE = 11.5;
 export const WALL_T = 0.14;
 export const WALL_H = 1.54;
 export const MID_H = 0.54;
@@ -7,6 +11,8 @@ export const CAP_H = 0.045;
 // Above the floor (0.005) and rug top (0.016), below standing residents.
 export const CONTACT_Y = 0.018;
 export const YARD_Y = -0.13;
+// The top of the grass in a yard that is one of the home's spaces.
+export const YARD_FLOOR_Y = 0.005;
 export const FURNITURE_WALL_CLEARANCE = 0.10;
 export const PLACED_LAMP_DIAMETER = 0.21;
 
@@ -42,6 +48,11 @@ export function isSharedCell(spaces, cell) {
 // A door joins any two spaces; a window or outer door faces no other room.
 export function cellTakes(spaces, kind, cell) {
   return kind === "door" ? isSharedCell(spaces, cell) : !isSharedCell(spaces.filter((s) => !isYard(s)), cell);
+}
+
+// The front door may be the way into the yard, so the two share a wall cell (see apartment.py).
+export function sharesDoorway(spaces, kind, door) {
+  return kind === "entry_door" && spaces.some((space) => isYard(space) && door.rooms?.includes(space.id));
 }
 
 // The home as the indoor things see it: without the yard, its doors and what stands in it.

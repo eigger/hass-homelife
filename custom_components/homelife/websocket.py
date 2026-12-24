@@ -22,6 +22,8 @@ from .apartment import (
     FURNITURE_COLORS,
     FURNITURE_MATERIALS,
     FURNITURE_SIZES,
+    MAX_ROOM_SIZE,
+    MIN_ROOM_SIZE,
     OPENING_COLORS,
     OPENING_KINDS,
     ROOM_SIZES,
@@ -733,7 +735,7 @@ def websocket_set_auto_display(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-_ROOM_DIM = vol.All(strict_int, vol.Range(min=1, max=10))
+_ROOM_DIM = vol.All(strict_int, vol.Range(min=MIN_ROOM_SIZE, max=MAX_ROOM_SIZE))
 
 
 @websocket_api.websocket_command(

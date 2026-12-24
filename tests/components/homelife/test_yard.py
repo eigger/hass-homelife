@@ -68,6 +68,51 @@ def test_a_wall_taken_by_a_patio_door_gives_it_up_only_when_unlinked():
     assert "starter_patio_hall" not in home.openings
 
 
+def test_the_front_door_is_the_way_out_when_it_takes_the_whole_wall():
+    home = Apartment.starter()
+    home.set_binding("opening", "starter_entry_hall", "lock.front")
+    out = home.add_space("hall", "yard", "south", 3, 3, 0)
+    (way,) = [door for door in home.doors if out in door.rooms]
+    assert (set(way.rooms), way.x, way.y) == ({"hall", out}, 3.5, 3)
+    front = home.openings["starter_entry_hall"]
+    assert home.bindings["opening:starter_entry_hall"] == "lock.front"
+
+    saved = Apartment.restore(home.dump())
+    assert "starter_entry_hall" in saved.openings and len(saved.doors) == 3
+    home.resize_space(out, 4, 2)
+    assert "starter_entry_hall" in home.openings
+    # Only the front door shares the cell, and it may be put back.
+    home.move_opening(front.id, "hall", "south", 0)
+    home.remove_opening(front.id)
+    refused("opening_occupied", home.add_opening, "hall", "south", 0, "window")
+    front = home.add_opening("hall", "south", 0, "entry_door")
+    home.remove_space(out)
+    assert front.id in home.openings and len(home.doors) == 2
+
+
+def test_the_front_door_goes_before_a_window_and_a_free_cell():
+    home = Apartment.starter()
+    home.add_opening("kitchen", "south", 0, "entry_door")
+    window = home.add_opening("kitchen", "south", 1, "window")
+    out = home.add_space("kitchen", "yard", "south", 2, 2)
+    assert window.id in home.openings
+    assert [d.x for d in home.doors if out in d.rooms] == [4.5]
+
+    home = Apartment.starter()
+    home.add_opening("kitchen", "south", 0, "entry_door")
+    out = home.add_space("kitchen", "yard", "south", 2, 2)
+    assert [d.x for d in home.doors if out in d.rooms] == [4.5]
+
+
+def test_a_room_and_a_yard_grow_to_twenty_cells_and_are_saved():
+    home = Apartment.starter(minimal=True)
+    home.resize_space(ROOM_ID, 20, 20)
+    out = home.add_space(ROOM_ID, "yard", "south", 20, 20)
+    refused("invalid_room_size", home.resize_space, out, 21, 20)
+    saved = Apartment.restore(home.dump())
+    assert (saved.yard.width, saved.yard.height) == (20, 20)
+
+
 def test_no_room_is_reached_only_through_the_yard():
     home = Apartment.starter(minimal=True)
     second = home.add_space(ROOM_ID, "living", "east")
