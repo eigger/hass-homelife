@@ -1,7 +1,7 @@
 // Where a body that settles on the bare floor goes (no seat or bed): sitting on a heated floor, a
 // pet basking, someone asleep without a bed. A walking body only needs its own radius; a settled
 // one reaches further, so the whole of it has to be clear of walls, doorways, furniture and others.
-import { RESIDENT_GAP, residentRadius, residentRoute, roomDoors } from "./resident-routing.js";
+import { RESIDENT_GAP, residentRadius, residentRoute, roomDoors, walkableFrom } from "./resident-routing.js";
 import { WALL_T, furnitureIncludingPlacedLamp, furnitureRect, isFloorCovering, wallCellOf } from "./scene/shared.js";
 
 const STEP = 0.15;
@@ -79,7 +79,9 @@ export function floorSpot(world, space, { shape, kind, preferred, from, keep, ya
     y: Math.max(space.y + 0.33, Math.min(space.y + space.height - 0.33, door.y)),
     roomId: space.id,
   }))].find((point) => point && endsAt(residentRoute(world, null, point, { radius, lamp }), point));
-  const reachable = (point) => !entry || endsAt(residentRoute(world, entry, point, { radius, lamp }), point);
+  // The floor that can be walked to is worked out once, and only when a spot has to be chosen.
+  let walkable = null;
+  const reachable = (point) => !entry || (walkable ??= walkableFrom(world, entry, { radius, lamp }))(point);
 
   if (keep?.roomId === space.id && free(footprint(shape, keep.x, keep.y, keep.yaw), 0)) return keep;
 
