@@ -29,7 +29,7 @@ import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from
 import { crossesResident, finishRoute, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
 import { floorSpot, footprint, insideWalls, overlaps } from "../resident-floor-spot.js";
-import { sunNaps } from "./sun-nap.js";
+import { sunNapSpot, sunNaps } from "./sun-nap.js";
 import { applyCharacterMotion } from "../character-motion.js";
 import { residentPace, residentPhase, smoothProgress } from "./resident-animation.js";
 import { carryPoseBlend } from "./pose-blend.js";
@@ -603,15 +603,14 @@ export class SceneCharacterMethods {
       let spot = null;
       if (resting) {
         const centre = { x: space.x + space.width / 2, y: space.y + space.height / 2 };
-        spot = floorSpot(world, space, {
+        spot = (member.sun_spot ? sunNapSpot : floorSpot)(world, space, {
           shape: resting, kind: member.kind, lamp: room.lamp,
           preferred: { x: rx + cx, y: rz + cz },
           from: oldPosition?.roomId === space.id && !oldPosition.furnitureId ? oldPosition : null,
           keep: existing?.floorSpot?.shape === resting && existing.floorSpot.sun === sunKey ? existing.floorSpot : null,
           // Facing into the room, with the wall behind.
           yaws: (x, y) => [member.sun_spot?.yaw ?? (Math.hypot(centre.x - x, centre.y - y) > 0.3 ? Math.atan2(centre.x - x, centre.y - y) : 0)],
-          // The server keeps a sunbather clear of others: only walls and furniture move one here.
-          peers: member.sun_spot ? [] : destinations(this, pending, change.id), bodies: member.sun_spot ? [] : floorPeers(),
+          peers: destinations(this, pending, change.id), bodies: floorPeers(),
         });
         if (spot) spot = { ...spot, shape: resting, sun: sunKey };
       }

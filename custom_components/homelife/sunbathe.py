@@ -33,6 +33,8 @@ WALKER = 0.25  # the widest walking pet
 # One already asleep only gives way to a body that is really on it.
 HOLD_GAP = BODY + 0.09
 LYING_GAP = BODY + 0.35  # to someone lying on the floor without a bed
+# Two pets lying: the screen's two bodies and RESIDENT_GAP between them.
+PAIR_GAP = 2 * BODY + 0.06 + 0.01
 REACH = 0.15  # how far past the light's edge a body still lies in it
 GRID = 0.1
 STEP = 0.25  # the grid of the screen's routes
@@ -346,6 +348,12 @@ class SunbatheMixin:
             )
             if held:
                 apart = LYING_GAP if lying else HOLD_GAP
+            elif other.get("sun_spot") or (
+                other["kind"] in PET_KINDS
+                and other["activity"] in ("pet_bask", "warm_floor")
+                and not other.get("furniture_id")
+            ):
+                apart = PAIR_GAP
             else:
                 apart = BODY + (0.7 if lying else 0.25) + 0.1
             if dist(point, there) < apart:
@@ -394,7 +402,7 @@ class SunbatheMixin:
         seen = list(plans)
         holding = [index for index, nap in naps.items() if nap["at"]]
         for index in holding:
-            seen[index] = self._lain_at(plans[index], naps[index]["at"])
+            seen[index] = self._sleeper(plans[index], naps[index]["at"])
         moving = set(napping) - set(holding)
         for index in holding:
             space = self.apartment.spaces[naps[index]["room"]]
@@ -438,7 +446,7 @@ class SunbatheMixin:
                         "moves": nap["moves"] + 1 if nap else 0,
                         "moved_at": now,
                     }
-                    seen[index] = self._lain_at(plan, point)
+                    seen[index] = self._sleeper(plan, point)
                     break
         # One who got no place and is planned right on a sleeper goes beside them.
         for index in napping:
@@ -492,6 +500,10 @@ class SunbatheMixin:
             )
         )
         return next((p for p in points if fits(p)), None)
+
+    def _sleeper(self, plan, point) -> dict[str, Any]:
+        """A pet in its place in the sun, as the others are given theirs around it."""
+        return {**self._lain_at(plan, point), "sun_spot": True}
 
     def _lain_at(self, plan, point) -> dict[str, Any]:
         space = self.apartment.spaces[plan["current_room_id"]]

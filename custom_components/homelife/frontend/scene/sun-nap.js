@@ -1,5 +1,14 @@
 // The floor sunlight of a room where a pet lies in it (SUN-01). The server says where that light
 // falls; the drawn patch goes there, so what one sees is what the pet lies in.
+import { floorSpot } from "../resident-floor-spot.js";
+
+/**
+ * The server's spot as the screen uses it. The server keeps a sunbather clear of everyone, so only
+ * walls, furniture and doorways may move it here: no extra room is made around others.
+ */
+export function sunNapSpot(world, space, options) {
+  return floorSpot(world, space, { ...options, peers: [], bodies: [] });
+}
 export function sunNaps(room) {
   const naps = new Map();
   for (const member of room?.apartment?.residents ?? []) {

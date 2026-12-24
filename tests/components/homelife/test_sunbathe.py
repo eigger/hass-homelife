@@ -195,7 +195,8 @@ async def test_the_body_keeps_clear_of_furniture_and_others(hass, entry, clock):
     window(runtime, offset=2)
     plans = [napping(runtime, "a"), {**napping(runtime, "b"), "y": 80}]
     runtime._show_sun_naps(plans, now())
-    assert dist(spot(runtime, plans[0]), spot(runtime, plans[1])) >= 0.69
+    assert plans[0]["sun_spot"]["lit"] and plans[1]["sun_spot"]["lit"]
+    assert dist(spot(runtime, plans[0]), spot(runtime, plans[1])) >= 0.78
     # Someone standing where the pet lay: it does not stay under their feet.
     runtime._reset_sun_naps()
     first = shown(runtime)
