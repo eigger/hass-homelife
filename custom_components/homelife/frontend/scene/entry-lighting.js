@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { YARD_Y } from "./shared.js";
+import { placeSunNap } from "./sun-nap.js";
 
 function buildContacts(scene, contacts) {
   const mesh = new THREE.InstancedMesh(scene.pool.unitPlane, new THREE.MeshBasicMaterial({
@@ -71,18 +72,21 @@ export function updateEntryLighting(scene) {
   }
   for (const item of scene.windowBeams ?? []) {
     const { beam, space, windows } = item;
+    const nap = scene.sunNaps?.get(space.id);
     if (!high) {
-      if (!item.detailed) continue;
-      item.detailed = false;
-      if (item.shaft) item.shaft.visible = false;
-      beam.visible = true;
-      beam.position.copy(item.position);
-      beam.scale.copy(item.scale);
+      if (item.detailed) {
+        item.detailed = false;
+        if (item.shaft) item.shaft.visible = false;
+        beam.visible = true;
+        beam.position.copy(item.position);
+        beam.scale.copy(item.scale);
+      }
+      if (nap || item.napped) placeSunNap(scene, item, nap);
       continue;
     }
     // Celestial updates replace the vector. Only a cutaway or hidden draft can
     // change which panes admit light between those updates.
-    let dirty = !item.detailed || item.light !== scene.windowLight || item.opacity !== beam.material.opacity;
+    let dirty = !item.detailed || item.light !== scene.windowLight || item.opacity !== beam.material.opacity || item.nap !== nap;
     for (const pane of windows) {
       const clear = pane.visible && pane.scale.y >= 0.99;
       if (clear !== pane.userData.admitsLight) dirty = true;
@@ -92,10 +96,19 @@ export function updateEntryLighting(scene) {
     item.detailed = true;
     item.light = scene.windowLight;
     item.opacity = beam.material.opacity;
+    item.nap = nap;
+    item.napped = false;
     if (item.shaft) item.shaft.visible = false;
     const p = item.opacity && windowProjection(windows, space, scene.worldOrigin, item.light);
     beam.visible = Boolean(p);
-    if (!p) continue;
+    if (!p) {
+      // The wall may be cut away from here: the light the pet lies in is still there.
+      if (item.opacity && nap) {
+        beam.visible = true;
+        placeSunNap(scene, item, nap);
+      }
+      continue;
+    }
     beam.position.set(p.x, 0.02, p.z);
     beam.scale.set(2 * p.radius, 2 * p.radius, 1);
     const shaft = item.shaft ??= makeShaft(scene);

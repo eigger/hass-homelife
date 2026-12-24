@@ -146,6 +146,9 @@ def clean_settings(raw: Any) -> dict[str, Any]:
     mower = source.get("lawn_mower_entity")
     if isinstance(mower, str) and mower.startswith("lawn_mower."):
         settings["lawn_mower_entity"] = mower
+    # Which way the plan's north wall faces; only a home that chose one keeps it.
+    if source.get("sky_heading") in ("north", "east", "south", "west"):
+        settings["sky_heading"] = source["sky_heading"]
     low = clean_climate_limit(source.get("climate_min"))
     high = clean_climate_limit(source.get("climate_max"))
     if low is not None and high is not None and low < high:

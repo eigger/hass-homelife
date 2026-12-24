@@ -78,6 +78,8 @@ class LooksMixin:
             shown = next(filter(None, (view(plan, now) for view in views)), None)
             # What only marks an ordinary plan goes on those with no look of their own.
             plans[index] = shown or self._air_hold_view(plan)
+        # Last, around where everybody else is shown (SUN-01).
+        self._show_sun_naps(plans, now)
 
     def _taken_for_look(self, now: float) -> set[str]:
         """Who already has a look, so that no other one asks for them."""
