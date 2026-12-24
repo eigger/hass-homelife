@@ -54,11 +54,28 @@ export function resolveComfort(comfort, fahrenheit) {
   return { ...DEFAULT_COMFORT, ...comfort, temperature };
 }
 
-// Area-inherited sensors also report appliances and computers, which are not the room's air.
-const NOT_ROOM_AIR = /fridge|refrigerator|freezer|cpu|gpu|processor|chip|disk|boiler|water|battery|냉장|냉동|수온|온수|배터리/i;
+// The objects whose own sensors measure the room's air. A sensor bound to anything else (a fridge,
+// an oven, a window) measures that thing, so it is not read at all.
+const ROOM_AIR_KINDS = new Set(["thermostat", "thermometer", "air_conditioner", "wall_air_conditioner",
+  "air_purifier", "humidifier", "fan", "circulator"]);
+
+// Area-inherited sensors also report appliances, computers and the outdoors. English words are
+// matched whole; Korean compounds are written without spaces, so those are matched anywhere.
+const OTHER_WORDS = new Set(["fridge", "refrigerator", "freezer", "cpu", "gpu", "processor", "chip", "disk",
+  "boiler", "water", "outdoor", "outdoors", "outside", "oven", "washer", "dryer", "dishwasher"]);
+const OTHER_KOREAN = /냉장|냉동|수온|온수|배터리|실외|외부|오븐|세탁기|건조기|세척기|보일러/;
+
+function measuresSomethingElse(sensor) {
+  return [sensor.entity_id, sensor.name ?? ""].some((text) => {
+    const words = String(text).toLowerCase().split(/[_.\s-]+/);
+    // "Battery powered thermometer" is a room sensor; a "battery temperature" is not.
+    return OTHER_KOREAN.test(text) || words.some((word, i) => OTHER_WORDS.has(word)
+      || (word === "battery" && /^temp(erature)?$/.test(words[i + 1] ?? "")));
+  });
+}
 
 function readValue(sensor) {
-  const raw = sensor.state;
+  const raw = typeof sensor.state === "string" ? sensor.state.trim() : sensor.state;
   if (raw === "" || raw == null || typeof raw === "boolean") return null;
   const value = Number(raw);
   if (!Number.isFinite(value)) return null;
@@ -79,43 +96,54 @@ function readValue(sensor) {
   }
 }
 
-function median(values) {
+// How far apart the two middle readings of an even count may be and still be averaged.
+const SPREAD = { temperature: 5, humidity: 20, co2: 500, pm25: 25 };
+
+// The median, or null when it would be an average nobody measured.
+function median(values, metric) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  if (sorted.length % 2) return sorted[middle];
+  const [low, high] = [sorted[middle - 1], sorted[middle]];
+  return high - low > SPREAD[metric] ? null : (low + high) / 2;
 }
 
-// What each indoor room measures. Sensors bound to the room's own objects win; otherwise the
+// What each indoor room measures. Sensors bound to the room's air devices win; otherwise the
 // median of the area's plausible readings, so one odd sensor does not speak for the room.
 export function roomReadings(room, now = Date.now()) {
   const world = room?.apartment;
   const result = new Map();
   if (!world) return result;
-  const bound = new Map();
+  const own = new Map();
+  const elsewhere = new Set();
   for (const [key, binding] of Object.entries(world.bindings ?? {})) {
-    const [kind, id] = key.split(":");
-    const list = kind === "furniture" ? world.furniture : kind === "opening" ? world.openings : null;
-    const roomId = list?.find((item) => item.id === id)?.room_id;
-    if (!roomId || !binding?.entity_id) continue;
-    if (!bound.has(roomId)) bound.set(roomId, new Set());
-    bound.get(roomId).add(binding.entity_id);
+    const [type, id] = key.split(":");
+    const list = type === "furniture" ? world.furniture : type === "opening" ? world.openings : null;
+    const item = list?.find((entry) => entry.id === id);
+    if (!item || !binding?.entity_id) continue;
+    if (type !== "furniture" || !ROOM_AIR_KINDS.has(item.kind)) { elsewhere.add(binding.entity_id); continue; }
+    if (!own.has(item.room_id)) own.set(item.room_id, new Set());
+    own.get(item.room_id).add(binding.entity_id);
   }
   const outdoor = room.request_settings?.outdoor_pm25_entity;
   for (const space of world.spaces ?? []) {
     if (isYard(space)) continue;
     const found = {};
     for (const sensor of room.room_sensors?.[space.id] ?? []) {
-      if (sensor.entity_id === outdoor || NOT_ROOM_AIR.test(`${sensor.entity_id} ${sensor.name ?? ""}`)) continue;
+      // A sensor on one of the room's air devices is trusted whatever it is called.
+      const trusted = own.get(space.id)?.has(sensor.entity_id);
+      if (sensor.entity_id === outdoor || (!trusted && (elsewhere.has(sensor.entity_id) || measuresSomethingElse(sensor)))) continue;
       const updated = Date.parse(sensor.updated_at);
       if (!(now - updated <= STALE_MS)) continue;
       const read = readValue(sensor);
       if (!read) continue;
       const [metric, value] = read;
       found[metric] ??= { own: [], area: [] };
-      found[metric][bound.get(space.id)?.has(sensor.entity_id) ? "own" : "area"].push(value);
+      found[metric][trusted ? "own" : "area"].push(value);
     }
     const values = Object.fromEntries(Object.entries(found)
-      .map(([metric, { own, area }]) => [metric, median(own.length ? own : area)]));
+      .map(([metric, { own: bound, area }]) => [metric, median(bound.length ? bound : area, metric)])
+      .filter(([, value]) => value != null));
     if (Object.keys(values).length) result.set(space.id, values);
   }
   return result;
@@ -133,8 +161,10 @@ export function evaluateComfort(values, comfort, active = new Set()) {
     }
   };
   if (values.temperature != null) {
-    check("cold", "temperature", comfort.temperature[0] - values.temperature);
-    check("hot", "temperature", values.temperature - comfort.temperature[1]);
+    // Compare what the rug shows; both sides are rounded so a converted °F limit still matches itself.
+    const tenth = (value) => Math.round(value * 10) / 10;
+    check("cold", "temperature", tenth(tenth(comfort.temperature[0]) - tenth(values.temperature)));
+    check("hot", "temperature", tenth(tenth(values.temperature) - tenth(comfort.temperature[1])));
   }
   if (values.humidity != null) {
     check("dry", "humidity", comfort.humidity[0] - values.humidity);
@@ -203,16 +233,12 @@ export function climateView(values, mode, comfort, fahrenheit, active) {
   const paint = (metric) => line(metric, byMetric.has(metric) ? FAULTS[byMetric.get(metric)].text : INK);
   const air = faults.find((fault) => fault.kind === "air");
   const main = faults[0];
-  const humidityAtFault = byMetric.has("humidity");
-  const metrics = [];
-  if (values.temperature != null) metrics.push("temperature");
-  // Bad air takes the second line unless humidity is the bigger problem there.
-  if (air && (main === air || !humidityAtFault)) {
-    if (humidityAtFault) metrics.push("humidity");
-    metrics.push(air.metric);
-  } else if (values.humidity != null) metrics.push("humidity");
-  if (!metrics.length) metrics.push(values.co2 != null ? "co2" : "pm25");
-  const shown = air && humidityAtFault && main === air ? metrics.filter((metric) => metric !== "humidity") : metrics;
+  // The second line shows the worse of humidity and air. Without a temperature both have a line.
+  const second = values.temperature != null
+    ? [faults.find((fault) => fault.metric !== "temperature")?.metric ?? (values.humidity != null ? "humidity" : null)]
+    : [values.humidity != null ? "humidity" : null, air?.metric];
+  const shown = [values.temperature != null ? "temperature" : null, ...second].filter(Boolean);
+  if (!shown.length) shown.push(values.co2 != null ? "co2" : "pm25");
   return {
     lines: shown.map(paint),
     border: main ? FAULTS[main.kind].color : COMFORT_COLOR,

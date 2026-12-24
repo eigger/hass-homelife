@@ -96,3 +96,50 @@ test("switching climate on and off in the editor adds and removes the rugs", () 
   assert.equal(rooms.length, count);
   assert.throws(() => card.setConfig({ view: "up" }));
 });
+
+test("a unit change through hass redraws once, also without motion, and disconnecting clears the list", () => {
+  let wakes = 0;
+  const list = { hidden: false, dataset: {}, items: [], setAttribute() {}, replaceChildren(...items) { this.items = items; } };
+  const card = Object.create(HomeLifeCard.prototype);
+  Object.assign(card, { wake: () => { wakes++; }, drawWeather() {}, translate() {}, renderer: { setClimate() {} },
+    shadowRoot: { querySelector: (selector) => selector === ".climate-list" ? list : null },
+    options: { mode: "auto", comfort: {} }, _translatedOnce: true, _lang: "en",
+    room: { apartment: { spaces: [space], furniture: [], furniture_sizes: {} },
+      room_sensors: { a: [{ entity_id: "sensor.t", name: "t", device_class: "temperature", state: "22", unit: "°C", updated_at: new Date().toISOString() }] } } });
+  globalThis.document.createElement = () => ({ getContext: () => context });
+  const hass = (temperature) => ({ language: "en", config: { unit_system: { temperature } }, states: {} });
+  card.hass = hass("°C");
+  assert.equal(wakes, 1);
+  card.hass = hass("°C");
+  card.updateClimate();
+  assert.equal(wakes, 1);
+  card.hass = hass("°F");
+  assert.equal(wakes, 2);
+  assert.match(list.items[0].textContent, /71\.6°F/);
+  card.clearClimateList();
+  assert.deepEqual([list.hidden, list.items, list.dataset.sig], [true, [], undefined]);
+});
+
+test("disconnecting clears the screen reader list", () => {
+  let cleared = 0;
+  const card = Object.create(HomeLifeCard.prototype);
+  const nothing = () => {};
+  Object.assign(card, { activityIcons: new Map(), sleepDreams: new Map(), pointers: new Map(), visit: null, endSubscription: nothing, unwatch: nothing,
+    visibility: nothing, motion: { removeEventListener: nothing }, resize: { disconnect: nothing }, clearClimateList: () => { cleared++; } });
+  globalThis.document.removeEventListener = nothing;
+  card.disconnectedCallback();
+  assert.equal(cleared, 1);
+});
+
+test("a clamped top framing is not mistaken for the viewer's zoom on resize", () => {
+  const renderer = Object.assign(new SceneClimateMethods(), { spacesById: new Map([["a", space]]), camera: new THREE.PerspectiveCamera(34, 0.2),
+    defaultRadius: 5, targetRadius: 5, setTopView() {} });
+  renderer.frameTopView();
+  assert.equal(renderer.targetRadius, 5 * 1.65);
+  renderer.camera.aspect = 1.6;
+  renderer.frameTopView(true);
+  assert.equal(renderer.targetRadius, renderer.topFit);
+  renderer.targetRadius = renderer.topFit * 0.8;
+  renderer.frameTopView(true);
+  assert.ok(Math.abs(renderer.targetRadius - renderer.topFit * 0.8) < 1e-9);
+});

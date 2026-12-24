@@ -374,11 +374,13 @@ export class SceneClimateMethods {
 
   frameTopView(keepZoom = false) {
     const space = this.spacesById.get(this.focusedRoomId);
-    const zoom = keepZoom && this.topFit ? this.targetRadius / this.topFit : 1;
+    // Only a zoom made since the last framing counts: a clamped radius is not the viewer's choice.
+    if (!keepZoom || !this.topFit) this.topZoom = 1;
+    else if (this.targetRadius !== this.topSet) this.topZoom = this.targetRadius / this.topFit;
     this.setTopView(true);
     this.topFit = topRadius(this, space);
     // zoom() is limited relative to the default radius; the framing has to stay inside that.
-    this.targetRadius = THREE.MathUtils.clamp(this.topFit * zoom,
+    this.targetRadius = this.topSet = THREE.MathUtils.clamp(this.topFit * this.topZoom,
       Math.min(3.6, this.defaultRadius * 0.34), this.defaultRadius * 1.65);
   }
 }

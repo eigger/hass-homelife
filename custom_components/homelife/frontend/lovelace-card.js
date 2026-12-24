@@ -152,6 +152,13 @@ export class HomeLifeCard extends HTMLElement {
     const list = this.shadowRoot?.querySelector?.(".residents");
     if (list) list.hidden = !this.live || this.options?.showResidents === false;
   }
+  clearClimateList() {
+    const list = this.shadowRoot?.querySelector?.(".climate-list");
+    if (!list) return;
+    list.hidden = true;
+    delete list.dataset.sig;
+    list.replaceChildren();
+  }
   updateClimate() {
     const options = this.options;
     const list = this.shadowRoot?.querySelector?.(".climate-list");
@@ -177,6 +184,9 @@ export class HomeLifeCard extends HTMLElement {
     }
     this._climateShown = rooms.length > 0;
     this.renderer?.setClimate(rooms);
+    // With reduced motion nothing else draws, so a change asks for its own frame.
+    const drawn = JSON.stringify(rooms.map(({ id, lines, border, tint, effect, rug }) => [id, lines, border, tint, effect, rug]));
+    if (drawn !== this._climateSig) { this._climateSig = drawn; this.wake(); }
     if (!list || !this.copy) return;
     const items = rooms.map(({ space, values, metrics, states }) => {
       const name = space.name || this.copy[roomNameKind(space)] || space.id;
@@ -196,7 +206,7 @@ export class HomeLifeCard extends HTMLElement {
     const hidden = this.room?.apartment?.residents?.some(r => r.conversation || r.social_peer_id);
     updateActivityIcons(this.activityIcons, this.renderer, time, this.canvas.parentElement, this.motion.matches, { hidden });
   }
-  disconnectedCallback() { clearActivityIcons(this.activityIcons); clearSleepDreams(this.sleepDreams); this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this._unsubAssetProgress?.(); this._unsubAssetProgress = null; this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.needsEnvRebuild = false; this.rendererFailed = false; this.pointers.clear(); this.pinchDistance = 0; this.comfortMemory?.clear(); this._climateShown = false; }
+  disconnectedCallback() { clearActivityIcons(this.activityIcons); clearSleepDreams(this.sleepDreams); this.endSubscription(); this.unwatch(); document.removeEventListener("visibilitychange", this.visibility); this.motion.removeEventListener("change", this.motionChanged); this.resize.disconnect(); this.intersection?.disconnect(); this.stop(); this._unsubAssetProgress?.(); this._unsubAssetProgress = null; this.renderer?.dispose(); this.renderer = undefined; this.room = undefined; this.signature = undefined; this.liveSignature = undefined; this.weatherSet = false; this.seasonSet = false; this.season = undefined; this.condition = undefined; this._celestialKey = ""; this._celestialAt = 0; this._skyHeadingAt = 0; this.firstFrameRendered = false; this.contextLost = false; this.needsEnvRebuild = false; this.rendererFailed = false; this.pointers.clear(); this.pinchDistance = 0; this.comfortMemory?.clear(); this._climateShown = false; this._climateSig = undefined; this.clearClimateList(); }
   active() { return this.isConnected && !document.hidden && this.visible; }
   syncVisibility() { if (this.active()) { if (!this.subscription) this.subscribe(); if (!this.contextLost && !this.rendererFailed && this.room?.apartment && (!this.renderer || this.needsEnvRebuild)) this.drawRoom(); this.wake(); } else { this.pointers.clear(); this.pinchDistance = 0; this.rendererFailed = false; this.endSubscription(); this.stop(); } }
   watch() { if (!this._hass?.connection) return; this.connection = this._hass.connection; this.connection.addEventListener("ready", this.ready); this.connection.addEventListener("disconnected", this.disconnected); this.syncVisibility(); }

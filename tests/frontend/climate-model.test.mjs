@@ -43,7 +43,7 @@ test("a room reads the median of plausible fresh sensors and skips the yard", ()
 
 test("sensors bound to the room's own objects win over area sensors, and the outdoor one never counts", () => {
   const room = home([sensor("sensor.area", "temperature", 30, "°C"), sensor("sensor.own", "temperature", 21, "°C"), sensor("sensor.outside", "pm25", 80, "\u00b5g/m\u00b3")],
-    { bindings: { "furniture:ac": { entity_id: "sensor.own" } } });
+    { furniture: [{ id: "ac", room_id: "a", kind: "air_conditioner" }], bindings: { "furniture:ac": { entity_id: "sensor.own" } } });
   room.request_settings = { outdoor_pm25_entity: "sensor.outside" };
   assert.deepEqual(roomReadings(room, NOW).get("a"), { temperature: 21 });
   assert.equal(roomReadings(home([sensor("sensor.none", "temperature", "x", "°C")]), NOW).size, 0);
@@ -129,4 +129,52 @@ test("placement only changes with the room's structure", () => {
   assert.equal(placementKey(room), key);
   room.apartment.furniture[0].x = 60;
   assert.notEqual(placementKey(room), key);
+});
+
+test("only sensors on the room's air devices are trusted; other bound sensors are never read", () => {
+  const room = home([sensor("sensor.fridge_inside", "temperature", 4, "°C"), sensor("sensor.cooler", "temperature", 6, "°C"),
+    sensor("sensor.window", "temperature", 9, "°C"), sensor("climate.boiler_living", "temperature", 23, "°C"), sensor("sensor.area", "temperature", 30, "°C")], {
+    furniture: [{ id: "f", room_id: "a", kind: "fridge" }, { id: "t", room_id: "a", kind: "thermostat" }],
+    openings: [{ id: "w", room_id: "a", kind: "window" }],
+    bindings: { "furniture:f": { entity_id: "sensor.cooler" }, "opening:w": { entity_id: "sensor.window" }, "furniture:t": { entity_id: "climate.boiler_living" } } });
+  assert.deepEqual(roomReadings(room, NOW).get("a"), { temperature: 23 });
+  delete room.apartment.bindings["furniture:t"];
+  assert.deepEqual(roomReadings(room, NOW).get("a"), { temperature: 30 });
+});
+
+test("the name filter matches whole words, and Korean words anywhere", () => {
+  const read = (id, name = id) => roomReadings(home([{ ...sensor(id, "temperature", 22, "°C"), name }]), NOW).size;
+  for (const [id, name] of [["sensor.a", "Battery powered thermometer"], ["sensor.waterbury_room"], ["sensor.chipo"], ["sensor.diskstation_room"]]) {
+    assert.equal(read(id, name), 1, `${id} ${name ?? ""}`);
+  }
+  for (const [id, name] of [["sensor.outdoor_temperature"], ["sensor.x", "Oven"], ["sensor.dryer-exhaust"], ["sensor.phone_battery_temperature"],
+    ["sensor.x", "Water temp"], ["sensor.x", "실외온도"], ["sensor.x", "김치냉장고 온도"], ["sensor.x", "외부 온도"]]) {
+    assert.equal(read(id, name), 0, `${id} ${name ?? ""}`);
+  }
+});
+
+test("two readings that disagree widely are not averaged, and blank states are not zero", () => {
+  const two = (kind, unit, a, b) => roomReadings(home([sensor("sensor.one", kind, a, unit), sensor("sensor.two", kind, b, unit)]), NOW).get("a");
+  assert.equal(two("temperature", "°C", 22, -5), undefined);
+  assert.deepEqual(two("temperature", "°C", 22, 24), { temperature: 23 });
+  assert.equal(two("humidity", "%", 20, 60), undefined);
+  assert.equal(two("carbon_dioxide", "ppm", 400, 1400), undefined);
+  assert.equal(two("temperature", "°C", " ", "  "), undefined);
+  assert.deepEqual(two("temperature", "°C", " 22 ", ""), { temperature: 22 });
+});
+
+test("the second line shows the worse of humidity and air, and humidity keeps a free line", () => {
+  const lines = (values) => climateView(values, "auto", comfort, false).lines.map((line) => line.text);
+  assert.deepEqual(lines({ temperature: 10, humidity: 62, co2: 2500 }), ["10.0°", "CO₂ 2500"]);
+  assert.deepEqual(lines({ temperature: 10, humidity: 90, co2: 1100 }), ["10.0°", "90%"]);
+  assert.deepEqual(lines({ humidity: 45, co2: 2500 }), ["45%", "CO₂ 2500"]);
+  assert.deepEqual(lines({ co2: 600 }), ["CO₂ 600"]);
+});
+
+test("temperature is compared as it is shown", () => {
+  assert.equal(evaluateComfort({ temperature: 27.04 }, comfort).active.size, 0);
+  assert.equal(evaluateComfort({ temperature: 19.96 }, comfort).active.size, 0);
+  assert.equal(evaluateComfort({ temperature: 27.06 }, comfort).active.size, 1);
+  const fahrenheit = resolveComfort({ temperature: [70, 78] }, true);
+  assert.equal(evaluateComfort({ temperature: (70 - 32) * 5 / 9 }, fahrenheit).active.size, 0);
 });
