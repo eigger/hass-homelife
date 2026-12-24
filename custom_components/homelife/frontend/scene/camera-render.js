@@ -390,7 +390,14 @@ export class SceneCameraRenderMethods {
 
     let residentWalking = false;
     for (const [id, info] of this.residentGroups) {
-      if (id === this.residentFocus?.id) continue;
+      if (id === this.residentFocus?.id) {
+        // Picked half way off something, one still gets down, and only then holds still.
+        if (info.stepDown || info.seatMove) {
+          this.advanceGettingOff(info, dt, animateMotion);
+          residentWalking = true;
+        }
+        continue;
+      }
       updateVacuumPet(this, id, info, now, animateMotion);
       const cleaning = info.cleaning;
       if (animateMotion && !info.walk && cleaning && (cleaning.delay -= dt) <= 0) {
@@ -449,7 +456,8 @@ export class SceneCameraRenderMethods {
           info.group.position.x = at.x - this.worldOrigin.cx;
           info.group.position.z = at.y - this.worldOrigin.cz;
         }
-        info.arrivalPose = info.departPose = info.appearing = null;
+        if (info.arrivalPose?.mount) info.group.rotation.y = info.finalRotation;
+        info.arrivalPose = info.departPose = info.appearing = info.seatMove = info.seatPose = null;
         info.group.userData.rig?.step?.position.set(0, 0, 0);
         info.group.rotation.x = info.walk ? 0 : info.sleepTilt;
         info.group.scale.setScalar(info.baseScale);
@@ -472,7 +480,9 @@ export class SceneCameraRenderMethods {
         const idx = info.idlePhase ?? 0;
         const selected = this.residentFocus?.id === id;
         const curledAfterCircle = info.petBedStep === "circle" && (info.bedCircleTime ?? 0) >= 3.7;
-        if (info.walk && selected) {
+        if (info.seatMove) {
+          info.group.scale.setScalar(info.baseScale);
+        } else if (info.walk && selected && !info.stepDown) {
           info.group.position.y = 0.02;
           info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
@@ -510,23 +520,30 @@ export class SceneCameraRenderMethods {
         const pause = ((selected || greeting) && Boolean(resting))
           || (greeting && Boolean(rig?.prop?.userData?.contacts?.grip))
           || ((selected || greeting) && Boolean(rig?.prop?.userData?.meal));
-        applyCharacterMotion(rig, { focused: pause, quiet: greeting, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(info.walk), cleaning: info.walk?.cleaning, sitting: info.sitting, sleeping: info.sleeping || curledAfterCircle, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
+        // Getting on or off a seat has poses of its own for a moment (seat-moves.js).
+        const sleeps = info.sleeping || curledAfterCircle;
+        const posed = info.seatPose ? { ...info, ...info.seatPose } : { walk: info.walk, sitting: info.sitting, sleeping: sleeps };
+        applyCharacterMotion(rig, { focused: pause, quiet: greeting, deferMeal: true, arriving: Boolean(info.arrivalPose || info.arrivalTurning), walking: Boolean(posed.walk), cleaning: info.walk?.cleaning, sitting: posed.sitting, sleeping: posed.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, reaction: info.reaction, personality: info.personality, residentKind: info.residentKind, motion: !(selected && info.walk), time: t, phase: idx, gaitPhase: info.gaitPhase, gaitStrength: info.gaitStrength, furniture: this._reachFurniture(info) });
         if (info.activity === "pet_welcome" && !info.walk && !info.arrivalTurning) {
           info.group.rotation.y = info.finalRotation + rig.welcomeTurn;
         }
-        blendPose(rig, info, t, info.sleeping || curledAfterCircle);
+        blendPose(rig, info.seatPose ? posed : info, t, posed.sleeping);
         this._express(id, info, now, true);
         if (info.arrivalPose && !info.walk) {
           const pose = info.arrivalPose;
           const blend = this.settleResident(info, dt);
-          info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
-          info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
-          if (rig?.step) climbStep(info, pose, blend, this.worldOrigin);
-          for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
-          for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
-          if (blend === 1) {
-            info.arrivalPose = null;
-            rig?.step?.position.set(0, 0, 0);
+          if (pose.mount) {
+            if (blend === 1) info.arrivalPose = info.seatPose = null;
+          } else {
+            info.group.position.y = pose.y + (info.baseY - pose.y) * blend;
+            info.group.rotation.x = pose.tilt + (info.sleepTilt - pose.tilt) * blend;
+            if (rig?.step) climbStep(info, pose, blend, this.worldOrigin);
+            for (const [i, leg] of (rig?.legs ?? []).entries()) leg.rotation.x = pose.legs[i] + (leg.rotation.x - pose.legs[i]) * blend;
+            for (const [i, arm] of (rig?.arms ?? []).entries()) arm.rotation.x = pose.arms[i] + (arm.rotation.x - pose.arms[i]) * blend;
+            if (blend === 1) {
+              info.arrivalPose = null;
+              rig?.step?.position.set(0, 0, 0);
+            }
           }
         }
         if (rig?.remote) aimRemote(rig);

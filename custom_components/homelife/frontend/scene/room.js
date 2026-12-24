@@ -1,5 +1,6 @@
 import { onFurniture } from "../resident-traffic.js";
 import { choreProgress } from "./chore-props.js";
+import { seatState } from "./seat-moves.js";
 import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
@@ -59,6 +60,7 @@ export class SceneRoomMethods {
       roomId: info.currentRoomId,
       furnitureId: onFurniture(info),
       chore: choreProgress(info),
+      seat: seatState(info),
     }]));
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();

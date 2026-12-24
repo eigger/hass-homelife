@@ -45,6 +45,13 @@ function detour(scene, info, start, blockers) {
   const opts = walk.cleaning
     ? { radius: routeOptions.radius, lamp: routeOptions.lamp, blockers }
     : { ...routeOptions, blockers, departure: onFirstLeg(walk) ? walk.departure : undefined };
+  // Climbing on, the walk is to the floor beside the piece, not onto it.
+  const mount = walk.finish?.mount;
+  if (mount) {
+    const beside = residentRoute(world, start, mount.floor, { radius: opts.radius, lamp: opts.lamp, blockers });
+    const last = beside?.at(-1);
+    return last && Math.hypot(last.x - mount.floor.x, last.y - mount.floor.y) < 1e-6 ? beside : null;
+  }
   const path = residentRoute(world, start, walk.goal, opts);
   if (!path?.length) return null;
   // A peer may be standing on our destination while leaving it. Never snap
@@ -72,11 +79,14 @@ function stepAside(scene, info, start, peer, blockers) {
     if (!out?.length) continue;
     const stop = out.at(-1);
     if (Math.abs((stop.x - start.x) * dy - (stop.y - start.y) * dx) < 0.6) continue;
-    const back = residentRoute(scene.routingWorld, stop, walk.goal, routeOptions);
+    const mount = walk.finish?.mount;
+    const back = mount
+      ? residentRoute(scene.routingWorld, stop, mount.floor, { radius, lamp })
+      : residentRoute(scene.routingWorld, stop, walk.goal, routeOptions);
     if (!back?.length) continue;
     walk.pauseAt = out.length;
     walk.pauseSeconds = 2;
-    return out.concat(walk.finish ? finishRoute(scene.routingWorld, back, walk.goal, walk.finish) : back);
+    return out.concat(walk.finish && !mount ? finishRoute(scene.routingWorld, back, walk.goal, walk.finish) : back);
   }
   return null;
 }
