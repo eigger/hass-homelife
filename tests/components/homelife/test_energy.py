@@ -531,8 +531,10 @@ async def test_no_meter_no_look(hass, entry, clock):
     person(runtime)
     add(runtime, "solar_panel", y=50)
     add(runtime, "ev_charger", y=60, x=70)
+    # Set up at the real time of the run, which may lie in a window already.
+    started = set(runtime._meter_used)
     assert day_of_looks(runtime, clock, 11, step=300) == []
-    assert not runtime._meter_used
+    assert runtime._meter_used == started
 
 
 async def due(runtime, clock, day=11):
