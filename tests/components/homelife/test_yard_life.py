@@ -10,7 +10,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_mock_service
 
-from custom_components.homelife import apartment, room, room_storage, yard, yard_life
+from custom_components.homelife import (
+    apartment,
+    creativity,
+    room,
+    room_storage,
+    yard,
+    yard_life,
+)
 from custom_components.homelife.apartment import Apartment, Furniture
 from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
 from custom_components.homelife.room import RoomRuntime
@@ -234,6 +241,8 @@ async def test_nothing_of_several_steps_starts_near_the_end_of_the_day(
 async def test_yard_plants_and_planters_are_tended_once_a_day(hass, monkeypatch):
     home = Home(hass, monkeypatch, "plant", "planter_box")
     plant, planter = home.items
+    # Nobody has a project to grow there.
+    monkeypatch.setattr(creativity, "work_turn", lambda *args: False)
     views = home.seen(6)
     watered = [v for v in views if v["activity"] == "water_plant"]
     assert [v["furniture_id"] for v in watered] == [plant]
@@ -242,21 +251,253 @@ async def test_yard_plants_and_planters_are_tended_once_a_day(hass, monkeypatch)
     assert {v["furniture_id"] for v in views if v.get("household_step")} == {planter}
 
 
-async def test_a_real_pot_in_the_yard_shows_its_soil_and_calls_nobody(
-    hass, monkeypatch
-):
-    home = Home(hass, monkeypatch, "plant")
-    pot = home.items[0]
-    attributes = {"device_class": "moisture", "unit_of_measurement": "%"}
-    hass.states.async_set("sensor.soil", "5", attributes)
-    home.home.bindings[f"furniture:{pot}"] = "sensor.soil"
+SOIL = {"device_class": "moisture", "unit_of_measurement": "%"}
+
+
+def link_soil(home, item_id, value="5"):
+    home.hass.states.async_set("sensor.soil", value, SOIL)
+    home.home.bindings[f"furniture:{item_id}"] = "sensor.soil"
     home.runtime._index_plants(home.now)
     home.now += 700
-    hass.states.async_set("sensor.soil", "6", attributes)
-    views = home.seen(4)
-    assert not any(v["activity"] == "water_plant" for v in views)
-    assert not home.runtime._plant_looks and not home.runtime._soil_checks
+    home.hass.states.async_set("sensor.soil", str(float(value) + 1), SOIL)
+
+
+@pytest.mark.parametrize("kind", ["plant", "planter_box"])
+async def test_a_dry_real_pot_is_checked_by_somebody_already_out(
+    hass, monkeypatch, kind
+):
+    home = Home(hass, monkeypatch, kind, "chair")
+    pot = home.items[0]
+    link_soil(home, pot)
+    views = []
+    for _ in range(int(4 * 3600 // MOVEMENT_SECONDS)):
+        before = set(home.runtime._yard_visits)
+        shown = home.tick()
+        checking = {w for w, v in shown.items() if v["activity"] == "check_soil"}
+        # Whoever checks was out already, or has just set out as on any other day.
+        assert checking <= before
+        views += shown.values()
+    checks = [v for v in views if v["activity"] == "check_soil"]
+    # Three times in one dry spell at most, an hour apart.
+    assert len(checks) == 3
+    assert {v["furniture_id"] for v in checks} == {pot}
+    assert not any(
+        v["activity"] in ("water_plant", "create") or v.get("household_step")
+        for v in views
+    )
+    # Nobody indoors is called.
+    assert not home.runtime._plant_looks
     assert home.runtime._soil_stage(pot, home.now) == "parched"
+
+
+async def test_watering_a_real_yard_pot_pleases_whoever_is_out_once(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "plant", "chair")
+    pot = home.items[0]
+    link_soil(home, pot, "50")
+    home.until(lambda view: view["kind"].startswith("person_"))
+    home.runtime._cheers["sensor.soil"] = home.now + 600
+    calls = async_mock_service(hass, "switch", "turn_on")
+    views = home.tick()
+    cheering = [who for who, v in views.items() if v["activity"] == "plant_cheer"]
+    assert len(cheering) == 1
+    assert views[cheering[0]]["furniture_id"] == pot
+    assert not home.runtime._cheers
+    assert not any(v["activity"] == "plant_cheer" for v in home.seen(1))
+    assert not calls
+
+
+async def test_a_look_that_starts_late_in_a_tick_still_lasts(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "plant", "chair")
+    link_soil(home, home.items[0], "50")
+    home.until(lambda view: view["kind"].startswith("person_"))
+    home.runtime._cheers["sensor.soil"] = home.now + 600
+    # The sensor reports two seconds before the next slot.
+    home.now = (home.now // MOVEMENT_SECONDS + 1) * MOVEMENT_SECONDS - 2
+
+    def cheering():
+        home.runtime._advance_yard(home.now)
+        return [v for v in home.views().values() if v["activity"] == "plant_cheer"]
+
+    assert len(cheering()) == 1
+    home.now += 40
+    assert len(cheering()) == 1
+    home.now += 20
+    assert not cheering()
+
+
+async def test_a_real_planter_shows_its_threshold_only_in_the_yard(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box")
+    planter = home.items[0]
+    link_soil(home, planter)
+    home.runtime.async_set_soil_threshold(planter, 40)
+    key = f"furniture:{planter}"
+    binding = home.runtime._apartment_snapshot(home.now)["bindings"][key]
+    assert binding["soil_threshold"] == 40
+    assert Apartment.restore(home.home.dump()).soil_thresholds == {planter: 40}
+    home.home.furniture[planter].room_id = ROOM_ID
+    binding = home.runtime._apartment_snapshot(home.now)["bindings"][key]
+    assert "soil_threshold" not in binding
+
+
+def garden_goal(home, who, kind="sprouts"):
+    member = home.home.residents[who]
+    task = creativity.TASKS[kind]
+    member.creative.sequence += 1
+    member.creative.goal = creativity.Goal(
+        f"{who}:{member.creative.sequence}",
+        "gardening",
+        kind,
+        creativity.NO_SUBJECT,
+        "daily",
+        home.now,
+        task.minutes * 60 * creativity.SECOND,
+    )
+    return member.creative.goal
+
+
+def gardening(view):
+    return view["activity"] == "create"
+
+
+async def test_a_garden_project_grows_over_visits_to_a_harvest(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box", "planter_box")
+    member = home.home.residents[home.anna]
+    goal = garden_goal(home, home.anna)
+    spent, stages, desks, breaks = 0, [], set(), 0
+    was = False
+    for _ in range(int(7 * 3600 // MOVEMENT_SECONDS)):
+        view = home.tick().get(home.anna)
+        working = bool(view and gardening(view))
+        breaks += was and not working
+        was = working
+        if working:
+            spent += 1
+            desks.add(view["furniture_id"])
+            stages.append(view["household_step"])
+            assert view["project"]["goal"]["reason"] is None
+        if goal.id in home.home.pantry:
+            break
+    row = home.home.pantry[goal.id]
+    assert (row["result"], row["crop"], row["grower"]) == (
+        "harvest",
+        "sprouts",
+        home.anna,
+    )
+    # Only time spent out there counts, over more than one visit and in one planter.
+    assert abs(spent * MOVEMENT_SECONDS - 1800) <= 2 * MOVEMENT_SECONDS
+    assert breaks > 1 and len(desks) == 1
+    assert list(dict.fromkeys(stages)) == ["sow", "water", "harvest"]
+    assert member.creative.skill["gardening"] > 0
+    assert any(
+        entry["event"] == "resident_harvested" and entry["room_id"] == home.out
+        for entry in home.runtime.journal
+    )
+
+
+async def test_rain_and_a_restart_keep_what_was_grown(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box")
+    goal = garden_goal(home, home.anna, "herbs")
+    home.until(gardening)
+    home.tick()
+    home.tick()
+    home.weather("rainy")
+    assert not home.tick()
+    assert goal.since_us is None and goal.reason == "yard"
+    grown = goal.progress_us
+    assert grown == 3 * MOVEMENT_SECONDS * creativity.SECOND
+    home.seen(2)
+    assert goal.progress_us == grown
+    saved = Apartment.restore(home.home.dump()).residents[home.anna].creative.goal
+    assert (saved.progress_us, saved.desk) == (grown, home.items[0])
+    home.weather("sunny")
+    home.until(gardening)
+    home.tick()
+    assert goal.progress_us > grown
+
+
+@pytest.mark.parametrize("change", ["remove", "move", "link", "yard"])
+async def test_a_planter_that_goes_away_ends_the_work(hass, monkeypatch, change):
+    home = Home(hass, monkeypatch, "planter_box")
+    planter = home.items[0]
+    goal = garden_goal(home, home.anna, "herbs")
+    home.until(gardening)
+    if change == "remove":
+        del home.home.furniture[planter]
+    elif change == "move":
+        home.home.furniture[planter].room_id = ROOM_ID
+    elif change == "link":
+        home.home.bindings[f"furniture:{planter}"] = "sensor.soil"
+    else:
+        home.home.remove_space(home.out)
+    if change != "link":
+        assert not any(map(gardening, home.views().values()))
+    assert not any(map(gardening, home.tick().values()))
+    assert goal.progress_us <= 2 * MOVEMENT_SECONDS * creativity.SECOND
+
+
+async def test_two_gardeners_never_share_a_planter(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box", more=(("Cho", "person_casual"),))
+    garden_goal(home, home.anna, "herbs")
+    garden_goal(home, home.ben, "herbs")
+    seen = set()
+    for _ in range(int(6 * 3600 // MOVEMENT_SECONDS)):
+        views = home.tick()
+        at_work = [who for who, view in views.items() if gardening(view)]
+        assert len(at_work) <= 1
+        # Nobody plays at sowing among somebody's crop.
+        assert not any(
+            view.get("household_step") and not gardening(view)
+            for view in views.values()
+        )
+        seen.update(at_work)
+    assert seen >= {home.anna, home.ben}
+
+
+async def test_a_new_crop_goes_into_an_empty_planter(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box", "planter_box")
+    first = sorted(home.items)[0]
+    garden_goal(home, home.anna, "herbs").desk = first
+    garden_goal(home, home.ben, "herbs")
+    home.home.residents[home.anna].outing = {"book": 1}
+    monkeypatch.setattr(home, "rest", lambda: None)
+    visit = {"yard": home.out, "until": 0, "seat": None}
+    home.runtime._yard_visits[home.ben] = visit
+    ben = home.home.residents[home.ben]
+    slot = int(home.now // MOVEMENT_SECONDS)
+    assert home.runtime._start_yard_garden(ben, visit, home.home.yard, home.now, slot)
+    assert visit["task"]["item"] != first
+
+
+async def test_renaming_a_gardener_settles_the_work(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box")
+    goal = garden_goal(home, home.anna, "herbs")
+    home.until(gardening)
+    home.now += 20
+    home.runtime.async_update_resident(home.anna, name="Annie")
+    assert goal.since_us is None and goal.progress_us == 20 * creativity.SECOND
+
+
+async def test_a_yard_garden_is_taken_up_and_given_up_after_a_day(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box")
+    member = home.home.residents[home.anna]
+    monkeypatch.setattr(creativity, "work_turn", lambda *args: args[1] is member)
+    home.seen(0.5)
+    goal = member.creative.goal
+    # With no desk or stove at home, the garden is all there is to choose.
+    assert goal.field == "gardening"
+    home.weather("rainy")
+    home.seen(1)
+    assert member.creative.goal is goal and goal.reason == "yard"
+    home.seen(30)
+    assert member.creative.goal is None
+
+
+async def test_an_indoor_planter_keeps_the_garden_indoors(hass, monkeypatch):
+    home = Home(hass, monkeypatch, "planter_box")
+    home.home.add_furniture(ROOM_ID, "planter_box", 50, 50)
+    garden_goal(home, home.anna, "herbs")
+    assert not any(map(gardening, home.seen(5)))
+    assert not home.runtime._yard_garden_open(home.home.residents[home.anna], home.now)
 
 
 async def test_the_stray_comes_over_to_whoever_is_in_the_yard(hass, monkeypatch):

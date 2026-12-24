@@ -89,7 +89,7 @@ export function buildHobby(ctx, group, kind, w, d) {
     height = 0.39;
     box(w, 0.18, d, 0, 0.09, 0, "#bd7458");
     box(w * 0.93, 0.03, d * 0.88, 0, 0.18, 0, "#674637");
-    group.userData.contacts = { soil: [0, 0.2, d * 0.25] };
+    group.userData.contacts = { soil: [0, 0.2, d * 0.25], leaf: [0, 0.28, d * 0.15] };
     data.plants = new THREE.Group();
     data.plants.position.y = 0.19;
     group.add(data.plants);

@@ -1204,6 +1204,76 @@ test("yard pieces are used outdoors, show rain and snow, and the list says where
   }
 });
 
+test("a yard planter is gardened as a project, and the soil of a real one is checked from its front", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => window.fixture?.callbacks.size >= 2);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      window.garden = (activity, extra) => {
+        Object.assign(state.apartment, {
+          spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }, { id: "out", kind: "yard", x: 0, y: 3, width: 4, height: 3 }],
+          doors: [{ rooms: ["home", "out"], x: 1.5, y: 3, axis: "horizontal" }],
+          openings: [], lights: [], works: [], display_slots: [], bowls: {},
+          yard_furniture: ["planter_box"],
+          furniture_sizes: { planter_box: [18, 12] },
+          furniture: [{ id: "bed", room_id: "out", kind: "planter_box", x: 50, y: 40 }],
+          residents: [{ id: "anna", name: "Anna", kind: "person_casual", color: "#99cbe4", current_room_id: "out", in_yard: true, activity,
+            furniture_id: "bed", furniture_kind: "planter_box", x: 50, y: 54, player: { bond: 0, can_interact: true }, ...extra }],
+        });
+        publish();
+      };
+      window.yardViews = () => [document.querySelector("homelife-panel").diorama.renderer, document.querySelector("homelife-card").renderer];
+    });
+    const arrived = (activity) => page.waitForFunction((activity) => window.yardViews().every((r) => {
+      const v = r?.residentGroups.get("anna");
+      return v?.activity === activity && !v.walk && !v.arrivalTurning && !v.arrivalPose && r.furnitureGroups.get("bed");
+    }), activity);
+    const read = () => page.evaluate(() => window.yardViews().map((r) => {
+      r.viewerGreeting = null;
+      r.noticeViewer = () => true;
+      const info = r.residentGroups.get("anna");
+      const rig = info.group.userData.rig;
+      const bed = r.furnitureGroups.get("bed").group;
+      const spot = bed.localToWorld(bed.position.clone().set(...bed.userData.contacts.soil));
+      const hand = rig.hands?.[1] ?? rig.handSockets?.[1] ?? rig.elbows[1];
+      let reach = Infinity;
+      for (let time = 80000; time < 86000; time += 200) {
+        r.render(time, 0.2, true);
+        info.group.updateWorldMatrix(true, true);
+        reach = Math.min(reach, hand.getWorldPosition(bed.position.clone()).distanceTo(spot));
+      }
+      const toward = bed.position.clone().sub(info.group.position);
+      return { reach, crop: bed.userData.crop?.name ?? null, dist: Math.hypot(toward.x, toward.z),
+        facing: Math.cos(info.group.rotation.y - Math.atan2(toward.x, toward.z)) };
+    }));
+    await page.evaluate(() => window.garden("create", { household_step: "water",
+      project: { interest: {}, unlocked: [], last: null, goal: { kind: "herbs", topic: "none", stage: "watering", desk: "bed", reason: null } } }));
+    await arrived("household_water");
+    for (const view of await read()) assert.ok(view.crop === "herbs/watering" && view.facing > 0.9 && view.dist < 0.6, JSON.stringify(view));
+    if (process.env.YARD_SHOTS) await page.screenshot({ path: `${process.env.YARD_SHOTS}/garden.png`, fullPage: true });
+    for (const activity of ["check_soil", "plant_cheer"]) {
+      await page.evaluate((activity) => window.garden(activity), activity);
+      await arrived(activity);
+      const views = await read();
+      for (const view of views) {
+        assert.ok(view.facing > 0.9 && view.dist < 0.6 && view.crop === null, JSON.stringify(view));
+        if (activity === "check_soil") assert.ok(view.reach < 0.16, JSON.stringify(view));
+      }
+      if (process.env.YARD_SHOTS) await page.screenshot({ path: `${process.env.YARD_SHOTS}/${activity}.png`, fullPage: true });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("the editor confirms room, resident, and object deletions", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

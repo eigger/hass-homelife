@@ -1326,7 +1326,7 @@ class Apartment:
             item_id: value
             for item_id, value in self.soil_thresholds.items()
             if (item := self.furniture.get(item_id)) is not None
-            and item.kind == "plant"
+            and item.kind in ("plant", "planter_box")
         }
         self.bowls = {
             item_id: level

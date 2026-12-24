@@ -240,7 +240,7 @@ export class ViewObjectMethods {
         canUnlink: Boolean(binding),
         controls: binding?.controls,
         link: binding?.link,
-        soilThreshold: item.kind === "plant" ? binding?.soil_threshold ?? null : null,
+        soilThreshold: ["plant", "planter_box"].includes(item.kind) ? binding?.soil_threshold ?? null : null,
         vacuumActions: vacuumControls(binding),
         canToggle,
         toggleLabel: toggleActionLabel(binding, copy),

@@ -201,6 +201,8 @@ class ResidentsMixin:
         color: str | None = None,
     ) -> None:
         """Update an additional resident's profile."""
+        if resident_id in self._yard_visits:
+            self._stop_yard_garden(resident_id, dt_util.utcnow().timestamp())
         self.apartment.update_resident(
             resident_id, name=name, kind=kind, room_id=room_id, color=color
         )

@@ -117,7 +117,7 @@ class Goal:
     ingredient: dict | None = None
     # When the last suitable workplace left the home (garden and kitchen only).
     lost_at: float | None = None
-    # When darkness first held the project back (garden and kitchen only).
+    # When darkness, or a yard nobody could go to, first held the project back (garden and kitchen only).
     dark_at: float | None = None
     # The two works and the friend a picture book is made from.
     sources: dict | None = None
@@ -322,13 +322,35 @@ def _is_crop(kind):
     return isinstance(kind, str) and kind in TASKS and TASKS[kind].result == "harvest"
 
 
+def _real_garden(home, item):
+    """A yard piece with a device linked to it is real: nobody pretends to grow there."""
+    return bool(
+        home.yard
+        and item.room_id == home.yard.id
+        and home.bindings.get(f"furniture:{item.id}")
+    )
+
+
+def _workplaces(home, task):
+    return [
+        item
+        for item in home.furniture.values()
+        if item.kind in task.furniture and not _real_garden(home, item)
+    ]
+
+
 def _available(home, desk, task):
-    item = home.furniture.get(desk)
-    return item is not None and item.kind in task.furniture
+    return any(item.id == desk for item in _workplaces(home, task))
 
 
 def _equipped(home, task):
-    return any(item.kind in task.furniture for item in home.furniture.values())
+    return bool(_workplaces(home, task))
+
+
+def outdoors(home, kind):
+    """Whether a goal of this kind can be worked on in the yard and nowhere else."""
+    places = _workplaces(home, TASKS[kind])
+    return bool(places and home.yard and all(i.room_id == home.yard.id for i in places))
 
 
 def _missing(task):
@@ -423,9 +445,7 @@ def candidates(
     for kind, task in TASKS.items():
         area = task.field
         skill = state.skill[area]
-        desks = {
-            item.id for item in home.furniture.values() if item.kind in task.furniture
-        }
+        desks = {item.id for item in _workplaces(home, task)}
         if skill < task.minimum or not desks:
             continue
         if places is not None and not set(places) & set(task.furniture):
@@ -569,7 +589,7 @@ def level(member: ResidentMember) -> int:
 
 
 def shade(member: ResidentMember, now: float, dark: bool) -> bool:
-    """Count how long darkness has held a garden or kitchen goal, and give up.
+    """Count how long darkness, or a closed yard, has held a goal, and give up.
 
     The planner calls this when it offers work, so the goal is only dropped while
     its workplace is still dark. Returns whether anything changed.

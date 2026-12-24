@@ -50,7 +50,7 @@ test("a resident walks out of the house through the yard door", () => {
 
 test("the yard and its refusals are worded in both languages", () => {
   for (const copy of Object.values(messages)) {
-    for (const key of ["yard", "yard_exists", "yard_enclosed", "furniture_not_outdoor"]) assert.ok(copy[key], key);
+    for (const key of ["yard", "yard_exists", "yard_enclosed", "furniture_not_outdoor", "project_yard"]) assert.ok(copy[key], key);
   }
 });
 
