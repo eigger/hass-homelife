@@ -96,6 +96,32 @@ function bookArt(ctx, kind, random) {
   }
 }
 
+// A song is a game-made name picked by the sheet's own seed, never a real title.
+export function songTitle(copy, seed) {
+  const heads = copy.songHeads.split("|"), tails = copy.songTails.split("|");
+  return heads[seed % heads.length] + " " + tails[Math.floor(seed / heads.length) % tails.length];
+}
+
+// A sheet of music: staves and note heads, no readable notation or words.
+function scoreArt(ctx, kind, random) {
+  const rows = { little_tune: 2, waltz: 3, nocturne: 4 }[kind] ?? 2;
+  ctx.fillStyle = "#47427c";
+  ctx.fillRect(110, 26, 100, 8);
+  for (let row = 0; row < rows; row++) {
+    const top = 54 + row * 44;
+    for (let line = 0; line < 5; line++) ctx.fillRect(28, top + line * 6, 264, 1);
+    for (let i = 0; i < 3; i++) ctx.fillRect(28 + (i + 1) * 87, top, 2, 25);
+    for (let i = 0; i < 9; i++) {
+      const x = 42 + i * 28 + random() * 9;
+      const y = top + Math.floor(random() * 9) * 3;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillRect(x + 3, y - 19, 2, 19);
+    }
+  }
+}
+
 // The gallery and the desk texture share a single, locale-independent print.
 export function workArt(work) {
   const canvas = document.createElement("canvas");
@@ -114,6 +140,10 @@ export function workArt(work) {
   }
   let state = work.seed % 2147483647;
   const random = () => (state = state * 16807 % 2147483647) / 2147483647;
+  if (work.result === "score") {
+    scoreArt(ctx, work.kind, random);
+    return canvas;
+  }
   if (["picture_book", "recipe_book", "plant_study"].includes(work.kind)) {
     bookArt(ctx, work.kind, random);
     return canvas;

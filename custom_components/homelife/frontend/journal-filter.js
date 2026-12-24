@@ -34,7 +34,7 @@ const priorities = new Map([
   ["resident_work_finished", 3], ["resident_harvested", 3], ["resident_dish_finished", 3],
   ["resident_dish_homegrown", 3], ["resident_dish_own_crop", 3], ["resident_ate_homegrown", 2],
   ["resident_ambition", 0], ["resident_gift", 1], ["memory_gift", 1], ["resident_picture_book", 1],
-  ["resident_lesson", 2], ["resident_kimjang", 0], ["resident_kimjang_homegrown", 0], ["resident_ate_kimchi", 2], ["resident_pyeongsang", 2],
+  ["resident_lesson", 2], ["resident_recital", 2], ["resident_kimjang", 0], ["resident_kimjang_homegrown", 0], ["resident_ate_kimchi", 2], ["resident_pyeongsang", 2],
   ["resident_seollal", 0], ["resident_chuseok", 0], ["resident_yutnori", 1],
   ["resident_dol", 0], ["resident_dol_alone", 0], ["resident_birthday_soup", 0], ["resident_birthday_soup_alone", 0],
   ["resident_birthday_cake", 0], ["resident_birthday_cake_alone", 0], ["resident_tree_trim", 0], ["resident_tree_trim_alone", 0], ["resident_gifts", 0],

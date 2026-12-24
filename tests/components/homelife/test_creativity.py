@@ -13,9 +13,7 @@ from custom_components.homelife.room import RoomRuntime
 DESK = "starter_desk"
 # Books need more than one resident or skill; test_together.py covers them.
 GALLERY_TASKS = [
-    kind
-    for kind, task in art.TASKS.items()
-    if task.field in art.GALLERY and not task.book
+    kind for kind, task in art.TASKS.items() if task.field in art.DESK and not task.book
 ]
 
 
@@ -151,6 +149,7 @@ def test_bad_optional_data():
         "art": 0,
         "gardening": 0,
         "cooking": 0,
+        "music": 0,
     }
     assert not restored.works and not member.creative.goal
     assert restored.furniture == home.furniture
@@ -190,7 +189,7 @@ def test_unlocks_without_events():
         art.commit(home, member, now + goal.required_us / 2e6, goal.id, DESK)
         assert goal.stage == art.TASKS[goal.kind].stages[1]
         art.commit(home, member, now + goal.required_us / 1e6)
-    assert min(member.creative.skill[area] for area in art.GALLERY) >= 30
+    assert min(member.creative.skill[area] for area in art.DESK) >= 30
     assert len(member.creative.recent) == art.HISTORY
     assert {row[0] for row in art.candidates(home, member, now)} == set(GALLERY_TASKS)
     assert len(home.works) == 50

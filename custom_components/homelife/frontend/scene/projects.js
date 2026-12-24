@@ -54,6 +54,20 @@ export function equipArtist(rig, goal, mori) {
     brush ? "#347bab" : "#312839", 0, -0.074, 0).rotation.z = Math.PI;
 }
 
+// Mori has no arms of its own: two little ones and a step up to the instrument (ACT-96).
+export function equipPlayer(rig) {
+  if (rig.playing) return;
+  if (!rig.stool) addStool(rig, 0.2);
+  rig.playing = [-0.09, 0.09].map((x) => {
+    const arm = new THREE.Group();
+    arm.position.set(x, 0.157, 0.092);
+    rig.root.add(arm);
+    part(arm, new THREE.SphereGeometry(0.032, 12, 8), "#dae891", 0, -0.084, 0);
+    rig.arms.push(arm);
+    return arm;
+  });
+}
+
 function manuscript(goal) {
   const group = new THREE.Group();
   const box = (w, d, color, x, z, y = 0.009) =>

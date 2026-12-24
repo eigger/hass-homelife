@@ -65,6 +65,7 @@ const ELSEWHERE = {
   "the step it is sent with": ["wash"],
   "no body: out of the house": ["outing_away", "family_away"],
   "the same activity as read": ["read_borrowed"],
+  "an instrument or a song to hear (music.test.mjs)": ["music_practice", "music_recital", "music_listening"],
 };
 // Only pets, or only the robot, do these.
 const OTHERS = /^(cat_|dog_|pet_(welcome|breeze|bask|groove|watch_tv|wave|pounce|nuzzle|bed|alert|care_|gather$|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;

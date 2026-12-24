@@ -377,6 +377,27 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     poseChore(rig, job, { station: arriving ? null : active ? furniture : null, moving: motion, away: walking || arriving,
       carried: activity === "household_take_tool" || (walking && !cleaning), waving: greeting, time, phase });
   }
+  // Mori's own playing (ACT-96): slow, small taps at first; later quicker with the whole sprout
+  // swaying, wider still when the song is played for the home. Mori has no separate head.
+  if (rig.music && rig.playing) {
+    const { level, step } = rig.music, t = motion ? time + phase : 0.3, pace = level === 0 ? 3 : 6;
+    rig.playing.forEach((arm, i) => {
+      arm.visible = !walking;
+      arm.rotation.x = -1.25 + 0.3 * Math.sin(t * pace + i * Math.PI);
+    });
+    if (rig.root && !walking) {
+      rig.root.rotation.z = [0.02, 0.07, 0.14][level] * (step === "recital" ? 1.6 : 1) * Math.sin(t * 2);
+    }
+  }
+  // Listening to a housemate's song (ACT-97): the head tilts and keeps time, eyes closed.
+  if (rig.listening && !walking && !sleeping && !focused) {
+    const beat = motion ? Math.sin((time + phase) * Math.PI) : 0.6;
+    if (rig.head) {
+      rig.head.rotation.z = 0.16;
+      rig.head.rotation.x += 0.08 * beat;
+    } else if (rig.root) rig.root.rotation.z = 0.06 * beat;
+    for (const eye of rig.eyes ?? []) eye.mesh.scale.y = 0.2 * (eye.baseScaleY ?? 1);
+  }
   if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
     const eating = live && !greeting && !arriving;

@@ -36,6 +36,9 @@ export function residentActivityKey(member, renderer = null) {
   if (member?.meal_kind && member.kimchi) return "act_meal_kimchi";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_${sharedKey(member)}`;
+  // Practising or playing a finished song says more than "playing the piano".
+  if (member?.music && member.household_step) return `act_music_${member.music.step}`;
+  if (member?.listening_to) return "act_music_listening";
   if (member?.household_step) return `act_household_${member.household_step}`;
   if (member?.exercise_step) return `act_exercise_${member.exercise_step}`;
   if (member?.pet_bed_step) return `act_pet_bed_${member.pet_bed_step}`;
@@ -164,6 +167,8 @@ export function residentThought(member) {
   if (member.pet_step) return `pet_${member.pet_step}`;
   if (member.furniture_kind === "dog_cushion") return "dog_cushion";
   if (member.shared_step) return sharedKey(member);
+  if (member.music && member.household_step) return `music_${member.music.step}`;
+  if (member.listening_to) return "music_listening";
   if (member.household_step) return `household_${member.household_step}`;
   if (member.exercise_step) return `exercise_${member.exercise_step}`;
   if (member.pet_bed_step) return `pet_bed_${member.pet_bed_step}`;
@@ -240,7 +245,7 @@ export function projectText(copy, project, dish, member, lesson) {
   const lines = [];
   if (interest) {
     const fields = [["writing", copy.projectWriting], ["art", copy.projectArt],
-      ["gardening", copy.projectGardening], ["cooking", copy.projectCooking]]
+      ["gardening", copy.projectGardening], ["cooking", copy.projectCooking], ["music", copy.projectMusic]]
       .filter(([key]) => Number.isFinite(interest[key]))
       .sort(([a], [b]) => interest[b] - interest[a])
       .map(([key, name]) => `${name} ${interest[key]}`);

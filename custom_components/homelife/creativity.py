@@ -3,6 +3,8 @@
 Writing and art leave gallery works in ``home.works``. Gardening and cooking leave
 consumables in ``home.pantry``: a harvest can be reserved by one cooking goal, and
 a dish keeps who grew and who cooked it until somebody eats it at an ordinary meal.
+Music leaves a sheet of the finished song in ``home.works``, which its composer
+then plays once for whoever is at home.
 """
 
 from dataclasses import dataclass, field
@@ -23,9 +25,22 @@ PRODUCE_WEIGHT = 2
 # A garden or kitchen project whose workplace left the home, or stayed dark, is
 # given up after this.
 LOST_AFTER = 86400
+# Song sheets are kept apart from the 48 ordinary writings and pictures.
+SONG_LIMIT = 12
+# A finished song is played within a day, or not at all.
+RECITAL_WITHIN = 86400
+# What was heard on the turntable can colour a song for this long.
+HEARD_MEMORY = 3 * 86400
+# Listening raises the interest in music, once a day, up to this level.
+HEARD_INTEREST = 80
 HARVEST_MEMORY = 3 * 86400
-FIELDS = ("writing", "art", "gardening", "cooking")
-GALLERY = ("writing", "art")
+FIELDS = ("writing", "art", "gardening", "cooking", "music")
+# Fields whose results are works in ``home.works``.
+GALLERY = ("writing", "art", "music")
+# Fields worked at the desk. The others need their own furniture, and are given up
+# when it is gone or stays dark for a day.
+DESK = ("writing", "art")
+INSTRUMENTS = ("piano", "guitar")
 TOPICS = ("home", "morning", "evening")
 SEASONS = ("spring", "summer", "autumn", "winter")
 WEATHERS = {
@@ -36,7 +51,7 @@ WEATHERS = {
     "snowy-rainy": "snow",
     "sunny": "sunny",
 }
-SUBJECTS = (*TOPICS, "bird", *SEASONS, "rain", "snow", "sunny", "harvest")
+SUBJECTS = (*TOPICS, "bird", *SEASONS, "rain", "snow", "sunny", "harvest", "record")
 # Gardening and cooking have no subject to choose.
 NO_SUBJECT = "daily"
 STOVES = ("induction", "oven", "rice_cooker", "microwave", "toaster")
@@ -59,6 +74,7 @@ DRAWING = ("outline", "shade", "detail")
 GROWING = ("sowing", "watering", "harvesting")
 COOKING = ("prep", "simmer", "plate")
 PLANTER = ("planter_box",)
+PRACTICING = ("sightread", "practice", "polish")
 TASKS = {
     "memo": Task("writing", 0, 30, "text", WRITING),
     "diary": Task("writing", 10, 120, "text", WRITING),
@@ -75,6 +91,9 @@ TASKS = {
     "picture_book": Task("writing", 30, 360, "text", WRITING, book=True),
     "recipe_book": Task("writing", 10, 120, "text", WRITING, book=True),
     "plant_study": Task("art", 10, 120, "picture", DRAWING, book=True),
+    "little_tune": Task("music", 0, 30, "score", PRACTICING, INSTRUMENTS),
+    "waltz": Task("music", 10, 120, "score", PRACTICING, INSTRUMENTS),
+    "nocturne": Task("music", 30, 360, "score", PRACTICING, INSTRUMENTS),
 }
 
 
@@ -125,6 +144,11 @@ class Creative:
     gave_day: int | None = None
     got_day: int | None = None
     lesson_day: int | None = None
+    # A finished song waiting to be played, or being played in one leisure turn:
+    # {"work", "kind", "topic", "seed", "at", "turn", "spot"}
+    recital: dict | None = None
+    # The last record listened to: {"at", "day"}.
+    heard: dict | None = None
 
 
 def _eligible(member):
@@ -137,6 +161,7 @@ def _affinity(member, area):
         "art": "playful",
         "gardening": "calm",
         "cooking": "social",
+        "music": "social",
     }
     return 1 if member.personality == favoured[area] else 0.5
 
@@ -171,7 +196,7 @@ def restore(member: ResidentMember, raw) -> Creative:
     data = _mapping(raw)
     interest = {}
     skill = {}
-    for area, habit in zip(FIELDS, ("read", "play", None, "cook"), strict=True):
+    for area, habit in zip(FIELDS, ("read", "play", None, "cook", None), strict=True):
         base = int(30 + 20 * _affinity(member, area))
         bonus = _number(member.habits.get(habit), limit=10) if habit else 0
         interest[area] = _number(_mapping(data.get("interest")).get(area), base + bonus)
@@ -196,6 +221,10 @@ def restore(member: ResidentMember, raw) -> Creative:
     together.clean_state(
         state, data, {kind: task.field for kind, task in TASKS.items()}
     )
+    state.recital = _clean_recital(data.get("recital"))
+    heard = _mapping(data.get("heard"))
+    if _time(heard.get("at")) and type(heard.get("day")) is int:
+        state.heard = {"at": heard["at"], "day": heard["day"]}
     for kind in _items(data.get("learned")):
         if isinstance(kind, str) and kind in TASKS and kind not in state.learned:
             state.learned.append(kind)
@@ -256,7 +285,7 @@ def restore(member: ResidentMember, raw) -> Creative:
         goal.ingredient = {"id": ingredient["id"]}
     if _time(saved.get("lost_at")):
         goal.lost_at = saved["lost_at"]
-    if _time(saved.get("dark_at")) and task.field not in GALLERY:
+    if _time(saved.get("dark_at")) and task.field not in DESK:
         goal.dark_at = saved["dark_at"]
     if kind == "picture_book":
         goal.sources = together.clean_sources(saved.get("sources"))
@@ -264,6 +293,29 @@ def restore(member: ResidentMember, raw) -> Creative:
             return state
     state.goal = goal
     return state
+
+
+def _clean_recital(raw):
+    """A saved song to play; anything unreadable is simply no recital."""
+    row = _mapping(raw)
+    kind = row.get("kind")
+    if (
+        not isinstance(kind, str)
+        or kind not in TASKS
+        or TASKS[kind].field != "music"
+        or not isinstance(row.get("work"), str)
+        or row.get("topic") not in SUBJECTS
+        or type(row.get("seed")) is not int
+        or not _time(row.get("at"))
+    ):
+        return None
+    turn = row.get("turn")
+    spot = row.get("spot")
+    return {
+        **{key: row[key] for key in ("work", "kind", "topic", "seed", "at")},
+        "turn": turn if type(turn) is int and turn >= 0 else None,
+        "spot": spot if isinstance(spot, str) else None,
+    }
 
 
 def _is_crop(kind):
@@ -284,6 +336,8 @@ def _missing(task):
         return "missing_desk"
     if task.furniture == PLANTER:
         return "missing_planter"
+    if task.furniture == INSTRUMENTS:
+        return "missing_instrument"
     return "missing_oven" if task.furniture == ("oven",) else "missing_stove"
 
 
@@ -404,7 +458,16 @@ def candidates(
             cause = "friend" if sources else "combined"
             result.append((kind, topic, cause, score * together.BOOK_WEIGHT[kind]))
             continue
-        if area not in GALLERY:
+        if area == "music":
+            # One entry per song, weighted like the garden and without the extra
+            # curiosity for a field never tried.
+            weight = score * PRODUCE_WEIGHT
+            if recent[-1:] == [area]:
+                weight *= 0.6
+            topic = TOPICS[_seed(f"{member.id}:{state.sequence}:{kind}") % 3]
+            result.append((kind, topic, "daily", weight))
+            continue
+        if area not in DESK:
             # One entry, lighter than the three subjects of a gallery task, so
             # that a planter and a stove do not crowd out writing and art.
             weight = score * PRODUCE_WEIGHT
@@ -447,6 +510,64 @@ def _subject(state, key, now, season, weather):
     return None
 
 
+def _heard_subject(state, key, now):
+    """Sometimes a song starts from the last record listened to."""
+    heard = state.heard
+    recent = heard is not None and 0 <= now - heard["at"] < HEARD_MEMORY
+    if recent and _seed("record:" + key) % 100 < 60:
+        return "record", "record"
+    return None
+
+
+def listen(member: ResidentMember, now: float, day: int) -> bool:
+    """Remember a record listened to; once a day it adds to the interest in music.
+
+    Nothing about the media itself is kept. Returns whether anything changed.
+    """
+    state = member.creative
+    if (
+        not _eligible(member)
+        or not _time(now)
+        or (state.heard and state.heard["day"] == day)
+    ):
+        return False
+    state.heard = {"at": now, "day": day}
+    if state.interest["music"] < HEARD_INTEREST:
+        state.interest["music"] += 1
+    return True
+
+
+def recital_due(member: ResidentMember, now: float, turn: int, turn_start: float):
+    """The song to play in this leisure turn, without changing anything."""
+    song = member.creative.recital
+    if not song or not _time(now):
+        return None
+    if song["turn"] is None:
+        waiting = 0 <= now - song["at"] <= RECITAL_WITHIN and song["at"] < turn_start
+        return song if waiting else None
+    return song if song["turn"] == turn else None
+
+
+def drop_recital(member: ResidentMember, now: float, turn: int) -> bool:
+    """Forget a song that was played, or that waited longer than a day."""
+    song = member.creative.recital
+    if not song or not _time(now):
+        return False
+    if song["turn"] is None:
+        if 0 <= now - song["at"] <= RECITAL_WITHIN:
+            return False
+    elif song["turn"] == turn:
+        return False
+    member.creative.recital = None
+    return True
+
+
+def level(member: ResidentMember) -> int:
+    """How practised the hands look: beginner, hobby or skilled."""
+    skill = member.creative.skill["music"]
+    return 2 if skill >= 30 else 1 if skill >= 10 else 0
+
+
 def shade(member: ResidentMember, now: float, dark: bool) -> bool:
     """Count how long darkness has held a garden or kitchen goal, and give up.
 
@@ -454,7 +575,7 @@ def shade(member: ResidentMember, now: float, dark: bool) -> bool:
     its workplace is still dark. Returns whether anything changed.
     """
     goal = member.creative.goal
-    if not goal or goal.field in GALLERY or not _time(now):
+    if not goal or goal.field in DESK or not _time(now):
         return False
     if not dark:
         changed = goal.dark_at is not None
@@ -507,6 +628,8 @@ def draw(
         and (found := _subject(state, key, now, season, weather))
     ):
         topic, cause = found
+    if task.field == "music" and (found := _heard_subject(state, key, now)):
+        topic, cause = found
     goal = Goal(key, task.field, kind, topic, cause, now, task.minutes * 60 * SECOND)
     if kind == "picture_book":
         goal.sources = together.book_sources(home, member)
@@ -539,7 +662,7 @@ def expire(home: Apartment, member: ResidentMember, now: float) -> bool:
     project. Returns whether anything changed.
     """
     goal = member.creative.goal
-    if not goal or goal.field in GALLERY or not _time(now):
+    if not goal or goal.field in DESK or not _time(now):
         return False
     if _equipped(home, TASKS[goal.kind]):
         changed = goal.lost_at is not None
@@ -620,14 +743,21 @@ def scene_view(home: Apartment, view: dict) -> None:
     settled as a meal or counted as the cooking habit.
     """
     project = view.get("project")
+    music = view.pop("music", None)
     if not project:
         return
     for area in FIELDS:
-        if area not in GALLERY and not any(
+        if area not in DESK and not any(
             _equipped(home, task) for task in TASKS.values() if task.field == area
         ):
             project["interest"].pop(area, None)
     goal = project["goal"]
+    if view["activity"] == "create" and music:
+        # An instrument is played with the motions the scene already has.
+        view["activity"] = "play"
+        view["household_step"] = view["furniture_kind"]
+        view["music"] = music
+        return
     if view["activity"] != "create" or not goal:
         return
     task = TASKS[goal["kind"]]
@@ -696,6 +826,12 @@ def _record(state, work):
         state.harvest = {"id": work["id"], "crop": kind, "at": work["created_at"]}
 
 
+def _displayable(home, desk):
+    """Every work is shown on a desk, whatever it was made at."""
+    item = home.furniture.get(desk)
+    return item is not None and item.kind == "desk"
+
+
 def display_slots(home):
     occupied = {work["display"] for work in home.works.values()}
     return [
@@ -707,19 +843,22 @@ def display_slots(home):
 
 def tidy_works(home):
     """Release lost displays and return evicted works for the household journal."""
-    ordinary = []
+    ordinary, songs = [], []
     kept = together.protected_works(home)
     for work in home.works.values():
-        if not _available(home, work["display"], TASKS[work["kind"]]):
+        if not _displayable(home, work["display"]):
             work["display"] = None
         if (
             not work["display"]
             and work["id"] not in kept
             and not (work["first"] and work["author"] in home.residents)
         ):
-            ordinary.append(work)
-    ordinary.sort(key=lambda work: (work["created_at"], work["id"]))
-    return [home.works.pop(work["id"]) for work in ordinary[:-STORAGE_LIMIT]]
+            (songs if work["result"] == "score" else ordinary).append(work)
+    dropped = []
+    for rows, limit in ((ordinary, STORAGE_LIMIT), (songs, SONG_LIMIT)):
+        rows.sort(key=lambda work: (work["created_at"], work["id"]))
+        dropped += [home.works.pop(work["id"]) for work in rows[:-limit]]
+    return dropped
 
 
 def _finish(home, member, goal, at):
@@ -745,14 +884,25 @@ def _finish(home, member, goal, at):
             "version": 1,
             "seed": _seed("work:" + goal.id),
             "first": not state.authored,
+            # A song sheet goes to the song list; showing it is the user's choice.
             "display": next(iter(display_slots(home)), None)
-            if home.auto_display
+            if home.auto_display and goal.field != "music"
             else None,
         }
         if goal.id not in home.works:
             together.book_fields(home, member, goal, fresh)
         row = home.works.setdefault(goal.id, fresh)
         together.credit_coauthor(home, row)
+        if goal.field == "music":
+            state.recital = {
+                "work": row["id"],
+                "kind": row["kind"],
+                "topic": row["topic"],
+                "seed": row["seed"],
+                "at": at,
+                "turn": None,
+                "spot": None,
+            }
     else:
         grown = task.result == "harvest"
         source = goal.ingredient or {}
@@ -888,7 +1038,7 @@ def restore_works(home: Apartment, raw, pantry=None) -> None:
         if (
             not isinstance(desk, str)
             or desk in occupied
-            or not _available(home, desk, TASKS[kind])
+            or not _displayable(home, desk)
         ):
             desk = None
         else:

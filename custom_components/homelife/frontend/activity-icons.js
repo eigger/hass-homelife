@@ -11,7 +11,7 @@ for (const [icon, activities] of Object.entries({
   cup: "smell_coffee coffee drink shared_tea shared_camp_cocoa household_blend household_juice",
   display: "watch_game pet_watch_tv watch_cover device_start computer tv shared_console shared_popcorn shared_popcorn_share shared_popcorn_take shared_movie shared_movie_laugh shared_movie_scare shared_movie_clap",
   camera: "household_frame_shot household_take_photo household_check_photo shared_booth_pose shared_booth_heart shared_booth_print shared_booth_look",
-  note: "music_nod pet_groove dance_together music shared_cake_sing shared_hammock_hum household_music household_piano household_guitar household_headphones_pick household_headphones household_headphones_groove shared_karaoke_sing shared_karaoke_clap shared_karaoke_duet shared_karaoke_bow",
+  note: "music_practice music_recital music_listening music_nod pet_groove dance_together music shared_cake_sing shared_hammock_hum household_music household_piano household_guitar household_headphones_pick household_headphones household_headphones_groove shared_karaoke_sing shared_karaoke_clap shared_karaoke_duet shared_karaoke_bow",
   moon: "pet_bask nap sleep doze shared_pyeongsang_nap shared_pyeongsang_lull shared_ondol_doze shared_fire_drowse shared_hammock_sway shared_hammock_nap shared_hammock_push",
   journal: "shared_frame_look shared_frame_hold shared_frame_listen shared_frame_return shared_frame_smile read create household_paint household_comic household_comic_laugh look_calendar take_memo check_meter",
 })) {
