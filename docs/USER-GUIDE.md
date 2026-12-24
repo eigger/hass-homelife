@@ -35,6 +35,7 @@ Residents gradually adapt their preferred temperature to fresh, real room readin
 ### Yard
 
 - Add a **yard** in **Edit** by choosing `Yard` when adding a room and placing it against an outer wall. A home has one, and it takes only furniture that can stay outdoors.
+- A front door on the wall you attach the yard to becomes the way out. Rooms and the yard can be 1 to 20 cells on a side.
 - On fair days (5–30 °C) residents and pets now and then walk out through the door and back; rain, snow, night, cold and heat keep them in. A home with no weather entity uses its yard by day.
 - The jar stand, pyeongsang and hammock are newly placed only there (ones already indoors stay in use), while plants, the azalea pot and the planter box go in either.
 - Out there residents look after the jars (covering them for rain), plants and planter, use the bench, hammock and azaleas by the same season and daily rules, and meet the stray cat; rain and snow show on the pieces.
