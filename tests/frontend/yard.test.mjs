@@ -5,6 +5,7 @@ import { cellTakes, furniturePlacementError, indoorWorld, ownDoors } from "../..
 import { edgesFor, wallPlacement } from "../../custom_components/homelife/frontend/scene/wall-mount.js";
 import { residentRoute } from "../../custom_components/homelife/frontend/resident-routing.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { yardPath } from "../../custom_components/homelife/frontend/scene/stray-cat.js";
 
 const room = { id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 };
 const yard = { id: "out", kind: "yard", x: 0, y: 3, width: 3, height: 3 };
@@ -50,5 +51,39 @@ test("a resident walks out of the house through the yard door", () => {
 test("the yard and its refusals are worded in both languages", () => {
   for (const copy of Object.values(messages)) {
     for (const key of ["yard", "yard_exists", "yard_enclosed", "furniture_not_outdoor"]) assert.ok(copy[key], key);
+  }
+});
+
+test("a yard piece is only newly put in the yard, and one indoors stays movable there", () => {
+  const home = {
+    ...world,
+    yard_only_furniture: ["hammock"],
+    yard_furniture: ["chair", "hammock"],
+    furniture_sizes: { hammock: [30, 20] },
+    furniture: [{ id: "old", room_id: "home", kind: "hammock", x: 50, y: 50 }],
+    spaces: [room, { ...room, id: "other", x: 3 }, yard],
+  };
+  const draft = { kind: "hammock", x: 30, y: 30 };
+  assert.equal(furniturePlacementError(home, { ...draft, roomId: "home" }), "furniture_yard_only");
+  assert.equal(furniturePlacementError(home, { ...draft, roomId: "other", objectId: "old" }), "furniture_yard_only");
+  assert.equal(furniturePlacementError(home, { ...draft, roomId: "home", objectId: "old" }), null);
+  assert.equal(furniturePlacementError(home, { ...draft, roomId: "out", objectId: "old" }), null);
+});
+
+test("the stray walks up to its spot inside the yard", () => {
+  const origin = { cx: 1.5, cz: 3 };
+  for (const x of [20, 80]) {
+    const { spot, from } = yardPath(yard, { x, y: 50 }, origin);
+    for (const point of [spot, from]) {
+      assert.ok(point.x > yard.x - origin.cx && point.x < yard.x + yard.width - origin.cx);
+      assert.ok(point.z > yard.y - origin.cz && point.z < yard.y + yard.height - origin.cz);
+    }
+    assert.notEqual(spot.x, from.x);
+  }
+});
+
+test("the yard guides and the watcher are worded in both languages", () => {
+  for (const copy of Object.values(messages)) {
+    for (const key of ["furniture_yard_only", "yardNeeded", "yardOnlyHere", "act_watch_stray", "emotion_watch_stray", "thought_watch_stray"]) assert.ok(copy[key], key);
   }
 });

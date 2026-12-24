@@ -165,7 +165,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 
 ### 마당 공간과 주민 출입 (YARD-01)
 
-상태: 완료(자체 점검). 마당은 `Space`의 종류 `yard`이며 규칙은 `yard.py`에 있다. 벽·천장·창·천장등·벽지가 없고, 바닥은 배경 잔디와 이어지며 낮은 울타리로 구분한다.
+상태: 완료·독립 리뷰 반영(#270). 마당은 `Space`의 종류 `yard`이며 규칙은 `yard.py`에 있다. 벽·천장·창·천장등·벽지가 없고, 바닥은 배경 잔디와 이어지며 낮은 울타리로 구분한다.
 
 **추가 조건과 위치**
 
@@ -214,13 +214,49 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 
 **완료 조건** — 마당이 없는 집은 방 종류 크기 목록에 `yard`가 더해지는 것 말고는 화면 데이터와 일과가 같다. 편집 규칙, 저장 복원, 날씨·밤·급한 욕구의 귀가, 출입 간격, 서비스 호출 0회를 `tests/components/homelife/test_yard.py`로, 화면 규칙을 `tests/frontend/yard.test.mjs`와 Chromium 장면으로 확인한다.
 
-**16번(실외 오브제와 날씨 반응)에서 연결할 곳**
+<a id="yard-objects"></a>
 
-- 실외 전용·겸용 구분은 `yard.py`의 `YARD_FURNITURE`·`yard_allows`에 더한다.
-- 비·눈 맞는 모습은 `scene/room.js`의 `_addYard`, 마당 전용 행동은 `yard.py`의 자리 표(`PERSON_SEATS`·`PET_SEATS`)에서 시작한다. 마당의 화분·장독대는 지금 아무도 돌보지 않는다.
-- 길고양이(`scene/stray-cat.js`)와 잔디깎이(`scene/lawn-mower.js`)는 `environment.js`의 `mowerYard` 앞쪽 잔디를 쓴다. 마당 안으로 들이려면 이 값과 마당 울타리를 함께 다룬다.
-- 둥지(`visitors.py`의 `_faces_yard`)는 마당 쪽 창을 제외한다.
-- 태양광 패널과 전기차 충전기는 실내 전제의 오브제라 지금은 마당에 놓을 수 없다. 놓게 하려면 위 규칙에 더하고 배경 쪽 그림을 함께 옮긴다.
+### 실외 오브제와 날씨 반응 (YARD-02)
+
+상태: 완료(자체 점검, 독립 리뷰 대기). 배치 규칙은 `yard.py`, 마당에서 하는 일은 `yard_life.py`에 있다.
+
+**배치** — `yard.py`의 `YARD_ONLY`(장독대, 평상, 해먹)는 새로 놓을 때 마당에만 놓는다. 화분, 진달래 화분, 텃밭 상자와 YARD-01에서 허용한 나머지는 실내외 겸용이고, 그 밖(실내 텐트 포함)은 실내 전용이다. 화면은 스냅샷의 `yard_only_furniture`를 읽어 같은 규칙을 쓴다.
+
+- 이미 실내에 있는 장독대·평상·해먹은 그대로 남아 지금처럼 쓰인다. 같은 방 안의 이동·회전, 방 크기 변경, 삭제, 되돌리기·다시 하기, 저장 복원은 그대로다.
+- **다른 실내 방으로는 옮기지 않고, 마당에 내놓은 것은 실내로 되가져오지 않는다**(`furniture_yard_only`). 새로 놓는 것과 같은 규칙 하나로 정했다. 되돌리기는 이전 상태를 되살리는 것이라 허용한다.
+- 배치 목록에서는 사라지지 않고 고를 수 없게 두며, 마당이 없으면 "마당을 추가하면 놓을 수 있어요", 있으면 "마당에 놓을 수 있어요"라고 안내한다.
+
+**마당에서 하는 일** — 실내 계획은 여전히 마당을 모른다. 나간 사람의 방문에 할 일 하나를 얹어 화면 데이터로만 보여 주며, 기존 동작과 모션을 그대로 쓴다. 사람과 모리가 하고 반려동물은 하지 않는다. 방문을 시작할 때 아래 순서로 하나를 고른다.
+
+| 일 | 규칙 |
+| --- | --- |
+| 평상 모임과 낮잠 | 여름 11~19시 규칙과 다섯 단계 그대로. 친한 두 사람이 함께 나갈 수 있어야 한다. 마당 정원(주민 수의 절반)이 2명 미만이면 열리지 않는다 |
+| 해먹 | 봄·여름 12~18시, 명절 제외. 둘 또는 혼자 |
+| 진달래 | 봄 9~18시. 둘 또는 혼자 |
+| 장독 뚜껑 | 9~17시의 마른 날 열어 둔다. 비·눈이 오거나 저녁이 되면 나가 있던 사람이, 없으면 한 사람이 잠깐 나가 덮는다(항아리 하나에 한 틱) |
+| 화분·텃밭 | 화분은 물 주기, 텃밭 상자는 씨 뿌리기·물 주기·거두기. 소품마다 하루 한 번. 작물 성장·요리 재료에는 들어가지 않는다 |
+
+- **하루 횟수** — 평상·해먹·진달래는 실내와 같은 하루 기록을 쓴다. 장독대까지 네 가지는 같은 종류가 실내에 하나라도 있으면 실내 것만 열어 횟수가 두 배가 되지 않는다. 실내의 시각과 횟수는 바뀌지 않는다.
+- **시작과 중단** — 마지막 단계가 그날의 시간대 안에 끝날 때만 시작한다. 비, 밤, 급한 욕구, 소품 삭제, 상대의 귀가로 중단되면 그 자리에서 정리하고 횟수로 세지 않아 다시 할 수 있다. 나가는 조건, 인원, 쉬는 간격은 YARD-01 그대로다. 덮기만 비 속에서 한 틱 머문다(안전 안내 중에는 하지 않는다).
+- **실제 화분 센서(HA-07)** — 마당에 둔 연결된 화분은 잎과 흙을 센서대로 그린다. 실내 주민을 불러내지 않고, 마당에서도 물 주는 시늉을 하지 않는다. 방 센서로는 여전히 세지 않는다.
+
+**날씨 표시** — 마당 가구마다 위에서 내려다봐 닿는 면에 비는 젖은 막, 눈은 덮개를 그린다(`scene/room.js`의 `_weatherYardPiece`). 집의 웅덩이·눈과 같은 그룹이라 함께 켜지고 꺼지며 세 화질에서 같다. 실제 기기는 조작하지 않는다.
+
+**배경 사건**
+
+- **길고양이** — 창밖 앞마당에 온 방문 중에 마당에 할 일 없는 주민이 있으면 고양이가 마당의 빈 자리로 들어오고, 주민은 곁에 웅크려 본다([ACT-98](RESIDENT-ACTION-DESIGN.md#act-98)). 익숙할수록 가까이 앉고, 본 것으로 기록한다. 마당에 아무도 없어지면 앞 잔디로 돌아간다. 고양이가 마당에 있는 동안 창가 구경은 부르지 않는다.
+- **둥지** — 옮기지 않는다. 마당 쪽 창은 주민이 지나다니는 자리라 둥지와 새 구경에서 계속 뺀다.
+- **잔디깎이** — 옮기지 않는다. 잔디 경로는 마당을 포함한 모든 공간의 남쪽 바깥에서 시작하므로 울타리·오브제·주민과 겹치지 않는다.
+- **태양광 패널·전기차 충전기** — 옮기지 않는다. 실내 전용이며 실제 계량 값에 따른 모습만 있으면 되고, 마당에는 전선이 필요한 물건을 두지 않는 규칙을 지킨다.
+
+**저장** — 새 저장 값은 없다. 방문과 할 일, 열린 뚜껑, 돌본 기록, 마당에 온 고양이는 메모리에만 있다. 하루 한 번 기록도 기존처럼 저장하지 않는다.
+
+**완료 조건** — 마당이 없는 집은 스냅샷의 `yard_only_furniture`와 배치 목록 안내 말고는 그대로다. 배치 규칙, 뚜껑 열고 덮기, 하루 한 번, 중단, 화분, 고양이, 읽기의 무변경, 서비스 호출 0회를 `tests/components/homelife/test_yard_life.py`로, 화면 규칙과 장면을 `tests/frontend/yard.test.mjs`와 Chromium 장면으로 확인한다.
+
+**남은 작업**
+
+- 마당 텃밭 상자는 원예 프로젝트의 작업 자리가 아니다. 텃밭 상자가 마당에만 있으면 원예 목표는 작업 자리가 없는 것으로 본다(YARD-01과 같음).
+- 마당 소품에는 연결한 실제 기기의 반응(화분 센서의 주민 반응 포함)이 없다.
 
 ## 전체 개발 순서
 
@@ -235,14 +271,21 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 5 | [O-04~09 잔여 작업](OBJECT-INTERACTION-ROADMAP.md) | O-04 공동생활 완료. O-05 취미 6종과 O-08 운동 장면 구현. O-06 가사와 [O-07 조리](OBJECT-INTERACTION-ROADMAP.md#o07-cooking) 완료. O-09 고양이 낚싯대와 강아지 쓰다듬기까지 완료 |
 | 6 | [WE-02~06](WORLD-EVENTS-AGENT.md) | 완료. 다섯 사건의 목격과 인사를 연결하고 두 화면과 저장 복원을 검증 |
 | 7 | [LIFE-04~07](LIFE-DIRECTION-DESIGN.md) | LIFE-04 오늘의 장면, LIFE-05 의상, LIFE-06 공간 특성, LIFE-07 직접 놀이 완료. 후속 [LIFE-08 월간 집 소식지](LIFE-DIRECTION-DESIGN.md#life-08) 완료. |
-| 8 | 장기 확장 | 성장 P4 [완료·리뷰 반영](RESIDENT-GROWTH-DESIGN.md#p4-results), 성장 P5 [완료·리뷰 반영](RESIDENT-GROWTH-DESIGN.md#p5-results), 성장 [P6 음악](RESIDENT-GROWTH-DESIGN.md#p6-music) 완료·독립 리뷰 반영(#268), [O-10](OBJECT-INTERACTION-ROADMAP.md#o10-pastimes) 완료(로봇청소기, 만화책 선반·망원경·재봉틀, 카메라·포토부스·홈시어터, 다트판·퍼즐 테이블·노래방·헤드폰 거치대, 아이스크림 냉동고·믹서기·음식물통, 다리미판·청소용품함·수납함·로봇청소기 먼지통, 개껌·자동급식기·브러시·고양이 화장실·산책줄, 로봇청소기 방 사이 이동·조작 버튼). O-12 완료: [김장 매트·김치냉장고](OBJECT-INTERACTION-ROADMAP.md#o12-kimjang), [평상](OBJECT-INTERACTION-ROADMAP.md#o12-pyeongsang), [설날·추석 상차림](OBJECT-INTERACTION-ROADMAP.md#o12-holidays), [윷놀이](OBJECT-INTERACTION-ROADMAP.md#o12-yutnori), [장독대](OBJECT-INTERACTION-ROADMAP.md#o12-jangdok), [좌식 밥상·휴대용 버너](OBJECT-INTERACTION-ROADMAP.md#o12-floor-table), [돌상·생일 미역국·생일 케이크](OBJECT-INTERACTION-ROADMAP.md#o12-birthday), [까치·한국 호랑이 인형](OBJECT-INTERACTION-ROADMAP.md#o12-magpie-tiger), [크리스마스트리·선물상자](OBJECT-INTERACTION-ROADMAP.md#o12-christmas), [온돌 아랫목·벽난로·진달래 화분·해먹](OBJECT-INTERACTION-ROADMAP.md#o12-comforts), [실내 텐트·곰 인형·액자](OBJECT-INTERACTION-ROADMAP.md#o12-camp-photo). [LIFE-08 집의 역사](LIFE-DIRECTION-DESIGN.md#life-08), [LIFE-09 꿈](LIFE-DIRECTION-DESIGN.md#life-09), [LIFE-10 외출](LIFE-DIRECTION-DESIGN.md#life-10), [LIFE-11 실제 가족 연결](LIFE-DIRECTION-DESIGN.md#life-11) 완료. LIFE 묶음을 마쳤다. HA 연동 확장(14번), [명절·기념일 소품 자동 등장](OBJECT-INTERACTION-ROADMAP.md#o12-event-props)(PROP-01)과 [마당 공간과 주민 출입](#yard)(YARD-01)까지 마쳤다. 다음 전체 작업은 실외 오브제와 날씨 반응(15번) |
+| 8 | 장기 확장 | 성장 P4 [완료·리뷰 반영](RESIDENT-GROWTH-DESIGN.md#p4-results), 성장 P5 [완료·리뷰 반영](RESIDENT-GROWTH-DESIGN.md#p5-results), 성장 [P6 음악](RESIDENT-GROWTH-DESIGN.md#p6-music) 완료·독립 리뷰 반영(#268), [O-10](OBJECT-INTERACTION-ROADMAP.md#o10-pastimes) 완료(로봇청소기, 만화책 선반·망원경·재봉틀, 카메라·포토부스·홈시어터, 다트판·퍼즐 테이블·노래방·헤드폰 거치대, 아이스크림 냉동고·믹서기·음식물통, 다리미판·청소용품함·수납함·로봇청소기 먼지통, 개껌·자동급식기·브러시·고양이 화장실·산책줄, 로봇청소기 방 사이 이동·조작 버튼). O-12 완료: [김장 매트·김치냉장고](OBJECT-INTERACTION-ROADMAP.md#o12-kimjang), [평상](OBJECT-INTERACTION-ROADMAP.md#o12-pyeongsang), [설날·추석 상차림](OBJECT-INTERACTION-ROADMAP.md#o12-holidays), [윷놀이](OBJECT-INTERACTION-ROADMAP.md#o12-yutnori), [장독대](OBJECT-INTERACTION-ROADMAP.md#o12-jangdok), [좌식 밥상·휴대용 버너](OBJECT-INTERACTION-ROADMAP.md#o12-floor-table), [돌상·생일 미역국·생일 케이크](OBJECT-INTERACTION-ROADMAP.md#o12-birthday), [까치·한국 호랑이 인형](OBJECT-INTERACTION-ROADMAP.md#o12-magpie-tiger), [크리스마스트리·선물상자](OBJECT-INTERACTION-ROADMAP.md#o12-christmas), [온돌 아랫목·벽난로·진달래 화분·해먹](OBJECT-INTERACTION-ROADMAP.md#o12-comforts), [실내 텐트·곰 인형·액자](OBJECT-INTERACTION-ROADMAP.md#o12-camp-photo). [LIFE-08 집의 역사](LIFE-DIRECTION-DESIGN.md#life-08), [LIFE-09 꿈](LIFE-DIRECTION-DESIGN.md#life-09), [LIFE-10 외출](LIFE-DIRECTION-DESIGN.md#life-10), [LIFE-11 실제 가족 연결](LIFE-DIRECTION-DESIGN.md#life-11) 완료. LIFE 묶음을 마쳤다. HA 연동 확장(14번), [명절·기념일 소품 자동 등장](OBJECT-INTERACTION-ROADMAP.md#o12-event-props)(PROP-01)과 [마당 공간과 주민 출입](#yard)(YARD-01, #270), [실외 오브제와 날씨 반응](#yard-objects)(YARD-02)까지 마쳤다. 정해진 다음 작업은 없다. 남은 후보는 [아래 목록](#next-candidates) |
 | 9 | [주민 동작 개선 MOT-01~06](RESIDENT-MOTION-DESIGN.md) | MOT-01 자세 전환 블렌드, MOT-02 리그 확장(골반·허리·무릎·팔꿈치, 손 소켓, `attachProp`), MOT-03 자세 표·박자·IK(15항목), MOT-04 나머지 활동 이전(67항목, 삼항 분기 삭제, 펜·아령·공 손 소켓), MOT-05 작업 시 서는 각도와 손 위치 조정, MOT-06 동작 박자에 맞춘 오브제 반응·활동 아이콘 완료. 후속으로 사이드바 진입 시 스타일 적용 전 화면 노출을 막고, 패널과 카드에서 주민 15종의 프레임 간격을 보정했다. 반려동물 5종은 이동 속도를 유지하면서 기본 속도에서 보행 위상 변화율을 14에서 11 rad/s로 낮췄다. 다음은 8번 장기 확장의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)(요리·원예). |
 | 10 | [디오라마 그래픽 GFX-01~04](GRAPHICS-DESIGN.md#first) | 완료. 반복 메시 최적화, 선택·호버 윤곽선, 계절과 햇살 입자, 조명·기기 빛무리. [성능 비교와 검증](GRAPHICS-DESIGN.md#gfx-results) |
 | 11 | [디오라마 그래픽 GFX-05~06](GRAPHICS-DESIGN.md#follow-up) | 완료. 비 오는 현관의 발자국, 디딤돌·우편함 접촉 음영과 창 방향에 맞춘 햇살. [측정과 검증](GRAPHICS-DESIGN.md#gfx-entry-results) 후 다음 작업은 8번의 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md)다. |
 | 12 | [디오라마 에셋 도입 AST-01~06](ASSETS-DESIGN.md) | 완료. 1차(AST-01~03, 37개/173.2 KB) 및 2차(AST-04~06, GLB 25종/586.4 KB, 전체 759.5 KB / 1.5 MB 예산 이내) 적용·독립 리뷰 완료. AST-06 13종(109→29 메시, `calls 335→256`, `tris 67,230→50,567`, 프런트엔드 391/391·Chromium 48/48). `sofa` 및 나머지 확장 후보는 프로시저럴 유지. 다음 전체 작업: 8번 [주민 성장 P4](RESIDENT-GROWTH-DESIGN.md) |
-| 13 | [주민 행동별 모션 ACT-01~73](RESIDENT-ACTION-DESIGN.md) | 완료. 1~12차 [ACT-01~73](RESIDENT-ACTION-DESIGN.md#gaps) 구현(12차는 반려동물·로봇·모리). ACT-69에 맞춰 서버가 보드게임 승패 다음에 정리 단계를 보낸다. 음료·식사·조리·위생·휴식·가사·취미에 이어 함께 식사·대화·쓰다듬기·감정, 바람·음악·창밖 등 기기와 창가 반응을 연결했다. 8번 장기 확장의 LIFE 묶음을 마쳤다. HA 연동 확장(14번)과 명절·기념일 소품 자동 등장과 마당 공간(15번의 PROP-01, YARD-01)까지 마쳤다. 다음 전체 작업은 실외 오브제와 날씨 반응(15번)이다. [구현 지시서](RESIDENT-ACTION-AGENT.md) |
-| 14 | [실제 기기 연동 확장 HA-01~15](HA-INTEGRATION-DESIGN.md) | 연동 기반(HA-01~03), 동작 중 반응(HA-15, ACT-74~83), 방별 재실(HA-04), 가족 귀가 맞이(HA-05, ACT-84·85) 구현 및 독립 리뷰 반영. 누수·연기·가스 안내(HA-06, ACT-86) 구현 및 독립 리뷰 반영. 화분과 토양 수분(HA-07, ACT-87·88) 구현 및 독립 리뷰 반영. 공기질과 환기(HA-08, ACT-89) 구현 및 독립 리뷰 반영. 세부 조작(HA-09) 구현 및 독립 리뷰 반영. [검증과 남은 실기기 확인](HA-INTEGRATION-DESIGN.md#13-진행-기록). 콘텐츠별 미디어 반응(HA-10, ACT-90·91) 구현 및 독립 리뷰 통과(#259). 할 일과 장보기 메모판(HA-11, `memo_board` 벽걸이, ACT-92) 구현 및 독립 리뷰 반영(#260). 에너지·태양광·전기차(HA-12, `energy_meter`·`solar_panel`·`ev_charger`, ACT-93) 구현 및 독립 리뷰 반영(#262). 반려동물 급식기와 화장실(HA-13, ACT-94·95) 구현 및 독립 리뷰 반영(#263). 잔디깎이와 온수기(HA-14) 구현 및 독립 리뷰 반영(#264). [실기기 미확인 항목](HA-INTEGRATION-DESIGN.md#13-진행-기록). 명절·기념일 소품 자동 등장(PROP-01)과 마당 공간(YARD-01)도 마쳤다. 다음 전체 작업은 실외 오브제와 날씨 반응(15번). 새 행동은 [전용 모션](HA-INTEGRATION-DESIGN.md#motions)까지 함께 구현한다. [구현 지시서](HA-INTEGRATION-AGENT.md) |
-| 15 | 생활 아이디어 | 순서대로: [햇빛을 따라 옮겨 다니는 낮잠](WORLD-EVENTS-DESIGN.md#sun-nap)(SUN-01) 완료·독립 리뷰 반영(#265) → [길고양이의 반복 방문](WORLD-EVENTS-DESIGN.md#stray-visit)(STRAY-01) 완료·독립 리뷰 반영(#266) → [새 둥지와 새끼의 첫 비행](WORLD-EVENTS-DESIGN.md#bird-nest)(NEST-01) 완료·독립 리뷰 반영(#267) → [음악 분야의 주민 성장](RESIDENT-GROWTH-DESIGN.md#p6-music)(P6) 완료·독립 리뷰 반영(#268) → [명절·기념일 소품 자동 등장](OBJECT-INTERACTION-ROADMAP.md#o12-event-props)(PROP-01) 완료·독립 리뷰 반영(#269) → [마당 공간과 주민 출입](#yard)(YARD-01) 완료 → 실외 오브제와 날씨 반응(다음) |
+| 13 | [주민 행동별 모션 ACT-01~73](RESIDENT-ACTION-DESIGN.md) | 완료. 1~12차 [ACT-01~73](RESIDENT-ACTION-DESIGN.md#gaps) 구현(12차는 반려동물·로봇·모리). ACT-69에 맞춰 서버가 보드게임 승패 다음에 정리 단계를 보낸다. 음료·식사·조리·위생·휴식·가사·취미에 이어 함께 식사·대화·쓰다듬기·감정, 바람·음악·창밖 등 기기와 창가 반응을 연결했다. 8번 장기 확장의 LIFE 묶음을 마쳤다. HA 연동 확장(14번)과 명절·기념일 소품 자동 등장(PROP-01), 마당 공간(YARD-01), 실외 오브제(YARD-02)도 마쳤다. 정해진 다음 작업은 없다([남은 후보](#next-candidates)). [구현 지시서](RESIDENT-ACTION-AGENT.md) |
+| 14 | [실제 기기 연동 확장 HA-01~15](HA-INTEGRATION-DESIGN.md) | 연동 기반(HA-01~03), 동작 중 반응(HA-15, ACT-74~83), 방별 재실(HA-04), 가족 귀가 맞이(HA-05, ACT-84·85) 구현 및 독립 리뷰 반영. 누수·연기·가스 안내(HA-06, ACT-86) 구현 및 독립 리뷰 반영. 화분과 토양 수분(HA-07, ACT-87·88) 구현 및 독립 리뷰 반영. 공기질과 환기(HA-08, ACT-89) 구현 및 독립 리뷰 반영. 세부 조작(HA-09) 구현 및 독립 리뷰 반영. [검증과 남은 실기기 확인](HA-INTEGRATION-DESIGN.md#13-진행-기록). 콘텐츠별 미디어 반응(HA-10, ACT-90·91) 구현 및 독립 리뷰 통과(#259). 할 일과 장보기 메모판(HA-11, `memo_board` 벽걸이, ACT-92) 구현 및 독립 리뷰 반영(#260). 에너지·태양광·전기차(HA-12, `energy_meter`·`solar_panel`·`ev_charger`, ACT-93) 구현 및 독립 리뷰 반영(#262). 반려동물 급식기와 화장실(HA-13, ACT-94·95) 구현 및 독립 리뷰 반영(#263). 잔디깎이와 온수기(HA-14) 구현 및 독립 리뷰 반영(#264). [실기기 미확인 항목](HA-INTEGRATION-DESIGN.md#13-진행-기록). 명절·기념일 소품 자동 등장(PROP-01), 마당 공간(YARD-01), 실외 오브제(YARD-02)도 마쳤다. 정해진 다음 작업은 없다([남은 후보](#next-candidates)). 새 행동은 [전용 모션](HA-INTEGRATION-DESIGN.md#motions)까지 함께 구현한다. [구현 지시서](HA-INTEGRATION-AGENT.md) |
+| 15 | 생활 아이디어 | 순서대로: [햇빛을 따라 옮겨 다니는 낮잠](WORLD-EVENTS-DESIGN.md#sun-nap)(SUN-01) 완료·독립 리뷰 반영(#265) → [길고양이의 반복 방문](WORLD-EVENTS-DESIGN.md#stray-visit)(STRAY-01) 완료·독립 리뷰 반영(#266) → [새 둥지와 새끼의 첫 비행](WORLD-EVENTS-DESIGN.md#bird-nest)(NEST-01) 완료·독립 리뷰 반영(#267) → [음악 분야의 주민 성장](RESIDENT-GROWTH-DESIGN.md#p6-music)(P6) 완료·독립 리뷰 반영(#268) → [명절·기념일 소품 자동 등장](OBJECT-INTERACTION-ROADMAP.md#o12-event-props)(PROP-01) 완료·독립 리뷰 반영(#269) → [마당 공간과 주민 출입](#yard)(YARD-01) 완료·독립 리뷰 반영(#270) → [실외 오브제와 날씨 반응](#yard-objects)(YARD-02) 완료 |
+
+<a id="next-candidates"></a>
+
+**남은 후보** (순서와 착수는 정하지 않았다)
+
+- [HA 연동 실기기 미확인 항목](HA-INTEGRATION-DESIGN.md#13-진행-기록) 확인
+- 마당 텃밭 상자를 원예 작업 자리로 쓰기, 마당 소품의 실제 기기 반응([YARD-02](#yard-objects)의 남은 작업)
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 

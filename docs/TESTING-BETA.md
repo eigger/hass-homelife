@@ -42,6 +42,7 @@
 36. Link an appliance, or a smart plug that measures its power, and check that residents react when it starts, runs and finishes, and that one resident unloads it once per cycle. With a lock linked, check that **Unlock** asks for confirmation first; use it only when it is safe to open the real door. In Edit, turn on the area sensor option for leisure visits and the option to welcome people home, both off by default. After everyone has been away for more than 10 minutes, check that a resident and pets greet the return once at the entry, about 30 seconds after the presence entity turns on.
 
 37. In **Edit**, add a room of the type `Yard` against an outer wall and put a chair, a pyeongsang or a dog cushion on it. A fridge or similar must be refused. On a fair day wait at least 10 minutes and check that residents and pets walk out through the door and return a few minutes later, and that everyone comes in at the next tick when the weather turns to rain or snow. Deleting the yard must remove its furniture and door and leave the rooms as they were.
+38. Without a yard, check that the jar stand, pyeongsang and hammock in the object list say a yard is needed, and that ones already indoors are still used. Put them, a plant and a planter box in the yard and watch over a few days for lids being opened and covered, watering, planter work and seasonal use of the bench and hammock (nothing of a kind opens in the yard while one stands indoors). In rain and snow check the wet and snowy look of the pieces, and watch for the stray cat coming into the yard.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
@@ -87,5 +88,6 @@ Reactions depend on residents being in the same room at the right time, so some 
 36. 가전이나 전력을 측정하는 스마트플러그를 연결하고, 기기가 시작하고 동작하고 끝날 때 주민이 반응하는지, 한 주기에 한 명이 한 번만 꺼내는지 확인하세요. 잠금장치를 연결했다면 **잠금 해제**를 누를 때 확인창이 먼저 나오는지 확인하세요. 실제 문이 열려도 안전할 때만 누르세요. 편집에서 기본으로 꺼져 있는 구역 센서 방문 설정과 귀가 맞이 설정을 켜세요. 모두 10분 넘게 집을 비웠다가 돌아오면 재실 엔티티가 켜지고 약 30초 뒤 주민과 반려동물이 현관에서 한 번 맞이하는지 확인하세요.
 
 37. **편집**에서 방 추가 종류를 `마당`으로 골라 바깥쪽에 붙이고, 의자나 평상, 강아지 방석을 놓습니다. 냉장고 같은 오브제는 거절되어야 합니다. 맑은 낮에 10분 이상 기다려 주민과 반려동물이 문으로 걸어 나갔다가 몇 분 뒤 들어오는지, 날씨가 비·눈으로 바뀌면 다음 틱에 모두 들어오는지 확인하세요. 마당을 지우면 가구와 문이 함께 정리되고 실내는 그대로여야 합니다.
+38. 마당이 없을 때 배치 목록의 장독대·평상·해먹이 "마당을 추가하면 놓을 수 있어요"라고 안내하고, 전에 실내에 놓은 것은 그대로 쓰이는지 확인하세요. 마당에 장독대·평상·해먹·화분·텃밭 상자를 놓고 며칠 동안 뚜껑 열고 덮기, 물 주기, 텃밭 작업, 계절에 맞는 평상·해먹 사용을 살펴보세요(같은 종류가 실내에 있으면 마당에서는 열리지 않습니다). 비·눈이 올 때 마당 가구의 젖음과 눈 쌓임, 길고양이가 마당에 들어오는 모습도 확인하세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.

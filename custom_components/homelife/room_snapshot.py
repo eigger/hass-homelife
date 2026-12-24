@@ -93,7 +93,7 @@ from .signals import (
 from .sofa_ball import plan_ball
 from .welcome import ACTIONS as WELCOME_ACTIONS
 from .world_events import Opportunity
-from .yard import YARD_FURNITURE, YardMixin
+from .yard import YARD_FURNITURE, YARD_ONLY, YardMixin
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase", "computer", "coffee_machine", "armchair"},
@@ -1654,6 +1654,7 @@ class SnapshotMixin(YardMixin):
         )
         season = self._record_season(now)
         events = self.events.view(now)
+        self._mark_yard_visitor(events, now)
         if nest := self._nest_view(now):
             events["nest"] = nest
         return {
@@ -6449,6 +6450,7 @@ class SnapshotMixin(YardMixin):
             elif piece["kind"] == christmas.TRIM.MAT:
                 piece["trimmed"] = self._tree_trimmed(clock)
         data["room_sizes"] = ROOM_SIZES
+        data["yard_only_furniture"] = sorted(YARD_ONLY)
         if self.apartment.yard is not None:
             data["yard_furniture"] = sorted(YARD_FURNITURE)
         data["furniture_sizes"] = FURNITURE_SIZES

@@ -51,6 +51,18 @@ export function strayPath({ baseW, baseD, baseZ, houseMaxZ, obstacles = [] }, wi
   return { spot, from: { x: Math.abs(b - spot.x) > Math.abs(a - spot.x) + 0.3 ? b : a, z: spot.z } };
 }
 
+/**
+ * A visit inside the yard (YARD-02): the server chose the spot, in percent of the yard, and the
+ * cat walks up to it from the side with more room. In the coordinates of the house.
+ */
+export function yardPath(space, at, { cx, cz }) {
+  const x = space.x + (space.width * at.x) / 100 - cx;
+  const z = space.y + (space.height * at.y) / 100 - cz;
+  const side = at.x > 50 ? -1 : 1;
+  const room = (side > 0 ? 100 - at.x : at.x) * space.width / 100 - 0.3;
+  return { spot: { x, z }, from: { x: x + side * Math.max(0, Math.min(0.9, room)), z } };
+}
+
 /** Where the cat is `elapsed` seconds into a visit with `left` seconds to go. */
 export function strayPose({ spot, from }, window, elapsed, left, motion, out = {}) {
   const step = !motion ? 1 : Math.max(0, Math.min(1, elapsed / WALK_SECONDS, left / WALK_SECONDS));
@@ -93,8 +105,13 @@ export function syncStrayCat(renderer, room, nowMs = performance.now()) {
   const scene = room?.events?.active?.find((event) => event.kind === "stray");
   let cat = renderer.strayCat;
   const window = scene && renderer.openingGroups.get(scene.target);
-  let path = null, at = null;
-  if (window && renderer.mowerYard) {
+  let path = null, at = null, ground = YARD_Y;
+  const yard = scene?.yard && room.apartment?.spaces?.find((space) => space.id === scene.yard.room_id);
+  if (yard && renderer.worldOrigin) {
+    path = yardPath(yard, scene.yard, renderer.worldOrigin);
+    at = path.from;
+    ground = 0;
+  } else if (window && renderer.mowerYard) {
     renderer.houseRoot.updateWorldMatrix(true, true);
     at = renderer.houseRoot.worldToLocal(window.group.getWorldPosition(new THREE.Vector3()));
     const mower = renderer.lawnMower;
@@ -114,7 +131,7 @@ export function syncStrayCat(renderer, room, nowMs = performance.now()) {
     renderer.houseRoot.add(cat.group);
     renderer._tagPick(cat.group, { type: "stray", id: scene.id });
   }
-  Object.assign(cat, { path, window: at, started: scene.started, ends: scene.ends });
+  Object.assign(cat, { path, window: at, ground, started: scene.started, ends: scene.ends });
   updateStrayCat(renderer, nowMs, false);
 }
 
@@ -126,7 +143,7 @@ export function updateStrayCat(renderer, nowMs, motion) {
   cat.group.visible = time < cat.ends;
   if (!cat.group.visible) return;
   const { x, z, yaw, walking } = strayPose(cat.path, cat.window, time - cat.started, cat.ends - time, motion, cat.at);
-  cat.group.position.set(x, YARD_Y, z);
+  cat.group.position.set(x, cat.ground, z);
   cat.group.rotation.y = yaw;
   const { rig, level } = cat;
   const state = { motion, time: nowMs / 1000, phase: 0 };

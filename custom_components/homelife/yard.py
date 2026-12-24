@@ -23,6 +23,7 @@ from . import feelings, outings
 from .activity import MOVEMENT_SECONDS
 from .const import PET_KINDS
 from .room_perception import normalize_sun
+from .yard_life import YardLifeMixin
 
 YARD = "yard"
 
@@ -44,6 +45,10 @@ YARD_FURNITURE = frozenset(
         "tea_table",
     }
 )
+
+# Out in the yard only: a new one is put nowhere else. One that stood indoors before
+# stays there, is used there and may be moved about its own room.
+YARD_ONLY = frozenset({"hammock", "jangdokdae", "pyeongsang"})
 
 # Where a person settles, and what they are shown doing there.
 PERSON_SEATS = {"chair": "sit", "pyeongsang": "rest", "hammock": "rest"}
@@ -72,11 +77,16 @@ def yard_allows(kind: str) -> bool:
     return kind in YARD_FURNITURE
 
 
+def indoors_allows(kind: str) -> bool:
+    """Whether a piece of this kind may be newly put into a room."""
+    return kind not in YARD_ONLY
+
+
 def _seed(who: str) -> int:
     return sum(map(ord, who))
 
 
-class YardMixin:
+class YardMixin(YardLifeMixin):
     """Send residents out to the yard and bring them back."""
 
     def _reset_yard(self) -> None:
@@ -84,6 +94,7 @@ class YardMixin:
         self._yard_rest: dict[str, float] = {}
         self._yard_fair_since: float | None = None
         self._yard_slot: int | None = None
+        self._reset_yard_life()
 
     def _yard_weather_fair(self) -> bool:
         source = self._weather_source()
@@ -168,10 +179,12 @@ class YardMixin:
         elif self._yard_fair_since is None:
             self._yard_fair_since = now
         slot = int(now // MOVEMENT_SECONDS)
+        # Before the others come in: whoever is out already puts the lid on first.
+        self._cover_yard_jars(yard, now, slot)
         for who, visit in list(self._yard_visits.items()):
             member = self.apartment.residents.get(who)
             if (
-                not fair
+                (not fair and not self._yard_covering(visit))
                 or member is None
                 or visit["yard"] != yard.id
                 or slot >= visit["until"]
@@ -179,6 +192,7 @@ class YardMixin:
             ):
                 del self._yard_visits[who]
                 self._yard_rest[who] = now + REST_SECONDS
+        self._advance_yard_tasks(yard, now, slot)
         if not fair or now - self._yard_fair_since < SETTLE_SECONDS:
             return
         # Who sets out is decided once a tick. The plan just made changes who is
@@ -204,11 +218,12 @@ class YardMixin:
                 "seat": self._yard_seat(member, yard.id),
             }
             member.planned_activity = "play" if member.kind in PET_KINDS else "rest"
+            self._start_yard_task(member, yard, now, slot, room, busy)
 
     def _yard_seat(self, member, yard_id: str) -> str | None:
         """A free place to settle, one visitor to a piece."""
         seats = PET_SEATS if member.kind in PET_KINDS else PERSON_SEATS
-        taken = {visit["seat"] for visit in self._yard_visits.values()}
+        taken = self._yard_taken()
         return next(
             (
                 item.id
@@ -252,17 +267,21 @@ class YardMixin:
                 activity = "play" if pet else "fresh_air"
                 x = 25 + (_seed(who) % 2) * 10 + (index % 3) * 20
                 y = 30 + (index // 3 + index % 2) * 20
+            fields = {
+                "activity": activity,
+                "x": x,
+                "y": y,
+                "furniture_id": item.id if item else None,
+                "furniture_kind": item.kind if item else None,
+            }
+            fields.update(self._yard_doing(who, visit, now))
             views.append(
                 {
                     **self._away_view(member, now),
                     "current_room_id": visit["yard"],
-                    "activity": activity,
                     "away": False,
                     "in_yard": True,
-                    "x": x,
-                    "y": y,
-                    "furniture_id": item.id if item else None,
-                    "furniture_kind": item.kind if item else None,
+                    **fields,
                     "comfort": "cozy",
                     "player": self._player_snapshot(
                         member.player_last_at,

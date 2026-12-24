@@ -1121,6 +1121,89 @@ test("a resident walks out into the yard, and the editor offers only what may st
   }
 });
 
+test("yard pieces are used outdoors, show rain and snow, and the list says where they go", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/?ko`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    const panel = page.locator("homelife-panel");
+    const option = panel.locator('.furniture-option[data-kind="jangdokdae"]');
+    const openCatalog = async (room) => {
+      await page.evaluate((room) => document.querySelector("homelife-panel").diorama.selectRoom(room), room);
+      if (!await option.isVisible()) await panel.locator(".object-add-entry").click();
+    };
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      const kinds = ["jangdokdae", "pyeongsang", "hammock", "plant"];
+      Object.assign(state.apartment, {
+        spaces: [{ id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 }],
+        doors: [], openings: [], lights: [], works: [], display_slots: [], bowls: {}, residents: [], furniture: [],
+        furniture_sizes: { jangdokdae: [30, 20], pyeongsang: [40, 30], hammock: [46, 28], plant: [16, 16] },
+        yard_only_furniture: kinds.slice(0, 3),
+      });
+      publish();
+    });
+    await panel.locator('[data-action="edit-mode"]').click();
+    await openCatalog("home");
+    assert.equal(await option.isDisabled(), true);
+    assert.match(await option.innerText(), /마당을 추가하면 놓을 수 있어요/);
+    assert.equal(await panel.locator('.furniture-option[data-kind="plant"]').isDisabled(), false);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.apartment.spaces.push({ id: "out", kind: "yard", x: 0, y: 3, width: 6, height: 3 });
+      Object.assign(state.apartment, {
+        doors: [{ rooms: ["home", "out"], x: 1.5, y: 3, axis: "horizontal" }],
+        yard_furniture: ["jangdokdae", "pyeongsang", "hammock", "plant"],
+        furniture: [
+          { id: "jar", room_id: "out", kind: "jangdokdae", x: 15, y: 30, lid_open: true },
+          { id: "bench", room_id: "out", kind: "pyeongsang", x: 45, y: 60 },
+          { id: "swing", room_id: "out", kind: "hammock", x: 80, y: 40 },
+        ],
+        residents: [
+          { id: "anna", name: "Anna", kind: "person_casual", current_room_id: "out", activity: "play", furniture_id: "bench", furniture_kind: "pyeongsang", shared_step: "pyeongsang_fan", shared_id: "bench", seat_index: 0, x: 45, y: 60, in_yard: true },
+          { id: "ben", name: "Ben", kind: "person_casual", current_room_id: "out", activity: "watch_stray", x: 70, y: 75, stray_at: [88, 75], in_yard: true },
+        ],
+      });
+      publish();
+    });
+    await openCatalog("home");
+    assert.match(await option.innerText(), /마당에 놓을 수 있어요/);
+    await openCatalog("out");
+    assert.equal(await option.isDisabled(), false);
+    await settled(page, "anna");
+    await settled(page, "ben");
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.setEditing(false));
+    for (const sky of ["day", "rain", "snow"]) {
+      const shown = await page.evaluate((sky) => {
+        const scene = document.querySelector("homelife-panel").diorama.renderer;
+        scene.setWeather({ sky, motion: sky === "day" ? "none" : sky });
+        scene.renderer.render(scene.scene, scene.camera);
+        const patches = (group) => group.children.filter((node) => node.isInstancedMesh && node.geometry.type === "SphereGeometry");
+        return { snow: scene.snowGroup.visible, wet: scene.puddleGroup.visible, caps: patches(scene.snowGroup).length, films: patches(scene.puddleGroup).length,
+          seated: scene.residentGroups.get("anna").furnitureId };
+      }, sky);
+      assert.deepEqual(shown, { snow: sky === "snow", wet: sky === "rain", caps: 3, films: 3, seated: "bench" });
+      if (process.env.YARD_SHOTS) await panel.screenshot({ path: `${process.env.YARD_SHOTS}/yard-${sky}.png` });
+    }
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      state.events = { ...state.events, active: [{ id: "cat", kind: "stray", seed: 1, level: 1, target: "none", started: 0, ends: 1e12, offset: [0, 0], yard: { room_id: "out", x: 88, y: 75 } }] };
+      publish();
+    });
+    await page.waitForFunction(() => Boolean(document.querySelector("homelife-panel").diorama.renderer.strayCat));
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").diorama.renderer.strayCat.group.position.y), 0);
+    if (process.env.YARD_SHOTS) await panel.screenshot({ path: `${process.env.YARD_SHOTS}/yard-cat.png` });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("the editor confirms room, resident, and object deletions", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

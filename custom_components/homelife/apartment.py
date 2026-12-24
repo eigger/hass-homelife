@@ -19,7 +19,7 @@ from .const import (
     SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
-from .yard import YARD, yard_allows
+from .yard import YARD, indoors_allows, yard_allows
 
 _LOGGER = logging.getLogger(__name__)
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
@@ -1677,6 +1677,7 @@ class Apartment:
             raise HomeAssistantError("invalid_space")
         if rotation not in VALID_ROTATIONS:
             raise HomeAssistantError("invalid_rotation")
+        self._check_room_takes(room_id, kind)
         self._check_furniture_position(
             room_id, kind, x, y, rotation, placed_lamp=placed_lamp
         )
@@ -1706,6 +1707,8 @@ class Apartment:
         target_room = item.room_id if room_id is None else room_id
         if target_room not in self.spaces:
             raise HomeAssistantError("invalid_space")
+        if target_room != item.room_id:
+            self._check_room_takes(target_room, item.kind)
         if (target_room, x, y) != (item.room_id, item.x, item.y):
             self._check_furniture_position(
                 target_room,
@@ -1718,6 +1721,11 @@ class Apartment:
             )
         item.room_id = target_room
         item.x, item.y = x, y
+
+    def _check_room_takes(self, room_id: str, kind: str) -> None:
+        """A yard piece enters no room; undo and restore put one back as it was."""
+        if self.spaces[room_id].kind != YARD and not indoors_allows(kind):
+            raise HomeAssistantError("furniture_yard_only")
 
     def get_furniture(self, item_id: str) -> Furniture:
         """Resolve a stored furniture ID."""
