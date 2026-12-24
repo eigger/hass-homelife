@@ -209,16 +209,8 @@ class HazardsMixin:
             member = self.apartment.residents[plan["id"]]
             if not outings.at_home(member, now):
                 continue
-            plans[index] = {
-                **self._member_view(member),
-                **{key: plan[key] for key in ("player", "needs", "adaptation")},
-                **{k: v for k, v in look.items() if k not in ("entity_id", "until")},
-                "activity": LOOK,
-                "seat_index": None,
-                "social_peer_id": None,
-                "comfort": None,
-                "coping": None,
-                "daily_talk": None,
-                "daily_story": None,
-                "memory_recall": None,
-            }
+            plans[index] = self._shown_look(
+                plan,
+                {k: v for k, v in look.items() if k not in ("entity_id", "until")},
+                activity=LOOK,
+            )

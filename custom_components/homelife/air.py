@@ -409,8 +409,9 @@ class AirMixin:
             and entry.get("coping")
             and plan["id"] not in self._air_looks
             and plan["id"] not in self._plant_looks
+            and plan["id"] not in self._memo_looks
             and now >= self._air_next.get(plan["id"], 0.0)
-            and self._plant_eligible(plan, now)
+            and self._free_for_look(plan, now)
         ]
         if not due or self._welcome.active(now):
             return
@@ -467,7 +468,7 @@ class AirMixin:
             if (
                 not look
                 or now >= look["until"]
-                or not self._plant_eligible(plan, now)
+                or not self._free_for_look(plan, now)
                 or (
                     look["furniture_id"]
                     and look["furniture_id"] not in self.apartment.furniture
@@ -485,17 +486,12 @@ class AirMixin:
                         "coping": {"axis": STUFFY, "kind": MOVE_FRESH},
                     }
                 continue
-            plans[index] = {
-                **self._member_view(member),
-                **{key: plan[key] for key in ("player", "needs", "adaptation")},
-                **{k: v for k, v in look.items() if k != "until"},
-                "seat_index": None,
-                "social_peer_id": None,
-                "comfort": STUFFY,
-                "daily_talk": None,
-                "daily_story": None,
-                "memory_recall": None,
-            }
+            plans[index] = self._shown_look(
+                plan,
+                {k: v for k, v in look.items() if k not in ("until", "coping")},
+                coping=look["coping"],
+                comfort=STUFFY,
+            )
 
     def _air_deadlines(self, now: float):
         yield from (look["until"] for look in self._air_looks.values())

@@ -18,7 +18,6 @@ from homeassistant.core import State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from . import hazards, outings
 from .const import SOIL_THRESHOLD_RANGE
 
 PLANT = "plant"
@@ -40,33 +39,6 @@ CHEER_SECONDS = 30.0
 CHEER_WAIT = 600.0  # nobody free for this long: the moment has passed
 CHECK_EVERY = 3600.0
 CHECK_LIMIT = 3  # per dry spell
-# The idle things a person can be called away from.
-IDLE = frozenset(
-    (
-        "rest",
-        "sit",
-        "play",
-        "read",
-        "window",
-        "listen",
-        "computer",
-        "tv",
-        "watch_game",
-        "sweep",
-    )
-)
-BUSY_KEYS = (
-    "social_peer_id",
-    "shared_step",
-    "shared_id",
-    "event_id",
-    "ball_step",
-    "pet_partner_id",
-    "pet_care_step",
-    "household_step",
-    "exercise_step",
-    "coping",
-)
 
 
 def linked_pots(apartment) -> frozenset[str]:
@@ -238,21 +210,6 @@ class PlantsMixin:
             return "fine"
         return "parched" if value < threshold / 2 else "dry"
 
-    def _plant_eligible(self, plan: dict[str, Any], now: float) -> bool:
-        """Whether a resident's plan can be interrupted for a look at a plant."""
-        member = self.apartment.residents[plan["id"]]
-        return bool(
-            member.kind.startswith("person_")
-            and outings.at_home(member, now)
-            and not hazards.asleep(plan)
-            and plan["activity"] in IDLE
-            and not any(plan.get(key) for key in BUSY_KEYS)
-            and not plan["player"]["reaction"]
-            and not (member.creative.goal and member.creative.goal.since_us is not None)
-            and min(plan["needs"]["energy"], plan["needs"]["hunger"]) > 30
-            and plan["id"] not in self._looks
-        )
-
     @callback
     def _start_plant_looks(self, plans: list[dict[str, Any]], now: float) -> None:
         """Send one person to each pot that has something to say.
@@ -288,8 +245,13 @@ class PlantsMixin:
 
         seats = _Seats()
         busy = {look["furniture_id"] for look in self._plant_looks.values()}
-        # Somebody already shown minding the air finishes that first (see air.py).
-        minding = {who for who, look in self._air_looks.items() if now < look["until"]}
+        # Somebody already shown with something else finishes that first.
+        minding = {
+            who
+            for looks in (self._air_looks, self._memo_looks)
+            for who, look in looks.items()
+            if now < look["until"]
+        }
         for plan in plans:
             if plan["id"] not in self._plant_looks and (
                 item := self.apartment.furniture.get(plan["furniture_id"])
@@ -307,7 +269,7 @@ class PlantsMixin:
                 for plan in plans
                 if plan["id"] not in self._plant_looks
                 and plan["id"] not in minding
-                and self._plant_eligible(plan, now)
+                and self._free_for_look(plan, now)
                 # A dry pot is noticed by somebody there; good news calls them in.
                 and (activity == CHEER or plan["current_room_id"] == item.room_id)
             ]
@@ -348,22 +310,12 @@ class PlantsMixin:
                 not look
                 or now >= look["until"]
                 or look["furniture_id"] not in self.apartment.furniture
-                or not self._plant_eligible(plan, now)
+                or not self._free_for_look(plan, now)
             ):
                 continue
-            member = self.apartment.residents[plan["id"]]
-            plans[index] = {
-                **self._member_view(member),
-                **{key: plan[key] for key in ("player", "needs", "adaptation")},
-                **{k: v for k, v in look.items() if k != "until"},
-                "seat_index": None,
-                "social_peer_id": None,
-                "comfort": None,
-                "coping": None,
-                "daily_talk": None,
-                "daily_story": None,
-                "memory_recall": None,
-            }
+            plans[index] = self._shown_look(
+                plan, {k: v for k, v in look.items() if k != "until"}
+            )
 
     def _plant_deadlines(self, now: float):
         """When a look ends, a reading goes stale or the next check is due."""

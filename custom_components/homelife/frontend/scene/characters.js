@@ -136,6 +136,9 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     addDish(prop, part, mealKind, activity === "cook", Boolean(eating));
     prop.userData.dish = mealKind;
     prop.userData.served = activity === "snack";
+  } else if (activity === "take_memo") {
+    // The note taken off the board: plain paper, no writing.
+    part(new THREE.BoxGeometry(0.058, 0.062, 0.004), "#ffe27a", 0, 0, 0);
   } else if (activity === "peek_fridge" && rig.spine) {
     part(new THREE.SphereGeometry(0.032, 12, 8), "#e66946", 0, 0, 0);
     part(new THREE.BoxGeometry(0.024, 0.012, 0.014), "#64963b", 0.007, 0.031, 0);
@@ -455,6 +458,7 @@ export class SceneCharacterMethods {
     }
     for (const item of world.furniture ?? []) {
       if (item.shade_open != null) this.furnitureGroups?.get(item.id)?.group.userData.shade?.(item.shade_open);
+      if (item.memo_notes != null) this.furnitureGroups?.get(item.id)?.group.userData.memo?.(item.memo_notes);
       if (item.lid_open != null) {
         const jars = this.furnitureGroups?.get(item.id)?.group.userData.jangdok;
         if (jars) jars.lidOpen = item.lid_open;
@@ -618,6 +622,7 @@ export class SceneCharacterMethods {
         || (["load_dishwasher", "unload_dishes"].includes(member.activity) && furniture?.kind === "dishwasher")
         || (member.activity === "unload_laundry" && furniture?.kind === "washer")
         || (member.activity === "check_mail" && furniture?.kind === "mailbox")
+        || (member.activity === "take_memo" && furniture?.kind === "memo_board")
         || (member.activity === "check_batteries" && furniture?.kind === "battery_box")
         || (member.activity === "read" && READING_KINDS.has(furniture?.kind));
       // The backend only knows the dock, so what depends on where the robot body is now is placed

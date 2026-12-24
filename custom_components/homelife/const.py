@@ -37,6 +37,8 @@ ENTITY_LINK_DOMAINS = (
     "event",
     "calendar",
     "weather",
+    # A memo board reads only how many items are open (HA-11).
+    "todo",
 )
 TOGGLEABLE_ENTITY_DOMAINS = (
     "light",
