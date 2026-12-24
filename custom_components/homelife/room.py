@@ -43,6 +43,7 @@ from .hazards import HazardsMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
 from .mower import MowerMixin
+from .nest import NestMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
 from .pet_devices import PetDeviceMixin
@@ -124,6 +125,7 @@ class RoomRuntime(
     PetDeviceMixin,
     MowerMixin,
     VisitorsMixin,
+    NestMixin,
     SunbatheMixin,
     WaterHeaterMixin,
     LooksMixin,
@@ -286,19 +288,22 @@ class RoomRuntime(
             self._evaluate_residents(
                 now, self._lit_rooms(), update_plan=False, parcel_candidates=sites
             )
-        if self._weather_condition() in (
-            *feelings.WET_WEATHER,
-            "lightning",
-            "windy",
-            "windy-variant",
-            "exceptional",
-        ):
+        if self._bad_weather():
             return sites
         return sites + [
             Opportunity("bird", op.room_id, op.id)
             for op in self.apartment.openings.values()
             if op.kind == "window"
         ]
+
+    def _bad_weather(self) -> bool:
+        return self._weather_condition() in (
+            *feelings.WET_WEATHER,
+            "lightning",
+            "windy",
+            "windy-variant",
+            "exceptional",
+        )
 
     @callback
     def _sky_changed(self, event):
@@ -539,6 +544,8 @@ class RoomRuntime(
                 Opportunity(STRAY, window.room_id, window.id)
                 for window in self._stray_windows(plans)
             ]
+        if sites is not None:
+            sites = sites + self._nest_sites(plans, now)
         if sites is not None:  # An empty draw still consumes its half hour.
             self.events.offer(self.apartment, self.world_id, now, sites)
         if self.events.active:
@@ -569,8 +576,10 @@ class RoomRuntime(
                     event="resident_picked_paper",
                     detail=scene.id,
                 )
+        self._tend_nest(now)
         self._dismiss_visit_if_mowing(now)
         self._watch_visitor(plans, now)
+        self._watch_nest(plans, now)
         self.conversations.tick(
             self.apartment, self.events, plans, turn.urgent, now, turn.offered
         )
@@ -662,6 +671,7 @@ class RoomRuntime(
             *self._pet_device_deadlines(now),
             *self._mower_deadlines(now),
             *self._visitor_deadlines(now),
+            *self._nest_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

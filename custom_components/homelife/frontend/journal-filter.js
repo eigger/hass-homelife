@@ -28,9 +28,9 @@ const priorities = new Map([
   ["resident_work_learned", 0], ["habit_memory", 0],
   ["memory_first_snow", 0], ["memory_first_music", 0],
   ["memory_first_request", 0], ["memory_first_interaction", 0],
-  ["friend_memory", 1], ["memory_stray_friend", 1], ["memory_ball_help", 1], ["resident_picked_paper", 1],
+  ["friend_memory", 1], ["memory_stray_friend", 1], ["memory_first_flight", 1], ["memory_ball_help", 1], ["resident_picked_paper", 1],
   ["resident_saw_rainbow", 2], ["resident_saw_bird", 2],
-  ["resident_saw_stray", 2], ["resident_saw_parcel", 2], ["resident_saw_paper", 2], ["resident_saw_ball", 2],
+  ["resident_saw_stray", 2], ["resident_saw_fledge", 2], ["resident_saw_parcel", 2], ["resident_saw_paper", 2], ["resident_saw_ball", 2],
   ["resident_work_finished", 3], ["resident_harvested", 3], ["resident_dish_finished", 3],
   ["resident_dish_homegrown", 3], ["resident_dish_own_crop", 3], ["resident_ate_homegrown", 2],
   ["resident_ambition", 0], ["resident_gift", 1], ["memory_gift", 1], ["resident_picture_book", 1],
@@ -46,7 +46,7 @@ function causeKey(entry) {
   if (entry.work_id) return "work:" + entry.work_id;
   if (entry.detail && (entry.event.startsWith("resident_saw_") ||
       entry.event === "resident_picked_paper" || entry.event === "memory_ball_help" ||
-      entry.event === "memory_stray_friend")) {
+      entry.event === "memory_stray_friend" || entry.event === "memory_first_flight")) {
     return "event:" + entry.detail;
   }
   return entry.id ?? JSON.stringify([entry.event, entry.resident_id, entry.peer_id, entry.detail]);

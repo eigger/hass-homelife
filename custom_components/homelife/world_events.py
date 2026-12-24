@@ -6,7 +6,7 @@ from hashlib import sha256
 
 from homeassistant.util import dt as dt_util
 
-from . import sofa_ball, visitors
+from . import nest, sofa_ball, visitors
 from .paper import paper_sites
 from .parcel import parcel_sites
 
@@ -28,6 +28,7 @@ RULES = {
     "rainbow": (300, 720, 0, 0.5),
     "ball": (300, 300, DAY, 0.1),
     visitors.STRAY: (180, 420, visitors.STRAY_MINIMUM_GAP, None),
+    nest.FLEDGE: (120, 240, 0, None),
 }
 
 
@@ -88,7 +89,7 @@ class Opportunity:
                 item.id == self.target and item.room_id == self.room
                 for item in visitors.yard_windows(home)
             )
-        if self.kind == "bird":
+        if self.kind in ("bird", nest.FLEDGE):
             item = home.openings.get(self.target)
             return bool(item and item.kind == "window" and item.room_id == self.room)
         item = home.furniture.get(self.target)
@@ -136,6 +137,7 @@ class Scene:
             "ball": "play_ended",
             "paper": "window_opened",
             visitors.STRAY: "daytime",
+            nest.FLEDGE: "daytime",
         }[self.kind]
 
     @property
@@ -239,6 +241,8 @@ class WorldEvents:
     recent: dict[str, dict] = field(default_factory=dict)
     # One small history per returning visitor (see visitors.py).
     visitors: dict[str, dict] = field(default_factory=dict)
+    # This spring's nest outside a window (see nest.py).
+    nest: dict = field(default_factory=dict)
 
     def witness(self, scene, who, now):
         """Keep one confirmed sighting per resident, independent of props and roles."""
@@ -320,12 +324,18 @@ class WorldEvents:
         seed = int(token[8:], 16)
         duration = low + seed % (high - low + 1)
         known = {}
-        if site.kind == visitors.STRAY:
+        if site.kind in ("bird", visitors.STRAY):
             record = self.visitors.setdefault(
                 site.kind, {"visits": 0, "met": 0, "last": 0}
             )
             record["visits"] = min(record["visits"] + 1, visitors.MAX_COUNT)
             record["last"] = now
+        if site.kind == nest.FLEDGE:
+            # Set as it starts: a flight that runs out while HA is off stays flown.
+            if not self.nest or self.nest["flown"]:
+                return
+            self.nest["flown"] = now
+        if site.kind == visitors.STRAY:
             known = {
                 "visit": record["visits"],
                 "level": visitors.familiarity(record["met"]),
@@ -367,6 +377,7 @@ class WorldEvents:
             self.day, self.count, self.rainbow = day, 0, False
         timed = set()
         strays = []
+        fledges = []
         for site in sorted(
             sites, key=lambda s: (s.observed, s.kind, s.target, s.signal)
         ):
@@ -380,6 +391,9 @@ class WorldEvents:
                 continue
             if site.kind == visitors.STRAY:
                 strays.append(site)
+                continue
+            if site.kind == nest.FLEDGE:
+                fledges.append(site)
                 continue
             if (
                 not site.signal
@@ -404,6 +418,9 @@ class WorldEvents:
         if slot <= self.slot or not 8 <= local.hour < 20:
             return
         self.slot = slot
+        # The first flight goes first and needs no draw, so nothing crowds it out.
+        for site in fledges[:1]:
+            self._start(site, now, local, _digest(world_id, slot, site.kind))
         draw = _digest(world_id, slot)
         if timed and int(draw[:8], 16) < 0.1 * 2**32:
             site = Opportunity(*sorted(timed)[int(draw[8:], 16) % len(timed)])
@@ -560,6 +577,9 @@ class WorldEvents:
                 self.active.remove(scene)
                 scene.roles.clear()
                 finished.append(scene)
+                # A flight cut short is tried again.
+                if scene.kind == nest.FLEDGE and self.nest and now < scene.ends:
+                    self.nest["flown"] = 0
                 continue
             scene.roles = {
                 role: who for role, who in scene.roles.items() if who in home.residents
@@ -608,6 +628,7 @@ class WorldEvents:
             state.count = count if type(count) is int and 0 <= count <= 3 else 0
             state.rainbow = raw.get("rainbow") is True
         state.visitors = visitors.clean_visitors(raw.get("visitors"), now)
+        state.nest = nest.clean_nest(raw.get("nest"), now)
         until = raw.get("next_response")
         if _number(until) and now < until <= now + HALF_HOUR:
             state.next_response = until

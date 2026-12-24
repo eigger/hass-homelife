@@ -111,6 +111,7 @@ def inspect_occupancy(views):
     targets = {
         "bird": inputs["openings"],
         "stray": inputs["openings"],
+        "fledge": inputs["openings"],
         "rainbow": rooms,
         "parcel": rooms,
     }

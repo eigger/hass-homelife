@@ -51,6 +51,12 @@ export function cameraShots(scene, room, now, remaining) {
       if (!win || bird?.group.parent !== win.group || win.group.scale.y <= .95) continue;
       const { angle, anchor } = windowFrame(win, bird.group);
       add(key, roomId, 2, [bird.group, ...actors], angle, anchor);
+    } else if (kind === "fledge") {
+      const flyer = scene.fledgling;
+      const win = scene.openingGroups.get(target);
+      if (!win || flyer?.id !== id || flyer.group.parent !== win.group || win.group.scale.y <= .95) continue;
+      const { angle, anchor } = windowFrame(win, flyer.group);
+      add(key, roomId, 2, [flyer.group, ...actors], angle, anchor);
     } else if ((kind === "parcel" || kind === "paper") && scene[kind]?.data.id === id) {
       const item = scene[kind];
       const anchor = kind === "paper" ? new THREE.Vector3(item.floorX, .16, item.floorZ) : undefined;

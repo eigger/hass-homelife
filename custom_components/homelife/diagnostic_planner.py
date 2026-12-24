@@ -15,6 +15,7 @@ from .energy import EnergyMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
 from .mower import MowerMixin
+from .nest import NestMixin
 from .pet_devices import PetDeviceMixin
 from .plants import PlantsMixin
 from .room_editing import EditingMixin
@@ -50,6 +51,7 @@ class _Planner(
     PetDeviceMixin,
     MowerMixin,
     VisitorsMixin,
+    NestMixin,
     SunbatheMixin,
     WaterHeaterMixin,
     LooksMixin,

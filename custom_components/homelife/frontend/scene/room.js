@@ -61,6 +61,8 @@ export class SceneRoomMethods {
     this.houseRoot.clear();
     this.glows = [];
     this.windowEvents?.clear();
+    this.birdNest = null;
+    this.fledgling = null;
     this.paper = null;
     this.parcel = null;
     for (const material of this.finishMaterials) { this.sharedMaterials.delete(material); material.dispose(); }
