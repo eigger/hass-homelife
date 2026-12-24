@@ -1717,7 +1717,7 @@ class SnapshotMixin:
         if item.kind in pet_devices.LINK_DOMAINS:
             return None
         # A water heater says nothing about a bath being run (HA-14).
-        if state.domain == water_heater.DOMAIN:
+        if state.domain == water_heater.HEATER_DOMAIN:
             return None
         # A leak or smoke sensor on an appliance says nothing about its running.
         if state.state in NO_REAL_STATE or is_hazard(state):
@@ -6473,7 +6473,7 @@ class SnapshotMixin:
                     enriched_bindings[key]["changed_age"] = round(
                         max(0.0, now - changed), 1
                     )
-            if domain == water_heater.DOMAIN:
+            if domain == water_heater.HEATER_DOMAIN:
                 # Only what was understood: no temperature, mode or attribute.
                 enriched_bindings[key].update(
                     self._heater_binding(item_id, now),

@@ -20,7 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 SETTING = "lawn_mower_entity"
-DOMAIN = "lawn_mower"
+MOWER_DOMAIN = "lawn_mower"
 WATCH = "window"
 MOWING = "mowing"
 STATUSES = (MOWING, "returning", "docked", "paused", "idle", "error")

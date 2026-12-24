@@ -22,7 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import State
 
-DOMAIN = "water_heater"
+HEATER_DOMAIN = "water_heater"
 KINDS = ("bathtub", "shower_booth")
 # How far below the set temperature still counts as ready, in °C.
 READY_MARGIN = 3.0
@@ -72,7 +72,7 @@ class WaterHeaterMixin:
 
     def _heater_status(self, item_id: str, now: float) -> str | None:
         entity_id = self.apartment.bindings.get(f"furniture:{item_id}", "")
-        if not entity_id.startswith(f"{DOMAIN}."):
+        if not entity_id.startswith(f"{HEATER_DOMAIN}."):
             return None
         return status(
             self.hass.states.get(entity_id),

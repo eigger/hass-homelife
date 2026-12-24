@@ -104,7 +104,7 @@ class LightingMixin:
             if state is None or state.domain not in ENTITY_LINK_DOMAINS:
                 raise HomeAssistantError("invalid_entity")
             item = self.apartment.furniture.get(target_id)
-            if state.domain == water_heater.DOMAIN and not (
+            if state.domain == water_heater.HEATER_DOMAIN and not (
                 target_type == "furniture" and item and item.kind in water_heater.KINDS
             ):
                 raise HomeAssistantError("invalid_entity")
