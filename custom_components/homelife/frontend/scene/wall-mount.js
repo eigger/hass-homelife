@@ -1,6 +1,6 @@
 import { WALL_T, FURNITURE_WALL_CLEARANCE, furnitureFootprint, furniturePlacementError, wallCellOf } from "./shared.js";
 
-const MOUNTED = new Set(["wall_air_conditioner", "thermostat", "thermometer", "doorbell", "wall_calendar", "memo_board", "smart_panel"]);
+const MOUNTED = new Set(["wall_air_conditioner", "thermostat", "thermometer", "doorbell", "wall_calendar", "memo_board", "energy_meter", "smart_panel"]);
 export const isWallMounted = kind => MOUNTED.has(kind);
 
 export function edgesFor(spaces) {

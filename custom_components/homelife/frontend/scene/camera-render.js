@@ -544,6 +544,16 @@ export class SceneCameraRenderMethods {
           fx.mesh.position.z = fx.baseZ + p * 0.28;
         }
       }
+      // A solar panel's glints twinkle and a charger's light breathes (still with reduced motion).
+      for (const fx of this.shineFX ?? []) {
+        if (fx.pulse) {
+          if (fx.pulse.userData.pulsing) fx.pulse.emissiveIntensity = 0.6 + 0.4 * Math.sin(t * 2.6);
+        } else if (fx.shown.visible) {
+          const beat = Math.max(0, Math.sin(t * 1.9 + fx.phase));
+          fx.mat.opacity = 0.15 + 0.75 * beat;
+          fx.mesh.scale.setScalar(0.6 + 0.5 * beat);
+        }
+      }
       // A charging station's light breathes while a robot charges at it.
       for (const fx of this.pulseFX ?? []) {
         if (fx.active) fx.mat.emissiveIntensity = 0.55 + 0.45 * Math.sin(t * 3.4);

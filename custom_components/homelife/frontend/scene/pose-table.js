@@ -347,6 +347,13 @@ export const POSES = {
     cycle: { rest: "fold", beats: [["reach", 0.8], ["ponder", 1.4], ["pull", 0.7], ["settle", 0.7], ["fold", 1.5], ["hold", 0.9]] },
     simple: simple(-0.06, [null, -1.45], [0, 0.08]),
   },
+  // HA-12 (ACT-93): leaning in with the hands behind the back, the head following the needle.
+  check_meter: {
+    device: "gauge",
+    pose: pose([0.2, 0, 0], [-0.1, 0, 0], [[0.32, 0.08], [0.32, -0.08]], [-0.35, -0.35]),
+    cycle: { beats: [["hold", 5]] },
+    simple: simple(0.18, [0.25, 0.25]),
+  },
   // HA-08 (ACT-89): a hand fanning the face while the other pulls the collar away from the neck.
   stuffy: {
     device: "waft",
@@ -2002,6 +2009,13 @@ function deviceGesture(rig, kind, moving, t) {
       rig.arms[1].rotation.x += 0.7 * (1 - lift);
       rig.head.rotation.y += 0.1 * wave;
       break;
+    case "gauge": {
+      // The needle wavers, and the eyes go with it. A still pose looks to one side of the dial.
+      const swing = moving ? Math.sin(t * 1.6) : 0.7;
+      rig.head.rotation.y += 0.3 * swing;
+      rig.head.rotation.z += 0.08 * swing;
+      break;
+    }
     case "wonder":
       rig.head.rotation.z = moving ? 0.24 * Math.max(0, Math.sin(t * 1.3)) : 0.2;
       break;

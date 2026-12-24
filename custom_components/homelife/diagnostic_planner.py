@@ -11,6 +11,7 @@ from .activity import TRAVEL_SECONDS, target
 from .air import AirMixin
 from .apartment import Apartment, Furniture, Opening, ResidentMember, Space
 from .const import WorldPreset
+from .energy import EnergyMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
 from .plants import PlantsMixin
@@ -40,6 +41,7 @@ class _Planner(
     PlantsMixin,
     AirMixin,
     MemoMixin,
+    EnergyMixin,
     LooksMixin,
 ):
     """No Home Assistant, devices, storage handle, subscriptions or timers."""

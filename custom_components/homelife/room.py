@@ -37,6 +37,7 @@ from .conversations import ConversationTurn
 from .device_roles import resolve
 from .diagnostic_clone import DebugClones
 from .diagnostic_world import Observation, observe
+from .energy import EnergyMixin
 from .family import FamilyMixin
 from .hazards import HazardsMixin
 from .looks import LooksMixin
@@ -114,6 +115,7 @@ class RoomRuntime(
     PlantsMixin,
     AirMixin,
     MemoMixin,
+    EnergyMixin,
     LooksMixin,
     RelationshipMixin,
     MemoryMixin,
@@ -639,6 +641,7 @@ class RoomRuntime(
             *self._plant_deadlines(now),
             *self._air_deadlines(now),
             *self._memo_deadlines(now),
+            *self._energy_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

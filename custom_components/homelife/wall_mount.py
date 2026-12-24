@@ -7,6 +7,7 @@ from .apartment import FURNITURE_WALL_CLEARANCE, Apartment, Furniture, Space
 WALL_FIXTURES = frozenset(
     {
         "doorbell",
+        "energy_meter",
         "memo_board",
         "wall_calendar",
         "smart_panel",

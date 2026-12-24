@@ -52,6 +52,9 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   "mailbox",
   "wall_calendar",
   "memo_board",
+  "energy_meter",
+  "solar_panel",
+  "ev_charger",
   "alarm_clock",
   "umbrella_stand",
   "battery_box",
@@ -1724,6 +1727,146 @@ function buildMemoBoard(ctx, parent, depth) {
   };
 }
 
+// The needle of a meter rests upright at zero, swings right for what the house draws and left for
+// what it sends out. `setEnergy({ needle })` takes -1..1, or null when there is no reading (the
+// needle is then put away). `contacts.dial` is what a face comes close to.
+function buildEnergyMeter(ctx, parent, depth) {
+  const center = 0.5, back = 0.03;
+  const g = wallFixture(parent, center, 0.3, depth, back);
+  ctx._addRoundedBox(g, 0.26, 0.3, 0.06, 0, 0, 0, ctx._stdMat("#c9d0d6", 0.55), 0.02);
+  addMesh(g, new THREE.CylinderGeometry(0.108, 0.108, 0.012, 32), ctx.kit.matMetalDark, 0, 0.022, 0.032, { rx: Math.PI / 2 });
+  addMesh(g, new THREE.CylinderGeometry(0.097, 0.097, 0.014, 32), ctx._stdMat("#fbf7ea", 0.6), 0, 0.022, 0.034, { rx: Math.PI / 2 });
+  // Plain marks, no numbers and no good or bad colours.
+  const mark = ctx._stdMat("#59636d", 0.7);
+  for (let i = -3; i <= 3; i++) {
+    const angle = i * METER_SWING / 3;
+    const tick = addMesh(g, new THREE.BoxGeometry(i === 0 ? 0.008 : 0.005, i === 0 ? 0.022 : 0.015, 0.003), mark,
+      Math.sin(angle) * 0.078, 0.022 + Math.cos(angle) * 0.078, 0.042, { cast: false });
+    tick.rotation.z = -angle;
+  }
+  const needle = new THREE.Group();
+  needle.name = "meter-needle";
+  needle.position.set(0, 0.022, 0.046);
+  ctx._addBox(needle, 0.008, 0.074, 0.004, 0, 0.03, 0, ctx._stdMat("#d9534f", 0.5), false, false);
+  needle.visible = false;
+  g.add(needle);
+  addMesh(g, new THREE.CylinderGeometry(0.013, 0.013, 0.012, 16), ctx.kit.matMetalDark, 0, 0.022, 0.048, { rx: Math.PI / 2 });
+  ctx._addBox(g, 0.12, 0.026, 0.006, 0, -0.112, 0.032, ctx.kit.matMetalDark);
+  parent.userData.energy = (energy) => {
+    const value = energy?.needle;
+    needle.visible = Number.isFinite(value);
+    needle.rotation.z = needle.visible ? -Math.max(-1, Math.min(1, value)) * METER_SWING : 0;
+  };
+  const face = -depth / 2 + back + 0.048;
+  return {
+    liveTarget: null,
+    height: center + 0.15,
+    // Close enough to put a nose to the glass, but no nearer the wall than anybody can walk.
+    residentAnchor: { x: 0, y: 0, z: Math.max(face + 0.195, 0.25 - depth / 2), yaw: Math.PI },
+    contacts: { dial: [0, center + 0.022, face] },
+  };
+}
+
+const METER_SWING = 1.3;
+
+// A tilted panel on a small stand, indoors for now. It glints while it makes power; the glints
+// twinkle in the render loop and stand still with reduced motion (see shineFX).
+function buildSolarPanel(ctx, g, ghost) {
+  const frame = ctx.kit.matMetalDark;
+  const tilt = new THREE.Group();
+  tilt.position.set(0, 0.22, 0);
+  tilt.rotation.x = 0.75; // the low edge toward the room
+  g.add(tilt);
+  ctx._addRoundedBox(tilt, 0.66, 0.025, 0.4, 0, 0, 0, ctx._stdMat("#cfd6dc", 0.4), 0.008);
+  const cell = ctx._stdMat("#1f3b66", 0.25);
+  for (let column = 0; column < 5; column++) {
+    for (let row = 0; row < 3; row++) {
+      ctx._addBox(tilt, 0.112, 0.006, 0.11, -0.25 + column * 0.125, 0.015, -0.122 + row * 0.122, cell, false, true);
+    }
+  }
+  for (const x of [-0.24, 0.24]) {
+    ctx._addBox(g, 0.028, 0.29, 0.028, x, 0.145, -0.09, frame);
+    ctx._addBox(g, 0.028, 0.1, 0.028, x, 0.05, 0.11, frame);
+    ctx._addBox(g, 0.05, 0.018, 0.3, x, 0.009, 0.01, frame);
+  }
+  const glints = new THREE.Group();
+  glints.name = "solar-glints";
+  glints.visible = false;
+  tilt.add(glints);
+  if (!ghost) {
+    const spots = [[-0.19, -0.09], [0.06, 0.07], [0.23, -0.05]];
+    for (const [index, [x, z]] of spots.entries()) {
+      const material = new THREE.MeshBasicMaterial({ color: "#fff6c2", transparent: true, opacity: 0.9, depthWrite: false });
+      const star = new THREE.Group();
+      star.position.set(x, 0.03, z);
+      for (const [sx, sz] of [[1, 0.18], [0.18, 1]]) {
+        const ray = new THREE.Mesh(new THREE.OctahedronGeometry(0.038), material);
+        ray.scale.set(sx, 0.12, sz);
+        star.add(ray);
+      }
+      glints.add(star);
+      ctx.shineFX?.push({ mesh: star, mat: material, shown: glints, phase: index * 2.1 });
+    }
+  }
+  g.userData.energy = (energy) => { glints.visible = energy?.shine === true; };
+  return { liveTarget: null, height: 0.38 };
+}
+
+// A charging post with a five-step battery and a cable. The cable hangs on the post until a car
+// is plugged in, when it reaches out to the floor in front (to a car in a yard, later). HomeLife
+// never switches it: nothing here is a button.
+const CHARGER_LAMPS = { charging: "#66dd8c", done: "#69b7ff", plugged: "#ffcf66", idle: "#a7b0b8", unplugged: "#a7b0b8" };
+
+function buildEvCharger(ctx, g, ghost) {
+  const shell = ctx._stdMat("#eef1f3", 0.45);
+  const dark = ctx.kit.matMetalDark;
+  ctx._addRoundedBox(g, 0.19, 0.03, 0.17, 0, 0.015, -0.03, dark, 0.008);
+  ctx._addRoundedBox(g, 0.09, 0.3, 0.07, 0, 0.17, -0.04, shell, 0.018);
+  ctx._addRoundedBox(g, 0.17, 0.22, 0.085, 0, 0.42, -0.04, shell, 0.026);
+  ctx._addBox(g, 0.128, 0.09, 0.006, 0, 0.45, 0.005, dark);
+  const lit = new THREE.MeshStandardMaterial({ color: "#59636d", roughness: 0.4 });
+  const lamp = addMesh(g, new THREE.BoxGeometry(0.12, 0.014, 0.008), lit, 0, 0.517, 0.004, { cast: false });
+  lamp.name = "charger-lamp";
+  const bars = [0, 1, 2, 3, 4].map((index) => {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.055, 0.004),
+      new THREE.MeshBasicMaterial({ color: "#3b4652" }));
+    bar.position.set(-0.044 + index * 0.022, 0.45, 0.01);
+    bar.name = "charger-bar";
+    g.add(bar);
+    return bar;
+  });
+  const cableMat = ctx._stdMat("#2f3540", 0.6);
+  const cable = (name, points) => {
+    const group = new THREE.Group();
+    group.name = name;
+    const curve = new THREE.CatmullRomCurve3(points.map((point) => new THREE.Vector3(...point)));
+    addMesh(group, new THREE.TubeGeometry(curve, 20, 0.011, 8), cableMat);
+    const end = points.at(-1);
+    ctx._addRoundedBox(group, 0.038, 0.05, 0.044, end[0], end[1], end[2], dark, 0.01);
+    g.add(group);
+    return group;
+  };
+  const stowed = cable("charger-cable-stowed", [[0.07, 0.33, -0.03], [0.14, 0.2, -0.02], [0.13, 0.12, 0.01], [0.105, 0.36, 0.01]]);
+  const out = cable("charger-cable-out", [[0.07, 0.33, -0.03], [0.15, 0.12, 0.0], [0.11, 0.03, 0.05], [0.03, 0.028, 0.08]]);
+  out.visible = false;
+  if (!ghost) ctx.shineFX?.push({ pulse: lit, shown: lamp, phase: 0 });
+  g.userData.energy = (energy) => {
+    const charge = energy?.charge;
+    const color = CHARGER_LAMPS[charge] ?? "#59636d";
+    lit.color.set(color);
+    lit.emissive.set(CHARGER_LAMPS[charge] ? color : "#000000");
+    lit.emissiveIntensity = charge === "idle" || charge === "unplugged" ? 0.15 : 0.8;
+    lit.userData.pulsing = charge === "charging";
+    const connected = charge === "charging" || charge === "done" || charge === "plugged";
+    out.visible = connected;
+    stowed.visible = !connected;
+    const level = energy?.bars;
+    for (const [index, bar] of bars.entries()) bar.material.color.set(Number.isFinite(level) && index < level ? "#66dd8c" : "#3b4652");
+  };
+  g.userData.energy(null);
+  return { liveTarget: null, height: 0.54 };
+}
+
 // A twin-bell alarm clock on little feet: a round face, two bells and two hands. The face lights up
 // for a few minutes after the bound alarm time (setRinging).
 function buildAlarmClock(ctx, g, targetW, targetD, ghost) {
@@ -2362,6 +2505,9 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === "mailbox") return buildMailbox(ctx, g, targetW, targetD, ghost);
   if (kind === "wall_calendar") return buildWallCalendar(ctx, g, targetD);
   if (kind === "memo_board") return buildMemoBoard(ctx, g, targetD);
+  if (kind === "energy_meter") return buildEnergyMeter(ctx, g, targetD);
+  if (kind === "solar_panel") return buildSolarPanel(ctx, g, ghost);
+  if (kind === "ev_charger") return buildEvCharger(ctx, g, ghost);
   if (kind === "alarm_clock") return buildAlarmClock(ctx, g, targetW, targetD, ghost);
   if (kind === "umbrella_stand") return buildUmbrellaStand(ctx, g, targetW, targetD, ghost);
   if (kind === "battery_box") return buildBatteryBox(ctx, g, targetW, targetD, ghost);
