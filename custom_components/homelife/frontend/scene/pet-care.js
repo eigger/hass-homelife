@@ -201,7 +201,8 @@ function animate(data, group, pet, person, time, motion) {
     }
   }
   if (data.food) {
-    const pouring = step === "feed", waiting = step === "wait_meal";
+    // A real feeder that just fed (the pets gather) shows the food the same way.
+    const pouring = step === "feed" || pet?.activity === "pet_gather", waiting = step === "wait_meal";
     data.food.visible = pouring;
     data.light.material.color.set(pouring ? "#7be39a" : waiting && (!motion || Math.sin(time * 6) > 0) ? "#ffb347" : "#48565e");
     data.drops.forEach((drop, i) => {
@@ -254,7 +255,7 @@ export function updatePetCare(renderer, time, motion) {
     for (const info of renderer.residentGroups?.values() ?? []) {
       if (info.furnitureId !== id || !settled(info)) continue;
       const rig = info.group.userData.rig;
-      if (info.careStep && rig?.petPose) pet = pet?.careStep === "feed" ? pet : info;
+      if ((info.careStep || info.activity === "pet_gather") && rig?.petPose) pet = pet?.careStep === "feed" || pet?.activity === "pet_gather" ? pet : info;
       else if (info.householdStep || (info.petStep && rig?.carePair)) {
         person = rig?.petPose ? person : info;
       }

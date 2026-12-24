@@ -136,6 +136,7 @@ class StorageMixin:
         self._reset_air()
         self._reset_memos()
         self._reset_energy()
+        self._reset_pet_devices()
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
         self._forecast_cache = None

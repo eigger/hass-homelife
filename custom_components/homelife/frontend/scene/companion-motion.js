@@ -243,6 +243,33 @@ function awaitMeal(rig, t, motion) {
   rig.tailSway = [8, 0.5];
 }
 
+// The feeder just poured: sits at the bowl, treads with one front paw after the other, then
+// dips to look into it (ACT-94).
+function gather(rig, t, motion) {
+  const look = motion ? pulse(t, 2.6, 3, 3.6, 4) : 0;
+  lie(rig, 0, 1);
+  for (const index of [0, 1]) rig.legs[index].rotation.x = -0.6 * (motion ? Math.max(0, side(index) * Math.sin(t * TAU)) * (1 - look) : index);
+  rig.petPose.head.position.set(0, 0.226 - 0.028 * look, 0.07 + 0.016 * look);
+  rig.petPose.head.rotation.set(-0.24 + 0.66 * look, 0, motion ? 0.1 * Math.sin(t * TAU / 2) * (1 - look) : 0.18);
+  ears(rig, -0.1);
+  rig.tailSway = [9, 0.55];
+}
+
+// Looking into a box that was just used or cleaned: sniffs along the edge, then touches it once
+// with a paw and draws back to see what happens (ACT-95).
+function inspect(rig, t, motion) {
+  const { body, head } = rig.petPose;
+  const sniff = motion ? pulse(t, 0.2, 0.7, 2.6, 3.1) : 1;
+  const tap = motion ? pulse(t, 3.3, 3.7, 3.9, 4.3) : 0, back = motion ? pulse(t, 4.3, 4.7, 5.4, 5.9) : 0;
+  body.rotation.set(0.14 * sniff - 0.08 * back, 0, 0);
+  body.position.y = -0.008 * sniff;
+  head.position.set(0, 0.214 - 0.03 * sniff, 0.086 + 0.02 * sniff + (motion ? 0.004 * Math.sin(t * 17) * sniff : 0));
+  head.rotation.set(0.44 * sniff - 0.1 * back + (motion ? 0.07 * Math.sin(t * 17) * sniff : 0), motion ? 0.34 * Math.sin(t * TAU / 2.4) * sniff : 0, 0.2 * back);
+  rig.legs[1].rotation.x = -0.95 * tap;
+  ears(rig, 0.25 * back - 0.1);
+  rig.tailSway = [3, 0.2];
+}
+
 // Being brushed: leans into the strokes with the chin up and the eyes nearly shut.
 function brushed(rig, t, motion) {
   const lean = motion ? Math.sin(t * TAU / 4.2) : 0.7;
@@ -606,14 +633,15 @@ function followShade(rig, t) {
 }
 
 const PET_FEELINGS = { pet_welcome: "welcome", pet_breeze: "breeze", pet_bask: "bask", pet_watch_tv: "screen", pet_groove: "groove", watch_cover: "shade", device_start: "notice", hot_rest: "hot", cold_rest: "cold", tired_rest: "tired",
-  pet_care_gnaw: "gnaw", pet_care_toss: "toss", pet_care_dig: "dig", pet_care_cover: "cover", pet_care_wait_meal: "wait", pet_care_feed: "feed" };
+  pet_care_gnaw: "gnaw", pet_care_toss: "toss", pet_care_dig: "dig", pet_care_cover: "cover", pet_care_wait_meal: "wait", pet_care_feed: "feed",
+  pet_gather: "gather", cat_inspect: "inspect" };
 // With a person who holds the brush or the leash; only while both are there.
 const PET_PAIRS = { pet_care_brushed: "brushed", pet_care_leash_wag: "walkies", pet_care_leash_sit: "still" };
 // The cycle of an act in seconds and the moment reduced motion holds. Without a moment (idle) reduced
 // motion keeps the ordinary pose.
 const PET_ACTS = { welcome: [welcome, 4, 2], breeze: [breeze, 5, 1], bask: [bask, 9, 2.8], screen: [watchScreen, 5, 1], groove: [groove, 4, 0.25], shade: [followShade, 4, 1], notice: [eager, 7, 1.3], hot: [panting, 8, 2], cold: [huddled, 8, 0], tired: [drowsy, 16, 10], eager: [eager, 7, 1.3], wary: [wary, 8, 0],
   gnaw: [gnaw, 6, 1], toss: [toss, TOSS, 1.35], dig: [dig, 4, 1], cover: [cover, 5, 1], wait: [awaitMeal, 6, 1], feed: [(rig, t, motion) => poseEating(rig, motion, t, 0), 6, 1],
-  brushed: [brushed, 4.2, 1], walkies: [walkies, 4, 0.2], still: [holdStill, 5, 0] };
+  gather: [gather, 4, 0.25], inspect: [inspect, 6, 1.5], brushed: [brushed, 4.2, 1], walkies: [walkies, 4, 0.2], still: [holdStill, 5, 0] };
 const CYCLES = { hot: [7.6, 2], cold: [9, 1], tired: [10, 4.6], win: [4, 2.8], lose: [5, 2], breeze: [10, 3], groove: [8, 0.4], follow: [8, 0],
   inhale: [9, 2.3], gaze: [14, 9.4], warm: [8, 0], idle: [16, null], sit: [10, 0] };
 

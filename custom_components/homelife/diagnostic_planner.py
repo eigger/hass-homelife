@@ -14,6 +14,7 @@ from .const import WorldPreset
 from .energy import EnergyMixin
 from .looks import LooksMixin
 from .memo import MemoMixin
+from .pet_devices import PetDeviceMixin
 from .plants import PlantsMixin
 from .room_editing import EditingMixin
 from .room_growth import GrowthMixin
@@ -42,6 +43,7 @@ class _Planner(
     AirMixin,
     MemoMixin,
     EnergyMixin,
+    PetDeviceMixin,
     LooksMixin,
 ):
     """No Home Assistant, devices, storage handle, subscriptions or timers."""

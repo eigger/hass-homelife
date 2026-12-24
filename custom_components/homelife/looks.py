@@ -52,7 +52,8 @@ class LooksMixin:
         """Choose who reacts from the very plans that are shown, then show it.
 
         Nobody is picked for a look that a newer evaluation would hide. Choosers and
-        views are in order of priority: safety, plants, air, the memo board, then the meter.
+        views are in order of priority: safety, plants, air, the memo board, the meter, then
+        the pets at their feeder and litter box.
         """
         for start in (
             self._start_looks,
@@ -60,6 +61,7 @@ class LooksMixin:
             self._start_air_looks,
             self._start_memo_looks,
             self._start_meter_looks,
+            self._start_pet_looks,
         ):
             start(plans, now)
         views = (
@@ -68,6 +70,7 @@ class LooksMixin:
             self._air_view,
             self._memo_view,
             self._meter_view,
+            self._pet_look_view,
         )
         for index, plan in enumerate(plans):
             shown = next(filter(None, (view(plan, now) for view in views)), None)
@@ -84,10 +87,17 @@ class LooksMixin:
                 self._air_looks,
                 self._memo_looks,
                 self._meter_looks,
+                self._pet_looks,
             )
             for who, look in looks.items()
             if now < look["until"]
         }
+
+    def _available_for_pet_look(self, plan: dict[str, Any], now: float) -> bool:
+        """Whether a chooser may call this pet to a new look."""
+        return plan["id"] not in self._taken_for_look(now) and self._free_for_pet_look(
+            plan, now
+        )
 
     def _available_for_look(self, plan: dict[str, Any], now: float) -> bool:
         """Whether a chooser may call this resident to a new look."""

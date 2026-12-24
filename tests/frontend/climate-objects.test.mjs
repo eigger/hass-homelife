@@ -135,6 +135,19 @@ test("a thermometer reading too old to show says so; fresh and plain states stay
   assert.equal(view.formatEntityState({ domain: "sensor", state: "22.4", unit: "°C" }), "22.4 °C");
 });
 
+test("a linked feeder or litter box shows one plain word for its state, never the raw one", () => {
+  const view = Object.create(ViewObjectMethods.prototype);
+  view.copy = messages.en;
+  const text = (kind, status, state = "ok") => view.formatEntityState({ domain: "sensor", state, pet: { kind, status } });
+  for (const [kind, words] of [["pet_feeder", ["feeding", "food_low", "idle"]], ["litter_box", ["in_use", "cleaning", "full", "ready"]]]) {
+    for (const word of words) {
+      assert.equal(text(kind, word), messages.en[`${kind}_${word}`]);
+      assert.ok(messages.ko[`${kind}_${word}`]);
+    }
+  }
+  for (const status of [null, "rdy", "constructor"]) assert.equal(text("litter_box", status), messages.en.petUnknown);
+});
+
 test("both AC models share live climate effects but mount at different heights", () => {
   for (const kind of ["air_conditioner", "wall_air_conditioner"]) {
     assert.ok(OBJECT_CATEGORIES.appliances.includes(kind));

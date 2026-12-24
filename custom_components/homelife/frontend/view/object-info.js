@@ -21,12 +21,20 @@ const LINK_DOMAINS = [
   "todo",
 ];
 
-// The energy objects take only what they read, and show it without any control.
-const ENERGY_DOMAINS = {
+// The energy and pet objects take only what they read, and show it without any control.
+const SHOWN_ONLY_DOMAINS = {
+  pet_feeder: ["sensor", "binary_sensor", "switch"],
+  litter_box: ["sensor", "binary_sensor", "switch", "vacuum"],
   energy_meter: ["sensor"],
   solar_panel: ["sensor"],
   ev_charger: ["sensor", "binary_sensor", "switch"],
 };
+
+function petText(copy, binding) {
+  const { pet, state } = binding;
+  if (state !== "ok") return copy[state === "unavailable" ? "unavailable" : "petUnknown"];
+  return copy[`${pet.kind}_${pet.status}`] ?? copy.petUnknown;
+}
 
 function energyText(copy, kind, binding) {
   const { energy, state } = binding;
@@ -67,6 +75,8 @@ const DEFAULT_DOMAIN_BY_KIND = {
   energy_meter: "sensor",
   solar_panel: "sensor",
   ev_charger: "sensor",
+  pet_feeder: "sensor",
+  litter_box: "sensor",
   alarm_clock: "sensor",
   umbrella_stand: "weather",
   battery_box: "sensor",
@@ -118,6 +128,7 @@ export class ViewObjectMethods {
   formatEntityState(binding) {
     if (!binding) return "";
     const raw = binding.state;
+    if (binding.pet) return petText(this.copy, binding);
     if (binding.energy) {
       const kind = "charge" in binding.energy ? "ev_charger" : "power";
       return energyText(this.copy, kind, binding);
@@ -198,7 +209,7 @@ export class ViewObjectMethods {
     if (item) {
       const space = world.spaces.find((s) => s.id === item.room_id);
       const binding = world.bindings?.[`furniture:${item.id}`];
-      const canToggle = Boolean(binding && !binding.energy && TOGGLEABLE_DOMAINS.has(binding.domain));
+      const canToggle = Boolean(binding && !binding.energy && !binding.pet && TOGGLEABLE_DOMAINS.has(binding.domain));
       const customName = world.labels?.[`furniture:${item.id}`];
       const baseLabel = this.furnitureName(item.kind);
       const rot = world.rotations?.[item.id];
@@ -397,7 +408,7 @@ export class ViewObjectMethods {
     this.refresh();
     try {
       let entities = isObjectMode ? await this.listEntities() : await this.listLights();
-      const only = isObjectMode && targetType === "furniture" ? ENERGY_DOMAINS[this.furniture?.kind] : null;
+      const only = isObjectMode && targetType === "furniture" ? SHOWN_ONLY_DOMAINS[this.furniture?.kind] : null;
       if (only) {
         entities = entities.filter((e) => only.includes(e.domain || e.entity_id.split(".")[0]));
         options(domainSelect, [["", this.copy.haAllDomains], ...only.map((d) => [d, this.domainLabel(d)])],

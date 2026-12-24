@@ -44,6 +44,7 @@ from .looks import LooksMixin
 from .memo import MemoMixin
 from .outings import OutingMixin
 from .paper import paper_candidate
+from .pet_devices import PetDeviceMixin
 from .plants import PlantsMixin
 from .room_editing import EditingMixin
 from .room_environment import RAIN_CONDITIONS, EnvironmentMixin, SensorSources
@@ -116,6 +117,7 @@ class RoomRuntime(
     AirMixin,
     MemoMixin,
     EnergyMixin,
+    PetDeviceMixin,
     LooksMixin,
     RelationshipMixin,
     MemoryMixin,
@@ -642,6 +644,7 @@ class RoomRuntime(
             *self._air_deadlines(now),
             *self._memo_deadlines(now),
             *self._energy_deadlines(now),
+            *self._pet_device_deadlines(now),
         ):
             if deadline > now:
                 wake_at = min(wake_at, deadline) if wake_at else deadline

@@ -20,7 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import controls, cycles, device_reactions, energy, media, safety
+from . import controls, cycles, device_reactions, media, safety
 from .apartment import (
     CeilingLight,
 )
@@ -32,7 +32,7 @@ from .const import (
     ROOM_ID,
     SEAT_KINDS,
 )
-from .device_roles import resolve
+from .device_roles import LINK_DOMAINS, resolve
 from .feelings import LIGHTS_OUT_SECONDS, lights_out_reaction
 from .room_onboarding import OnboardingStep
 from .room_perception import opening_is_open
@@ -105,8 +105,7 @@ class LightingMixin:
                 raise HomeAssistantError("invalid_entity")
             if target_type == "furniture" and (
                 (item := self.apartment.furniture.get(target_id))
-                and state.domain
-                not in energy.LINK_DOMAINS.get(item.kind, (state.domain,))
+                and state.domain not in LINK_DOMAINS.get(item.kind, (state.domain,))
             ):
                 raise HomeAssistantError("invalid_entity")
         self.apartment.set_binding(target_type, target_id, entity_id)
@@ -164,6 +163,8 @@ class LightingMixin:
         self, item_id: str, entity_id: str, action: str, *, context: Context
     ) -> None:
         """Start, pause or send home the vacuum the user sees linked to a furniture item."""
+        if self._display_only("furniture", item_id):
+            raise HomeAssistantError("invalid_entity")
         # The link may have changed since the user's screen was drawn.
         if self.apartment.bindings.get(f"furniture:{item_id}") != entity_id:
             raise HomeAssistantError("invalid_entity")
@@ -177,11 +178,9 @@ class LightingMixin:
         )
 
     def _display_only(self, target_type: str, target_id: str) -> bool:
-        """The energy objects only show what their device says."""
+        """The energy and pet objects only show what their device says."""
         item = self.apartment.furniture.get(target_id)
-        return bool(
-            target_type == "furniture" and item and item.kind in energy.LINK_DOMAINS
-        )
+        return bool(target_type == "furniture" and item and item.kind in LINK_DOMAINS)
 
     def _controlled_entity(self, target_type: str, target_id: str) -> str | None:
         """The entity behind a selected object, window or lamp."""
@@ -439,6 +438,7 @@ class LightingMixin:
         )
         self._index_plants(dt_util.utcnow().timestamp())
         self._index_memos()
+        self._index_pet_devices()
         self._index_energy(dt_util.utcnow().timestamp())
         self._bound_entities = set(self.apartment.bindings.values()) | {
             signal.entity_id
@@ -618,6 +618,9 @@ class LightingMixin:
         )
         self._observe_media(entity_id, event.data["new_state"], now)
         self._observe_memos(
+            entity_id, event.data["old_state"], event.data["new_state"], now
+        )
+        self._observe_pet_devices(
             entity_id, event.data["old_state"], event.data["new_state"], now
         )
         device_reactions.changed(self, event)

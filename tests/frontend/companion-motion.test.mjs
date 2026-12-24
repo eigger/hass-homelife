@@ -12,7 +12,8 @@ import { FILE, build, poses, same } from "./fixtures/companion-poses.mjs";
 const PETS = ["cat", "dog", "dog_shiba", "dog_husky", "fox"];
 const PET_ACTS = { hot_rest: ["hot", 8], cold_rest: ["cold", 8], tired_rest: ["tired", 16], chase_vacuum: ["eager", 7], flee_vacuum: ["wary", 8],
   pet_care_gnaw: ["gnaw", 6], pet_care_toss: ["toss", 3.4], pet_care_dig: ["dig", 4], pet_care_cover: ["cover", 5], pet_care_wait_meal: ["wait", 6], pet_care_feed: ["feed", 6],
-  pet_care_brushed: ["brushed", 4.2], pet_care_leash_wag: ["walkies", 4], pet_care_leash_sit: ["still", 5] };
+  pet_care_brushed: ["brushed", 4.2], pet_care_leash_wag: ["walkies", 4], pet_care_leash_sit: ["still", 5],
+  pet_gather: ["gather", 4], cat_inspect: ["inspect", 6] };
 const ACTS = { hot_rest: ["hot", 7.6], cold_rest: ["cold", 9], tired_rest: ["tired", 10], rest: ["idle", 48], sit: ["sit", 30], shared_win: ["win", 4],
   shared_lose: ["lose", 5], airflow: ["breeze", 10], music: ["groove", 8], vacuum: ["follow", 8], fresh_air: ["inhale", 9], window: ["gaze", 14], warm_hands: ["warm", 8] };
 const actsOf = (kind) => (PETS.includes(kind) ? PET_ACTS : ACTS);
