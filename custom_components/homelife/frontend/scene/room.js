@@ -4,7 +4,7 @@ import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { OPENING_COLORS, WALL_COLORS, applyFurnitureFinish, sharedWallMaterials } from "../interior-finishes.js";
-import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps } from "./shared.js";
+import { WALL_T, WALL_H, MID_H, CAP_H, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, withEventProps, indoorWorld, isYard, addInstances } from "./shared.js";
 import { addWallPanel, dressWalls } from "./wall-details.js";
 import { edgesFor, isWallMounted, wallPlacement, wallPosition } from "./wall-mount.js";
 export { edgesFor } from "./wall-mount.js";
@@ -24,6 +24,9 @@ const MOUNT_HEIGHTS = {
   wall_air_conditioner: { center: 1.32, indicator: 1.525 },
   thermostat: { center: 1.04, indicator: 1.245 },
 };
+
+// A doorway in the low front wall (only ever onto the yard) stands as a little gate.
+const doorwayHeight = (wall) => (wall <= CURB_H ? 0.52 : Math.min(1.24, wall - 0.1));
 
 // Keep the floor wash subtle and limit overlapping pools of ceiling light.
 function ceilingOutput(strength, count) {
@@ -187,6 +190,9 @@ export class SceneRoomMethods {
     const cz = (minY + maxY) / 2;
     this.worldOrigin = { cx, cz };
     this.houseHalfSize?.set((maxX - minX) / 2 + 0.24, (maxY - minY) / 2 + 0.24);
+    const yard = spaces.find(isYard);
+    if (yard) this.openSky?.set(yard.x - cx, yard.y - cz, yard.x + yard.width - cx, yard.y + yard.height - cz);
+    else this.openSky?.set(0, 0, 0, 0);
 
     this.snowGroup = new THREE.Group();
     this.puddleGroup = new THREE.Group();
@@ -210,6 +216,10 @@ export class SceneRoomMethods {
     for (const s of spaces) {
       const rx = s.x - cx + s.width / 2;
       const rz = s.y - cz + s.height / 2;
+      if (isYard(s)) {
+        this._addYard(s, spaces, rx, rz, cx, cz);
+        continue;
+      }
       this._addBox(this.houseRoot, s.width + 0.1, 0.16, s.height + 0.1, rx, -0.085, rz, this.kit.matSlab, true, true);
       const floor = new THREE.Mesh(
         new THREE.BoxGeometry(s.width, 0.02, s.height),
@@ -392,7 +402,7 @@ export class SceneRoomMethods {
             const segCenter = (cursor + dStart) / 2;
             addWall(segLen, horizontal ? segCenter - cx : fixed - cx, horizontal ? fixed - cz : segCenter - cz);
           }
-          const doorH = Math.min(1.24, height - 0.1);
+          const doorH = doorwayHeight(height);
           const opBinding = entry.kind === "opening" ? world.bindings?.[`opening:${entry.opening.id}`] : null;
           const doorOpen = Boolean(opBinding && ["on", "open", "opening", "unlocked"].includes(opBinding.state));
           const doorColor = entry.kind === "opening" ? entry.opening.color : entry.door.color;
@@ -543,7 +553,7 @@ export class SceneRoomMethods {
       if (openW <= 0.02) continue;
       const openCenter = (spanStart + spanEnd) / 2;
       const minHeight = Math.min(...slices.map((s) => s.height));
-      const doorH = Math.min(1.24, minHeight - 0.1);
+      const doorH = doorwayHeight(minHeight);
       const frame = this._addDoorwayFrame(
         this.houseRoot,
         openW,
@@ -669,7 +679,7 @@ export class SceneRoomMethods {
     syncPaper(this, room);
     this.directThrow = room.apartment?.throw;
     this.sofaBall = room.events?.active?.find(event => event.kind === "ball");
-    syncRobotVacuums(this, world, room);
+    syncRobotVacuums(this, indoorWorld(world), room);
     syncLawnMower(this, world);
     syncStrayCat(this, room);
     syncHazardMarkers(this, room);
@@ -1020,7 +1030,7 @@ export class SceneRoomMethods {
     this._syncFurnitureLiveEffects(world, room);
 
     // 3b. Robot vacuums: what the bound vacuum is doing decides how the body moves.
-    syncRobotVacuums(this, world, room);
+    syncRobotVacuums(this, indoorWorld(world), room);
     syncLawnMower(this, world);
     syncStrayCat(this, room);
 
@@ -1086,5 +1096,45 @@ export class SceneRoomMethods {
 
     this._assignPracticalLightPool();
     if (geometryChanged) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // The yard: grass at floor height that runs into the lawn, and a low fence along the
+  // sides the house does not stand on.
+  _addYard(space, spaces, rx, rz, cx, cz) {
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(space.width, 0.14, space.height), this.kit.matTurf);
+    floor.position.set(rx, -0.065, rz);
+    floor.receiveShadow = true;
+    floor.userData = { roomId: space.id, space };
+    this.houseRoot.add(floor);
+    this.interactiveFloors.push(floor);
+
+    const posts = [];
+    const rails = [];
+    const taken = new Set(edgesFor(spaces).map((edge) => `${edge.axis},${edge.fixed},${edge.along}`));
+    for (const side of ["north", "east", "south", "west"]) {
+      const length = side === "north" || side === "south" ? space.width : space.height;
+      for (let offset = 0; offset < length; offset++) {
+        const cell = wallCellOf(space, side, offset);
+        if (taken.has(`${cell.axis},${cell.fixed},${cell.along}`)) continue;
+        const flat = cell.axis === "horizontal";
+        const inset = side === "north" || side === "west" ? 0.04 : -0.04;
+        const x = (flat ? cell.along + 0.5 : cell.fixed + inset) - cx;
+        const z = (flat ? cell.fixed + inset : cell.along + 0.5) - cz;
+        for (const step of [-0.34, 0, 0.34]) {
+          posts.push([x + (flat ? step : 0), 0.1, z + (flat ? 0 : step), 0.045, 0.2, 0.045]);
+        }
+        for (const height of [0.08, 0.16]) {
+          rails.push([x, height, z, flat ? 1 : 0.024, 0.03, flat ? 0.024 : 1]);
+        }
+        this._addBox(this.snowGroup, flat ? 1 : 0.032, 0.022, flat ? 0.032 : 1, x, 0.19, z, this.kit.matSnow);
+      }
+    }
+    const box = () => this.pool?.unitBox ?? new THREE.BoxGeometry();
+    if (posts.length) {
+      addInstances(this.houseRoot, box(), this.kit.matWoodMid, posts);
+      addInstances(this.houseRoot, box(), this.kit.matWoodLight, rails);
+    }
+    this._createRainSplash(rx - space.width * 0.22, 0.014, rz + space.height * 0.18, 0.2);
+    this._createRainSplash(rx + space.width * 0.25, 0.014, rz - space.height * 0.2, 0.9);
   }
 }

@@ -94,6 +94,9 @@ class _Planner(
         """Nor whether the holiday has been celebrated: that is not kept either."""
         return None
 
+    def _advance_yard(self, now):
+        """A replay follows one day indoors; visits to the yard are not replayed."""
+
     def _weather_condition(self):
         return self.weather
 
@@ -105,11 +108,13 @@ class _Planner(
 
     def _room_temperature_readings(self, now):
         return dict.fromkeys(
-            self.apartment.spaces, Reading(self.temperature, "real", 0, True)
+            self.apartment.indoor_spaces(), Reading(self.temperature, "real", 0, True)
         )
 
     def _room_humidity_readings(self, now):
-        return dict.fromkeys(self.apartment.spaces, Reading(50, "real", 0, True))
+        return dict.fromkeys(
+            self.apartment.indoor_spaces(), Reading(50, "real", 0, True)
+        )
 
     def _room_illuminance_readings(self, now):
         return {}
@@ -149,7 +154,7 @@ async def replay_plans(clone, args):
         if now == stop:
             break
         plans = planner._evaluate_residents(
-            now, set(planner.apartment.spaces), update_plan=True
+            now, set(planner.apartment.indoor_spaces()), update_plan=True
         )
         key = target(next(v for v in plans if v["id"] == who))
         if key != current:

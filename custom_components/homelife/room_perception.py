@@ -327,6 +327,9 @@ class PerceptionMixin:
         if cached is not None:
             return cached
         grouped: dict[str, list[tuple[str, str, str]]] = {}
+        # Nothing in the yard is a room's sensor or device (see yard.py).
+        yard = self.apartment.yard
+        outdoors = yard.id if yard else None
         for key, entity_id in self.apartment.bindings.items():
             kind, _, obj_id = key.partition(":")
             if kind == "furniture":
@@ -335,7 +338,7 @@ class PerceptionMixin:
                 obj = self.apartment.openings.get(obj_id)
             else:
                 continue
-            if obj is not None and obj.room_id:
+            if obj is not None and obj.room_id and obj.room_id != outdoors:
                 grouped.setdefault(obj.room_id, []).append((kind, obj.kind, entity_id))
         return grouped
 

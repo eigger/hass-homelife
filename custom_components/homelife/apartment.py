@@ -19,6 +19,7 @@ from .const import (
     SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
+from .yard import YARD, yard_allows
 
 _LOGGER = logging.getLogger(__name__)
 _MALFORMED = (KeyError, TypeError, ValueError, AttributeError)
@@ -43,6 +44,7 @@ ROOM_SIZES = {
     "kitchen": (2, 3),
     "living": (3, 3),
     "bathroom": (2, 2),
+    YARD: (3, 3),
 }
 MIN_ROOM_SIZE = 1
 MAX_ROOM_SIZE = 10
@@ -384,7 +386,22 @@ class Apartment:
 
     def floor_items(self) -> tuple[Furniture, ...]:
         """Everything that stands in the rooms right now, temporary props included."""
-        return (*self.furniture.values(), *self.props.values())
+        return (*self.indoor_furniture(), *self.props.values())
+
+    @property
+    def yard(self) -> Space | None:
+        """The open-air space, if the home has one (see yard.py)."""
+        return next((s for s in self.spaces.values() if s.kind == YARD), None)
+
+    def indoor_spaces(self) -> dict[str, Space]:
+        """The rooms under the roof: what the indoor routine knows of."""
+        return {key: s for key, s in self.spaces.items() if s.kind != YARD}
+
+    def indoor_furniture(self) -> list[Furniture]:
+        """Furniture the indoor routine may use; nothing standing in the yard."""
+        if (yard := self.yard) is None:
+            return list(self.furniture.values())
+        return [item for item in self.furniture.values() if item.room_id != yard.id]
 
     # How dry each pot may get before it shows it (HA-07); no entry means the default.
     soil_thresholds: dict[str, int] = field(default_factory=dict)
@@ -441,9 +458,29 @@ class Apartment:
     @classmethod
     def restore(cls, data: dict) -> Apartment:
         """Restore the geometry and fixture bindings."""
-        spaces = {item["id"]: cls._restore_space(item) for item in data["spaces"]}
+        spaces, lost = cls._restore_spaces(data["spaces"])
         if ROOM_ID not in spaces:
             raise KeyError(ROOM_ID)
+        if lost:
+            # A yard that could not be read takes only what stood in it.
+            data = {
+                **data,
+                **{
+                    key: [
+                        item
+                        for item in data.get(key, [])
+                        if not (isinstance(item, dict) and item.get("room_id") in lost)
+                    ]
+                    for key in ("lights", "furniture")
+                },
+                "doors": [
+                    door
+                    for door in data["doors"]
+                    if not (
+                        isinstance(door, dict) and lost & set(door.get("rooms", ()))
+                    )
+                ],
+            }
         doors = _restore_items(
             data["doors"],
             lambda item: Door(
@@ -551,6 +588,43 @@ class Apartment:
         else:
             self.bowls[item_id] = level
 
+    @classmethod
+    def _restore_spaces(cls, items: list) -> tuple[dict[str, Space], set[str]]:
+        """Saved rooms, and the IDs of any yard that had to be left out.
+
+        A broken room still fails the whole restore. A broken yard does not: it
+        is the one space the rest of the home never depends on.
+        """
+        spaces: dict[str, Space] = {}
+        lost: set[str] = set()
+        for item in items:
+            yard = isinstance(item, dict) and item.get("kind") == YARD
+            if not yard:
+                space = cls._restore_space(item)
+                spaces[space.id] = space
+                continue
+            try:
+                space = cls._restore_space(item)
+                if space.id == ROOM_ID:
+                    space.kind = "bedroom"
+                elif not all(
+                    type(value) is int
+                    for value in (space.x, space.y, space.width, space.height)
+                ) or not (
+                    MIN_ROOM_SIZE <= space.width <= MAX_ROOM_SIZE
+                    and MIN_ROOM_SIZE <= space.height <= MAX_ROOM_SIZE
+                ):
+                    raise ValueError("yard geometry")
+                # The yard is never linked to an area.
+                space.area_id = None
+            except _MALFORMED as err:
+                _LOGGER.warning("Skipping malformed saved yard %r: %r", item, err)
+                if isinstance(item.get("id"), str):
+                    lost.add(item["id"])
+                continue
+            spaces[space.id] = space
+        return spaces, lost
+
     @staticmethod
     def _restore_space(item: dict) -> Space:
         """Build a saved room, keeping the unlink flag only when it is a real bool."""
@@ -584,7 +658,9 @@ class Apartment:
             id=item["id"],
             name=item["name"],
             kind=item["kind"] if item["kind"] in RESIDENT_KINDS else "mori",
-            room_id=item["room_id"] if item["room_id"] in spaces else ROOM_ID,
+            room_id=item["room_id"]
+            if item["room_id"] in spaces and spaces[item["room_id"]].kind != YARD
+            else ROOM_ID,
             color=item.get("color", "#6c92b8"),
             energy=feelings.clean_number(item.get("energy"), 80.0, 0.0, 100.0),
             hunger=feelings.clean_number(item.get("hunger"), 80.0, 0.0, 100.0),
@@ -690,6 +766,11 @@ class Apartment:
             default_w, default_h = ROOM_SIZES[kind]
         except KeyError as exc:
             raise HomeAssistantError("invalid_space") from exc
+        if anchor.kind == YARD:
+            # Nothing hangs off the yard: every room is reached through the house.
+            raise HomeAssistantError("invalid_space")
+        if kind == YARD and self.yard is not None:
+            raise HomeAssistantError("yard_exists")
         w = default_w if width is None else width
         h = default_h if height is None else height
         if not (
@@ -698,9 +779,18 @@ class Apartment:
             raise HomeAssistantError("invalid_room_size")
         space = Space(uuid4().hex, kind, 0, 0, w, h)
         space, door = self._placement(space, anchor, side, offset)
+        if kind == YARD:
+            door = self._yard_door(space, anchor, door)
         self._validate_space_change(
             {**self.spaces, space.id: space}, [*self.doors, door]
         )
+        if (
+            kind == YARD
+            and not replace(
+                self, spaces={**self.spaces, space.id: space}
+            )._yard_outside()
+        ):
+            raise HomeAssistantError("yard_enclosed")
         self.spaces[space.id] = space
         self.doors.append(door)
         self._prune_invalid_openings()
@@ -855,15 +945,21 @@ class Apartment:
             raise HomeAssistantError("invalid_space")
         if (space.x, space.y) != expected:
             raise HomeAssistantError("room_moved")
+        if anchor.kind == YARD:
+            raise HomeAssistantError("invalid_space")
         connections = [door for door in self.doors if room_id in door.rooms]
-        if len(connections) != 1:
+        own = self._indoor_connections(space, connections)
+        if len(own) != 1 and not (space.kind == YARD and own):
             raise HomeAssistantError("room_connects_spaces")
         placed, door = self._placement(space, anchor, side, offset)
         if (placed.x, placed.y) != destination:
             raise HomeAssistantError("room_moved")
-        door.color = connections[0].color
+        if space.kind == YARD:
+            door = self._yard_door(placed, anchor, door)
+        door.color = own[0].color
         next_doors = list(self.doors)
-        next_doors[next_doors.index(connections[0])] = door
+        next_doors[next_doors.index(own[0])] = door
+        next_doors = [d for d in next_doors if d is door or d not in connections]
         self._validate_space_change({**self.spaces, room_id: placed}, next_doors)
         self.spaces[room_id] = placed
         self.doors = next_doors
@@ -928,7 +1024,7 @@ class Apartment:
 
     def set_room_finishes(self, room_id: str, wallpaper: str, floor: str) -> None:
         """Set validated room finishes, including the default reset."""
-        if (space := self.spaces.get(room_id)) is None:
+        if (space := self.indoor_spaces().get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
         if wallpaper not in WALL_FINISHES or floor not in FLOOR_FINISHES:
             raise HomeAssistantError("invalid_finish")
@@ -966,7 +1062,9 @@ class Apartment:
         if room_id not in self.spaces or room_id == ROOM_ID:
             raise HomeAssistantError("invalid_space")
         connections = [door for door in self.doors if room_id in door.rooms]
-        if len(connections) > 1:
+        space = self.spaces[room_id]
+        # The yard may always go: nothing is reached through it.
+        if space.kind != YARD and len(self._indoor_connections(space, connections)) > 1:
             raise HomeAssistantError("room_connects_spaces")
         remaining_spaces = {
             key: value for key, value in self.spaces.items() if key != room_id
@@ -992,6 +1090,55 @@ class Apartment:
             self._forget_refuge(member, room_id)
         self._prune_invalid_openings()
         self._prune_invalid_bindings()
+
+    def _indoor_connections(self, space: Space, doors: list[Door]) -> list[Door]:
+        """This room's doors to other rooms; a door to the yard holds nothing up."""
+        yard = self.yard
+        if yard is None or yard.id == space.id:
+            return doors
+        return [door for door in doors if yard.id not in door.rooms]
+
+    def _yard_door(self, yard: Space, anchor: Space, centered: Door) -> Door:
+        """A doorway on a free stretch of the shared wall.
+
+        The house keeps the windows and patio door that look onto the yard, so
+        the new door takes a cell none of them stands on. A wall with no free
+        cell gives up a patio door or window with nothing linked to it.
+        """
+        horizontal = centered.axis == "horizontal"
+        fixed = int(centered.y if horizontal else centered.x)
+        low = max(anchor.x, yard.x) if horizontal else max(anchor.y, yard.y)
+        high = (
+            min(anchor.x + anchor.width, yard.x + yard.width)
+            if horizontal
+            else min(anchor.y + anchor.height, yard.y + yard.height)
+        )
+        taken = {
+            self._wall_cell(space, op.side, op.offset): op
+            for op in self.openings.values()
+            if (space := self.spaces.get(op.room_id)) is not None
+        }
+        middle = centered.x if horizontal else centered.y
+        cells = sorted(
+            range(low, high), key=lambda cell: (abs(cell + 0.5 - middle), cell)
+        )
+
+        def spare(op: Opening) -> bool:
+            return (
+                op.kind in ("window", "patio_door")
+                and f"opening:{op.id}" not in self.bindings
+            )
+
+        for fits in (
+            lambda op: op is None,
+            lambda op: op is None or (op.kind == "patio_door" and spare(op)),
+            lambda op: op is None or spare(op),
+        ):
+            for along in cells:
+                if fits(taken.get((centered.axis, fixed, along))):
+                    x, y = (along + 0.5, fixed) if horizontal else (fixed, along + 0.5)
+                    return Door(centered.rooms, x, y, centered.axis)
+        raise HomeAssistantError("opening_occupied")
 
     @staticmethod
     def _forget_refuge(member: ResidentMember, room_id: str) -> None:
@@ -1026,25 +1173,34 @@ class Apartment:
             return ("vertical", space.x, space.y + offset)
         return ("vertical", space.x + space.width, space.y + offset)
 
-    def _is_shared_cell(self, axis: str, fixed: int, along: int) -> bool:
+    def _is_shared_cell(
+        self, axis: str, fixed: int, along: int, *, indoor: bool = False
+    ) -> bool:
+        """Whether two spaces meet here; with ``indoor``, whether two rooms do."""
+        spaces = (self.indoor_spaces() if indoor else self.spaces).values()
         if axis == "horizontal":
             above = any(
-                s.y + s.height == fixed and s.x <= along < s.x + s.width
-                for s in self.spaces.values()
+                s.y + s.height == fixed and s.x <= along < s.x + s.width for s in spaces
             )
-            below = any(
-                s.y == fixed and s.x <= along < s.x + s.width
-                for s in self.spaces.values()
-            )
+            below = any(s.y == fixed and s.x <= along < s.x + s.width for s in spaces)
             return above and below
         left = any(
-            s.x + s.width == fixed and s.y <= along < s.y + s.height
-            for s in self.spaces.values()
+            s.x + s.width == fixed and s.y <= along < s.y + s.height for s in spaces
         )
-        right = any(
-            s.x == fixed and s.y <= along < s.y + s.height for s in self.spaces.values()
-        )
+        right = any(s.x == fixed and s.y <= along < s.y + s.height for s in spaces)
         return left and right
+
+    def _opening_fits(self, space: Space, kind: str, cell: tuple) -> bool:
+        """A door joins two spaces; a window or outer door faces no other room.
+
+        A house wall along the yard is still an outer wall, and the yard itself
+        has no walls to put anything in.
+        """
+        if space.kind == YARD:
+            return False
+        if kind == "door":
+            return self._is_shared_cell(*cell)
+        return not self._is_shared_cell(*cell, indoor=True)
 
     def _shared_rooms_for_cell(
         self, axis: str, fixed: int, along: int
@@ -1111,8 +1267,7 @@ class Apartment:
                 cell = self._wall_cell(space, op.side, op.offset)
             except HomeAssistantError:
                 continue
-            shared = self._is_shared_cell(*cell)
-            if (op.kind == "door") != shared:
+            if not self._opening_fits(space, op.kind, cell):
                 continue
             if self._door_on_cell(*cell) or cell in seen_cells:
                 continue
@@ -1289,7 +1444,7 @@ class Apartment:
             raise HomeAssistantError("too_many_residents")
         if kind not in RESIDENT_KINDS:
             raise HomeAssistantError("invalid_resident")
-        if room_id not in self.spaces:
+        if room_id not in self.indoor_spaces():
             raise HomeAssistantError("invalid_space")
         cleaned_name = self._clean_resident_name(name)
         cleaned_color = self._clean_resident_color(color)
@@ -1321,7 +1476,7 @@ class Apartment:
 
                 member.growth = clean_growth(None, member.preferences)
         if room_id is not None:
-            if room_id not in self.spaces:
+            if room_id not in self.indoor_spaces():
                 raise HomeAssistantError("invalid_space")
             member.room_id = room_id
         if color is not None:
@@ -1346,8 +1501,7 @@ class Apartment:
         if kind not in OPENING_KINDS:
             raise HomeAssistantError("invalid_opening")
         cell = self._wall_cell(space, side, offset)
-        shared = self._is_shared_cell(*cell)
-        if (kind == "door") != shared:
+        if not self._opening_fits(space, kind, cell):
             raise HomeAssistantError("invalid_opening")
         if self._door_on_cell(*cell) or any(
             (s := self.spaces.get(op.room_id)) is not None
@@ -1380,8 +1534,7 @@ class Apartment:
         if (space := self.spaces.get(room_id)) is None:
             raise HomeAssistantError("invalid_space")
         cell = self._wall_cell(space, side, offset)
-        shared = self._is_shared_cell(*cell)
-        if (opening.kind == "door") != shared:
+        if not self._opening_fits(space, opening.kind, cell):
             raise HomeAssistantError("invalid_opening")
         if self._door_on_cell(*cell) or any(
             op.id != opening_id
@@ -1412,6 +1565,18 @@ class Apartment:
         candidate._prune_invalid_openings()
         if self._doors_connected(self.doors) and not candidate._doors_connected(doors):
             raise HomeAssistantError("door_disconnects")
+        if self._yard_outside() and not candidate._yard_outside():
+            raise HomeAssistantError("yard_enclosed")
+
+    def _yard_outside(self) -> bool:
+        """Whether some edge of the yard is still open to the outside (true without one)."""
+        if (yard := self.yard) is None:
+            return True
+        return any(
+            not self._is_shared_cell(*self._wall_cell(yard, side, offset))
+            for side in SIDES
+            for offset in range(yard.height if side in ("east", "west") else yard.width)
+        )
 
     def _doors_connected(
         self, doors: Iterable[Door], openings: Iterable[Opening] | None = None
@@ -1438,8 +1603,13 @@ class Apartment:
                 neighbours[second].add(first)
         reached = {ROOM_ID}
         pending = [ROOM_ID]
+        outdoors = {key for key, space in self.spaces.items() if space.kind == YARD}
         while pending:
-            for other in neighbours.get(pending.pop(), ()):
+            here = pending.pop()
+            # The yard is a place to reach, never a way through to somewhere else.
+            if here in outdoors:
+                continue
+            for other in neighbours.get(here, ()):
                 if other not in reached:
                     reached.add(other)
                     pending.append(other)
@@ -1600,6 +1770,8 @@ class Apartment:
         ignore_id: str | None,
         placed_lamp: Furniture | None,
     ) -> str | None:
+        if space.kind == YARD and not yard_allows(kind):
+            return "furniture_not_outdoor"
         width, depth = self._furniture_footprint(space, kind, rotation)
         center_x, center_y = x * space.width / 100, y * space.height / 100
         if (
@@ -1630,7 +1802,7 @@ class Apartment:
 
     def add_light(self, room_id: str, x: int, y: int) -> CeilingLight:
         """Add a virtual ceiling light to a valid position in the room."""
-        if room_id not in self.spaces:
+        if room_id not in self.indoor_spaces():
             raise HomeAssistantError("invalid_space")
         light = CeilingLight(uuid4().hex, room_id, x, y)
         self.lights[light.id] = light

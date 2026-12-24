@@ -263,7 +263,7 @@ class SunbatheMixin:
         }[window.side]
         return any(
             other.x < x < other.x + other.width and other.y < y < other.y + other.height
-            for other in self.apartment.spaces.values()
+            for other in self.apartment.indoor_spaces().values()
         )
 
     def _sun_spot(self, plan, plans, space, patch) -> tuple | None:

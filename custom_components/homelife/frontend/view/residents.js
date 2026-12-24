@@ -239,7 +239,8 @@ export class ViewResidentMethods {
         const kindSel = this.residentDraftKind || form.elements.resKind.value;
         const roomSel = this.residentDraftRoomId || form.elements.resRoom.value;
         options(form.elements.resKind, RESIDENT_KINDS.map((k) => [k, copy[`char_${k}`] ?? k]), kindSel);
-        options(form.elements.resRoom, world.spaces.map((s) => [s.id, this.roomName(s)]), roomSel);
+        // Nobody lives in the yard.
+        options(form.elements.resRoom, world.spaces.filter((s) => s.kind !== "yard").map((s) => [s.id, this.roomName(s)]), roomSel);
         this.residentDraftKind = null;
         this.residentDraftRoomId = null;
         const swatchBox = form.querySelector(".color-swatches");

@@ -79,7 +79,7 @@ class HazardsMixin:
                 "opening": self.apartment.openings,
             }.get(kind, {})
             item = objects.get(item_id)
-            if item and item.room_id in self.apartment.spaces:
+            if item and item.room_id in self.apartment.indoor_spaces():
                 rooms.setdefault(entity_id, item.room_id)
         for room_id, sources in sorted(self._room_sensor_sources.items()):
             for entity_id in sources:

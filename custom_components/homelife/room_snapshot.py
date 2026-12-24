@@ -93,6 +93,7 @@ from .signals import (
 from .sofa_ball import plan_ball
 from .welcome import ACTIONS as WELCOME_ACTIONS
 from .world_events import Opportunity
+from .yard import YARD_FURNITURE, YardMixin
 
 LEISURE_PREFERENCES = {
     "calm": {"desk", "bookcase", "computer", "coffee_machine", "armchair"},
@@ -1622,7 +1623,7 @@ def _listen_to_recitals(awake, urgent, views):
                 view["listening_to"] = performer["id"]
 
 
-class SnapshotMixin:
+class SnapshotMixin(YardMixin):
     """Building the state snapshot sent to the frontend."""
 
     @staticmethod
@@ -1712,7 +1713,7 @@ class SnapshotMixin:
             "room_temperatures": self._room_temperatures(),
             "weather": self._weather_condition(),
         }
-        if any(item.kind == BATTERY_BOX for item in self.apartment.furniture.values()):
+        if any(item.kind == BATTERY_BOX for item in self.apartment.indoor_furniture()):
             # How many batteries are low somewhere, for the battery box's light; no names.
             environment["low_batteries"] = self._low_battery_count()
         return environment
@@ -1890,7 +1891,7 @@ class SnapshotMixin:
         items = sorted(
             (
                 item
-                for item in self.apartment.furniture.values()
+                for item in self.apartment.indoor_furniture()
                 if item.kind in NOTICE_KINDS and item.room_id in self.apartment.spaces
             ),
             key=lambda item: item.id,
@@ -2285,7 +2286,7 @@ class SnapshotMixin:
         others = sorted(
             (
                 i
-                for i in self.apartment.furniture.values()
+                for i in self.apartment.indoor_furniture()
                 if i.kind != "desk" and i.room_id in rooms
                 if i.room_id == room_id or not member.refuge
             ),
@@ -2357,6 +2358,8 @@ class SnapshotMixin:
             for member in self.apartment.residents.values()
             if not outings.at_home(member, now)
         )
+        # Those in the yard too: nothing indoors may choose them or move them.
+        plans.extend(self._yard_views(now))
         return plans
 
     def _evaluate_residents(
@@ -2373,6 +2376,8 @@ class SnapshotMixin:
         """Evaluate live room, furniture target and activity for added residents."""
         if not self.apartment.residents:
             return []
+        if update_plan:
+            self._advance_yard(now)
         # The sensors of every room are grouped from the bindings once per evaluation.
         self._bound_cache = self._bound_by_room()
         try:
@@ -2412,11 +2417,13 @@ class SnapshotMixin:
         result: list[dict[str, Any]] = []
         # A publish after a commit must not immediately roll another choice.
         previous_at, turns, prior_seats = self._activity_input
-        # Whoever is out takes no part in anything here (see outings.py).
+        # Whoever is out takes no part in anything here (see outings.py), and
+        # nor does whoever is out in the yard (see yard.py).
+        outside = self._yard_guests(now)
         present = {
             who: member
             for who, member in self.apartment.residents.items()
-            if outings.at_home(member, now)
+            if outings.at_home(member, now) and who not in outside
         }
         replay_input = previous_at == now and self._activity_turns.keys() == (
             present.keys()
@@ -2454,7 +2461,7 @@ class SnapshotMixin:
                 seats.done(departed)
         # Humidifiers with no usable real state do their chore in a shared window.
         tanks: dict[str, str] = {}
-        for item in self.apartment.furniture.values():
+        for item in self.apartment.indoor_furniture():
             if item.kind != HUMIDIFIER:
                 continue
             entity_id = self.apartment.bindings.get(f"furniture:{item.id}")
@@ -2470,7 +2477,7 @@ class SnapshotMixin:
         # Electric blankets a pet may curl up on: switched on, or not connected to anything.
         warm_blankets = frozenset(
             item.id
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind == ELECTRIC_BLANKET and self._blanket_usable(item)
         )
         heat_phases = {
@@ -2485,7 +2492,7 @@ class SnapshotMixin:
         # slot - a snapshot, a command - neither eats twice nor changes its mind.
         bowl_items = {
             item.id: item
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind == "pet_bowl"
         }
         levels = {key: self.apartment.bowl_level(key) for key in bowl_items}
@@ -2508,7 +2515,7 @@ class SnapshotMixin:
         # activity; the step it shows is always the one the record gives.
         pet_beds = {
             item.id: item
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind == PET_BED
         }
         bed_log = getattr(self, "_bed_log", None)
@@ -2547,7 +2554,7 @@ class SnapshotMixin:
         # agrees with it.
         trees = {
             item.id: item
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind == CAT_TREE
         }
         tree_log = getattr(self, "_tree_log", None)
@@ -2612,7 +2619,7 @@ class SnapshotMixin:
         washbasins = sorted(
             (
                 item
-                for item in self.apartment.furniture.values()
+                for item in self.apartment.indoor_furniture()
                 if item.kind == WASHBASIN and item.room_id in self.apartment.spaces
             ),
             key=lambda item: item.id,
@@ -2627,7 +2634,7 @@ class SnapshotMixin:
         toilets = sorted(
             (
                 item
-                for item in self.apartment.furniture.values()
+                for item in self.apartment.indoor_furniture()
                 if item.kind == "toilet" and item.room_id in self.apartment.spaces
             ),
             key=lambda item: item.id,
@@ -2682,7 +2689,7 @@ class SnapshotMixin:
             throw = None
         balls = {
             item.id: item
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind == PET_BALL and item.id not in hidden_balls
         }
         ball_log = getattr(self, "_ball_log", None) if balls else None
@@ -2742,7 +2749,7 @@ class SnapshotMixin:
             return min(
                 (
                     item
-                    for item in self.apartment.furniture.values()
+                    for item in self.apartment.indoor_furniture()
                     if item.kind == jangdok.JARS
                     and item.room_id in self.apartment.spaces
                     and rule(lids.get(item.id), slot_base, lid_day, who)
@@ -3358,7 +3365,7 @@ class SnapshotMixin:
                 # of the schedule, as it does for a refuge from the climate.
                 mirrors = [
                     item
-                    for item in self.apartment.furniture.values()
+                    for item in self.apartment.indoor_furniture()
                     if item.kind == "full_length_mirror"
                     and item.room_id in self.apartment.spaces
                     and not seats.full(item, member.id)
@@ -5699,7 +5706,7 @@ class SnapshotMixin:
                 last_chance = local_hour(now) == event.HOURS[-1]
                 near = {
                     i.room_id
-                    for i in self.apartment.furniture.values()
+                    for i in self.apartment.indoor_furniture()
                     if i.kind == event.MAT
                 }
                 party = (
@@ -6057,18 +6064,18 @@ class SnapshotMixin:
         """Schedule visits only to rooms with things to use or friends to visit."""
         destinations = {
             item.room_id
-            for item in self.apartment.furniture.values()
+            for item in self.apartment.indoor_furniture()
             if item.kind in LEISURE_ACTIVITIES
             or item.kind in CHORES
             or item.kind in ("bed", "tv", "fridge", "pet_bowl", PET_BED)
         }
         destinations.update(res.room_id for res in self.apartment.residents.values())
-        return [key for key in self.apartment.spaces if key in destinations]
+        return [key for key in self.apartment.indoor_spaces() if key in destinations]
 
     def _room_context(self, room_id: str, lit_rooms: set[str]):
         """Furniture, windows and light of one room."""
         items = sorted(
-            (i for i in self.apartment.furniture.values() if i.room_id == room_id),
+            (i for i in self.apartment.indoor_furniture() if i.room_id == room_id),
             key=lambda item: item.id,
         )
         windows = [
@@ -6404,7 +6411,7 @@ class SnapshotMixin:
                 continue
             kinds = {
                 item.kind
-                for item in self.apartment.furniture.values()
+                for item in self.apartment.indoor_furniture()
                 if item.room_id == room_id
             }
             rank = (
@@ -6442,6 +6449,8 @@ class SnapshotMixin:
             elif piece["kind"] == christmas.TRIM.MAT:
                 piece["trimmed"] = self._tree_trimmed(clock)
         data["room_sizes"] = ROOM_SIZES
+        if self.apartment.yard is not None:
+            data["yard_furniture"] = sorted(YARD_FURNITURE)
         data["furniture_sizes"] = FURNITURE_SIZES
         data["opening_kinds"] = list(OPENING_KINDS)
         area_registry = (

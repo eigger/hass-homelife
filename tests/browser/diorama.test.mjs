@@ -1073,6 +1073,54 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
   }
 });
 
+test("a resident walks out into the yard, and the editor offers only what may stand there", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 850 }, reducedMotion: "no-preference" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.firstFrameRendered);
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      Object.assign(state.apartment, {
+        spaces: [
+          { id: "home", kind: "bedroom", x: 0, y: 0, width: 3, height: 3 },
+          { id: "out", kind: "yard", x: 0, y: 3, width: 3, height: 3 },
+        ],
+        doors: [{ rooms: ["home", "out"], x: 1.5, y: 3, axis: "horizontal" }],
+        openings: [], lights: [], works: [], display_slots: [], bowls: {},
+        furniture: [{ id: "bench", room_id: "out", kind: "chair", x: 30, y: 60 }],
+        furniture_sizes: { chair: [20, 20], sofa: [42, 24] },
+        yard_furniture: ["chair"],
+        residents: [{ id: "anna", name: "Anna", kind: "person_casual", current_room_id: "home", activity: "rest", x: 50, y: 50 }],
+      });
+      publish();
+    });
+    await settled(page, "anna");
+    await page.evaluate(() => {
+      const { state, publish } = window.fixture;
+      Object.assign(state.apartment.residents[0], { current_room_id: "out", activity: "sit", furniture_id: "bench", furniture_kind: "chair", x: 30, y: 60 });
+      publish();
+    });
+    const walking = await page.evaluate(() => Boolean(document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("anna").walk));
+    assert.equal(walking, true);
+    await page.waitForFunction(() => {
+      const info = document.querySelector("homelife-panel").diorama.renderer.residentGroups.get("anna");
+      return !info.walk && info.currentRoomId === "out" && info.furnitureId === "bench";
+    }, undefined, { timeout: 60000 });
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-action="edit-mode"]').click();
+    await page.evaluate(() => document.querySelector("homelife-panel").diorama.selectRoom("out"));
+    await panel.locator(".room-lighting").waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((done) => server.close(done));
+  }
+});
+
 test("the editor confirms room, resident, and object deletions", async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

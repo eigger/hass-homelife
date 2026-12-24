@@ -28,7 +28,7 @@ class EnvironmentMixin:
     def _find_sensor_sources(self) -> tuple[SensorSources, SensorSources]:
         """Index resident readings and actual area membership separately."""
         sources: SensorSources = {
-            space.id: {} for space in self.apartment.spaces.values()
+            space_id: {} for space_id in self.apartment.indoor_spaces()
         }
         for key, entity_id in sorted(self.apartment.bindings.items()):
             domain = entity_id.partition(".")[0]
@@ -54,7 +54,7 @@ class EnvironmentMixin:
                     readings[entity_id] = hint
 
         by_area: dict[str, list[dict[str, str]]] = {}
-        for space in self.apartment.spaces.values():
+        for space in self.apartment.indoor_spaces().values():
             if space.area_id:
                 by_area.setdefault(space.area_id, []).append(sources[space.id])
         area_sources: SensorSources = {}

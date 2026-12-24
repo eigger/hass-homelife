@@ -20,7 +20,8 @@ WALL_FIXTURES = frozenset(
 
 def _full_wall(home: Apartment, axis: str, fixed: int, along: int, side: str) -> bool:
     """Match the full-height edges drawn by edgesFor, including shared partitions."""
-    if home._is_shared_cell(axis, fixed, along):
+    rooms = home.indoor_spaces().values()
+    if home._is_shared_cell(axis, fixed, along, indoor=True):
         return True
     if side == "south":
         return False
@@ -29,13 +30,13 @@ def _full_wall(home: Apartment, axis: str, fixed: int, along: int, side: str) ->
             room.y < fixed
             and room.x + room.width > along - 0.5
             and room.x < along + 1.5
-            for room in home.spaces.values()
+            for room in rooms
         )
     return not any(
         (room.x < fixed if side == "west" else room.x >= fixed)
         and room.y + room.height > along - 0.5
         and room.y < along + 1.5
-        for room in home.spaces.values()
+        for room in rooms
     )
 
 

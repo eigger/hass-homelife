@@ -41,6 +41,8 @@
 35. Watch residents start and finish using a sofa, chair, bed, desk, dining table, shower and dishwasher. Check that they walk up to the piece and away from it without jumping, also when their activity changes on the way. Where furniture blocks the only door, a resident should shrink away and appear at the destination. Check that loading or unloading a dishwasher or washer happens once per activity, and that the resident then waits beside it with the door shut.
 36. Link an appliance, or a smart plug that measures its power, and check that residents react when it starts, runs and finishes, and that one resident unloads it once per cycle. With a lock linked, check that **Unlock** asks for confirmation first; use it only when it is safe to open the real door. In Edit, turn on the area sensor option for leisure visits and the option to welcome people home, both off by default. After everyone has been away for more than 10 minutes, check that a resident and pets greet the return once at the entry, about 30 seconds after the presence entity turns on.
 
+37. In **Edit**, add a room of the type `Yard` against an outer wall and put a chair, a pyeongsang or a dog cushion on it. A fridge or similar must be refused. On a fair day wait at least 10 minutes and check that residents and pets walk out through the door and return a few minutes later, and that everyone comes in at the next tick when the weather turns to rain or snow. Deleting the yard must remove its furniture and door and leave the rooms as they were.
+
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
@@ -83,5 +85,7 @@ Reactions depend on residents being in the same room at the right time, so some 
 34. 한국 계절 오브제인 김치냉장고, 평상, 장독대, 좌식 밥상, 크리스마스트리를 배치하세요. 김장 매트, 명절 상, 윷판, 돌상, 선물상자는 배치 목록에 없습니다. **편집 → 설정**의 '행사 소품을 그날 자동으로 펼치기'(기본 켜짐)를 두면 행사가 있는 날 빈 바닥에 펼쳐지고 끝나면 치워지며, 나와 있는 동안에는 선택되지 않습니다. 전에 배치한 것이 있으면 그것을 쓰는지, 빈자리가 없거나 설정을 끄면 나오지 않는지, 그 자리에 가구를 놓으면 옮겨지거나 치워지는지 확인하세요. 공동 행사는 계절, 날짜, 시각에 따라 열리므로 실제로 본 행사를 기록하세요. 주민이 이사 온 날의 기념일에는 오전 7~10시에 미역국을, 저녁 7~10시에 케이크를, 첫 기념일에는 11~18시에 돌잡이를 하는지 확인하세요. 12월 24일에는 트리를 꾸미고 25일에는 선물을 주고받는지(9~20시) 확인하세요. 친구가 없는 주민과 움직임 줄이기 모드에서도 진행되는지, 끝난 뒤 소품이 정리되는지 살펴보세요. 온돌 아랫목(겨울 11~18시, 친구 둘), 벽난로(가을·겨울 19~22시), 진달래 화분(봄 9~18시), 해먹(봄·여름 12~18시)도 배치해 하루 한 번씩 쓰는지 확인하세요. 실내 텐트(20~22시)와 액자(14~19시, 추억이 있는 주민)는 계절과 관계없이 씁니다. 침실에 곰 인형을 두고 자는 주민이 안는지도 확인하세요.
 35. 주민이 소파, 의자, 침대, 책상, 식탁, 샤워 부스, 식기세척기를 쓰기 시작하고 끝내는 모습을 살펴보세요. 가구까지 걸어가고 걸어 나오는지, 도중에 행동이 바뀌어도 순간이동하지 않는지 확인하세요. 가구가 하나뿐인 문을 막고 있으면 이전 자리에서 작아져 사라지고 목적지에 나타나야 합니다. 식기세척기와 세탁기의 넣기·꺼내기를 한 행동에 한 번만 하고, 끝나면 문을 닫고 옆에서 기다리는지 확인하세요.
 36. 가전이나 전력을 측정하는 스마트플러그를 연결하고, 기기가 시작하고 동작하고 끝날 때 주민이 반응하는지, 한 주기에 한 명이 한 번만 꺼내는지 확인하세요. 잠금장치를 연결했다면 **잠금 해제**를 누를 때 확인창이 먼저 나오는지 확인하세요. 실제 문이 열려도 안전할 때만 누르세요. 편집에서 기본으로 꺼져 있는 구역 센서 방문 설정과 귀가 맞이 설정을 켜세요. 모두 10분 넘게 집을 비웠다가 돌아오면 재실 엔티티가 켜지고 약 30초 뒤 주민과 반려동물이 현관에서 한 번 맞이하는지 확인하세요.
+
+37. **편집**에서 방 추가 종류를 `마당`으로 골라 바깥쪽에 붙이고, 의자나 평상, 강아지 방석을 놓습니다. 냉장고 같은 오브제는 거절되어야 합니다. 맑은 낮에 10분 이상 기다려 주민과 반려동물이 문으로 걸어 나갔다가 몇 분 뒤 들어오는지, 날씨가 비·눈으로 바뀌면 다음 틱에 모두 들어오는지 확인하세요. 마당을 지우면 가구와 문이 함께 정리되고 실내는 그대로여야 합니다.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.

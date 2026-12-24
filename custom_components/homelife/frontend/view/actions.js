@@ -1,3 +1,4 @@
+import { isYard, ownDoors } from "../scene/shared.js";
 import { isWallMounted } from "../scene/wall-mount.js";
 import { deletePhoto } from "../memory-album.js";
 import { linkedEntityForHit } from "../ha-area.js";
@@ -56,8 +57,10 @@ export class ViewActionMethods {
 
   movableRoomDoor(roomId) {
     if (roomId === this.room?.id) return null;
-    const doors = this.world?.doors.filter(({ rooms }) => rooms.includes(roomId));
-    return doors?.length === 1 ? doors[0] : null;
+    if (!this.world) return null;
+    const doors = ownDoors(this.world, roomId);
+    const space = this.world.spaces.find(({ id }) => id === roomId);
+    return doors.length === 1 || (isYard(space) && doors.length) ? doors[0] : null;
   }
 
   beginRoomMove() {

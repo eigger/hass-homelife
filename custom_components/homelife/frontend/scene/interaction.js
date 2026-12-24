@@ -1,7 +1,7 @@
 import { isWallMounted, wallPosition } from "./wall-mount.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { shouldCutWall } from "../camera-walls.js";
-import { WALL_H, WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint } from "./shared.js";
+import { WALL_H, WALL_T, disposeObjectTree, makeEdgesGeometry, wallCellOf, doorKeyOf, furnitureFootprint, cellTakes, isYard } from "./shared.js";
 
 function isObjectVisible(obj) {
   for (let cur = obj; cur; cur = cur.parent) {
@@ -289,16 +289,6 @@ export class SceneInteractionMethods {
     return true;
   }
 
-  _isCellShared(cell) {
-    const spaces = [...this.spacesById.values()];
-    if (cell.axis === "horizontal") {
-      return spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
-        && spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
-    }
-    return spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
-      && spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
-  }
-
   _isCellOccupied(cell, ignoreTarget = null) {
     for (const d of this.allDoorsList) {
       if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
@@ -347,6 +337,7 @@ export class SceneInteractionMethods {
     const slotGeos = new Map();
 
     for (const sp of this.spacesById.values()) {
+      if (isYard(sp)) continue;
       for (const side of ["north", "east", "south", "west"]) {
         const limit = side === "east" || side === "west" ? sp.height : sp.width;
         for (let offset = 0; offset < limit; offset++) {
@@ -354,8 +345,7 @@ export class SceneInteractionMethods {
           const key = `${cell.axis},${cell.fixed},${cell.along}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const shared = this._isCellShared(cell);
-          if ((kind === "door") !== shared || this._isCellOccupied(cell, ignoreTarget)) continue;
+          if (!cellTakes([...this.spacesById.values()], kind, cell) || this._isCellOccupied(cell, ignoreTarget)) continue;
 
           if (!slotWireMat) {
             slotWireMat = new THREE.LineBasicMaterial({ color: "#d5ffbf", transparent: true, opacity: 0.95 });

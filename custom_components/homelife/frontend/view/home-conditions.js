@@ -54,9 +54,9 @@ export class ViewHomeConditionMethods {
     const current = member ? member.current_room_id : room.id;
     const selected = this.homeConditionsRoom ?? current ?? "";
     const scope = this.find(".home-conditions-room");
-    options(scope, [["", copy.wholeHome], ...world.spaces.map((space) => [space.id, this.roomName(space)])],
+    options(scope, [["", copy.wholeHome], ...world.spaces.filter((space) => space.kind !== "yard").map((space) => [space.id, this.roomName(space)])],
       world.spaces.some(({ id }) => id === selected) ? selected : "");
-    const groups = world.spaces
+    const groups = world.spaces.filter((space) => space.kind !== "yard")
       .filter(({ id }) => !scope.value || scope.value === id)
       .map((space) => [this.roomName(space), room.room_sensors?.[space.id] ?? []]);
     const readings = scope.value && this.live ? (groups[0]?.[1] ?? []) : [];

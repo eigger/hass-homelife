@@ -1,15 +1,18 @@
 import * as THREE from "../vendor/three.module.min.js";
 
 // Exclude the open dollhouse footprint even when its walls are cut away.
-export function excludeInterior(material, halfSize) {
+export function excludeInterior(material, halfSize, open) {
   material.onBeforeCompile = shader => {
     shader.uniforms.houseHalfSize = { value: halfSize };
+    // A yard inside that footprint (min x, min z, max x, max z) is still under the sky.
+    shader.uniforms.openSky = { value: open };
     shader.vertexShader = "varying vec2 yard;\n" +
       shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
         yard = position.xz;`);
-    shader.fragmentShader = "uniform vec2 houseHalfSize; varying vec2 yard;\n" +
+    shader.fragmentShader = "uniform vec2 houseHalfSize; uniform vec4 openSky; varying vec2 yard;\n" +
       shader.fragmentShader.replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
-        if (all(lessThan(abs(yard), houseHalfSize))) discard;`);
+        if (all(lessThan(abs(yard), houseHalfSize))
+          && !(all(greaterThan(yard, openSky.xy)) && all(lessThan(yard, openSky.zw)))) discard;`);
   };
 }
 

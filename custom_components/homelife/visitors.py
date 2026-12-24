@@ -66,13 +66,17 @@ def yard_windows(home) -> list:
         (
             opening
             for opening in home.openings.values()
-            if opening.kind == "window" and opening.room_id in home.spaces
+            if opening.kind == "window"
+            and opening.room_id in home.spaces
+            and not _faces_yard(home, opening)
         ),
         key=lambda opening: opening.id,
     )
     if south := [opening for opening in windows if opening.side == "south"]:
         return south
-    front = max((space.y + space.height for space in home.spaces.values()), default=0)
+    front = max(
+        (space.y + space.height for space in home.indoor_spaces().values()), default=0
+    )
     return [
         opening
         for opening in windows
@@ -80,6 +84,14 @@ def yard_windows(home) -> list:
         and home.spaces[opening.room_id].y + home.spaces[opening.room_id].height
         == front
     ]
+
+
+def _faces_yard(home, opening) -> bool:
+    """Whether this window looks onto the yard: nobody drops by in there."""
+    axis, fixed, along = home._wall_cell(
+        home.spaces[opening.room_id], opening.side, opening.offset
+    )
+    return home._is_shared_cell(axis, fixed, along)
 
 
 class VisitorsMixin:

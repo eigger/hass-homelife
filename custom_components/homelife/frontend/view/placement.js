@@ -1,18 +1,10 @@
 import { isWallMounted, wallPlacement } from "../scene/wall-mount.js";
 import { snapToEdges, furnitureHistoryState } from "../editor-gestures.js";
-import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect } from "../scene/shared.js";
+import { FURNITURE_WALL_CLEARANCE, wallCellOf, doorKeyOf, furniturePlacementError, furnitureRect, cellTakes, isYard } from "../scene/shared.js";
 import { sides, options } from "./catalog.js";
 
 function validSlotsForKind(world, kind, ignoreTarget = null) {
   if (!world?.spaces?.length || !kind) return [];
-  const isShared = (cell) => {
-    if (cell.axis === "horizontal") {
-      return world.spaces.some((s) => s.y + s.height === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width)
-        && world.spaces.some((s) => s.y === cell.fixed && cell.along >= s.x && cell.along < s.x + s.width);
-    }
-    return world.spaces.some((s) => s.x + s.width === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height)
-      && world.spaces.some((s) => s.x === cell.fixed && cell.along >= s.y && cell.along < s.y + s.height);
-  };
   const isOccupied = (cell) => {
     for (const d of world.doors ?? []) {
       if (ignoreTarget?.doorKey && doorKeyOf(d) === ignoreTarget.doorKey) continue;
@@ -59,14 +51,19 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
     connect(roomsAt(cell));
     const reached = new Set(["home"]);
     const pending = ["home"];
+    const outdoors = world.spaces.find(isYard)?.id;
     while (pending.length) {
-      for (const room of neighbours.get(pending.pop()) ?? []) {
+      const here = pending.pop();
+      // The yard is never a way through.
+      if (here === outdoors) continue;
+      for (const room of neighbours.get(here) ?? []) {
         if (!reached.has(room)) { reached.add(room); pending.push(room); }
       }
     }
     return world.spaces.every((space) => reached.has(space.id));
   };
   for (const sp of world.spaces) {
+    if (isYard(sp)) continue;
     for (const side of sides) {
       const limit = side === "east" || side === "west" ? sp.height : sp.width;
       for (let offset = 0; offset < limit; offset++) {
@@ -74,8 +71,8 @@ function validSlotsForKind(world, kind, ignoreTarget = null) {
         const key = `${cell.axis},${cell.fixed},${cell.along}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const shared = isShared(cell);
-        if ((kind === "door") !== shared || isOccupied(cell) || !preservesConnections(cell)) continue;
+        const fits = cellTakes(world.spaces, kind, cell);
+        if (!fits || isOccupied(cell) || !preservesConnections(cell)) continue;
         slots.push({ room_id: sp.id, side, offset });
       }
     }
