@@ -27,6 +27,15 @@ function person() {
   g.updateMatrixWorld(true);
   return { scene, g, rig: g.userData.rig };
 }
+// A piece standing where the body does, so its contacts are given ahead of the body in world units.
+function standing(g, contacts) {
+  const piece = new THREE.Group();
+  piece.position.copy(g.position);
+  piece.rotation.copy(g.rotation);
+  piece.userData.contacts = contacts;
+  piece.updateMatrixWorld(true);
+  return piece;
+}
 const worldOf = (node) => { node.updateWorldMatrix(true, false); return node.getWorldPosition(new THREE.Vector3()); };
 const selfPoint = (g, x, y, z) => { g.updateWorldMatrix(true, false); return g.localToWorld(new THREE.Vector3(x, y, z)); };
 const joints = (rig) => [
@@ -302,8 +311,8 @@ test("toothbrush tracks the lips, lowers for rinsing and stays in the hand", () 
 test("washing up separates the supporting hand, sponge and rinse drops", () => {
   const { g, rig } = person();
   addChoreProp(g, { activity: "wash_dishes" });
-  const furniture = new THREE.Group();
-  furniture.userData.contacts = { drainer: [0, 0.61, 0.19] };
+  // A sink and a drainer within reach, where the step would put them.
+  const furniture = standing(g, { sink: [0, 0.34, 0.2], drainer: [0, 0.37, 0.23] });
   const { sponge, contacts } = rig.prop.userData;
   const frame = (time, extra) => applyCharacterMotion(rig, { activity: "wash_dishes", time, furniture, ...extra });
   for (const t of [1, 1.9, 7, 7.9]) {
@@ -327,8 +336,7 @@ test("washing up separates the supporting hand, sponge and rinse drops", () => {
 test("pan handle, steam, toss and tasting spoon share one clock", () => {
   const { g, rig } = person();
   addChoreProp(g, { activity: "cook", meal_kind: "induction" });
-  const furniture = new THREE.Group();
-  furniture.userData.contacts = { induction: true };
+  const furniture = standing(g, { induction: [0, 0.3, 0.3] });
   const { food, steam, utensil, contacts } = rig.prop.userData;
   const frame = (time, extra) => applyCharacterMotion(rig, { activity: "cook", furniture, time, ...extra });
   for (const base of [0, 6]) {

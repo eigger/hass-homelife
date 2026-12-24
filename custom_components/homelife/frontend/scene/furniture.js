@@ -132,7 +132,7 @@ export class SceneFurnitureMethods {
         );
       } else if (kind === "kitchen_counter") {
         if (!ghost) this._addShadowBlob(g, 1.12, 0.58, 0, 0, 0.62);
-        g.userData.contacts = { drainer: [0, 0.61, 0.19] };
+        g.userData.contacts = { drainer: [0, 0.61, 0.19], induction: [-0.227, 0.604, 0.057], sink: [0.24, 0.6, 0.1], front: 0.27 };
         const finish = this._stdMat("#9c9186", 0.8);
         this._addRoundedBox(g, 1.04, 0.54, 0.48, 0, 0.27, 0, finish, 0.026);
         this._addRoundedBox(g, 1.08, 0.05, 0.52, 0, 0.565, 0, this._stdMat("#f3efe8", 0.46), 0.018);

@@ -15,7 +15,10 @@ export function buildKitchen(ctx, group, kind, w, d) {
   };
   const radius = Math.min(w, d) * 0.41;
   let height = 0.14;
+  // Where the hands work, and how far the stand under it reaches forward (work-stations.js).
+  const front = Math.max(0.31, d) / 2;
   if (kind === "fruit_basket") {
+    group.userData.contacts = { fruit_basket: { model: group, at: [0, 0.113, radius * 0.45], rim: radius }, front };
     round(radius, radius * 0.66, 0.075, 0.0375, honey);
     round(radius * 1.06, radius, 0.014, 0.072, "#976042");
     for (let i = 0; i < 7; i++) {
@@ -27,12 +30,14 @@ export function buildKitchen(ctx, group, kind, w, d) {
     }
   } else if (kind === "induction") {
     height = 0.026;
-    group.userData.contacts = { induction: true };
+    group.userData.contacts = { induction: { model: group, at: [w / 4, height, Math.max(0, d / 2 - 0.2)] }, front };
     box(w, 0.024, d, 0, 0.012, 0, steel);
+    // On a deep top the zones sit toward the front, within a short arm's reach.
+    const zoneZ = Math.max(0, d / 2 - 0.2);
     for (const side of [-1, 1]) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w / 5, d / 3), 0.006, 6, 32), ctx._stdMat("#f87952", 0.4));
       ring.rotation.x = Math.PI / 2;
-      ring.position.set(side * w / 4, height, 0);
+      ring.position.set(side * w / 4, height, zoneZ);
       group.add(ring);
     }
   } else if (kind === "rice_cooker") {
@@ -45,7 +50,7 @@ export function buildKitchen(ctx, group, kind, w, d) {
     const cap = round(radius * 0.94, radius * 0.94, 0.014, 0, cream);
     cap.position.z = radius;
     lid.add(cap);
-    group.userData.contacts = { rice_cooker: { lid, pot: group, source: [0, 0.138, radius * 0.72] } };
+    group.userData.contacts = { rice_cooker: { lid, pot: group, source: [0, 0.138, radius * 0.72] }, front };
     box(0.067, 0.031, 0.02, 0, 0.0575, radius, steel);
   } else if (kind === "toaster") {
     box(w * 0.86, 0.115, d * 0.77, 0, 0.0575, 0, "#ee8c76");
@@ -55,7 +60,7 @@ export function buildKitchen(ctx, group, kind, w, d) {
     toast.userData.restY = toast.position.y;
     toast.visible = false;
     group.userData.toast = toast;
-    group.userData.contacts = { toaster: true };
+    group.userData.contacts = { toaster: { model: group, at: [0, 0.12, 0], lever: [w * 0.44, 0.08, 0] }, front };
   } else {
     const oven = kind === "oven";
     height = oven ? 0.41 : 0.21;
@@ -76,7 +81,7 @@ export function buildKitchen(ctx, group, kind, w, d) {
       const light = box(0.028, 0.025, 0.012, w * 0.38, h * 0.66, d / 2 + 0.01, "#ff9545");
       tray.visible = light.visible = false;
       group.userData.contacts = { microwave: { door, tray, light, model: group, slot: [x, h * 0.38, d / 2 + 0.015],
-        button: [w * 0.38, h * 0.36, d / 2 + 0.01] } };
+        button: [w * 0.38, h * 0.36, d / 2 + 0.01] }, front };
     }
     for (const side of [-1, 1]) {
       const button = box(0.033, 0.033, 0.02, oven ? side * w * 0.31 : w * 0.38,

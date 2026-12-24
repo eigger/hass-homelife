@@ -1,0 +1,119 @@
+// Where a resident stands to work at a hob, a sink, a basin or a counter appliance (MOT-08). The
+// server places users south of a piece whatever its turn; the model names the point the hands work
+// at, and the body stands in front of it, on a step where it is too short. Nothing is saved.
+import * as THREE from "../vendor/three.module.min.js";
+
+// The body's centre stays this far before the piece's front; the chest may lean over the top.
+const CLEARANCE = 0.065;
+// The step is set back from under the feet by this much, so it clears the cabinet's face.
+const SET_BACK = 0.025;
+// The work point sits at this height of a person's body (resident units): waist to chest.
+const HAND_LEVEL = 0.19;
+// Mori and the robot are shorter; what they work on is level with their middle.
+const SMALL_LEVEL = 0.12;
+// How far the body's centre is from the work point, seen from above, and the step under the feet.
+const STATIONS = {
+  hob: { reach: 0.34 }, sink: { reach: 0.29 }, basin: { reach: 0.2 },
+  induction: { reach: 0.32 }, rice_cooker: { reach: 0.3 }, toaster: { reach: 0.33 },
+  fruit_basket: { reach: 0.3 }, microwave: { reach: 0.27 }, brew: { reach: 0.24, step: false },
+};
+const APPLIANCES = new Set(["induction", "rice_cooker", "toaster", "fruit_basket", "microwave"]);
+
+function stationOf(member, kind) {
+  if (member.activity === "wash_dishes") return kind === "kitchen_counter" ? ["sink", "sink"] : null;
+  if (member.activity === "cook") {
+    if (kind === "kitchen_counter" && !member.meal_kind) return ["hob", "induction"];
+    return member.meal_kind === kind && APPLIANCES.has(kind) ? [kind, kind] : null;
+  }
+  if (kind === "washbasin" && (member.activity === "wash" || (member.activity === "toilet" && member.toilet_step === "hands"))) {
+    return ["basin", "basin"];
+  }
+  if (kind === "coffee_machine" && member.activity === "coffee" && member.coffee_stage === "brew") return ["brew", "brew"];
+  return null;
+}
+
+// The work point in the model's frame. A contact is `[x, y, z]`, `{ model, at }` for a moving
+// part's own frame, or one of the appliance shapes (kitchen.js).
+function workPoint(model, contact, out) {
+  if (Array.isArray(contact)) return out.fromArray(contact);
+  const node = contact.model ?? contact.pot;
+  model.updateWorldMatrix(true, true);
+  return model.worldToLocal(node.localToWorld(out.fromArray(contact.at ?? contact.slot ?? contact.source)));
+}
+
+// The spot, the facing and the step's height, in the floor's frame. `side` turns the body a little
+// around the work point toward the camera (MOT-05), as far as the step stays clear of the front.
+// `eye` is the camera on the floor, `previous` the turn already taken at this piece.
+export function workSpot(member, furniture, model, { eye = null, previous = null } = {}) {
+  const found = model && stationOf(member, furniture?.kind);
+  const contact = found && model.userData.contacts?.[found[1]];
+  if (!contact) return null;
+  const station = STATIONS[found[0]];
+  const point = workPoint(model, contact, new THREE.Vector3()).multiply(model.scale);
+  const nearest = (model.userData.contacts.front ?? 0.2) * model.scale.z + CLEARANCE;
+  const radius = Math.max(station.reach, nearest - point.z);
+  const limit = Math.min(model.userData.viewYaw ?? Math.PI / 6, Math.acos(Math.min(1, (nearest - point.z) / radius)));
+  const front = model.rotation.y;
+  let turn = 0;
+  if (limit > 0.02) {
+    let sign = Math.sign(previous ?? 0);
+    if (!sign && eye) {
+      const dx = eye.x - model.position.x, dz = eye.z - model.position.z;
+      sign = dx * Math.cos(front) - dz * Math.sin(front) < -1e-6 ? -1 : 1;
+    }
+    turn = (sign || 1) * limit;
+  }
+  const stand = new THREE.Vector3(point.x + Math.sin(turn) * radius, 0, point.z + Math.cos(turn) * radius)
+    .applyEuler(model.rotation).add(model.position);
+  const person = member.kind?.startsWith("person_");
+  const height = model.position.y + point.y;
+  const lift = station.step === false ? 0
+    : height - 0.02 - (person ? HAND_LEVEL * 1.55 : SMALL_LEVEL * 1.25);
+  return { x: stand.x, z: stand.z, yaw: front + Math.PI + turn, turn, lift: lift > 0.04 ? lift : 0 };
+}
+
+// A step of this height under the feet, apart from the ones a chore brings (projects.js).
+export function setStep(rig, lift, turn = 0) {
+  if (!rig) return;
+  // The step stays square to the piece while the body on it turns a little.
+  if (rig.step) rig.step.rotation.y = -turn;
+  const old = rig.step;
+  if (old && Math.abs(old.userData.height - lift) < 0.005) return;
+  if (old) {
+    rig.root.remove(old);
+    old.traverse((node) => { node.geometry?.dispose(); node.material?.dispose(); });
+    rig.step = null;
+    rig.lift = 0;
+  }
+  if (!(lift > 0) || !rig.root || rig.stool) return;
+  const step = rig.step = new THREE.Group();
+  step.userData.height = lift;
+  const add = (w, h, d, color, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    step.add(mesh);
+  };
+  // Narrow front to back, so it stands clear of the cabinet's face.
+  add(0.3, 0.032, 0.16, "#cd9158", 0, -0.036, -SET_BACK);
+  for (const x of [-0.12, 0.12]) add(0.026, lift - 0.032, 0.13, "#906044", x, -0.052 - (lift - 0.032) / 2, -SET_BACK);
+  step.scale.setScalar(1 / rig.root.scale.y);
+  step.rotation.y = -turn;
+  rig.root.add(step);
+  rig.lift = lift;
+}
+
+// Getting up onto the step: up first, then over its edge, the step itself staying on the floor.
+// `u` runs from 0 (on the floor beside it) to 1 (standing on it).
+export function climbStep(info, pose, u, origin) {
+  const smooth = (a) => { const v = Math.max(0, Math.min(1, a)); return v * v * (3 - 2 * v); };
+  const up = smooth(u / 0.65), over = smooth((u - 0.3) / 0.7);
+  const { group } = info, step = group.userData.rig.step;
+  group.position.x = pose.x + (pose.at.x - origin.cx - pose.x) * over;
+  group.position.z = pose.z + (pose.at.y - origin.cz - pose.z) * over;
+  group.position.y = pose.y + (info.baseY - pose.y) * up + 0.035 * Math.sin(Math.PI * u);
+  const s = group.scale.y || 1;
+  const dx = pose.at.x - origin.cx - group.position.x, dz = pose.at.y - origin.cz - group.position.z;
+  const cos = Math.cos(group.rotation.y), sin = Math.sin(group.rotation.y);
+  step.position.set((dx * cos - dz * sin) / s, (info.baseY - group.position.y) / s, (dx * sin + dz * cos) / s);
+}

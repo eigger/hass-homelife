@@ -1,5 +1,5 @@
 import { poseRest } from "./scene/rest-motion.js";
-import { poseWork, storeKimchi } from "./scene/work-motion.js";
+import { poseWork, restOnStation, storeKimchi } from "./scene/work-motion.js";
 import { alignMeal, poseMeal } from "./scene/meal-motion.js";
 import { poseCup } from "./scene/cup-motion.js";
 import { playPose, posePlay, resetPlay } from "./scene/play-motion.js";
@@ -63,6 +63,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   const creating = active && activity === "create" && rig.stroke;
   if (rig.instrument) rig.instrument.visible = Boolean(creating);
   if (rig.stool) rig.stool.visible = !walking;
+  if (rig.step) rig.step.visible = !walking;
   const chore = (active || (cleaning && !focused)) && motion ? Math.sin(time * 3.8 + phase) : 0;
   // Without a spoken line the two take turns, four seconds each (the length of a line). Nobody
   // talks to a friend who is still on the way.
@@ -364,9 +365,12 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     const ready = !arriving && !focused && !walking && reaction !== "greet" && reaction !== "play";
     poseRest(rig, activity, station, computerMode ?? "type", ready && !sleeping, ready && sleeping, motion, time, phase);
   }
-  if (articulated && contacts && (cooking || brushing || activity === "peek_fridge" ||
-    activity === "wash_dishes" || (activity === "wash" && washStep === "face"))) {
+  const washing = (activity === "wash" || activity === "toilet") && (washStep === "face" || washStep === "hands") && contacts?.basin;
+  if (articulated && contacts && (cooking || brushing || washing || activity === "peek_fridge" || activity === "wash_dishes")) {
     poseWork(rig, activity, washStep ?? mirrorStep, station, motion, time, phase);
+  } else if (!rig.spine && contacts && rig.prop && (activity === "cook" || activity === "wash_dishes")) {
+    // Mori and the robot: what they work on is on the hob or in the sink, not before them.
+    restOnStation(rig, station, activity);
   }
   if (articulated && station && activity === "shared_kimjang_store") storeKimchi(rig, station, motion, time, phase);
   if (social) poseSocial(rig, social, { motion, time, phase, sitting, speaking, personality, furniture: station });
