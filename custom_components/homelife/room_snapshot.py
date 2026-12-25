@@ -2378,25 +2378,32 @@ class SnapshotMixin(YardMixin):
         return goal
 
     def _project_places(self, room_id, room_items, member):
-        """Desks of this room, then planters and stoves here before other rooms."""
+        """Desks of this room, then planters and stoves here before other rooms.
+
+        A writing or a picture already under way is also worth walking to a desk
+        in another room for, or it would wait until its owner happened to be
+        there. A new one is still only begun at a desk in the resident's room.
+        """
         desks = [i for i in room_items if i.kind == "desk"]
+        goal = member.creative.goal
+        resumed = goal is not None and goal.field in creativity.DESK
         rooms = self._visit_rooms()
+        wanted = {
+            kind
+            for task in creativity.TASKS.values()
+            if task.field not in creativity.DESK or resumed
+            for kind in task.furniture
+        }
         others = sorted(
             (
                 i
                 for i in self.apartment.indoor_furniture()
-                if i.kind != "desk" and i.room_id in rooms
+                if i.kind in wanted and i not in desks and i.room_id in rooms
                 if i.room_id == room_id or not member.refuge
             ),
             key=lambda i: (i.room_id != room_id, i.room_id, i.id),
         )
-        wanted = {
-            kind
-            for task in creativity.TASKS.values()
-            if task.field not in creativity.DESK
-            for kind in task.furniture
-        }
-        return desks + [i for i in others if i.kind in wanted]
+        return desks + others
 
     def _commit_unloading(self, plans, now):
         if not self._cycles:
@@ -4139,6 +4146,9 @@ class SnapshotMixin(YardMixin):
                             now,
                             slot // 2,
                             (slot_base - slot % 2) * 55,
+                            # A work left waiting, perhaps in the dark, must
+                            # not silence the devices around it.
+                            catch_up=False,
                         )
                         and any(i.kind == "desk" for i in room_items)
                     )
@@ -4724,8 +4734,8 @@ class SnapshotMixin(YardMixin):
                     )
                 )
             ):
-                # A desk is used where the resident is; a planter or a stove is
-                # worth walking to, unless the resident is sheltering in a room.
+                # A workplace in another room is worth walking to, unless the
+                # resident is sheltering in this one.
                 places = self._project_places(current_room_id, room_items, member)
                 # Someone who left stuffy air still goes back to work at their desk.
                 places += self._left_desks(member.id, current_room_id)
@@ -4768,15 +4778,12 @@ class SnapshotMixin(YardMixin):
                         (i for i in free if usable(i.room_id)),
                         desk or (free[0] if free else None),
                     )
-                # A garden or kitchen in another room is dark only if a free spot
-                # there is; with none free it is busy, whatever this room is like.
-                elsewhere = project is not None and project.field not in (
-                    creativity.DESK
-                )
+                # A workplace in another room is dark only if a free spot there
+                # is; with none free it is busy, whatever this room is like.
                 dark = (
                     not usable(spot.room_id)
                     if spot
-                    else not (elsewhere and desks) and not usable(current_room_id)
+                    else not (project and desks) and not usable(current_room_id)
                 )
                 waiting = (
                     not desks
@@ -6855,11 +6862,16 @@ class SnapshotMixin(YardMixin):
         return None
 
     def _daylit(self, room_id: str, hour: int) -> bool:
-        """An unconnected home still has daytime light; a configured one decides."""
+        """A room with no lamp of its own has daytime light; a lamp there decides.
+
+        The home's one main lamp counts only for the room it stands in: connecting
+        it says nothing about how dark the other rooms are.
+        """
         return (
             7 <= hour < 18
-            and self.light == "unavailable"
-            and not self.onboarding.light_id
+            and not (
+                self.onboarding.light_id and room_id == (self.lamp_room_id or ROOM_ID)
+            )
             and not any(
                 light.room_id == room_id for light in self.apartment.lights.values()
             )

@@ -7,7 +7,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import creativity as art
-from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.apartment import Apartment, CeilingLight, Furniture
 from custom_components.homelife.room import RoomRuntime
 
 DESK = "starter_desk"
@@ -463,3 +463,169 @@ def test_first_completion_snapshot_and_desk_replacement(hass, monkeypatch):
     desk = runtime._furniture_history_state(DESK)
     runtime.async_apply_furniture_history(DESK, desk, dict(desk, kind="chair"))
     assert runtime.apartment.works[goal.id]["display"] is None
+
+
+def test_a_room_without_a_lamp_has_daylight_whatever_else_is_connected(hass):
+    """PLAY-01: one connected main lamp must not leave every other desk dark."""
+    runtime, _ = creative_home(hass)
+    home = runtime.apartment
+    runtime.onboarding.light_id = "light.main"
+    runtime.light = "off"
+    # The main lamp stands in the living room, so that room is as dark as the lamp.
+    assert not runtime._daylit("home", 12)
+    assert runtime._daylit("kitchen", 12)
+    assert not runtime._daylit("kitchen", 6) and not runtime._daylit("kitchen", 18)
+    runtime.lamp_room_id = "kitchen"
+    assert runtime._daylit("home", 12) and not runtime._daylit("kitchen", 12)
+    home.lights["ceiling"] = CeilingLight("ceiling", "home")
+    assert not runtime._daylit("home", 12)
+
+
+def away_from_the_desk(hass):
+    """A desk in the kitchen, and a resident who lives in the living room."""
+    runtime, member = creative_home(hass)
+    desk = runtime.apartment.furniture[DESK]
+    desk.room_id = "kitchen"
+    return runtime, member
+
+
+def test_a_started_picture_is_resumed_at_a_desk_in_another_room(hass):
+    runtime, member = away_from_the_desk(hass)
+    items = runtime._room_context("home", set())[0]
+    # Nothing new is begun from here: the draw still sees this room's desk only.
+    assert not runtime._project_places("home", items, member)
+    member.creative.sequence = 1
+    member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
+    places = runtime._project_places("home", items, member)
+    assert [item.id for item in places] == [DESK]
+    # Someone sheltering in a room does not leave it for a desk.
+    member.refuge = {"room_id": "home", "axis": "cold"}
+    assert not runtime._project_places("home", items, member)
+    member.refuge = None
+    member.creative.goal.required_us = 1800 * art.SECOND
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    for now in range(noon, noon + 7200, 55):
+        view = runtime._plan_residents(now)[0]
+        if view["activity"] == "create":
+            break
+    assert view["current_room_id"] == "kitchen" and view["furniture_id"] == DESK
+    # A read replays the committed desk and changes nothing.
+    before = deepcopy(member.creative)
+    seen = runtime._evaluate_residents(now + 1, set(), update_plan=False)[0]
+    assert seen["furniture_id"] == DESK and member.creative == before
+
+
+def test_a_saved_goal_is_resumed_in_another_room_after_a_restart(hass):
+    """The save is unchanged: progress and the started goal carry over."""
+    runtime, member = away_from_the_desk(hass)
+    member.creative.sequence = 1
+    goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800 * art.SECOND)
+    goal.progress_us = 600 * art.SECOND
+    goal.stage = "shade"
+    member.creative.goal = goal
+    saved = runtime.apartment.dump()
+    again = RoomRuntime(hass)
+    again.apartment = Apartment.restore(saved)
+    again.light = "on"
+    member = again.apartment.residents["mori"]
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    for now in range(noon, noon + 7200, 55):
+        if again._plan_residents(now)[0]["activity"] == "create":
+            break
+    assert member.creative.goal.since_us is not None
+    assert member.creative.goal.desk == DESK
+    assert member.creative.goal.progress_us == 600 * art.SECOND
+
+
+def test_a_first_work_left_waiting_takes_every_turn(hass):
+    runtime, member = creative_home(hass)
+    home = runtime.apartment
+
+    def offered(now=art.STALLED_AFTER):
+        return sum(art.work_turn(home, member, now, turn, now) for turn in range(400))
+
+    # Not yet begun: the ordinary 45 in 100.
+    assert 140 < offered() < 220
+    member.creative.sequence = 1
+    member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
+    assert 140 < offered(art.STALLED_AFTER - 1) < 220
+    assert offered() == 400
+    member.creative.completed = 1
+    assert 140 < offered() < 220
+
+
+def test_a_taken_desk_elsewhere_is_busy_and_a_removed_one_is_left(hass):
+    """The reason follows the desk in the other room, not this room's light."""
+    runtime, member = away_from_the_desk(hass)
+    home = runtime.apartment
+    home.add_resident("Ada", "person_maker", "kitchen")
+    other = next(m for m in home.residents.values() if m is not member)
+    for who in (member, other):
+        who.creative.sequence = 1
+        who.creative.goal = art.Goal(
+            f"{who.id}:1", "art", "sketch", "home", "daily", 0, 1800 * art.SECOND
+        )
+    # This room's own lamp is off.
+    runtime.onboarding.light_id = "light.main"
+    runtime.light = "off"
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    reasons = set()
+    for now in range(noon, noon + 7200, 55):
+        runtime._plan_residents(now)
+        goals = [m.creative.goal for m in (member, other)]
+        assert sum(g is not None and g.since_us is not None for g in goals) <= 1
+        reasons.update(g.reason for g in goals if g)
+    assert "busy" in reasons and "dark" not in reasons
+    del home.furniture[DESK]
+    for stamp in range(noon + 7200, noon + 14400, 55):
+        runtime._plan_residents(stamp)
+    for who in (member, other):
+        if goal := who.creative.goal:
+            assert goal.since_us is None and goal.desk is None
+
+
+def test_a_lamp_on_furniture_decides_its_room(hass):
+    runtime, _ = creative_home(hass)
+    home = runtime.apartment
+    assert runtime._daylit("kitchen", 12)
+    home.furniture["lamp"] = Furniture("lamp", "kitchen", "floor_lamp", 50, 50)
+    home.bindings["furniture:lamp"] = "light.lamp"
+    assert not runtime._daylit("kitchen", 12)
+
+
+def test_a_waiting_first_work_does_not_silence_the_devices(hass, monkeypatch):
+    """A dark desk with a work long waiting leaves reactions as often as before."""
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+
+    def reactions(started_at):
+        runtime, member = creative_home(hass)
+        # Only people give work precedence over a device.
+        member.kind = "person_maker"
+        runtime.apartment.bindings["furniture:anything"] = "fan.living"
+        runtime.onboarding.light_id = "light.main"
+        runtime.light = "off"
+        member.creative.sequence = 1
+        member.creative.goal = art.Goal(
+            "mori:1", "art", "sketch", "home", "daily", started_at, 1800 * art.SECOND
+        )
+        asked = []
+        monkeypatch.setattr(
+            runtime,
+            "_member_device_reaction",
+            lambda member, items, windows, now, seats: asked.append(now),
+        )
+        for now in range(noon, noon + 7200, 55):
+            runtime._plan_residents(now)
+        assert member.creative.goal.progress_us == 0
+        return asked
+
+    fresh = reactions(noon)
+    assert fresh and reactions(noon - art.STALLED_AFTER) == fresh
