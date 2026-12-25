@@ -53,12 +53,12 @@ solo("rest", null, {}, ANYONE);
 solo("window", "curtain", {}, ANYONE);
 solo("sleep", "bed", {}, ANYONE);
 solo("nap", "sofa", {}, ANYONE);
-solo("doze", "armchair", { activity: "nap" });
+solo("doze", "armchair", { activity: "nap" }, MAKERS);
 solo("sit", "sofa", { seat_index: 0 }, ANYONE);
 solo("tv", "sofa", { seat_index: 0 }, HELPERS);
 solo("watch_game", "sofa", { seat_index: 0 });
 solo("read", "desk", {}, HELPERS);
-solo("read_borrowed", "desk", { activity: "read", borrowed_book: true }, HELPERS);
+solo("read_borrowed", "desk", { activity: "read", borrowed_book: true }, MAKERS);
 solo("play", "rug", {}, ANYONE);
 solo("social", null, {}, ANYONE);
 solo("welcome_home", null);
@@ -67,15 +67,18 @@ for (const mode of ["type", "video", "game"]) solo(`computer_${mode}`, "computer
 solo("coffee", "coffee_machine", { activity: "coffee" }, HELPERS);
 solo("coffee_brew", "coffee_machine", { activity: "coffee", coffee_stage: "brew" }, HELPERS);
 solo("coffee_sip", "armchair", { activity: "coffee", coffee_stage: "sip" }, HELPERS);
-solo("drink", "water_purifier", {}, HELPERS);
+solo("drink", "water_purifier", {}, ANYONE);
 solo("snack", "dining_table", { seat_index: 0 }, HELPERS);
+// A pet, or anyone with no table, eats where they are.
+add("snack", { id: "snack_floor", kinds: ANYONE, actors: [actor({ activity: "snack" })] });
 solo("cook", "fridge", {}, HELPERS);
 solo("cook_hob", "kitchen_counter", { activity: "cook" }, HELPERS);
 for (const kind of ["induction", "rice_cooker", "oven", "toaster", "microwave", "fruit_basket", "kimchi_fridge"]) {
-  solo(`meal_${kind}`, kind, { activity: "cook", meal_kind: kind }, HELPERS);
+  // Mori cooks on a stove as a creative project; the robot cooks none of these.
+  solo(`meal_${kind}`, kind, { activity: "cook", meal_kind: kind }, ["fruit_basket", "kimchi_fridge"].includes(kind) ? PERSON : MAKERS);
 }
-solo("meal_eat", "dining_table", { activity: "snack", meal_kind: "rice_cooker", seat_index: 0 }, HELPERS);
-solo("meal_kimchi", "dining_table", { activity: "snack", meal_kind: "kimchi_fridge", kimchi: true, seat_index: 0 }, HELPERS);
+solo("meal_eat", "dining_table", { activity: "snack", meal_kind: "rice_cooker", seat_index: 0 });
+solo("meal_kimchi", "dining_table", { activity: "snack", meal_kind: "kimchi_fridge", kimchi: true, seat_index: 0 });
 solo("cooking_done", "kitchen_counter");
 solo("wait_cooking", "kitchen_counter");
 solo("await_finish", "washer");
@@ -102,9 +105,10 @@ solo("admire", "desk", {}, HELPERS);
 solo("airflow", "fan", {}, HELPERS);
 solo("fresh_air", "curtain", {}, ANYONE);
 solo("clean_air", "air_purifier", { activity: "fresh_air" }, ANYONE);
-solo("warm_hands", "heater", {}, HELPERS);
+solo("warm_hands", "heater", {}, ANYONE);
 solo("warm_floor", null, {}, HELPERS);
-for (const key of ["cold_rest", "hot_rest", "tired_rest"]) solo(key, null, {}, ANYONE);
+for (const key of ["cold_rest", "hot_rest"]) solo(key, null, {}, ANYONE);
+solo("tired_rest", null);
 solo("stuffy", null);
 solo("safety_look", null);
 solo("take_memo", "memo_board");
@@ -127,7 +131,7 @@ solo("answer_door", "doorbell", {}, HELPERS);
 solo("wake_alarm", "alarm_clock");
 solo("take_umbrella", "umbrella_stand", {}, HELPERS);
 solo("watch_stray", "curtain", {}, MAKERS);
-solo("vacuum", "vacuum_stand", {}, HELPERS);
+solo("vacuum", "vacuum_stand", {}, ANYONE);
 solo("sweep", null, {}, HELPERS);
 solo("sweep_yard", null, { activity: "sweep", in_yard: true }, MAKERS, { room: "yard" });
 solo("vacuum_help", "robot_vacuum");
@@ -200,6 +204,10 @@ for (const [step, petStep, piece, pet] of [["wave", "pounce", "cat_wand", "cat"]
   add(`pet_${step}`, { piece, also: [`pet_${petStep}`], actors: [with_(step, null, "q"), { ...with_(petStep, 0, "p"), kind: pet }] });
 }
 
+add("pet_brush", { id: "pet_brush_cat", piece: "pet_brush", also: ["pet_brushed"], actors: [
+  actor({ activity: "play", pet_step: "brush", pet_partner_id: "q", seat_index: null }),
+  actor({ activity: "play", pet_step: "brushed", pet_partner_id: "p", seat_index: 0 }, "cat")] });
+
 // ---------------------------------------------------------------- shared
 pair("dining_table", "meal", "meal");
 pair("tea_table", "tea", "tea");
@@ -238,12 +246,12 @@ for (const [a, b] of [["gift_give", "gift_open"], ["gift_show", "gift_clap"], ["
 for (const [a, b] of [["kimjang_salt", "kimjang_season"], ["kimjang_rub", "kimjang_rub"], ["kimjang_feed", "kimjang_taste"], ["kimjang_pack", "kimjang_pack"],
   ["kimjang_store", "kimjang_tidy"]]) pair("kimjang_mat", a, b, { room: "yard" });
 for (const [a, b] of [["pyeongsang_slice", "pyeongsang_wait"], ["pyeongsang_eat", "pyeongsang_eat"], ["pyeongsang_fan", "pyeongsang_cool"],
-  ["pyeongsang_nap", "pyeongsang_lull"], ["pyeongsang_stretch", "pyeongsang_tidy"]]) pair("pyeongsang", a, b, { room: "yard" });
+  ["pyeongsang_nap", "pyeongsang_lull"], ["pyeongsang_stretch", "pyeongsang_tidy"]]) pair("pyeongsang", a, b, { room: "yard", kinds: MAKERS });
 for (const [a, b] of [["ondol_tuck", "ondol_tuck"], ["ondol_peel", "ondol_peel"], ["ondol_feed", "ondol_taste"], ["ondol_doze", "ondol_warm"],
   ["ondol_fold", "ondol_gather"]]) pair("ondol_nook", a, b);
 for (const [a, b] of [["fire_light", "fire_wait"], ["fire_gaze", "fire_gaze"], ["fire_gaze", "fire_warm"], ["fire_bank", "fire_drowse"]]) pair("fireplace", a, b);
-for (const [a, b] of [["azalea_look", "azalea_look"], ["azalea_smell", "azalea_point"], ["azalea_water", "azalea_admire"]]) pair("azalea_pot", a, b, { room: "yard" });
-for (const [a, b] of [["hammock_sway", "hammock_push"], ["hammock_nap", "hammock_hum"], ["hammock_stretch", "hammock_greet"]]) pair("hammock", a, b, { room: "yard" });
+for (const [a, b] of [["azalea_look", "azalea_look"], ["azalea_smell", "azalea_point"], ["azalea_water", "azalea_admire"]]) pair("azalea_pot", a, b, { room: "yard", kinds: MAKERS });
+for (const [a, b] of [["hammock_sway", "hammock_push"], ["hammock_nap", "hammock_hum"], ["hammock_stretch", "hammock_greet"]]) pair("hammock", a, b, { room: "yard", kinds: MAKERS });
 for (const [a, b] of [["camp_lamp", "camp_unroll"], ["camp_shadow", "camp_guess"], ["camp_cocoa", "camp_cocoa"], ["camp_dim", "camp_roll"]]) pair("play_tent", a, b);
 for (const [a, b] of [["frame_look", "frame_look"], ["frame_hold", "frame_listen"], ["frame_return", "frame_smile"]]) pair("photo_frame", a, b);
 

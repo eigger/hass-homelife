@@ -157,7 +157,9 @@ export function footGap(info, pieces) {
 export function seatGap(info, pieces, lying, within = false) {
   const { rig, body, seat } = anatomy(info);
   // Under a rim or a quilt the look starts just above the body instead.
-  const under = (at) => (within ? supportAt(pieces, rig, at, DEEP) : supportAt(pieces, rig, { x: at.x, y: SEAT_CEILING, z: at.z }, 0));
+  // A body already above that height (a perch) is looked under from just above itself.
+  const under = (at) => (within ? supportAt(pieces, rig, at, DEEP)
+    : supportAt(pieces, rig, { x: at.x, y: Math.max(SEAT_CEILING, at.y + 0.05), z: at.z }, 0));
   if (!lying && seat.length) {
     const at = new THREE.Vector3();
     let low = null;
@@ -171,6 +173,22 @@ export function seatGap(info, pieces, lying, within = false) {
   if (box.isEmpty()) return 0;
   const bottom = box.min.y, centre = box.getCenter(new THREE.Vector3());
   return bottom - under(centre.setY(bottom));
+}
+
+// How far the footstool or the step of a resident is off the floor or the piece under it: what one
+// stands or sits on moves with the body, so it says nothing until it stands itself.
+export function standGap(info, pieces) {
+  const { rig } = anatomy(info);
+  let worst = 0;
+  for (const node of [rig.stool, rig.step]) {
+    if (!node?.isObject3D || !shown(node)) continue;
+    boundsOf(meshes(node), box);
+    if (box.isEmpty()) continue;
+    const at = box.getCenter(new THREE.Vector3()).setY(box.min.y);
+    const gap = at.y - supportAt(pieces, null, at, 0.05);
+    if (Math.abs(gap) > Math.abs(worst)) worst = gap;
+  }
+  return worst;
 }
 
 // ---------------------------------------------------------------- props
@@ -388,8 +406,9 @@ export function arrangement(pieces, untouched) {
 export function displaced(pairs) {
   let worst = 0;
   for (const { node, twin } of pairs) {
-    if (node.visible !== twin.visible) worst = Math.max(worst, 1);
-    if (!twin.visible) continue;
+    // What is hidden in both, itself or by what holds it, is not to be seen.
+    if (shown(node) !== shown(twin)) worst = Math.max(worst, 1);
+    if (!shown(node) || !shown(twin)) continue;
     worst = Math.max(worst, node.position.distanceTo(twin.position), node.scale.distanceTo(twin.scale));
     for (const axis of ["x", "y", "z"]) {
       const off = Math.abs(node.rotation[axis] - twin.rotation[axis]);

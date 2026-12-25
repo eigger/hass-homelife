@@ -75,6 +75,21 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
         if (pop > C.LIMITS.pop) note("pop", pop, role);
       }
       track.before = motion ? now : null;
+      // What carries the body stands itself, whatever the body does on it.
+      if (!info.walk && geometry) {
+        const gap = C.standGap(info, pieces);
+        if (gap > C.LIMITS.float) note(`float-stand${tag}`, gap, role);
+        if (gap < -C.LIMITS.sink) note(`sink-stand${tag}`, -gap, role);
+      }
+      // Walking, the lower foot is down. Getting on or off, a foot or the seat carries the body,
+      // and no foot goes into what it stands on.
+      if (onTheWay && info.appearing == null && !JUMPS.has(scene.keys[0]) && (C.quickFeet(info) || geometry)) {
+        const feet = C.footGap(info, pieces);
+        const off = climbing ? Math.min(feet, C.seatGap(info, pieces, false)) : feet;
+        const way = climbing ? "move" : "walk";
+        if (off > C.LIMITS.float) note(`float-${way}${tag}`, off, role);
+        if (feet < -C.LIMITS.sink) note(`sink-${way}${tag}`, -feet, role);
+      }
       const upright = !onTheWay && !lying && !seated;
       if (upright && (C.quickFeet(info) || geometry)) {
         const gap = C.footGap(info, pieces);

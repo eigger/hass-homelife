@@ -88,7 +88,10 @@ test("a thing left behind after the action is caught", () => {
 
 test("a body sunk into its seat is caught, however deep", () => {
   for (const [id, down] of [...[0.04, 0.1, 0.2, 0.25].flatMap((down) => [["sit", down], ["meal_eat", down]]), ["sleep", 0.1], ["sleep", 0.25]]) {
-    const found = caught(id, "person_casual", (info, { layer }) => { if (!layer && !info.walk) info.group.position.y -= down; });
+    // Only the body that sits or lies at its work goes down: a standing one is the feet's business.
+    const found = caught(id, "person_casual", (info, { layer, phase }) => {
+      if (!layer && phase === "work" && !info.walk && (info.sitting || info.sleeping)) info.group.position.y -= down;
+    });
     assert.ok(found.includes("sink"), `${id} ${down}: ${found}`);
   }
 });
@@ -180,6 +183,35 @@ test("a jump that stays in the air too long is caught", () => {
     if (!layer && phase === "work") info.group.position.y += 0.2;
   });
   assert.ok(found.includes("airtime"), `${found}`);
+});
+
+test("a piece of an event left changed is caught, under parts that are hidden too", () => {
+  for (const id of ["shared_dol_eat", "shared_stew_eat", "shared_ondol_tuck", "shared_kimjang_rub"]) {
+    const found = caught(id, "person_casual", (info, { layer, phase, stage }) => {
+      if (layer || !phase.startsWith("leave")) return;
+      for (const { group } of stage.ctx.furnitureGroups.values()) group.children[0].position.x += 0.3;
+    });
+    assert.ok(found.includes("leftover-piece"), `${id}: ${found}`);
+  }
+});
+
+test("a footstool that floats with whoever stands on it is caught", () => {
+  for (const id of ["wash_face", "cook_hob", "wake_alarm"]) {
+    const found = caught(id, "person_casual", (info, { layer }) => {
+      const { rig } = info.group.userData;
+      if (!layer && !info.walk && (rig.stool?.visible || rig.step?.visible)) info.group.position.y += 0.1;
+    });
+    assert.ok(found.includes("float-stand"), `${id}: ${found}`);
+  }
+});
+
+test("a body off the ground on the way, or getting onto its seat, is caught", () => {
+  for (const [way, moving] of [["walk", (info) => info.walk], ["move", (info) => info.arrivalPose || info.seatMove || info.departPose]]) {
+    const found = caught("sit", "person_casual", (info, { layer }) => { if (!layer && moving(info)) info.group.position.y += 0.5; });
+    assert.ok(found.includes(`float-${way}`), `${way}: ${found}`);
+    const under = caught("sit", "person_casual", (info, { layer }) => { if (!layer && moving(info)) info.group.position.y -= 0.3; });
+    assert.ok(under.includes(`sink-${way}`), `${way}: ${under}`);
+  }
 });
 
 test("a jump between two frames is caught", () => {
