@@ -39,7 +39,7 @@ import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
-import { updateBallEffects } from "./pet-ball.js";
+import { CHASE_REACH, updateBallEffects } from "./pet-ball.js";
 import { wandSpots } from "./cat-play.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
@@ -585,8 +585,8 @@ export class SceneCharacterMethods {
       const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
       const oldPosition = existing ? {
         // A cat at play is a little off its place (cat-play.js); it sets off from the place.
-        x: existing.group.position.x - (existing.playShift?.x ?? 0) + cx,
-        y: existing.group.position.z - (existing.playShift?.z ?? 0) + cz,
+        x: existing.group.position.x - (existing.playShift?.x ?? 0) - (existing.chaseShift?.x ?? 0) + cx,
+        y: existing.group.position.z - (existing.playShift?.z ?? 0) - (existing.chaseShift?.z ?? 0) + cz,
         roomId: existing.currentRoomId, furnitureId: onFurniture(existing),
       } : previousResidents.get(change.id);
       if (change.kind === "remove") {
@@ -1147,6 +1147,18 @@ export class SceneCharacterMethods {
       built.petPartner = member.pet_partner_id;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
+      // The floor ahead of a dog that runs after the ball, up to the last clear step.
+      built.chaseRoom = 0;
+      if (built.ballStep === "chase" && route) {
+        const radius = residentRadius(member.kind);
+        for (let run = 0.05; run <= CHASE_REACH + 1e-6; run += 0.05) {
+          const at = { x: goal.x + Math.sin(yaw) * run, y: goal.y + Math.cos(yaw) * run, roomId: goalSpace.id };
+          const end = insideWalls(goalSpace, footprint("lie", at.x, at.y, yaw))
+            && residentRoute(world, null, at, { radius, goalFurnitureId: furniture.id, lamp: room.lamp })?.at(-1);
+          if (!end || Math.hypot(end.x - at.x, end.y - at.y) > 1e-6) break;
+          built.chaseRoom = run;
+        }
+      }
       built.exerciseId = exerciseStep === "lift" ? furniture.id : null;
       built.householdId = householdStep ? furniture.id : null;
       built.householdStep = householdStep;

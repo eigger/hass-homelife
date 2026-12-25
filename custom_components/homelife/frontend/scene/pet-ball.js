@@ -49,6 +49,15 @@ function ahead(target, info, distance, height) {
   );
 }
 
+// Ahead of where the chaser waits, so that the ball lies still while the dog runs to it.
+function lands(out, chaser) {
+  const scale = chaser.baseScale ?? 1, yaw = chaser.finalRotation ?? chaser.group.rotation.y;
+  const distance = Math.max(0.55 * scale, (chaser.chaseRoom ?? 0) + 0.2 * scale);
+  const shift = chaser.chaseShift ?? { x: 0, z: 0 };
+  return out.set(chaser.group.position.x - shift.x + Math.sin(yaw) * distance, BALL_REST * scale,
+    chaser.group.position.z - shift.z + Math.cos(yaw) * distance);
+}
+
 // Where the ball is (world space, written into ``out``), or null when it is just lying at home.
 export function ballWorldPosition(out, { thrower = null, fetcher = null, chaser = null, roller = null }, time, motion) {
   if (fetcher) return ahead(out, fetcher, 0.2, 0.17);
@@ -58,14 +67,14 @@ export function ballWorldPosition(out, { thrower = null, fetcher = null, chaser 
     const u = (time % THROW_SECONDS) / THROW_SECONDS;
     if (u < 0.3) return out.copy(HAND);
     // It lands a little way in front of the dog, which is where it is running to.
-    if (chaser) ahead(LAND, chaser, 0.55, BALL_REST);
+    if (chaser) lands(LAND, chaser);
     else LAND.set(HAND.x, BALL_REST, HAND.z);
     const flight = Math.min(1, (u - 0.3) / 0.4);
     out.lerpVectors(HAND, LAND, flight);
     out.y += Math.sin(flight * Math.PI) * 0.45;
     return out;
   }
-  if (chaser) return ahead(out, chaser, 0.55, BALL_REST);
+  if (chaser) return lands(out, chaser);
   if (roller) {
     // The nose pushes it along: a little way ahead, rolling from side to side.
     ahead(out, roller, 0.16, BALL_REST);
@@ -106,9 +115,62 @@ function updatePetPairs(renderer, time, motion) {
   }
 }
 
+// How far a dog may run from where it waits, and how much of that the floor allows is found when
+// it is placed (`chaseRoom`, characters.js).
+export const CHASE_REACH = 0.45;
+const SWING = 0.75;
+const span = (u, from, to) => smooth(Math.max(0, Math.min(1, (u - from) / (to - from))));
+
+function placeChaser(info, x, z, turn) {
+  const was = info.chaseShift ??= { x: 0, z: 0 };
+  info.group.position.x += x - was.x;
+  info.group.position.z += z - was.z;
+  was.x = x;
+  was.z = z;
+  info.group.rotation.y = info.finalRotation + turn;
+}
+
+// The dog waits while the ball is held, bounds out under it, turns round and trots back, its feet
+// stepping as far as it goes. Without the floor for that it stays and watches.
+function runChase(info, time, motion) {
+  const chasing = info.ballStep === "chase" && !info.walk && !info.arrivalPose && !info.arrivalTurning && !info.seatMove;
+  const room = info.chaseRoom ?? 0;
+  if (!chasing || !motion) {
+    // A walk carries on from where the dog is.
+    if (info.walk) info.chaseShift = null;
+    else if (info.chaseShift) {
+      placeChaser(info, 0, 0, 0);
+      info.chaseShift = null;
+    }
+    if (chasing) for (const leg of info.group.userData.rig?.legs ?? []) leg.rotation.x = 0;
+    return;
+  }
+  const u = (time % THROW_SECONDS) / THROW_SECONDS;
+  const out = span(u, 0.32, 0.64), back = span(u, 0.74, 0.98);
+  const away = room * (out - back);
+  // Round to face home, and round again to wait for the next throw.
+  const turn = room > 0.05 ? Math.PI * (u < 0.5 ? 1 - span(u, 0, 0.14) : span(u, 0.62, 0.74)) : 0;
+  const yaw = info.finalRotation;
+  placeChaser(info, Math.sin(yaw) * away, Math.cos(yaw) * away, time < THROW_SECONDS && u < 0.5 ? 0 : turn);
+  const rig = info.group.userData.rig;
+  if (!rig?.legs?.length) return;
+  // Bounds as long as the legs carry, from the distance covered.
+  const stride = 2 * Math.abs(rig.legs[0].position.y) * (info.baseScale ?? 1) * Math.sin(SWING);
+  const run = room * (out + back);
+  const angle = stride > 0.01 ? SWING * Math.sin(Math.PI * run / stride) : 0;
+  const stepping = (out > 0 && out < 1) || (back > 0 && back < 1);
+  const turning = turn > 0.02 && turn < Math.PI - 0.02;
+  rig.legs.forEach((leg, i) => {
+    leg.rotation.x = stepping ? (i < 2 ? -angle : angle) : turning ? 0.25 * Math.sin(turn * 4 + i * Math.PI) : 0;
+  });
+}
+
 export function updateBallEffects(renderer, time, motion) {
   if (!renderer.furnitureGroups) return;
   updatePetCare(renderer, time, motion);
+  for (const info of renderer.residentGroups.values()) {
+    if (info.chaseShift || info.ballStep === "chase") runChase(info, time, motion);
+  }
   for (const [id, entry] of renderer.furnitureGroups) {
     const group = entry.group;
     if (group?.userData?.wand) restWand(group);
