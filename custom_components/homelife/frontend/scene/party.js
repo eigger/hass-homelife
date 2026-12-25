@@ -137,8 +137,8 @@ function karaoke(ctx, group, w, d, data) {
 const PLAIN_HEAD = { side: 0.096, top: 0.096 };
 // Mori is all head, its cups on the widest of the body behind the sprout; the robot's ear pods.
 export const HEAD_FITS = {
-  mori: { side: 0.144, top: 0.13, x: 0, y: 0.17, z: -0.03 },
-  robot: { side: 0.127, top: 0.094, x: 0, y: 0.312, z: -0.022 },
+  mori: { side: 0.139, top: 0.13, x: 0, y: 0.17, z: -0.03 },
+  robot: { side: 0.122, top: 0.094, x: 0, y: 0.312, z: -0.022 },
 };
 
 const vertex = new THREE.Vector3(), into = new THREE.Matrix4();
@@ -148,6 +148,7 @@ export function headFit(head) {
   head.updateWorldMatrix(true, true);
   const from = new THREE.Matrix4().copy(head.matrixWorld).invert();
   let side = 0, top = 0;
+  const profile = [];
   head.traverse((mesh) => {
     const points = mesh.isMesh && mesh.geometry.attributes.position;
     if (!points) return;
@@ -157,19 +158,24 @@ export function headFit(head) {
       if (Math.abs(vertex.z) > 0.015) continue;
       if (Math.abs(vertex.y + 0.012) < 0.02) side = Math.max(side, Math.abs(vertex.x));
       if (Math.abs(vertex.x) < 0.015) top = Math.max(top, vertex.y);
+      if (vertex.y > 0) profile.push(vertex.x, vertex.y);
     }
   });
-  return side && top ? { side, top } : PLAIN_HEAD;
+  if (!side || !top) return PLAIN_HEAD;
+  // A head fuller than an oval between those two pushes the band out.
+  let bulge = 1;
+  for (let i = 0; i < profile.length; i += 2) bulge = Math.max(bulge, Math.hypot(profile[i] / side, profile[i + 1] / top));
+  return { side, top, bulge };
 }
 
 // Around a head whose center is the origin.
-function headset(add, to, { side: half, top } = PLAIN_HEAD) {
-  const radius = half + 0.006;
+function headset(add, to, { side: half, top, bulge = 1 } = PLAIN_HEAD) {
+  const radius = half * bulge + 0.006;
   const band = add(new THREE.TorusGeometry(radius, 0.008, 8, 28, Math.PI), "#3d4657", 0, 0, 0, to);
-  band.scale.y = (top + 0.006) / radius;
+  band.scale.y = (top * bulge + 0.006) / radius;
   for (const side of [-1, 1]) {
-    add(rod(0.028, 0.028, 0.016, 20), RED, side * (half + 0.007), -0.012, 0, to).rotation.z = Math.PI / 2;
-    add(rod(0.023, 0.023, 0.01, 20), "#3d4657", side * (half - 0.002), -0.012, 0, to).rotation.z = Math.PI / 2;
+    add(rod(0.028, 0.028, 0.016, 20), RED, side * Math.max(half + 0.012, radius + 0.002), -0.012, 0, to).rotation.z = Math.PI / 2;
+    add(rod(0.023, 0.023, 0.01, 20), "#3d4657", side * (half + 0.004), -0.012, 0, to).rotation.z = Math.PI / 2;
   }
   return band;
 }

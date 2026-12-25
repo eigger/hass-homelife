@@ -728,7 +728,9 @@ test("table poses keep the feet on the floor and props out of the body and head"
           if (rig.prop.userData.contacts?.rim && p.z > 0) {
             const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, (p.y - CUTE_HEAD_DROP) / CUTE_HEAD_SCALE);
             assert.ok(p.z > z - 0.004, `${label}: cup inside face by ${z - p.z}`);
-          } else if (POSES[key].prop?.hand === "head" && Math.abs(p.x) > 0.095 && Math.abs(p.y) < 0.05) continue; // Cups close over the ears.
+          // Headphones are fitted to the drawn head and hair, not to this body occluder
+          // (contacts.test.mjs).
+          } else if (rig.prop.userData.headphones) { /* the head is checked there */ }
           else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
           // The torso in its rest frame, through whichever of spine and pelvis carries that part.
           const s = rig.spine.worldToLocal(world.clone()).add(rig.spine.position).add(new THREE.Vector3(0, rig.pelvisY, 0));
