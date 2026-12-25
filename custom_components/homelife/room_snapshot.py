@@ -73,10 +73,14 @@ from .plants import PLANT, SOIL_KINDS, linked_pots
 from .resident_spacing import separate_targets
 from .room_perception import OCCUPANCY_CLASSES, normalize_temperature, normalize_weather
 from .routine import (
+    ASLEEP_PLANS,
+    NIGHT_MEAL_UNTIL,
     choose_activity,
     connected,
     habit_slot,
+    is_night,
     resident_room,
+    sleeps_through_night,
     visit_index,
     watch_weather,
 )
@@ -2367,6 +2371,25 @@ class SnapshotMixin(YardMixin):
         """Update deterministic resident activity plans without building a snapshot."""
         return self._evaluate_residents(now, self._lit_rooms(), update_plan=True)
 
+    def _night_of(self, now: float) -> int:
+        """The night a moment belongs to: from one local noon to the next."""
+        local = dt_util.as_local(datetime.fromtimestamp(now - 43200, UTC))
+        return local.date().toordinal()
+
+    def _note_night_sleep(self, resident_id: str, asleep: bool, now: float) -> None:
+        """Remember a sleep of this night; kept in memory only.
+
+        Whoever is noted goes back to sleep until morning after an interruption. A
+        restart takes it up again from the saved plan (see ``_restore_world``).
+        """
+        if not asleep or not is_night(
+            dt_util.as_local(datetime.fromtimestamp(now, UTC)).hour
+        ):
+            return
+        if getattr(self, "_night_sleep", None) is None:
+            self._night_sleep = {}
+        self._night_sleep[resident_id] = self._night_of(now)
+
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
     ) -> list[dict[str, Any]]:
@@ -3181,6 +3204,19 @@ class SnapshotMixin(YardMixin):
                 "charge",
             )
             sleep_energy = member.energy - (2 if resting else 0)
+            # Asleep earlier tonight: however rested, they sleep until morning. A
+            # meal that urgent hunger started is finished first, but a short one.
+            night_sleeper = sleeps_through_night(member.kind)
+            slept_tonight = (
+                night_sleeper
+                and is_night(hour)
+                and getattr(self, "_night_sleep", {}).get(member.id)
+                == self._night_of(now)
+            )
+            urgent_food = member.hunger < 30 or (
+                member.planned_activity in ("cook", "snack", EAT_BOWL)
+                and member.hunger < (NIGHT_MEAL_UNTIL if slept_tonight else 70)
+            )
             routine = choose_activity(
                 sleep_energy,
                 member.hunger,
@@ -3195,14 +3231,11 @@ class SnapshotMixin(YardMixin):
                     member.id,
                 )
                 + simulation_seed,
+                asleep=slept_tonight and not urgent_food,
             )
             dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            urgent_food = member.hunger < 30 or (
-                member.planned_activity in ("cook", "snack", EAT_BOWL)
-                and member.hunger < 70
-            )
             urgent_fun = member.fun < 20 or (
                 member.planned_activity == "play" and member.fun < 60
             )
@@ -5530,6 +5563,17 @@ class SnapshotMixin(YardMixin):
                     else media.stored(activity)
                 )
             if update_plan:
+                # An alarm that wakes a sleeper does not forget the night's sleep.
+                # Only tiredness starts one: who lies down rested in a dark room
+                # still gets up when the light comes on.
+                self._note_night_sleep(
+                    member.id,
+                    night_sleeper
+                    and routine == "sleep"
+                    and not (pinned or reaction)
+                    and (planned in ASLEEP_PLANS or activity in ASLEEP_PLANS),
+                    now,
+                )
                 lying = slept_on if activity in ("sleep", "nap", WAKE_ALARM) else None
                 if lying or lay_before:
                     sleep_log[member.id] = {

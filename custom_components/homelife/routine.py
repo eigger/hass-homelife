@@ -8,6 +8,15 @@ from .feelings import DRINK_ACTIVITY, settle_offline
 
 STEP = 900
 MAX_OFFLINE = 7 * 86400
+# Plans that count as being asleep: a night sleep goes on through any of them.
+# "tired_rest" is the lie-down of somebody who found no free bed.
+ASLEEP_PLANS = frozenset({"sleep", "nap", "charge", "tired_rest"})
+# Hunger lost per hour asleep and awake: a whole night must not wake a full stomach.
+SLEEP_HUNGER_LOSS = 2
+HUNGER_LOSS = 5
+# A meal that hunger woke somebody for in the night stops here, enough to last until
+# morning; by day a meal goes on to 70.
+NIGHT_MEAL_UNTIL = 45
 # Activities that are not a routine and so never build a habit. Hunger needs no
 # entry: only "cook" and "snack" restore it, a drink decays like any other activity.
 # What a resident does because an appliance in the room is running, finished or open is a
@@ -76,6 +85,16 @@ def habit_slot(day_ordinal: int, resident_id: str) -> int:
     return day_ordinal + sum(map(ord, resident_id))
 
 
+def is_night(hour: int) -> bool:
+    """Whether a local hour belongs to the night."""
+    return hour >= 22 or hour < 7
+
+
+def sleeps_through_night(kind: str) -> bool:
+    """People, Mori and robots sleep until morning; cats and dogs nap as they please."""
+    return kind.startswith("person_") or kind in ("mori", "robot")
+
+
 def choose_activity(
     energy: float,
     hunger: float,
@@ -85,12 +104,15 @@ def choose_activity(
     habits: dict | None = None,
     *,
     habit_slot: int = 0,
+    asleep: bool = False,
 ) -> str:
-    """Choose a routine from satisfaction levels and local time."""
-    if (
-        energy < (35 if personality == "calm" else 25)
-        or (hour >= 22 or hour < 7)
-        and energy < 75
+    """Choose a routine from satisfaction levels and local time.
+
+    ``asleep`` says that a person, Mori or robot has already slept tonight: they stay
+    asleep until morning however rested they are, unless hunger has become urgent.
+    """
+    if energy < (35 if personality == "calm" else 25) or (
+        is_night(hour) and (energy < 75 or asleep and hunger >= 30)
     ):
         return "sleep"
     if hunger < 40:
@@ -114,12 +136,15 @@ def advance_needs(
     *,
     offline: bool = False,
     local_day: Callable[[float], int] | None = None,
-) -> None:
-    """Apply the last actual plan, or deterministic routine when history is unavailable."""
+) -> bool:
+    """Apply the last actual plan, or deterministic routine when history is unavailable.
+
+    Returns whether the deterministic routine leaves the resident asleep for the night.
+    """
     if member.planned_activity and not offline and member.needs_updated_at is not None:
         elapsed = max(0.0, min(MAX_OFFLINE, now - member.needs_updated_at))
         if not elapsed:
-            return
+            return False
         # A pet eating from its bowl is a meal like any other: the same recovery
         # and the same cooking habit, counted once. A robot on its charging station
         # recovers, and builds the habit, exactly as one asleep.
@@ -150,7 +175,15 @@ def advance_needs(
             0,
             min(
                 100,
-                member.hunger + (30 if activity in ("cook", "snack") else -5) * hours,
+                member.hunger
+                + (
+                    30
+                    if activity in ("cook", "snack")
+                    else -SLEEP_HUNGER_LOSS
+                    if activity in ("sleep", "nap")
+                    else -HUNGER_LOSS
+                )
+                * hours,
             ),
         )
         fun_activities = (
@@ -179,11 +212,14 @@ def advance_needs(
                     10000, member.habits.get(activity, 0) + complete
                 )
         member.needs_updated_at = now
-        return
+        return False
     boundary = int(now // STEP) * STEP
+    # Only the offline catch-up needs the kind: a sleep under way goes on until morning.
+    night_sleeper = offline and sleeps_through_night(member.kind)
+    asleep = night_sleeper and member.planned_activity in ASLEEP_PLANS
     if member.needs_updated_at is None:
         member.needs_updated_at = math.ceil(now / STEP) * STEP
-        return
+        return asleep
     if offline:
         # Nothing is perceived while away: feelings fade and comfort drifts to neutral.
         settle_offline(member, min(MAX_OFFLINE, now - member.needs_updated_at), now)
@@ -191,33 +227,39 @@ def advance_needs(
         math.ceil(member.needs_updated_at / STEP) * STEP, boundary - MAX_OFFLINE
     )
     if boundary <= start:
-        return
+        return asleep
     while start < boundary:
         hours = STEP / 3600
+        hour = local_hour(start)
         activity = choose_activity(
             member.energy,
             member.hunger,
             member.fun,
-            local_hour(start),
+            hour,
             member.personality,
             member.habits,
             habit_slot=habit_slot(
                 local_day(start) if local_day else int(start // 86400) + 719163,
                 member.id,
             ),
+            asleep=asleep,
         )
+        # A meal in the night does not end it.
+        asleep = night_sleeper and is_night(hour) and (asleep or activity == "sleep")
         member.habits[activity] = min(10000, member.habits.get(activity, 0) + 1)
         member.energy = max(
             0, min(100, member.energy + (18 if activity == "sleep" else -4) * hours)
         )
-        member.hunger = max(
-            0, min(100, member.hunger + (30 if activity == "cook" else -5) * hours)
+        hunger_change = {"cook": 30, "sleep": -SLEEP_HUNGER_LOSS}.get(
+            activity, -HUNGER_LOSS
         )
+        member.hunger = max(0, min(100, member.hunger + hunger_change * hours))
         member.fun = max(
             0, min(100, member.fun + (20 if activity == "play" else -3) * hours)
         )
         start += STEP
     member.needs_updated_at = boundary
+    return asleep
 
 
 def resident_room(member, space_ids: list[str], now: float) -> str:

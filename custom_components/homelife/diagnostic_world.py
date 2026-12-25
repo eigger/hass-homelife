@@ -196,6 +196,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             }
         )
         routines[member.id] = {
+            "kind": member.kind,
             "personality": member.personality,
             "habits": {k: member.habits.get(k, 0) for k in ("play", "cook")},
             "window": plan["current_room_id"] in window_rooms,
@@ -239,6 +240,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             }
         )
         routines[member.id] = {
+            "kind": member.kind,
             "personality": member.personality,
             "habits": {k: member.habits.get(k, 0) for k in ("play", "cook")},
             "window": False,

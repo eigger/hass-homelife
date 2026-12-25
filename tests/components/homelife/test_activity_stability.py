@@ -71,7 +71,7 @@ def test_daily_timer_spacing_and_explicit_deadline(hass, monkeypatch):
     assert wakes[-1] == now + 3
 
 
-def test_night_sleep_crosses_wake_threshold_without_switching_back(hass, monkeypatch):
+def test_night_sleep_lasts_past_the_wake_threshold_until_morning(hass, monkeypatch):
     monkeypatch.setattr(room.dt_util, "as_local", lambda value: value)
     night = 23 * 3600
     member = _person("a", HOMEBODY, energy=74.99)
@@ -81,11 +81,13 @@ def test_night_sleep_crosses_wake_threshold_without_switching_back(hass, monkeyp
     )
     _readings(monkeypatch, runtime, {"home": 22})
     lit = _lit(monkeypatch, runtime, {"home"})
-    for t in (0, 10, 55, 110):
+    # Energy passes 77 after about seven minutes and reaches 100 within two hours.
+    for t in (0, 10, 55, 110, 440, 495, 3600, 7200, 8 * 3600 - 55):
         [view] = runtime._resident_members_snapshot(night + t, lit)
-        assert view["activity"] == "sleep"
-    [awake] = runtime._resident_members_snapshot(night + 440, lit)
-    assert awake["activity"] != "sleep"
+        assert view["activity"] == "sleep", t
+    for t in (8 * 3600, 8 * 3600 + 55, 8 * 3600 + 600):
+        [view] = runtime._resident_members_snapshot(night + t, lit)
+        assert view["activity"] != "sleep", t
 
 
 def test_cold_day_cat_leaves_sofa_and_eats(hass, monkeypatch):

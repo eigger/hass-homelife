@@ -146,6 +146,7 @@ class StorageMixin:
         self._reset_visitors()
         self._reset_nest()
         self._reset_yard()
+        self._night_sleep = {}  # who -> the night they have already slept in
         self._baths = {}  # who -> (local day, first tick) of the day's ordinary bath
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath
         self._window_closed_at = {}
@@ -196,7 +197,7 @@ class StorageMixin:
         self.onboarding = onboarding
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
-                advance_needs(
+                asleep = advance_needs(
                     member,
                     now,
                     lambda timestamp: (
@@ -209,6 +210,7 @@ class StorageMixin:
                         .toordinal()
                     ),
                 )
+                self._note_night_sleep(member.id, asleep, now)
             member.planned_activity = None
             member.needs_updated_at = now
         weather = saved.get("weather_entity_id")
