@@ -132,3 +132,9 @@ export function seatState(info) {
   mount.move.rest = { y: info.baseY, yaw: info.finalRotation, tilt: info.sleepTilt };
   return { move: mount.move, t: mount.t, off: false };
 }
+
+// How far a body is off its place: up at the fridge, at play, running after the ball.
+export function shiftsOf(info) {
+  const copy = (shift) => shift && { ...shift };
+  return { work: copy(info.group.userData.rig?.workShift), play: copy(info.playShift), chase: copy(info.chaseShift), activity: info.activity };
+}

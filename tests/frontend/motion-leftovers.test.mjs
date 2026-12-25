@@ -14,12 +14,12 @@ const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y
 // The sizes a newly placed piece has (apartment.py).
 const SIZES = {
   aquarium: [18, 10], plant: [16, 16], pet_bowl: [10, 8], kimchi_fridge: [20, 18], curtain: [20, 6], blinds: [20, 6],
-  humidifier: [12, 12], jangdokdae: [30, 20], pyeongsang: [40, 30], photo_booth: [32, 24], gift_boxes: [40, 30],
-  kimjang_mat: [34, 26], laundry_basket: [10, 10], cat_tree: [12, 12], fridge: [16, 16],
+  cat_wand: [12, 12], pet_ball: [6, 6], humidifier: [12, 12], jangdokdae: [30, 20], pyeongsang: [40, 30], photo_booth: [32, 24], gift_boxes: [40, 30],
+  kimjang_mat: [34, 26], laundry_basket: [10, 10], cat_tree: [12, 12], fridge: [24, 18],
 };
 
 // The server stands users south of the piece.
-function use(kind, members, { rotation = 0, depth = 14 } = {}) {
+function use(kind, members, { rotation = 0, depth = 14, noSide = false } = {}) {
   const ctx = Object.create(Diorama3DRenderer.prototype), pool = createResourcePool(), material = () => new THREE.MeshStandardMaterial();
   Object.assign(ctx, {
     quality: "low", pool, sharedGeometries: pool.sharedGeometries, sharedMaterials: pool.sharedMaterials, breezeFX: [], animatedTails: [],
@@ -33,6 +33,8 @@ function use(kind, members, { rotation = 0, depth = 14 } = {}) {
   piece.position.set(2, piece.position.y, 0);
   piece.rotation.y = -rotation * Math.PI / 180;
   ctx.furnitureGroups.set("it", { group: piece });
+  // As where something else stands at the side of the piece: one is left before it.
+  if (noSide) delete piece.userData.sideAnchor;
   const world = { spaces, doors: [{ x: 4, y: 2, rooms: ["a", "b"] }], openings: [], rotations: { it: rotation }, furniture_sizes: SIZES,
     furniture: [{ id: "it", kind, room_id: "b", x: 50, y: 50 }] };
   ctx.setResidents({ id: "b", apartment: { ...world, residents: members.map((member, i) => ({ id: "p" + i, kind: "person_casual", color: "#fff",
@@ -46,7 +48,7 @@ function use(kind, members, { rotation = 0, depth = 14 } = {}) {
     info.group.position.y = info.baseY;
     info.group.rotation.y = info.finalRotation;
   }
-  return { piece, all };
+  return { piece, all, ctx, world };
 }
 
 function apply({ piece }, info, time, motion = true) {
@@ -131,10 +133,10 @@ test("a climbing cat passes its ears under the platform above", () => {
   }
 });
 
-test("the robot steps and Mori hops at the fridge without sliding", () => {
+test("from before the fridge the robot steps and Mori hops up to it without sliding", () => {
   for (const kind of ["robot", "mori"]) {
     for (const rotation of [0, 90, 180, 270]) {
-      const scene = use("fridge", [{ kind, activity: "peek_fridge" }], { rotation });
+      const scene = use("fridge", [{ kind, activity: "peek_fridge" }], { rotation, noSide: true });
       const [info] = scene.all;
       const rig = info.group.userData.rig;
       let before = null, slid = 0, stretch = 1, floor = null;
@@ -166,6 +168,102 @@ test("the can or bag goes down with its hand when the work is done", () => {
       const gap = new THREE.Box3().setFromObject(part, true).distanceToPoint(rig.hands[hand].getWorldPosition(new THREE.Vector3()));
       // At work the bag and can are held or set down close by; once it is over they are only in the hand.
       if (time > 108.01 && info.activity) assert.ok(gap < 0.035, `${kind}: the ${piece} is ${gap.toFixed(3)} off the hand at ${time.toFixed(2)}`);
+    }
+  }
+});
+
+// How deep the door's leaf stands inside one of the body's meshes (arms and what they hold aside).
+function throughDoor(info, door) {
+  const rig = info.group.userData.rig, skip = new Set([...(rig.arms ?? []), ...(rig.hands ?? []), rig.prop].filter(Boolean));
+  const toDoor = door.matrixWorld.clone().invert(), thick = door.getWorldScale(new THREE.Vector3()).z, point = new THREE.Vector3();
+  let worst = 0;
+  const visit = (node) => {
+    if (skip.has(node) || !node.visible) return;
+    node.children.forEach(visit);
+    if (!node.isMesh || (node.material.transparent && node.material.opacity < 0.6)) return;
+    const vertices = node.geometry.attributes.position;
+    let front = 0, back = 0;
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(node.matrixWorld).applyMatrix4(toDoor);
+      if (point.x < 0.005 || point.x > 0.505 || Math.abs(point.y) > 0.23) continue;
+      front = Math.max(front, point.z * thick);
+      back = Math.max(back, -point.z * thick);
+    }
+    worst = Math.max(worst, Math.min(front, back));
+  };
+  visit(info.group);
+  return worst;
+}
+
+test("the fridge door swings past whoever looks in, and a person still takes the handle", () => {
+  const people = ["casual", "cozy", "glasses", "formal", "active", "classic", "relaxed", "maker"].map((name) => `person_${name}`);
+  for (const kind of [...people, "mori", "robot"]) {
+    for (const rotation of [0, 90, 180, 270]) {
+      const scene = use("fridge", [{ kind, activity: "peek_fridge" }], { rotation });
+      const [info] = scene.all;
+      const { door } = scene.piece.userData.contacts.fridge;
+      let worst = 0, reach = 9;
+      for (let time = 0; time < 6; time += 0.1) {
+        apply(scene, info, time);
+        door.updateWorldMatrix(true, false);
+        worst = Math.max(worst, throughDoor(info, door));
+        const hand = info.group.userData.rig.hands?.[0];
+        if (hand && time > 0.3 && time < 1.4) reach = Math.min(reach, at(hand).distanceTo(at(door, [0.44, 0.15, 0.032])));
+      }
+      assert.ok(worst < 0.03, `${kind} ${rotation}: the door is ${worst.toFixed(3)} inside the body`);
+      if (kind.startsWith("person_")) assert.ok(reach < 0.035, `${kind} ${rotation}: ${reach.toFixed(3)} short of the handle`);
+    }
+  }
+});
+
+// The largest move of the body between two frames, from the change of plan on.
+function leaving(scene, info, kind, redraw) {
+  const before = info.group.position.clone();
+  const room = { id: "b", apartment: { ...scene.world, residents: [{ id: "p0", kind, color: "#fff", current_room_id: "b", x: 80, y: 80, activity: "rest" }] } };
+  const held = redraw ? scene.ctx._holdResidents() : null;
+  if (redraw) {
+    scene.ctx.residentGroups = new Map();
+    scene.ctx.residentVisuals = new Map();
+    scene.ctx.setResidents(room, held);
+  } else scene.ctx.setResidents(room);
+  const now = scene.ctx.residentGroups.get("p0");
+  let last = now.group.position.clone(), worst = last.distanceTo(before);
+  for (let frame = 0; frame < 30; frame++) {
+    if (now.walk) scene.ctx.advanceResidentWalk(now, 1 / 30, true);
+    apply(scene, now, 110 + frame / 30);
+    worst = Math.max(worst, now.group.position.distanceTo(last));
+    last = now.group.position.clone();
+  }
+  return worst;
+}
+
+test("leaving while up at the fridge walks on from where the body is", () => {
+  for (const kind of ["robot", "mori"]) {
+    for (const noSide of [false, true]) {
+      for (const redraw of [false, true]) {
+        for (let moment = 0; moment < 6; moment += 0.5) {
+          const scene = use("fridge", [{ kind, activity: "peek_fridge" }], { noSide });
+          const [info] = scene.all;
+          for (let time = 96; time <= 96 + moment + 0.001; time += 1 / 30) apply(scene, info, time);
+          const worst = leaving(scene, info, kind, redraw);
+          assert.ok(worst < 0.04, `${kind} ${noSide} ${redraw}: jumped ${worst.toFixed(3)} leaving at ${moment}`);
+        }
+      }
+    }
+  }
+});
+
+test("a dog or a cat called away from its play walks on from where it is", () => {
+  for (const [kind, piece, shift] of [["dog", "pet_ball", "chaseShift"], ["cat", "cat_wand", "playShift"]]) {
+    for (const redraw of [false, true]) {
+      const scene = use(piece, [{ kind, activity: "play", ...(kind === "dog" ? { ball_step: "chase" } : { pet_step: "play" }), seat_index: 0 }]);
+      const [info] = scene.all;
+      // Off its place as the play puts it (pet-ball.js, cat-play.js).
+      info[shift] = { x: 0.3, z: 0.2, yaw: 0, time: null };
+      info.group.position.x += 0.3;
+      info.group.position.z += 0.2;
+      const worst = leaving(scene, info, kind, redraw);
+      assert.ok(worst < 0.05, `${kind} ${redraw}: jumped ${worst.toFixed(3)}`);
     }
   }
 });

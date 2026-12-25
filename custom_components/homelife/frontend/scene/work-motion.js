@@ -331,13 +331,16 @@ function toastBread(rig, furniture, toaster, toast, t) {
   }
 }
 
-function peek(rig, fridge, t) {
+function peek(rig, fridge, t, beside) {
   const open = pulse(t, 0.3, 1.45, 4.5, 5.7);
   // Only looking (MOT-11): what was taken out goes back before the door shuts.
   const browse = rig.prop.userData.browse;
   const take = browse ? pulse(t, 2.55, 3.45, 3.6, 4.5) : ramp(t, 2.55, 3.65);
   fridge.door.rotation.y = -0.81 * open;
-  rig.head.rotation.set(0.09 + 0.2 * open, -(rig.workTurn ?? 0) * open, 0);
+  // From beside the door the face turns in to what is on the shelf.
+  const { x, z } = local(rig, fridge.door, fridge.inside);
+  const toShelf = beside ? Math.max(-0.7, Math.min(0.7, Math.atan2(x, z))) : 0;
+  rig.head.rotation.set(0.09 + 0.2 * open, (toShelf - (rig.workTurn ?? 0)) * open, 0);
   const handle = local(rig, fridge.door, fridge.handle);
   target.set(-0.14, 0.225, 0.036).lerp(handle,
     pulse(t, 0, 0.3, 5.7, 6) - pulse(t, 1.45, 1.95, 4, 4.5));
@@ -458,7 +461,7 @@ export function poseWork(rig, activity, step, furniture, motion, time, phase) {
   } else if (activity === "peek_fridge" && contacts.fridge && data?.contacts?.fruitGrip) {
     prop.rotation.set(0, 0, 0);
     furniture.userData.working = true;
-    peek(rig, contacts.fridge, t);
+    peek(rig, contacts.fridge, t, furniture.worldToLocal(rig.root.getWorldPosition(target)).x > 0.2);
   } else if (activity === "wash_dishes" && contacts.sink && data?.sponge) {
     prop.rotation.set(0, 0, 0);
     washPlate(rig, furniture, contacts, t);

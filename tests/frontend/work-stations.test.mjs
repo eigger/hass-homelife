@@ -109,7 +109,8 @@ test("a turned piece is used from its front, on a step that stays clear of it", 
       const side = new THREE.Vector3(1, 0, 0).applyEuler(piece.rotation);
       assert.ok(Math.abs(info.group.position.clone().sub(piece.position).dot(side)) < 0.6, `${name} is not at the side`);
       const facing = new THREE.Vector3(0, 0, 1).applyEuler(info.group.rotation);
-      assert.ok(facing.dot(front) < -0.8, `${name} faces the piece`);
+      // The fridge is looked into from beside the swing of its door, facing across its front (MOT-14).
+      assert.ok(facing.dot(use === "peek" ? side : front) < -0.8, `${name} faces the piece`);
       const step = info.group.userData.rig.step;
       assert.equal(Boolean(step), use !== "peek", `${name}: a step where one is too short`);
       if (!step) continue;

@@ -126,10 +126,14 @@ function cradle(rig, at, wide) {
   }
 }
 
+// Past this far along the fridge's own width one stands at its side, not before it.
+const BESIDE = 0.2;
+
 // Looking through the fridge (MOT-11): the door opens, something comes out, is looked over and
 // goes back, and the door shuts. It walks up to the shut door and home again at an easy pace, so
 // that short legs can keep up, and backs off while the door swings out.
-function lookInFridge(rig, fridge, t, time) {
+function lookInFridge(rig, station, t, time) {
+  const { fridge } = station.userData.contacts;
   const open = pulse(t, 0.9, 2, 4.1, 5.1), take = pulse(t, 2.4, 3.1, 3.5, 4);
   fridge.door.rotation.y = -0.81 * open;
   if (rig.head) rig.head.rotation.x = 0.1 * open;
@@ -141,7 +145,10 @@ function lookInFridge(rig, fridge, t, time) {
   const atHandle = pulse(t, 0, 0.8, 1.7, 2.4) + pulse(t, 3.9, 4.4, 5.1, 5.8);
   target.lerp(inside, 1 - atHandle);
   const busy = pulse(t, 0, 0.9, 5.1, 6);
-  comeUp(rig, busy, time);
+  // Beside the swing of the door one stays put, so that the door passes in front; only from before
+  // the fridge (no room at its side) does one go up to it.
+  const beside = station.worldToLocal(rig.root.getWorldPosition(rest)).x > BESIDE;
+  comeUp(rig, beside ? 0 : busy, time);
   const fruit = rig.prop;
   fruit.visible = t > 2 && t < 4.5;
   fruit.position.set(0, rig.handReach ? 0.18 : 0.12, rig.handReach ? 0.11 : 0.18).add(way).lerp(inside, 1 - take);
@@ -150,6 +157,9 @@ function lookInFridge(rig, fridge, t, time) {
   const hands = pulse(t, 1.9, 2.4, 4, 4.4);
   point.copy(fruit.position).lerp(knob, atHandle);
   rest.set(0, rig.handReach ? 0.15 : 0.11, 0.09).lerp(point, Math.max(atHandle, hands));
+  // From the side the handle is too far off: the hands reach its way and stay by the body.
+  const far = Math.hypot(rest.x, rest.z), most = rig.handReach ? 0.12 : 0.17;
+  if (beside && far > most) rest.set(rest.x * most / far, rest.y, rest.z * most / far);
   cradle(rig, rest, rig.handReach ? 0.04 : 0.05);
 }
 
@@ -256,7 +266,7 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   const fridge = activity === "peek_fridge" ? station?.userData?.contacts?.fridge : null;
   if (fridge && !walking) {
     station.userData.working = true;
-    lookInFridge(rig, fridge, moving ? (((time + phase) % 6) + 6) % 6 : 3.4, moving ? time : null);
+    lookInFridge(rig, station, moving ? (((time + phase) % 6) + 6) % 6 : 3.4, moving ? time : null);
     return true;
   }
   if (activity === "browse_kitchen" && prop && !walking) {
