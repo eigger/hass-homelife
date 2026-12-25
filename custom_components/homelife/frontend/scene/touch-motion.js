@@ -30,13 +30,16 @@ export function touch(rig, hand, point, weight = 1, lean = 0.45) {
 }
 
 // Both hands at once: the spine leans for the farther of the two before either arm is solved, so
-// the second hand does not carry the first one off.
+// the second hand does not carry the first one off. The lean is the one the full reach needs, taken
+// as far as `weight` says, so that it does not start all at once where the arms run out.
 const goals = [new THREE.Vector3(), new THREE.Vector3()];
 export function touchBoth(rig, points, weight = 1, lean = 0.45) {
+  const start = rig.spine.rotation.x;
   for (let hand = 0; hand < 2; hand++) {
+    leanToward(rig, hand, rig.root.localToWorld(world.copy(points[hand])), Math.max(rig.spine.rotation.x, lean));
     restHand(rig, hand, goals[hand]).lerp(points[hand], weight);
-    leanToward(rig, hand, rig.root.localToWorld(world.copy(goals[hand])), Math.max(rig.spine.rotation.x, lean));
   }
+  rig.spine.rotation.x = start + (rig.spine.rotation.x - start) * weight;
   for (let hand = 0; hand < 2; hand++) reachArm(rig, hand, rig.root.localToWorld(world.copy(goals[hand])));
 }
 

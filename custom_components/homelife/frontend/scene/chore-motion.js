@@ -348,7 +348,7 @@ function fold(rig, t, { parts }, count) {
   const { cloth, basket, stack } = parts;
   const [left, right] = cloth.userData.flaps;
   basket.position.fromArray(BASKET);
-  stack.position.set(BASKET[0], 0.062, BASKET[2]);
+  stack.position.set(BASKET[0], 0.074, BASKET[2]);  // the first cloth lies on the basket's top
   const spread = ramp(t, 0, 0.8), one = ramp(t, 1, 1.75), two = ramp(t, 1.95, 2.7), half = ramp(t, 2.9, 3.4);
   const put = ramp(t, 3.7, 4.5), away = ramp(t, 4.7, 5.4);
   const take = ramp(t, 0, 0.35);
@@ -711,20 +711,36 @@ const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4, store: 1 };
 
 const standing = ({ pelvis, spine, head }) => [[pelvis.position, "x"], [pelvis.position, "z"], [spine.rotation, "x"], [spine.rotation, "y"],
   [spine.rotation, "z"], [head.rotation, "x"], [head.rotation, "y"], [head.rotation, "z"]];
+const armsOf = ({ arms, elbows }) => [...arms.flatMap(({ rotation }) => [[rotation, "x"], [rotation, "z"]]), ...elbows.map(({ rotation }) => [rotation, "x"])];
 function keepStand(rig, data) {
-  if (data) data.stand = standing(rig).map(([target, axis]) => target[axis]);
+  if (!data) return;
+  data.stand = standing(rig).map(([target, axis]) => target[axis]);
+  data.arms = armsOf(rig).map(([target, axis]) => target[axis]);
+}
+const easeFrom = (joints, values, left) => values && joints.forEach(([target, axis], i) => { target[axis] += (values[i] - target[axis]) * left; });
+
+// The bag or the can of fish food goes down with the hand that holds it, and is put out of sight.
+function putAway(rig, { bag, can }, left) {
+  const piece = bag ?? can;
+  if (!piece || !(left > 0)) return;
+  const grip = bag ? bag.userData.contacts.sides[1] : can.userData.contacts.grip;
+  piece.visible = true;
+  piece.scale.setScalar(left);
+  piece.position.set(0, 0, 0);
+  on(piece, grip, b);  // where the grip is from the piece's own origin, read before the piece moves
+  piece.position.copy(handAt(rig, bag ? 1 : 0, a)).sub(b);
 }
 
 // Done: the clothes are straightened, then the resident stands there and looks at the work now and then.
-function finished(rig, elapsed, { parts, stand }, station) {
+function finished(rig, elapsed, { parts, stand, arms }, station) {
   for (const [name, piece] of Object.entries(parts)) piece.visible = name === "basket" || name === "stack";
   // Out of the last pose of the work without a jump.
   const left = 1 - ramp(elapsed, 0, 0.8);
-  if (stand) {
-    standing(rig).forEach(([target, axis], i) => { target[axis] += (stand[i] - target[axis]) * left; });
-  }
+  easeFrom(standing(rig), stand, left);
   const t = elapsed % 17;
   tidyClothes(rig, t, elapsed < 17 ? pulse(t, 0.4, 1, 2.2, 2.8) : 0);
+  easeFrom(armsOf(rig), arms, left);
+  putAway(rig, parts, left);
   rig.spine.rotation.z += 0.03 * Math.sin(elapsed * 0.7) * (1 - left);
   const glance = pulse(t, 4, 4.8, 7, 7.8) + pulse(t, 11.5, 12.3, 13.6, 14.4);
   if (glance > 0) {
@@ -770,6 +786,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
     prop.quaternion.identity();
     if (data.bits) data.bits.visible = false;
     if (data.stream) data.stream.visible = false;
+    for (const piece of [data.parts.bag, data.parts.can]) piece?.scale.setScalar(1);
     if (data.parts.basket) data.parts.basket.visible = true;
   }
   let turn = choreTurn(time, phase);

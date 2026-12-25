@@ -2,6 +2,7 @@
 // float at the thing itself. The robot's short rigid arms cannot go far, so the thing comes to them.
 import * as THREE from "../vendor/three.module.min.js";
 import { HEAD_FITS } from "./party.js";
+import { STALE_SECONDS, walkFeet } from "./foot-steps.js";
 import { CRATE, DISH_ACTIVITIES, dishPlan, moveMachine, placePlate } from "./dish-motion.js";
 import { pulse } from "./work-motion.js";
 
@@ -73,16 +74,47 @@ export function shiftBody(rig, x, z) {
 const basis = new THREE.Matrix3(), turn = new THREE.Quaternion();
 
 // Up to `target` (in the resident's frame, before any step), stopping short by the reach of the
-// hands. Sets `knob` to where it then is, and `way` to the step taken.
-function comeUp(rig, weight) {
+// hands. Sets `knob` to where it then is, and `way` to the step taken. The robot takes real steps
+// there and Mori, who has no legs, goes in little hops; `time` null is a still picture.
+function comeUp(rig, weight, time) {
   const distance = Math.hypot(target.x, target.z), hold = rig.handReach ? 0.12 : 0.17;
   const step = Math.max(0, distance - hold) * weight;
   front.set(target.x / (distance || 1) * step, 0, target.z / (distance || 1) * step);
+  stepUp(rig, time);
   knob.copy(target).sub(front);
   front.multiplyScalar(rig.root.scale.x).applyQuaternion(rig.root.quaternion);
   shiftBody(rig, front.x, front.z);
   // Things stay where they are in the room while the body moves to them.
   way.copy(front).applyQuaternion(rig.root.quaternion.clone().invert()).divideScalar(rig.root.scale.x);
+}
+
+// The robot's feet stay where they are on the floor until the body at `front` has gone far enough,
+// then step after it one at a time (foot-steps.js). Mori's one "foot" is its whole body, so `front`
+// is moved to where the hops have got to.
+const SOLE = 0.082, DOWN = new THREE.Vector3(0, -1, 0);
+function stepUp(rig, time) {
+  const robot = Boolean(rig.handReach);
+  const state = rig.smallSteps ??= { time: -Infinity, step: null, feet: (robot ? rig.legs : [null]).map(() => ({ x: 0, z: 0, lift: 0 })) };
+  const dt = time - state.time;
+  state.time = time ?? -Infinity;
+  if (time !== null && dt >= 0 && dt <= STALE_SECONDS) walkFeet(state, front.x, front.z, state.feet.map(() => false), dt, robot ? 0.35 : 1);
+  else {
+    state.step = null;
+    for (const place of state.feet) { place.x = front.x; place.z = front.z; place.lift = 0; }
+  }
+  if (!robot) {
+    const [body] = state.feet;
+    front.set(body.x, 0, body.z);
+    if (rig.trunk) rig.trunk.position.y += body.lift;
+    return;
+  }
+  for (const [index, leg] of rig.legs.entries()) {
+    const place = state.feet[index];
+    way.set(place.x - front.x, place.lift - SOLE, place.z - front.z);
+    const length = way.length();
+    leg.quaternion.setFromUnitVectors(DOWN, way.divideScalar(length));
+    leg.scale.setScalar(length / SOLE);
+  }
 }
 
 // Both of the small one's hands about `at`, `wide` apart.
@@ -95,9 +127,10 @@ function cradle(rig, at, wide) {
 }
 
 // Looking through the fridge (MOT-11): the door opens, something comes out, is looked over and
-// goes back, and the door shuts.
-function lookInFridge(rig, fridge, t) {
-  const open = pulse(t, 0.3, 1.45, 4.6, 5.7), take = pulse(t, 2.2, 3, 3.7, 4.4);
+// goes back, and the door shuts. It walks up to the shut door and home again at an easy pace, so
+// that short legs can keep up, and backs off while the door swings out.
+function lookInFridge(rig, fridge, t, time) {
+  const open = pulse(t, 0.9, 2, 4.1, 5.1), take = pulse(t, 2.4, 3.1, 3.5, 4);
   fridge.door.rotation.y = -0.81 * open;
   if (rig.head) rig.head.rotation.x = 0.1 * open;
   fridge.door.updateWorldMatrix(true, false);
@@ -105,16 +138,16 @@ function lookInFridge(rig, fridge, t) {
   rig.root.updateWorldMatrix(true, false);
   rig.root.worldToLocal(fridge.door.localToWorld(inside.fromArray(fridge.inside)));
   rig.root.worldToLocal(fridge.door.localToWorld(target.fromArray(fridge.handle)));
-  const atHandle = pulse(t, 0, 0.4, 1.3, 1.9) + pulse(t, 4.4, 4.7, 5.6, 6);
+  const atHandle = pulse(t, 0, 0.8, 1.7, 2.4) + pulse(t, 3.9, 4.4, 5.1, 5.8);
   target.lerp(inside, 1 - atHandle);
-  const busy = pulse(t, 0, 0.5, 5.5, 6);
-  comeUp(rig, busy);
+  const busy = pulse(t, 0, 0.9, 5.1, 6);
+  comeUp(rig, busy, time);
   const fruit = rig.prop;
-  fruit.visible = t > 1.5 && t < 5.2;
+  fruit.visible = t > 2 && t < 4.5;
   fruit.position.set(0, rig.handReach ? 0.18 : 0.12, rig.handReach ? 0.11 : 0.18).add(way).lerp(inside, 1 - take);
   fruit.position.y += 0.03 * Math.sin(Math.PI * take);
   fruit.position.sub(way);
-  const hands = pulse(t, 1.6, 2.2, 4.4, 4.7);
+  const hands = pulse(t, 1.9, 2.4, 4, 4.4);
   point.copy(fruit.position).lerp(knob, atHandle);
   rest.set(0, rig.handReach ? 0.15 : 0.11, 0.09).lerp(point, Math.max(atHandle, hands));
   cradle(rig, rest, rig.handReach ? 0.04 : 0.05);
@@ -182,6 +215,11 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   const t = moving ? time + phase : 0.3;
   const prop = rig.prop;
   if (rig.browsing) rig.root.rotation.y = rig.browsing = 0;
+  // Legs that stepped last frame are put back under the body; the pose has written their swing.
+  if (rig.smallSteps) for (const leg of rig.legs ?? []) {
+    leg.rotation.y = leg.rotation.z = 0;
+    leg.scale.setScalar(1);
+  }
   // Headphones are worn, on the robot's head and round Mori's body.
   if (prop?.userData.headphones) {
     const { x, y, z } = robot ? HEAD_FITS.robot : HEAD_FITS.mori;
@@ -218,7 +256,7 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   const fridge = activity === "peek_fridge" ? station?.userData?.contacts?.fridge : null;
   if (fridge && !walking) {
     station.userData.working = true;
-    lookInFridge(rig, fridge, moving ? (((time + phase) % 6) + 6) % 6 : 3.4);
+    lookInFridge(rig, fridge, moving ? (((time + phase) % 6) + 6) % 6 : 3.4, moving ? time : null);
     return true;
   }
   if (activity === "browse_kitchen" && prop && !walking) {

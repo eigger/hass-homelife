@@ -220,10 +220,21 @@ function takeKimchi(rig, fridge, t) {
   tongs.localToWorld(free.fromArray(tongs.userData.contacts.grip));
   rig.root.worldToLocal(free);
   const tool = pulse(t, 1.25, 1.6, 4.2, 4.6);
-  target.set(0.1, 0.15, 0.06).lerp(knob, pulse(t, 0, 0.4, 5.6, 6)).lerp(free, tool);
-  rig.root.localToWorld(target);
-  leanToward(rig, 1, target, 0.5);
-  reachArm(rig, 1, target);
+  const handle = pulse(t, 0, 0.4, 5.6, 6);
+  // The lean is what the handle or the tongs need, taken on as the hand goes to them. The place it
+  // waits at is behind the shoulder, where leaning takes it farther away and would fold the spine.
+  const stood = rig.spine.rotation.x;
+  const leanFor = (to) => {
+    leanToward(rig, 1, rig.root.localToWorld(target.copy(to)), 0.5);
+    const lean = rig.spine.rotation.x - stood;
+    rig.spine.rotation.x = stood;
+    return lean;
+  };
+  const toHandle = handle > 0 && tool < 1 ? leanFor(knob) : 0;
+  const toTongs = tool > 0 ? leanFor(free) : 0;
+  rig.spine.rotation.x = stood + toHandle * handle * (1 - tool) + toTongs * tool;
+  target.set(0.1, 0.15, 0.06).lerp(knob, handle).lerp(free, tool);
+  reachArm(rig, 1, rig.root.localToWorld(target));
   reach(rig, 0, prop, contacts.support);
 }
 

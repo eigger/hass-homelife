@@ -254,7 +254,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;
-    body.position.y = curled ? -0.03 : stretching ? -0.012 : perching ? -0.035 : 0;
+    // Climbing the tree it gathers itself low enough for its ears to pass under the top platform.
+    body.position.y = curled ? -0.03 : stretching ? -0.012 : perching ? -0.035 : treeStep === "climb" ? -0.048 : 0;
     // The body twists as the pet turns round; a stretch tips it nose down, back up.
     body.rotation.set(
       stretching ? 0.34 + (motion ? Math.sin(time * 1.8 + phase) * 0.03 : 0)
@@ -287,7 +288,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
         head.position.set(0, 0.17, 0.115);
         head.rotation.set(0.62 + (motion ? Math.sin(time * 4 + phase) * 0.12 : 0), 0, 0);
       } else if (climbing) {
-        head.position.set(0, 0.235, 0.075);
+        head.position.set(0, treeStep === "climb" ? 0.185 : 0.235, 0.075);
         head.rotation.set(-0.5, 0, 0);
       } else if (perching) {
         // Looking out over the room: the head turns slowly, held to one side with reduced motion.
