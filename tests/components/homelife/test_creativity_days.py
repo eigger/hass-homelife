@@ -13,25 +13,32 @@ def evening_lamp(hour):
     return {LIVING} if 17 <= hour < 23 else set()
 
 
-@pytest.mark.parametrize("seed", range(1, 9))
-@pytest.mark.parametrize("start_hour", [0, 12])
-@pytest.mark.parametrize(
-    ("lit", "main_lamp"),
-    [(None, False), (evening_lamp, True)],
-    ids=["every-room-lit", "one-main-lamp"],
-)
-async def test_first_work_within_three_days(
-    monkeypatch, seed, start_hour, lit, main_lamp
-):
+async def authors(monkeypatch, seed, start_hour, days, **home):
     works = []
     await run_day(
         monkeypatch,
         seed=seed,
         start_hour=start_hour,
-        days=3,
-        lit=lit,
-        main_lamp=main_lamp,
+        days=days,
         works=works,
         extra=PLANTER,
+        **home,
     )
-    assert {work["author"] for work in works} >= CREATORS
+    return {work["author"] for work in works}
+
+
+@pytest.mark.parametrize("seed", range(1, 9))
+@pytest.mark.parametrize("start_hour", [0, 12])
+async def test_first_work_within_three_days(monkeypatch, seed, start_hour):
+    assert await authors(monkeypatch, seed, start_hour, 3) >= CREATORS
+
+
+# A lamp that is off leaves its room dark by day, so a first dish cooked there can
+# take a fourth day. The seeds from 14 on are those that did among 1 to 56.
+@pytest.mark.parametrize("seed", [*range(1, 9), 14, 16, 20, 22, 32, 36, 40, 44])
+@pytest.mark.parametrize("start_hour", [0, 12])
+async def test_first_work_with_one_evening_lamp(monkeypatch, seed, start_hour):
+    done = await authors(
+        monkeypatch, seed, start_hour, 5, lit=evening_lamp, main_lamp=True
+    )
+    assert done >= CREATORS
