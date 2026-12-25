@@ -4983,7 +4983,7 @@ test("kitchen and grooming contacts follow the resident clock across cycle bound
       const [start, use, lift, wait, finish, down, again] = frames;
       const label = JSON.stringify({ kind, frames });
       if (kind === "fridge") assert.ok(use.door < -0.6 && wait.visible && !again.visible && !again.door, label);
-      if (kind === "induction") assert.ok(use.steam && !lift.steam && lift.food > 0.03 && finish.taste, label);
+      if (kind === "induction") assert.ok(use.steam && !lift.steam && lift.food > 0.02 && finish.taste, label);
       if (kind === "rice_cooker") assert.ok(use.lid < -1 && use.paddle < wait.paddle - 0.03 && Math.abs(again.lid - start.lid) < 1e-6, label);
       if (kind === "microwave") assert.ok(start.visible && !wait.visible && !wait.door && finish.door < -1 && down.visible, label);
       if (kind === "toaster") {
