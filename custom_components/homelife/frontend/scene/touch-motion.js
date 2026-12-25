@@ -134,8 +134,29 @@ function refill(rig, contacts, station, t, moving) {
   lookAt(rig, tip, 0.8);
 }
 
+// While a finger is in the soil the watering can stands on the floor, the other hand on its handle
+// (bottom 0.045 under the can's middle, the handle's ring above it). It is put down, not dropped there.
+const SOIL_CAN = [-0.11, 0.045, 0.06], SOIL_HANDLE = [0, 0.082, 0];
+function soilCan(rig, moving, time) {
+  const can = rig.prop, state = can.userData;
+  if (!(Math.abs(time - state.heldAt) < 0.3)) state.downFrom = time;
+  state.heldAt = time;
+  const down = moving ? ramp(time - state.downFrom, 0, 0.7) : 1;
+  restHand(rig, 0, from);
+  if (can.parent !== rig.root) attachProp(rig, can);
+  can.visible = true;
+  can.rotation.set(0, 0, 0);
+  can.position.copy(from).sub(grip.fromArray(SOIL_HANDLE)).lerp(aim.fromArray(SOIL_CAN), down);
+  touch(rig, 0, aim.copy(can.position).add(grip), 1, 0);
+}
+
 // Returns false when the activity is none of these or the station does not offer it.
 export function poseTouch(rig, activity, station, moving, time, phase) {
+  if (activity === "check_soil" && rig.spine && rig.hands?.[1] && rig.prop) {
+    rig.root.updateWorldMatrix(true, false);
+    soilCan(rig, moving, time);
+    return true;
+  }
   const contacts = station?.userData?.contacts;
   if (!rig.spine || !rig.hands?.[1] || !contacts || !station.updateWorldMatrix) return false;
   const t = moving ? workTime(time, phase) : 2.5;

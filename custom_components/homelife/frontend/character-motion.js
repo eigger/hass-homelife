@@ -408,7 +408,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     for (const eye of rig.eyes ?? []) eye.mesh.scale.y = 0.2 * (eye.baseScaleY ?? 1);
   }
   // What moves under the hands (MOT-11); arriving, the hands are not on it yet.
-  if (articulated && station && !arriving) poseTouch(rig, activity, station, motion, time, phase);
+  if (articulated && (station || activity === "check_soil") && !arriving) poseTouch(rig, activity, station, motion, time, phase);
   if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
     const eating = live && !greeting && !arriving;
