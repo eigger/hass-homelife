@@ -124,7 +124,14 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index }, ctx = null, inPlace = true) {
+// "Checking the kitchen" (cooking with nothing on the stove, MOT-11): into the fridge when one
+// stands there, else with an empty bowl. At the counter's hob it is cooking.
+export function browsingAs(member, kind) {
+  if (member.activity !== "cook" || member.meal_kind || kind === "kitchen_counter" || PET_KINDS.has(member.kind)) return null;
+  return kind === "fridge" ? "peek_fridge" : "browse_kitchen";
+}
+
+export function addChoreProp(group, { activity, id, browse = false, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -157,11 +164,18 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   } else if (activity === "take_memo") {
     // The note taken off the board: plain paper, no writing.
     part(new THREE.BoxGeometry(0.058, 0.062, 0.004), "#ffe27a", 0, 0, 0);
-  } else if (activity === "peek_fridge" && rig.spine) {
+  } else if (activity === "peek_fridge") {
     part(new THREE.SphereGeometry(0.032, 12, 8), "#e66946", 0, 0, 0);
     part(new THREE.BoxGeometry(0.024, 0.012, 0.014), "#64963b", 0.007, 0.031, 0);
     prop.userData.contacts = { fruitGrip: [0, -0.018, -0.022] };
+    prop.userData.browse = browse;
     prop.visible = false;
+  } else if (activity === "browse_kitchen") {
+    // Nowhere to cook or to look into: an empty bowl and something small to put in it.
+    part(new THREE.CylinderGeometry(0.05, 0.034, 0.03, 16, 1, true), "#f4efe6", 0, 0, 0).material.side = THREE.DoubleSide;
+    part(new THREE.CylinderGeometry(0.034, 0.034, 0.006, 16), "#e9e2d4", 0, -0.013, 0);
+    part(new THREE.SphereGeometry(0.019, 10, 8), "#e66946", 0.008, 0.003, 0);
+    part(new THREE.BoxGeometry(0.014, 0.008, 0.01), "#64963b", 0.012, 0.023, 0);
   } else if (activity === "shared_clear") {
     // The board game has its own pieces and box (board-game.js).
     if (rig.spine && furnitureKind === "board_game") return;
@@ -257,6 +271,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.087, 0.02, 0.052), "#8f6338", 0, 0.068, 0);
     part(new THREE.BoxGeometry(0.05, 0.04, 0.004), "#f3e9d6", 0, 0.005, 0.027);
   } else if (activity === "cook" || activity === "snack") {
+    // A snack, or what was cooked: browsing has its own things above.
     const cooking = activity === "cook";
     part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
       cooking ? "#cf6046" : "#f8ede2", 0, 0, 0);
@@ -305,7 +320,8 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
       };
     }
   }
-  if (activity === "cook" && (!mealKind || mealKind === "induction")) {
+  // Steam rises only off the pan.
+  if (activity === "cook" && prop.userData.dish === "induction") {
     const steam = new THREE.Group();
     const mist = new THREE.MeshBasicMaterial({ color: "#fffaf0", transparent: true, opacity: 0.65, depthWrite: false });
     const puff = new THREE.SphereGeometry(0.015, 8, 6);
@@ -1052,9 +1068,10 @@ export class SceneCharacterMethods {
       const validLeisure = Boolean(held && furnitureId);
       const householdStep = validLeisure ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
+      const browsing = browsingAs(member, member.furniture_kind === "kitchen_counter" || route ? member.furniture_kind : null);
       const choreMember = householdStep && householdStep !== "music"
         ? { ...member, activity: ["take_tool", "clean_floor", "return_tool"].includes(householdStep)
-          ? "sweep" : `household_${householdStep}` } : member;
+          ? "sweep" : `household_${householdStep}` } : browsing ? { ...member, activity: browsing, browse: true } : member;
       if (member.activity === "create" && validLeisure) {
         equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
       }
@@ -1131,7 +1148,7 @@ export class SceneCharacterMethods {
       const waiting = member.activity === "toilet" && !validLeisure;
       // A palm on the boards is for one who sits there; with no room to sit one just stands.
       const standing = member.activity === "warm_floor" && !(floorSit && route) && !PET_KINDS.has(member.kind);
-      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : member.activity);
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : browsing ?? member.activity);
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;

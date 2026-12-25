@@ -66,7 +66,7 @@ const optionsOf = (key) => {
 test("the pose table covers every activity pose and holds only data", () => {
   const expected = ["computer:type", "computer:game", "computer:video", "coffee:brew", "coffee:sip",
     "wash:hands", "wash:face", "wash:teeth", "wash:dry", "refill_bowl", "vacuum_help", "household_hang",
-    "cook", "peek_fridge", "water_plant",
+    "cook", "browse_kitchen", "peek_fridge", "water_plant",
     // MOT-04
     "mirror:brush", "mirror:turn", "mirror:straighten", "refill_water", "empty_tank", "watch_machine", "device_start", "cooking_done", "await_finish", "wait_cooking", "smell_coffee", "enjoy_mist", "dance_together", "watch_cover", "music_nod", "watch_game",
     "household_choose_outfit", "household_fold", "household_load", "household_store", "household_collect",

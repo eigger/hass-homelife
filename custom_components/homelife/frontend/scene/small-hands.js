@@ -3,6 +3,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { HEAD_FITS } from "./party.js";
 import { DISH_ACTIVITIES, dishPlan, moveMachine, placePlate } from "./dish-motion.js";
+import { pulse } from "./work-motion.js";
 
 const point = new THREE.Vector3(), mid = new THREE.Vector3(), way = new THREE.Vector3();
 // A nub hangs this far below its pivot (projects.js).
@@ -58,6 +59,7 @@ function between(rig) {
 const wave = (t, rate) => Math.sin(t * rate);
 
 const target = new THREE.Vector3(), knob = new THREE.Vector3(), front = new THREE.Vector3();
+const inside = new THREE.Vector3(), rest = new THREE.Vector3();
 
 // Moves the whole small body toward what it works on, as far as `hold` short of it. Writes nothing
 // back to the plan: the shift is undone before the next one (characters.js reads `rig.workShift`).
@@ -67,6 +69,54 @@ export function shiftBody(rig, x, z) {
   rig.root.position.z += z - was.z;
   was.x = x;
   was.z = z;
+}
+
+// Up to `target` (in the resident's frame, before any step), stopping short by the reach of the
+// hands. Sets `knob` to where it then is, and `way` to the step taken.
+function comeUp(rig, weight) {
+  const distance = Math.hypot(target.x, target.z), hold = rig.handReach ? 0.12 : 0.17;
+  const step = Math.max(0, distance - hold) * weight;
+  front.set(target.x / (distance || 1) * step, 0, target.z / (distance || 1) * step);
+  knob.copy(target).sub(front);
+  front.multiplyScalar(rig.root.scale.x).applyQuaternion(rig.root.quaternion);
+  shiftBody(rig, front.x, front.z);
+  // Things stay where they are in the room while the body moves to them.
+  way.copy(front).applyQuaternion(rig.root.quaternion.clone().invert()).divideScalar(rig.root.scale.x);
+}
+
+// Both of the small one's hands about `at`, `wide` apart.
+function cradle(rig, at, wide) {
+  if (rig.handReach) {
+    for (let i = 0; i < 2; i++) aim(rig, i, at.x + (i ? wide : -wide), at.y, at.z);
+  } else {
+    nubs(rig).forEach((hand, i) => place(hand, point.set(at.x + (i ? wide : -wide), at.y, at.z)));
+  }
+}
+
+// Looking through the fridge (MOT-11): the door opens, something comes out, is looked over and
+// goes back, and the door shuts.
+function lookInFridge(rig, fridge, t) {
+  const open = pulse(t, 0.3, 1.45, 4.6, 5.7), take = pulse(t, 2.2, 3, 3.7, 4.4);
+  fridge.door.rotation.y = -0.81 * open;
+  if (rig.head) rig.head.rotation.x = 0.1 * open;
+  fridge.door.updateWorldMatrix(true, false);
+  shiftBody(rig, 0, 0);
+  rig.root.updateWorldMatrix(true, false);
+  rig.root.worldToLocal(fridge.door.localToWorld(inside.fromArray(fridge.inside)));
+  rig.root.worldToLocal(fridge.door.localToWorld(target.fromArray(fridge.handle)));
+  const atHandle = pulse(t, 0, 0.4, 1.3, 1.9) + pulse(t, 4.4, 4.7, 5.6, 6);
+  target.lerp(inside, 1 - atHandle);
+  const busy = pulse(t, 0, 0.5, 5.5, 6);
+  comeUp(rig, busy);
+  const fruit = rig.prop;
+  fruit.visible = t > 1.5 && t < 5.2;
+  fruit.position.set(0, rig.handReach ? 0.18 : 0.12, rig.handReach ? 0.11 : 0.18).add(way).lerp(inside, 1 - take);
+  fruit.position.y += 0.03 * Math.sin(Math.PI * take);
+  fruit.position.sub(way);
+  const hands = pulse(t, 1.6, 2.2, 4.4, 4.7);
+  point.copy(fruit.position).lerp(knob, atHandle);
+  rest.set(0, rig.handReach ? 0.15 : 0.11, 0.09).lerp(point, Math.max(atHandle, hands));
+  cradle(rig, rest, rig.handReach ? 0.04 : 0.05);
 }
 
 // The dishwasher for the small ones: the door opens, they come up to it with a plate in their hands.
@@ -93,15 +143,7 @@ function dishwasher(rig, machine, unloading, t, round) {
     rig.root.worldToLocal(part.localToWorld(target.fromArray(at)));
     weight = Math.min(1, plan[name]);
   }
-  // Up to it, stopping short by the reach of the hands.
-  const distance = Math.hypot(target.x, target.z), hold = robot ? 0.12 : 0.17;
-  const step = Math.max(0, distance - hold) * weight;
-  front.set(target.x / (distance || 1) * step, 0, target.z / (distance || 1) * step);
-  knob.copy(target).sub(front);
-  front.multiplyScalar(rig.root.scale.x).applyQuaternion(rig.root.quaternion);
-  shiftBody(rig, front.x, front.z);
-  // The plate and the crate stay where they are in the room while the body moves to them.
-  way.copy(front).applyQuaternion(rig.root.quaternion.clone().invert()).divideScalar(rig.root.scale.x);
+  comeUp(rig, weight);
   rig.prop.position.set(-way.x, 0, -way.z);
   rig.prop.rotation.set(0, 0, 0);
   if (plan.u >= 0) knob.copy(parts.plate.position).add(rig.prop.position);
@@ -141,6 +183,20 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
     return true;
   }
   if (rig.workShift) shiftBody(rig, 0, 0);
+  const fridge = activity === "peek_fridge" ? station?.userData?.contacts?.fridge : null;
+  if (fridge && !walking) {
+    station.userData.working = true;
+    lookInFridge(rig, fridge, moving ? (((time + phase) % 6) + 6) % 6 : 3.4);
+    return true;
+  }
+  if (activity === "browse_kitchen" && prop && !walking) {
+    // An empty bowl with something small in it, turned over while one thinks.
+    prop.visible = true;
+    prop.position.set(0, robot ? 0.14 : 0.085, robot ? 0.12 : 0.205);
+    prop.rotation.set(0, moving ? 0.5 * Math.sin(t * 0.7) : 0, 0);
+    cradle(rig, rest.copy(prop.position), 0.055);
+    return true;
+  }
   if (robot) {
     if (!prop?.visible) return false;
     if (activity === "wash_dishes") {

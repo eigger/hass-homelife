@@ -301,6 +301,15 @@ export const POSES = {
   // The dish stays where the older motion puts it (propShift is added to that), turned so a pan's
   // handle points to the right hand instead of into the chest, and its toss tips it less (propTip).
   // The right hand holds the handle end (the near rim for dishes without one), the left the far side.
+  // Nothing on the stove yet (MOT-11): a bowl in both hands, turned over while one looks about.
+  browse_kitchen: {
+    device: "wonder",
+    pose: pose([0.08, 0, 0], [0.03, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.9, -0.9]),
+    prop: { hand: null, offset: [0, 0.165, 0.1] },
+    reach: [{ hand: 1, on: "prop", at: [0.052, 0, 0] }, { hand: 0, on: "prop", at: [-0.052, 0, 0] }],
+    cycle: { beats: [["ponder", 2.2], ["watch", 1.8], ["hold", 1]] },
+    simple: simple(null, both(-0.9), both(0.2), { prop: { at: [0, 0.165, 0.1] } }),
+  },
   cook: {
     pose: pose([0.04, 0, 0], [0.02, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.4, -0.4]),
     propShift: [0, 0, 0],

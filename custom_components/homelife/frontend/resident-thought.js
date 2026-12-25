@@ -33,6 +33,8 @@ export function residentActivityKey(member, renderer = null) {
   if (member?.pet_step) return `act_pet_${member.pet_step}`;
   if (member?.pet_care_step) return `act_pet_care_${member.pet_care_step}`;
   if (member?.furniture_kind === "dog_cushion") return "act_dog_cushion";
+  // At the counter's hob it is cooking; elsewhere one is only looking about the kitchen.
+  if (member?.activity === "cook" && !member.meal_kind && member.furniture_kind === "kitchen_counter") return "act_cook_hob";
   if (member?.meal_kind && member.kimchi) return "act_meal_kimchi";
   if (member?.meal_kind) return member.activity === "snack" ? "act_meal_eat" : `act_meal_${member.meal_kind}`;
   if (member?.shared_step) return `act_${sharedKey(member)}`;

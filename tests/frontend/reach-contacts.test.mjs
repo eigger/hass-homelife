@@ -5,13 +5,14 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { residentActivityKey } from "../../custom_components/homelife/frontend/resident-thought.js";
 import { headFit } from "../../custom_components/homelife/frontend/scene/party.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
 const FRAME = 1 / 30;
 const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
 // The sizes a newly placed piece has (apartment.py).
-const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10], dishwasher: [20, 20] };
+const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10], dishwasher: [20, 20], fridge: [16, 16], dining_table: [30, 22], kitchen_counter: [30, 14] };
 
 // The server stands users south of the piece.
 function use(kind, member, rotation = 0) {
@@ -208,4 +209,44 @@ test("the dishwasher's door opens for everyone and no plate passes through it", 
       }
     }
   }
+});
+
+const dishes = (rig) => {
+  const found = [];
+  rig.prop?.traverse((node) => { if (node.isMesh && node.material.color?.getHexString() === "cf6046") found.push(node); });
+  return found;
+};
+
+test("looking about the kitchen has no cooked dish or steam, and the fridge is really looked into", () => {
+  for (const kind of ["person_casual", "person_cozy", "mori", "robot"]) {
+    for (const piece of ["fridge", "dining_table"]) {
+      const scene = use(piece, { kind, activity: "cook" }, 0);
+      const name = `${kind} at the ${piece}`;
+      let widest = 0;
+      cycle(scene, () => {
+        assert.equal(dishes(scene.rig).length, 0, `${name}: a dish of food`);
+        assert.ok(!scene.rig.prop.userData.steam, `${name}: steam`);
+        const door = scene.piece.userData.contacts?.fridge?.door;
+        if (door) widest = Math.max(widest, -door.rotation.y);
+      });
+      if (piece === "fridge") assert.ok(widest > 0.7, `${name}: the door opened ${widest.toFixed(2)}`);
+      else assert.ok(scene.rig.prop.visible, `${name}: a bowl in the hands`);
+    }
+    // Only the pan on the hob steams.
+    const hob = use("kitchen_counter", { kind, activity: "cook" });
+    assert.ok(hob.rig.prop.userData.steam, `${kind}: steam over the pan`);
+  }
+  // The bowl stays under Mori's eyes and mouth.
+  const mori = use("dining_table", { kind: "mori", activity: "cook" });
+  cycle(mori, () => {
+    const top = new THREE.Box3().setFromObject(mori.rig.prop).max.y;
+    const lowest = Math.min(...mori.rig.eyes.map((eye) => at(eye.mesh).y));
+    assert.ok(top < lowest, `the bowl reaches ${top.toFixed(3)}, the eyes are at ${lowest.toFixed(3)}`);
+  });
+});
+
+test("cooking is called cooking only at the counter's hob", () => {
+  const label = (furniture_kind) => residentActivityKey({ activity: "cook", furniture_kind });
+  assert.equal(label("kitchen_counter"), "act_cook_hob");
+  for (const kind of ["fridge", "dining_table", undefined]) assert.equal(label(kind), "act_cook");
 });

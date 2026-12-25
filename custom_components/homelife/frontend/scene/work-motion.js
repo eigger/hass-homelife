@@ -322,7 +322,9 @@ function toastBread(rig, furniture, toaster, toast, t) {
 
 function peek(rig, fridge, t) {
   const open = pulse(t, 0.3, 1.45, 4.5, 5.7);
-  const take = ramp(t, 2.55, 3.65);
+  // Only looking (MOT-11): what was taken out goes back before the door shuts.
+  const browse = rig.prop.userData.browse;
+  const take = browse ? pulse(t, 2.55, 3.45, 3.6, 4.5) : ramp(t, 2.55, 3.65);
   fridge.door.rotation.y = -0.81 * open;
   rig.head.rotation.set(0.09 + 0.2 * open, -(rig.workTurn ?? 0) * open, 0);
   const handle = local(rig, fridge.door, fridge.handle);
@@ -333,12 +335,13 @@ function peek(rig, fridge, t) {
   leanToward(rig, 0, target, 0.19);
   reachArm(rig, 0, target);
   const fruit = rig.prop;
-  fruit.visible = t > 1.35 && t < 5.96;
-  fruit.scale.setScalar(pulse(t, 1.35, 1.65, 5.7, 5.96));
+  // On its shelf it is there until the door has all but shut.
+  fruit.visible = t > 1.35 && t < (browse ? 5.4 : 5.96);
+  fruit.scale.setScalar(browse ? 1 : pulse(t, 1.35, 1.65, 5.7, 5.96));
   fruit.position.set(0.088, 0.196, 0.094).lerp(local(rig, fridge.door, fridge.inside), 1 - take);
   fruit.position.y += 0.035 * Math.sin(Math.PI * take);
   target.set(0.08, 0.157, 0.036).lerp(local(rig, fruit, fruit.userData.contacts.fruitGrip),
-    pulse(t, 1.65, 2.55, 5.72, 6));
+    browse ? pulse(t, 1.65, 2.55, 4.5, 5.1) : pulse(t, 1.65, 2.55, 5.72, 6));
   reachArm(rig, 1, rig.root.localToWorld(target));
 }
 
