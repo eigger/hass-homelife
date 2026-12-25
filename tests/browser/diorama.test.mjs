@@ -11,11 +11,21 @@ assert.ok(shard >= 1 && shard <= shards, `BROWSER_SHARD ${process.env.BROWSER_SH
 let position = 0;
 const test = (name, run) => nodeTest(name, { skip: position++ % shards !== shard - 1 }, run);
 
+// Software rendering takes most of the time here. Tests that only look at poses, places and the
+// page itself draw one frame in twelve: every frame still moves the scene, and shaders still
+// compile and run. Tests that read pixels, picks or GPU counters use test() and draw them all.
+const wantsShots = Object.keys(process.env).some((key) => /(^|_)SHOTS?$/.test(key));
+let drawEvery = 1;
+const poseTest = (name, run) => test(name, async () => {
+  drawEvery = wantsShots ? 1 : 12;
+  try { await run(); } finally { drawEvery = 1; }
+});
+
 const root = resolve("custom_components/homelife/frontend");
 const fixture = await readFile("tests/browser/fixture.html");
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
-  if (path === "/") { res.writeHead(200, {"content-type":"text/html"}); res.end(fixture); return; }
+  if (path === "/") { res.writeHead(200, {"content-type":"text/html"}); res.end(`${fixture}`.replace("__DRAW_EVERY__", drawEvery)); return; }
   const file = resolve(root, `.${path}`);
   if (!file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
   try {
@@ -273,7 +283,7 @@ test("Mori's projects follow the desk and clear on handover and completion", asy
   }
 });
 
-test("a resident walks to an off-center window and faces it", async () => {
+poseTest("a resident walks to an off-center window and faces it", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -304,7 +314,7 @@ test("a resident walks to an off-center window and faces it", async () => {
   }
 });
 
-test("a resident's pose cross-fades between washbasin steps instead of snapping", async () => {
+poseTest("a resident's pose cross-fades between washbasin steps instead of snapping", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -381,7 +391,7 @@ test("a resident's pose cross-fades between washbasin steps instead of snapping"
   }
 });
 
-test("a person refilling a pet bowl crouches, reaches toward it and holds the bag in hand", async () => {
+poseTest("a person refilling a pet bowl crouches, reaches toward it and holds the bag in hand", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -449,7 +459,7 @@ test("a person refilling a pet bowl crouches, reaches toward it and holds the ba
   }
 });
 
-test("a resident cooling off sits on the sofa and raises a hand", async () => {
+poseTest("a resident cooling off sits on the sofa and raises a hand", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -1073,7 +1083,7 @@ test("real Chromium renders procedural furniture, preserves edit selects, uses c
   }
 });
 
-test("a resident walks out into the yard, and the editor offers only what may stand there", async () => {
+poseTest("a resident walks out into the yard, and the editor offers only what may stand there", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -1159,7 +1169,7 @@ test("a resident walks out into the yard, and the editor offers only what may st
   }
 });
 
-test("yard pieces are used outdoors, show rain and snow, and the list says where they go", async () => {
+poseTest("yard pieces are used outdoors, show rain and snow, and the list says where they go", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -1242,7 +1252,7 @@ test("yard pieces are used outdoors, show rain and snow, and the list says where
   }
 });
 
-test("a yard planter is gardened as a project, and the soil of a real one is checked from its front", async () => {
+poseTest("a yard planter is gardened as a project, and the soil of a real one is checked from its front", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2442,7 +2452,7 @@ test("object add catalog and placement exclude editing controls", async () => {
   }
 });
 
-test("a robot vacuum leaves its dock while the bound vacuum cleans and returns when it docks", async () => {
+poseTest("a robot vacuum leaves its dock while the bound vacuum cleans and returns when it docks", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2528,7 +2538,7 @@ test("a robot vacuum leaves its dock while the bound vacuum cleans and returns w
   }
 });
 
-test("a dog follows a cleaning robot vacuum and a cat keeps away from it between server updates", async () => {
+poseTest("a dog follows a cleaning robot vacuum and a cat keeps away from it between server updates", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2594,7 +2604,7 @@ test("a dog follows a cleaning robot vacuum and a cat keeps away from it between
   }
 });
 
-test("the panel and card place residents at their leisure objects and release them on removal", async () => {
+poseTest("the panel and card place residents at their leisure objects and release them on removal", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2839,7 +2849,7 @@ test("the panel and card place residents at their leisure objects and release th
   }
 });
 
-test("friends share the booth, a film, darts, a puzzle and karaoke on panel and card", async () => {
+poseTest("friends share the booth, a film, darts, a puzzle and karaoke on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2911,7 +2921,7 @@ test("friends share the booth, a film, darts, a puzzle and karaoke on panel and 
   }
 });
 
-test("shared tables and console games use separate seats on panel and card", async () => {
+poseTest("shared tables and console games use separate seats on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -2978,7 +2988,7 @@ test("shared tables and console games use separate seats on panel and card", asy
   }
 });
 
-test("kimjang shows its props and pair on panel and card and clears them away", async () => {
+poseTest("kimjang shows its props and pair on panel and card and clears them away", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3035,7 +3045,7 @@ test("kimjang shows its props and pair on panel and card and clears them away", 
   }
 });
 
-test("the pyeongsang shows its props and nap on panel and card and clears them away", async () => {
+poseTest("the pyeongsang shows its props and nap on panel and card and clears them away", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3094,7 +3104,7 @@ test("the pyeongsang shows its props and nap on panel and card and clears them a
   }
 });
 
-test("the holidays show hanbok, the bow and the table on panel and card and end in everyday clothes", async () => {
+poseTest("the holidays show hanbok, the bow and the table on panel and card and end in everyday clothes", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3140,7 +3150,7 @@ test("the holidays show hanbok, the bow and the table on panel and card and end 
   }
 });
 
-test("a jar is opened, left open and covered again without building the room anew, also without motion", async () => {
+poseTest("a jar is opened, left open and covered again without building the room anew, also without motion", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3201,7 +3211,7 @@ test("a jar is opened, left open and covered again without building the room ane
   }
 });
 
-test("stew and pork are cooked, shared and cleared away at the floor table, also alone and without motion", async () => {
+poseTest("stew and pork are cooked, shared and cleared away at the floor table, also alone and without motion", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3255,7 +3265,7 @@ test("stew and pork are cooked, shared and cleared away at the floor table, also
   }
 });
 
-test("birthday soup and a first birthday are celebrated, also alone and without motion", async () => {
+poseTest("birthday soup and a first birthday are celebrated, also alone and without motion", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3363,7 +3373,7 @@ async function seasonalDay({ kind, size, day, check, furniture = {} }) {
   }
 }
 
-test("the birthday cake is lit, blown out and eaten on panel and card, also alone", async () => {
+poseTest("the birthday cake is lit, blown out and eaten on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "dol_table", size: [40, 34],
     day: [["cake_wait", "cake_light"], ["cake_blow", "cake_sing"], ["cake_eat", "cake_eat"], ["cake_wipe", "cake_clear"], null, ["cake_light"], ["cake_blow"], ["cake_eat"], ["cake_clear"]],
@@ -3379,7 +3389,7 @@ test("the birthday cake is lit, blown out and eaten on panel and card, also alon
   });
 });
 
-test("the tree is trimmed and lit on panel and card, and stays as the server says", async () => {
+poseTest("the tree is trimmed and lit on panel and card, and stays as the server says", async () => {
   await seasonalDay({
     kind: "christmas_tree", size: [34, 30], furniture: { trimmed: false },
     day: [null, ["tree_hang", "tree_pass"], ["tree_pass", "tree_hang"], ["tree_star", "tree_cheer"], ["tree_light", "tree_admire"], { steps: null, extra: { trimmed: true } }, ["tree_hang"], ["tree_star"], ["tree_light"]],
@@ -3395,7 +3405,7 @@ test("the tree is trimmed and lit on panel and card, and stays as the server say
   });
 });
 
-test("Christmas presents are swapped, opened and hugged on panel and card", async () => {
+poseTest("Christmas presents are swapped, opened and hugged on panel and card", async () => {
   await seasonalDay({
     kind: "gift_boxes", size: [40, 30],
     day: [["gift_give", "gift_give"], ["gift_open", "gift_open"], ["gift_show", "gift_clap"], ["gift_hug", "gift_tidy"], null],
@@ -3408,7 +3418,7 @@ test("Christmas presents are swapped, opened and hugged on panel and card", asyn
   });
 });
 
-test("the warm floor is shared and packed up on panel and card", async () => {
+poseTest("the warm floor is shared and packed up on panel and card", async () => {
   await seasonalDay({
     kind: "ondol_nook", size: [40, 30],
     day: [["ondol_tuck", "ondol_tuck"], ["ondol_peel", "ondol_peel"], ["ondol_feed", "ondol_taste"], ["ondol_doze", "ondol_warm"], ["ondol_fold", "ondol_gather"], null],
@@ -3420,7 +3430,7 @@ test("the warm floor is shared and packed up on panel and card", async () => {
   });
 });
 
-test("the fire is lit, watched and goes down on panel and card, also alone", async () => {
+poseTest("the fire is lit, watched and goes down on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "fireplace", size: [40, 32],
     day: [null, ["fire_light", "fire_wait"], ["fire_gaze", "fire_gaze"], ["fire_gaze", "fire_warm"], ["fire_bank", "fire_drowse"], null, ["fire_light"], ["fire_gaze"], ["fire_warm"], ["fire_bank"]],
@@ -3432,7 +3442,7 @@ test("the fire is lit, watched and goes down on panel and card, also alone", asy
   });
 });
 
-test("the azaleas are looked at, smelled and watered on panel and card, also alone", async () => {
+poseTest("the azaleas are looked at, smelled and watered on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "azalea_pot", size: [34, 28],
     day: [["azalea_look", "azalea_look"], ["azalea_smell", "azalea_point"], ["azalea_water", "azalea_admire"], null, ["azalea_look"], ["azalea_smell"], ["azalea_water"]],
@@ -3441,7 +3451,7 @@ test("the azaleas are looked at, smelled and watered on panel and card, also alo
   });
 });
 
-test("one naps in the hammock while a friend pushes on panel and card, also alone", async () => {
+poseTest("one naps in the hammock while a friend pushes on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "hammock", size: [46, 28],
     day: [["hammock_sway", "hammock_push"], ["hammock_nap", "hammock_push"], ["hammock_nap", "hammock_hum"], ["hammock_stretch", "hammock_greet"], null, ["hammock_sway"], ["hammock_nap"], ["hammock_stretch"]],
@@ -3452,7 +3462,7 @@ test("one naps in the hammock while a friend pushes on panel and card, also alon
   });
 });
 
-test("the lantern is lit, shadows are made and the tent is packed up on panel and card, also alone", async () => {
+poseTest("the lantern is lit, shadows are made and the tent is packed up on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "play_tent", size: [40, 34],
     day: [["camp_lamp", "camp_unroll"], ["camp_shadow", "camp_guess"], ["camp_cocoa", "camp_cocoa"], ["camp_dim", "camp_roll"], null, ["camp_lamp"], ["camp_shadow"], ["camp_cocoa"], ["camp_dim"]],
@@ -3465,7 +3475,7 @@ test("the lantern is lit, shadows are made and the tent is packed up on panel an
   });
 });
 
-test("a photo is looked at, taken up and wiped on panel and card, also alone", async () => {
+poseTest("a photo is looked at, taken up and wiped on panel and card, also alone", async () => {
   await seasonalDay({
     kind: "photo_frame", size: [28, 26],
     day: [null, ["frame_look", "frame_look"], ["frame_hold", "frame_listen"], ["frame_return", "frame_smile"], null, ["frame_look"], ["frame_hold"], ["frame_return"]],
@@ -3475,7 +3485,7 @@ test("a photo is looked at, taken up and wiped on panel and card, also alone", a
   });
 });
 
-test("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {
+poseTest("a game of yut is thrown, moved, won and packed up in hanbok on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3520,7 +3530,7 @@ test("a game of yut is thrown, moved, won and packed up in hanbok on panel and c
   }
 });
 
-test("event props are laid out, used, never picked and put away on panel and card", async () => {
+poseTest("event props are laid out, used, never picked and put away on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -3556,7 +3566,7 @@ test("event props are laid out, used, never picked and put away on panel and car
   }
 });
 
-test("Mori notices the viewer on the sofa before a separate local selection", async () => {
+poseTest("Mori notices the viewer on the sofa before a separate local selection", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4283,7 +4293,7 @@ test("two screens share sightings and feathers but keep selection local", async 
   }
 });
 
-test("kitchen stations, carried meals and water on panel and card", async () => {
+poseTest("kitchen stations, carried meals and water on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4504,7 +4514,7 @@ test("live ball drag captures the gesture and only releases on open floor", asyn
   }
 });
 
-test("adjacent purifier and fridge drinkers have distinct floor space on panel and card", async () => {
+poseTest("adjacent purifier and fridge drinkers have distinct floor space on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4684,7 +4694,7 @@ test("wall fixture placement snaps the preview and saved model to the same wall"
   }
 });
 
-test("reading, TV, computer, sofa and sleep follow the resident clock", async () => {
+poseTest("reading, TV, computer, sofa and sleep follow the resident clock", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4801,7 +4811,7 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
   }
 });
 
-test("appliances open for the hands, stay shut while they run and are watched", async () => {
+poseTest("appliances open for the hands, stay shut while they run and are watched", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4855,7 +4865,7 @@ test("appliances open for the hands, stay shut while they run and are watched", 
   }
 });
 
-test("mailbox, battery drawer and wardrobe open for the hands, and the tank and basket are used", async () => {
+poseTest("mailbox, battery drawer and wardrobe open for the hands, and the tank and basket are used", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -4925,7 +4935,7 @@ test("mailbox, battery drawer and wardrobe open for the hands, and the tank and 
   }
 });
 
-test("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
+poseTest("kitchen and grooming contacts follow the resident clock across cycle boundaries", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5001,7 +5011,7 @@ test("kitchen and grooming contacts follow the resident clock across cycle bound
   }
 });
 
-test("chores, hobbies and parcels move the pieces and the furniture together", async () => {
+poseTest("chores, hobbies and parcels move the pieces and the furniture together", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5092,7 +5102,7 @@ test("chores, hobbies and parcels move the pieces and the furniture together", a
   }
 });
 
-test("partners, talk, pets and feelings reach the panel and the card", async () => {
+poseTest("partners, talk, pets and feelings reach the panel and the card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5205,7 +5215,7 @@ test("partners, talk, pets and feelings reach the panel and the card", async () 
   }
 });
 
-test("pets, the robot and Mori act out feelings, rest and the robot vacuum on panel and card", async () => {
+poseTest("pets, the robot and Mori act out feelings, rest and the robot vacuum on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5280,7 +5290,7 @@ test("pets, the robot and Mori act out feelings, rest and the robot vacuum on pa
   }
 });
 
-test("players think, steer the controller and put the game and the tea things away on panel and card", async () => {
+poseTest("players think, steer the controller and put the game and the tea things away on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5385,7 +5395,7 @@ test("players think, steer the controller and put the game and the tea things aw
   }
 });
 
-test("wall activities turn toward the camera without moving the working spot", async () => {
+poseTest("wall activities turn toward the camera without moving the working spot", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -5475,7 +5485,7 @@ test("wall activities turn toward the camera without moving the working spot", a
   }
 });
 
-test("panel and card show one activity icon on arrival and yield to selection, speech and reactions", async () => {
+poseTest("panel and card show one activity icon on arrival and yield to selection, speech and reactions", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -6945,7 +6955,7 @@ test("AST-06 loads 13 extended/hand-prop GLB models, reduces drawcalls, preserve
   }
 });
 
-test("a garden crop, the cooking and the homegrown meal show on panel and card", async () => {
+poseTest("a garden crop, the cooking and the homegrown meal show on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7034,7 +7044,7 @@ test("a garden crop, the cooking and the homegrown meal show on panel and card",
   }
 });
 
-test("a shared picture book, a present and a lesson show on the panel and card", async () => {
+poseTest("a shared picture book, a present and a lesson show on the panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7102,7 +7112,7 @@ test("a shared picture book, a present and a lesson show on the panel and card",
   }
 });
 
-test("blocked purifier and toilet show a sip or a wait, and a fresh basin view washes hands", async () => {
+poseTest("blocked purifier and toilet show a sip or a wait, and a fresh basin view washes hands", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7235,7 +7245,7 @@ test("appliance phases reach panel and card and unlocking requires confirmation"
   }
 });
 
-test("HA-05 welcome, HA-15 device transitions, pet poses and dancing on panel and card", async () => {
+poseTest("HA-05 welcome, HA-15 device transitions, pet poses and dancing on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7398,7 +7408,7 @@ test("monthly newsletter shows the collected range and links to works that remai
   }
 });
 
-test("panel and card follow a trip to the library", async () => {
+poseTest("panel and card follow a trip to the library", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7483,7 +7493,7 @@ test("panel and card follow a trip to the library", async () => {
 });
 
 // LIFE-11: a resident linked to a real person goes out and comes home with them.
-test("panel links a person and both screens follow them out and home", async () => {
+poseTest("panel links a person and both screens follow them out and home", async () => {
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7575,7 +7585,7 @@ test("panel links a person and both screens follow them out and home", async () 
   }
 });
 
-test("HA-06 safety notices mark the room on panel and card, and a resident steps back to point", async () => {
+poseTest("HA-06 safety notices mark the room on panel and card, and a resident steps back to point", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7639,7 +7649,7 @@ test("HA-06 safety notices mark the room on panel and card, and a resident steps
   }
 });
 
-test("HA-07 a dry plant wilts on panel and card, one person checks its soil, and it perks up", async () => {
+poseTest("HA-07 a dry plant wilts on panel and card, one person checks its soil, and it perks up", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7715,7 +7725,7 @@ test("HA-07 a dry plant wilts on panel and card, one person checks its soil, and
   }
 });
 
-test("HA-08 stuffy air: a resident fans one hand by the face and tugs at the collar on panel and card", async () => {
+poseTest("HA-08 stuffy air: a resident fans one hand by the face and tugs at the collar on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -7773,7 +7783,7 @@ test("HA-08 stuffy air: a resident fans one hand by the face and tugs at the col
   }
 });
 
-test("HA-10 quiet music and a game: a small nod on foot, and a seated watcher who clenches a fist", async () => {
+poseTest("HA-10 quiet music and a game: a small nod on foot, and a seated watcher who clenches a fist", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8031,7 +8041,7 @@ test("fine controls send once on release, follow HA, and never send what was can
   }
 });
 
-test("HA-11 the memo board hangs notes and one person takes one, on any of the four walls", async () => {
+poseTest("HA-11 the memo board hangs notes and one person takes one, on any of the four walls", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8115,7 +8125,7 @@ test("HA-11 the memo board hangs notes and one person takes one, on any of the f
   }
 });
 
-test("HA-12 the meter, panel and charger show their values, and a face comes to the dial on any wall", async () => {
+poseTest("HA-12 the meter, panel and charger show their values, and a face comes to the dial on any wall", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8255,7 +8265,7 @@ test("HA-12 the meter, panel and charger show their values, and a face comes to 
   }
 });
 
-test("people resting on a warm floor sit inside the room, apart and awake, on panel and card", async () => {
+poseTest("people resting on a warm floor sit inside the room, apart and awake, on panel and card", async () => {
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8366,7 +8376,7 @@ test("people resting on a warm floor sit inside the room, apart and awake, on pa
   }
 });
 
-test("HA-13 pets gather at a feeder that fed and a cat looks into its box, on panel and card", async () => {
+poseTest("HA-13 pets gather at a feeder that fed and a cat looks into its box, on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8463,7 +8473,7 @@ test("HA-13 pets gather at a feeder that fed and a cat looks into its box, on pa
   }
 });
 
-test("HA-14 a mower works the front lawn on panel and card, and a bath shows its water in one word", async () => {
+poseTest("HA-14 a mower works the front lawn on panel and card, and a bath shows its water in one word", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8560,7 +8570,7 @@ test("HA-14 a mower works the front lawn on panel and card, and a bath shows its
   }
 });
 
-test("STRAY-01 the stray cat visits the front lawn on panel and card", async () => {
+poseTest("STRAY-01 the stray cat visits the front lawn on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {
@@ -8644,7 +8654,7 @@ test("STRAY-01 the stray cat visits the front lawn on panel and card", async () 
   }
 });
 
-test("NEST-01 the nest outside a window and the first flight show on panel and card", async () => {
+poseTest("NEST-01 the nest outside a window and the first flight show on panel and card", async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   try {

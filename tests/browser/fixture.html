@@ -7,6 +7,28 @@
 <script type="module">
 import "/panel.js";
 import "/lovelace-card.js";
+// Skip most draws for tests that never look at the picture (poseTest). A skipped frame still
+// updates the world matrices, as WebGLRenderer.render would. Render targets are always drawn.
+const drawEvery = __DRAW_EVERY__;
+if (drawEvery > 1) {
+  const { Diorama3DRenderer } = await import("/diorama-scene.js");
+  const { render } = Diorama3DRenderer.prototype;
+  const thinned = new WeakSet();
+  Diorama3DRenderer.prototype.render = function (...args) {
+    const gl = this.renderer;
+    if (!thinned.has(gl)) {
+      thinned.add(gl);
+      const draw = gl.render;
+      let frame = 0;
+      gl.render = (scene, camera) => {
+        if (gl.getRenderTarget() || scene !== this.scene || frame++ % drawEvery === 0) return draw.call(gl, scene, camera);
+        scene.updateMatrixWorld();
+        if (camera.parent === null) camera.updateMatrixWorld();
+      };
+    }
+    return render.apply(this, args);
+  };
+}
 const state = {
   id: "home", season: "spring", onboarding: { state: "done", light_id: null }, traces: [],
   lamp: { id: "lamp", entity_id: null, name: null, state: "unavailable", room_id: "home" },
