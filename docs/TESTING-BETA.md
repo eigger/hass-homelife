@@ -2,9 +2,9 @@
 
 ## English
 
-`v0.1.7-beta.6` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
+`v0.1.7-beta.7` requires **Home Assistant 2026.9.3 or later**. Automated tests do not replace checking the integration in a running Home Assistant installation. These checks are a test plan, not a claim that a real installation has already been tested.
 
-1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.7-beta.6`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
+1. Back up your Home Assistant configuration and HomeLife data. In HACS, find HomeLife and select **Download** or **Redownload** from its menu. Under **Need a different version?**, select `v0.1.7-beta.7`, download it, and restart Home Assistant. See the [HACS version selection guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository). Keep the existing integration entry when upgrading.
 2. Open HomeLife's sidebar panel and dashboard card. Confirm that an existing home, residents, device links, and settings load; check Home Assistant logs and the browser console for errors. Restart Home Assistant and check that the saved home still opens.
 3. In **Edit**, place, rotate and save some of the new objects: thermometer, humidifier, fan or circulator, heater, electric blanket (on a bed or sofa), charging station, dryer, dishwasher, water purifier, doorbell, mailbox, wall calendar, alarm clock, umbrella stand, battery box and smart panel. Reopen the panel and check their placement. Avoid resetting an existing home to perform this test.
 4. Link the objects to your devices where you have them: an air purifier power switch, a dehumidifier or humidifier, floor heating or a heater, a washer, dryer or dishwasher status sensor, a fridge door sensor, a doorbell event, a mailbox sensor, a calendar, an alarm timestamp sensor and battery sensors. Check that the object shows the device's state, such as a thermometer reading, a status light or a door glow.
@@ -46,14 +46,15 @@
 39. Add a dashboard card with `view: top` and `climate: auto`. Check that each room with a real temperature or humidity sensor shows its values on a rug, that a room outside the comfort range changes colour, and that a fridge or outdoor sensor is not shown as the room. Open the same card on a phone and check that the numbers are readable and the view does not rotate.
 40. Set `controls: true` on the card and link a light you can see. Tap it and check that the real light changes and that the message appears after it does. Dragging and pinching must not switch anything, and a long press must open the Home Assistant details. With a lock or garage door linked, check that a tap asks first and that Cancel does nothing; confirm only when it is safe for the real door to open. Try this with touch on a phone or tablet.
 41. Attach a yard to a wall that has the front door. Check that the door becomes the way out, keeps its linked device, that residents use it, and that the step, stepping stones and mailbox show on the grass. A front door must also fit on an existing yard doorway. Enlarge a room or the yard up to 20 cells on a side, check on a phone too that the whole home is shown and moves smoothly, then set the size back.
+42. Watch residents and pets use furniture: getting on and off chairs, sofas and beds, cooking, washing up, looking into the fridge and folding laundry. Check that they do not pass through the piece, that feet do not slide, and that what they use stays in the hand. Indoors they clean with a cordless vacuum, in the bathroom and the yard with a brush; over a few dry days someone sweeps the yard now and then. On a phone, pinch the panel and a dashboard card and check that the view zooms as far as the fingers spread.
 
 Reactions depend on residents being in the same room at the right time, so some of them can be rare. Keep a record of what was actually observed, including steps that could not be reproduced.
 
 ## 한국어
 
-`v0.1.7-beta.6`는 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
+`v0.1.7-beta.7`는 **Home Assistant 2026.9.3 이상**에서 사용할 수 있습니다. 자동 테스트 통과와 실제 Home Assistant 설치 환경에서의 확인은 별개입니다. 아래 항목은 테스트 계획이며 실기기 확인이 이미 완료되었다는 뜻이 아닙니다.
 
-1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.7-beta.6` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
+1. Home Assistant 설정과 HomeLife 데이터를 백업합니다. HACS에서 HomeLife 메뉴의 **Download** 또는 **Redownload**를 누르고 **Need a different version?**에서 `v0.1.7-beta.7` 버전을 선택해 다운로드한 뒤 Home Assistant를 재시작합니다. [HACS 버전 선택 안내](https://www.hacs.xyz/docs/use/repositories/dashboard/#downloading-a-specific-version-of-a-repository)를 참고하세요. 업데이트할 때 기존 통합 항목은 유지합니다.
 2. HomeLife 사이드바와 대시보드 카드를 열어 기존 집, 주민, 기기 연결과 설정이 표시되는지 확인합니다. Home Assistant 로그와 브라우저 콘솔의 오류를 살펴보고 재시작 후에도 저장된 집이 열리는지 확인합니다.
 3. **편집**에서 새 오브제 일부를 배치하고 회전·저장합니다: 온도계, 가습기, 선풍기나 서큘레이터, 전기난로, 전기장판(침대나 소파 위), 충전 스테이션, 건조기, 식기세척기, 정수기, 초인종, 우편함, 벽걸이 달력, 알람시계, 우산꽂이, 배터리 보관함, 스마트홈 패널. 패널을 다시 열어 위치를 확인합니다. 테스트를 위해 기존 집을 초기화하지 않습니다.
 4. 가진 기기가 있으면 오브제에 연결합니다: 공기청정기 전원 스위치, 제습기나 가습기, 바닥 난방이나 난로, 세탁기·건조기·식기세척기 상태 센서, 냉장고 문 센서, 초인종 이벤트, 우편함 센서, 캘린더, 알람 시각 센서, 배터리 센서. 온도계 값, 상태등, 문 불빛처럼 오브제가 기기 상태를 보여 주는지 확인합니다.
@@ -95,5 +96,6 @@ Reactions depend on residents being in the same room at the right time, so some 
 39. 대시보드 카드에 `view: top`과 `climate: auto`를 넣습니다. 실제 온습도 센서가 있는 방마다 러그에 값이 나오는지, 쾌적 범위를 벗어난 방의 색이 바뀌는지, 냉장고나 실외 센서가 방 값으로 나오지 않는지 확인하세요. 같은 카드를 휴대폰에서 열어 숫자가 읽히고 화면이 회전하지 않는지도 확인하세요.
 40. 카드에 `controls: true`를 넣고 눈에 보이는 조명을 연결합니다. 조명을 누르면 실제 조명이 바뀌고 그 뒤에 알림이 나오는지 확인하세요. 화면을 끌거나 확대할 때는 아무 기기도 작동하지 않아야 하고, 길게 누르면 Home Assistant 상세 창이 열려야 합니다. 잠금장치나 차고문을 연결했다면 누를 때 확인 창이 먼저 나오고 취소하면 아무 일도 없는지 확인하세요. 실제 문이 열려도 안전할 때만 확인을 누르세요. 휴대폰이나 태블릿의 터치로도 해 보세요.
 41. 현관문이 있는 벽에 마당을 붙여, 현관문이 그대로 마당 출입구가 되고 현관문에 연결한 기기가 유지되는지 확인하세요. 주민이 그 문으로 드나드는지, 현관 앞 판석·디딤돌·우편함이 마당 잔디 위에 보이는지도 확인하세요. 다른 벽에 난 마당 출입구 자리에 현관문을 달 수 있어야 합니다. 방이나 마당을 한 변 20칸까지 키운 뒤 휴대폰에서도 집 전체가 잘리지 않고 부드럽게 움직이는지 확인하고 원래 크기로 되돌리세요.
+42. 주민과 반려동물이 가구를 쓰는 모습을 살펴보세요. 의자·소파·침대에 오르내리기, 요리, 설거지, 냉장고 들여다보기, 빨래 개기에서 몸이 가구를 통과하거나 발이 미끄러지지 않고, 쓰는 물건이 손에 붙어 있는지 확인하세요. 실내는 무선청소기로, 욕실과 마당은 솔로 청소하고, 비나 눈이 오지 않는 날에는 가끔 마당을 쓸어야 합니다. 휴대폰에서는 패널과 대시보드 카드를 두 손가락으로 벌리고 오므려, 벌린 만큼 확대·축소되는지 확인하세요.
 
 반응은 주민이 그 시각에 같은 방에 있어야 일어나므로 일부는 드물 수 있습니다. 실제로 관찰한 내용과 재현하지 못한 항목을 구분해 기록하세요.
