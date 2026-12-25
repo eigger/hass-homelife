@@ -1,4 +1,4 @@
-import { witnessedEvent, projectText, adaptationLines, localizedHabit, residentActivityKey, residentThought, storyText, travellingResidents } from "../resident-thought.js";
+import { witnessedEvent, projectText, adaptationLines, localizedHabit, residentActivityText, residentThought, storyText, underwayKey } from "../resident-thought.js";
 import { sleepDream, sleepDreamText } from "../sleep-dream.js";
 import { portraitIcon } from "../hud-icons.js";
 import { RESIDENT_COLORS, options } from "./catalog.js";
@@ -31,10 +31,12 @@ export class ViewResidentMethods {
 
   // The label follows the body, so it also changes when a walk ends between two snapshots.
   refreshTravelling() {
-    const key = [...travellingResidents(this.renderer, this.world)].join();
-    if (key === (this.travellingKey ?? "")) return;
-    this.travellingKey = key;
+    const key = underwayKey(this.renderer, this.world);
+    if (key === (this.underwayKey ?? "|")) return;
+    this.underwayKey = key;
     this.refreshLiveResident();
+    if (this.editing && this.editTab === "residents") this.refreshResidentsPanel();
+    if (this.liveEntityTarget?.type === "resident") this.updateEntityBadge();
   }
 
   refreshLiveResident() {
@@ -103,10 +105,9 @@ export class ViewResidentMethods {
     this.find(".diorama-stage").toggleAttribute("data-resident-open", cardOpen);
     const roomId = member ? member.current_room_id : room.id;
     const space = world.spaces.find((s) => s.id === roomId);
-    const travelling = Boolean(member) && travellingResidents(this.renderer, world).has(member.id);
-    const action = travelling ? copy.residentTravelling.replace("{room}", this.roomName(space))
-      : member ? (copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity) : "";
-    const activity = !travelling && member?.social_peer_id && member.activity !== "social"
+    const underway = underwayKey(this.renderer, world).split(/[|,]/).includes(member?.id);
+    const action = member ? residentActivityText(copy, member, { renderer: this.renderer, world, roomName: (s) => this.roomName(s) }) ?? member.activity : "";
+    const activity = !underway && member?.social_peer_id && member.activity !== "social"
       ? [action, copy.act_social].join(" · ") : action;
     const temperature = room.environment?.room_temperatures?.[roomId];
     const player = member?.player;
@@ -174,7 +175,7 @@ export class ViewResidentMethods {
     const listSig = JSON.stringify([
       this.pending,
       copy.editTabResidents,
-      residents.map((r) => [r.id, r.name, r.kind, r.color, r.current_room_id, residentActivityKey(r, this.renderer)]),
+      residents.map((r) => [r.id, r.name, r.kind, r.color, r.current_room_id, residentActivityText(copy, r, { renderer: this.renderer, world, roomName: (s) => this.roomName(s) })]),
       world.spaces.map((s) => [s.id, s.name]),
     ]);
     if (listEl && listEl.dataset.sig !== listSig) {
@@ -198,7 +199,7 @@ export class ViewResidentMethods {
             copy[`char_${member.kind}`] ?? member.kind,
             // The activity of a real absence already says where they are.
             member.away ? (member.activity === "family_away" ? null : copy.outingPlace) : sp ? this.roomName(sp) : null,
-            copy[residentActivityKey(member, this.renderer)] ?? copy[`act_${member.activity}`] ?? member.activity,
+            residentActivityText(copy, member, { renderer: this.renderer, world, roomName: (s) => this.roomName(s) }) ?? member.activity,
           ].filter(Boolean).join(" · ");
           text.append(nameEl, subEl);
           info.append(swatch, text);

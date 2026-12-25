@@ -1,3 +1,4 @@
+import { residentVisual } from "./resident-diff.js";
 function activeDiscomfort(member, axis) {
   return member.discomfort?.[axis]?.active === true;
 }
@@ -48,6 +49,8 @@ export function residentActivityKey(member, renderer = null) {
   if (["scratching_post", "cardboard_box"].includes(member?.furniture_kind) && member.cat_prop_step) return `act_cat_prop_${member.cat_prop_step}`;
   if (member?.cat_tree_step) return `act_cat_tree_${member.cat_tree_step}`;
   if (member?.ball_step) return `act_ball_${member.ball_step}`;
+  // Play happens at many places; the rug is only named when that is where it is.
+  if (member?.activity === "play" && ["rug", "runner_rug"].includes(member.furniture_kind)) return "place_play_rug";
   return `act_${member?.activity}`;
 }
 
@@ -58,6 +61,44 @@ export function travellingResidents(renderer, world) {
     return room != null && room !== member.current_room_id
       && world.spaces?.some(({ id }) => id === member.current_room_id);
   }).map(({ id }) => id));
+}
+
+// Walking is what these are about, so their own words hold on the way too.
+const JOURNEYS = new Set([...VACUUM_ACTIVITIES, "welcome_home", "pet_welcome", "answer_door",
+  "outing_prepare", "outing_away", "outing_return", "family_leave", "family_away", "family_return"]);
+// A step or two, in plan units, is as good as there.
+const NEARLY = 0.3;
+
+// Residents whose body has not got to where their plan already has them: still walking there, or
+// held where they are while one looks at them (focusResident).
+export function headingResidents(renderer, world) {
+  return new Set((world?.residents ?? []).filter((member) => {
+    const info = renderer?.residentGroups?.get(member.id);
+    if (!info || member.away || JOURNEYS.has(member.activity)) return false;
+    const shown = renderer.residentVisuals?.get(member.id)?.location;
+    if (shown && renderer.residentFocus?.id === member.id && shown !== residentVisual(member).location) return true;
+    const { walk, group } = info;
+    if (!walk?.goal || walk.cleaning || !group || !renderer.worldOrigin) return false;
+    const { cx, cz } = renderer.worldOrigin;
+    return Math.hypot(walk.goal.x - group.position.x - cx, walk.goal.y - group.position.z - cz) > NEARLY;
+  }).map(({ id }) => id));
+}
+
+// Who is not there yet; a view draws its labels again when this changes.
+export function underwayKey(renderer, world) {
+  return `${[...travellingResidents(renderer, world)].join()}|${[...headingResidents(renderer, world)].join()}`;
+}
+
+// What the screen says a resident is doing: where they are going until the body is there.
+export function residentActivityText(copy, member, { renderer = null, world = null, roomName } = {}) {
+  if (travellingResidents(renderer, world).has(member.id)) {
+    return copy.residentTravelling.replace("{room}", roomName(world.spaces.find(({ id }) => id === member.current_room_id)));
+  }
+  if (headingResidents(renderer, world).has(member.id)) {
+    const place = member.furniture_kind && copy[`furniture_${member.furniture_kind}`];
+    return place ? copy.residentHeading.replace("{place}", place) : copy.residentMoving;
+  }
+  return copy[residentActivityKey(member, renderer)] ?? copy[`act_${member.activity}`];
 }
 
 // The stories a resident can tell about today (the backend sends only {kind, key, params}).

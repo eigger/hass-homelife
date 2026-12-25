@@ -2,6 +2,7 @@ import { isWallMounted } from "../scene/wall-mount.js";
 import { MAX_ROOM_SIZE, isYard, ownDoors, yardOnly } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
+import { residentActivityText } from "../resident-thought.js";
 import { OBJECT_CATEGORIES, USE_HINTS, furnitureIcon } from "./furniture-catalog.js";
 
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway", "yard"];
@@ -206,7 +207,7 @@ export class ViewRefreshMethods {
                   : step
             ]
           : mori && !room.traces?.length && mori.activity === "read" ? copy.tryLeaving : "";
-        const statusActivity = mori ? `${this.residentName(mori)}: ${copy[`act_${mori.activity}`] ?? mori.activity}` : "";
+        const statusActivity = mori ? `${this.residentName(mori)}: ${residentActivityText(copy, mori, { renderer: this.renderer, world, roomName: (s) => this.roomName(s) }) ?? mori.activity}` : "";
         this.liveStatusEl.textContent = statusHint || `${statusActivity} · ${copy.litRooms} ${litCount}`;
         this.liveStatusEl.hidden = false;
       }
