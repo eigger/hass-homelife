@@ -229,11 +229,12 @@ def test_homes_without_a_tree_are_unchanged(hass):
 
 def test_a_tree_changes_nothing_for_a_cat_that_is_not_playing(hass):
     """A cat busy with a need, or asleep, is where it would have been."""
-    for energy, hunger in ((15, 95), (90, 20)):
+    # A nap goes on for the whole hour, a meal for its few minutes.
+    for energy, hunger, ticks in ((15, 95, 60), (90, 20, 7)):
         cats = [_pet("a", energy=energy, fun=90)]
         cats[0].hunger = hunger
         runtime = _runtime(hass, cats, ("cat_tree", "sofa"))
-        for view in _run(runtime, _at(12), 60)["a"]:
+        for view in _run(runtime, _at(12), ticks)["a"]:
             assert view["cat_tree_step"] is None
 
 

@@ -198,7 +198,7 @@ def test_the_level_drops_once_per_slot_on_plan_ticks_only(hass):
     runtime = _runtime(hass, [_pet("a")])
     start = _at(12)
     _evaluate(runtime, start, update_plan=True)
-    assert _levels(runtime) == 99
+    assert _levels(runtime) == BOWL_FULL - BOWL_BITE
     # However often the same slot is read or planned again, nothing more is eaten.
     for _ in range(5):
         view = _evaluate(runtime, start + 3)["a"]
@@ -207,14 +207,14 @@ def test_the_level_drops_once_per_slot_on_plan_ticks_only(hass):
         assert _evaluate(runtime, start + 7, update_plan=True)["a"]["activity"] == (
             "eat_bowl"
         )
-    assert _levels(runtime) == 99
+    assert _levels(runtime) == BOWL_FULL - BOWL_BITE
     # The next slot eats the next bite; reads ahead of the plan do not.
     assert _evaluate(runtime, start + TICK)["a"]["activity"] == "eat_bowl"
-    assert _levels(runtime) == 99
+    assert _levels(runtime) == BOWL_FULL - BOWL_BITE
     _evaluate(runtime, start + TICK, update_plan=True)
-    assert _levels(runtime) == 98
-    _ticks(runtime, start + 2 * TICK, 10)
-    assert _levels(runtime) == 88
+    assert _levels(runtime) == BOWL_FULL - 2 * BOWL_BITE
+    _ticks(runtime, start + 2 * TICK, 3)
+    assert _levels(runtime) == BOWL_FULL - 5 * BOWL_BITE
 
 
 def test_the_pet_keeps_the_hunger_recovery_it_always_had(hass):
@@ -251,7 +251,7 @@ def test_an_empty_bowl_is_not_used_and_the_pet_eats_as_before(hass):
 
 def test_a_bowl_eaten_dry_is_dropped_and_not_taken_again(hass):
     runtime = _runtime(hass, [_pet("a")])
-    runtime.apartment.set_bowl_level(BOWL, 2)
+    runtime.apartment.set_bowl_level(BOWL, BOWL_BITE + 1)
     start = _at(12)
     views = _ticks(runtime, start, 8)
     kinds = [view["a"]["activity"] for view in views]
@@ -274,7 +274,7 @@ def test_a_pet_that_is_not_hungry_leaves_the_bowl_alone(hass):
     assert _levels(runtime) == BOWL_FULL
 
 
-def test_the_meal_goes_on_until_full_and_then_the_pet_rests(hass):
+def test_the_meal_goes_on_until_it_is_over_and_then_the_pet_rests(hass):
     runtime = _runtime(hass, [_pet("a", hunger=25)], ("pet_bowl", "rug", "chair"))
     start = _at(12)
     views = _run(runtime, start, 160)
@@ -282,13 +282,13 @@ def test_the_meal_goes_on_until_full_and_then_the_pet_rests(hass):
     meal = [i for i, name in enumerate(activities) if name == "eat_bowl"]
     assert meal, "never ate"
     assert meal == list(range(meal[0], meal[-1] + 1)), "the meal was interrupted"
-    # The meal lasts until the pet is full (hunger 70), not a bite longer.
-    assert views[meal[-1]]["a"]["needs"]["hunger"] >= 69
-    assert views[meal[-1] + 1]["a"]["needs"]["hunger"] >= 70
+    # One meal is seven slots and restores about 35, not a bite longer.
+    assert len(meal) == 7
+    assert views[meal[-1] + 1]["a"]["needs"]["hunger"] >= 59
     after = set(activities[meal[-1] + 1 : meal[-1] + 30])
     assert after and "eat_bowl" not in after
     assert after & {"play", "rest", "sit", "nap", "groom", "window", "cold_rest"}
-    assert _levels(runtime) == BOWL_FULL - len(meal)
+    assert _levels(runtime) == BOWL_FULL - len(meal) * BOWL_BITE
     # Fed pets never return to the bowl.
     assert "eat_bowl" not in activities[meal[-1] + 1 :]
 
@@ -452,7 +452,7 @@ def test_an_empty_bowl_is_filled_then_eaten_from_then_left_for_rest(hass):
     # The cat ate from the bowl only after it was filled.
     assert fill < meal[0]
     assert meal == list(range(meal[0], meal[-1] + 1))
-    assert views[meal[-1] + 1]["c"]["needs"]["hunger"] >= 70
+    assert views[meal[-1] + 1]["c"]["needs"]["hunger"] >= 59
     # Then it rests, away from the bowl, and nobody is frozen.
     after = cat_acts[meal[-1] + 1 :]
     assert after and "eat_bowl" not in after
@@ -487,7 +487,7 @@ def test_several_pets_share_one_bowl_without_clashes(hass):
         part = views[wave * 150 : (wave + 1) * 150]
         for who in hungry:
             # Whoever did not get the bowl was not left waiting: hunger recovered.
-            assert max(v[who]["needs"]["hunger"] for v in part) >= 69, (who, wave)
+            assert max(v[who]["needs"]["hunger"] for v in part) >= 54, (who, wave)
     assert all(len({v[who]["activity"] for v in views}) >= 2 for who in "abc")
     assert 0 <= _levels(runtime) <= BOWL_FULL
 
@@ -608,20 +608,20 @@ def test_a_pour_an_empty_bowl_and_the_refill_line_do_mark_the_world(hass):
         eater._world_dirty = False
         eater._plan_residents(start)
         assert eater._world_dirty is True, level
-        assert eater.apartment.bowl_level(BOWL) == level - BOWL_BITE
+        assert eater.apartment.bowl_level(BOWL) == max(0, level - BOWL_BITE)
 
 
 def test_a_meal_under_way_keeps_the_bowl_against_a_lower_id_pet(hass):
-    eater = _pet("b", "dog", hunger=50)
-    eater.planned_activity = "eat_bowl"
-    newcomer = _pet("a", "cat", hunger=20)
+    eater = _pet("b", "dog", hunger=20)
+    newcomer = _pet("a", "cat", hunger=95)
     runtime = _runtime(hass, [newcomer, eater])
     start = _at(12)
-    for step in range(30):
+    assert _evaluate(runtime, start, update_plan=True)["b"]["activity"] == "eat_bowl"
+    newcomer.hunger = 20
+    for step in range(1, 7):
         view = _evaluate(runtime, start + TICK * step, update_plan=True)
         assert view["b"]["activity"] == "eat_bowl", step
         assert view["a"]["activity"] != "eat_bowl", step
-        eater.hunger = 50
     # Once the eater is full the other one is served.
     eater.hunger = 90
     eater.planned_activity = "rest"
@@ -650,7 +650,8 @@ def test_a_meal_on_a_bowl_filled_at_the_threshold_never_runs_dry(hass):
     views = _run(runtime, _at(12), 130)
     meal = [i for i, v in enumerate(views) if v["b"]["activity"] == "eat_bowl"]
     assert meal == list(range(meal[0], meal[-1] + 1))
-    assert views[meal[-1] + 1]["b"]["needs"]["hunger"] >= 70
+    assert len(meal) == 7
+    assert views[meal[-1] + 1]["b"]["needs"]["hunger"] >= 63
     assert _levels(runtime) > 0
 
 

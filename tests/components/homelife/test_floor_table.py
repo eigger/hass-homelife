@@ -144,6 +144,7 @@ def test_somebody_joins_a_meal(hass, menu):
     first = _evaluate(runtime, at(menu), update_plan=True)
     assert steps(first) == (solo_steps(menu)[0],)
     people[1].hunger, people[1].planned_activity = 90, "sit"
+    runtime._cooking.clear()  # Their own meal is over.
     assert (
         steps(_evaluate(runtime, at(menu) + TICK, update_plan=True))
         == pair_steps(menu)[1]
