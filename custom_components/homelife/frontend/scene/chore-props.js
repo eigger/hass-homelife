@@ -2,6 +2,7 @@
 // group in resident units, so chore-motion.js can place it from a hand socket. Contacts are points
 // in the piece's own frame. Robots and Mori keep the one-piece props in characters.js.
 import * as THREE from "../vendor/three.module.min.js";
+import { BRUSH_NECK, VACUUM_NECK, brushHandle, brushHead, vacuumHandle, vacuumHead } from "./floor-care.js";
 import { addGuitar } from "./hobby.js";
 
 // The chore each activity acts out. Activities that share one use the same props and motion.
@@ -95,29 +96,19 @@ function basket(add, heap = true) {
   return heap ? CLOTHES.map((color, i) => put(ball(0.03), color, (i - 1) * 0.028, 0.068, i % 2 ? 0.016 : -0.012)) : [];
 }
 
-export function addChoreParts(rig, prop, activity, id) {
+export function addChoreParts(rig, prop, activity, tool = "vacuum") {
   const chore = CHORES[activity];
   if (!chore || !rig.spine) return false;
   prop.userData.chore = chore;
   const add = pieces(prop);
   if (chore === "sweep") {
     // The head stays flat on the floor. The handle runs up from its neck to both hands.
-    if (id.charCodeAt(id.length - 1) % 2) {
-      prop.userData.vacuum = true;
-      const head = add("head", { neck: [0, 0.03, -0.014] });
-      head(box(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0);
-      head(box(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.035);
-      const handle = add("handle", { low: 0.17, high: 0.225 });
-      handle(cylinder(0.01, 0.01, 0.17, 10), "#a3b6c4", 0, 0.085, 0);
-      handle(cylinder(0.026, 0.024, 0.06, 12), "#d85b47", 0, 0.115, 0);
-      handle(cylinder(0.011, 0.011, 0.09, 10), "#384655", 0, 0.2, 0);
-    } else {
-      const head = add("head", { neck: [0, 0.045, 0] });
-      head(box(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0);
-      for (let i = -3; i <= 3; i++) head(box(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.017, 0);
-      const handle = add("handle", { low: 0.17, high: 0.225 });
-      handle(cylinder(0.009, 0.009, 0.25, 8), "#99572b", 0, 0.125, 0);
-    }
+    const vacuum = tool === "vacuum";
+    prop.userData.tool = tool;
+    prop.userData.vacuum = vacuum;
+    // Each put() adds to its own piece.
+    (vacuum ? vacuumHead : brushHead)(add("head", { neck: vacuum ? VACUUM_NECK : BRUSH_NECK }));
+    (vacuum ? vacuumHandle : brushHandle)(add("handle", { low: 0.17, high: 0.225 }));
     // Where each hand is along the handle right now (it slides to stay in reach).
     prop.userData.parts.handle.userData.held = [0.225, 0.17];
   } else if (chore === "dishes") {

@@ -39,6 +39,7 @@ Residents gradually adapt their preferred temperature to fresh, real room readin
 - On fair days (5–30 °C) residents and pets now and then walk out through the door and back; rain, snow, night, cold and heat keep them in. A home with no weather entity uses its yard by day.
 - The jar stand, pyeongsang and hammock are newly placed only there (ones already indoors stay in use), while plants, the azalea pot and the planter box go in either.
 - Out there residents look after the jars (covering them for rain), plants and planter, use the bench, hammock and azaleas by the same season and daily rules, and meet the stray cat; rain and snow show on the pieces.
+- People and Mori who are out sometimes sweep the yard. For cleaning, living rooms, bedrooms, kitchens and hallways get a cordless vacuum; bathrooms and the yard get a brush.
 - When the only planter box stands in the yard, gardening projects are grown and harvested there, and whoever is out looks at a plant or planter linked to a soil-moisture sensor.
 
 ## Residents and memories

@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { addShirt, OUTFITS } from "./chore-props.js";
+import { buildTool } from "./floor-care.js";
 
 export const HOUSEWORK_KINDS = ["vacuum_stand", "laundry_basket", "drying_rack", "wardrobe", "curtain", "blinds"];
 
@@ -16,11 +17,16 @@ export function buildHousework(ctx, group, kind, w, d) {
     height = 0.48;
     box(w, 0.04, d, 0, 0.02, 0, steel);
     box(w * 0.36, 0.44, 0.04, 0, 0.26, -d * 0.35, steel);
-    data.tool = [
-      box(w * 0.74, 0.04, d * 0.46, 0, 0.06, 0.03, blue),
-      box(0.022, 0.3, 0.022, 0, 0.23, 0, cream),
-      box(0.08, 0.1, 0.08, 0, 0.39, 0, "#d85b47"),
-    ];
+    // The tools themselves, at a resident's size, hanging upright against the post. Which one shows
+    // goes by the room the stand is in (leisure-effects.js).
+    data.tool = ["vacuum", "brush"].map((tool) => {
+      const piece = buildTool(tool);
+      piece.scale.setScalar(1.55);
+      piece.position.set(0, 0.042, 0.015);
+      piece.visible = tool === "vacuum";
+      group.add(piece);
+      return piece;
+    });
   } else if (kind === "laundry_basket") {
     height = 0.25;
     box(w * 0.92, 0.2, d * 0.92, 0, 0.1, 0, wood);

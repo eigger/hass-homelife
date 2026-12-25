@@ -42,7 +42,7 @@ const WORK = {
   household_shoes: h("shoe_cabinet", 0.46, 0.26, "shoes"), household_bag: h("trash_bin", 0.26, 0.26, "bag"),
 };
 
-function working(activity, { id = "p2", kind = "person_casual" } = {}) {
+function working(activity, { id = "p2", kind = "person_casual", tool } = {}) {
   const ctx = context();
   const [furniture, w, d, steps = {}] = WORK[activity] ?? [];
   const sitting = activity === "exercise_rest";
@@ -56,7 +56,7 @@ function working(activity, { id = "p2", kind = "person_casual" } = {}) {
     group.position.set(at.x * station.scale.x, 0, at.z * station.scale.z);
     group.rotation.y = at.yaw;
   }
-  addChoreProp(group, { activity, id }, ctx);
+  addChoreProp(group, { activity, id, tool }, ctx);
   const rig = group.userData.rig;
   if (rig.lift) group.position.y = rig.lift;
   const info = { group, activity, furnitureId: station ? "item" : null, idlePhase: 0, sitting, walk: null, ...steps };
@@ -103,8 +103,9 @@ const GRIPS = {
 test("hands stay on what they hold for two cycles", () => {
   const report = [];
   for (const [activity, grips] of Object.entries(GRIPS)) {
-    for (const id of activity === "sweep" ? ["p1", "p2"] : ["p2"]) {
-      const { rig, parts, show } = working(activity, { id });
+    for (const tool of activity === "sweep" ? ["vacuum", "brush"] : [undefined]) {
+      const id = tool ?? "p2";
+      const { rig, parts, show } = working(activity, { tool });
       const worst = grips.map(() => 0);
       const when = grips.map(() => 0);
       for (const time of steps(0, 12)) {
@@ -135,8 +136,9 @@ test("pieces stay out of the head and the body, and feet stay on the floor", () 
   const report = new Map();
   const note = (name, depth) => { if (depth > (report.get(name) ?? -1)) report.set(name, depth); };
   for (const activity of Object.keys(WORK)) {
-    for (const id of activity === "sweep" ? ["p1", "p2"] : ["p2"]) {
-      const { rig, group, show } = working(activity, { id });
+    for (const tool of activity === "sweep" ? ["vacuum", "brush"] : [undefined]) {
+      const id = tool ?? "p2";
+      const { rig, group, show } = working(activity, { tool });
       const body = group.children.find((child) => child.isSkinnedMesh);
       for (const time of steps(0, 6, 0.3)) {
         show(time);
@@ -830,8 +832,8 @@ test("the opener's hands pull the flaps, then hold the present", () => {
 });
 
 test("the tool stays on the floor on the move, and one hand waves", () => {
-  for (const id of ["p1", "p2"]) {
-    const { rig, group, parts, show } = working("sweep", { id });
+  for (const id of ["vacuum", "brush"]) {
+    const { rig, group, parts, show } = working("sweep", { tool: id });
     for (const time of steps(0, 6)) {
       const moving = time > 2;
       group.position.y = moving ? 0.02 + Math.abs(Math.sin(time * 9)) * 0.015 : 0;
@@ -848,7 +850,7 @@ test("the tool stays on the floor on the move, and one hand waves", () => {
   }
   const back = working("household_return_tool");
   back.show(1, { walking: true });
-  assert.ok(back.rig.prop.visible && at(back.parts.head).y > 0.03, "carried back off the floor");
+  assert.ok(back.rig.prop.visible && Math.abs(at(back.parts.head).y - 0.02) < 1e-6, "rolls back on the floor");
   back.show(1);
   assert.ok(!back.rig.prop.visible, "back on its stand");
 });
