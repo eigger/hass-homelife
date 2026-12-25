@@ -31,6 +31,8 @@ SONG_LIMIT = 12
 RECITAL_WITHIN = 86400
 # What was heard on the turntable can colour a song for this long.
 HEARD_MEMORY = 3 * 86400
+# A first work still unfinished this long after it was begun takes every turn.
+STALLED_AFTER = 43200
 # Listening raises the interest in music, once a day, up to this level.
 HEARD_INTEREST = 80
 HARVEST_MEMORY = 3 * 86400
@@ -809,10 +811,20 @@ def serve(home: Apartment) -> dict | None:
 
 
 def work_turn(home, member, now, turn, turn_start):
-    """One deterministic offer per leisure turn, including after completion."""
-    if not _eligible(member) or _seed(f"leisure:{member.id}:{turn}") % 100 >= 45:
+    """One deterministic offer per leisure turn, including after completion.
+
+    45 turns in 100, and every turn for a first work that has been waiting.
+    """
+    if not _eligible(member):
         return False
     state = member.creative
+    stalled = (
+        state.goal is not None
+        and not state.completed
+        and now - state.goal.started_at >= STALLED_AFTER
+    )
+    if not stalled and _seed(f"leisure:{member.id}:{turn}") % 100 >= 45:
+        return False
     goal = state.goal
     if goal and goal.since_us is not None:
         return goal.progress_us + round(now * SECOND) - goal.since_us < goal.required_us

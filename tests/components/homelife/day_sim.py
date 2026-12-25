@@ -132,7 +132,10 @@ async def run_day(
     works: list | None = None,
     **home,
 ) -> dict[str, list[Step]]:
-    """Plan ``days`` days from ``start_hour`` (local time is the test's UTC).
+    """Plan ``days`` days from ``start_hour``.
+
+    ``start_hour`` is UTC; the hours of the day follow the test's time zone
+    (US/Pacific unless a test sets another).
 
     Every room is lit unless ``lit`` returns the rooms whose lamps are on in a
     given hour. ``main_lamp`` connects the home's one main lamp, in the living

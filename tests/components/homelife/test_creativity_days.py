@@ -13,16 +13,12 @@ def evening_lamp(hour):
     return {LIVING} if 17 <= hour < 23 else set()
 
 
+@pytest.mark.parametrize("seed", range(1, 9))
+@pytest.mark.parametrize("start_hour", [0, 12])
 @pytest.mark.parametrize(
-    ("seed", "start_hour", "lit", "main_lamp"),
-    [
-        # Every room lit: a sketch begun away from the desk used to wait for a visit.
-        (3, 0, None, False),
-        (5, 12, None, False),
-        # One connected main lamp: the desk room was never light enough to work in.
-        (1, 0, evening_lamp, True),
-        (3, 0, evening_lamp, True),
-    ],
+    ("lit", "main_lamp"),
+    [(None, False), (evening_lamp, True)],
+    ids=["every-room-lit", "one-main-lamp"],
 )
 async def test_first_work_within_three_days(
     monkeypatch, seed, start_hour, lit, main_lamp

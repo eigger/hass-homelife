@@ -7,7 +7,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import creativity as art
-from custom_components.homelife.apartment import Apartment, CeilingLight
+from custom_components.homelife.apartment import Apartment, CeilingLight, Furniture
 from custom_components.homelife.room import RoomRuntime
 
 DESK = "starter_desk"
@@ -539,3 +539,60 @@ def test_a_saved_goal_is_resumed_in_another_room_after_a_restart(hass):
     assert member.creative.goal.since_us is not None
     assert member.creative.goal.desk == DESK
     assert member.creative.goal.progress_us == 600 * art.SECOND
+
+
+def test_a_first_work_left_waiting_takes_every_turn(hass):
+    runtime, member = creative_home(hass)
+    home = runtime.apartment
+
+    def offered(now=art.STALLED_AFTER):
+        return sum(art.work_turn(home, member, now, turn, now) for turn in range(400))
+
+    # Not yet begun: the ordinary 45 in 100.
+    assert 140 < offered() < 220
+    member.creative.sequence = 1
+    member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
+    assert 140 < offered(art.STALLED_AFTER - 1) < 220
+    assert offered() == 400
+    member.creative.completed = 1
+    assert 140 < offered() < 220
+
+
+def test_a_taken_desk_elsewhere_is_busy_and_a_removed_one_is_left(hass):
+    """The reason follows the desk in the other room, not this room's light."""
+    runtime, member = away_from_the_desk(hass)
+    home = runtime.apartment
+    home.add_resident("Ada", "person_maker", "kitchen")
+    other = next(m for m in home.residents.values() if m is not member)
+    for who in (member, other):
+        who.creative.sequence = 1
+        who.creative.goal = art.Goal(
+            f"{who.id}:1", "art", "sketch", "home", "daily", 0, 1800 * art.SECOND
+        )
+    # This room's own lamp is off.
+    runtime.light = "off"
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    reasons = set()
+    for now in range(noon, noon + 7200, 55):
+        runtime._plan_residents(now)
+        goals = [m.creative.goal for m in (member, other)]
+        assert sum(g is not None and g.since_us is not None for g in goals) <= 1
+        reasons.update(g.reason for g in goals if g)
+    assert "busy" in reasons and "dark" not in reasons
+    del home.furniture[DESK]
+    for stamp in range(noon + 7200, noon + 14400, 55):
+        runtime._plan_residents(stamp)
+    for who in (member, other):
+        if goal := who.creative.goal:
+            assert goal.since_us is None and goal.desk is None
+
+
+def test_a_lamp_on_furniture_decides_its_room(hass):
+    runtime, _ = creative_home(hass)
+    home = runtime.apartment
+    assert runtime._daylit("kitchen", 12)
+    home.furniture["lamp"] = Furniture("lamp", "kitchen", "floor_lamp", 50, 50)
+    home.bindings["furniture:lamp"] = "light.lamp"
+    assert not runtime._daylit("kitchen", 12)
