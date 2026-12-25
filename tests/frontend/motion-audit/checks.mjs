@@ -5,7 +5,7 @@ import { handSocket } from "../../../custom_components/homelife/frontend/scene/c
 import { ROOM } from "./scenes.mjs";
 
 export const LIMITS = {
-  float: 0.02, sink: 0.02, held: 0.03, rest: 0.02, pop: 0.06, slide: 0.05,
+  float: 0.02, hop: 0.045, sink: 0.02, held: 0.03, rest: 0.02, pop: 0.06, slide: 0.05,
   self: 0.75, solid: 0.03, apart: 0.11, airtime: 0.6, stacked: 0.15, leftover: 0.08, accumulate: 0.001,
 };
 const TRUNK = 0.06;

@@ -87,7 +87,9 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
         const feet = C.footGap(info, pieces);
         const off = climbing ? Math.min(feet, C.seatGap(info, pieces, false)) : feet;
         const way = climbing ? "move" : "walk";
-        if (off > C.LIMITS.float) note(`float-${way}${tag}`, off, role);
+        // Mori and the robot, without knees, hop along by design.
+        const hops = !climbing && !info.group.userData.rig?.knees?.length && !info.group.userData.rig?.pet;
+        if (off > (hops ? C.LIMITS.hop : C.LIMITS.float)) note(`float-${way}${tag}`, off, role);
         if (feet < -C.LIMITS.sink) note(`sink-${way}${tag}`, -feet, role);
       }
       const upright = !onTheWay && !lying && !seated;
