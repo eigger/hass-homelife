@@ -190,7 +190,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addCampPhotoProp(part, prop, activity, recall) || addJangdokProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity, rig) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addCampPhotoProp(part, prop, activity, recall) || addJangdokProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);

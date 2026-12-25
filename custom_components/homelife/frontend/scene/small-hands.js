@@ -1,6 +1,7 @@
 // What Mori and the robot work with is in their hands (MOT-11). Mori has no arms: two round hands
 // float at the thing itself. The robot's short rigid arms cannot go far, so the thing comes to them.
 import * as THREE from "../vendor/three.module.min.js";
+import { HEAD_FITS } from "./party.js";
 
 const point = new THREE.Vector3(), mid = new THREE.Vector3(), way = new THREE.Vector3();
 // A nub hangs this far below its pivot (projects.js).
@@ -63,6 +64,16 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   if (!robot && !mori) return false;
   const t = moving ? time + phase : 0.3;
   const prop = rig.prop;
+  // Headphones are worn, on the robot's head and round Mori's body.
+  if (prop?.userData.headphones) {
+    const { x, y, z } = robot ? HEAD_FITS.robot : HEAD_FITS.mori;
+    const body = rig.trunk ?? rig.root;
+    if (prop.parent !== body) body.add(prop);
+    prop.visible = true;
+    prop.position.set(x, y, z);
+    prop.rotation.set(0, 0, 0);
+    return true;
+  }
   if (robot) {
     if (!prop?.visible) return false;
     if (activity === "wash_dishes") {
