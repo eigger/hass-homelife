@@ -301,9 +301,9 @@ export const POSES = {
   // The dish stays where the older motion puts it (propShift is added to that), turned so a pan's
   // handle points to the right hand instead of into the chest, and its toss tips it less (propTip).
   // The right hand holds the handle end (the near rim for dishes without one), the left the far side.
-  // Nothing on the stove yet (MOT-11): a bowl in both hands, turned over while one looks about.
+  // Nothing on the stove yet (MOT-11): a bowl in both hands while one looks about, stirs and tastes.
   browse_kitchen: {
-    device: "wonder",
+    browse: true,
     pose: pose([0.08, 0, 0], [0.03, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.9, -0.9]),
     prop: { hand: null, offset: [0, 0.165, 0.1] },
     reach: [{ hand: 1, on: "prop", at: [0.052, 0, 0] }, { hand: 0, on: "prop", at: [-0.052, 0, 0] }],
@@ -2005,12 +2005,41 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     if (entry.propTip !== undefined) rig.prop.rotation.x *= entry.propTip;
     if (entry.propYaw !== undefined) rig.prop.rotation.y = entry.propYaw;
   }
+  // Before the hands go to it, so that they stay on the bowl.
+  if (entry.browse && motion && !sitting) browseAbout(rig, time + phase);
   for (const spec of reaches) {
     if (spec.on !== "prop") continue;
     reachHand(rig, spec, furniture, weight, false);
   }
   if (entry.device) deviceGesture(rig, entry.device, motion, time + phase);
   return true;
+}
+
+// A round of looking through a kitchen: along the shelves to one side and the other, weight going
+// from foot to foot with it, then down to the bowl to turn it, stir and taste from it.
+export const BROWSE_ROUND = 8;
+function browseAbout(rig, time) {
+  const t = ((time % BROWSE_ROUND) + BROWSE_ROUND) % BROWSE_ROUND;
+  const window = (from, full, until, gone) => {
+    const u = Math.max(0, Math.min(1, (t - from) / (full - from), (gone - t) / (gone - until)));
+    return u * u * (3 - 2 * u);
+  };
+  const side = window(0.1, 0.9, 1.7, 2.6) - window(2, 2.9, 3.6, 4.4);
+  const stir = window(4.2, 4.8, 5.8, 6.3), taste = window(6, 6.7, 7.2, 7.9);
+  rig.head.rotation.y += 0.62 * side;
+  rig.head.rotation.x += 0.12 * stir - 0.14 * taste;
+  rig.head.rotation.z += 0.1 * side;
+  rig.spine.rotation.y += 0.24 * side;
+  rig.spine.rotation.z -= 0.05 * side;
+  rig.pelvis.position.x += 0.016 * side;
+  const prop = rig.prop;
+  if (!prop) return;
+  const circle = (t - 4.2) * 5;
+  prop.position.x += 0.016 * side + 0.012 * stir * Math.sin(circle);
+  prop.position.y += 0.035 * taste;
+  prop.position.z += 0.01 * stir * Math.cos(circle) - 0.012 * taste;
+  prop.rotation.y += 0.5 * side + 0.35 * stir * Math.sin(circle);
+  prop.rotation.x -= 0.4 * taste;
 }
 
 function deviceGesture(rig, kind, moving, t) {

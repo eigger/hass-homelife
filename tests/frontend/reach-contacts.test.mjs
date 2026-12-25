@@ -254,6 +254,36 @@ test("nobody stands in the dishwasher's door, and soles stay flat while bending"
   }
 });
 
+test("looking through a kitchen with no fridge can be seen", () => {
+  for (const kind of ["person_casual", "person_cozy", "mori", "robot"]) {
+    for (const motion of [true, false]) {
+      const scene = use("dining_table", { kind, activity: "browse_kitchen" });
+      const boxes = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()];
+      let least = Infinity, most = -Infinity;
+      cycle(scene, () => {
+        const { rig } = scene;
+        // Which way one faces: the head's turn, or the whole small body's.
+        const turned = rig.spine ? rig.head.rotation.y : rig.root.rotation.y;
+        least = Math.min(least, turned);
+        most = Math.max(most, turned);
+        boxes[0].expandByPoint(rig.prop.getWorldPosition(new THREE.Vector3()));
+        const hands = rig.hands ?? rig.nubs ?? rig.playing;
+        hands?.forEach((h, i) => boxes[i + 1].expandByPoint(h.getWorldPosition(new THREE.Vector3())));
+      }, { motion });
+      const travel = boxes.map((box) => box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length());
+      const name = `${kind}${motion ? "" : " without motion"}`;
+      if (motion) {
+        assert.ok(most - least > 0.7, `${name}: turns only ${(most - least).toFixed(2)}`);
+        assert.ok(travel[0] > 0.04, `${name}: the bowl moves only ${travel[0].toFixed(3)}`);
+        if (rig_hands(scene.rig)) assert.ok(Math.min(travel[1], travel[2]) > 0.04, `${name}: hands move only ${travel.slice(1)}`);
+      } else {
+        assert.ok(most - least < 1e-6 && Math.max(...travel) < 1e-6, `${name}: not still`);
+      }
+    }
+  }
+});
+const rig_hands = (rig) => rig.hands ?? rig.nubs ?? rig.playing;
+
 const dishes = (rig) => {
   const found = [];
   rig.prop?.traverse((node) => { if (node.isMesh && node.material.color?.getHexString() === "cf6046") found.push(node); });

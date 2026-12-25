@@ -181,6 +181,7 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
   if (!robot && !mori) return false;
   const t = moving ? time + phase : 0.3;
   const prop = rig.prop;
+  if (rig.browsing) rig.root.rotation.y = rig.browsing = 0;
   // Headphones are worn, on the robot's head and round Mori's body.
   if (prop?.userData.headphones) {
     const { x, y, z } = robot ? HEAD_FITS.robot : HEAD_FITS.mori;
@@ -221,10 +222,18 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
     return true;
   }
   if (activity === "browse_kitchen" && prop && !walking) {
-    // An empty bowl with something small in it, turned over while one thinks.
+    // An empty bowl with something small in it: they turn to one side and the other, shifting their
+    // weight, then tip the bowl up to taste from it.
+    const clock = moving ? (((time + phase) % 8) + 8) % 8 : 0;
+    const side = pulse(clock, 0.1, 0.9, 1.7, 2.6) - pulse(clock, 2, 2.9, 3.6, 4.4);
+    const stir = pulse(clock, 4.2, 4.8, 5.8, 6.3), taste = pulse(clock, 6, 6.7, 7.2, 7.9);
+    rig.root.rotation.y = 0.45 * side;
+    rig.root.rotation.z = 0.07 * side;
+    rig.browsing = true;
+    if (rig.head) rig.head.rotation.y += 0.35 * side;
     prop.visible = true;
-    prop.position.set(0, robot ? 0.14 : 0.085, robot ? 0.12 : 0.205);
-    prop.rotation.set(0, moving ? 0.5 * Math.sin(t * 0.7) : 0, 0);
+    prop.position.set(0.012 * stir * Math.sin(clock * 5), (robot ? 0.14 : 0.085) + 0.035 * taste, (robot ? 0.12 : 0.205) - 0.012 * taste);
+    prop.rotation.set(-0.4 * taste, 0.5 * side + 0.35 * stir * Math.sin(clock * 5), 0);
     cradle(rig, rest.copy(prop.position), 0.055);
     return true;
   }
