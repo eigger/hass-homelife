@@ -60,8 +60,8 @@ export class SceneRoomMethods {
       // Out of the tree, so that drawing the house again does not dispose of them.
       if (rest) this.residentRoot.remove(info.group, ...(info.stepDown ? [info.stepDown.step] : []));
       return [id, {
-        x: info.group.position.x - (info.playShift?.x ?? 0) + this.worldOrigin.cx,
-        y: info.group.position.z - (info.playShift?.z ?? 0) + this.worldOrigin.cz,
+        x: info.group.position.x - (info.playShift?.x ?? 0) - (info.chaseShift?.x ?? 0) - (info.group.userData.rig?.workShift?.x ?? 0) + this.worldOrigin.cx,
+        y: info.group.position.z - (info.playShift?.z ?? 0) - (info.chaseShift?.z ?? 0) - (info.group.userData.rig?.workShift?.z ?? 0) + this.worldOrigin.cz,
         roomId: info.currentRoomId,
         furnitureId: onFurniture(info),
         chore: choreProgress(info),
