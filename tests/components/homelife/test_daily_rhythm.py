@@ -267,6 +267,41 @@ def test_a_free_bed_is_taken_before_the_one_mori_keeps(hass, monkeypatch, kind):
     assert views["z"]["furniture_id"] == "z_bed"
 
 
+@pytest.mark.parametrize("kind", ["person_casual", "mori"])
+def test_at_night_a_newcomer_leaves_mori_its_bed(hass, monkeypatch, kind):
+    mori = _sleeper("z", kind="mori", energy=40, planned_activity="sleep")
+    newcomer = _sleeper("a", kind=kind, energy=60)
+    runtime, _visit = _house(hass, monkeypatch, BEDS, [newcomer, mori])
+    _lay(runtime, z="z_bed")
+    views = _plan(runtime, EVENING)
+    assert views["a"]["furniture_id"] == "a_bed"
+    assert views["z"]["furniture_id"] == "z_bed"
+
+
+def test_cold_first_felt_during_a_nap_is_coped_with_at_once(hass, monkeypatch):
+    runtime, _visit, member = _napper(hass, monkeypatch, energy=58)
+    _cold(monkeypatch, runtime, home=14.0, away=22.0)
+
+    def choose(who, axis, room_id, *args, **kwargs):
+        who.discomfort[axis].update(coping="cold_rest", coping_at=AFTERNOON)
+
+    monkeypatch.setattr(runtime, "_choose_temperature_coping", choose)
+    member.discomfort["cold"] = {
+        "level": 90.0,
+        "active": False,
+        "since": AFTERNOON,
+        "at": AFTERNOON,
+    }
+    monkeypatch.setattr(
+        "custom_components.homelife.feelings.apply_temperature",
+        lambda who, reading, now: bool(who.discomfort["cold"].update(active=True)),
+    )
+    planned = _plan(runtime, AFTERNOON)["a"]
+    assert planned["coping"] == {"axis": "cold", "kind": "cold_rest"}
+    [read] = runtime._resident_members_snapshot(AFTERNOON, set())
+    assert _spot(read) == _spot(planned)
+
+
 async def test_a_whole_day_has_no_needless_bed_changes(monkeypatch):
     timelines = await run_day(monkeypatch)
     for who in ("anna", "ben", "mori"):

@@ -3225,6 +3225,7 @@ class SnapshotMixin(YardMixin):
                 place = None
             # A nap on a sofa or an armchair is finished where it began, unless the
             # resident is hungry or a safety sensor of that room is raising an alert.
+            nap_held = False
             if (
                 place is not None
                 and place.kind != "bed"
@@ -3245,6 +3246,7 @@ class SnapshotMixin(YardMixin):
                     for record in self.notice_state["hazards"].values()
                 )
             ):
+                nap_held = not urgent_sleep
                 urgent_sleep = True
 
             def continuing_coffee(items, member=member, slot=slot):
@@ -3737,6 +3739,9 @@ class SnapshotMixin(YardMixin):
                         )
             tv_id = None
             climate_axis = temp_axis or (None if temp_felt else humidity_axis)
+            # Discomfort first felt on this very tick is coped with before the nap.
+            if nap_held and (climate_axis or member.refuge):
+                urgent_sleep = False
             comfort = (
                 temp_felt or humidity_felt or ("stuffy" if stuffy_felt else "cozy")
             )
@@ -5164,6 +5169,12 @@ class SnapshotMixin(YardMixin):
                         and target_item.kind not in MORI_SLEEP_FURNITURE
                     )
                     or not seats.empty(target_item, member.id)
+                    # The bed of a dark room may be the one Mori is keeping.
+                    or (
+                        coping is None
+                        and reaction is None
+                        and seats.lent_away(target_item, member.id)
+                    )
                 ):
                     target_item = _sleep_spot(
                         self.apartment,
