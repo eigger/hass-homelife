@@ -1,0 +1,169 @@
+// MOT-11: hands are on what they work at, at every turn of the piece and with reduced motion; what
+// stands on the floor stays there; small bodies hold their things and headphones sit on the head.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { headFit } from "../../custom_components/homelife/frontend/scene/party.js";
+import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
+
+const FRAME = 1 / 30;
+const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
+// The sizes a newly placed piece has (apartment.py).
+const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10] };
+
+// The server stands users south of the piece.
+function use(kind, member, rotation = 0) {
+  const ctx = Object.create(Diorama3DRenderer.prototype), pool = createResourcePool(), material = () => new THREE.MeshStandardMaterial();
+  Object.assign(ctx, {
+    quality: "low", pool, sharedGeometries: pool.sharedGeometries, sharedMaterials: pool.sharedMaterials, breezeFX: [], animatedTails: [],
+    practicalRequests: [],
+    kit: { matWoodLight: material(), matWoodMid: material(), matMetalDark: material(), matStainless: material(), texBlob: new THREE.Texture(), syncDynamicMaterial() {} },
+    houseRoot: new THREE.Group(), residentRoot: new THREE.Group(), worldOrigin: { cx: 4, cz: 2 }, spacesById: new Map(spaces.map((space) => [space.id, space])),
+    residentGroups: new Map(), residentVisuals: new Map(), furnitureGroups: new Map(), renderer: { shadowMap: {} }, theta: 0.8, phi: 0.9, radius: 9, lookTarget: new THREE.Vector3(),
+  });
+  const [w, d] = SIZES[kind];
+  const piece = ctx._buildFurnitureItem(ctx.houseRoot, kind, 0, 0, w * 0.04, d * 0.04, true, false);
+  piece.position.set(2, piece.position.y, 0);
+  piece.rotation.y = -rotation * Math.PI / 180;
+  ctx.furnitureGroups.set("it", { group: piece });
+  const world = { spaces, doors: [{ x: 4, y: 2, rooms: ["a", "b"] }], openings: [], rotations: { it: rotation }, furniture_sizes: SIZES,
+    furniture: [{ id: "it", kind, room_id: "b", x: 50, y: 50 }] };
+  ctx.setResidents({ id: "b", apartment: { ...world, residents: [{ id: "p", kind: "person_casual", color: "#fff", current_room_id: "b",
+    x: 50, y: 64, furniture_id: "it", furniture_kind: kind, ...member }] } });
+  const info = ctx.residentGroups.get("p");
+  for (let i = 0; i < 600 && (info.walk || info.arrivalPose); i++) {
+    if (info.walk) ctx.advanceResidentWalk(info, FRAME, true);
+    else if (ctx.settleResident(info, FRAME) === 1) info.arrivalPose = null;
+  }
+  info.group.position.y = info.baseY;
+  info.group.rotation.y = info.finalRotation;
+  return { info, piece, rig: info.group.userData.rig };
+}
+
+function cycle({ info, piece, rig }, visit, { motion = true, seconds = 12 } = {}) {
+  for (let time = 0; time < seconds; time += 0.1) {
+    applyCharacterMotion(rig, { activity: info.activity, coffeeStage: info.coffeeStage, sitting: info.sitting, motion, time, phase: 0, furniture: piece });
+    info.group.updateMatrixWorld(true);
+    piece.updateWorldMatrix(true, true);
+    visit(time);
+  }
+}
+const at = (node, point = [0, 0, 0]) => node.localToWorld(new THREE.Vector3(...point));
+const hand = (rig, i) => rig.hands[i].getWorldPosition(new THREE.Vector3());
+// A tabletop piece hands its contacts on with the node they belong to.
+const spot = (piece, contact) => Array.isArray(contact) ? at(piece, contact) : at(contact.node, contact.at);
+const nearest = (rig, point) => Math.min(hand(rig, 0).distanceTo(point), hand(rig, 1).distanceTo(point));
+
+// Where the hand belongs, in the world, this frame.
+const CONTACTS = {
+  "a tone arm": ["turntable", { activity: "play", household_step: "music" }, (piece) => spot(piece, piece.userData.contacts.arm)],
+  "an alarm button": ["alarm_clock", { activity: "wake_alarm" }, (piece) => spot(piece, piece.userData.contacts.button)],
+  "an umbrella's neck": ["umbrella_stand", { activity: "take_umbrella" }, (piece) => at(piece.userData.contacts.spare, piece.userData.contacts.umbrella.at)],
+  "a coffee button": ["coffee_machine", { activity: "coffee", coffee_stage: "brew" }, (piece) => spot(piece, piece.userData.contacts.button)],
+  "a humidifier tank": ["humidifier", { activity: "enjoy_mist" }, (piece) => {
+    const { drawer, sides } = piece.userData.contacts;
+    return at(drawer, [sides.at[0] + sides.radius, sides.at[1], sides.at[2]]);
+  }],
+};
+
+test("a hand reaches what it works at, however the piece is turned and with reduced motion", () => {
+  for (const [name, [kind, member, point]] of Object.entries(CONTACTS)) {
+    for (const rotation of [0, 90, 180, 270]) {
+      for (const motion of [true, false]) {
+        const scene = use(kind, member, rotation);
+        let best = Infinity;
+        cycle(scene, () => {
+          let near = nearest(scene.rig, point(scene.piece));
+          // Either side of a round tank.
+          if (kind === "humidifier") {
+            const { drawer, sides } = scene.piece.userData.contacts;
+            near = Math.min(...[[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) =>
+              nearest(scene.rig, at(drawer, [sides.at[0] + x * sides.radius, sides.at[1], sides.at[2] + z * sides.radius]))));
+          }
+          best = Math.min(best, near);
+        }, { motion });
+        // Before MOT-11 these stayed 0.09 to 0.5 away.
+        assert.ok(best < (motion ? 0.045 : 0.06), `${name} at ${rotation}, motion ${motion}: ${best.toFixed(3)}`);
+      }
+    }
+  }
+});
+
+test("the laundry basket stays put on the floor while the resident works", () => {
+  for (const activity of ["laundry", "unload_laundry"]) {
+    for (const rotation of [0, 90]) {
+      const scene = use("washer", { activity }, rotation);
+      const places = [];
+      cycle(scene, () => places.push(scene.rig.prop.userData.parts.basket.getWorldPosition(new THREE.Vector3())));
+      const slide = Math.max(...places.map((place) => place.distanceTo(places[0])));
+      assert.ok(slide < 0.01, `${activity} at ${rotation}: the basket slid ${slide.toFixed(3)}`);
+    }
+  }
+});
+
+test("the wardrobe's doors open for the clothes and shut again", () => {
+  const scene = use("wardrobe", { activity: "play", household_step: "store" });
+  const { doors } = scene.piece.userData.contacts.wardrobe;
+  assert.ok(doors.length >= 2);
+  let widest = 0;
+  cycle(scene, () => { widest = Math.max(widest, ...doors.map((door) => Math.abs(door.rotation.y))); }, { seconds: 8 });
+  assert.ok(widest > 1.2, `the doors opened ${widest.toFixed(2)}`);
+});
+
+test("the watering can stands on the floor while the soil is checked", () => {
+  const scene = use("plant", { activity: "check_soil" });
+  cycle(scene, (time) => {
+    if (time < 1) return;
+    const bottom = new THREE.Box3().setFromObject(scene.rig.prop).min.y;
+    assert.ok(Math.abs(bottom - scene.info.group.position.y) < 0.01, `bottom ${bottom.toFixed(3)} at ${time}`);
+  });
+});
+
+test("the cup waits on the tea table, not inside it", () => {
+  const scene = use("tea_table", { activity: "drink", seat_index: 0 });
+  const top = scene.piece.userData.contacts.edges[0][1] - 0.018;
+  const surface = at(scene.piece, [0, top, 0]).y;
+  let highest = -Infinity;
+  cycle(scene, () => { highest = Math.max(highest, new THREE.Box3().setFromObject(scene.rig.prop).min.y); });
+  assert.ok(highest > surface - 0.02, `cup bottom ${highest.toFixed(3)} under the top ${surface.toFixed(3)}`);
+});
+
+test("Mori and the robot have their things in their hands", () => {
+  const cases = [["mori", "washer", { activity: "laundry" }], ["robot", "washer", { activity: "laundry" }]];
+  for (const [kind, furniture, member] of cases) {
+    const scene = use(furniture, { ...member, kind });
+    const hands = kind === "mori" ? scene.rig.nubs ?? scene.rig.playing : scene.rig.arms;
+    assert.ok(hands?.length >= 2, `${kind} has hands`);
+    let far = 0;
+    cycle(scene, () => {
+      const box = new THREE.Box3().setFromObject(scene.rig.prop);
+      for (const h of hands) {
+        const tip = kind === "mori" ? h.getWorldPosition(new THREE.Vector3())
+          : at(h, [0, -(scene.rig.handReach ?? 0), 0]);
+        far = Math.max(far, box.distanceToPoint(tip));
+      }
+    });
+    assert.ok(far < 0.06, `${kind} ${member.activity}: a hand is ${far.toFixed(3)} from it`);
+  }
+});
+
+test("headphones are fitted round the head and its hair", () => {
+  for (const kind of ["person_casual", "person_long", "person_cute", "person_maker"]) {
+    const scene = use("headphone_stand", { activity: "play", household_step: "headphones", kind });
+    cycle(scene, () => {}, { seconds: 1 });
+    const { rig } = scene;
+    assert.equal(rig.prop.parent, rig.head, `${kind}: on the head`);
+    const { prop } = rig;
+    rig.head.remove(prop);
+    const fit = headFit(rig.head);
+    rig.head.add(prop);
+    const cups = prop.children.slice(1).map((cup) => Math.abs(cup.position.x));
+    // Just outside the ears, not floating off them: before, a fixed 0.125 and 0.13 for everyone.
+    assert.ok(Math.min(...cups) >= fit.side && Math.max(...cups) <= fit.side * (fit.bulge ?? 1) + 0.02, `${kind}: cups ${cups}`);
+    const band = prop.children[0];
+    const crown = band.geometry.parameters.radius * band.scale.y;
+    assert.ok(crown >= fit.top && crown <= fit.top * (fit.bulge ?? 1) + 0.01, `${kind}: band ${crown.toFixed(3)} over ${fit.top.toFixed(3)}`);
+  }
+});

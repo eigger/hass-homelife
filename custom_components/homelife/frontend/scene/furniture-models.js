@@ -2473,6 +2473,11 @@ const TABLETOP_HEIGHTS = new Map([
   ...FOOD_KINDS.filter(kind => kind !== "oven").map(kind => [kind, 0.52]),
 ]);
 
+// Worked by hand, so it stands toward the front of its table: the part touched no farther in than an
+// arm gets from the edge (MOT-11).
+const HAND_WORKED = { coffee_machine: "button", turntable: "arm", alarm_clock: "button" };
+const HAND_DEPTH = 0.08;
+
 function addStand(ctx, g, w, d, h, ghost) {
   if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
   const top = 0.023;
@@ -2506,6 +2511,12 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, options = {}
     placed.front ??= depth / 2;
     item.userData.contacts = placed;
     built.contacts &&= placed;
+    const worked = placed[HAND_WORKED[kind]]?.at;
+    if (worked) {
+      // As far as that, without any of it overhanging the table.
+      const room = depth / 2 - new THREE.Box3().setFromObject(item).max.z;
+      item.position.z = Math.max(0, Math.min(room, depth / 2 - worked[2] * item.scale.z - HAND_DEPTH));
+    }
   }
   Object.assign(g.userData, item.userData);
   g.add(item);
