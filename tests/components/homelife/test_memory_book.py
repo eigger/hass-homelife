@@ -235,7 +235,8 @@ async def test_the_scene_is_read_on_its_own_and_reads_change_nothing(
     runtime = entry.runtime_data
     reply = await _command(client, "memory_scene", card="kimjang")
     assert reply["success"] and reply["result"] is None
-    assert not (await _command(client, "memory_scene", card="greeting"))["success"]
+    assert (await _command(client, "memory_scene", card="greeting"))["result"] is None
+    assert not (await _command(client, "memory_scene", card="nothing"))["success"]
     runtime.memory_book.add(row("resident_kimjang", dt_util.utcnow().timestamp()))
     before = runtime.memory_book.dump()
     assert (await _command(client, "memory_scene", card="kimjang"))["result"] is None
@@ -332,3 +333,32 @@ def test_backfill_knows_a_sighting_that_ended_after_it_was_remembered():
     book = MemoryBook()
     book.backfill(journal, [memory], {})
     assert book.cards["fledge"]["count"] == 2
+
+
+async def test_a_card_without_a_scene_keeps_where_it_happened(
+    hass, entry, hass_ws_client
+):
+    client = await hass_ws_client()
+    runtime = entry.runtime_data
+    now = dt_util.utcnow().timestamp()
+    mori = runtime.apartment.residents["mori"]
+    runtime._log_journal(
+        now,
+        resident_id="mori",
+        resident_name=mori.name,
+        room_id=mori.room_id,
+        event="resident_saw_bird",
+    )
+    moment = (await _command(client, "memory_scene", card="bird"))["result"]
+    assert moment["event"] == "resident_saw_bird" and "steps" not in moment
+    assert moment["room"]["id"] == mori.room_id
+    assert [actor["kind"] for actor in moment["actors"]] == [mori.kind]
+    # Kept through a restart, and not sent with every snapshot.
+    saved = runtime.memory_book.dump()
+    assert memory_book.MemoryBook.restore(saved).scene("bird") == moment
+    assert "moment" not in (await _room(client))["memory_book"]["cards"]["bird"]
+
+
+def test_a_damaged_moment_is_dropped():
+    saved = {"cards": {"bird": {"first": 5, "last": 5, "moment": {"version": 99}}}}
+    assert "moment" not in memory_book.MemoryBook.restore(saved).cards["bird"]

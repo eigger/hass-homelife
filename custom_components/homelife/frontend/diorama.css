@@ -1378,3 +1378,18 @@
   pointer-events: none;
 }
 .throw-ball[aria-pressed="false"] + .throw-hint { display: none; }
+
+/* A memory card played again (MEM-02). */
+.book-replay { margin-top: 4px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line, #505743); border-radius: 8px; background: var(--surface, #2c3128); color: var(--text, #f1efe2); font: inherit; font-size: 12px; cursor: pointer; }
+.replay-dialog { box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); overflow: auto; padding: 12px; border: 1px solid var(--line, #505743); border-radius: 12px; background: var(--surface, #2c3128); color: var(--text, #f1efe2); }
+.replay-dialog::backdrop { background: rgb(8 10 7 / 72%); }
+.replay-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.replay-badge { padding: 2px 8px; border: 1px dashed var(--emphasis); border-radius: 999px; color: var(--emphasis); font-size: 11px; }
+.replay-title { margin: 0; font-size: 16px; }
+.replay-meta, .replay-caption, .replay-note { margin: 6px 0 0; font-size: 12px; }
+.replay-note { color: var(--muted, #c4c4ae); }
+.replay-stage { position: relative; margin-top: 8px; width: 100%; height: min(360px, 48dvh); overflow: hidden; border-radius: 8px; background: #1b1f18; }
+.replay-stage canvas { display: block; width: 100%; height: 100%; transition: opacity 0.2s; }
+.replay-stage.fading canvas { opacity: 0; }
+.replay-progress { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .replay-stage canvas { transition: none; } }

@@ -9048,3 +9048,144 @@ test("the memory book has its own tab with cards, rewards and the wallpapers the
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("a memory card plays its scene apart from the live home and gives it back", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const panel = page.locator("homelife-panel");
+    await panel.locator('[data-diorama-action="journal"]').click();
+    await page.evaluate(() => {
+      const { state } = window.fixture;
+      const who = [{ id: "mori", name: "Mori" }, { id: "p1", name: "Ada" }];
+      const card = { count: 1, first: 1700000000, last: 1700000000, who };
+      state.apartment.furniture_sizes = { kimjang_mat: [34, 26], kimchi_fridge: [20, 16] };
+      state.memory_book = { rewards: {}, cards: { kimjang: { ...card, scene: true }, seollal: { ...card, scene: false, who: [who[0]] } } };
+      const cast = (a, b, fridge) => ({ cast: [[a, "mori", "mat"], [b, "p1", fridge ?? "mat"]].map(([step, actor, piece], seat) =>
+        ({ actor, step, activity: "play", furniture_id: piece, seat_index: piece === "mat" ? seat : null, x: 50, y: 50 })) });
+      window.fixture.scenes = { kimjang: {
+        version: 1, event: "resident_kimjang", at: 1700000000, season: "autumn", step_seconds: 55,
+        room: { id: "kitchen", kind: "kitchen", name: "", width: 4, height: 3, wallpaper: "default", floor: "default", yard: false },
+        actors: [{ id: "mori", name: "Mori", kind: "mori", color: "#98bd5e" }, { id: "p1", name: "Ada", kind: "person_casual", color: "#d0605e" }],
+        furniture: [{ id: "mat", kind: "kimjang_mat", x: 60, y: 45, rotation: 0, color: "default", material: "default" },
+          { id: "fridge", kind: "kimchi_fridge", x: 25, y: 25, rotation: 0, color: "default", material: "default" }],
+        steps: [cast("kimjang_salt", "kimjang_season"), cast("kimjang_rub", "kimjang_rub"), cast("kimjang_store", "kimjang_tidy")],
+        extra: {},
+      } };
+      window.fixture.publish();
+    });
+    const book = panel.locator("#journal-panel-book");
+    await panel.getByRole("tab", { name: "Memory book" }).click();
+    const button = book.locator('[data-replay="kimjang"]');
+    const dialog = panel.locator(".replay-dialog");
+    const live = () => page.evaluate(() => {
+      const d = document.querySelector("homelife-panel").diorama;
+      const r = d.renderer;
+      return { frame: d.frame, pose: [r.targetTheta, r.targetPhi, r.targetRadius, r.focusedRoomId], clock: r.expressionClock,
+        residents: [...r.residentGroups.keys()].sort(), selected: d.roomId, journal: JSON.stringify(d.room.journal),
+        geometries: r.renderer.info.memory.geometries };
+    });
+    const playing = () => page.evaluate(() => {
+      const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
+      return player.renderer && { index: player.index, playing: player.playing,
+        steps: [...player.renderer.residentGroups.values()].map((info) => info.sharedStep),
+        walking: [...player.renderer.residentGroups.values()].some((info) => info.walk) };
+    });
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.size === 2);
+    const before = await live();
+    const memory = [];
+    for (let round = 0; round < 3; round++) {
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.renderer?.residentGroups.size === 2);
+      assert.equal(await dialog.evaluate((el) => el.open), true);
+      assert.match(await dialog.locator(".replay-badge").textContent(), /past/i);
+      assert.match(await dialog.locator(".replay-meta").textContent(), /With Mori, Ada/);
+      assert.equal(await dialog.locator(".replay-stage canvas").count(), 1);
+      assert.deepEqual(await playing(), { index: 0, playing: true, steps: ["kimjang_salt", "kimjang_season"], walking: false });
+      // The live home is not drawn meanwhile, though snapshots still arrive.
+      await page.evaluate(() => { window.fixture.state.journal = [{ at: 1, event: "resident_joined", resident_id: "p9", resident_name: "Bo" }]; window.fixture.publish(); });
+      assert.equal((await live()).frame, undefined);
+      if (round === 0) {
+        await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.index === 2, null, { timeout: 60000 });
+        assert.deepEqual((await playing()).steps, ["kimjang_store", "kimjang_tidy"]);
+        await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.memoryPlayer.playing, null, { timeout: 60000 });
+        assert.match(await dialog.locator(".replay-caption").textContent(), /The end/);
+        await dialog.locator(".replay-again").click();
+        assert.equal((await playing()).index, 0);
+      }
+      memory.push(await page.evaluate(() => {
+        const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
+        window.replayGl = player.renderer.renderer.getContext();
+        return player.renderer.renderer.info.memory.geometries;
+      }));
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await page.evaluate(() => window.replayGl.isContextLost()), true);
+      assert.equal(await dialog.locator("canvas").count(), 0);
+      assert.equal(await button.evaluate((el) => el.getRootNode().activeElement === el), true);
+      // Escape closed the replay only, not the journal under it.
+      assert.equal(await panel.locator(".diorama-journal-drawer").isVisible(), true);
+    }
+    assert.ok(Math.max(...memory) - Math.min(...memory) <= 2, memory.join());
+    const after = await live();
+    assert.deepEqual([after.pose, after.residents, after.selected], [before.pose, before.residents, before.selected]);
+    assert.ok(after.clock >= before.clock);
+    assert.match(after.journal, /Bo/);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.frame !== undefined);
+
+    // Without motion: still pictures, one step after another. A card without a kept scene says so.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await button.click();
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.renderer?.residentGroups.size === 2);
+    await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.index === 1, null, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => document.querySelector("homelife-panel").diorama.memoryPlayer.frame), undefined);
+    await dialog.locator(".replay-close").click();
+    // Two bow together; with one left and nothing kept there is no button to press.
+    assert.equal(await book.locator('[data-replay="seollal"]').count(), 0);
+    // The eight special days: every step puts both of them in its pose, and the pieces change.
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const events = ["kimjang", "birthday_cake", "birthday_soup", "dol", "seollal", "chuseok", "tree_trim", "gifts"];
+    await page.evaluate((ids) => {
+      const { state } = window.fixture;
+      const card = { count: 1, first: 1700000000, last: 1700000000, scene: false,
+        who: [{ id: "mori", name: "Mori" }, { id: "p1", name: "Ada" }] };
+      state.apartment.furniture_sizes = { kimjang_mat: [34, 26], kimchi_fridge: [20, 18], holiday_table: [42, 34],
+        dol_table: [40, 34], christmas_tree: [34, 30], gift_boxes: [40, 30], dining_table: [34, 26] };
+      window.fixture.scenes = {};
+      state.memory_book = { rewards: {}, cards: Object.fromEntries(ids.map((id) => [id, card])) };
+      window.fixture.publish();
+    }, events);
+    for (const id of events) {
+      await book.locator(`[data-replay="${id}"]`).click();
+      await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.playing);
+      const steps = await page.evaluate(() => {
+        const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
+        return player.replay.steps.map((step, index) => {
+          player.showStep(index);
+          player.cancelTimers();
+          let pieces = 0;
+          for (const { group } of player.renderer.furnitureGroups.values()) group.traverseVisible((o) => { if (o.isMesh) pieces++; });
+          return { wanted: step.names, shown: [...player.renderer.residentGroups.values()].map((info) => info.sharedStep), pieces };
+        });
+      });
+      assert.ok(steps.length >= 3, id);
+      for (const step of steps) assert.deepEqual(step.shown, step.wanted, id);
+      assert.ok(steps.every((step) => step.pieces > 0) && new Set(steps.map((step) => step.pieces)).size > 1, `${id}: ${steps.map((step) => step.pieces)}`);
+      await dialog.locator(".replay-close").click();
+    }
+    await page.evaluate(() => { window.fixture.sceneError = true; });
+    await button.click();
+    await page.waitForFunction(() => document.querySelector("homelife-panel").shadowRoot.querySelector(".replay-caption").textContent.includes("could not be loaded"));
+    assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await dialog.locator(".replay-close").click();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -18,6 +18,7 @@ import { ViewJournalMethods } from "./view/journal.js";
 import { ViewBookMethods } from "./view/book.js";
 import { ViewRequestMethods } from "./view/requests.js";
 import { ViewActionMethods } from "./view/actions.js";
+import { MemoryPlayer } from "./memory-player.js";
 import { installMixin } from "./class-mixin.js";
 import { ObjectControls } from "./view/controls.js";
 import { computeLoadingState, loadingStageLabel } from "./loading-progress.js";
@@ -32,13 +33,15 @@ export function chooseWeather(states, preference) {
 }
 
 export class DioramaView {
-  constructor(root, { request, requestError, awaySummary, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
+  constructor(root, { request, requestError, awaySummary, readMemoryScene, listLights, listEntities, listAreas, openLampDialog, onHeadingChange, onLoadingState }) {
     this.root = root;
     this.find = (selector) => root.querySelector(selector);
     this.canvas = this.find("canvas");
     this.request = request;
     this.requestError = requestError;
     this.awaySummary = awaySummary;
+    this.readMemoryScene = readMemoryScene;
+    this.memoryPlayer = new MemoryPlayer(this);
     this.listLights = listLights;
     this.listEntities = listEntities;
     this.listAreas = listAreas;
@@ -297,7 +300,7 @@ export class DioramaView {
           return;
         }
       }
-      if (event.key !== "Escape" || event.target.closest?.(".confirm-dialog")) return;
+      if (event.key !== "Escape" || event.target.closest?.(".confirm-dialog, .replay-dialog")) return;
       if (this.throwing) { this.cancelThrow(); return; }
       const camera = this.find(".camera-settings");
       if (camera.open && camera.contains(event.target)) {
@@ -453,6 +456,7 @@ export class DioramaView {
   }
 
   disconnect() {
+    this.memoryPlayer?.close({ focus: false });
     this.objectControls.cancel();
     clearActivityIcons(this.activityIcons);
     clearSleepDreams(this.sleepDreams);
@@ -519,7 +523,7 @@ export class DioramaView {
   wake() {
     if (
       this.root?.isConnected === false || this.root.hidden || document.hidden || !this.stageVisible || this.contextLost
-      || !this.renderer || this.frame !== undefined
+      || !this.renderer || this.frame !== undefined || this.memoryPlayer?.isOpen
     ) return;
     this.frame = requestAnimationFrame(this.renderFrame);
     if (this.director?.paused) this.directCamera();
@@ -685,6 +689,7 @@ export class DioramaView {
   }
 
   resetWorldView(roomId) {
+    this.memoryPlayer?.close({ focus: false });
     clearTimeout(this.requestNoticeTimer);
     this.requestNoticeTimer = undefined;
     this.requestNotices?.clear();
