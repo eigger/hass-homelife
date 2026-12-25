@@ -126,9 +126,17 @@ async def run_day(
     start_hour: int = 0,
     seed: int = 1,
     needs: dict | None = None,
+    days: int = 1,
+    lit=None,
+    main_lamp: bool = False,
+    works: list | None = None,
     **home,
 ) -> dict[str, list[Step]]:
-    """Plan 24 hours from ``start_hour`` (local time is the test's UTC).
+    """Plan ``days`` days from ``start_hour`` (local time is the test's UTC).
+
+    Every room is lit unless ``lit`` returns the rooms whose lamps are on in a
+    given hour. ``main_lamp`` connects the home's one main lamp, in the living
+    room. ``works`` collects every finished work and pantry item.
 
     ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start;
     ``home`` changes the home as in ``_home``.
@@ -137,10 +145,19 @@ async def run_day(
         who: [] for who in (home.get("only") or RESIDENTS)
     }
     original = diagnostic_planner._Planner._evaluate_residents
+    finished = {}
 
     def record(self, now, lit_rooms, **kwargs):
-        plans = original(self, now, lit_rooms, **kwargs)
         hour = diagnostic_planner._local(now).hour
+        if main_lamp:
+            self.onboarding.light_id = "light.main"
+        if lit is not None:
+            lit_rooms = lit(hour)
+            on = "on" if LIVING in lit_rooms else "off"
+            self.light = on if main_lamp else "unavailable"
+        plans = original(self, now, lit_rooms, **kwargs)
+        finished.update(self.apartment.works)
+        finished.update(self.apartment.pantry)
         for view in plans:
             timelines[view["id"]].append(
                 Step(
@@ -165,8 +182,10 @@ async def run_day(
             "weather": "cloudy",
             "temperature": 22,
             "seed": seed,
-            "steps": 96,
+            "steps": 96 * days,
             "start_hour": start_hour,
         },
     )
+    if works is not None:
+        works.extend(finished.values())
     return timelines

@@ -9,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.homelife import creativity as art
 from custom_components.homelife.apartment import (
     Apartment,
+    CeilingLight,
     Furniture,
     ResidentMember,
 )
@@ -67,6 +68,11 @@ def morning():
     return int(
         datetime(2026, 1, 5, 7, tzinfo=dt_util.get_default_time_zone()).timestamp()
     )
+
+
+def unlit_kitchen(home):
+    """A kitchen lamp that is off: a room with no lamp at all has daylight."""
+    home.lights["kitchen_lamp"] = CeilingLight("kitchen_lamp", "kitchen")
 
 
 def household(hass, people=1):
@@ -322,7 +328,8 @@ def test_a_dark_kitchen_does_not_hold_back_the_desk(hass):
     del home.furniture[PLANTER]
     mori = home.residents["mori"]
     mori.creative.skill.update(writing=0, art=0)
-    # The only light of the home is in the bedroom and it is on.
+    # The bedroom lamp is on and the kitchen lamp is off.
+    unlit_kitchen(home)
     runtime.light = "on"
     for now in range(morning(), morning() + 86400, 55):
         runtime._plan_residents(now)
@@ -433,7 +440,8 @@ def test_a_lit_stove_replaces_a_dark_one_at_once(hass):
     goal = begin(home, mori, "simple_meal", morning())
     now = plan_until(runtime, morning(), lambda: goal.since_us is not None)
     assert goal.desk == STOVE
-    # Only the bedroom lamp is on now, and a second stove stands there.
+    # The kitchen lamp goes off, and a second stove stands in the lit bedroom.
+    unlit_kitchen(home)
     runtime.light = "on"
     home.furniture["near"] = Furniture("near", "home", "induction", 60, 70)
     plan_until(runtime, now + 55, lambda: goal.desk == "near", 6 * 3600)
@@ -457,6 +465,7 @@ def test_a_goal_held_by_darkness_is_given_up_after_a_day(hass):
     assert goal.ingredient["id"] == crop["id"]
     now = plan_until(runtime, morning(), lambda: goal.since_us is not None)
     # The kitchen goes dark for good; the lamp by the desk stays on.
+    unlit_kitchen(home)
     runtime.light = "on"
     paused = plan_until(runtime, now + 55, lambda: goal.dark_at is not None)
     assert goal.reason == "dark" and art._free_harvest(home) is None

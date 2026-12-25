@@ -7,7 +7,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import creativity as art
-from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.apartment import Apartment, CeilingLight
 from custom_components.homelife.room import RoomRuntime
 
 DESK = "starter_desk"
@@ -463,3 +463,79 @@ def test_first_completion_snapshot_and_desk_replacement(hass, monkeypatch):
     desk = runtime._furniture_history_state(DESK)
     runtime.async_apply_furniture_history(DESK, desk, dict(desk, kind="chair"))
     assert runtime.apartment.works[goal.id]["display"] is None
+
+
+def test_a_room_without_a_lamp_has_daylight_whatever_else_is_connected(hass):
+    """PLAY-01: one connected main lamp must not leave every other desk dark."""
+    runtime, _ = creative_home(hass)
+    home = runtime.apartment
+    runtime.onboarding.light_id = "light.main"
+    runtime.light = "off"
+    # The main lamp stands in the living room, so that room is as dark as the lamp.
+    assert not runtime._daylit("home", 12)
+    assert runtime._daylit("kitchen", 12)
+    assert not runtime._daylit("kitchen", 6) and not runtime._daylit("kitchen", 18)
+    runtime.lamp_room_id = "kitchen"
+    assert runtime._daylit("home", 12) and not runtime._daylit("kitchen", 12)
+    home.lights["ceiling"] = CeilingLight("ceiling", "home")
+    assert not runtime._daylit("home", 12)
+
+
+def away_from_the_desk(hass):
+    """A desk in the kitchen, and a resident who lives in the living room."""
+    runtime, member = creative_home(hass)
+    desk = runtime.apartment.furniture[DESK]
+    desk.room_id = "kitchen"
+    return runtime, member
+
+
+def test_a_started_picture_is_resumed_at_a_desk_in_another_room(hass):
+    runtime, member = away_from_the_desk(hass)
+    items = runtime._room_context("home", set())[0]
+    # Nothing new is begun from here: the draw still sees this room's desk only.
+    assert not runtime._project_places("home", items, member)
+    member.creative.sequence = 1
+    member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
+    places = runtime._project_places("home", items, member)
+    assert [item.id for item in places] == [DESK]
+    # Someone sheltering in a room does not leave it for a desk.
+    member.refuge = {"room_id": "home", "axis": "cold"}
+    assert not runtime._project_places("home", items, member)
+    member.refuge = None
+    member.creative.goal.required_us = 1800 * art.SECOND
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    for now in range(noon, noon + 7200, 55):
+        view = runtime._plan_residents(now)[0]
+        if view["activity"] == "create":
+            break
+    assert view["current_room_id"] == "kitchen" and view["furniture_id"] == DESK
+    # A read replays the committed desk and changes nothing.
+    before = deepcopy(member.creative)
+    seen = runtime._evaluate_residents(now + 1, set(), update_plan=False)[0]
+    assert seen["furniture_id"] == DESK and member.creative == before
+
+
+def test_a_saved_goal_is_resumed_in_another_room_after_a_restart(hass):
+    """The save is unchanged: progress and the started goal carry over."""
+    runtime, member = away_from_the_desk(hass)
+    member.creative.sequence = 1
+    goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800 * art.SECOND)
+    goal.progress_us = 600 * art.SECOND
+    goal.stage = "shade"
+    member.creative.goal = goal
+    saved = runtime.apartment.dump()
+    again = RoomRuntime(hass)
+    again.apartment = Apartment.restore(saved)
+    again.light = "on"
+    member = again.apartment.residents["mori"]
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+    for now in range(noon, noon + 7200, 55):
+        if again._plan_residents(now)[0]["activity"] == "create":
+            break
+    assert member.creative.goal.since_us is not None
+    assert member.creative.goal.desk == DESK
+    assert member.creative.goal.progress_us == 600 * art.SECOND

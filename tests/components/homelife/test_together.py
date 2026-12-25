@@ -8,7 +8,7 @@ from custom_components.homelife import creativity as art
 from custom_components.homelife import together
 from custom_components.homelife.apartment import Apartment, ResidentMember
 
-from .test_produce import finish, household, morning, run_days
+from .test_produce import finish, household, morning, run_days, unlit_kitchen
 
 DESK = "starter_desk"
 ADA = "person0"
@@ -462,6 +462,7 @@ def test_saves_from_before_p5_load_unchanged():
 def meet(hass, people=1):
     """A lit home where friends stay near each other."""
     runtime, home = household(hass, people)
+    unlit_kitchen(home)
     runtime.light = "on"
     befriend(*home.residents.values())
     mori = home.residents["mori"]
