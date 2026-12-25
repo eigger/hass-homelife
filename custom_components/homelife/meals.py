@@ -7,14 +7,15 @@ at the next one before its plan tick, finds the same step without changing anyth
 
 from dataclasses import dataclass
 
-from .routine import MEAL_SECONDS, NIGHT_MEAL_UNTIL
+from .routine import HABIT_MEAL_BELOW, MEAL_SECONDS, NIGHT_MEAL_UNTIL
 
 # The shortest meal in plan slots, getting it ready included, and what is left of it at
 # the table after that.
 MEAL_SLOTS = round(MEAL_SECONDS / 55)
 EATING_SLOTS = 6
 # A meal that began very hungry goes on until this much is in, but never past MAX_SLOTS.
-FILLED = NIGHT_MEAL_UNTIL
+# With some room above the habit's threshold, so no habit meal soon follows it.
+FILLED = HABIT_MEAL_BELOW + 8
 MAX_SLOTS = 10
 # Interrupted for no longer than this, a meal is taken up again where it was.
 PAUSE_SLOTS = 6

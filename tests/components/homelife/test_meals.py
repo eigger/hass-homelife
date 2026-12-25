@@ -365,7 +365,7 @@ def test_a_shared_bite_is_no_meal(hass):
     assert "cook" not in a.habits
 
 
-@pytest.mark.parametrize("hunger", [24, 30, 39])
+@pytest.mark.parametrize("hunger", [8, 14, 16, 24, 30, 39])
 @pytest.mark.parametrize("day", range(8))  # A habit picks only some days.
 def test_a_habit_does_not_follow_a_meal_with_another(hass, day, hunger):
     a = hungry("a")
