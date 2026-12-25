@@ -11,6 +11,7 @@ import { throwArm } from "./scene/pet-ball.js";
 import { listenNod, mealTogether, poseEating, poseSocial, poseTableTalk, resetFace, socialPose, teaTogether } from "./scene/social-motion.js";
 import { unplantFeet } from "./scene/foot-steps.js";
 import { poseTouch } from "./scene/touch-motion.js";
+import { poseSmallHands } from "./scene/small-hands.js";
 
 // The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
 function simpleWave(spec, index, live, time, phase) {
@@ -396,6 +397,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.root.rotation.z = [0.02, 0.07, 0.14][level] * (step === "recital" ? 1.6 : 1) * Math.sin(t * 2);
     }
   }
+  if (!rig.spine && !sleeping) poseSmallHands(rig, activity, { moving: motion, walking: walking || arriving, time, phase });
   // Listening to a housemate's song (ACT-97): the head tilts and keeps time, eyes closed.
   if (rig.listening && !walking && !sleeping && !focused) {
     const beat = motion ? Math.sin((time + phase) * Math.PI) : 0.6;

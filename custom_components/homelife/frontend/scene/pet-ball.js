@@ -102,7 +102,7 @@ function updatePetPairs(renderer, time, motion) {
     PLAYING.add(pet);
   }
   for (const info of renderer.residentGroups.values()) {
-    if ((info.playShift || info.group.userData.rig?.playing) && !PLAYING.has(info)) releaseCat(info, time, motion);
+    if ((info.playShift || info.group.userData.rig?.playing === true) && !PLAYING.has(info)) releaseCat(info, time, motion);
   }
 }
 

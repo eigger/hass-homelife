@@ -112,7 +112,8 @@ function shiftCat(pet, x, z, yaw) {
 export function releaseCat(pet, time, motion) {
   const was = pet.playShift;
   const rig = pet.group.userData.rig;
-  if (rig?.playing) {
+  // Mori's playing hands are kept in `playing` too (projects.js): only a cat's flag is cleared.
+  if (rig?.playing === true) {
     rig.playing = false;
     restLimbs(rig);
   }

@@ -332,19 +332,23 @@ export function addBlanket(group) {
 
 // Cross sections from the foot to the folded cuff. The two hems stay on the
 // mattress while the raised part shifts with the sleeper, even on a tilted rig.
-function buildQuilt(ctx, built) {
+// Mori has no neck to draw the cuff up to: its cover stops below the face, high over the round body.
+const PERSON_QUILT = { half: 0.18, rows: (base) => [[-0.05, base], [-0.04, 0.055], [-0.012, 0.085], [0.04, 0.087],
+  [0.1, 0.1], [0.16, 0.109], [0.185, 0.11], [0.19, 0.12], [0.218, 0.123], [0.23, 0.11], [0.235, base]] };
+const MORI_QUILT = { half: 0.2, rows: (base) => [[-0.13, base], [-0.09, 0.035], [-0.04, 0.09], [0.01, 0.132],
+  [0.055, 0.153], [0.092, 0.162], [0.108, 0.166], [0.118, 0.152], [0.124, base]] };
+
+function buildQuilt(ctx, built, shape = PERSON_QUILT) {
   const base = -built.sleepBaseY / built.baseScale;
   const positions = [], roll = [], indices = [];
-  const rows = [[-0.05, base], [-0.04, 0.055], [-0.012, 0.085], [0.04, 0.087],
-    [0.1, 0.1], [0.16, 0.109], [0.185, 0.11], [0.19, 0.12], [0.218, 0.123],
-    [0.23, 0.11], [0.235, base]];
+  const rows = shape.rows(base);
   const segments = 20;
   for (const [row, [y, top]] of rows.entries()) {
     for (let i = 0; i <= segments; i++) {
       const u = 2 * i / segments - 1;
       const arch = Math.sqrt(1 - u ** 4);
       const lift = (top - base) * arch;
-      positions.push(0.18 * u, y, base + lift * (1 + 0.018 * Math.cos(12 * u)));
+      positions.push(shape.half * u, y, base + lift * (1 + 0.018 * Math.cos(12 * u)));
       roll.push(lift * 0.11, 0, -lift * u * 0.17);
       if (!row || !i) continue;
       const b = row * (segments + 1) + i, a = b - segments - 1;
@@ -613,6 +617,8 @@ export class SceneCharacterMethods {
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       const sleeping = benchNap || (["sleep", "nap", "charge"].includes(member.activity) || (member.activity === "warm_floor" && PET_KINDS.has(member.kind)) || (furniture?.kind === "dog_cushion" && !member.pet_step) || (furniture?.kind === "cardboard_box" && member.cat_prop_step === "hide")) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      // The robot charges standing on its dock, which is far too small to lie on (MOT-11).
+      const docked = sleeping && member.kind === "robot" && furniture?.kind === "charging_station";
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       // Resting on a heated floor, one sits down where the whole body fits; a pet basking on it too.
@@ -640,8 +646,9 @@ export class SceneCharacterMethods {
       const floorSit = resting === "sit" && Boolean(spot);
       sitting ||= floorSit;
       let built = change.kind === "move" && Boolean(existing.floorSit) === floorSit ? existing
-        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping && !docked, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
       if (!built) { next.delete(change.id); continue; }
+      if (docked) built.sleeping = true;
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       if (onBall && model && !PET_KINDS.has(member.kind)) {
         // A person's spot may be blocked (a wall, a sofa): try the pet's spot, and if that is blocked
@@ -865,7 +872,7 @@ export class SceneCharacterMethods {
           hop: member.kind === "mori" ? 0.07 : sits ? 0.03 : 0.08 };
       };
       // Pets jump on the way they are heading, and so does Mori or the robot about to lie down.
-      const headsIn = PET_KINDS.has(member.kind) || (sleeping && ["mori", "robot"].includes(member.kind));
+      const headsIn = PET_KINDS.has(member.kind) || (sleeping && !docked && ["mori", "robot"].includes(member.kind));
       let offs = [];
       if (moving && !backOn && moving.move.furnitureId !== wantedFurniture && start) {
         // Carry on from where the body is, also back the way it came.
@@ -1009,7 +1016,8 @@ export class SceneCharacterMethods {
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
       const appears = Boolean(existing) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
-        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping && !docked, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        if (docked) built.sleeping = true;
       }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
@@ -1067,6 +1075,13 @@ export class SceneCharacterMethods {
         }
         if (built.sleeping && validLeisure && ["bed", "sofa"].includes(furniture.kind) && !rig.quilt) {
           rig.quilt = buildQuilt(this, built);
+          built.group.add(rig.quilt);
+        }
+      }
+      if (member.kind === "mori" && built.sleeping && validLeisure && ["bed", "sofa"].includes(furniture?.kind)) {
+        const rig = built.group.userData.rig;
+        if (!rig.quilt) {
+          rig.quilt = buildQuilt(this, built, MORI_QUILT);
           built.group.add(rig.quilt);
         }
       }
