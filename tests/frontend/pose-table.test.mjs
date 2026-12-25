@@ -66,7 +66,7 @@ const optionsOf = (key) => {
 test("the pose table covers every activity pose and holds only data", () => {
   const expected = ["computer:type", "computer:game", "computer:video", "coffee:brew", "coffee:sip",
     "wash:hands", "wash:face", "wash:teeth", "wash:dry", "refill_bowl", "vacuum_help", "household_hang",
-    "cook", "peek_fridge", "water_plant",
+    "cook", "browse_kitchen", "peek_fridge", "water_plant",
     // MOT-04
     "mirror:brush", "mirror:turn", "mirror:straighten", "refill_water", "empty_tank", "watch_machine", "device_start", "cooking_done", "await_finish", "wait_cooking", "smell_coffee", "enjoy_mist", "dance_together", "watch_cover", "music_nod", "watch_game",
     "household_choose_outfit", "household_fold", "household_load", "household_store", "household_collect",
@@ -419,7 +419,8 @@ test("a supported bowl stays level while one spoon scoops, feeds and returns", (
         const t = i / 20, tip = frame(start + t);
         assert.ok(tip.distanceTo(previous) < 0.016, String(t));
         previous = tip;
-        assert.ok(bowl.position.equals(origin) && bowl.quaternion.w === 1);
+        // Still in the hand, tipped a little toward the eater (MOT-11).
+        assert.ok(bowl.position.equals(origin) && Math.abs(bowl.rotation.x) < 0.2);
         if (t === 1.2) assert.ok(tip.distanceTo(point(bowl, contacts.surface)) < 0.004);
         if (t >= 2.2 && t <= 2.6) assert.ok(tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)) < 0.005);
         if (t >= 3.3) assert.ok(tip.distanceTo(rest) < 0.001);
@@ -471,7 +472,8 @@ test("meals travel in two hands, then reach the mouth from the assigned seat or 
         }
         if (i % 120 === 80 && handFood) {
           if (fruit) assert.ok(point(item).y < 0.22);
-          else assert.ok(Math.abs(point(item, [0, 0.008, 0]).y - point(bowl, [0, 0.011, 0]).y) < 1e-6);
+          // The food rests on the dish, measured in the dish's own tilted frame.
+          else assert.ok(Math.abs(bowl.worldToLocal(item.localToWorld(new THREE.Vector3(0, 0.008, 0))).y - 0.011) < 1e-6);
         }
       }
     }
@@ -479,7 +481,7 @@ test("meals travel in two hands, then reach the mouth from the assigned seat or 
       place[1] = 0.4;
       applyCharacterMotion(rig, { activity: "snack", sitting: true, furniture, motion: false });
       assert.equal(rig.mealTable, 0);
-      assert.ok(bowl.parent === g && item.parent === bowl && bowl.scale.x === 1);
+      assert.ok(bowl.parent === g && item.parent === bowl && bowl.scale.x === (fruit ? 1 : 0.72));
     }
   }
 });
@@ -728,7 +730,9 @@ test("table poses keep the feet on the floor and props out of the body and head"
           if (rig.prop.userData.contacts?.rim && p.z > 0) {
             const z = CUTE_HEAD_SCALE * faceZ(p.x / CUTE_HEAD_SCALE, (p.y - CUTE_HEAD_DROP) / CUTE_HEAD_SCALE);
             assert.ok(p.z > z - 0.004, `${label}: cup inside face by ${z - p.z}`);
-          } else if (POSES[key].prop?.hand === "head" && Math.abs(p.x) > 0.095 && Math.abs(p.y) < 0.05) continue; // Cups close over the ears.
+          // Headphones are fitted to the drawn head and hair, not to this body occluder
+          // (contacts.test.mjs).
+          } else if (rig.prop.userData.headphones) { /* the head is checked there */ }
           else assert.ok(head(p.x, p.y, p.z) > -0.004, `${label}: prop inside the head`);
           // The torso in its rest frame, through whichever of spine and pelvis carries that part.
           const s = rig.spine.worldToLocal(world.clone()).add(rig.spine.position).add(new THREE.Vector3(0, rig.pelvisY, 0));
@@ -741,7 +745,8 @@ test("table poses keep the feet on the floor and props out of the body and head"
 });
 
 test("side-on work reaches the near side of the station with either camera direction", () => {
-  for (const key of ["coffee:brew", "wash:hands", "peek_fridge", "cook"]) {
+  // The brew button is the machine's own point, met square on (MOT-11): work-stations.test.mjs.
+  for (const key of ["wash:hands", "peek_fridge", "cook"]) {
     for (const sign of [-1, 1]) {
       const { g, rig } = person();
       if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });

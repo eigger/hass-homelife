@@ -113,6 +113,7 @@ export class SceneFurnitureMethods {
         if (modelBuilt.setCharging) g.userData.setCharging = modelBuilt.setCharging;
         if (modelBuilt.setLevel) g.userData.setLevel = modelBuilt.setLevel;
         if (modelBuilt.residentSeats) g.userData.residentSeats = modelBuilt.residentSeats;
+        if (modelBuilt.sideAnchor) g.userData.sideAnchor = modelBuilt.sideAnchor;
       } else if (kind === "rug" || kind === "runner_rug") {
         const rugMat = new THREE.MeshStandardMaterial({
           map: kind === "runner_rug" ? this.kit.texRunnerRug : this.kit.texCreamRug,

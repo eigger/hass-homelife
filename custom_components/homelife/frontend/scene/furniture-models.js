@@ -709,7 +709,7 @@ function buildCoffeeMachine(ctx, g, targetW, targetD, ghost) {
   };
   setBrewing(false);
 
-  return { liveTarget: null, height: bodyH, setBrewing, contacts: { brew: [0, 0.06, cupZ], front: d / 2 } };
+  return { liveTarget: null, height: bodyH, setBrewing, contacts: { brew: [0, 0.06, cupZ], button: [-bodyW * 0.12, bodyH * 0.42, bodyZ + bodyD / 2 + 0.004], front: d / 2 } };
 }
 
 // A tall, thin standing mirror in a wooden frame. The glass is only a bright,
@@ -1180,12 +1180,16 @@ function buildHumidifier(ctx, g, targetW, targetD, ghost) {
   );
   tank.position.set(0, 0.47, 0);
   tank.castShadow = false;
-  g.add(tank);
+  // The tank lifts out toward whoever empties it, with its water and its lid (MOT-11).
+  const drawer = new THREE.Group();
+  drawer.name = "tank";
+  g.add(drawer);
+  drawer.add(tank);
   const water = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.088, 0.13, 18), ctx._stdMat("#7ec8ea", 0.2));
   water.position.set(0, 0.425, 0);
   water.castShadow = false;
-  g.add(water);
-  ctx._addRoundedBox(g, 0.13, 0.025, 0.12, 0, 0.592, 0, ctx._stdMat("#dfe4e7", 0.5), 0.01);
+  drawer.add(water);
+  ctx._addRoundedBox(drawer, 0.13, 0.025, 0.12, 0, 0.592, 0, ctx._stdMat("#dfe4e7", 0.5), 0.01);
   const ledMat = new THREE.MeshStandardMaterial({ color: "#89949e", emissive: "#000000", emissiveIntensity: 0, roughness: 0.4 });
   ctx._addBox(g, 0.05, 0.016, 0.01, 0, 0.27, 0.112, ledMat, false, false);
   const mist = new THREE.Group();
@@ -1201,6 +1205,15 @@ function buildHumidifier(ctx, g, targetW, targetD, ghost) {
   }
   g.add(mist);
   if (!ghost) ctx.breezeFX?.push(...puffs);
+  g.userData.contacts = {
+    tank: { model: drawer, node: drawer, at: [0, 0.47, 0.092] },
+    // The tank is round: the hands take it on the two sides of whoever stands there.
+    sides: { at: [0, 0.44, 0.02], radius: 0.09 },
+    fill: [0, 0.605, 0],
+    drawer,
+    // The unit stands back from the rim of its table, so a body may lean over the rim.
+    front: 0.12,
+  };
   return {
     liveTarget: { kind: "humidifier", ledMat, mist },
     height: 0.62,
@@ -1507,31 +1520,35 @@ function buildDryer(ctx, g, targetW, targetD, ghost) {
 }
 
 const RACK_IN = 0.12;
+// The door hinges well up the front, so that a resident reaches its handle and the rack on straight
+// legs (MOT-11).
+const HINGE = 0.25;
 function buildDishwasher(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.58, 0.54, 0, 0, 0.62);
   ctx._addRoundedBox(g, 0.5, 0.62, 0.46, 0, 0.31, 0, ctx.kit.matStainless, 0.035);
   ctx._addBox(g, 0.5, 0.02, 0.466, 0, 0.62, 0, ctx.kit.matMetalDark);
   const ledMat = applianceLight(ctx, g, 0.16, 0.575, 0.236);
   // The door folds down on its lower edge over a dark tub (ACT-56, ACT-57).
-  ctx._addBox(g, 0.42, 0.23, 0.004, 0, 0.29, 0.231, ctx._stdMat("#26303a", 0.9), false, false);
+  ctx._addBox(g, 0.37, 0.23, 0.004, 0, HINGE + 0.12, 0.231, ctx._stdMat("#26303a", 0.9), false, false);
   const door = new THREE.Group();
-  door.position.set(0, 0.17, 0.236);
+  door.position.set(0, HINGE, 0.236);
+  ctx._addRoundedBox(g, 0.4, HINGE - 0.05, 0.012, 0, (HINGE + 0.02) / 2, 0.232, ctx._stdMat("#dfe5e8", 0.4), 0.006);
   g.add(door);
-  ctx._addRoundedBox(door, 0.46, 0.24, 0.02, 0, 0.12, 0, ctx._stdMat("#dfe5e8", 0.4), 0.008);
-  ctx._addRoundedBox(door, 0.36, 0.02, 0.026, 0, 0.214, 0.018, ctx.kit.matMetalDark, 0.008);
+  ctx._addRoundedBox(door, 0.4, 0.24, 0.02, 0, 0.12, 0, ctx._stdMat("#dfe5e8", 0.4), 0.008);
+  ctx._addRoundedBox(door, 0.34, 0.02, 0.026, 0, 0.214, 0.018, ctx.kit.matMetalDark, 0.008);
   const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
   const window = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.155, 0.012), glassMat);
   window.position.set(0, 0.105, 0.007);
   door.add(window);
   // The rack rides out over the open door. Its plates are the ones put in or taken out by hand.
   const rack = new THREE.Group();
-  rack.position.set(0, 0.195, RACK_IN);
+  rack.position.set(0, HINGE + 0.025, RACK_IN);
   rack.visible = false;
   g.add(rack);
-  for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.3, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
+  for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.39, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
   for (let i = -2; i <= 2; i++) ctx._addBox(rack, 0.006, 0.03, 0.14, i * 0.066, 0.015, 0, ctx.kit.matMetalDark, false, false);
   // On the side of the right hand; the left one keeps the pile over the other half.
-  const slots = [-0.128, -0.09, -0.052, -0.014].map((x) => [x, 0.085, 0]);
+  const slots = [0.188, 0.169, 0.15, 0.131].map((x) => [x, 0.085, 0]);
   const plates = slots.map((at) => {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.012, 18), ctx._stdMat("#f4efe6", 0.4));
     plate.rotation.z = Math.PI / 2;
@@ -1540,6 +1557,8 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     rack.add(plate);
     return plate;
   });
+  // The start button at the end of the door, where a resident reaches it (MOT-11).
+  ctx._addBox(door, 0.03, 0.02, 0.01, 0.18, 0.188, 0.012, ctx.kit.matMetalDark);
   // The plates behind the window: a rack of upright discs.
   const load = new THREE.Group();
   load.visible = false;
@@ -1555,9 +1574,11 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     liveTarget: { kind: "appliance", ledMat, glassMat, load },
     height: 0.62,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
+    // Plates are handled from beside the open door, not from where it folds down (MOT-11).
+    sideAnchor: { x: 0.39, y: 0, z: 0.42, yaw: -1.25 },
     contacts: {
-      glass: [0, 0.275, 0.25],
-      dishes: { model: g, door, rack, plates, slots, load, handle: [-0.12, 0.214, 0.034], rim: [-0.12, 0.045, 0.075], in: RACK_IN, out: 0.39 },
+      glass: [0, HINGE + 0.105, 0.25],
+      dishes: { model: g, door, rack, plates, slots, load, handle: [0.215, 0.214, 0.034], rim: [0.14, 0.045, 0.075], button: [0.18, HINGE + 0.188, 0.253], in: RACK_IN, out: 0.39 },
     },
   };
 }
@@ -1896,6 +1917,7 @@ function buildAlarmClock(ctx, g, targetW, targetD, ghost) {
     faceMat.emissive.set(on ? "#ffd54a" : "#000000");
     faceMat.emissiveIntensity = on ? 0.9 : 0;
   };
+  g.userData.contacts = { button: [0.062, 0.11, 0.045], front: 0.09 };
   return {
     liveTarget: { kind: "alarm_clock", setRinging },
     height: 0.3,
@@ -1916,7 +1938,7 @@ function buildUmbrellaStand(ctx, g, targetW, targetD, ghost) {
   const colors = ["#3f6fa8", "#c4604f", "#4e8a62"];
   colors.forEach((color, index) => {
     const lean = new THREE.Group();
-    lean.position.set((index - 1) * 0.035, 0.1, (index % 2 ? 1 : -1) * 0.015);
+    lean.position.set((index - 1) * 0.035, 0.1, (index % 2 ? 1 : -1) * 0.015 - 0.02);
     lean.rotation.z = (1 - index) * 0.12;
     const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.34, 10), ctx._stdMat(color, 0.7));
     canopy.position.y = 0.3;
@@ -1925,6 +1947,19 @@ function buildUmbrellaStand(ctx, g, targetW, targetD, ghost) {
     ctx._addBox(lean, 0.05, 0.012, 0.012, 0.02, 0.005, 0, ctx.kit.matWoodMid, false, false);
     g.add(lean);
   });
+  // The one a resident takes out stands at the front, hook up, and moves with the hand (MOT-11).
+  const spare = new THREE.Group();
+  spare.name = "spare-umbrella";
+  spare.position.set(-0.035, 0, 0.05);
+  spare.userData.preserveOnGlbSwap = true;
+  const cover = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.2, 10), ctx._stdMat("#f2b63d", 0.7));
+  cover.rotation.x = Math.PI;
+  cover.position.y = 0.22;
+  spare.add(cover);
+  ctx._addBox(spare, 0.012, 0.09, 0.012, 0, 0.36, 0, ctx.kit.matMetalDark, false, false);
+  ctx._addBox(spare, 0.012, 0.012, 0.045, 0, 0.405, 0.016, ctx.kit.matWoodMid, false, false);
+  g.add(spare);
+  g.userData.contacts = { umbrella: { model: spare, node: spare, at: [0, 0.375, 0] }, spare, home: spare.position.clone(), front: 0.1 };
   return {
     liveTarget: null,
     height: 0.52,
@@ -2019,7 +2054,7 @@ function buildSmartPanel(ctx, parent, depth, ghost) {
 }
 
 // Where somebody with a cloth stands, and the point the hand rubs.
-const wipeSpot = (depth, wipe) => ({ residentAnchor: { x: 0, y: 0, z: depth / 2 + 0.13, yaw: Math.PI }, contacts: { wipe } });
+const wipeSpot = (depth, wipe) => ({ residentAnchor: { x: 0, y: 0, z: depth / 2 + 0.13, yaw: Math.PI }, contacts: { wipe, front: depth / 2 } });
 
 function buildLowTable(ctx, g, targetW, targetD, ghost) {
   const w = Math.max(0.55, targetW);
@@ -2442,9 +2477,14 @@ function buildFloorLamp(ctx, g, targetW, targetD, lit, ghost, lightColor) {
 const TABLETOP_HEIGHTS = new Map([
   ["water_purifier", 0.301], ["turntable", 0.46], ["game_console", 0.39],
   ["alarm_clock", 0.42], ["coffee_machine", 0.46],
-  ["humidifier", 0.34], ["battery_box", 0.37],
+  ["humidifier", 0.1], ["battery_box", 0.37],
   ...FOOD_KINDS.filter(kind => kind !== "oven").map(kind => [kind, 0.52]),
 ]);
+
+// Worked by hand, so it stands toward the front of its table: the part touched no farther in than an
+// arm gets from the edge (MOT-11).
+const HAND_WORKED = { coffee_machine: "button", turntable: "arm", alarm_clock: "button" };
+const HAND_DEPTH = 0.08;
 
 function addStand(ctx, g, w, d, h, ghost) {
   if (!ghost) ctx._addShadowBlob(g, w * 1.2, d * 1.2, 0, 0, 0.5);
@@ -2470,6 +2510,22 @@ export function buildFurnitureModel(ctx, g, kind, targetW, targetD, options = {}
   const depth = Math.max(0.31, targetD);
   const built = buildItem(ctx, item, kind, targetW, targetD, options);
   item.scale.set(0.93, 1, 0.93);
+  // A contact given as a point is in the item's frame, which stands on top of the table.
+  const contacts = item.userData.contacts ?? built.contacts;
+  if (contacts) {
+    const placed = Object.fromEntries(Object.entries(contacts).map(([key, value]) =>
+      [key, typeof value?.[0] === "number" ? { model: item, node: item, at: value } : value]));
+    // What is not a cook's station is approached up to the stand's front (MOT-11).
+    placed.front ??= depth / 2;
+    item.userData.contacts = placed;
+    built.contacts &&= placed;
+    const worked = placed[HAND_WORKED[kind]]?.at;
+    if (worked) {
+      // As far as that, without any of it overhanging the table.
+      const room = depth / 2 - new THREE.Box3().setFromObject(item).max.z;
+      item.position.z = Math.max(0, Math.min(room, depth / 2 - worked[2] * item.scale.z - HAND_DEPTH));
+    }
+  }
   Object.assign(g.userData, item.userData);
   g.add(item);
   addStand(ctx, g, width, depth, height, options.ghost);
@@ -2548,6 +2604,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
     const mark = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), ctx._stdMat("#eee3c8", 0.8));
     mark.position.set(0.075, 0.008, 0); disc.add(mark);
     ctx._addRoundedBox(g, 0.015, 0.012, 0.17, w * 0.3, 0.084, 0, ctx._stdMat("#c7c4b7", 0.7), 0.003);
+    g.userData.contacts = { arm: [w * 0.3, 0.092, 0.075] };
     return { liveTarget: null, height: 0.09, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.24, yaw: Math.PI } };
   }
   if (HOUSEWORK_KINDS.includes(kind)) return buildHousework(ctx, g, kind, targetW, targetD);

@@ -4,6 +4,7 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { BRUSH_NECK, VACUUM_NECK, brushHandle, brushHead, vacuumHandle, vacuumHead } from "./floor-care.js";
 import { addGuitar } from "./hobby.js";
+import { CRATE } from "./dish-motion.js";
 
 // The chore each activity acts out. Activities that share one use the same props and motion.
 export const CHORES = {
@@ -13,7 +14,7 @@ export const CHORES = {
   water_plant: "water", household_water: "water", refill_bowl: "feed", household_feed_fish: "fish",
   household_paint: "paint", household_guitar: "guitar", household_shoes: "shoes", household_bag: "bag",
   exercise_rest: "wipe", load_dishwasher: "dishes", unload_dishes: "dishes",
-  check_mail: "mail", check_batteries: "battery", household_collect: "collect",
+  check_mail: "mail", check_batteries: "battery", household_collect: "collect", household_store: "store",
   household_choose_outfit: "outfit", household_clean_tank: "scrub",
 };
 
@@ -96,6 +97,20 @@ function basket(add, heap = true) {
   return heap ? CLOTHES.map((color, i) => put(ball(0.03), color, (i - 1) * 0.028, 0.068, i % 2 ? 0.016 : -0.012)) : [];
 }
 
+// The dishwasher's plates wait in a crate on a little stand at one's side. Its walls are taller than
+// the plates in it, so one more or fewer is never seen to come or go (dish-motion.js).
+export function addCrate(put) {
+  const [x, y, z] = CRATE;
+  put(cylinder(0.052, 0.052, 0.012, 16), "#cd9158", x, y - 0.056, z);
+  for (const dx of [-0.03, 0.03]) for (const dz of [-0.03, 0.03]) put(cylinder(0.006, 0.008, y - 0.062, 8), "#906044", x + dx, (y - 0.062) / 2, z + dz);
+  put(box(0.12, 0.008, 0.12), "#7ba7b8", x, y - 0.046, z);
+  for (const side of [-1, 1]) {
+    put(box(0.008, 0.05, 0.12), "#7ba7b8", x + side * 0.056, y - 0.025, z);
+    put(box(0.12, 0.05, 0.008), "#7ba7b8", x, y - 0.025, z + side * 0.056);
+  }
+  for (let i = 0; i < 3; i++) put(cylinder(0.048, 0.036, 0.008, 18), "#f4efe6", x, y - 0.038 + i * 0.009, z);
+}
+
 export function addChoreParts(rig, prop, activity, tool = "vacuum") {
   const chore = CHORES[activity];
   if (!chore || !rig.spine) return false;
@@ -118,6 +133,7 @@ export function addChoreParts(rig, prop, activity, tool = "vacuum") {
     const pile = add("pile", { grip: [-0.036, -0.004, -0.012] });
     prop.userData.pile = [0, 1, 2, 3].map((i) => dish(pile, i * 0.009));
     dish(add("plate", { grip: [0.046, 0, 0] }), 0);
+    addCrate(add("crate"));
   } else if (chore === "load" || chore === "unload") {
     prop.userData.heap = basket(add);
     for (const [i, name] of ["first", "second"].entries()) {
@@ -214,7 +230,7 @@ export function addChoreParts(rig, prop, activity, tool = "vacuum") {
   } else if (chore === "battery") {
     add("cell", { grip: [0.016, -0.004, -0.006] });
     addCell(prop.userData.parts.cell, 0.9);
-  } else if (chore === "collect") {
+  } else if (chore === "collect" || chore === "store") {
     // The two folded pieces of the basket, in the arms with a corner hanging out.
     const bundle = add("bundle", { grips: [[-0.066, -0.004, -0.028], [0.066, -0.004, -0.028]] });
     bundle(box(0.13, 0.024, 0.088), "#75b7cb", 0, -0.009, 0);

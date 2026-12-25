@@ -91,8 +91,11 @@ export function buildHousework(ctx, group, kind, w, d) {
     const panels = Array.from({ length: 12 }, (_, i) => vertical
       ? box(w / 12, 0.87, 0.04, 0, 0.47, 0.015, i % 2 ? "#ce806a" : "#efa88e")
       : box(w, 0.068, 0.04, 0, 0, 0.015, cream));
+    // Blinds have a cord to pull them by.
+    const cord = vertical ? null : box(0.012, 0.42, 0.012, w * 0.4, 0.66, 0.05, wood);
+    // `open` is how far they are drawn back, 0 to 1; a resident's hands move them a little (MOT-11).
     data.shade = (open) => panels.forEach((panel, i) => {
-      const scale = open ? 0.24 : 1;
+      const scale = 1 - 0.76 * Number(open);
       if (vertical) {
         panel.scale.x = scale;
         panel.position.x = (i < 6 ? -1 : 1) * w * (0.5 - (Math.min(i, 11 - i) + 0.5) * scale / 12);
@@ -102,6 +105,7 @@ export function buildHousework(ctx, group, kind, w, d) {
       }
     });
     data.shade(false);
+    data.contacts = { shade: data.shade, cord, width: w, pull: [vertical ? 0 : w * 0.4, 0.46, vertical ? 0.038 : 0.058], front: vertical ? 0.035 : 0.056 };
   }
   return { liveTarget: null, height, residentAnchor: { x: 0, y: 0, z: d / 2 + 0.26, yaw: Math.PI } };
 }

@@ -153,9 +153,11 @@ export function poseRest(rig, activity, station, mode, active, asleep, motion, t
     // Ease into the existing overhead pose, then bring both arms down between stretches.
     const beat = beatAt(POSES.wake_alarm.cycle, time, phase);
     const lift = beat.name === "yawn" ? smooth(beat.u * 3) * smooth((1 - beat.u) * 3) : 0;
+    // The hand on its way to the clock, and the lean that takes it there, stay as they were solved.
+    const out = Math.max(lift, beat.reach);
     rig.head.rotation.x *= lift;
-    rig.spine.rotation.x *= lift;
-    for (const arm of rig.arms) arm.rotation.x *= lift;
-    for (const elbow of rig.elbows) elbow.rotation.x *= lift;
+    rig.spine.rotation.x *= out;
+    for (const [hand, arm] of rig.arms.entries()) arm.rotation.x *= hand ? out : lift;
+    for (const [hand, elbow] of rig.elbows.entries()) elbow.rotation.x *= hand ? out : lift;
   }
 }

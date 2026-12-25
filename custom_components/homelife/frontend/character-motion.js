@@ -11,6 +11,8 @@ import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
 import { listenNod, mealTogether, poseEating, poseSocial, poseTableTalk, resetFace, socialPose, teaTogether } from "./scene/social-motion.js";
 import { unplantFeet } from "./scene/foot-steps.js";
+import { poseTouch } from "./scene/touch-motion.js";
+import { poseSmallHands } from "./scene/small-hands.js";
 
 // The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
 function simpleWave(spec, index, live, time, phase) {
@@ -37,6 +39,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;
   if (rig.drops) rig.drops.visible = false;
+  if (rig.dish) rig.dish.visible = !walking && !sleeping && !sitting && ["snack", "cook"].includes(activity);
   if (rig.breath) rig.breath.visible = false;
   if (rig.tongue) rig.tongue.visible = false;
   resetFace(rig);
@@ -296,9 +299,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       } else if (circling) {
         // Looking back over the shoulder at the spot it is turning around.
         head.rotation.set(0.25, motion ? Math.sin(time * 3.2 + phase + 0.6) * 0.75 : 0.75, 0);
-      } else if (active && activity === "eat_bowl") {
+      } else if (active && ["eat_bowl", "snack", "cook"].includes(activity)) {
         // Down to the bowl for some mouthfuls, then up to lick the muzzle.
-        poseEating(rig, motion, time, phase);
+        // At a table the bowl is up in front, so the head only bows to it.
+        poseEating(rig, motion, time, phase, sitting && activity !== "eat_bowl" ? 0.22 : 1);
       }
       else head.rotation.set(pitch + nod + idle * (residentKind === "cat" ? 0.1 : 0.2), turn, focused ? 0.2 : 0);
     }
@@ -396,6 +400,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.root.rotation.z = [0.02, 0.07, 0.14][level] * (step === "recital" ? 1.6 : 1) * Math.sin(t * 2);
     }
   }
+  if (!rig.spine && !sleeping) poseSmallHands(rig, activity, { moving: motion, walking: walking || arriving, time, phase, station });
   // Listening to a housemate's song (ACT-97): the head tilts and keeps time, eyes closed.
   if (rig.listening && !walking && !sleeping && !focused) {
     const beat = motion ? Math.sin((time + phase) * Math.PI) : 0.6;
@@ -405,6 +410,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     } else if (rig.root) rig.root.rotation.z = 0.06 * beat;
     for (const eye of rig.eyes ?? []) eye.mesh.scale.y = 0.2 * (eye.baseScaleY ?? 1);
   }
+  // What moves under the hands (MOT-11); arriving, the hands are not on it yet.
+  if (articulated && (station || activity === "check_soil") && !arriving) poseTouch(rig, activity, station, motion, time, phase);
   if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
     const eating = live && !greeting && !arriving;
@@ -420,7 +427,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     const tea = entry && motion && !filling && activity === "drink" && !arriving && rig.pairRole != null ? teaTogether(rig, time) : null;
     if (tea) rig.cupToast = tea.toast;
     const beat = tea ?? (entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null);
-    poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null);
+    poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null, sitting ? furniture : null);
   }
   // The robot's short arm stays on the stick of its one-piece tool; Mori has no arms.
   if (rig.toolArm) rig.toolArm.scale.y = 1;

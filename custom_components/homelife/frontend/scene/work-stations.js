@@ -15,8 +15,32 @@ const SMALL_LEVEL = 0.12;
 const STATIONS = {
   hob: { reach: 0.34 }, sink: { reach: 0.29 }, basin: { reach: 0.2 },
   induction: { reach: 0.32 }, rice_cooker: { reach: 0.3 }, toaster: { reach: 0.33 },
-  fruit_basket: { reach: 0.3 }, microwave: { reach: 0.27 }, brew: { reach: 0.24, step: false },
+  fruit_basket: { reach: 0.3 }, microwave: { reach: 0.27 },
+  // What is touched rather than cooked at (MOT-11). `level` is how high on the body (resident units)
+  // the hand is, `side` how far the working shoulder is off the body's middle, and `near` how close
+  // to the piece's front the body may come. `square` keeps the body facing the piece: two hands reach
+  // two places, which a turned body cannot.
+  brew: { reach: 0.16, level: 0.27, side: 0.1, near: 0 },
+  record: { reach: 0.18, level: 0.25, side: 0.1, near: 0.045 },
+  alarm: { reach: 0.14, level: 0.27, side: 0.1, near: 0.045 },
+  wipe: { reach: 0.18, level: 0.19, side: 0.05 },
+  shade: { reach: 0.14, step: false, near: 0.05, square: true },
+  umbrella: { reach: 0.17, side: 0.1, near: 0.05, step: false },
+  mist: { reach: 0.15, level: 0.27, near: 0.045 },
+  refill: { reach: 0.2, level: 0.27, side: 0.08, near: 0.045 },
 };
+// What a resident touches at a piece: its kind, what is being done, and the station and contact.
+const TOUCH = [
+  ["turntable", (m) => m.household_step === "music", "record", "arm"],
+  ["table", (m) => m.household_step === "wipe", "wipe", "wipe"],
+  ["curtain", (m) => ["open_shade", "close_shade"].includes(m.household_step), "shade", "pull"],
+  ["blinds", (m) => ["open_shade", "close_shade"].includes(m.household_step), "shade", "pull"],
+  ["alarm_clock", (m) => m.activity === "wake_alarm", "alarm", "button"],
+  ["umbrella_stand", (m) => m.activity === "take_umbrella", "umbrella", "umbrella"],
+  ["humidifier", (m) => m.activity === "enjoy_mist", "mist", "tank"],
+  ["humidifier", (m) => m.activity === "empty_tank", "mist", "tank"],
+  ["humidifier", (m) => m.activity === "refill_water", "refill", "fill"],
+];
 // Getting down takes this long, onto the floor this far from the step's middle.
 const DOWN_SECONDS = 0.55;
 const STEP_OFF = 0.26;
@@ -33,8 +57,10 @@ function stationOf(member, kind) {
   if (kind === "washbasin" && (member.activity === "wash" || (member.activity === "toilet" && member.toilet_step === "hands"))) {
     return ["basin", "basin"];
   }
-  if (kind === "coffee_machine" && member.activity === "coffee" && member.coffee_stage === "brew") return ["brew", "brew"];
-  return null;
+  if (kind === "coffee_machine" && member.activity === "coffee" && member.coffee_stage === "brew") return ["brew", "button"];
+  // Only people have the hands for these.
+  const touch = member.kind?.startsWith("person_") && TOUCH.find(([of, does]) => of === kind && does(member));
+  return touch ? [touch[2], touch[3]] : null;
 }
 
 // The work point in the model's frame. A contact is `[x, y, z]`, `{ model, at }` for a moving
@@ -55,9 +81,9 @@ export function workSpot(member, furniture, model, { eye = null, previous = null
   if (!contact) return null;
   const station = STATIONS[found[0]];
   const point = workPoint(model, contact, new THREE.Vector3()).multiply(model.scale);
-  const nearest = (model.userData.contacts.front ?? 0.2) * model.scale.z + CLEARANCE;
+  const nearest = (model.userData.contacts.front ?? 0.2) * model.scale.z + (station.near ?? CLEARANCE);
   const radius = Math.max(station.reach, nearest - point.z);
-  const limit = Math.min(model.userData.viewYaw ?? Math.PI / 6, Math.acos(Math.min(1, (nearest - point.z) / radius)));
+  const limit = station.square ? 0 : Math.min(model.userData.viewYaw ?? Math.PI / 6, Math.acos(Math.min(1, (nearest - point.z) / radius)));
   const front = model.rotation.y;
   let turn = 0;
   if (limit > 0.02) {
@@ -70,11 +96,15 @@ export function workSpot(member, furniture, model, { eye = null, previous = null
   }
   const stand = new THREE.Vector3(point.x + Math.sin(turn) * radius, 0, point.z + Math.cos(turn) * radius)
     .applyEuler(model.rotation).add(model.position);
+  // The body stands beside the point, so that the working shoulder is in front of it.
+  const yaw = front + Math.PI + turn;
+  stand.x -= Math.cos(yaw) * (station.side ?? 0);
+  stand.z += Math.sin(yaw) * (station.side ?? 0);
   const person = member.kind?.startsWith("person_");
   const height = model.position.y + point.y;
   const lift = station.step === false ? 0
-    : height - 0.02 - (person ? HAND_LEVEL * 1.55 : SMALL_LEVEL * 1.25);
-  return { x: stand.x, z: stand.z, yaw: front + Math.PI + turn, turn, lift: lift > 0.04 ? lift : 0 };
+    : height - 0.02 - (person ? (station.level ?? HAND_LEVEL) * 1.55 : SMALL_LEVEL * 1.25);
+  return { x: stand.x, z: stand.z, yaw, turn, lift: lift > 0.04 ? lift : 0 };
 }
 
 // A step of this height under the feet, apart from the ones a chore brings (projects.js).

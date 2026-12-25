@@ -160,7 +160,7 @@ export const POSES = {
   // over and help).
   "coffee:brew": {
     pose: pose([0.1, 0, 0], [0.12, 0, 0], [[-0.2, 0], [-0.3, 0]], [-0.5, -0.6]),
-    reach: [{ hand: 1, on: "work", at: [0.035, 0.25, 0.085], sideAt: [0.145, 0.25, 0.035] }],
+    reach: [{ hand: 1, on: "furniture", contact: "button", at: [0.035, 0.25, 0.085] }],
     cycle: { beats: [["reach", 0.5], ["press", 0.7], ["settle", 0.5], ["hold", 2.6]] },
     simple: simple(0.2, both(-1), both(0.03), { rate: 1.6, shift: PAIR }),
   },
@@ -301,6 +301,15 @@ export const POSES = {
   // The dish stays where the older motion puts it (propShift is added to that), turned so a pan's
   // handle points to the right hand instead of into the chest, and its toss tips it less (propTip).
   // The right hand holds the handle end (the near rim for dishes without one), the left the far side.
+  // Nothing on the stove yet (MOT-11): a bowl in both hands while one looks about, stirs and tastes.
+  browse_kitchen: {
+    browse: true,
+    pose: pose([0.08, 0, 0], [0.03, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.9, -0.9]),
+    prop: { hand: null, offset: [0, 0.165, 0.1] },
+    reach: [{ hand: 1, on: "prop", at: [0.052, 0, 0] }, { hand: 0, on: "prop", at: [-0.052, 0, 0] }],
+    cycle: { beats: [["ponder", 2.2], ["watch", 1.8], ["hold", 1]] },
+    simple: simple(null, both(-0.9), both(0.2), { prop: { at: [0, 0.165, 0.1] } }),
+  },
   cook: {
     pose: pose([0.04, 0, 0], [0.02, 0, 0], [[-0.9, 0], [-0.9, 0]], [-0.4, -0.4]),
     propShift: [0, 0, 0],
@@ -493,7 +502,9 @@ export const POSES = {
   },
   household_music: {
     pose: pose([-0.05, 0, 0], [-0.08, 0, 0.1], [[-0.7, -0.2], [-0.7, 0.2]], [-1.2, -1.2]),
-    cycle: { beats: [["dance", 3], ["hold", 0.5]] },
+    // A hand sets the tone arm on the record, then the resident keeps time.
+    reach: [{ hand: 1, on: "furniture", contact: "arm", at: [0.035, 0.2, 0.09] }],
+    cycle: { beats: [["reach", 0.7], ["dial", 0.9], ["settle", 0.7], ["dance", 3], ["hold", 0.5]], rest: "dance" },
     simple: simple(null, both(-0.5), both(0.35), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8] }),
   },
   // O-10 pastimes: a comic held in one hand while the other turns its pages, then a good laugh; the
@@ -1558,7 +1569,9 @@ export const POSES = {
   },
   wake_alarm: {
     pose: pose([-0.14, 0, 0], [-0.3, 0, 0], [[-2.8, -0.35], [-2.8, 0.35]], [-0.6, -0.6]),
-    cycle: { beats: [["yawn", 2.2], ["hold", 1]] },
+    // A long yawn, then a hand down on the clock to stop it.
+    reach: [{ hand: 1, on: "furniture", contact: "button", at: [0.03, 0.26, 0.1] }],
+    cycle: { beats: [["yawn", 2.2], ["reach", 0.6], ["press", 0.9], ["settle", 0.6], ["hold", 0.6]], rest: "yawn" },
     simple: simple(-0.2, both(-2.4), sides(0.12)),
   },
   check_batteries: {
@@ -1992,12 +2005,41 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
     if (entry.propTip !== undefined) rig.prop.rotation.x *= entry.propTip;
     if (entry.propYaw !== undefined) rig.prop.rotation.y = entry.propYaw;
   }
+  // Before the hands go to it, so that they stay on the bowl.
+  if (entry.browse && motion && !sitting) browseAbout(rig, time + phase);
   for (const spec of reaches) {
     if (spec.on !== "prop") continue;
     reachHand(rig, spec, furniture, weight, false);
   }
   if (entry.device) deviceGesture(rig, entry.device, motion, time + phase);
   return true;
+}
+
+// A round of looking through a kitchen: along the shelves to one side and the other, weight going
+// from foot to foot with it, then down to the bowl to turn it, stir and taste from it.
+export const BROWSE_ROUND = 8;
+function browseAbout(rig, time) {
+  const t = ((time % BROWSE_ROUND) + BROWSE_ROUND) % BROWSE_ROUND;
+  const window = (from, full, until, gone) => {
+    const u = Math.max(0, Math.min(1, (t - from) / (full - from), (gone - t) / (gone - until)));
+    return u * u * (3 - 2 * u);
+  };
+  const side = window(0.1, 0.9, 1.7, 2.6) - window(2, 2.9, 3.6, 4.4);
+  const stir = window(4.2, 4.8, 5.8, 6.3), taste = window(6, 6.7, 7.2, 7.9);
+  rig.head.rotation.y += 0.62 * side;
+  rig.head.rotation.x += 0.12 * stir - 0.14 * taste;
+  rig.head.rotation.z += 0.1 * side;
+  rig.spine.rotation.y += 0.24 * side;
+  rig.spine.rotation.z -= 0.05 * side;
+  rig.pelvis.position.x += 0.016 * side;
+  const prop = rig.prop;
+  if (!prop) return;
+  const circle = (t - 4.2) * 5;
+  prop.position.x += 0.016 * side + 0.012 * stir * Math.sin(circle);
+  prop.position.y += 0.035 * taste;
+  prop.position.z += 0.01 * stir * Math.cos(circle) - 0.012 * taste;
+  prop.rotation.y += 0.5 * side + 0.35 * stir * Math.sin(circle);
+  prop.rotation.x -= 0.4 * taste;
 }
 
 function deviceGesture(rig, kind, moving, t) {
