@@ -423,6 +423,23 @@ async def test_threshold_is_saved_checked_and_removed(
     assert runtime.apartment.soil_thresholds == {}
 
 
+async def test_a_pot_linked_while_being_watered_is_left_alone(hass, entry, clock):
+    """Watering begun on a pretend pot does not go on once it is a real one."""
+    runtime = entry.runtime_data
+    who = person(runtime)
+    item = pot(runtime)
+    for _ in range(8):
+        await wait(hass, clock, 55)
+        runtime._advance_world(now())
+        if doing(runtime, "water_plant"):
+            break
+    assert doing(runtime, "water_plant") == [who]
+    await change(hass, 10)
+    runtime.async_bind_object("furniture", item.id, SENSOR)
+    assert doing(runtime, "water_plant") == []
+    assert doing(runtime, CHECK) == [who]
+
+
 @pytest.mark.parametrize(("value", "activity"), [(10, CHECK), (90, CHEER)])
 async def test_only_somebody_shown_doing_it_uses_up_a_look(
     hass, entry, clock, value, activity

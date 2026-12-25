@@ -262,7 +262,7 @@ async def test_history_is_bounded_and_broken_visits_are_dropped(hass, entry, clo
     assert len(restored.visitors) == visitors.MAX_VISITORS
     assert restored.visitors["k0"] == {"visits": 999, "met": 999, "last": 0}
 
-    offer(runtime)
+    assert offer(runtime)
     saved = runtime.events.dump()
     assert WorldEvents.restore(saved, runtime.apartment, now()).active
     for key, value in (("visit", "2"), ("level", 9), ("level", None), ("seed", "x")):
