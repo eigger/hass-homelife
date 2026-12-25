@@ -5,6 +5,7 @@ import { poseCup } from "./scene/cup-motion.js";
 import { playPose, posePlay, resetPlay } from "./scene/play-motion.js";
 import { companionPose, poseCompanion, resetCompanion } from "./scene/companion-motion.js";
 import { choreOf, chorePropShown, poseChore, poseParcel } from "./scene/chore-motion.js";
+import { holdTool, moveTool } from "./scene/floor-care.js";
 import { POSES, beatAt, applyPoseEntry, poseKeyOf } from "./scene/pose-table.js";
 import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
@@ -420,5 +421,11 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     if (tea) rig.cupToast = tea.toast;
     const beat = tea ?? (entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null);
     poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null);
+  }
+  // The robot's short arm stays on the stick of its one-piece tool; Mori has no arms.
+  if (rig.toolArm) rig.toolArm.scale.y = 1;
+  if (!rig.spine && rig.prop?.userData.tool && rig.prop.visible) {
+    moveTool(rig, { walking, stroke: motion && !walking && !focused && !arriving && !sleeping, time: time + phase });
+    if (!greeting) holdTool(rig);
   }
 }

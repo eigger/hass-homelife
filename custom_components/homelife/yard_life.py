@@ -36,6 +36,13 @@ YARD_EVENTS = (
 PLANT_STEPS = {"plant": ("water_plant",), "planter_box": ("sow", "water", "harvest")}
 RESTING = pyeongsang.RESTFUL | comforts.RESTFUL | {jangdok.CHECK, jangdok.COVER}
 WATCH_STRAY = "watch_stray"
+# Sweeping the yard (MOT-13): only shown, like the rest, and put down for anything else.
+SWEEP = "sweep"
+SWEEP_SLOTS = 3
+# Places to sweep from, in percent of the yard, tried in an order of the resident's own.
+SWEEP_SPOTS = tuple((x, y) for y in (60, 40, 75, 25) for x in (50, 30, 70, 20, 80))
+# Room units kept between a sweeper and whoever else is out.
+SWEEP_APART = 0.9
 # Plan ticks a visit for a gardening project lasts, unless something ends it before.
 GARDEN_SLOTS = 12
 # When somebody may take up a garden project that has to wait for the yard: early
@@ -331,6 +338,30 @@ class YardLifeMixin:
                 visit["until"] = max(visit["until"], slot + len(steps))
                 return
 
+    def _start_yard_sweep(self, member, yard, now, slot) -> None:
+        """Sweep a free piece of the yard floor for a few ticks, if there is one."""
+        visit = self._yard_visits[member.id]
+        others = [view for view in self._yard_views(now) if view["id"] != member.id]
+        first = (slot + sum(map(ord, member.id))) % len(SWEEP_SPOTS)
+        for x, y in SWEEP_SPOTS[first:] + SWEEP_SPOTS[:first]:
+            # A chair's footprint is about the room a sweeper takes.
+            if self.apartment._furniture_position_error(
+                yard, "chair", x, y, 0, None, None
+            ) or any(
+                abs(view["x"] - x) * yard.width < SWEEP_APART * 100
+                and abs(view["y"] - y) * yard.height < SWEEP_APART * 100
+                for view in others
+            ):
+                continue
+            visit["task"] = {
+                "name": SWEEP,
+                "event": None,
+                "at": (x, y),
+                "start": slot,
+                "steps": (SWEEP,) * SWEEP_SLOTS,
+            }
+            return
+
     def _give_yard_chore(self, member, visit, item_id, slot, steps) -> None:
         visit["seat"] = None
         visit["task"] = {
@@ -414,6 +445,10 @@ class YardLifeMixin:
                 if now >= task["ends"]:
                     visit["task"] = None
                 continue
+            if task["name"] == SWEEP:
+                if slot >= task["start"] + len(task["steps"]):
+                    visit["task"] = None
+                continue
             item = self.apartment.furniture.get(task["item"])
             if (
                 not item
@@ -456,6 +491,17 @@ class YardLifeMixin:
         index = int(now // MOVEMENT_SECONDS) - task["start"]
         if "ends" in task:
             index = 0 if now < task["ends"] else 1
+        if task["name"] == SWEEP:
+            if not 0 <= index < len(task["steps"]):
+                return {}
+            x, y = task["at"]
+            return {
+                "activity": SWEEP,
+                "x": x,
+                "y": y,
+                "furniture_id": None,
+                "furniture_kind": None,
+            }
         item = self.apartment.furniture.get(task["item"])
         if "goal" in task:
             goal = self.apartment.residents[who].creative.goal
@@ -527,7 +573,9 @@ class YardLifeMixin:
             (
                 who
                 for who in guests
-                if not self._yard_visits[who].get("task")
+                # Whoever only sweeps leaves off for the cat.
+                if (self._yard_visits[who].get("task") or {}).get("name", SWEEP)
+                == SWEEP
                 and not (stray and who in stray["who"])
             ),
             key=lambda who: (self.apartment.residents[who].kind in PET_KINDS, who),
@@ -572,9 +620,14 @@ class YardLifeMixin:
 def _idle(visit, slot: int) -> bool:
     """Whether a visitor has nothing to do, or has done it."""
     task = visit.get("task")
-    return not task or (
-        not task.keys() & {"goal", "ends"}
-        and slot >= task["start"] + len(task["steps"])
+    # A broom is put down at once.
+    return (
+        not task
+        or task["name"] == SWEEP
+        or (
+            not task.keys() & {"goal", "ends"}
+            and slot >= task["start"] + len(task["steps"])
+        )
     )
 
 

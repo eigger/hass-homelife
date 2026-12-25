@@ -68,6 +68,8 @@ VISIT_SLOTS = 4
 REST_SECONDS = 1800
 # One start in this many ticks, at a tick of the resident's own.
 START_EVERY = 6
+# Of the starts that would only sit or stand about, one in this many sweeps first.
+SWEEP_ONE_IN = 4
 MIN_ENERGY = 40
 MIN_HUNGER = 40
 
@@ -229,6 +231,13 @@ class YardMixin(YardLifeMixin):
             }
             member.planned_activity = "play" if member.kind in PET_KINDS else "rest"
             self._start_yard_task(member, yard, now, slot, room, busy)
+            # Only with nothing else to do out there; pets never (MOT-13).
+            if (
+                member.kind not in PET_KINDS
+                and not self._yard_visits[who].get("task")
+                and (slot + _seed(who)) // START_EVERY % SWEEP_ONE_IN == 0
+            ):
+                self._start_yard_sweep(member, yard, now, slot)
 
     def _yard_seat(self, member, yard_id: str) -> str | None:
         """A free place to settle, one visitor to a piece."""
