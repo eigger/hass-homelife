@@ -101,6 +101,39 @@ PR을 열기 전에 아래를 채워 PR 설명에 넣는다. 해당하지 않으
 
 **프레임 모음** — 새 동작과 바뀐 동작마다 정면·측면 프레임을 CI에서 내려받아 직접 본다. 모든 참여 종류, 서기와 앉기, 시작, 두 주기, 중단, 다음 행동을 포함한다. 보지 않은 장면을 확인했다고 쓰지 않는다.
 
+<a id="motion-audit"></a>
+
+### 동작 검사
+
+PLAY-00의 도구다. 검사와 한계값의 뜻은 [설계의 PLAY-00 절](RESIDENT-PLAY-DESIGN.md#play-00)에 있다. 코드는 `tests/frontend/motion-audit/`에 있고 `npm test`가 함께 돌린다.
+
+```bash
+node --test tests/frontend/motion-audit.test.mjs tests/frontend/motion-audit-*.test.mjs
+```
+
+- **장면** — `scenes.mjs`의 `scenes`. 화면 문구의 모든 `act_*` 활동이 장면에 있어야 한다. 새 활동은 `solo()`나 `pair()`로 여기에 더하고, 할 수 있는 종류를 모두 적는다.
+- **기준 목록** — `baseline.json`. 키는 `<장면>/<종류> <검사>`이고 값은 가장 큰 초과량이다. 목록에 없는 결함(`new`), 값이 25%와 0.01 중 큰 폭보다 커진 결함(`worse`), 고쳐졌는데 남은 항목(`fixed`)은 모두 실패다.
+- **고친 뒤** — 아래 명령이 값을 갱신하고 고쳐진 항목을 뺀다. 장면 ID를 적으면 그 장면만 다시 잰다. 새 항목은 이유가 빈 `unsorted` 묶음에 들어가고, 이유가 비어 있으면 테스트가 실패한다. 새 동작의 결함을 기준 목록에 넣어 통과시키지 않는다(M11).
+
+```bash
+node tests/frontend/motion-audit/update-baseline.mjs [장면 ID...]
+```
+
+- **새 검사 함수** — `checks.mjs`의 함수는 다른 테스트에서도 쓸 수 있다. `audit(scene, kind, { tamper })`의 `tamper`는 결함을 일부러 넣어 검사가 잡는지 확인할 때 쓴다.
+
+**검수용 프레임** — `frames.txt`에 `<장면>` 또는 `<장면>/<종류>`를 한 줄씩 적는다. 종류를 빼면 첫 종류다. 구현자는 새로 만들거나 바꾼 동작을 모두 적어 PR에 함께 커밋한다. PR의 Frontend 워크플로 `frames` 작업이 `motion-frames` 결과물을 올린다. 장마다 위는 정면, 아래는 측면이고 0.25초 간격으로 대기 → 접근 → 두 주기 → 중단 → 다음 행동을 담는다. 정면은 첫 번째 주민의 방향이라 둘이 하는 장면에서는 한 사람이 가려질 수 있다.
+
+```bash
+gh pr checks <PR 번호>
+gh run download <Frontend 실행 ID> -n motion-frames -D <빈 폴더>
+```
+
+로컬에서 먼저 보려면 다음을 쓴다. 장면을 적지 않으면 `frames.txt`를 읽는다. macOS에서는 `HOMELIFE_ANGLE=metal`을 앞에 붙이면 빠르다.
+
+```bash
+node scripts/capture-frames.mjs <폴더> [장면[/종류]...]
+```
+
 <a id="review-prompt"></a>
 
 ## 5. 리뷰 에이전트에 보낼 요청문

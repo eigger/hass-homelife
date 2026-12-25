@@ -35,6 +35,13 @@ export function idleBreath(time, phase = 0, hopping = false) {
   };
 }
 
+// How far the hips of someone with knees come down as their legs spread, so that the planted shoe
+// stays on the floor. In the model's own units.
+export function walkSag(rig, gaitPhase, gaitStrength) {
+  if (!rig?.knees?.length || rig.pelvisY === undefined) return 0;
+  return (rig.pelvisY - (rig.soles?.[0][0] ?? 0.02)) * (1 - Math.cos(Math.sin(gaitPhase) * gaitStrength * 0.55));
+}
+
 // Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;
@@ -268,6 +275,13 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       : sitting && !rig.pet ? -Math.PI / 2 : 0;
     const pawLift = walking && motion ? Math.max(0, -Math.cos(walkPhase) * direction) * 0.008 * gaitStrength : 0;
     if (rig.petPose) leg.position.y = curled ? 0.041 : stretching && index < 2 ? 0.05 : 0.068 + pawLift;
+  }
+  // Walking on jointed legs, the leg swinging forward bends at the knee to clear the floor
+  // (the body comes down with the legs by walkSag).
+  if (walking && motion && rig.knees?.length) {
+    for (const [index, knee] of rig.knees.entries()) {
+      knee.rotation.x = Math.max(0, -Math.cos(walkPhase) * (index === 0 ? 1 : -1)) * 0.5 * gaitStrength;
+    }
   }
   if (rig.petPose) {
     const { body, head, tailPivot, tuckedTail, fox } = rig.petPose;

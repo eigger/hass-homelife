@@ -18,7 +18,7 @@ import { shadowRefreshDue } from "../render-policy.js";
 import { animatePaper } from "./paper.js";
 import { animateParcel } from "./parcel.js";
 import { animateWindowEvents } from "./window-events.js";
-import { applyCharacterMotion, idleBreath } from "../character-motion.js";
+import { applyCharacterMotion, walkSag, idleBreath } from "../character-motion.js";
 import { CONTACT_Y, YARD_Y, disposeObjectTree } from "./shared.js";
 import { linkPartners } from "./social-motion.js";
 import { updateBallEffects } from "./pet-ball.js";
@@ -500,8 +500,12 @@ export class SceneCameraRenderMethods {
           info.group.position.y = 0.02;
           info.group.scale.setScalar(info.baseScale);
         } else if (info.walk) {
-          const hop = info.group.userData.rig?.pet ? 0.005 : info.residentKind === "mori" ? 0.032 : 0.015;
-          info.group.position.y = info.stepDown?.y ?? 0.02 + Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
+          // Someone with knees rises and falls with their own legs; the others hop.
+          const rig = info.group.userData.rig;
+          const hop = rig?.pet ? 0.005 : info.residentKind === "mori" ? 0.032 : 0.015;
+          const beat = rig?.knees?.length ? -walkSag(rig, info.gaitPhase ?? 0, info.gaitStrength ?? 0) * info.baseScale
+            : Math.abs(Math.sin(info.gaitPhase ?? 0)) * hop * (info.gaitStrength ?? 0);
+          info.group.position.y = info.stepDown?.y ?? 0.02 + beat;
           info.group.scale.setScalar(info.baseScale);
         } else if (info.sleeping || curledAfterCircle) {
           info.group.position.y = info.baseY;

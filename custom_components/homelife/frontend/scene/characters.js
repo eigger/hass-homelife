@@ -115,6 +115,8 @@ export const HUMAN_SLEEP_TILT = -Math.PI / 2 + 0.175;
 const FADE_SECONDS = 0.25;
 // How far from a step the walk ends and the climb begins.
 const STEP_UP = 0.24;
+// Radians a second: the fastest a walking body turns.
+const WALK_TURN_RATE = 7.5;
 // Seats with a back and nothing in front.
 const OPEN_SEATS = new Set(["sofa", "chair", "armchair"]);
 const TABLES = new Set(["dining_table", "tea_table", "board_game", "puzzle_table"]);
@@ -1547,7 +1549,9 @@ export class SceneCharacterMethods {
         if (animateMotion) {
           let diff = ((targetYaw - info.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (diff < -Math.PI) diff += Math.PI * 2;
-          info.group.rotation.y += diff * (1 - Math.exp(-10 * dt));
+          // No faster than a body turns: a held thing would jump from one side to the other.
+          const step = diff * (1 - Math.exp(-10 * dt));
+          info.group.rotation.y += Math.max(-WALK_TURN_RATE * dt, Math.min(WALK_TURN_RATE * dt, step));
         } else {
           info.group.rotation.y = targetYaw;
         }
