@@ -119,6 +119,9 @@ export function scenery(ctx) {
 // How far above a body's lowest point the look for its support starts: a body sunk that deep in a
 // seat or a mattress still finds the top of it, and a table or a blanket above stays out.
 const DEEP = 0.14;
+// Above every seat and mattress, below every table top beside them: looking down from here, what
+// carries a sitting or lying body is found however far the body is in it.
+const SEAT_CEILING = 0.42;
 
 // The height of what is under a point: a piece, a step or the floor. `from` is how far above the
 // point the look starts.
@@ -151,8 +154,10 @@ export function footGap(info, pieces) {
 }
 
 // Sitting compares the hips and thighs with the seat, lying the whole body with what is under it.
-export function seatGap(info, pieces, lying) {
+export function seatGap(info, pieces, lying, within = false) {
   const { rig, body, seat } = anatomy(info);
+  // Under a rim or a quilt the look starts just above the body instead.
+  const under = (at) => (within ? supportAt(pieces, rig, at, DEEP) : supportAt(pieces, rig, { x: at.x, y: SEAT_CEILING, z: at.z }, 0));
   if (!lying && seat.length) {
     const at = new THREE.Vector3();
     let low = null;
@@ -160,12 +165,12 @@ export function seatGap(info, pieces, lying) {
       vertex(mesh, i, at);
       if (!low || at.y < low.y) low = at.clone();
     }
-    return low.y - supportAt(pieces, rig, low, DEEP);
+    return low.y - under(low);
   }
   boundsOf(body, box);
   if (box.isEmpty()) return 0;
   const bottom = box.min.y, centre = box.getCenter(new THREE.Vector3());
-  return bottom - supportAt(pieces, rig, centre.setY(bottom), DEEP);
+  return bottom - under(centre.setY(bottom));
 }
 
 // ---------------------------------------------------------------- props
@@ -368,23 +373,26 @@ export function traits(info) {
   return { parts: drawn(info.group, [info.contactShadow]), lean: info.group.rotation.x, sway: rig.root.rotation.z, size: info.group.scale.x / info.baseScale };
 }
 
-// Where every node of the pieces stands, to see that they are put back.
-export function arrangement(pieces) {
+// Every node of the pieces beside its twin in the home where nothing was done. A piece that moves
+// by itself (a fan, a clock) moves the same in both.
+export function arrangement(pieces, untouched) {
   const found = [];
-  for (const piece of pieces) piece.group.traverse((node) => {
-    found.push({ node, name: node.name, at: node.position.clone(), turn: node.rotation.clone(), seen: node.visible });
-  });
+  const pair = (node, twin) => {
+    found.push({ node, twin });
+    for (let i = 0; i < Math.min(node.children.length, twin.children.length); i++) pair(node.children[i], twin.children[i]);
+  };
+  pieces.forEach((piece, i) => pair(piece.group, untouched[i].group));
   return found;
 }
 
-export function displaced(before) {
+export function displaced(pairs) {
   let worst = 0;
-  for (const { node, at, turn, seen } of before) {
-    if (node.visible !== seen) worst = Math.max(worst, 1);
-    if (!seen) continue;
-    worst = Math.max(worst, node.position.distanceTo(at));
+  for (const { node, twin } of pairs) {
+    if (node.visible !== twin.visible) worst = Math.max(worst, 1);
+    if (!twin.visible) continue;
+    worst = Math.max(worst, node.position.distanceTo(twin.position), node.scale.distanceTo(twin.scale));
     for (const axis of ["x", "y", "z"]) {
-      const off = Math.abs(node.rotation[axis] - turn[axis]);
+      const off = Math.abs(node.rotation[axis] - twin.rotation[axis]);
       // What has gone round more than once spins (a record): where it stops is no leftover.
       if (off < Math.PI * 2) worst = Math.max(worst, off);
     }

@@ -14,6 +14,8 @@ export const HIDES = new Set(["shower", "toilet"]);
 // Pieces one stands on or in: the body is meant to be within their outline.
 export const STOOD_ON = new Set(["treadmill", "cat_tree", "scratching_post", "cardboard_box", "pet_bed", "dog_cushion",
   "bathtub", "shower_booth", "toilet", "charging_station", "electric_blanket"]);
+// Pieces with something above what one sits on: the rim of a tub, the quilt of a warm floor nook.
+export const COVERED = new Set(["bathtub", "ondol_nook"]);
 // Shared steps in which two bodies are meant to touch.
 export const CONTACT = new Set(["gift_hug"]);
 // One cycle of work, and how often the geometry is measured (every tenth frame).
@@ -60,7 +62,8 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
       info.group.updateMatrixWorld(true);
       const { rig } = C.anatomy(info);
       const stool = Boolean(rig.stool && C.shown(rig.stool));
-      const lying = info.sleeping && !info.walk, seated = (info.sitting || stool) && !info.walk;
+      // A person stands on a footstool; Mori and the robot sit on what is put under them.
+      const lying = info.sleeping && !info.walk, seated = (info.sitting || (stool && !rig.knees?.length)) && !info.walk;
       // Getting on or off something, as against walking across the room.
       const climbing = Boolean(info.arrivalPose || info.seatMove || info.stepDown || info.departPose || info.appearing != null);
       const onTheWay = Boolean(info.walk) || climbing;
@@ -94,7 +97,8 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
       }
       if (!geometry) return;
       if (!onTheWay && (lying || seated)) {
-        const gap = C.seatGap(info, pieces, lying);
+        const at = stage.world.furniture.find((item) => item.id === (info.furnitureId ?? info.nearbyId));
+        const gap = C.seatGap(info, pieces, lying, COVERED.has(at?.kind));
         if (gap > C.LIMITS.float) note(`float${tag}`, gap, role);
         if (gap < -C.LIMITS.sink) note(`sink${tag}`, -gap, role);
       }
@@ -137,7 +141,7 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
 
   run(1);
   tracks.forEach((track, role) => { track.rest = stage.infos()[role] && C.joints(stage.infos()[role].group.userData.rig); });
-  const home = C.arrangement(pieces);
+  const home = C.arrangement(pieces, C.scenery(rest.ctx));
 
   phase = "approach";
   stage.plan(true);

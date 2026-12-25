@@ -1,5 +1,5 @@
 // Run the whole audit and rewrite baseline.json: values are brought up to date, fixed cases are
-// dropped, new ones go under "미분류", which the tests refuse until each has been given a reason.
+// dropped, new ones go under "unsorted", which the tests refuse until each has been given a reason.
 //
 //   node tests/frontend/motion-audit/update-baseline.mjs [scene id...]
 import { fork } from "node:child_process";

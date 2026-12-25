@@ -87,7 +87,7 @@ test("a thing left behind after the action is caught", () => {
 });
 
 test("a body sunk into its seat is caught, however deep", () => {
-  for (const [id, down] of [["sit", 0.04], ["sit", 0.1], ["meal_eat", 0.04], ["sleep", 0.1]]) {
+  for (const [id, down] of [...[0.04, 0.1, 0.2, 0.25].flatMap((down) => [["sit", down], ["meal_eat", down]]), ["sleep", 0.1], ["sleep", 0.25]]) {
     const found = caught(id, "person_casual", (info, { layer }) => { if (!layer && !info.walk) info.group.position.y -= down; });
     assert.ok(found.includes("sink"), `${id} ${down}: ${found}`);
   }
@@ -138,6 +138,48 @@ test("a body that vanishes or is placed by no number is caught", () => {
     if (!layer && phase === "work") info.group.position.y = NaN;
   });
   assert.ok(broken.includes("broken"), `${broken}`);
+});
+
+test("a piece left changed is caught, one that moves by itself too", () => {
+  for (const id of ["airflow", "shared_console", "household_iron"]) {
+    const found = caught(id, "person_casual", (info, { layer, phase, stage }) => {
+      if (layer || !phase.startsWith("leave")) return;
+      for (const { group } of stage.ctx.furnitureGroups.values()) group.children[0].position.x += 0.01;
+    });
+    assert.ok(found.includes("leftover-piece"), `${id}: ${found}`);
+  }
+});
+
+test("a foot sliding under a standing body is caught", () => {
+  const found = caught("household_iron", "person_casual", (info, { layer, phase, frame }) => {
+    if (!layer && phase === "work") info.group.position.x += (frame % 240) * 0.001;
+  });
+  assert.ok(found.includes("slide"), `${found}`);
+});
+
+test("a hand put into the head is caught", () => {
+  const found = caught("rest", "person_casual", (info, { layer, phase }) => {
+    const rig = info.group.userData.rig;
+    if (layer || phase !== "work") return;
+    info.group.updateMatrixWorld(true);
+    const inside = rig.head.getWorldPosition(new THREE.Vector3());
+    rig.hands[0].position.copy(rig.hands[0].parent.worldToLocal(inside));
+  });
+  assert.ok(found.includes("self"), `${found}`);
+});
+
+test("two residents in one place are caught", () => {
+  const found = caught("shared_clear", "person_casual", (info, { layer, phase, stage }) => {
+    if (!layer && phase === "work") info.group.position.copy(stage.infos()[0].group.position);
+  });
+  assert.ok(found.includes("overlap"), `${found}`);
+});
+
+test("a jump that stays in the air too long is caught", () => {
+  const found = caught("welcome_home", "person_casual", (info, { layer, phase }) => {
+    if (!layer && phase === "work") info.group.position.y += 0.2;
+  });
+  assert.ok(found.includes("airtime"), `${found}`);
 });
 
 test("a jump between two frames is caught", () => {
