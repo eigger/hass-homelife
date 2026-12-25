@@ -1009,14 +1009,14 @@ export class SceneCharacterMethods {
       if (finish && start && !atSamePose && !backOn && !onto) steps = finishRoute(world, steps, goal, finish);
       const walks = Boolean(start && steps && !atSamePose && !backOn && (off || onto || finish || steps.length > 1 || Math.hypot(steps[0].x - start.x, steps[0].y - start.y) > 0.02));
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
-      const appears = Boolean(existing) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
+      const appears = Boolean(was) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
         built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
       }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
-      const down = foot && was && !appears ? was.stepDown ?? detachStep(was, this.residentRoot, foot) : null;
+      const down = foot && was && !appears && start ? was.stepDown ?? detachStep(was, this.residentRoot, foot) : null;
       if (down) was.stepDown = null;
       if (existing && built !== existing) {
         if (appears) {

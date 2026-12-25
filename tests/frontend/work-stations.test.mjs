@@ -48,15 +48,15 @@ function scene(kind, rotation = 0, at = { x: 50, y: 50 }) {
   return {
     ctx, piece, plan,
     // As `setRoom` does it, with a change of plan in the same update.
-    redraw(use, kindOfBody = "person_casual") {
+    redraw(use, kindOfBody = "person_casual", extra = {}, doors = world.doors) {
       const previous = ctx._holdResidents();
       disposeObjectTree(ctx.residentRoot, ctx.sharedMaterials, ctx.sharedGeometries);
       ctx.residentRoot.clear();
       ctx.residentVisuals.clear();
       ctx.residentGroups.clear();
       const member = { id: "p", kind: kindOfBody, color: "#fff", current_room_id: "b", x: at.x, y: at.y + SERVER_BELOW,
-        ...(use === "rest" ? { activity: "rest", x: 20, y: 80 } : { furniture_id: "it", furniture_kind: kind, ...USE[use](kind) }) };
-      ctx._returnResidents({ id: "b", apartment: { ...world, residents: [member] } }, previous);
+        ...(use === "rest" ? { activity: "rest", x: 20, y: 80 } : { furniture_id: "it", furniture_kind: kind, ...USE[use](kind) }), ...extra };
+      ctx._returnResidents({ id: "b", apartment: { ...world, doors, residents: [member] } }, previous);
       return ctx.residentGroups.get("p");
     },
     // Walk there and settle.
@@ -314,6 +314,14 @@ test("a room drawn again as someone leaves a step, or on the way down, climbs do
   const at = send("cook").group.position.clone(), info = redraw("cook");
   assert.ok(!info.walk && !info.stepDown && leftovers(ctx) === 0 && info.group.userData.rig.step, "stays up on a new step");
   assert.ok(info.group.position.distanceTo(at) < 1e-6);
+});
+
+test("drawn again with no way to walk where one is wanted, someone on a step is simply there", () => {
+  const { ctx, send, redraw } = scene("kitchen_counter", 90);
+  send("cook");
+  const info = redraw("rest", "person_casual", { current_room_id: "a" }, []);
+  assert.ok(!info.walk && !info.stepDown && info.currentRoomId === "a" && info.group.position.y < 0.05);
+  assert.equal(leftovers(ctx), 0);
 });
 
 test("reduced motion just leaves the step", () => {
