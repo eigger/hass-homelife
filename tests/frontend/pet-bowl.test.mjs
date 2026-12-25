@@ -187,7 +187,8 @@ test("the pet's head goes down to the bowl, even with reduced motion", () => {
   assert.ok(eating.z > idle.z, "and reaching forward");
   assert.notEqual(eating.key, pose("groom").key, "not the grooming pose");
   assert.notEqual(eating.key, idle.key);
-  assert.notEqual(eating.key, pose("snack").key);
+  // A hungry pet with no bowl to go to eats the same way (MOT-11).
+  assert.equal(pose("snack").key, eating.key);
   // Walking to the bowl keeps the usual head; walking away restores it.
   const walking = pet();
   applyCharacterMotion(walking, { activity: "eat_bowl", walking: true, motion: false });

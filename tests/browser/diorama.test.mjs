@@ -4789,7 +4789,9 @@ test("reading, TV, computer, sofa and sleep follow the resident clock", async ()
         assert.ok(use.hugging && end.hugging && use.tigerX > 0 && end.tigerX < 0);
         assert.ok(use.roll > 0 && use.quilt > 0 && end.roll < 0 && end.quilt < 0);
       } else {
-        assert.ok(start.arm < -2 && end.arm > -0.1);
+        // The alarm: a yawn with both arms up, then, once the clock is stopped, they come down
+        // (MOT-11 gave the cycle a hand on the clock).
+        assert.ok(start.arm < -2 && late.arm > -0.1, `${start.arm} ${late.arm}`);
       }
     }
     assert.deepEqual(errors, []);
@@ -7313,7 +7315,8 @@ test("HA-05 welcome, HA-15 device transitions, pet poses and dancing on panel an
       for (const {poses, gap, facing, clearance} of results) {
         assert.ok(poses.flat().every(Number.isFinite));
         if (human === "dance_together") assert.ok(gap < 0.055, String(gap));
-        else if (human !== "rest") assert.ok(facing > 0.9 && clearance > 0.25, JSON.stringify({human, facing, clearance}));
+        // The mist is enjoyed with both hands on the humidifier and the face in it (MOT-11).
+        else if (human !== "rest") assert.ok(facing > 0.9 && (human === "enjoy_mist" || clearance > 0.25), JSON.stringify({human, facing, clearance}));
         if (human !== "rest") for (const [lo, hi] of [[0,18],[18,24]]) {
           assert.ok(poses.some(p => p.slice(lo,hi).some((x,i) => Math.abs(x - poses[0][lo+i]) > 0.04)), human + "/" + animal);
         }

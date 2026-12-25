@@ -23,7 +23,8 @@ import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
-import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
+import { addChoreParts, STOOLS, choreProgress, resumeChore, addCrate } from "./chore-props.js";
+import { buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
@@ -39,7 +40,8 @@ import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
-import { updateBallEffects } from "./pet-ball.js";
+import { DISH_ACTIVITIES } from "./dish-motion.js";
+import { CHASE_REACH, updateBallEffects } from "./pet-ball.js";
 import { wandSpots } from "./cat-play.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
 import { ROBOT_RADIUS } from "./robot-vacuum-path.js";
@@ -123,7 +125,14 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index }, ctx = null, inPlace = true) {
+// "Checking the kitchen" (cooking with nothing on the stove, MOT-11): into the fridge when one
+// stands there, else with an empty bowl. At the counter's hob it is cooking.
+export function browsingAs(member, kind) {
+  if (member.activity !== "cook" || member.meal_kind || kind === "kitchen_counter" || PET_KINDS.has(member.kind)) return null;
+  return kind === "fridge" ? "peek_fridge" : "browse_kitchen";
+}
+
+export function addChoreProp(group, { activity, id, browse = false, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index, tool = "vacuum" }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -145,7 +154,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   }
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
-  if (addChoreParts(rig, prop, activity, id)) {
+  if (addChoreParts(rig, prop, activity, tool)) {
     if (STOOLS[activity] && inPlace && !rig.stool) addStool(rig, STOOLS[activity]);
   } else if (mealKind || (activity === "cook" && furnitureKind === "kitchen_counter")) {
     // At the counter's hob it is the same pan as on the induction stand.
@@ -156,11 +165,18 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   } else if (activity === "take_memo") {
     // The note taken off the board: plain paper, no writing.
     part(new THREE.BoxGeometry(0.058, 0.062, 0.004), "#ffe27a", 0, 0, 0);
-  } else if (activity === "peek_fridge" && rig.spine) {
+  } else if (activity === "peek_fridge") {
     part(new THREE.SphereGeometry(0.032, 12, 8), "#e66946", 0, 0, 0);
     part(new THREE.BoxGeometry(0.024, 0.012, 0.014), "#64963b", 0.007, 0.031, 0);
     prop.userData.contacts = { fruitGrip: [0, -0.018, -0.022] };
+    prop.userData.browse = browse;
     prop.visible = false;
+  } else if (activity === "browse_kitchen") {
+    // Nowhere to cook or to look into: an empty bowl and something small to put in it.
+    part(new THREE.CylinderGeometry(0.05, 0.034, 0.03, 16, 1, true), "#f4efe6", 0, 0, 0).material.side = THREE.DoubleSide;
+    part(new THREE.CylinderGeometry(0.034, 0.034, 0.006, 16), "#e9e2d4", 0, -0.013, 0);
+    part(new THREE.SphereGeometry(0.019, 10, 8), "#e66946", 0.008, 0.003, 0);
+    part(new THREE.BoxGeometry(0.014, 0.008, 0.01), "#64963b", 0.012, 0.023, 0);
   } else if (activity === "shared_clear") {
     // The board game has its own pieces and box (board-game.js).
     if (rig.spine && furnitureKind === "board_game") return;
@@ -190,7 +206,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     }
   } else if (addPastimeProp(part, activity, rig.hands?.[0]?.userData.skin)) {
     // Built there.
-  } else if (addPartyProp(part, prop, activity) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addCampPhotoProp(part, prop, activity, recall) || addJangdokProp(part, activity)) {
+  } else if (addPartyProp(part, prop, activity, rig) || addTreatProp(part, activity) || addUpkeepProp(part, prop, activity) || addPetCareProp(part, activity) || addKimjangProp(part, prop, activity) || addPyeongsangProp(part, prop, activity) || addHolidayProp(part, prop, activity) || addYutProp(part, prop, activity) || addFloorTableProp(part, prop, activity) || addBirthdayProp(part, prop, activity, dolPick) || addChristmasProp(part, prop, activity, { present, seat_index }) || addWarmSeatProp(part, prop, activity) || addMildSeatProp(part, prop, activity) || addCampPhotoProp(part, prop, activity, recall) || addJangdokProp(part, activity)) {
     // Built there.
   } else if (activity === "household_guitar") {
     addGuitar(prop);
@@ -204,7 +220,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.06, 0.085, 0.026), "#ffb463", 0, 0.04, 0.04, 0.8);
   } else if (activity === "household_harvest") {
     part(new THREE.SphereGeometry(0.043, 12, 8), "#eb6446", 0, 0.02, 0);
-  } else if (["household_collect", "household_load", "household_hang", "household_fold", "household_store", "household_choose_outfit"].includes(activity)) {
+  } else if (["household_collect", "household_load", "household_hang", "household_fold", "household_choose_outfit"].includes(activity)) {
     const hanging = activity === "household_hang" || activity === "household_choose_outfit";
     part(new THREE.BoxGeometry(0.16, hanging ? 0.14 : 0.045, hanging ? 0.025 : 0.1), "#75b7cb", 0, 0, 0);
     part(new THREE.BoxGeometry(0.16, 0.016, hanging ? 0.026 : 0.1), "#fff2d8", 0, hanging ? -0.04 : 0.03, 0);
@@ -214,18 +230,11 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   } else if (activity === "household_shoes") {
     part(new THREE.BoxGeometry(0.045, 0.025, 0.11), "#8b654d", 0, 0, 0);
     part(new THREE.BoxGeometry(0.047, 0.007, 0.112), "#e6d7ba", 0, -0.015, 0);
-  } else if (activity === "sweep" && id.charCodeAt(id.length - 1) % 2) {
-    part(new THREE.BoxGeometry(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0.18);
-    part(new THREE.BoxGeometry(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.215);
-    part(new THREE.CylinderGeometry(0.012, 0.012, 0.205, 10), "#a3b6c4", 0, 0.108, 0.123, -0.54);
-    part(new THREE.CylinderGeometry(0.038, 0.033, 0.084, 12), "#d85b47", 0, 0.198, 0.079, -0.54);
-    part(new THREE.CylinderGeometry(0.04, 0.04, 0.028, 12), "#384655", 0, 0.239, 0.053, -0.54);
   } else if (activity === "sweep") {
-    part(new THREE.CylinderGeometry(0.009, 0.009, 0.36, 8), "#99572b", 0, 0.198, 0.083, -0.38);
-    part(new THREE.BoxGeometry(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0.145);
-    for (let i = -3; i <= 3; i++) {
-      part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
-    }
+    const piece = buildTool(tool, tool === "vacuum" ? 0.54 : 0.38);
+    piece.position.z = tool === "vacuum" ? 0.18 : 0.145;
+    prop.userData.tool = tool;
+    prop.add(piece);
   } else if (activity === "drink" || (activity === "coffee" && (coffeeStage ?? "sip") === "sip")) {
     // The cup is carried from the machine to the seat and sipped from.
     const cup = buildCup({ ctx, lid: false, liquid: activity === "drink" ? "#7ac7f2" : "#4a2c17" });
@@ -256,6 +265,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.087, 0.02, 0.052), "#8f6338", 0, 0.068, 0);
     part(new THREE.BoxGeometry(0.05, 0.04, 0.004), "#f3e9d6", 0, 0.005, 0.027);
   } else if (activity === "cook" || activity === "snack") {
+    // A snack, or what was cooked: browsing has its own things above.
     const cooking = activity === "cook";
     part(new THREE.CylinderGeometry(0.075, 0.049, 0.044, 16),
       cooking ? "#cf6046" : "#f8ede2", 0, 0, 0);
@@ -269,6 +279,19 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
+  } else if (DISH_ACTIVITIES.has(activity) && !rig.spine) {
+    // Mori and the robot put plates into the machine too (dish-motion.js).
+    prop.userData.parts = {};
+    for (const name of ["plate", "crate"]) prop.add(prop.userData.parts[name] = new THREE.Group());
+    const put = (name) => (geometry, color, x = 0, y = 0, z = 0) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+      mesh.position.set(x, y, z);
+      prop.userData.parts[name].add(mesh);
+      return mesh;
+    };
+    put("plate")(new THREE.CylinderGeometry(0.048, 0.036, 0.008, 18), "#f4efe6");
+    addCrate(put("crate"));
+    prop.userData.unloading = activity === "unload_dishes";
   } else if (["wash_dishes", "unload_dishes", "load_dishwasher"].includes(activity)) {
     part(new THREE.CylinderGeometry(0.077, 0.055, 0.018, 18), "#eefaff", 0, 0, 0, 0.8);
     const sponge = part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
@@ -291,7 +314,8 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
       };
     }
   }
-  if (activity === "cook" && (!mealKind || mealKind === "induction")) {
+  // Steam rises only off the pan.
+  if (activity === "cook" && prop.userData.dish === "induction") {
     const steam = new THREE.Group();
     const mist = new THREE.MeshBasicMaterial({ color: "#fffaf0", transparent: true, opacity: 0.65, depthWrite: false });
     const puff = new THREE.SphereGeometry(0.015, 8, 6);
@@ -307,6 +331,20 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   }
   attachProp(rig, prop);
   rig.prop = prop;
+}
+
+function addPetDish(rig) {
+  if (rig.dish) return;
+  const dish = rig.dish = new THREE.Group();
+  const add = (geometry, color, y) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    mesh.position.y = y;
+    dish.add(mesh);
+  };
+  add(new THREE.CylinderGeometry(0.043, 0.032, 0.018, 16), "#d9786a", 0.009);
+  add(new THREE.SphereGeometry(0.028, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), "#c99a5b", 0.012);
+  dish.position.set(0, 0, 0.165);
+  rig.root.add(dish);
 }
 
 // A throw over the lap of a sitter who is dozing or warming up. It belongs to
@@ -332,19 +370,23 @@ export function addBlanket(group) {
 
 // Cross sections from the foot to the folded cuff. The two hems stay on the
 // mattress while the raised part shifts with the sleeper, even on a tilted rig.
-function buildQuilt(ctx, built) {
+// Mori has no neck to draw the cuff up to: its cover stops below the face, high over the round body.
+const PERSON_QUILT = { half: 0.18, rows: (base) => [[-0.05, base], [-0.04, 0.055], [-0.012, 0.085], [0.04, 0.087],
+  [0.1, 0.1], [0.16, 0.109], [0.185, 0.11], [0.19, 0.12], [0.218, 0.123], [0.23, 0.11], [0.235, base]] };
+const MORI_QUILT = { half: 0.2, rows: (base) => [[-0.13, base], [-0.09, 0.035], [-0.04, 0.09], [0.01, 0.132],
+  [0.055, 0.153], [0.092, 0.162], [0.108, 0.166], [0.118, 0.152], [0.124, base]] };
+
+function buildQuilt(ctx, built, shape = PERSON_QUILT) {
   const base = -built.sleepBaseY / built.baseScale;
   const positions = [], roll = [], indices = [];
-  const rows = [[-0.05, base], [-0.04, 0.055], [-0.012, 0.085], [0.04, 0.087],
-    [0.1, 0.1], [0.16, 0.109], [0.185, 0.11], [0.19, 0.12], [0.218, 0.123],
-    [0.23, 0.11], [0.235, base]];
+  const rows = shape.rows(base);
   const segments = 20;
   for (const [row, [y, top]] of rows.entries()) {
     for (let i = 0; i <= segments; i++) {
       const u = 2 * i / segments - 1;
       const arch = Math.sqrt(1 - u ** 4);
       const lift = (top - base) * arch;
-      positions.push(0.18 * u, y, base + lift * (1 + 0.018 * Math.cos(12 * u)));
+      positions.push(shape.half * u, y, base + lift * (1 + 0.018 * Math.cos(12 * u)));
       roll.push(lift * 0.11, 0, -lift * u * 0.17);
       if (!row || !i) continue;
       const b = row * (segments + 1) + i, a = b - segments - 1;
@@ -485,7 +527,9 @@ export class SceneCharacterMethods {
       this.expressionClock = Math.max(this.expressionClock ?? -Infinity, room.event_time - performance.now() / 1000);
     }
     for (const item of world.furniture ?? []) {
-      if (item.shade_open != null) this.furnitureGroups?.get(item.id)?.group.userData.shade?.(item.shade_open);
+      const hung = this.furnitureGroups?.get(item.id)?.group.userData;
+      if (hung?.shade) hung.shadeOpen = item.shade_open ?? null;
+      if (item.shade_open != null) hung?.shade?.(item.shade_open);
       if (item.energy) this.furnitureGroups?.get(item.id)?.group.userData.energy?.(item.energy);
       if (item.memo_notes != null) this.furnitureGroups?.get(item.id)?.group.userData.memo?.(item.memo_notes);
       if (item.lid_open != null) {
@@ -581,8 +625,8 @@ export class SceneCharacterMethods {
       const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
       const oldPosition = existing ? {
         // A cat at play is a little off its place (cat-play.js); it sets off from the place.
-        x: existing.group.position.x - (existing.playShift?.x ?? 0) + cx,
-        y: existing.group.position.z - (existing.playShift?.z ?? 0) + cz,
+        x: existing.group.position.x - (existing.playShift?.x ?? 0) - (existing.chaseShift?.x ?? 0) - (existing.group.userData.rig?.workShift?.x ?? 0) + cx,
+        y: existing.group.position.z - (existing.playShift?.z ?? 0) - (existing.chaseShift?.z ?? 0) - (existing.group.userData.rig?.workShift?.z ?? 0) + cz,
         roomId: existing.currentRoomId, furnitureId: onFurniture(existing),
       } : previousResidents.get(change.id);
       if (change.kind === "remove") {
@@ -613,6 +657,8 @@ export class SceneCharacterMethods {
       let ballSeat = PET_KINDS.has(member.kind) ? 0 : 1;
       const treeSeat = member.cat_tree_step === "perch" ? 1 : 0;
       const sleeping = benchNap || (["sleep", "nap", "charge"].includes(member.activity) || (member.activity === "warm_floor" && PET_KINDS.has(member.kind)) || (furniture?.kind === "dog_cushion" && !member.pet_step) || (furniture?.kind === "cardboard_box" && member.cat_prop_step === "hide")) && !dozing && !(onPetBed && member.pet_bed_step === "circle");
+      // The robot charges standing on its dock, which is far too small to lie on (MOT-11).
+      const docked = sleeping && member.kind === "robot" && furniture?.kind === "charging_station";
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       // Resting on a heated floor, one sits down where the whole body fits; a pet basking on it too.
@@ -640,8 +686,9 @@ export class SceneCharacterMethods {
       const floorSit = resting === "sit" && Boolean(spot);
       sitting ||= floorSit;
       let built = change.kind === "move" && Boolean(existing.floorSit) === floorSit ? existing
-        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        : this._buildCharacterGroup(member.kind, member.color, rx, rz, sitting, sleeping && !docked, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
       if (!built) { next.delete(change.id); continue; }
+      if (docked) built.sleeping = true;
       const model = this.furnitureGroups?.get(furniture?.id)?.group;
       if (onBall && model && !PET_KINDS.has(member.kind)) {
         // A person's spot may be blocked (a wall, a sofa): try the pet's spot, and if that is blocked
@@ -720,7 +767,8 @@ export class SceneCharacterMethods {
           .find((point) => residentRoute(world, from, point, { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp })) ?? null;
         if (bodySpot) robotBody = pot;
       }
-      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
+      const atDishes = DISH_ACTIVITIES.has(member.activity) && furniture?.kind === "dishwasher" ? model?.userData?.sideAnchor : null;
+      const anchor = usesFurniturePose ? atDishes ?? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
@@ -793,26 +841,28 @@ export class SceneCharacterMethods {
       const wantedFurniture = held ? furniture.id : undefined;
       // A move on or off a seat that is under way.
       const moving = existing ? seatState(existing) : previousResidents.get(change.id)?.seat;
+      // The body as it was: the model in place, or the one kept while the house was drawn again.
+      const was = existing ?? previousResidents.get(change.id)?.rest;
       // On the way up to a piece, or off one, the feet are still on the free floor beside it.
-      if (start?.furnitureId && existing?.walk && !existing.seatMove && (existing.walk.finish?.mount || existing.walk.off)) {
+      if (start?.furnitureId && was?.walk && !was.seatMove && (was.walk.finish?.mount || was.walk.off)) {
         start = { ...start, furnitureId: undefined };
       }
       // Sitting down, one is as good as there.
-      const settling = existing?.arrivalPose?.at ?? null;
+      const settling = was?.arrivalPose?.at ?? null;
       // Up on a step and wanted elsewhere: get down first, and walk on from the floor beside it.
-      let foot = existing?.stepDown?.to ?? null;
+      let foot = was?.stepDown?.to ?? null;
       const stays = work?.lift && start && Math.hypot((settling ?? start).x - goal.x, (settling ?? start).y - goal.y) < 0.02;
-      if (!foot && !stays && existing && !existing.walk && existing.group.userData.rig?.step?.visible && existing.group.position.y > 0.05) {
-        foot = stepFoot(existing, (spot) => residentRoute(world, null,
-          { x: spot.x + cx, y: spot.z + cz, roomId: existing.currentRoomId }, { radius, lamp: room.lamp }));
+      if (!foot && !stays && was && !was.walk && was.group.userData.rig?.step?.visible && was.group.position.y > 0.05) {
+        foot = stepFoot(was, (spot) => residentRoute(world, null,
+          { x: spot.x + cx, y: spot.z + cz, roomId: was.currentRoomId }, { radius, lamp: room.lamp }));
       }
       if (foot && start) start = { ...start, x: foot.x + cx, y: foot.z + cz };
       const here = settling ?? start;
-      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
+      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !was?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
-        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping))
+        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || was?.sleeping))
           // The hammock has carried whoever sleeps on in it a little to the side.
-          || (furniture.kind === HAMMOCK && sleeping && existing?.sleeping));
+          || (furniture.kind === HAMMOCK && sleeping && was?.sleeping));
       // A booth's doorway is measured in the scaled and rotated model's coordinates.
       const boothFront = (group) => {
         const front = group?.userData.showerApproach;
@@ -831,9 +881,9 @@ export class SceneCharacterMethods {
       // Leave on the same side as the chair or computer stool.
       const startKind = (world.furniture ?? []).find((item) => item.id === start?.furnitureId)?.kind;
       const leavingBooth = ["shower_booth", "toilet"].includes(startKind);
-      const leaving = TABLES.has(startKind) && existing ? existing.finalRotation : startKind === "computer"
+      const leaving = TABLES.has(startKind) && was ? was.finalRotation : startKind === "computer"
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
-      const rising = existing?.sitting && !existing.walk && OPEN_SEATS.has(startKind) ? existing.finalRotation : null;
+      const rising = was?.sitting && !was.walk && OPEN_SEATS.has(startKind) ? was.finalRotation : null;
       const departure = rising !== null ? { x: start.x + Math.sin(rising) * 0.75, y: start.y + Math.cos(rising) * 0.75 } : leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
       const claims = destinations(this, pending, change.id, wantedFurniture);
@@ -865,19 +915,19 @@ export class SceneCharacterMethods {
           hop: member.kind === "mori" ? 0.07 : sits ? 0.03 : 0.08 };
       };
       // Pets jump on the way they are heading, and so does Mori or the robot about to lie down.
-      const headsIn = PET_KINDS.has(member.kind) || (sleeping && ["mori", "robot"].includes(member.kind));
+      const headsIn = PET_KINDS.has(member.kind) || (sleeping && !docked && ["mori", "robot"].includes(member.kind));
       let offs = [];
       if (moving && !backOn && moving.move.furnitureId !== wantedFurniture && start) {
         // Carry on from where the body is, also back the way it came.
         offs = [{ move: moving.move, t: moving.t }];
-      } else if (!moving && existing && !existing.walk && existing.surface > 0.02 && start?.furnitureId
+      } else if (!moving && was && !was.walk && was.surface > 0.02 && start?.furnitureId
           && start.furnitureId !== wantedFurniture) {
         const item = (world.furniture ?? []).find((entry) => entry.id === start.furnitureId);
         const itemSpace = item && this.spacesById.get(item.room_id);
         if (itemSpace && hasOpenSides(item.kind)) {
-          const body = existing.group;
+          const body = was.group;
           offs = seatExits(world, itemSpace, item, start, radius, goal).filter((exit) => free(exit.floor)).map((exit) => {
-            const move = seatMove(item.id, exit, start, { surface: existing.surface, ...gait() });
+            const move = seatMove(item.id, exit, start, { surface: was.surface, ...gait() });
             move.rest = { y: body.position.y, yaw: body.rotation.y, tilt: body.rotation.x };
             move.facing = body.rotation.y;
             return { move, t: 0 };
@@ -1001,21 +1051,31 @@ export class SceneCharacterMethods {
           if (door) yaw = Math.atan2(door.x - goal.x, door.y - goal.y);
         }
       }
+      // Cleaning on the spot, one turns to where the head has floor in front of it (MOT-13).
+      const tool = cleaningTool(space.kind);
+      const sweeping = member.activity === "sweep" || (held && member.household_step === "clean_floor");
+      let reach = Infinity;
+      if (sweeping && route && !seated) {
+        const facing = sweepFacing(world, space, goal, yaw, tool, room.lamp);
+        yaw = facing.yaw;
+        reach = facing.clear;
+      }
       const finish = route && wantedFurniture ? { furnitureId: wantedFurniture, raised: seated || sleeping || target.y > 0.05 } : null;
       // Climbing on, the walk ends on the floor beside the piece and the rest is the climb.
       if (!route) onto = off = null;
       if (finish && start && !atSamePose && !backOn && !onto) steps = finishRoute(world, steps, goal, finish);
       const walks = Boolean(start && steps && !atSamePose && !backOn && (off || onto || finish || steps.length > 1 || Math.hypot(steps[0].x - start.x, steps[0].y - start.y) > 0.02));
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
-      const appears = Boolean(existing) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
+      const appears = Boolean(was) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
-        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        built = this._buildCharacterGroup(member.kind, member.color, goal.x - cx, goal.y - cz, sitting, sleeping && !docked, member.activity === "read", this.residentRoot, residentOutfit(member), floorSit);
+        if (docked) built.sleeping = true;
       }
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
-      const down = foot && existing && !appears ? existing.stepDown ?? detachStep(existing, this.residentRoot, foot) : null;
-      if (down) existing.stepDown = null;
+      const down = foot && was && !appears && start ? was.stepDown ?? detachStep(was, this.residentRoot, foot) : null;
+      if (down) was.stepDown = null;
       if (existing && built !== existing) {
         if (appears) {
           const oldRig = existing.group.userData.rig;
@@ -1029,9 +1089,10 @@ export class SceneCharacterMethods {
       const validLeisure = Boolean(held && furnitureId);
       const householdStep = validLeisure ? member.household_step : null;
       const exerciseStep = validLeisure ? member.exercise_step : null;
+      const browsing = browsingAs(member, member.furniture_kind === "kitchen_counter" || route ? member.furniture_kind : null);
       const choreMember = householdStep && householdStep !== "music"
         ? { ...member, activity: ["take_tool", "clean_floor", "return_tool"].includes(householdStep)
-          ? "sweep" : `household_${householdStep}` } : member;
+          ? "sweep" : `household_${householdStep}` } : browsing ? { ...member, activity: browsing, browse: true } : member;
       if (member.activity === "create" && validLeisure) {
         equipArtist(built.group.userData.rig, member.project?.goal, member.kind === "mori");
       }
@@ -1041,8 +1102,16 @@ export class SceneCharacterMethods {
       const validMeal = member.meal_kind && (validLeisure || (route && !member.furniture_id && member.activity === "snack"));
       built.mealKind = validMeal ? member.meal_kind : null;
       built.filling = filling && validLeisure;
+      // The tool follows the room. It is only ever changed between two places, never mid-stroke.
+      const carriedOver = built.group.userData.rig;
+      if (carriedOver?.prop?.userData.tool && carriedOver.prop.userData.tool !== tool) {
+        carriedOver.prop.removeFromParent();
+        disposeObjectTree(carriedOver.prop, this.sharedMaterials, this.sharedGeometries);
+        carriedOver.prop = null;
+      }
+      if (carriedOver) carriedOver.sweepReach = reach / built.baseScale;
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal)) {
-        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this, validLeisure);
+        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : { ...choreMember, tool }, this, validLeisure);
       }
       // Wiping off the sweat on the mat.
       if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
@@ -1054,7 +1123,10 @@ export class SceneCharacterMethods {
       // What a pet does with its supplies has poses of its own (companion-motion.js).
       const careStep = validLeisure && rig?.petPose ? member.pet_care_step ?? null : null;
       const petCare = careStep ?? (validLeisure && rig?.petPose && ["pet_brush", "leash_stand"].includes(furniture.kind) ? member.pet_step : null);
-      if (petCare || ["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
+      // A hungry pet with no bowl to go to eats from a little dish on the floor (MOT-11).
+      const petMeal = rig?.pet && ["snack", "cook"].includes(member.activity);
+      if (petMeal) addPetDish(rig);
+      if (petMeal || petCare || ["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
       if (member.activity === "tired_rest") addYawn(rig);
       if (rig?.spine) {
         rig.seat = seated && validLeisure ? furniture.kind : null;
@@ -1067,6 +1139,13 @@ export class SceneCharacterMethods {
         }
         if (built.sleeping && validLeisure && ["bed", "sofa"].includes(furniture.kind) && !rig.quilt) {
           rig.quilt = buildQuilt(this, built);
+          built.group.add(rig.quilt);
+        }
+      }
+      if (member.kind === "mori" && built.sleeping && validLeisure && ["bed", "sofa"].includes(furniture?.kind)) {
+        const rig = built.group.userData.rig;
+        if (!rig.quilt) {
+          rig.quilt = buildQuilt(this, built, MORI_QUILT);
           built.group.add(rig.quilt);
         }
       }
@@ -1101,7 +1180,7 @@ export class SceneCharacterMethods {
       const waiting = member.activity === "toilet" && !validLeisure;
       // A palm on the boards is for one who sits there; with no room to sit one just stands.
       const standing = member.activity === "warm_floor" && !(floorSit && route) && !PET_KINDS.has(member.kind);
-      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : member.activity);
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : browsing ?? member.activity);
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -1112,8 +1191,8 @@ export class SceneCharacterMethods {
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
       built.washStep = validLeisure && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
       const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
-      if (bedStep !== "circle" || existing?.petBedStep !== "circle") built.bedCircleTime = 0;
-      else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
+      if (bedStep !== "circle" || was?.petBedStep !== "circle") built.bedCircleTime = 0;
+      else if (built !== was) built.bedCircleTime = was.bedCircleTime;
       built.petBedStep = bedStep;
       built.idlePhase = residentPhase(member.id);
       built.vacuumPet = !PET_KINDS.has(member.kind) || !route ? null
@@ -1132,6 +1211,18 @@ export class SceneCharacterMethods {
       built.petPartner = member.pet_partner_id;
       built.ballStep = onBall ? member.ball_step : null;
       built.ballId = onBall ? furniture.id : null;
+      // The floor ahead of a dog that runs after the ball, up to the last clear step.
+      built.chaseRoom = 0;
+      if (built.ballStep === "chase" && route) {
+        const radius = residentRadius(member.kind);
+        for (let run = 0.05; run <= CHASE_REACH + 1e-6; run += 0.05) {
+          const at = { x: goal.x + Math.sin(yaw) * run, y: goal.y + Math.cos(yaw) * run, roomId: goalSpace.id };
+          const end = insideWalls(goalSpace, footprint("lie", at.x, at.y, yaw))
+            && residentRoute(world, null, at, { radius, goalFurnitureId: furniture.id, lamp: room.lamp })?.at(-1);
+          if (!end || Math.hypot(end.x - at.x, end.y - at.y) > 1e-6) break;
+          built.chaseRoom = run;
+        }
+      }
       built.exerciseId = exerciseStep === "lift" ? furniture.id : null;
       built.householdId = householdStep ? furniture.id : null;
       built.householdStep = householdStep;
@@ -1160,7 +1251,7 @@ export class SceneCharacterMethods {
       built.baseY = target.y + poseOffset + (built.group.userData.rig?.lift ?? 0);
       // A changed pose can rebuild the model mid-stride. Always validate the
       // new route, but keep the gait and forward speed for the same destination.
-      const previousWalk = existing?.walk;
+      const previousWalk = was?.walk;
       built.routeOptions = routeOptions;
       built.surface = route && wantedFurniture && stationAnchor && !work ? target.y : null;
       let climb = null;
@@ -1178,7 +1269,7 @@ export class SceneCharacterMethods {
       // Getting down is the first part of a walk, even one that goes nowhere else.
       if (down && !built.walk) built.walk = { points: [goal], index: 0, goal };
       if (built.walk && previousWalk && !previousWalk.cleaning) {
-        built.gaitPhase = existing.gaitPhase;
+        built.gaitPhase = was.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
             Math.hypot(previousWalk.goal.x - goal.x, previousWalk.goal.y - goal.y) < 0.02) {
           built.walk.speed = previousWalk.speed;
@@ -1199,10 +1290,10 @@ export class SceneCharacterMethods {
       const initial = built.walk || (built.arrivalPose && start) ? start : goal;
       built.currentRoomId = initial.roomId;
       // Off a seat, a bed or a platform the body comes down on the first steps.
-      const body = existing?.group;
-      if (existing?.lying) {
-        body.rotation.set(existing.lying.tilt, existing.lying.yaw, 0, "YXZ");
-        existing.lying = null;
+      const body = was?.group;
+      if (was?.lying) {
+        body.rotation.set(was.lying.tilt, was.lying.yaw, 0, "YXZ");
+        was.lying = null;
       }
       built.departPose = !down && !off && !backOn && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
@@ -1228,18 +1319,18 @@ export class SceneCharacterMethods {
         turn: !built.walk && previousWork?.id === furniture.id ? previousWork.turn : null } : null;
       if (built.group.userData.rig) built.group.userData.rig.workTurn = 0;
       if (!built.walk) faceWork(built, this);
-      if (!built.seatMove && !built.arrivalPose?.mount) built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
+      if (!built.seatMove && !built.arrivalPose?.mount) built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && was ? was.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       if (built.seatMove || built.arrivalPose?.mount) resume();
       const posed = { walk: built.walk, sitting: seated, sleeping: built.sleeping, ...built.seatPose };
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(posed.walk), sitting: posed.sitting, sleeping: posed.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, filling: built.filling, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
       // A quiet wake-up has no server step. Only stretch when the next pose leaves both hands free.
-      if (rig?.spine && existing?.sleeping && !existing.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
+      if (rig?.spine && was?.sleeping && !was.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
         rig.waking = true;
       }
-      if (existing && built !== existing) {
-        carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
-        carryFeet(existing.group.userData.rig, built.group.userData.rig);
+      if (was && built !== was) {
+        carryPoseBlend(was.group.userData.rig, built.group.userData.rig);
+        carryFeet(was.group.userData.rig, built.group.userData.rig);
       }
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);
@@ -1456,8 +1547,16 @@ export class SceneCharacterMethods {
     if (!info.arrivalPose) info.group.rotation.x = info.sleepTilt;
     if (!info.arrivalPose) info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     faceWork(info, this);
-    if (walk.cleaning) info.finalRotation = info.group.rotation.y;
-    if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
+    if (walk.cleaning) {
+      // At either end of the strip, turn to the floor that is free.
+      const space = this.spacesById.get(walk.goal.roomId);
+      const tool = cleaningTool(space?.kind);
+      const facing = space && this.routingWorld
+        ? sweepFacing(this.routingWorld, space, walk.goal, info.group.rotation.y, tool, this.routingLamp) : null;
+      info.finalRotation = facing?.yaw ?? info.group.rotation.y;
+      if (rig) rig.sweepReach = (facing?.clear ?? Infinity) / info.baseScale;
+    }
+    if (animateMotion) info.arrivalTurning = true;
     else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
     if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false, furniture: this._reachFurniture?.(info) ?? null });
     this.updateShowerEffects();

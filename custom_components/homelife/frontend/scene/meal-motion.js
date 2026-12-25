@@ -36,6 +36,8 @@ export function poseMeal(rig, motion, time, phase, carrying, furniture) {
     const bite = name === "bite" && !spoon ? 0.07 * Math.sin(Math.PI * u) : 0;
     head.rotation.x += (rig.mealTable ? 0.09 : 0.25) * look + bite + (name === "chew" ? 0.035 * Math.sin(6 * Math.PI * u) : 0);
     head.rotation.y *= 1 - 0.8 * look;
+    // Chewing, one looks about, each to their own side.
+    if (name === "chew") head.rotation.y += (Math.sin(phase * 3.1) < 0 ? -0.3 : 0.3) * Math.sin(Math.PI * u);
   }
   rig.mealLift = lift;
   rig.mealDip = dip;
@@ -62,7 +64,8 @@ function alignFood(rig, food, fruit, lift, table, carry) {
     food.position.y = y;
     food.localToWorld(target.fromArray(support));
     prop.worldToLocal(target);
-    target.lerp(mouth.set(-0.065, 0, -0.03 - 0.03 * table), 1 - carry);
+    // Out of the way until it carries the fruit: down by the side, or by the table's edge.
+    target.lerp(mouth.set(-0.092 + 0.027 * table, -0.064 * (1 - table), -0.06), 1 - carry);
     reachArm(rig, 0, prop.localToWorld(target));
   } else {
     food.position.set(0.014 * table, 0.011 - 0.008 * food.scale.x, -0.019).lerp(mouth, lift);
@@ -77,11 +80,13 @@ export function alignMeal(rig) {
   const fruit = Boolean(handFood?.userData.contacts.support);
   const table = rig.mealPlace && Number.isInteger(rig.mealSeat) ? rig.mealTable : 0;
   // A dish belongs to the resident even on a shared table. Its base rests on the placemat.
-  prop.scale.setScalar(fruit ? 1 : 1 - 0.28 * table);
+  // It is a small one, held close and tipped a little toward the eater (MOT-11).
+  prop.scale.setScalar(fruit ? 1 : 0.72);
   if (fruit) {
     prop.position.set(0, 0.214 + 0.055 * raise, 0.09);
   } else {
-    prop.position.set((spoon ? -0.026 : 0.009) * (1 - carry), 0.179 + 0.04 * carry + 0.05 * raise, 0.121 + (spoon ? 0.009 * (1 - carry) : 0));
+    prop.position.set((spoon ? -0.026 : 0.009) * (1 - carry), 0.179 + 0.04 * carry + 0.05 * raise, 0.101 + 0.02 * carry + (spoon ? 0.009 * (1 - carry) : 0));
+    prop.rotation.x = -0.16 * (1 - table) * (1 - carry);
     if (table) {
       prop.position.lerp(rig.mealPlace, table);
       prop.position.y += contacts.base * prop.scale.y * table;
@@ -96,7 +101,7 @@ export function alignMeal(rig) {
     spoon.scale.setScalar(1 / prop.scale.x);
     spoon.position.fromArray(contacts.surface);
     spoon.position.x += 0.019 * (1 - dip);
-    spoon.position.y += 0.012 * (1 - dip);
+    spoon.position.y += 0.006 * (1 - dip);
     // Put down to talk, the hand moves with the words.
     spoon.position.x += 0.012 * rig.mealTalk;
     spoon.position.y += 0.03 * rig.mealTalk;

@@ -57,10 +57,12 @@ const ELSEWHERE = {
   "a board and its box (play-motion.test.mjs)": ["shared_pack"],
   "a seat (seat-motion.js, below)": ["sit"],
   "a seat, a screen, a book or a bed (rest-motion.js)": ["tv", "read", "computer", "computer_type", "sleep", "nap", "doze", "shared_pyeongsang_nap", "shared_hammock_sway", "shared_hammock_nap"],
-  "a dish or a station (work-motion.js, meal-motion.js)": ["meal_induction", "meal_rice_cooker", "meal_oven", "meal_toaster", "meal_microwave", "meal_fruit_basket", "meal_eat", "meal_kimchi", "meal_kimchi_fridge", "wash_dishes"],
+  "a dish or a station (work-motion.js, meal-motion.js)": ["meal_induction", "meal_rice_cooker", "meal_oven", "meal_toaster", "meal_microwave", "meal_fruit_basket", "meal_eat", "meal_kimchi", "meal_kimchi_fridge", "wash_dishes", "cook_hob"],
   "an easel (characters.js)": ["create"],
   "the tool stand (leisure-effects.js)": ["household_take_tool"],
   "the same activity as fresh_air": ["clean_air"],
+  // Only the name differs out of doors; the brush itself is checked in floor-care.test.mjs.
+  "the same activity as sweep": ["sweep_yard"],
   "a privacy screen or water (shower effects)": ["toilet", "toilet_flush", "shower"],
   "the step it is sent with": ["wash"],
   "no body: out of the house": ["outing_away", "family_away"],

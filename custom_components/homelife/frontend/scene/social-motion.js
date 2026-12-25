@@ -245,9 +245,9 @@ const BOWL = 6;
 // 0 with the head up, 1 with the nose in the bowl.
 const dip = (t) => 1 - pulse(t, 3.6, 4.1, 5.5, 6);
 
-export function poseEating(rig, motion, time, phase) {
+export function poseEating(rig, motion, time, phase, depth = 1) {
   const t = own(time, phase, BOWL);
-  const down = motion ? dip(t) : 1, bite = motion ? Math.sin(t * 7) * down : 0;
+  const down = (motion ? dip(t) : 1) * depth, bite = motion ? Math.sin(t * 7) * down : 0;
   const { head, body } = rig.petPose;
   head.position.set(0, mix(0.214, 0.125, down), mix(0.086, 0.118, down));
   head.rotation.set(mix(-0.1, 0.95, down) + 0.09 * bite, 0, 0.05 * Math.sin(t * 2.2) * (motion ? down : 0));

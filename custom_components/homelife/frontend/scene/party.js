@@ -132,12 +132,50 @@ function karaoke(ctx, group, w, d, data) {
   return { height: 1.04, residentAnchor: residentSeats[0], residentSeats };
 }
 
+// Headphones sit on the head they are for (MOT-11): `side` is how far it reaches beside the ears and
+// `top` how high, hair included, from the head's center. The stand shows them at the plainest fit.
+const PLAIN_HEAD = { side: 0.096, top: 0.096 };
+// Mori is all head, its cups on the widest of the body behind the sprout; the robot's ear pods.
+export const HEAD_FITS = {
+  mori: { side: 0.139, top: 0.13, x: 0, y: 0.17, z: -0.03 },
+  robot: { side: 0.122, top: 0.094, x: 0, y: 0.312, z: -0.022 },
+};
+
+const vertex = new THREE.Vector3(), into = new THREE.Matrix4();
+// The head's width at the ears and its height at the crown, read from what is on it.
+export function headFit(head) {
+  if (!head) return PLAIN_HEAD;
+  head.updateWorldMatrix(true, true);
+  const from = new THREE.Matrix4().copy(head.matrixWorld).invert();
+  let side = 0, top = 0;
+  const profile = [];
+  head.traverse((mesh) => {
+    const points = mesh.isMesh && mesh.geometry.attributes.position;
+    if (!points) return;
+    into.multiplyMatrices(from, mesh.matrixWorld);
+    for (let i = 0; i < points.count; i++) {
+      vertex.fromBufferAttribute(points, i).applyMatrix4(into);
+      if (Math.abs(vertex.z) > 0.015) continue;
+      if (Math.abs(vertex.y + 0.012) < 0.02) side = Math.max(side, Math.abs(vertex.x));
+      if (Math.abs(vertex.x) < 0.015) top = Math.max(top, vertex.y);
+      if (vertex.y > 0) profile.push(vertex.x, vertex.y);
+    }
+  });
+  if (!side || !top) return PLAIN_HEAD;
+  // A head fuller than an oval between those two pushes the band out.
+  let bulge = 1;
+  for (let i = 0; i < profile.length; i += 2) bulge = Math.max(bulge, Math.hypot(profile[i] / side, profile[i + 1] / top));
+  return { side, top, bulge };
+}
+
 // Around a head whose center is the origin.
-function headset(add, to) {
-  const band = add(new THREE.TorusGeometry(0.125, 0.008, 8, 28, Math.PI), "#3d4657", 0, 0, 0, to);
+function headset(add, to, { side: half, top, bulge = 1 } = PLAIN_HEAD) {
+  const radius = half * bulge + 0.006;
+  const band = add(new THREE.TorusGeometry(radius, 0.008, 8, 28, Math.PI), "#3d4657", 0, 0, 0, to);
+  band.scale.y = (top * bulge + 0.006) / radius;
   for (const side of [-1, 1]) {
-    add(rod(0.032, 0.032, 0.024, 20), RED, side * 0.13, -0.02, 0, to).rotation.z = Math.PI / 2;
-    add(rod(0.027, 0.027, 0.012, 20), "#3d4657", side * 0.12, -0.02, 0, to).rotation.z = Math.PI / 2;
+    add(rod(0.028, 0.028, 0.016, 20), RED, side * Math.max(half + 0.012, radius + 0.002), -0.012, 0, to).rotation.z = Math.PI / 2;
+    add(rod(0.023, 0.023, 0.01, 20), "#3d4657", side * (half + 0.004), -0.012, 0, to).rotation.z = Math.PI / 2;
   }
   return band;
 }
@@ -234,7 +272,7 @@ export function animateParty(data, users, time, motion) {
 }
 
 // What the resident holds or wears. Returns false for a step done with empty hands.
-export function addPartyProp(part, prop, activity) {
+export function addPartyProp(part, prop, activity, rig) {
   if (activity === "shared_dart_throw") {
     part(rod(0.0015, 0.003, 0.03, 6), "#c3ccd2", 0, 0, 0.045).rotation.x = Math.PI / 2;
     part(rod(0.005, 0.005, 0.04, 8), DARK, 0, 0, 0.012).rotation.x = Math.PI / 2;
@@ -253,7 +291,9 @@ export function addPartyProp(part, prop, activity) {
     return true;
   }
   if (["household_headphones_pick", "household_headphones", "household_headphones_groove"].includes(activity)) {
-    headset((geometry, color, x, y, z, to) => { const mesh = part(geometry, color, x, y, z); to.add(mesh); return mesh; }, prop);
+    prop.userData.headphones = true;
+    headset((geometry, color, x, y, z, to) => { const mesh = part(geometry, color, x, y, z); to.add(mesh); return mesh; }, prop,
+      rig?.trunk ? HEAD_FITS.mori : rig?.handReach ? HEAD_FITS.robot : headFit(rig?.head));
     return true;
   }
   return false;

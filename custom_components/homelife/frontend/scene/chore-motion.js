@@ -6,7 +6,8 @@ import { crouchLegs } from "./arm-ik.js";
 import { attachProp } from "./character-rig.js";
 import { handAt, hold, holdBoth, inRoot, lookAt, on, reach, restHand, self, squint, stepTo } from "./chore-hands.js";
 import { CHORES } from "./chore-props.js";
-import { HOME_STILL, poseHome } from "./home-motion.js";
+import { HOME_STILL, carryBundle, poseHome } from "./home-motion.js";
+import { poseDishes } from "./dish-motion.js";
 import { pulse, ramp } from "./work-motion.js";
 
 const CYCLE = 6;
@@ -57,26 +58,51 @@ function tidyClothes(rig, t, amount) {
   rig.head.rotation.x += 0.24 * amount;
 }
 
-// ------------------------------------------------------------------ ACT-24
-function sweep(rig, t, { parts, vacuum }, walking, carried, oneHand) {
+// ------------------------------------------------------------------ ACT-24, MOT-13
+// Two push and pull strokes on one strip of floor, then over to the next one.
+const STRIP = 4.8;
+const NO_STROKE = { push: 0, side: 0 };
+function strip(t, turn) {
+  const side = turn % 2 ? -1 : 1;
+  return { push: t < STRIP ? 0.5 - 0.5 * Math.cos(t * Math.PI * 2 / (STRIP / 2)) : 0,
+    side: side * (1 - 2 * ramp(t, STRIP, 5.9)) };
+}
+
+function sweep(rig, t, { parts, vacuum }, walking, carried, oneHand, turn, moving) {
   const { head, handle } = parts;
+  // Pushed and pulled only where one stands; on the way the head just rolls on ahead.
+  const { push, side } = vacuum && moving && !carried && !walking ? strip(t, turn) : NO_STROKE;
   const stroke = carried ? 0 : Math.sin(t * Math.PI * 4 / 3);
+  if (vacuum) {
+    // The body goes with the head, far enough for the feet to step.
+    if (!walking) rig.pelvis.position.set(0.022 * side, rig.pelvis.position.y, 0.036 * push);
+    rig.spine.rotation.set(0.21 + 0.1 * push, -0.58 + 0.1 * side, 0);
   // The short arms only share one handle while the lower shoulder leads.
-  rig.spine.rotation.set(0.25, vacuum ? -0.58 + stroke * 0.08 : -0.45 + stroke * 0.23, 0);
-  rig.head.rotation.y += 0.5;
-  if (!walking) rig.head.rotation.x = 0.16;
+  } else rig.spine.rotation.set(0.25, -0.45 + stroke * 0.23, 0);
+  rig.head.rotation.y += vacuum ? 0.5 + 0.16 * side : 0.5;
+  if (!walking) rig.head.rotation.x = 0.16 + 0.05 * push;
   // Undo the hop of the walk, so the head of the tool never leaves the floor.
-  const floor = carried ? 0.035 : walking ? (0.02 - rig.root.position.y) / rig.root.scale.y : 0;
-  if (vacuum) head.position.set(0.05, floor, 0.151 + 0.035 * stroke);
-  else head.position.set(0.093 + 0.05 * stroke, floor, 0.129 - 0.016 * stroke * stroke);
-  head.rotation.y = vacuum ? 0.2 : 0.2 + 0.3 * stroke;
+  // Just taken out it is held clear of the stand. The vacuum rolls along the floor when walked with.
+  const floor = carried && !(vacuum && walking) ? 0.035 : walking ? (0.02 - rig.root.position.y) / rig.root.scale.y : 0;
+  const { x: shiftX, z: shiftZ } = walking ? NO_SHIFT : rig.pelvis.position;
+  if (vacuum) {
+    // Never further out than there is floor (floor-care.js).
+    const ahead = Math.min(0.146 + 0.042 * push + shiftZ, Math.max(0.13, rig.sweepReach ?? Infinity));
+    head.position.set(0.05 + 0.03 * side + shiftX, floor, ahead);
+    head.rotation.y = 0.2 + 0.16 * side;
+  } else {
+    head.position.set(0.093 + 0.05 * stroke + shiftX, floor, 0.129 - 0.016 * stroke * stroke);
+    head.rotation.y = 0.2 + 0.3 * stroke;
+  }
   on(head, head.userData.contacts.neck, handle.position);
-  direction.set(vacuum ? -0.043 : -0.056, vacuum ? 0.231 : 0.239, vacuum ? 0.07 : 0.064).sub(handle.position).normalize();
+  direction.set((vacuum ? -0.043 : -0.056) + shiftX, vacuum ? 0.231 : 0.239, (vacuum ? 0.07 : 0.064) + shiftZ)
+    .sub(handle.position).normalize();
   handle.quaternion.setFromUnitVectors(Y, direction);
   const { low, high } = handle.userData.contacts;
   slide(rig, 0, handle, high, 0.24);
   if (!oneHand) slide(rig, 1, handle, low, handle.userData.held[0] - 0.034);
 }
+const NO_SHIFT = { x: 0, z: 0 };
 
 // A hand slides along the handle from its usual place until the arm is long enough.
 function slide(rig, hand, handle, along, end) {
@@ -102,18 +128,26 @@ function carryBasket(rig, parts) {
   for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(parts.basket, parts.basket.userData.contacts.rims[hand], a));
 }
 
+// The basket stands on the floor beside where one works, and stays there however the body shifts
+// to and from the machine (MOT-11): beside the step that stepTo takes to `point` when at rest.
+function setDown(basket, point, gap, limit, back = 0) {
+  const distance = Math.hypot(point.x, point.z) || 1;
+  const step = Math.max(-back, Math.min(limit, distance - gap)) / distance;
+  basket.position.set(BASKET[0] + point.x * step, BASKET[1], BASKET[2] + point.z * step);
+}
+
 const DRUM = new THREE.Vector3(0, 0.2, 0.23);
 function load(rig, t, { parts }, washer) {
   const drum = washer ? inRoot(rig, washer.model, washer.drum, from) : from.copy(DRUM);
   // Half a step back while the door swings past.
   const swing = washer ? pulse(t, 0.2, 0.5, 0.65, 1) + pulse(t, 4.5, 4.9, 5.05, 5.4) : 0;
   stepTo(rig, drum, 0.135 + 0.1 * swing, 0.17, 0.08);
+  setDown(parts.basket, drum, 0.135, 0.17, 0.08);
   // Beside the machine without a seat: sort the basket instead of opening a door out of reach.
   if (Math.hypot(drum.x - rig.pelvis.position.x, drum.z - rig.pelvis.position.z) > 0.25) {
     washer = null;
     drum.copy(DRUM).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   }
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   const pull = pulse(t, 0, 0.27, 0.32, 0.74), push = pulse(t, 4.35, 4.75, 5.3, 5.7), open = pulse(t, 0.25, 0.85, 4.7, 5.35);
   if (washer) {
     washer.door.rotation.y = 1.85 * open;
@@ -158,11 +192,11 @@ function unload(rig, t, { parts, heap }, washer, again) {
   const drum = washer ? inRoot(rig, washer.model, washer.drum, from) : from.copy(DRUM);
   const swing = washer ? pulse(t, 0.2, 0.5, 0.65, 1) + pulse(t, 4.5, 4.9, 5.05, 5.4) : 0;
   stepTo(rig, drum, 0.135 + 0.1 * swing, 0.17, 0.08);
+  setDown(parts.basket, drum, 0.135, 0.17, 0.08);
   if (Math.hypot(drum.x - rig.pelvis.position.x, drum.z - rig.pelvis.position.z) > 0.25) {
     washer = null;
     drum.copy(DRUM).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   }
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   const pull = pulse(t, 0, 0.27, 0.32, 0.74), push = pulse(t, 4.35, 4.75, 5.3, 5.7), open = pulse(t, 0.25, 0.85, 4.7, 5.35);
   const taken = (t > 1.35 ? 1 : 0) + (t > 3.1 ? 1 : 0), dropped = (t > 2.15 ? 1 : 0) + (t > 3.9 ? 1 : 0);
   if (washer) {
@@ -200,77 +234,22 @@ function unload(rig, t, { parts, heap }, washer, again) {
   lookAt(rig, b.copy(drum).lerp(parts.basket.position, down), 0.8);
 }
 
-const upright = new THREE.Quaternion(), flat = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
-// When each plate is reached for, and how long until it is lifted and let go.
-const MOVES = [1.55, 2.75], GRAB = 0.42, DROP = 0.86;
-// Four plates go in, or come out, over two rounds: two while the door is open. The left hand holds
-// the pile, the right one does the rest. A running machine stays shut: the plates are polished.
-function dishes(rig, t, { parts, pile, unloading }, machine, round, moving) {
+// Two plates go in, or come out, each round (dish-motion.js). Without room beside the machine, or
+// while it runs and stays shut, the plates are polished.
+function dishes(rig, t, data, machine, round, moving) {
   if (machine?.load.visible) machine = null;
   if (machine) {
     inRoot(rig, machine.model, [0, 0.27, machine.out], from);
     if (Math.hypot(from.x, from.z) > 0.32) machine = null;
   }
-  if (!machine) return polish(rig, t, parts, pile, moving);
-  const open = pulse(t, 0.35, 0.95, 4.8, 5.4), slide = pulse(t, 1.05, 1.45, 4.2, 4.6);
-  // Half a step back for the door, and forward again to reach the handle.
-  stepTo(rig, from, mix(0.06, 0.13, pulse(t, 0.3, 0.8, 5, 5.5)), 0.17, 0.1);
-  machine.door.rotation.x = open * Math.PI / 2;
-  machine.rack.visible = open > 0.02;
-  machine.rack.position.z = mix(machine.in, machine.out, slide);
-  const held = MOVES.filter((start) => t - start >= GRAB).length, put = MOVES.filter((start) => t - start >= DROP).length;
-  const before = round * 2;
-  const inRack = unloading ? 4 - before - held : before + put, onPile = unloading ? before + put : 4 - before - held;
-  machine.plates.forEach((plate, i) => { plate.visible = i < inRack; });
-  pile.forEach((plate, i) => { plate.visible = i < onPile; });
-  // A new pile comes in, and a full one goes, while the door is shut.
-  const fresh = round === 0 && !unloading ? ramp(t, 0, 0.3) : 1, gone = round === 1 && unloading ? 1 - ramp(t, 5.65, 5.95) : 1;
-  parts.pile.scale.setScalar(moving ? Math.max(0.01, fresh * gone) : 1);
-  const pull = pulse(t, 0, 0.32, 0.85, 1.15), push = pulse(t, 4.5, 4.82, 5.4, 5.85);
-  const rim = pulse(t, 0.85, 1.15, 1.45, 1.8) + pulse(t, 3.8, 4.18, 4.55, 4.85);
-  let u = -1, slot = 0, move = 0;
-  MOVES.forEach((start, i) => {
-    if (t < start || t >= start + 1.2) return;
-    u = t - start;
-    slot = unloading ? 3 - before - i : before + i;
-    move = ramp(u, GRAB, DROP);
-  });
-  const atRack = u < 0 ? 0 : unloading ? pulse(u, 0, GRAB, GRAB, DROP) : pulse(u, GRAB, DROP, DROP, 1.2);
-  const atPile = u < 0 ? 0 : unloading ? pulse(u, GRAB, DROP, DROP, 1.2) : pulse(u, 0, GRAB, GRAB, DROP);
-  // The door goes down low, so the body follows the handle.
-  const low = (pull + push) * open;
-  rig.spine.rotation.set(0.1 + 0.4 * low + 0.42 * rim + 0.42 * atRack + 0.1 * atPile, -0.15 * low - 0.2 * atRack - 0.45 * atPile, 0);
-  parts.pile.rotation.x = 0;
-  self(rig, -0.08 + 0.03 * atPile, 0.195 + 0.008 * atPile, 0.1, parts.pile.position);
-  hold(rig, 0, parts.pile, parts.pile.userData.contacts.grip);
-  const { plate } = parts;
-  plate.visible = u >= GRAB && u < DROP;
-  restHand(rig, 1, goal);
-  goal.lerp(inRoot(rig, machine.door, machine.handle, b), pull + push);
-  goal.lerp(inRoot(rig, machine.rack, machine.rim, b), rim);
-  // Past the front of the shoulder, so that the elbow never folds shut.
-  goal.z += 0.02 * Math.sin(Math.PI * Math.min(1, pull + push + rim)) ** 2;
-  if (u >= 0) {
-    const reached = u < GRAB ? ramp(u, 0, GRAB) : 1 - ramp(u, DROP, 1.2), along = unloading ? 1 - move : move;
-    // Flat on the pile, standing across the rack.
-    rig.root.getWorldQuaternion(upright).invert().multiply(machine.rack.getWorldQuaternion(flat)).multiply(tilt);
-    plate.quaternion.identity().slerp(upright, along);
-    plate.position.copy(parts.pile.position);
-    plate.position.y += 0.009 * (unloading ? onPile : u < GRAB ? onPile - 1 : onPile);
-    plate.position.lerp(inRoot(rig, machine.rack, machine.slots[slot], b), along);
-    // Around the front of the body, under the chin.
-    plate.position.y += 0.012 * Math.sin(Math.PI * along);
-    plate.position.z += 0.02 * Math.sin(Math.PI * along);
-    if (plate.visible) hold(rig, 1, plate, plate.userData.contacts.grip);
-    else reach(rig, 1, goal.lerp(on(plate, plate.userData.contacts.grip, a), reached));
-  } else reach(rig, 1, goal);
-  lookAt(rig, b.copy(from).lerp(parts.pile.position, atPile), 0.85);
+  if (!machine) return polish(rig, t, data.parts, data.pile, moving);
+  poseDishes(rig, t, data, machine, round);
 }
 
 function polish(rig, t, parts, pile, moving) {
   pile.forEach((plate, i) => { plate.visible = i < 1; });
-  parts.plate.visible = false;
-  parts.pile.scale.setScalar(1);
+  parts.plate.visible = parts.crate.visible = false;
+  parts.pile.visible = true;
   const rub = moving ? pulse(t, 0.2, 0.7, 3.8, 4.2) : 1, check = pulse(t, 4, 4.5, 5.3, 5.8);
   rig.spine.rotation.set(0.12 - 0.08 * check, -0.12, 0);
   self(rig, -0.035, 0.19 + 0.02 * check, 0.108, parts.pile.position);
@@ -322,7 +301,8 @@ function hang(rig, t, { parts }, rack, moving) {
   // Walk along the bar from the last cloth to the next place.
   if (moving && rack?.index) bar.lerp(inRoot(rig, rack.model, rack.slots[(rack.index - 1) % 3], b), 1 - ramp(t, 0, 0.7));
   stepTo(rig, bar, 0.09, 0.205);
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
+  // Set down once, before the middle of the bar, so that walking along it leaves the basket there.
+  setDown(parts.basket, rack ? inRoot(rig, rack.model, rack.slots[1], a) : bar, 0.09, 0.205);
   const pick = pulse(t, 0, 0.45, 0.6, 1.15), up = ramp(t, 2.7, 3.6), away = ramp(t, 5, 5.7);
   const shake = pulse(t, 1.35, 1.6, 2.3, 2.6) * Math.sin((t - 1.35) * 13);
   rig.spine.rotation.set(0.06 + 0.26 * pick + 0.22 * up * (1 - away), 0.25 * pick, 0);
@@ -727,7 +707,7 @@ export function poseParcel(rig, box, motion, time) {
 // ------------------------------------------------------------------ once is enough
 // Work that has an end, in cycles. The server keeps an activity for most of a minute: starting over
 // would refill the rack or the drum out of nowhere. These run on a clock that starts on arrival.
-const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4 };
+const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4, store: 1 };
 
 const standing = ({ pelvis, spine, head }) => [[pelvis.position, "x"], [pelvis.position, "z"], [spine.rotation, "x"], [spine.rotation, "y"],
   [spine.rotation, "z"], [head.rotation, "x"], [head.rotation, "y"], [head.rotation, "z"]];
@@ -803,9 +783,10 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   } else if (moving && data) data.start = Math.min(data.start ?? (t < 1 ? turn : turn + 1), Math.max(turn, data.start ?? turn));
   const done = moving && data ? turn - data.start : 0;
   const worker = root.userData.pick?.id ?? root;
-  if (chore === "sweep") return sweep(rig, t, data, away, carried, waving);
+  if (chore === "sweep") return sweep(rig, t, data, away, carried, waving, turn, moving);
   if (away) {
     if (data?.parts.basket) carryBasket(rig, data.parts);
+    else if (chore === "store") carryBundle(rig, data);
     else if (prop) prop.visible = false;
     return;
   }

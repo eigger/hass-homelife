@@ -103,7 +103,9 @@ export function plantFeet(rig, { standing, upright = standing, time, motion = tr
   const dt = time - state.time;
   const fresh = motion && standing && dt >= 0 && dt <= STALE_SECONDS;
   state.time = motion && standing ? time : -Infinity;
-  const raised = rig.legs.map((_, i) => pelvis.position.y + soleOf(rig, i, foot).y - (rig.pelvisY + soleDrop(rig)) > RAISED);
+  // A body bent from the hips turns the pelvis over legs that stay upright: take that turn along.
+  const raised = rig.legs.map((_, i) => pelvis.position.y + soleOf(rig, i, foot).applyQuaternion(pelvis.quaternion).y
+    - (rig.pelvisY + soleDrop(rig)) > RAISED);
   if (fresh) walkFeet(state, x, z, raised, dt);
   else {
     state.step = null;
@@ -121,13 +123,13 @@ export function plantFeet(rig, { standing, upright = standing, time, motion = tr
     foot.copy(was).applyQuaternion(pelvis.quaternion).add(pelvis.position);
     foot.x += dx;
     foot.z += dz;
-    foot.y += lift;
+    // The shoe tips with the leg: raise the ankle so that the toe (or the heel) stays out of the floor.
+    // Over the floor, not along the pelvis, which a bow has turned.
+    const tip = dz / was.distanceTo(hip.position);
+    foot.y += lift + Math.abs(tip) * (tip < 0 ? TOE : HEEL);
     foot.applyQuaternion(back).sub(pelvis.position).applyQuaternion(turn.copy(pelvis.quaternion).invert());
     from.subVectors(was, hip.position);
     to.subVectors(foot, hip.position);
-    // The shoe tips with the leg: raise the ankle so that the toe (or the heel) stays out of the floor.
-    const tip = (to.z - from.z) / from.length();
-    to.y += Math.abs(tip) * (tip < 0 ? TOE : HEEL);
     // The leg swings from the hip and stretches a little, so that the sole lands exactly.
     const length = from.length(), goal = to.length();
     if (!state.applied) for (const [i, leg] of rig.legs.entries()) state.posed[i].copy(leg.rotation);
