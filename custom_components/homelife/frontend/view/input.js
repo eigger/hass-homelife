@@ -277,7 +277,7 @@ export class ViewInputMethods {
         draggingDraft = false;
         const nextDist = pointerDistance();
         if (pinchDist > 0 && nextDist > 0) {
-          this.renderer.zoom((pinchDist - nextDist) * 4.5);
+          this.renderer.pinch(pinchDist, nextDist);
           this.wake();
           fadeHint();
         }

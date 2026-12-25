@@ -30,6 +30,9 @@ import { wagTail } from "./companion-motion.js";
 import { smoothProgress } from "./resident-animation.js";
 
 const ZOOM_OUT = 1.65;
+// How much stronger a pinch zooms than the fingers spread, and the least gap (px) counted between them.
+const PINCH_GAIN = 1.25;
+const PINCH_GAP = 40;
 
 export class SceneCameraRenderMethods {
   _updateDefaultFraming(snap = false) {
@@ -101,8 +104,19 @@ export class SceneCameraRenderMethods {
   }
 
   zoom(deltaY) {
+    this._zoomTo(this.targetRadius + deltaY * 0.006);
+  }
+
+  // Two fingers moved from `from` to `to` pixels apart. By ratio, so that the same gesture zooms as
+  // much on a phone, where the camera stands far off, as on a wide screen.
+  pinch(from, to) {
+    if (!(from > 0 && to > 0)) return;
+    this._zoomTo(this.targetRadius * (Math.max(from, PINCH_GAP) / Math.max(to, PINCH_GAP)) ** PINCH_GAIN);
+  }
+
+  _zoomTo(radius) {
     this.targetRadius = THREE.MathUtils.clamp(
-      this.targetRadius + deltaY * 0.006,
+      radius,
       Math.min(3.6, this.defaultRadius * 0.34),
       this.defaultRadius * ZOOM_OUT
     );
