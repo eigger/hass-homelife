@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { climbStep } from "../../custom_components/homelife/frontend/scene/work-stations.js";
@@ -359,4 +360,107 @@ test("reduced motion just leaves the step", () => {
   frame(ctx, false);
   assert.equal(info.stepDown, null);
   assert.equal(leftovers(ctx), 0);
+});
+
+test("a lid, a door or a lever is worked once a meal, and what came out stays", () => {
+  for (const kind of ["rice_cooker", "microwave", "toaster"]) {
+    const { piece, send } = scene(kind, 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { contacts, toast } = piece.userData;
+    const { paddle, handFood } = rig.prop.userData;
+    const moved = () => kind === "rice_cooker" ? contacts.rice_cooker.lid.rotation.x < -0.5
+      : kind === "microwave" ? contacts.microwave.door.rotation.y < -0.5 : toast.visible && toast.position.y > toast.userData.restY + 0.04;
+    let times = 0, was = false;
+    for (let time = 100; time < 155; time += 0.05) {
+      applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, furniture: piece });
+      info.group.updateMatrixWorld(true);
+      if (moved() && !was) times++;
+      was = moved();
+      if (time < 107) continue;
+      assert.ok(!moved() && rig.spine.rotation.x < 0.45, `${kind} ${time}`);
+      // Both hands stay at the bowl or the plate.
+      for (const hand of rig.hands) assert.ok(world(hand).distanceTo(world(rig.prop)) < 0.19, `${kind} ${time}`);
+      if (paddle) assert.equal(paddle.visible, false);
+      if (handFood) assert.ok(handFood.visible && handFood.scale.x === 1, `${kind} ${time}: the toast stays on the plate`);
+    }
+    // The door of the microwave opens to put in and again to take out.
+    assert.equal(times, kind === "microwave" ? 2 : 1, kind);
+  }
+});
+
+test("a redrawn house or a rebuilt resident goes on with the same meal", () => {
+  const { piece, send, plan, redraw } = scene("rice_cooker", 0);
+  let info = send("cook"), time = 100;
+  const { lid } = piece.userData.contacts.rice_cooker;
+  const run = (seconds) => {
+    for (const until = time + seconds; time < until; time += 0.1) {
+      applyCharacterMotion(info.group.userData.rig, { activity: "cook", motion: true, time, phase: 0, furniture: piece });
+    }
+  };
+  run(10);
+  for (const again of [() => plan("cook", "person_casual", { listening_to: "q" }), () => redraw("cook")]) {
+    const before = info.group.userData.rig;
+    info = again();
+    assert.notEqual(info.group.userData.rig, before, "a new body");
+    info.walk = info.arrivalPose = null;
+    run(1);
+    assert.ok(Math.abs(lid.rotation.x) < 1e-6);
+  }
+});
+
+test("what was taken out stays during a greeting", () => {
+  for (const kind of ["microwave", "toaster"]) {
+    const { piece, send } = scene(kind, 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { handFood, cloth } = rig.prop.userData;
+    const frame = (time, reaction) => applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+    for (let time = 100; time < 110; time += 0.1) frame(time);
+    const food = () => rig.prop.children.filter((one) => one !== cloth && one.visible).length;
+    const before = food();
+    for (let time = 110; time < 116; time += 0.1) {
+      frame(time, "greet");
+      assert.ok(rig.prop.visible && !cloth.visible && food() === before, `${kind} ${time}`);
+      if (handFood) assert.ok(handFood.visible);
+    }
+  }
+});
+
+test("a greeting while the toast is on its way puts the tongs by and leaves the bread in one place", () => {
+  for (const at of [1, 2.4, 3.2, 4.2]) {
+    const { ctx, piece, send } = scene("toaster", 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { handFood, tongs } = rig.prop.userData;
+    const frame = (time, reaction) => {
+      applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+      updateLeisureEffects(ctx, time);
+    };
+    for (let step = 0; step <= at * 20; step++) frame(100 + step / 20);
+    frame(100 + at + 0.05, "greet");
+    assert.ok(!tongs.visible && handFood.position.length() === 0, `${at}`);
+    assert.equal(piece.userData.toast.visible, !handFood.visible, `${at}: one piece of bread`);
+  }
+});
+
+test("a rebuild or a redraw around a greeting keeps what was taken out", () => {
+  for (const kind of ["rice_cooker", "toaster"]) {
+    // The greeting is under way, or starts with the same snapshot as the rebuild.
+    for (const under of [true, false]) {
+      const { piece, send, plan, redraw } = scene(kind, 0);
+      let info = send("cook");
+      const frame = (time, reaction) => applyCharacterMotion(info.group.userData.rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+      for (let step = 0; step <= 200; step++) frame(100 + step / 20);
+      if (under) frame(111, "greet");
+      for (const again of [() => plan("cook", "person_casual", { listening_to: "q" }), () => redraw("cook")]) {
+        info = again();
+        frame(112, "greet");
+        const { paddle, handFood } = info.group.userData.rig.prop.userData;
+        if (paddle) assert.equal(paddle.visible, false, `${kind} ${under}`);
+        if (handFood) assert.ok(handFood.visible, `${kind} ${under}`);
+        if (!under) frame(112.05);
+      }
+    }
+  }
 });

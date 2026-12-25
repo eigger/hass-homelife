@@ -24,6 +24,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore, addCrate } from "./chore-props.js";
+import { mealClock, resumeMeal } from "./work-motion.js";
 import { buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
@@ -654,6 +655,7 @@ export class SceneCharacterMethods {
         continue;
       }
       const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
+      const meal = existing ? mealClock(existing) : previousResidents.get(change.id)?.meal;
       const oldPosition = existing ? {
         // A cat at play is a little off its place (cat-play.js); it sets off from the place.
         x: existing.group.position.x - (existing.playShift?.x ?? 0) - (existing.chaseShift?.x ?? 0) - (existing.group.userData.rig?.workShift?.x ?? 0) + cx,
@@ -1157,6 +1159,7 @@ export class SceneCharacterMethods {
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal)) {
         addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : { ...choreMember, tool }, this, validLeisure);
       }
+      resumeMeal(built.group.userData.rig, meal);
       // Wiping off the sweat on the mat.
       if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
       if (exerciseStep === "lift") equipWeights(built.group.userData.rig);

@@ -137,14 +137,14 @@ function fridge(ctx, group, w, d, data) {
   panel((height + 0.31) / 2 + 0.002, height - 0.32, group, z + 0.012).position.y = 0.345;
   add(box(0.11, 0.034, 0.004), DARK, 0, height - 0.12, z + 0.031);
   data.light = add(ball(0.006), new THREE.MeshBasicMaterial({ color: "#7ce0d3" }), 0.03, height - 0.12, z + 0.033);
-  // The drawer with a box of kimchi in front, which is open, and room beside it.
+  // The drawer with a box of kimchi on the cook's right, which is open, and room beside it.
   const drawer = data.drawer = new THREE.Group();
   group.add(drawer);
   const handle = panel(0.232, 0.142, drawer, z + 0.012);
   const inner = w - 0.07;
   add(box(inner, 0.008, d - 0.1), "#f4f8f8", 0, 0.165, -0.02, drawer);
   for (const side of [-1, 1]) add(box(0.008, 0.075, d - 0.1), "#f4f8f8", side * inner / 2, 0.2, -0.02, drawer);
-  const x = inner / 4 + 0.004, inside = z - 0.105;
+  const x = -(inner / 4 + 0.004), inside = z - 0.105;
   add(box(inner / 2 - 0.02, 0.09, 0.17), BOX, x, 0.212, inside, drawer);
   add(box(inner / 2 - 0.04, 0.004, 0.15), "#8f3a2a", x, 0.258, inside, drawer);
   for (const [i, at] of [-0.04, 0.035].entries()) {

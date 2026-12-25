@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { leanToward, reachArm } from "./arm-ik.js";
 import { attachProp } from "./character-rig.js";
 import { beatAt } from "./pose-table.js";
+import { stepSeconds } from "./step-clock.js";
 
 // All positions below are in resident units unless a model contact supplies the frame.
 const target = new THREE.Vector3(), point = new THREE.Vector3(), offset = new THREE.Vector3();
@@ -176,15 +177,23 @@ function scoop(rig, cooker, t) {
   const { prop } = rig;
   const { paddle } = prop.userData;
   const dip = pulse(t, 0.9, 2, 2.45, 3.65);
+  const { contacts } = prop.userData;
+  const rest = ramp(t, 6, 6.6);
   cooker.lid.rotation.x = -1.25 * pulse(t, 0, 0.95, 4.6, 5.65);
-  prop.position.set(-0.034, 0.195, 0.12);
-  reach(rig, 0, prop, prop.userData.contacts.support);
+  prop.position.set(-0.034 * (1 - rest), 0.195, 0.12);
+  holdMeal(rig, t, 6);
+  reach(rig, 0, prop, contacts.support);
+  paddle.visible = t < 6;
   prop.worldToLocal(cooker.pot.localToWorld(point.fromArray(cooker.source)));
   target.set(0, 0.063, 0).lerp(point, dip);
   target.y += 0.06 * Math.sin(Math.PI * dip);
   paddle.rotation.set(0.5 * dip, 0, 0.83 - 0.71 * dip);
   tipAt(paddle, target);
-  reach(rig, 1, paddle, paddle.userData.contacts.grip);
+  // The paddle is put away once the lid is shut, and the hand takes the other side of the bowl.
+  paddle.localToWorld(free.fromArray(paddle.userData.contacts.grip));
+  rig.root.worldToLocal(free);
+  if (rest > 0) free.lerp(local(rig, prop, contacts.carry), rest);
+  reachArm(rig, 1, rig.root.localToWorld(target.copy(free)));
   span(rig, paddle.userData.shaft, point.fromArray(paddle.userData.contacts.tip), 0.09);
 }
 
@@ -197,30 +206,57 @@ function pullDrawer(rig, fridge, open) {
   return target.copy(local(rig, fridge.drawer, fridge.handle));
 }
 const knob = new THREE.Vector3(), free = new THREE.Vector3();
+// Where the tongs are tuned for the box to lie, to the right of the resident.
+const BOX_ASIDE = 0.088;
+
+// What is in the bowl or on the plate once the work is done: held in both hands, with a look at it
+// and a little shake to settle it now and then. `since` is when the work ended.
+function holdMeal(rig, t, since) {
+  const rest = ramp(t, since, since + 0.6);
+  const beat = Math.max(0, t - since) % 7;
+  const look = pulse(beat, 2.6, 3.4, 4.8, 5.6);
+  const shake = pulse(beat, 3.4, 3.6, 4.4, 4.6) * Math.sin(beat * 16);
+  rig.prop.position.y += 0.012 * look;
+  rig.prop.rotation.z = 0.05 * shake;
+  rig.head.rotation.x += 0.1 * look * rest;
+  return rest;
+}
 
 // The drawer pulled out, tongs into the box of kimchi and back over the bowl, the drawer pushed shut.
+// Once: after that the bowl is held in both hands.
 function takeKimchi(rig, fridge, t) {
   const { prop } = rig;
   const { tongs, topping, contacts } = prop.userData;
-  const open = pulse(t, 0.45, 1.25, 4.6, 5.5);
+  const open = pulse(t, 0.45, 1.25, 4.9, 5.8);
   knob.copy(pullDrawer(rig, fridge, open));
-  const dip = pulse(t, 1.6, 2.3, 2.7, 3.5);
-  const bend = 0.3 * dip;
-  rig.spine.rotation.x = 0.06 + bend;
-  prop.position.set(-0.044, 0.195 - 0.03 * dip, 0.11 + rig.pelvis.position.z);
-  topping.visible = t > 3.6;
-  tongs.visible = t > 1.4 && t < 4.4;
+  const dip = pulse(t, 1.85, 2.4, 2.6, 3.4);
+  const rest = ramp(t, 5.8, 6.4);
+  // A step up to the box while the tongs are out, so that they reach it with a straight back. How
+  // far to the side the box lies depends on how wide the refrigerator is drawn.
+  const use = pulse(t, 1.3, 1.85, 4.35, 4.9);
+  rig.pelvis.position.z += 0.052 * use;
+  rig.root.updateMatrixWorld(true);
+  const aside = (local(rig, fridge.drawer, fridge.source).x - BOX_ASIDE) * use;
+  rig.pelvis.position.x = aside;
+  rig.root.updateMatrixWorld(true);
+  rig.spine.rotation.x = 0.06;
+  // High enough to clear the top of the drawer's front, which it is held over.
+  prop.position.set(-0.044 * (1 - rest) + aside, 0.213, 0.11 + 0.012 * use + 0.014 * rest + rig.pelvis.position.z);
+  holdMeal(rig, t, 5.8);
+  topping.visible = t > 3.4;
+  tongs.visible = t >= 1.85 && t < 4.35;
   prop.worldToLocal(fridge.drawer.localToWorld(point.fromArray(fridge.source)));
-  target.set(0.008, 0.05, 0).lerp(point, dip);
-  target.y += 0.05 * Math.sin(Math.PI * dip);
-  tongs.rotation.set(0.5 * dip, 0, 0.83 - 0.71 * dip);
-  tongs.userData.bite.visible = t > 2.5 && t < 3.6;
+  target.set(0.016, 0.048, -0.008).lerp(point, dip);
+  target.y += 0.02 * Math.sin(Math.PI * dip);
+  // The handles lean to the right hand.
+  tongs.rotation.set(-1.15 - 0.05 * dip, 0, -0.6 + 0.5 * dip);
+  tongs.userData.bite.visible = t > 2.45 && t < 3.4;
   tipAt(tongs, target);
-  // The right hand: the handle, the tongs, the handle.
+  // The right hand: the handle, the tongs, the handle, then the bowl.
   tongs.localToWorld(free.fromArray(tongs.userData.contacts.grip));
   rig.root.worldToLocal(free);
-  const tool = pulse(t, 1.25, 1.6, 4.2, 4.6);
-  const handle = pulse(t, 0, 0.4, 5.6, 6);
+  const tool = pulse(t, 1.3, 1.85, 4.35, 4.9);
+  const handle = pulse(t, 0, 0.4, 5.8, 6.4);
   // The lean is what the handle or the tongs need, taken on as the hand goes to them. The place it
   // waits at is behind the shoulder, where leaning takes it farther away and would fold the spine.
   const stood = rig.spine.rotation.x;
@@ -234,6 +270,7 @@ function takeKimchi(rig, fridge, t) {
   const toTongs = tool > 0 ? leanFor(free) : 0;
   rig.spine.rotation.x = stood + toHandle * handle * (1 - tool) + toTongs * tool;
   target.set(0.1, 0.15, 0.06).lerp(knob, handle).lerp(free, tool);
+  if (rest > 0) target.lerp(local(rig, prop, contacts.carry), rest);
   reachArm(rig, 1, rig.root.localToWorld(target));
   reach(rig, 0, prop, contacts.support);
 }
@@ -291,6 +328,9 @@ function heat(rig, oven, t) {
   cloth.scale.setScalar(pulse(t, 4.5, 4.8, 5.75, 6));
   prop.visible = inside < 1 || t < 1.45 || t > 4.2;
   const hold = 1 - pulse(t, 1.15, 1.7, 3.95, 4.5);
+  rig.head.rotation.x = 0.12 - 0.21 * inside;
+  prop.rotation.z = 0;
+  holdMeal(rig, t, 6);
   for (let hand = 0; hand < 2; hand++) {
     target.set(hand ? 0.079 : -0.079, 0.16, 0.04).lerp(
       local(rig, prop, hand ? prop.userData.contacts.carry : prop.userData.contacts.support), hold);
@@ -298,7 +338,6 @@ function heat(rig, oven, t) {
     if (hand === Number(button.x > 0)) target.lerp(button, press);
     reachArm(rig, hand, rig.root.localToWorld(target));
   }
-  rig.head.rotation.x = 0.12 - 0.21 * inside;
 }
 
 function toastBread(rig, furniture, toaster, toast, t) {
@@ -308,20 +347,23 @@ function toastBread(rig, furniture, toaster, toast, t) {
   const pick = pulse(t, 2, 2.65, 3.45, 4.3);
   toast.visible = t < 2.8;
   toast.position.y = toast.userData.restY + 0.087 * pop;
-  prop.position.set(-0.024, 0.185, 0.125);
+  const rest = ramp(t, 6, 6.6);
+  prop.position.set(-0.024 * (1 - rest), 0.185, 0.125);
+  holdMeal(rig, t, 6);
   reach(rig, 0, prop, contacts.support);
   cloth.visible = t >= 4.45 && t < 6;
   cloth.position.set(0, -0.016, -0.008);
   cloth.scale.setScalar(pulse(t, 4.45, 4.75, 5.75, 6));
-  handFood.visible = t >= 2.8 && t < 5.9;
+  handFood.visible = t >= 2.8;
   const transfer = ramp(t, 2.8, 4.35);
   prop.worldToLocal(toast.getWorldPosition(point));
   handFood.position.set(0, 0, 0).lerp(point, 1 - transfer);
   handFood.rotation.x = 1.57 * (1 - transfer);
-  handFood.scale.setScalar(1 - ramp(t, 5.55, 5.9));
+  handFood.scale.setScalar(1);
   target.set(0.084, 0.173, 0.075).lerp(local(rig, handFood, handFood.userData.contacts.grip), pick);
   // The lever pressed down, and the toast comes up.
   target.lerp(local(rig, toaster.model, toaster.lever), pulse(t, 0.2, 0.8, 1.25, 1.7));
+  if (rest > 0) target.lerp(local(rig, prop, contacts.carry), rest);
   hands(rig, 1, target, 0.4);
   tongs.visible = t > 2 && t < 4.45;
   if (tongs.visible) {
@@ -446,12 +488,43 @@ export function resetStation(data) {
   }
 }
 
+// A door, a lid or a lever is worked once, counted from when the resident got there, unlike the six
+// seconds that the other work repeats. Each value is the moment a still picture shows.
+const ONCE = { rice_cooker: 1.9, kimchi_fridge: 2.4, microwave: 0, toaster: 1.9 };
+
+// The clock of a meal being prepared, so that a redrawn house or a rebuilt resident goes on with it
+// instead of opening the lid, the door or the drawer again.
+export function mealClock(info) {
+  const data = info?.group.userData.rig?.prop?.userData;
+  return data?.since != null && !data.served
+    ? { dish: data.dish, step: data.step, since: data.since, last: data.last, held: data.held } : null;
+}
+export function resumeMeal(rig, clock) {
+  const data = rig?.prop?.userData;
+  if (clock && data?.dish === clock.dish && !data.served) {
+    const { step, since, last, held } = clock;
+    // `resumed`: the one still picture drawn before the next moving frame shows the meal as it was.
+    Object.assign(data, { step, since, last, held, resumed: true });
+  }
+}
+
 export function poseWork(rig, activity, step, furniture, motion, time, phase) {
   const { prop } = rig;
   const data = prop?.userData;
   const contacts = furniture.userData.contacts;
-  const t = motion ? workTime(time, phase)
-    : activity === "peek_fridge" ? 4 : data?.dish === "microwave" ? 0 : 1.9;
+  const once = activity === "cook" && !data?.served ? ONCE[data?.dish] : undefined;
+  // The clock is the bowl's own: it lasts as long as the resident keeps the bowl, one meal.
+  if (once !== undefined && motion) {
+    if (data.held && data.since != null) data.since += time - data.last;
+    data.held = false;
+    data.last = time;
+  }
+  // A rebuilt resident is first drawn as the meal was left, not as the still picture: a greeting that
+  // starts then keeps what that draw shows.
+  const kept = once !== undefined && (data.held || data.resumed);
+  if (once !== undefined) data.resumed = false;
+  const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? (kept ? data.last - data.since : once)
+    : motion ? workTime(time, phase) : activity === "peek_fridge" ? 4 : 1.9;
   if ((activity === "wash" || activity === "toilet") && contacts.basin) {
     if (step === "face") splash(rig, furniture, contacts.basin, t);
     if (step === "hands") rubHands(rig, furniture, contacts.basin, t);

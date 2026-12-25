@@ -195,8 +195,9 @@ test("one carries the box to the refrigerator while the other cleans", () => {
   assert.ok(drawer.position.z === 0 && !fridge.data.light.visible);
 });
 
-test("kimchi is taken out for a meal by hand and lies beside the rice at a table", () => {
-  const { group, built } = item("kimchi_fridge", [20, 18]);
+// A resident at the refrigerator with the bowl for a meal. `size` is the furniture's, in catalog units.
+function meal(size = [20, 18]) {
+  const { group, built } = item("kimchi_fridge", size);
   const rig = build("person_casual"), { x, y, z, yaw } = built.residentAnchor;
   let body = rig.root;
   while (body.parent) body = body.parent;
@@ -204,24 +205,124 @@ test("kimchi is taken out for a meal by hand and lies beside the rice at a table
   body.rotation.y = group.rotation.y + yaw;
   body.scale.setScalar(1.55);
   body.userData.rig ??= rig;
-  addChoreProp(body, { activity: "cook", id: "a", meal_kind: "kimchi_fridge" });
-  const { tongs, topping } = rig.prop.userData, { drawer, source, handle } = group.userData.contacts.kimchi_fridge;
-  let dipped = Infinity, held = Infinity, opened = 0;
-  for (let time = 0; time < 6; time += 0.05) {
-    applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, furniture: group });
+  const serve = () => addChoreProp(body, { activity: "cook", id: "a", meal_kind: "kimchi_fridge" });
+  serve();
+  const renderer = { furnitureGroups: new Map([["f", { group }]]), residentGroups: new Map() };
+  const frame = (time, extra) => {
+    applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, furniture: group, ...extra });
     group.updateMatrixWorld(true);
     body.updateMatrixWorld(true);
-    opened = Math.max(opened, drawer.position.z);
-    if (tongs.visible) dipped = Math.min(dipped, at(tongs).distanceTo(at(drawer, source)));
-    else held = Math.min(held, at(rig.hands[1]).distanceTo(at(drawer, handle)));
-    assert.ok(!topping.visible || time > 3.5, "no kimchi in the bowl before it is there");
+    updateLeisureEffects(renderer, time, extra?.motion ?? true);
+  };
+  return { group, body, rig, frame, serve, ...group.userData.contacts.kimchi_fridge };
+}
+const grip = (tongs) => at(tongs, tongs.userData.contacts.grip);
+
+test("kimchi is taken out once a meal, with the hand on the tongs and a straight back", () => {
+  // Refrigerators in rooms of two and of three cells.
+  for (const size of [[13.4, 12], [20, 18]]) {
+    const { rig, frame, drawer, source, handle } = meal(size);
+    const { tongs, topping } = rig.prop.userData;
+    const name = String(size);
+    let apart = 0, dipped = Infinity, bowl = Infinity, held = Infinity, lean = 0, opened = 0, openings = 0, open = false, shown = false;
+    // One preparation: 55 seconds.
+    for (let time = 100; time < 155; time += 0.05) {
+      frame(time);
+      opened = Math.max(opened, drawer.position.z);
+      if (drawer.position.z > 0.1 && !open) openings++;
+      open = drawer.position.z > 0.1;
+      if (tongs.visible) {
+        assert.ok(time < 105, `${name}: the tongs come out once, ${time}`);
+        apart = Math.max(apart, at(rig.hands[1]).distanceTo(grip(tongs)));
+        lean = Math.max(lean, rig.spine.rotation.x);
+        dipped = Math.min(dipped, at(tongs).distanceTo(at(drawer, source)));
+        bowl = Math.min(bowl, at(tongs).distanceTo(at(rig.prop, [0, 0.05, 0])));
+      } else if (drawer.position.z > 0.01) held = Math.min(held, at(rig.hands[1]).distanceTo(at(drawer, handle)));
+      if (time > 106.5) {
+        assert.ok(drawer.position.z === 0 && rig.spine.rotation.x < 0.1, `${name} ${time}: shut and upright`);
+        for (const hand of rig.hands) assert.ok(at(hand).distanceTo(at(rig.prop)) < 0.16, `${name} ${time}: both hands on the bowl`);
+      }
+      assert.ok(!shown || topping.visible, `${name} ${time}: the kimchi stays`);
+      shown ||= topping.visible;
+    }
+    assert.ok(shown && openings === 1 && opened > 0.19, [name, shown, openings, opened].join());
+    assert.ok(apart < 0.005 && dipped < 0.005 && bowl < 0.04 && held < 0.03 && lean < 0.1, [name, apart, dipped, bowl, held, lean].join());
+    assert.equal(drawer.position.z, 0);
   }
-  assert.ok(opened > 0.19 && dipped < 0.02 && held < 0.03, [opened, dipped, held].join());
-  updateLeisureEffects({ furnitureGroups: new Map([["f", { group }]]), residentGroups: new Map() }, 1);
-  updateLeisureEffects({ furnitureGroups: new Map([["f", { group }]]), residentGroups: new Map() }, 1);
-  assert.equal(drawer.position.z, 0);
+});
+
+test("a greeting or a still picture keeps the meal's place, and the next meal starts over", () => {
+  const { body, rig, frame, serve, drawer, handle } = meal();
+  const { tongs, topping } = rig.prop.userData;
+  // On the way there is nothing in the bowl yet.
+  frame(1, { arriving: true });
+  assert.ok(!topping.visible && !tongs.visible);
+  // Reduced motion: the tongs are in the box, held, however long it has been.
+  frame(2, { motion: false });
+  const still = drawer.position.z;
+  assert.ok(still > 0.19 && tongs.visible && at(rig.hands[1]).distanceTo(grip(tongs)) < 0.005);
+  frame(9, { motion: false });
+  assert.equal(drawer.position.z, still);
+  for (let time = 10; time < 30; time += 0.1) frame(time);
+  assert.ok(topping.visible && drawer.position.z === 0);
+  // Looking up at the player, then back: the drawer is not pulled out again and the tongs stay away.
+  frame(30, { focused: true });
+  assert.ok(!tongs.visible && topping.visible);
+  frame(31);
+  assert.ok(!tongs.visible && topping.visible && drawer.position.z === 0);
+  // The next meal has a new bowl.
+  rig.prop.removeFromParent();
+  rig.prop = null;
+  serve();
+  frame(200);
+  assert.equal(rig.prop.userData.topping.visible, false);
+  frame(201.3);
+  assert.ok(drawer.position.z > 0.19 && at(rig.hands[1]).distanceTo(at(drawer, handle)) < 0.03);
+  assert.ok(body.userData.rig === rig);
+});
+
+test("at a table the kimchi lies on the rice, with no plate in the air", () => {
   const eater = build("person_casual");
   addChoreProp(eater.root, { activity: "snack", id: "a", meal_kind: "kimchi_fridge" });
   applyCharacterMotion(eater, { activity: "snack", motion: true, time: 1 });
-  assert.ok(eater.prop.userData.spoon && eater.prop.userData.topping.visible && !eater.prop.userData.side.visible, "no plate in the air without a table");
+  assert.ok(eater.prop.userData.spoon && eater.prop.userData.topping.visible && !eater.prop.userData.side.visible);
+});
+
+test("the bowl clears the drawer's front", () => {
+  for (const size of [[10, 9], [13.4, 12], [20, 18]]) {
+    const { rig, frame, drawer } = meal(size);
+    // The front of the drawer is its first piece.
+    const front = drawer.children[0];
+    front.geometry.computeBoundingBox();
+    for (let time = 100; time < 110; time += 0.05) {
+      frame(time);
+      const bowl = rig.prop.children[0], { position } = bowl.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const point = front.worldToLocal(bowl.localToWorld(new THREE.Vector3().fromBufferAttribute(position, i)));
+        assert.ok(!front.geometry.boundingBox.containsPoint(point), `${size} ${time}`);
+      }
+    }
+  }
+});
+
+test("a greeting halfway stops the work, and a walk back does not empty the bowl", () => {
+  const { rig, frame, drawer } = meal();
+  const { tongs, topping } = rig.prop.userData;
+  for (let time = 100; time < 102; time += 0.05) frame(time);
+  assert.ok(drawer.position.z > 0.19 && !topping.visible);
+  for (let time = 102; time < 110; time += 0.05) frame(time, { reaction: "greet" });
+  assert.ok(!tongs.visible && !topping.visible);
+  // It goes on from where it was left: the tongs still go into the box.
+  frame(110);
+  assert.ok(drawer.position.z > 0.19 && tongs.visible && !topping.visible);
+  for (let time = 110; time < 118; time += 0.05) frame(time);
+  assert.ok(topping.visible && drawer.position.z === 0);
+  frame(118, { arriving: true });
+  assert.ok(topping.visible);
+  // Mori and the robot do not take anything out: their bowl stays as it is made.
+  const small = build("mori");
+  addChoreProp(small.root, { activity: "cook", id: "b", meal_kind: "kimchi_fridge" });
+  assert.ok(small.prop, "it has a bowl");
+  applyCharacterMotion(small, { activity: "cook", motion: true, time: 1, arriving: true });
+  assert.ok(small.prop.userData.topping.visible);
 });

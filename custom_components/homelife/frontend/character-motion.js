@@ -45,6 +45,11 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   resetFace(rig);
   if (!rig.spine) resetCompanion(rig);
   if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
+  if (rig.prop?.userData?.dish === "kimchi_fridge" && rig.prop.userData.tongs) {
+    rig.prop.userData.tongs.visible = false;
+    // Still coming to the fridge: there is no kimchi in the bowl yet.
+    if (arriving && rig.spine && !rig.prop.userData.served && rig.prop.userData.since == null) rig.prop.userData.topping.visible = false;
+  }
   const carrying = ["household_load", "household_hang", "household_store", "shared_kimjang_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
   const station = active && !arriving && reaction !== "greet" && reaction !== "play" ? furniture : null;
@@ -137,6 +142,9 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     for (const knee of rig.knees) knee.rotation.x = 0;
     for (const elbow of rig.elbows) elbow.rotation.x = 0;
   }
+  // The clock of a meal stands still while the work is not posed: a greeting, or the way back to it.
+  const begun = !cooking && !rig.prop?.userData?.served && rig.prop?.userData?.since != null;
+  if (begun) rig.prop.userData.held = true;
   const cup = rig.prop?.userData?.contacts?.grip && (activity === "drink" || (coffee && (coffeeStage ?? "sip") === "sip"));
   const heldCup = cup && rig.spine && rig.head?.userData?.contacts?.mouth && rig.hands?.[1];
   const spoon = rig.prop?.userData?.spoon;
@@ -161,7 +169,16 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       const scoop = !served && dish === "rice_cooker";
       const cloth = rig.prop.userData.cloth;
       const wiping = Boolean(cloth && active && ((!motion && dish === "toaster") || (motion && Math.sin(time * 2) < 0)));
-      if (cloth) {
+      if (begun) {
+        // What was taken out stays as it was left; a tool and what was in it are put by.
+        if (cloth) {
+          cloth.visible = false;
+          const { handFood, tongs } = rig.prop.userData;
+          if (tongs) tongs.visible = false;
+          handFood?.position.set(0, 0, 0);
+          handFood?.rotation.set(0, 0, 0);
+        }
+      } else if (cloth) {
         cloth.scale.setScalar(1);
         cloth.position.set(0, 0, 0);
         const { handFood, tongs } = rig.prop.userData;

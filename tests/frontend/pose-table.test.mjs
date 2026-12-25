@@ -373,6 +373,8 @@ test("procedural cooker, microwave and toast reset on departure and reduced moti
       updateLeisureEffects(renderer, time, motion);
       return [...joints(rig), ...rig.prop.position.toArray(), toast?.position.y, paddle?.position.y];
     };
+    // The clock runs from when the resident got to work.
+    frame(0);
     frame(kind === "microwave" ? 0.6 : kind === "toaster" ? 2.72 : 2.1);
     if (paddle) {
       const { lid, pot, source } = contacts.rice_cooker;
