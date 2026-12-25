@@ -90,10 +90,11 @@ export function anatomy(info, shadow = info.contactShadow) {
   const trunk = rig.spine ?? rig.petPose?.body ?? rig.trunk ?? null;
   const shape = (node, without, vertices = []) => {
     if (!node) return null;
-    const inverse = node.matrixWorld.clone().invert(), bounds = new THREE.Box3();
+    const inverse = node.matrixWorld.clone().invert(), bounds = new THREE.Box3(), local = new THREE.Matrix4();
     for (const mesh of meshes(node, without)) {
       mesh.geometry.computeBoundingBox();
-      bounds.union(other.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse));
+      // Both at once: a box turned twice over grows with the way the body happens to face.
+      bounds.union(other.copy(mesh.geometry.boundingBox).applyMatrix4(local.multiplyMatrices(inverse, mesh.matrixWorld)));
     }
     for (const [mesh, i] of vertices) bounds.expandByPoint(vertex(mesh, i, point).applyMatrix4(inverse));
     return bounds.isEmpty() ? null : { node, centre: bounds.getCenter(new THREE.Vector3()), half: bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5) };

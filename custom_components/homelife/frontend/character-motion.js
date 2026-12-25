@@ -35,7 +35,6 @@ export function idleBreath(time, phase = 0, hopping = false) {
   };
 }
 
-// Update existing joints only; no allocations, timers, or independent animation loop.
 // How far the hips of someone with knees come down as their legs spread, so that the planted shoe
 // stays on the floor. In the model's own units.
 export function walkSag(rig, gaitPhase, gaitStrength) {
@@ -43,6 +42,7 @@ export function walkSag(rig, gaitPhase, gaitStrength) {
   return (rig.pelvisY - (rig.soles?.[0][0] ?? 0.02)) * (1 - Math.cos(Math.sin(gaitPhase) * gaitStrength * 0.55));
 }
 
+// Update existing joints only; no allocations, timers, or independent animation loop.
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;
   if (rig.drops) rig.drops.visible = false;
