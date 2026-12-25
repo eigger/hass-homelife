@@ -287,3 +287,43 @@ test("at a table the kimchi lies on the rice, with no plate in the air", () => {
   applyCharacterMotion(eater, { activity: "snack", motion: true, time: 1 });
   assert.ok(eater.prop.userData.spoon && eater.prop.userData.topping.visible && !eater.prop.userData.side.visible);
 });
+
+test("the bowl clears the drawer's front", () => {
+  for (const size of [[10, 9], [13.4, 12], [20, 18]]) {
+    const { rig, frame, drawer } = meal(size);
+    // The front of the drawer is its first piece.
+    const front = drawer.children[0];
+    front.geometry.computeBoundingBox();
+    for (let time = 100; time < 110; time += 0.05) {
+      frame(time);
+      const bowl = rig.prop.children[0], { position } = bowl.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const point = front.worldToLocal(bowl.localToWorld(new THREE.Vector3().fromBufferAttribute(position, i)));
+        assert.ok(!front.geometry.boundingBox.containsPoint(point), `${size} ${time}`);
+      }
+    }
+  }
+});
+
+test("a greeting halfway stops the work, and a walk back does not empty the bowl", () => {
+  const { rig, frame, drawer } = meal();
+  const { tongs, topping } = rig.prop.userData;
+  for (let time = 100; time < 102; time += 0.05) frame(time);
+  assert.ok(drawer.position.z > 0.19 && !topping.visible);
+  for (let time = 102; time < 110; time += 0.05) frame(time, { reaction: "greet" });
+  assert.ok(!tongs.visible && !topping.visible);
+  // It goes on from where it was left: the tongs still go into the box.
+  frame(110);
+  assert.ok(drawer.position.z > 0.19 && tongs.visible && !topping.visible);
+  for (let time = 110; time < 118; time += 0.05) frame(time);
+  assert.ok(topping.visible && drawer.position.z === 0);
+  frame(118, { arriving: true });
+  assert.ok(topping.visible);
+  // Mori and the robot do not take anything out: their bowl stays as it is made.
+  const small = build("mori");
+  addChoreProp(small.root, { activity: "cook", id: "b", meal_kind: "kimchi_fridge" });
+  if (small.prop) {
+    applyCharacterMotion(small, { activity: "cook", motion: true, time: 1, arriving: true });
+    assert.ok(small.prop.userData.topping.visible);
+  }
+});

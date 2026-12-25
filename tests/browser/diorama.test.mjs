@@ -4998,7 +4998,8 @@ poseTest("kitchen and grooming contacts follow the resident clock across cycle b
       if (kind === "microwave") assert.ok(start.visible && !wait.visible && !wait.door && finish.door < -1 && down.visible, label);
       if (kind === "toaster") {
         assert.ok(start.toast && !start.bread && use.rise > start.rise && !use.tongs && lift.tongs, label);
-        assert.ok(wait.bread && !wait.toast && again.toast && !again.bread, label);
+        // Once only: the toast is not made again when the six seconds are over.
+        assert.ok(wait.bread && !wait.toast && !again.toast && again.bread, label);
       }
       if (kind === "kitchen_counter") assert.ok(use.sponge !== lift.sponge && finish.height > use.height, label);
       if (kind === "washbasin") assert.ok(use.hand > down.hand + 0.02, label);

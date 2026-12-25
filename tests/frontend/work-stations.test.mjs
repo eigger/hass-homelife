@@ -407,3 +407,21 @@ test("a redrawn house or a rebuilt resident goes on with the same meal", () => {
     assert.ok(Math.abs(lid.rotation.x) < 1e-6);
   }
 });
+
+test("what was taken out stays during a greeting", () => {
+  for (const kind of ["microwave", "toaster"]) {
+    const { piece, send } = scene(kind, 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { handFood, cloth } = rig.prop.userData;
+    const frame = (time, reaction) => applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+    for (let time = 100; time < 110; time += 0.1) frame(time);
+    const food = () => rig.prop.children.filter((one) => one !== cloth && one.visible).length;
+    const before = food();
+    for (let time = 110; time < 116; time += 0.1) {
+      frame(time, "greet");
+      assert.ok(rig.prop.visible && !cloth.visible && food() === before, `${kind} ${time}`);
+      if (handFood) assert.ok(handFood.visible);
+    }
+  }
+});

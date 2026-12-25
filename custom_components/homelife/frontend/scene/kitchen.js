@@ -209,7 +209,7 @@ export function addDish(prop, part, kind, cooking, eating = false) {
     for (const side of [-1, 1]) tongs.add(part(new THREE.BoxGeometry(0.005, 0.1, 0.008), "#bacbd6", side * 0.006, 0.05, 0));
     const bite = tongs.userData.bite = part(new THREE.SphereGeometry(0.017, 10, 8), "#e2643c", 0, 0.002, 0);
     tongs.add(bite);
-    tongs.userData.contacts = { grip: [0, 0.085, 0], tip: [0, 0, 0] };
+    tongs.userData.contacts = { grip: [0, 0.08, 0], tip: [0, 0, 0] };
     tongs.visible = false;
     prop.add(tongs);
   }

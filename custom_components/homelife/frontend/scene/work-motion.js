@@ -227,35 +227,36 @@ function holdMeal(rig, t, since) {
 function takeKimchi(rig, fridge, t) {
   const { prop } = rig;
   const { tongs, topping, contacts } = prop.userData;
-  const open = pulse(t, 0.45, 1.25, 4.8, 5.7);
+  const open = pulse(t, 0.45, 1.25, 4.9, 5.8);
   knob.copy(pullDrawer(rig, fridge, open));
-  const dip = pulse(t, 1.75, 2.35, 2.6, 3.4);
-  const rest = ramp(t, 5.7, 6.3);
+  const dip = pulse(t, 1.85, 2.4, 2.6, 3.4);
+  const rest = ramp(t, 5.8, 6.4);
   // A step up to the box while the tongs are out, so that they reach it with a straight back. How
   // far to the side the box lies depends on how wide the refrigerator is drawn.
-  const use = pulse(t, 1.3, 1.75, 4.35, 4.8);
-  rig.pelvis.position.z += 0.04 * use;
+  const use = pulse(t, 1.3, 1.85, 4.35, 4.9);
+  rig.pelvis.position.z += 0.052 * use;
   rig.root.updateMatrixWorld(true);
   const aside = (local(rig, fridge.drawer, fridge.source).x - BOX_ASIDE) * use;
   rig.pelvis.position.x = aside;
   rig.root.updateMatrixWorld(true);
   rig.spine.rotation.x = 0.06;
-  prop.position.set(-0.044 * (1 - rest) + aside, 0.195 - 0.02 * use - 0.03 * dip, 0.11 + rig.pelvis.position.z);
-  holdMeal(rig, t, 5.7);
+  // High enough to clear the top of the drawer's front, which it is held over.
+  prop.position.set(-0.044 * (1 - rest) + aside, 0.213, 0.11 + 0.012 * use + rig.pelvis.position.z);
+  holdMeal(rig, t, 5.8);
   topping.visible = t > 3.4;
-  tongs.visible = t >= 1.75 && t < 4.35;
+  tongs.visible = t >= 1.85 && t < 4.35;
   prop.worldToLocal(fridge.drawer.localToWorld(point.fromArray(fridge.source)));
-  target.set(0.008, 0.05, -0.008).lerp(point, dip);
-  target.y += 0.05 * Math.sin(Math.PI * dip);
+  target.set(0.016, 0.048, -0.008).lerp(point, dip);
+  target.y += 0.02 * Math.sin(Math.PI * dip);
   // The handles lean to the right hand.
-  tongs.rotation.set(-0.5 - 0.55 * dip, 0, -1.08 + 0.65 * dip);
+  tongs.rotation.set(-1.15 - 0.05 * dip, 0, -0.6 + 0.5 * dip);
   tongs.userData.bite.visible = t > 2.45 && t < 3.4;
   tipAt(tongs, target);
   // The right hand: the handle, the tongs, the handle, then the bowl.
   tongs.localToWorld(free.fromArray(tongs.userData.contacts.grip));
   rig.root.worldToLocal(free);
-  const tool = pulse(t, 1.3, 1.75, 4.35, 4.8);
-  const handle = pulse(t, 0, 0.4, 5.7, 6.3);
+  const tool = pulse(t, 1.3, 1.85, 4.35, 4.9);
+  const handle = pulse(t, 0, 0.4, 5.8, 6.4);
   // The lean is what the handle or the tongs need, taken on as the hand goes to them. The place it
   // waits at is behind the shoulder, where leaning takes it farther away and would fold the spine.
   const stood = rig.spine.rotation.x;
@@ -495,11 +496,15 @@ const ONCE = { rice_cooker: 1.9, kimchi_fridge: 2.4, microwave: 0, toaster: 1.9 
 // instead of opening the lid, the door or the drawer again.
 export function mealClock(info) {
   const data = info?.group.userData.rig?.prop?.userData;
-  return data?.since != null && !data.served ? { dish: data.dish, step: data.step, since: data.since } : null;
+  return data?.since != null && !data.served
+    ? { dish: data.dish, step: data.step, since: data.since, last: data.last, held: data.held } : null;
 }
 export function resumeMeal(rig, clock) {
   const data = rig?.prop?.userData;
-  if (clock && data?.dish === clock.dish && !data.served) Object.assign(data, { step: clock.step, since: clock.since });
+  if (clock && data?.dish === clock.dish && !data.served) {
+    const { step, since, last, held } = clock;
+    Object.assign(data, { step, since, last, held });
+  }
 }
 
 export function poseWork(rig, activity, step, furniture, motion, time, phase) {
@@ -508,6 +513,11 @@ export function poseWork(rig, activity, step, furniture, motion, time, phase) {
   const contacts = furniture.userData.contacts;
   const once = activity === "cook" && !data?.served ? ONCE[data?.dish] : undefined;
   // The clock is the bowl's own: it lasts as long as the resident keeps the bowl, one meal.
+  if (once !== undefined && motion) {
+    if (data.held && data.since != null) data.since += time - data.last;
+    data.held = false;
+    data.last = time;
+  }
   const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? once
     : motion ? workTime(time, phase) : activity === "peek_fridge" ? 4 : 1.9;
   if ((activity === "wash" || activity === "toilet") && contacts.basin) {
