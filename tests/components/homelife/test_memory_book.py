@@ -362,3 +362,18 @@ async def test_a_card_without_a_scene_keeps_where_it_happened(
 def test_a_damaged_moment_is_dropped():
     saved = {"cards": {"bird": {"first": 5, "last": 5, "moment": {"version": 99}}}}
     assert "moment" not in memory_book.MemoryBook.restore(saved).cards["bird"]
+
+
+def test_a_moment_keeps_the_whole_room():
+    pieces = [{"id": f"plant{n:02}", "kind": "plant"} for n in range(40)]
+    moment = memory_book.clean_moment(
+        {
+            "version": memory_book.SCENE_VERSION,
+            "at": 5,
+            "event": "resident_noticed_bird",
+            "room": {"id": "home"},
+            "actors": [{"id": "mori", "name": "Mori", "kind": "mori"}],
+            "furniture": pieces,
+        }
+    )
+    assert len(moment["furniture"]) == memory_book.MAX_ROOM_PIECES

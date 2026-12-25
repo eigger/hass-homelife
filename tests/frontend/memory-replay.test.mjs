@@ -6,6 +6,8 @@ import { CARD_GROUPS } from "../../custom_components/homelife/frontend/memory-ca
 import { buildReplay, canReplay, CARD_STAGES, compressSteps, KNOWN_STEPS, replayable, SHARED_STAGES, stepLength }
   from "../../custom_components/homelife/frontend/memory-replay.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { releaseShared } from "../../custom_components/homelife/frontend/memory-player.js";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 
 const python = (name) => readFileSync(new URL(`../../custom_components/homelife/${name}.py`, import.meta.url), "utf8");
 const CARD_IDS = CARD_GROUPS.flatMap((group) => group.cards.map(([id]) => id));
@@ -48,7 +50,7 @@ test("each card plays for ten to fifteen seconds from a kept moment or none", ()
       assert.ok(!replay.problem, `${id}: ${replay.problem}`);
       assert.equal(replay.approximate, true);
       const total = replay.steps.length * replay.seconds;
-      assert.ok(total >= 8 && total <= 15, `${id}: ${total}`);
+      assert.ok(total >= 10 && total <= 15, `${id}: ${total}`);
       for (const step of replay.steps) {
         const room = step.snapshot(replay.at);
         const { furniture, openings, residents, spaces } = room.apartment;
@@ -146,4 +148,38 @@ test("what two do together is drawn with people, whatever they have since become
   assert.deepEqual(shared.actors.map((actor) => actor.kind), ["person_casual", "person_dress"]);
   // A moment of one's own keeps the creature as it is.
   assert.equal(buildReplay("music", null, card, { residents }).actors[0].kind, "robot");
+});
+
+test("a play lasts 10 to 15 seconds, with one resident as with two", () => {
+  const who = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
+  for (const id of CARD_IDS) {
+    for (const value of [who, who.slice(0, 1)]) {
+      const replay = buildReplay(id, null, { count: 1, first: 1, last: 1700000000, who: value }, {});
+      if (replay.problem) continue;
+      const total = replay.seconds * replay.steps.length;
+      assert.ok(total >= 10 && total <= 15, `${id} ${value.length} ${total}`);
+    }
+  }
+});
+
+test("what the replay drew of the shared resources is let go of", () => {
+  const texture = new THREE.Texture();
+  const material = new THREE.MeshStandardMaterial({ map: texture });
+  const cached = new THREE.MeshBasicMaterial();
+  const geometry = new THREE.BoxGeometry();
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(geometry, material));
+  const released = [];
+  for (const resource of [texture, material, cached, geometry]) resource.addEventListener("dispose", () => released.push(resource));
+  releaseShared({ scene, sharedMaterials: new Set([cached]), sharedGeometries: new Set() });
+  assert.equal(new Set(released).size, 4);
+});
+
+test("a kept room with a piece added is not called the room of then", () => {
+  const moment = { version: 1, event: "resident_work_saved", at: 1700000000, season: "autumn",
+    room: { id: "home", kind: "living", name: "", width: 4, height: 3, wallpaper: "default", floor: "default", yard: false },
+    actors: [{ id: "a", name: "A", kind: "person_casual", color: "#111111" }], furniture: [] };
+  assert.equal(buildReplay("artwork", moment, { who: moment.actors, last: moment.at }, {}).keptRoom, false);
+  moment.furniture = [{ id: "d", kind: "desk", x: 40, y: 40, rotation: 0, color: "default", material: "default" }];
+  assert.equal(buildReplay("artwork", moment, { who: moment.actors, last: moment.at }, {}).keptRoom, true);
 });

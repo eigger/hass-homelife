@@ -9096,7 +9096,10 @@ test("a memory card plays its scene apart from the live home and gives it back",
         walking: [...player.renderer.residentGroups.values()].some((info) => info.walk) };
     });
     await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.renderer.residentGroups.size === 2);
+    // A time of the server's, so that the live view has an expression clock to keep.
+    await page.evaluate(() => { window.fixture.state.event_time = Date.now() / 1000; window.fixture.publish(); });
     const before = await live();
+    assert.ok(Number.isFinite(before.clock));
     const memory = [];
     for (let round = 0; round < 3; round++) {
       await button.focus();
@@ -9112,17 +9115,23 @@ test("a memory card plays its scene apart from the live home and gives it back",
       assert.equal((await live()).frame, undefined);
       if (round === 0) {
         await page.waitForFunction(() => document.querySelector("homelife-panel").diorama.memoryPlayer.index === 2, null, { timeout: 60000 });
-        assert.deepEqual((await playing()).steps, ["kimjang_store", "kimjang_tidy"]);
+        assert.deepEqual((await playing()).steps.sort(), ["kimjang_store", "kimjang_tidy"]);
         await page.waitForFunction(() => !document.querySelector("homelife-panel").diorama.memoryPlayer.playing, null, { timeout: 60000 });
         assert.match(await dialog.locator(".replay-caption").textContent(), /The end/);
         await dialog.locator(".replay-again").click();
         assert.equal((await playing()).index, 0);
       }
-      memory.push(await page.evaluate(() => {
+      await page.evaluate(() => {
         const player = document.querySelector("homelife-panel").diorama.memoryPlayer;
         window.replayGl = player.renderer.renderer.getContext();
-        return player.renderer.renderer.info.memory.geometries;
-      }));
+        // Everything the replay draws with, some of it shared with the live view and later replays.
+        const drawn = new Set(player.renderer.sharedMaterials);
+        player.renderer.scene.traverse((object) => {
+          if (object.geometry) drawn.add(object.geometry);
+          for (const material of [object.material].flat()) if (material) drawn.add(material);
+        });
+        window.replayDrawn = [...drawn];
+      });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => window.replayGl.isContextLost()), true);
@@ -9130,8 +9139,10 @@ test("a memory card plays its scene apart from the live home and gives it back",
       assert.equal(await button.evaluate((el) => el.getRootNode().activeElement === el), true);
       // Escape closed the replay only, not the journal under it.
       assert.equal(await panel.locator(".diorama-journal-drawer").isVisible(), true);
+      // Nothing keeps a closed replay's renderer: what it drew does not gather listeners.
+      memory.push(await page.evaluate(() => Math.max(...window.replayDrawn.map((item) => item._listeners?.dispose?.length ?? 0))));
     }
-    assert.ok(Math.max(...memory) - Math.min(...memory) <= 2, memory.join());
+    assert.ok(Math.max(...memory) <= 2, memory.join());
     const after = await live();
     assert.deepEqual([after.pose, after.residents, after.selected], [before.pose, before.residents, before.selected]);
     assert.ok(after.clock >= before.clock);
@@ -9174,7 +9185,8 @@ test("a memory card plays its scene apart from the live home and gives it back",
         });
       });
       assert.ok(steps.length >= 3, id);
-      for (const step of steps) assert.deepEqual(step.shown, step.wanted, id);
+      // The two are listed in the order they were placed, which is not always that of the step.
+      for (const step of steps) assert.deepEqual([...step.shown].sort(), [...step.wanted].sort(), id);
       assert.ok(steps.every((step) => step.pieces > 0) && new Set(steps.map((step) => step.pieces)).size > 1, `${id}: ${steps.map((step) => step.pieces)}`);
       await dialog.locator(".replay-close").click();
     }

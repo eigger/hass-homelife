@@ -88,7 +88,8 @@ export const CARD_STAGES = {
     [act("admire", { at: "desk" }), act("plant_cheer")]], { pieces: ["desk"] }),
   picture_book: stage("living", [[act("create", { at: "desk" }), TALK], [act("read", { at: "desk" }), TALK],
     [act("admire", { at: "desk" }), act("plant_cheer")]], { pieces: ["desk"] }),
-  recital: stage("living", [[act("music_recital"), act("music_nod")], [act("music_recital"), act("plant_cheer")]]),
+  recital: stage("living", [[act("music_recital"), act("music_nod")], [act("music_recital"), act("plant_cheer")],
+    [act("plant_cheer"), act("plant_cheer")]]),
   new_skill: stage("living", [[act("create", { at: "desk" }), act("rest")], [act("plant_cheer"), act("plant_cheer")]], { pieces: ["desk"] }),
   harvest: stage("living", [[act("household_sow", { at: "planter_box" }), act("rest")],
     [act("household_water", { at: "planter_box" }), act("rest")], [act("household_harvest", { at: "planter_box" }), act("plant_cheer")]],
@@ -114,7 +115,8 @@ export const CARD_STAGES = {
     { pieces: ["desk"], window: true, sight: "paper" }),
   ball: stage("living", [[act("play", { at: "pet_ball", ball: true }), act("rest")],
     [act("plant_cheer"), act("play", { at: "pet_ball", ball: true })]], { pieces: ["pet_ball"] }),
-  library: stage("living", [[act("read", { at: "bookcase" }), act("rest")], [act("read", { at: "bookcase" }), TALK]],
+  library: stage("living", [[act("read", { at: "bookcase" }), act("rest")], [act("read", { at: "bookcase" }), TALK],
+    [act("plant_cheer"), TALK]],
     { pieces: ["bookcase"] }),
 };
 
@@ -148,8 +150,8 @@ export function compressSteps(steps) {
   return Array.from({ length: MAX_STEPS }, (_, i) => distinct[Math.round(i * (distinct.length - 1) / (MAX_STEPS - 1))]);
 }
 
-// Each step is held 2 to 4 seconds, so that the whole play is 10 to 15 seconds long.
-export const stepLength = (count) => Math.min(4, Math.max(2, 12 / Math.max(1, count)));
+// Each step is held 2 to 5 seconds, so that the whole play is 10 to 15 seconds long.
+export const stepLength = (count) => Math.min(5, Math.max(2, 12 / Math.max(1, count)));
 
 function looks(who, residents) {
   const here = (residents ?? []).find((member) => member.id === who.id);
@@ -219,9 +221,12 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     wallpaper: indoors ? kept.wallpaper : "default", floor: indoors ? kept.floor : "default", lit: true,
   };
   const pieces = indoors ? (record.furniture ?? []).map((item) => ({ ...item })) : [];
+  // A piece the record did not hold means the room shown is not quite the room of then.
+  let added = false;
   const own = (kind) => {
     let found = pieces.find((item) => item.kind === kind);
     if (!found) {
+      added = true;
       found = piece(`replay_${kind === "desk" ? "desk" : kind}`, kind, pieces.length ? freeSpot(pieces) : PIECE_SPOT);
       pieces.push(found);
     }
@@ -322,7 +327,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     cardId, actors, room, seconds, at,
     // Whether the arrangement is made up: only a kept scene shows the room as it was.
     approximate: !played,
-    keptRoom: Boolean(indoors),
+    keptRoom: Boolean(indoors) && !added,
     weather: !played ? scripted.weather : undefined,
     light,
     steps: frames.map((cast, index) => ({

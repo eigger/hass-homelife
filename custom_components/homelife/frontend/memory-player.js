@@ -9,6 +9,21 @@ import * as THREE from "./vendor/three.module.min.js";
 const FADE_MS = 220;
 const ASSET_WAIT_MS = 4000;
 
+// Residents' clay, loaded models and textures are shared with the live view, and each renderer
+// that has drawn one stays listed on it until it is disposed. Disposing what the replay drew
+// lets go of its renderer; the live view uploads again what it still uses, on its next picture.
+export function releaseShared(renderer) {
+  const found = new Set([...(renderer.sharedGeometries ?? []), ...(renderer.sharedMaterials ?? [])]);
+  renderer.scene?.traverse((object) => {
+    if (object.geometry) found.add(object.geometry);
+    for (const material of [object.material].flat()) if (material) found.add(material);
+  });
+  for (const resource of [...found]) {
+    for (const value of Object.values(resource)) if (value?.isTexture) found.add(value);
+  }
+  for (const resource of found) resource.dispose?.();
+}
+
 export class MemoryPlayer {
   constructor(view) {
     this.view = view;
@@ -122,7 +137,8 @@ export class MemoryPlayer {
       renderer.setQuality(this.view.quality);
       renderer.setAutoCutaway(true);
       renderer.resize();
-    } catch {
+    } catch (error) {
+      console.warn(error);
       renderer?.dispose();
       canvas.remove();
       return false;
@@ -137,7 +153,8 @@ export class MemoryPlayer {
     canvas.addEventListener("webglcontextlost", this.onContextLost);
     this.observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
       this.renderer?.resize();
-      if (this.renderer && this.replay) { this.frameCamera(); this.draw(0); }
+      // Nothing is drawn before the first step: the models may still be on their way.
+      if (this.renderer && this.index !== undefined) this.guard(() => { this.frameCamera(); this.draw(0); });
     }) : null;
     this.observer?.observe(canvas);
     return true;
@@ -168,10 +185,14 @@ export class MemoryPlayer {
   }
 
   showStep(index) {
+    this.guard(() => this.drawStep(index));
+  }
+
+  // A picture that cannot be drawn ends the play; the window says so and can be closed.
+  guard(work) {
     try {
-      this.drawStep(index);
+      work();
     } catch (error) {
-      // A step that cannot be drawn ends the play; the window says so and can be closed.
       console.error(error);
       this.destroyStage();
       this.say(this.view.copy.replayUnknown);
@@ -231,7 +252,8 @@ export class MemoryPlayer {
       const dt = Math.min(0.1, Math.max(0, (now - previous) / 1000));
       previous = now;
       this.shown += dt * 1000;
-      this.draw(dt);
+      this.guard(() => this.draw(dt));
+      if (!this.playing) return;
       if (this.shown >= length - FADE_MS && this.index < this.replay.steps.length - 1) {
         this.find(".replay-stage").classList.add("fading");
       }
@@ -321,6 +343,7 @@ export class MemoryPlayer {
 
   destroyStage() {
     this.playing = false;
+    this.index = undefined;
     this.cancelTimers();
     this.assetDone?.();
     this.assetDone = null;
@@ -330,6 +353,9 @@ export class MemoryPlayer {
     this.renderer = this.canvas = null;
     if (!renderer) return;
     canvas.removeEventListener("webglcontextlost", this.onContextLost);
+    // Without its stage there is nothing to play again.
+    this.find(".replay-again").disabled = true;
+    releaseShared(renderer);
     renderer.dispose();
     renderer.renderer.forceContextLoss?.();
     canvas.remove();

@@ -18,6 +18,8 @@ MAX_WHO = 6
 MAX_ACTORS = 2
 MAX_STEPS = 16
 MAX_PIECES = 8
+# A moment copies the whole room, not only what an event uses.
+MAX_ROOM_PIECES = 32
 MAX_REFS = 8
 _TEXT = 64
 
@@ -155,7 +157,7 @@ def _actors(value) -> list[dict]:
     ]
 
 
-def _pieces(value) -> list[dict]:
+def _pieces(value, limit: int = MAX_PIECES) -> list[dict]:
     return [
         {
             "id": key,
@@ -166,7 +168,7 @@ def _pieces(value) -> list[dict]:
             "color": _text(row.get("color")) or "default",
             "material": _text(row.get("material")) or "default",
         }
-        for row in _rows(value, MAX_PIECES)
+        for row in _rows(value, limit)
         if (key := _text(row.get("id"))) and (kind := _text(row.get("kind")))
     ]
 
@@ -271,7 +273,7 @@ def clean_moment(value) -> dict | None:
         "season": _text(value.get("season")),
         "room": _room(room),
         "actors": actors,
-        "furniture": _pieces(value.get("furniture")),
+        "furniture": _pieces(value.get("furniture"), MAX_ROOM_PIECES),
     }
 
 
