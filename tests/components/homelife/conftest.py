@@ -26,3 +26,8 @@ async def entry(hass):
     await hass.async_block_till_done()
     await _set_state(hass, STATE_OFF)
     return config_entry
+
+
+def pytest_collection_modifyitems(items):
+    """Start the longest simulations first, so parallel workers do not wait for one at the end."""
+    items.sort(key=lambda item: item.get_closest_marker("timeout") is None)

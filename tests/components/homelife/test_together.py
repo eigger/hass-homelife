@@ -573,22 +573,29 @@ def test_the_screen_never_gets_bookkeeping(hass):
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.parametrize("days", [7, 30, 120])
-def test_pacing_with_two_friends(hass, days):
+def test_pacing_with_two_friends(hass):
     """Shared events appear over weeks and leave room for ordinary hobbies."""
-    _, home = run_days(hass, days, people=1)
-    skills = [member.creative.skill for member in home.residents.values()]
-    # This home has no instrument, so nobody takes up music.
-    for field in (*art.DESK, "gardening", "cooking"):
-        assert any(skill[field] for skill in skills), field
-    works = home.works.values()
-    assert {w["result"] for w in works} >= {"text", "picture"}
-    books = [w for w in works if art.TASKS[w["kind"]].book]
-    assert len(books) < len(home.works) / 2
-    dreamed = [name for m in home.residents.values() for name in m.creative.dreamed]
-    if days < 30:
-        assert not dreamed
-    if days == 120:
-        assert dreamed
-        assert any(w["kind"] == "picture_book" for w in works)
-        assert any(w.get("given") for w in works)
+    checked = []
+
+    def check(day, home):
+        if day not in (7, 30, 120):
+            return
+        skills = [member.creative.skill for member in home.residents.values()]
+        # This home has no instrument, so nobody takes up music.
+        for field in (*art.DESK, "gardening", "cooking"):
+            assert any(skill[field] for skill in skills), (day, field)
+        works = home.works.values()
+        assert {w["result"] for w in works} >= {"text", "picture"}, day
+        books = [w for w in works if art.TASKS[w["kind"]].book]
+        assert len(books) < len(home.works) / 2, day
+        dreamed = [name for m in home.residents.values() for name in m.creative.dreamed]
+        if day == 7:
+            assert not dreamed
+        if day == 120:
+            assert dreamed
+            assert any(w["kind"] == "picture_book" for w in works)
+            assert any(w.get("given") for w in works)
+        checked.append(day)
+
+    run_days(hass, 120, people=1, on_day=check)
+    assert checked == [7, 30, 120]

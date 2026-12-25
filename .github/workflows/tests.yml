@@ -37,7 +37,7 @@ jobs:
       requirements: requirements_test.txt
       test-profile: ha
       ha-components: frontend http light lovelace panel_custom websocket_api
-      pytest-args: tests/components/homelife/ -v
+      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal
   minimum:
     name: HA minimum
     needs: changes
@@ -49,7 +49,7 @@ jobs:
       requirements: requirements_test_min.txt
       test-profile: ha
       ha-components: frontend http light lovelace panel_custom websocket_api
-      pytest-args: tests/components/homelife/ -v
+      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal
       expected-ha-version: 2026.9.3
 
   # A skipped reusable workflow emits only its caller name. Keep the four

@@ -331,9 +331,14 @@ def test_a_dark_kitchen_does_not_hold_back_the_desk(hass):
     assert home.works
 
 
-def run_days(hass, days, reads=0, people=1, on_view=None):
+def run_days(hass, days, reads=0, people=1, on_view=None, on_day=None):
+    """Live ``days`` days; ``on_day(n, home)`` sees the home after each full day."""
     runtime, home = household(hass, people)
-    for now in range(morning(), morning() + int(days * 86400), 55):
+    start, day = morning(), 0
+    for now in range(start, start + int(days * 86400), 55):
+        if on_day and (now - start) // 86400 > day:
+            day += 1
+            on_day(day, home)
         plans = runtime._advance_world(now, schedule_save=False)
         for kind in (PLANTER, STOVE, OVEN):
             assert sum(p["furniture_id"] == kind for p in plans) <= 1
@@ -341,6 +346,8 @@ def run_days(hass, days, reads=0, people=1, on_view=None):
             views = runtime._resident_members_snapshot(now + n, runtime._lit_rooms())
             if on_view:
                 on_view(views)
+    if on_day:
+        on_day(day + 1, home)
     return runtime, home
 
 
@@ -400,17 +407,13 @@ def test_single_resident_with_panel_reads(hass):
     assert outcome(0) == outcome(1) == outcome(2)
 
 
-@pytest.mark.parametrize("days", [1, 7, 30])
-def test_gallery_is_not_starved(hass, days):
-    _, home = run_days(hass, days)
-    kinds = Counter()
-    for member in home.residents.values():
-        kinds.update(art.TASKS[r["kind"]].field for r in member.creative.recent)
+def test_gallery_is_not_starved(hass):
+    """The first day; test_pacing_with_two_friends follows the same home for 120 days."""
+    _, home = run_days(hass, 1)
+    members = home.residents.values()
     assert home.works
-    assert max(m.creative.skill["writing"] for m in home.residents.values())
-    assert max(m.creative.skill["art"] for m in home.residents.values())
-    assert any(m.creative.skill["gardening"] for m in home.residents.values())
-    assert any(m.creative.skill["cooking"] for m in home.residents.values())
+    for field in ("writing", "art", "gardening", "cooking"):
+        assert any(m.creative.skill[field] for m in members), field
 
 
 def plan_until(runtime, start, done, limit=3 * 86400):
