@@ -381,7 +381,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   if (rig.spine) {
     rig.cupTip = rig.cupYaw = rig.cupToast = rig.mealTalk = 0;
     rig.cupFocused = Boolean(heldCup && focused);
-    rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = 0;
+    rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = rig.mealRest = 0;
     rig.mealFocused = Boolean(meal && focused);
   }
   const ready = !arriving && !focused && !walking && reaction !== "greet" && reaction !== "play";
@@ -438,7 +438,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     // Two at a table share one clock: bites for a while, then the spoons rest while they talk.
     const together = eating && rig.pairRole != null ? mealTogether(rig, time) : null;
     if (together) {
-      poseMeal(rig, together.bite !== null, together.bite ?? 0, 0, false, sitting ? furniture : null);
+      poseMeal(rig, together.bite !== null, together.time, 0, false, sitting ? furniture : null);
       poseTableTalk(rig, together, time);
     } else poseMeal(rig, eating, time, phase, walking || arriving, sitting ? furniture : null);
     if (!deferMeal) alignMeal(rig);

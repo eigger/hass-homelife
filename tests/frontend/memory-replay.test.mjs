@@ -7,6 +7,8 @@ import { buildReplay, canReplay, CARD_STAGES, compressSteps, KNOWN_STEPS, replay
   from "../../custom_components/homelife/frontend/memory-replay.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { releaseShared } from "../../custom_components/homelife/frontend/memory-player.js";
+import { addChoreProp } from "../../custom_components/homelife/frontend/scene/characters.js";
+import { build } from "./fixtures/companion-poses.mjs";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 
 const python = (name) => readFileSync(new URL(`../../custom_components/homelife/${name}.py`, import.meta.url), "utf8");
@@ -182,4 +184,51 @@ test("a kept room with a piece added is not called the room of then", () => {
   assert.equal(buildReplay("artwork", moment, { who: moment.actors, last: moment.at }, {}).keptRoom, false);
   moment.furniture = [{ id: "d", kind: "desk", x: 40, y: 40, rotation: 0, color: "default", material: "default" }];
   assert.equal(buildReplay("artwork", moment, { who: moment.actors, last: moment.at }, {}).keptRoom, true);
+});
+
+test("a meal is played with a dish and a spoon, not with the table it is eaten at", () => {
+  const cooks = python("room_snapshot") + python("kimjang");
+  for (const [id, kimchi] of [["meal", false], ["new_kimchi", true]]) {
+    const [first] = buildReplay(id, null, card, {}).steps;
+    for (const member of first.snapshot(1700000000).apartment.residents) {
+      assert.equal(member.furniture_kind, "dining_table");
+      assert.ok(Number.isInteger(member.seat_index));
+      assert.ok(cooks.includes(`"${member.meal_kind}"`), member.meal_kind);
+      const rig = build("person_casual");
+      addChoreProp(rig.root, member);
+      // Both are what the hands and the place at the table hold on to: without them the bowl hangs in the air.
+      assert.ok(rig.prop.userData.meal && rig.prop.userData.spoon, `${id}: ${member.meal_kind}`);
+      assert.equal(Boolean(rig.prop.userData.topping && rig.prop.userData.side), kimchi);
+    }
+  }
+});
+
+test("the plant of a parcel comes up into the hands of a person who stands at the box", () => {
+  const person = { id: "p", name: "P", kind: "person_casual", color: "#111111" };
+  const cat = { id: "c", name: "C", kind: "cat", color: "#222222" };
+  const moment = (actors, width, height, furniture = []) => ({ version: 1, at: 1700000000, season: "autumn", actors, furniture,
+    room: { id: "r", kind: "living", name: "", width, height, wallpaper: "default", floor: "default", yard: false } });
+  const desk = { id: "d", kind: "desk", x: 30, y: 15, rotation: 0, color: "default", material: "default" };
+  for (const record of [null, moment([cat, person], 2, 2), moment([person], 3, 2, [desk]), moment([person, cat], 6, 5)]) {
+    const replay = buildReplay("parcel", record, card, {});
+    assert.equal(replay.steps.length, 2);
+    replay.steps.forEach((step, index) => {
+      const now = 1700000000, room = step.snapshot(now), [space] = room.apartment.spaces, [box] = room.events.active;
+      const lead = room.apartment.residents.filter((member) => member.event_role === "lead");
+      assert.equal(lead.length, 1);
+      assert.ok(lead[0].kind.startsWith("person_") && lead[0].event_id === box.id);
+      const at = (member) => [member.x * space.width / 100, member.y * space.height / 100];
+      const [x, y] = at(lead[0]);
+      assert.ok(Math.abs(x - box.offset[0]) < 1e-9 && Math.abs(box.offset[1] - y - 0.52) < 1e-9);
+      for (const member of room.apartment.residents) {
+        const [mx, my] = at(member);
+        assert.ok(mx > 0.2 && mx < space.width - 0.2 && my > 0.2 && my < space.height - 0.2, `${mx}, ${my} in ${space.width} x ${space.height}`);
+      }
+      // Opened while one looks on, and already in the hands in the next picture.
+      assert.equal(box.phase, "opened");
+      assert.ok(index ? now - box.opened > 5 : box.opened > now);
+    });
+  }
+  const pets = buildReplay("parcel", moment([cat], 3, 3), card, {});
+  assert.notEqual(pets.steps[0].snapshot(1).events.active[0].phase, "opened");
 });

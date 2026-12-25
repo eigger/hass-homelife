@@ -110,7 +110,9 @@ export const CARD_STAGES = {
   fledge: sighting({ window: true, sight: "fledge", season: "spring" }),
   rainbow: sighting({ window: true, sight: "rainbow" }, outside),
   stray: stage("yard", [[stray(), act("rest")], [stray("stray"), stray("stray")], [act("plant_cheer"), stray()]], { sight: "stray" }),
-  parcel: stage("living", [[act("rest", { sight: "lead" }), act("rest")], [act("plant_cheer"), act("plant_cheer")]], { sight: "parcel" }),
+  // One opens the box and takes the plant out of it, and still holds it while the other is glad.
+  parcel: stage("living", [[act("rest", { at: "parcel", sight: "lead" }), act("rest", { at: "parcel" })],
+    [act("rest", { at: "parcel", sight: "lead" }), act("plant_cheer", { at: "parcel" })]], { sight: "parcel" }),
   note: stage("living", [[act("take_memo", { at: "desk" }), act("rest")], [act("read", { at: "desk" }), TALK]],
     { pieces: ["desk"], window: true, sight: "paper" }),
   ball: stage("living", [[act("play", { at: "pet_ball", ball: true }), act("rest")],
@@ -125,6 +127,10 @@ const PIECE_SPOT = { x: 50, y: 34 };
 const WINDOW_SPOTS = [{ x: 38, y: 22 }, { x: 62, y: 22 }];
 // Where a stray cat keeps in a yard, and where it is looked at from.
 const STRAY_SPOT = { x: 70, y: 38 };
+// In metres from the middle of a parcel: whoever opens it stands where the server has them stand
+// (parcel.py), behind the box as the picture is taken, and the other beside it.
+const PARCEL_STAND = 0.52;
+const PARCEL_SPOTS = [[0, -PARCEL_STAND], [0.75, -0.2]];
 const OPEN_SPOTS = [{ x: 40, y: 64 }, { x: 60, y: 64 }];
 const ROOM_SIZE = { width: 4, height: 3 };
 const WINDOW_ID = "replay_window";
@@ -170,7 +176,13 @@ function freeSpot(pieces) {
   return best;
 }
 
-function sightEvents(sight, room, actors, now) {
+// Where the parcel lies: as near to `spot` as leaves room for the two around it.
+function parcelBox(room, spot) {
+  const within = (value, low, high) => Math.max(low, Math.min(Math.max(low, high), value));
+  return [within(room.width * spot.x / 100, 0.4, room.width - 1.05), within(room.height * spot.y / 100, 0.85, room.height - 0.45)];
+}
+
+function sightEvents(sight, room, actors, now, index, box) {
   if (!sight) return { active: [], traces: [] };
   const base = { id: "replay_sight", kind: sight, room: room.id, target: WINDOW_ID, seed: 7, started: now - 8, ends: now + 120 };
   const event = {
@@ -178,7 +190,10 @@ function sightEvents(sight, room, actors, now) {
     fledge: {},
     rainbow: { started: now - 30 },
     stray: { level: 1, yard: { room_id: room.id, ...STRAY_SPOT } },
-    parcel: { offset: [room.width / 2, room.height * 0.55], opened: now - 2, phase: "opened", transition: now + 100 },
+    // Opened as the picture starts, and long open in the next one. The plant comes up into the
+    // hands of whoever opens it, so without a person to take it only the open box is shown.
+    parcel: { offset: box, opened: index ? now - 10 : now + 1, transition: now + 100,
+      phase: actors[0].kind.startsWith("person_") ? "opened" : "playing" },
     paper: { target: "replay_desk", offset: [room.width * 0.5, room.height * 0.62], phase: "resting", started: now - 8 },
   }[sight];
   return { active: [{ ...base, ...event }], traces: [] };
@@ -209,6 +224,10 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     actors = actors.map((actor) => (actor.kind.startsWith("person_") ? actor : { ...actor, ...DEFAULT_LOOK }));
   }
 
+  if (scripted.sight === "parcel") {
+    actors = [...actors].sort((a, b) => b.kind.startsWith("person_") - a.kind.startsWith("person_"));
+  }
+
   const kept = record?.room;
   // A window needs walls: a moment out in the yard is staged indoors.
   const indoors = kept && !(kept.yard && scripted.window) && !(scripted.room === "yard" && !kept.yard);
@@ -233,7 +252,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     return found;
   };
 
-  let frames;
+  let frames, box = null;
   if (played) {
     if (!record.steps.every((step) => step.cast?.length && step.cast.every((part) =>
       KNOWN_STEPS.has(part.step) && pieces.some((item) => item.id === part.furniture_id)
@@ -261,23 +280,28 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     // Among the furniture of a real room the two stand where there is the most room.
     const clear = indoors && record.furniture?.length ? freeSpot(pieces) : null;
     const open = clear ? [{ x: clear.x - 10, y: clear.y }, { x: clear.x + 10, y: clear.y }] : OPEN_SPOTS;
-    frames = compressSteps(scripted.steps.map((step) => step.slice(0, actors.length).map((move, seat) => {
-      const target = move.at && !["window", "stray"].includes(move.at) ? own(move.at) : null;
-      const spot = move.at === "window" ? WINDOW_SPOTS[seat] : target ?? open[seat];
+    if (scripted.sight === "parcel") box = parcelBox(room, clear ?? { x: 50, y: 55 });
+    const around = ([x, y]) => ({ x: (box[0] + x) / room.width * 100, y: (box[1] + y) / room.height * 100 });
+    const staged = scripted.steps.map((step) => step.slice(0, actors.length).map((move, seat) => {
+      const target = move.at && !["window", "stray", "parcel"].includes(move.at) ? own(move.at) : null;
+      const spot = move.at === "window" ? WINDOW_SPOTS[seat] : move.at === "parcel" ? around(PARCEL_SPOTS[seat]) : target ?? open[seat];
       const other = actors.length > 1 ? actors[1 - seat].id : null;
       return {
         id: actors[seat].id, activity: move.activity, furniture_id: target?.id ?? null, x: spot.x, y: spot.y,
         seat_index: move.seat ?? (move.ball ? seat : null), opening_id: move.at === "window" ? WINDOW_ID : null,
         ...(move.peer && other && { social_peer_id: other }),
         ...(move.dance && other && { dance_peer_id: other }),
-        ...(move.meal && { meal_kind: target.kind, ...(move.kimchi && { kimchi: true }) }),
+        // The dish, not the table it is eaten at: it decides the bowl, the spoon and the side plate.
+        ...(move.meal && { meal_kind: move.kimchi ? "kimchi_fridge" : "rice_cooker", ...(move.kimchi && { kimchi: true }) }),
         ...(move.ball && { ball_step: seat ? "throw" : "chase" }),
         ...(move.sight && { event_id: "replay_sight", event_role: move.sight }),
         ...(move.at === "stray" && { stray_at: [STRAY_SPOT.x, STRAY_SPOT.y] }),
         ...(move.focus && { focus: move.focus }),
         ...(move.activity === "create" && { project: { goal: { kind: "watercolor", stage: "draft" } } }),
       };
-    })));
+    }));
+    // Alone with a parcel both steps read the same, but the box is opened in one and is open in the other.
+    frames = box ? staged : compressSteps(staged);
   }
 
   const when = new Date(at * 1000);
@@ -310,7 +334,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
     return {
       id: room.id, season, event_time: now, traces: [], environment: {},
       lamp: { id: "replay_lamp", room_id: room.id, hidden: true, state: "off" },
-      events: sightEvents(!played && scripted.sight, room, actors, now),
+      events: sightEvents(!played && scripted.sight, room, actors, now, index, box),
       apartment: {
         theme: "korean-apartment", spaces: [room], doors: [], openings, lights: [{ id: "replay_light", room_id: room.id, state: "on", x: 10, y: 14 }], bindings: {}, labels: {}, works: [],
         rotations, furniture_sizes: sizes, residents: members,
@@ -334,6 +358,8 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
       names: cast.map((part) => part.shared_step ?? part.activity),
       // What the picture is about: the two of them, unless something outside is.
       focus: cast[0].focus ?? null,
+      // A few seconds of a meal: long enough for one bite, so it had better be the kimchi.
+      kimchi: cast.some((part) => part.kimchi),
       skip: STEP_SKIP[cast[0].shared_step] ?? STEP_SKIP[cast[1]?.shared_step] ?? 1,
       snapshot: (now) => snapshot(index, now),
     })),
