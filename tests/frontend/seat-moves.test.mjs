@@ -6,6 +6,7 @@ import * as THREE from "../../custom_components/homelife/frontend/vendor/three.m
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
+import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { heightIn } from "../../custom_components/homelife/frontend/scene/character-rig.js";
 
 const FRAME = 1 / 30;
@@ -378,4 +379,37 @@ test("with motion reduced the body is simply there", () => {
   ctx.advanceResidentWalk(info(), FRAME, false);
   assert.ok(!info().walk && !info().seatMove && !info().seatPose);
   assert.ok(Math.abs(info().group.position.x + 4 - 4.6) < 0.01 && Math.abs(info().group.position.z + 2 - 3.2) < 0.01);
+});
+
+// The cover belongs to one who lies there: not to whoever is still getting on, or getting up.
+test("Mori is under its quilt only while lying on the bed or the sofa", () => {
+  for (const name of ["bed", "sofa nap"]) for (const redraw of [false, true]) for (const motion of [true, false]) {
+    const { ctx, world, plan, info } = scene(name.split(" ")[0]), label = `${name} redraw ${redraw} motion ${motion}`;
+    const asleep = seated(name, { kind: "mori" });
+    // As the render loop poses and moves a resident, one frame.
+    const frame = () => {
+      const it = info();
+      if (it.walk) ctx.advanceResidentWalk(it, FRAME, motion);
+      const posed = it.seatPose ? { ...it, ...it.seatPose } : { walk: it.walk, sleeping: it.sleeping };
+      applyCharacterMotion(it.group.userData.rig, { walking: Boolean(posed.walk), sleeping: posed.sleeping,
+        arriving: Boolean(it.arrivalPose || it.arrivalTurning), activity: it.activity, motion });
+      if (it.arrivalPose && !it.walk && ctx.settleResident(it, FRAME) === 1) it.arrivalPose = it.seatPose = null;
+      const lies = it.sleeping && !it.walk && !it.arrivalPose && !it.arrivalTurning && !it.seatMove;
+      return { shown: Boolean(it.group.userData.rig.quilt?.visible), lies, moving: Boolean(it.walk || it.arrivalPose) };
+    };
+    const run = (next) => {
+      if (redraw) rebuild(ctx, world, next);
+      else plan([next]);
+      for (let i = 0; i < 900; i++) {
+        const { shown, lies, moving } = frame();
+        // The frame in which the arrival ends poses before it settles.
+        if (shown !== lies) assert.ok(lies && !shown && !moving, `${label}: ${next.activity}, frame ${i}: shown ${shown}, lying ${lies}`);
+        if (!moving && i > 1) return frame().shown;
+      }
+      throw new Error("never settled");
+    };
+    plan([elsewhere("mori", [15, 80])]);
+    assert.equal(run(asleep), true, `${label}: asleep`);
+    assert.equal(run(elsewhere("mori", [15, 80])), false, `${label}: up again`);
+  }
 });

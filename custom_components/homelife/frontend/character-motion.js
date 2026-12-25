@@ -366,8 +366,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     rig.mealLift = rig.mealDip = rig.mealCarry = rig.mealRaise = rig.mealTable = 0;
     rig.mealFocused = Boolean(meal && focused);
   }
+  const ready = !arriving && !focused && !walking && reaction !== "greet" && reaction !== "play";
+  // Mori has no spine for poseRest: its cover is only shown or hidden, on the same terms.
+  if (!articulated && rig.quilt) rig.quilt.visible = ready && sleeping;
   if (articulated) {
-    const ready = !arriving && !focused && !walking && reaction !== "greet" && reaction !== "play";
     poseRest(rig, activity, station, computerMode ?? "type", ready && !sleeping, ready && sleeping, motion, time, phase);
   }
   const washing = (activity === "wash" || activity === "toilet") && (washStep === "face" || washStep === "hands") && contacts?.basin;

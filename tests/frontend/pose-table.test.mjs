@@ -344,7 +344,7 @@ test("pan handle, steam, toss and tasting spoon share one clock", () => {
     assert.ok(steam.visible && !food.position.y);
     assert.ok(worldOf(rig.hands[0]).distanceTo(selfPoint(rig.prop, ...contacts.handle)) < 0.005);
     frame(base + 3);
-    assert.ok(!steam.visible && food.position.y > 0.06);
+    assert.ok(!steam.visible && food.position.y > 0.03);
     frame(base + 4.6);
     assert.ok(worldOf(utensil).distanceTo(selfPoint(rig.head, ...rig.head.userData.contacts.mouth)) < 0.002);
     assert.ok(worldOf(rig.hands[1]).distanceTo(selfPoint(utensil, ...utensil.userData.contacts.grip)) < 0.005);

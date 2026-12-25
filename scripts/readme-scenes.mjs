@@ -69,7 +69,8 @@ const flat = {
     piece("bed", "bed", "bedroom", 72, 40), piece("desk", "desk", "bedroom", 22, 14), piece("books", "bookcase", "bedroom", 50, 11),
     piece("washer", "washer", "bathroom", 20, 16), piece("basin", "washbasin", "bathroom", 70, 16)],
 };
-const dashboard = (language) => ({
+const CARD_NAMES = { ko: ["지우", "모리", "나비", "도윤"], en: ["Ann", "Mori", "Nabi", "Dae"] };
+const dashboard = (language, [ann, mori, nabi, dae] = CARD_NAMES[language]) => ({
   size: [720, 760], scale: 1.5, season: "autumn", world: flat,
   sky: { elevation: -8, azimuth: 265, date: "2026-10-10T10:00:00Z" },
   card: {
@@ -78,10 +79,10 @@ const dashboard = (language) => ({
       bedroom: { temperature: 18.6, humidity: 41 }, bathroom: { temperature: 24.2, humidity: 74 } },
   },
   residents: [
-    { id: "ann", ...ANN, ...at(sofa, { activity: "sit", seat_index: 0 }) },
-    { id: "mori", name: "Mori", kind: "mori", color: "#98bd5e", ...at(armchair, { activity: "read" }) },
-    { id: "nabi", name: "Nabi", kind: "cat", color: "#ffbb77", current_room_id: "living", activity: "play", x: 62, y: 84 },
-    { id: "dae", ...DAE, ...at(counter, { activity: "cook", y: 33 }) },
+    { id: "ann", ...ANN, name: ann, ...at(sofa, { activity: "sit", seat_index: 0 }) },
+    { id: "mori", name: mori, kind: "mori", color: "#98bd5e", ...at(armchair, { activity: "read" }) },
+    { id: "nabi", name: nabi, kind: "cat", color: "#ffbb77", current_room_id: "living", activity: "play", x: 62, y: 84 },
+    { id: "dae", ...DAE, name: dae, ...at(counter, { activity: "cook", y: 33 }) },
   ],
 });
 

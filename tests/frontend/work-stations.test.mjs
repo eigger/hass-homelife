@@ -162,6 +162,32 @@ test("the pan stays on the hob and the plate in the sink", () => {
   }
 });
 
+test("a tossed egg stays over the pan and clear of the head", () => {
+  const points = (root, stride) => {
+    const out = [];
+    root.traverse((node) => {
+      if (!node.isMesh) return;
+      const position = node.geometry.attributes.position;
+      for (let i = 0; i < position.count; i += stride) out.push(node.localToWorld(new THREE.Vector3().fromBufferAttribute(position, i)));
+    });
+    return out;
+  };
+  for (const who of ["active", "casual", "classic", "cozy", "formal", "glasses", "maker", "relaxed"]) {
+    const { piece, send } = scene("induction", 270);
+    const info = send("cook", `person_${who}`);
+    let closest = Infinity, rise = 0;
+    cycle(info, piece, (rig) => {
+      const { food } = rig.prop.userData;
+      const head = points(rig.head, 4);
+      for (const point of points(food, 3)) for (const other of head) closest = Math.min(closest, point.distanceTo(other));
+      assert.ok(flat(world(food), world(rig.prop)) < 0.03, `${who}: the egg left the pan`);
+      rise = Math.max(rise, food.position.y);
+    });
+    assert.ok(closest > 0.05, `${who}: the egg comes ${closest.toFixed(3)} from the head`);
+    assert.ok(rise > 0.02, `${who}: still tossed`);
+  }
+});
+
 test("face and hands are washed at the basin", () => {
   for (const rotation of [0, 90, 180, 270]) for (const use of ["face", "hands"]) {
     const { piece, send } = scene("washbasin", rotation);

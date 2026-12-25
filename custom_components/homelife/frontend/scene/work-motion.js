@@ -120,11 +120,11 @@ function fry(rig, furniture, hob, t) {
   const taste = pulse(t, 3.55, 4.6, 4.9, 6);
   rig.head.rotation.x = 0.19 + 0.12 * taste;
   rig.head.rotation.y *= 1 - taste;
-  // The pan's bottom rests on the zone and leaves it only to be tossed.
+  // The pan's bottom rests on the zone and leaves it only to be tossed: low, and away from the face.
   atStation(rig, furniture, hob, prop.position);
   prop.position.y += 0.019 + 0.02 * flip;
-  prop.position.z -= 0.017 * flip;
-  prop.rotation.set(-0.48 * flip, 0.34, 0);
+  prop.position.z -= 0.015 * flip;
+  prop.rotation.set(-0.22 * flip, 0.34, 0);
   rig.root.updateMatrixWorld(true);
   prop.localToWorld(target.fromArray(contacts.handle));
   leanToward(rig, 0, target, 0.5);
@@ -132,7 +132,7 @@ function fry(rig, furniture, hob, t) {
   bubbles.visible = steam.visible = stir > 0;
   bubbles.position.y = 0.01 * Math.sin(11 * t);
   steam.position.y = 0.026 * (t % 1);
-  food.position.y = 0.074 * flip;
+  food.position.y = 0.035 * flip;
   food.rotation.x = Math.PI * 2 * ramp(t, 2.5, 3.5);
   utensil.visible = true;
   utensil.userData.bite.visible = t > 3.8 && t < 4.7;
