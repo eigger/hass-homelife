@@ -51,7 +51,7 @@ const PLANT_STAND = 0.26;
 import { roomAt } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 import { addYawn } from "./companion-motion.js";
-import { facesRest, hasOpenSides, headFirst, placeOnMove, seatExits, seatMove, seatState, shiftsOf } from "./seat-moves.js";
+import { facesRest, hasOpenSides, hasOwnChairs, headFirst, placeOnMove, seatExits, seatMove, seatState, shiftsOf } from "./seat-moves.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 // Choose once at arrival. The camera may not have rendered its first frame yet.
@@ -937,8 +937,10 @@ export class SceneCharacterMethods {
       // Another step or seat of the piece one is at already: straight there, not out and back in.
       const near = start ? Math.hypot(start.x - goal.x, start.y - goal.y) : Infinity;
       const sameTrip = existing?.walk && onLastLeg(existing.walk) && Math.hypot(existing.walk.goal.x - goal.x, existing.walk.goal.y - goal.y) < 0.02;
+      // Two cushions that face each other have the table between them.
+      const acrossTable = furniture && !hasOpenSides(furniture.kind) && sitting && was?.sitting && Math.cos(yaw - was.finalRotation) < -0.5;
       const straight = wantedFurniture && start?.furnitureId === wantedFurniture && !enteringBooth
-        && (sameTrip || near < (TABLES.has(furniture.kind) ? 0.35 : 0.7));
+        && (sameTrip || near < (TABLES.has(furniture.kind) || acrossTable ? 0.35 : 0.7));
       // Off a seat or a bed, and onto one: over an open side, from and to the floor beside it (MOT-09).
       const free = (spot) => {
         const end = residentRoute(world, null, spot, { radius, lamp: room.lamp })?.at(-1);
@@ -954,12 +956,14 @@ export class SceneCharacterMethods {
       };
       // Pets jump on the way they are heading, and so does Mori or the robot about to lie down.
       const headsIn = PET_KINDS.has(member.kind) || (sleeping && !docked && ["mori", "robot"].includes(member.kind));
+      // To the other chair of the same table one gets off and walks round.
+      const leaves = (id) => id !== wantedFurniture || (hasOwnChairs(furniture?.kind) && !atSamePose && !backOn);
       let offs = [];
-      if (moving && !backOn && moving.move.furnitureId !== wantedFurniture && start) {
+      if (moving && !backOn && leaves(moving.move.furnitureId) && start) {
         // Carry on from where the body is, also back the way it came.
         offs = [{ move: moving.move, t: moving.t }];
       } else if (!moving && was && !was.walk && was.surface > 0.02 && start?.furnitureId
-          && start.furnitureId !== wantedFurniture) {
+          && leaves(start.furnitureId)) {
         const item = (world.furniture ?? []).find((entry) => entry.id === start.furnitureId);
         const itemSpace = item && this.spacesById.get(item.room_id);
         if (itemSpace && hasOpenSides(item.kind)) {
@@ -972,12 +976,14 @@ export class SceneCharacterMethods {
           });
         }
       }
-      const climbs = wantedFurniture && !atSamePose && !backOn && start && start.furnitureId !== wantedFurniture
+      const climbs = wantedFurniture && !atSamePose && !backOn && start && leaves(start.furnitureId)
         && target.y > 0.02 && hasOpenSides(furniture.kind);
       // The walk over the floor to a side of the new piece that is open and can be reached.
       let onto = null;
       const walkOnto = (from) => {
         if (!climbs) return null;
+        // Someone else is on that very chair.
+        if (hasOwnChairs(furniture.kind) && reserved.some((peer) => crossesResident(goal, goal, peer, radius))) return null;
         for (const exit of seatExits(world, space, furniture, goal, radius, from)) {
           if (!free(exit.floor)) continue;
           const path = residentRoute(world, from, exit.floor, { radius, lamp: room.lamp, reserved });

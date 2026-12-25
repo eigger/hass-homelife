@@ -110,7 +110,7 @@ function floorGraph(world, { radius, lamp, blockers = [] }) {
       if (item.room_id !== room.id || (!size && item.kind !== "lamp") || isFloorCovering(item.kind)) continue;
       const rect = furnitureRect(room, size, item.x, item.y, world.rotations?.[item.id]);
       obstacles.push({
-        ...rect, id: item.id,
+        ...rect, id: item.id, width: rect.halfWidth + TRUNK, depth: rect.halfDepth + TRUNK,
         halfWidth: rect.halfWidth + radius + 0.025,
         halfDepth: rect.halfDepth + radius + 0.025,
       });
@@ -136,10 +136,34 @@ function floorGraph(world, { radius, lamp, blockers = [] }) {
         }
       }
     }
-    rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains });
+    const over = (a, b, id) => {
+      const own = id && obstacles.find((box) => box.id === id);
+      return own ? OVER * lengthOver(a, b, own) : 0;
+    };
+    rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains, over });
   }
   return rooms;
 }
+
+// How much of the way from ``a`` to ``b`` is over a piece's own footprint.
+function lengthOver(a, b, box) {
+  let enter = 0, exit = 1;
+  for (const [axis, half] of [["x", box.width], ["y", box.depth]]) {
+    const lo = box[axis] - half - a[axis], hi = box[axis] + half - a[axis], delta = b[axis] - a[axis];
+    if (Math.abs(delta) < 1e-9) {
+      if (lo >= 0 || hi <= 0) return 0;
+      continue;
+    }
+    enter = Math.max(enter, Math.min(lo / delta, hi / delta));
+    exit = Math.min(exit, Math.max(lo / delta, hi / delta));
+  }
+  return Math.max(0, exit - enter) * distance(a, b);
+}
+// A place at a piece is reached over its near edge, and not across the piece, if there is any floor
+// to walk round on: a step over it counts as this many beside it.
+const OVER = 10;
+// A trunk grazes a corner this far beside it.
+const TRUNK = 0.08;
 
 const connect = (graph, point, ignoredId, preferred, strict = false) => {
   if (strict) {
@@ -158,8 +182,9 @@ const connect = (graph, point, ignoredId, preferred, strict = false) => {
   if (!nearby.length) return null;
   const endpoint = { ...point, pose: Boolean(ignoredId), links: [] };
   for (const node of nearby) {
-    node.links.push({ node: endpoint });
-    endpoint.links.push({ node });
+    const extra = graph.over(point, node, ignoredId);
+    node.links.push({ node: endpoint, extra });
+    endpoint.links.push({ node, extra });
   }
   return endpoint;
 };
@@ -275,7 +300,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
     closed.add(current);
     for (const link of current.links) {
       if (closed.has(link.node)) continue;
-      const nextCost = cost.get(current) + distance(link.node, current);
+      const nextCost = cost.get(current) + distance(link.node, current) + (link.extra ?? 0);
       if (nextCost >= (cost.get(link.node) ?? Infinity)) continue;
       cost.set(link.node, nextCost);
       previous.set(link.node, { from: current, door: link.door });

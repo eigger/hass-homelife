@@ -27,13 +27,26 @@ const TURN_RATE = 16;
 const SEAT_SIDES = [["front"], ["left", "right"]];
 const ROUND = [["front", "back", "left", "right"]];
 const arms = (height) => ({ left: height, right: height });
+// A chair that belongs to a table or a desk (`stool` is half its width and depth) is left sideways,
+// between the top and its own back. Only with both sides closed off does one climb over the back.
+// `away` is the side its back is on; "out" is the side of the piece the seat is on.
+const AT_TABLE = { sides: [["front", "back"], ["out"]], rails: arms(0.42), stool: [0.12, 0.13], away: "out" };
+// Beside such a chair the way bends from the table (or, along a wall, in behind its corner).
+const BENDS = [0.2, 0.1, 0, -0.1, -0.2, -0.3];
+// Off a stool one is down on the floor this far past its edge, and walks the rest.
+const LAND = 0.2;
 const PIECES = {
   chair: { sides: SEAT_SIDES, rails: arms(0.41) },
   armchair: { sides: SEAT_SIDES, rails: arms(0.45) },
   sofa: { sides: SEAT_SIDES, rails: arms(0.43) },
   bed: { sides: [["left", "right"], ["front"]] },
   hammock: { sides: [["front"], ["back"]] },
-  pyeongsang: { sides: ROUND },
+  pyeongsang: { sides: [["out"], ["front", "back"]] },
+  computer: { sides: [["left", "right"], ["front"]], rails: { front: 0.48 }, stool: [0.12, 0.11], away: "front" },
+  dining_table: AT_TABLE,
+  tea_table: AT_TABLE,
+  board_game: AT_TABLE,
+  puzzle_table: AT_TABLE,
   charging_station: { sides: [["front"], ["left", "right"]] },
   pet_bed: { sides: ROUND, rim: 0.1 },
   dog_cushion: { sides: ROUND },
@@ -43,6 +56,8 @@ const PIECES = {
 const DIRS = { front: [0, 1], back: [0, -1], left: [-1, 0], right: [1, 0] };
 
 export const hasOpenSides = (kind) => Object.hasOwn(PIECES, kind);
+// Its chairs stand round it: from one to another the way is over the floor.
+export const hasOwnChairs = (kind) => Boolean(PIECES[kind]?.stool);
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -57,22 +72,35 @@ export function seatExits(world, space, item, seat, radius, toward) {
   const cx = space.x + space.width * item.x / 100, cy = space.y + space.height * item.y / 100;
   const lx = (seat.x - cx) * cos - (seat.y - cy) * sin, lz = (seat.x - cx) * sin + (seat.y - cy) * cos;
   const at = (x, z) => ({ x: cx + x * cos + z * sin, y: cy - x * sin + z * cos, roomId: space.id });
-  return piece.sides.flatMap((group) => group.map((side) => {
-    const [sx, sz] = DIRS[side];
-    const out = (past) => (sx ? at(sx * (width / 2 + past), lz) : at(lx, sz * (depth / 2 + past)));
-    return { yaw: turn + Math.atan2(sx, sz), edge: out(PAST), floor: out(radius + CLEAR),
+  const named = (side) => (side === "out" ? (lx < 0 ? "left" : "right") : side);
+  const way = (side, bend) => {
+    const [sx, sz] = DIRS[side], [ax, az] = bend ? DIRS[named(piece.away)] : [0, 0];
+    const out = (past, dx = 0, dz = 0) => (sx ? at(sx * (width / 2 + past), lz + dz) : at(lx + dx, sz * (depth / 2 + past)));
+    const { stool } = piece;
+    const floor = out(radius + CLEAR, ax * bend, az * bend), beside = out(radius + CLEAR);
+    return { yaw: turn + Math.atan2(sx, sz), floor,
+      edge: stool ? at(lx + sx * (stool[0] + PAST), lz + sz * (stool[1] + PAST)) : out(PAST),
+      land: stool ? LAND : null, bend: { x: floor.x - beside.x, y: floor.y - beside.y, late: bend < 0 ? 4 : 2 },
       lip: Math.max(piece.rim ?? 0, piece.rails?.[side] ?? 0) };
-  }).sort((a, b) => gap(a.floor, toward) - gap(b.floor, toward)));
+  };
+  return piece.sides.flatMap((group) => {
+    const sides = group.map(named);
+    // Over the back there is nothing to bend round.
+    const bends = piece.stool && !sides.includes(named(piece.away)) ? BENDS : [0];
+    return bends.flatMap((bend) => sides.map((side) => way(side, bend))
+      .sort((a, b) => gap(a.floor, toward) - gap(b.floor, toward)));
+  });
 }
 
 // `surface` is the height the hips rest on, `drop` how far a sitting body's origin is below its hips
 // (0 for a pet, which stands on the cushion).
 export function seatMove(furnitureId, exit, seat, { surface, drop, sits, hop }) {
   const across = gap(seat, exit.floor);
+  const edge = across ? Math.min(0.9, gap(seat, exit.edge) / across) : 0;
   return {
     furnitureId, seat: { x: seat.x, y: seat.y }, floor: exit.floor, yaw: exit.yaw, sits, hop,
     sitY: Math.max(surface, exit.lip) + FLOOR - drop,
-    edge: across ? Math.min(0.9, gap(seat, exit.edge) / across) : 0,
+    edge, land: exit.land && across ? Math.min(1, edge + exit.land / across) : 1, bend: exit.bend,
     hold: RISE, seconds: RISE + Math.max(LEAST, across / SPEED),
     // The pose on the seat, the way one faces on the floor and the way one faces now.
     rest: null, floorYaw: exit.yaw, forward: false, facing: null,
@@ -97,9 +125,11 @@ export function placeOnMove(info, move, t, rest, origin, on = false, dt = 0) {
   const rise = smoothProgress(t, UP);
   const round = smoothProgress(t - move.hold + (ahead ? move.hold - UP : UP), ahead ? move.hold - UP : UP);
   const along = smoothProgress(t - move.hold, move.seconds - move.hold);
-  const down = Math.max(0, (along - move.edge) / (1 - move.edge));
-  const x = move.seat.x + (move.floor.x - move.seat.x) * along - origin.cx;
-  const z = move.seat.y + (move.floor.y - move.seat.y) * along - origin.cz;
+  const down = Math.max(0, (Math.min(along, move.land) - move.edge) / (move.land - move.edge));
+  // A bend comes in late, past the chair's back or the table's corner.
+  const { bend } = move, bent = along ** bend.late - along;
+  const x = move.seat.x + (move.floor.x - move.seat.x) * along + bend.x * bent - origin.cx;
+  const z = move.seat.y + (move.floor.y - move.seat.y) * along + bend.y * bent - origin.cz;
   const moved = Math.hypot(x - group.position.x, z - group.position.z);
   // Falling: high over the edge, fastest at the floor.
   const y = down > 0
