@@ -3236,8 +3236,10 @@ class SnapshotMixin(YardMixin):
             dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
-            urgent_fun = member.fun < 20 or (
-                member.planned_activity == "play" and member.fun < 60
+            # Boredom waits for the morning: only hunger gets a sleeper up.
+            urgent_fun = not slept_tonight and (
+                member.fun < 20
+                or (member.planned_activity == "play" and member.fun < 60)
             )
 
             urgent_sleep = (

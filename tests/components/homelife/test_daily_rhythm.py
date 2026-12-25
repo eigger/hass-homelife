@@ -554,6 +554,33 @@ def test_somebody_back_from_a_night_out_goes_back_to_sleep(hass, monkeypatch):
     assert _asleep(runtime, EVENING + 20 * TICK)
 
 
+def test_boredom_waits_for_the_morning(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    member.fun = 5
+    for tick in (1, 2, 3):
+        assert _asleep(runtime, EVENING + tick * TICK)
+
+
+@pytest.mark.parametrize("fun", [30, 40])
+async def test_a_bored_bedtime_is_still_slept_through(monkeypatch, fun):
+    needs = {who: (60, 80, fun, 90) for who in NIGHT_SLEEPERS}
+    timelines = await run_day(monkeypatch, start_hour=22, needs=needs)
+    for who in NIGHT_SLEEPERS:
+        share, wakes, up = _night(timelines[who])
+        assert share >= 0.85 and wakes <= 2, (who, share, wakes)
+        assert up is not None and up.hour == 7, (who, up)
+
+
+def test_a_rested_nap_saved_by_day_is_not_a_nights_sleep():
+    member = _sleeper(energy=90, planned_activity="nap")
+    member.needs_updated_at = DAY + 22 * 3600 - 300
+
+    def hour(ts):
+        return datetime.fromtimestamp(ts, UTC).hour
+
+    assert not advance_needs(member, DAY + 22 * 3600 + 60, hour, offline=True)
+
+
 def test_urgent_hunger_wakes_for_a_short_meal(hass, monkeypatch):
     fridge = Furniture("fridge", "home", "fridge", 80, 20)
     runtime, member = _abed(hass, monkeypatch, furniture=(BED, fridge))

@@ -216,7 +216,13 @@ def advance_needs(
     boundary = int(now // STEP) * STEP
     # Only the offline catch-up needs the kind: a sleep under way goes on until morning.
     night_sleeper = offline and sleeps_through_night(member.kind)
-    asleep = night_sleeper and member.planned_activity in ASLEEP_PLANS
+    # A nap saved by day is judged by the threshold at its first night step.
+    asleep = (
+        night_sleeper
+        and member.planned_activity in ASLEEP_PLANS
+        and member.needs_updated_at is not None
+        and is_night(local_hour(member.needs_updated_at))
+    )
     if member.needs_updated_at is None:
         member.needs_updated_at = math.ceil(now / STEP) * STEP
         return asleep
