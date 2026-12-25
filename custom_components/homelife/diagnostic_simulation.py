@@ -5,7 +5,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .routine import STEP, advance_needs, choose_activity, habit_slot, watch_weather
+from .routine import (
+    STEP,
+    advance_needs,
+    choose_activity,
+    habit_slot,
+    is_night,
+    sleeps_through_night,
+    watch_weather,
+)
 
 DAY_STEPS = 86400 // STEP
 
@@ -33,6 +41,8 @@ async def replay(observed_at: str, needs: dict, profile: dict, args: dict) -> di
     who, seed, weather = args["resident_id"], args["seed"], args["weather"]
     counts = Counter()
     now = start
+    night_sleeper = sleeps_through_night(profile["kind"])
+    asleep = False
     for step in range(args["steps"]):
         if step % 8 == 0:
             await asyncio.sleep(0)
@@ -44,6 +54,10 @@ async def replay(observed_at: str, needs: dict, profile: dict, args: dict) -> di
             profile["personality"],
             member.habits,
             habit_slot=habit_slot(now.toordinal(), who) + seed,
+            asleep=asleep,
+        )
+        asleep = (
+            night_sleeper and is_night(now.hour) and (asleep or activity == "sleep")
         )
         slot = int(now.timestamp() // 55) + habit_slot(0, who) + seed
         if activity == "rest" and profile["window"] and watch_weather(slot, weather):

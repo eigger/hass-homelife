@@ -8,7 +8,9 @@ import pytest
 
 from custom_components.homelife.apartment import Furniture, ResidentMember
 from custom_components.homelife.diagnostic_world import query
+from custom_components.homelife.family import Presence
 from custom_components.homelife.room_perception import Reading
+from custom_components.homelife.routine import advance_needs
 
 from .day_sim import SLEEPING, run_day
 from .test_coping import HOMEBODY, _by_id, _readings, _runtime
@@ -358,3 +360,274 @@ def test_memory_times_are_the_ends_in_time_not_in_id_order():
     rest = query(sample, "get_memories", {"cursor": first["next_cursor"]})
     assert (rest["start"], rest["end"]) == (rows[0]["at"], rows[-1]["at"])
     assert [r["id"] for r in rest["items"]] == sorted(r["id"] for r in rows)[10:]
+
+
+NIGHT_SLEEPERS = ("anna", "ben", "mori", "robot")
+
+
+def _night(steps):
+    """The share asleep from 23:00 to 06:00, the wake-ups and the first hour up."""
+    asleep = total = wakes = 0.0
+    for before, after in zip(steps, steps[1:], strict=False):
+        seconds = after.at - before.at
+        if before.hour >= 23 or before.hour < 6:
+            total += seconds
+            asleep += seconds * before.asleep
+            wakes += before.asleep and not after.asleep and after.night
+    up = next((s for s in steps if s.hour >= 7 and s.hour < 12 and not s.asleep), None)
+    return asleep / total, wakes, up
+
+
+def _hungry_seconds(steps):
+    longest = run = 0.0
+    for before, after in zip(steps, steps[1:], strict=False):
+        run = run + after.at - before.at if before.hunger < 30 else 0.0
+        longest = max(longest, run)
+    return longest
+
+
+@pytest.mark.parametrize(
+    "needs",
+    [
+        {},
+        {who: (100, 100, 100, 100) for who in NIGHT_SLEEPERS},
+        {who: (30, 45, 40, 90) for who in NIGHT_SLEEPERS},
+    ],
+    ids=["mixed", "fresh", "worn"],
+)
+async def test_a_night_is_slept_through(monkeypatch, needs):
+    # From noon to noon: an afternoon, the whole night and the morning after.
+    timelines = await run_day(monkeypatch, start_hour=12, needs=needs)
+    for who in NIGHT_SLEEPERS:
+        steps = timelines[who]
+        share, wakes, up = _night(steps)
+        rested = needs.get(who, (0,))[0] < 100
+        # Somebody who starts the day full of energy may stay up a while first.
+        assert share >= (0.85 if rested else 0.6), (who, share)
+        assert wakes <= 2, (who, wakes)
+        assert up is not None and up.hour == 7, (who, up)
+        assert _hungry_seconds(steps) < 3600, who
+        for part in (
+            [s for s in steps if 12 <= s.hour < 22],
+            [s for s in steps if 7 <= s.hour < 12],
+        ):
+            assert len({s.activity for s in part}) >= 3, who
+
+
+BED = Furniture("bed", "home", "bed", 40, 60)
+
+
+def _abed(hass, monkeypatch, *, kind="person_casual", furniture=(BED,)):
+    """Somebody who fell asleep at 23:00 and has since rested fully."""
+    member = _sleeper(kind=kind, energy=60)
+    member.needs_updated_at = EVENING
+    runtime, _visit = _house(hass, monkeypatch, list(furniture), [member])
+    assert _plan(runtime, EVENING)["a"]["activity"] in ("sleep", "nap")
+    member.energy = 100
+    return runtime, member
+
+
+def _asleep(runtime, now):
+    """Plan this tick, check that a later look agrees, and say whether they sleep."""
+    planned = _plan(runtime, now)["a"]
+    [read] = runtime._resident_members_snapshot(now, set())
+    assert _spot(read) == _spot(planned)
+    return planned["activity"] in SLEEPING
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori"])
+def test_a_night_sleep_goes_on_however_rested(hass, monkeypatch, kind):
+    runtime, _member = _abed(hass, monkeypatch, kind=kind)
+    for after in (TICK, 3600, 4 * 3600, 8 * 3600 - TICK):
+        assert _asleep(runtime, EVENING + after)
+    # Morning: the same resident is up.
+    assert not _asleep(runtime, EVENING + 8 * 3600)
+
+
+def test_a_robot_charges_until_morning(hass, monkeypatch):
+    station = Furniture("charger", "home", "charging_station", 20, 20)
+    member = _sleeper(kind="robot", energy=60)
+    member.needs_updated_at = EVENING
+    runtime, _visit = _house(hass, monkeypatch, [station], [member])
+    assert _plan(runtime, EVENING)["a"]["activity"] == "charge"
+    member.energy = 100
+    assert _plan(runtime, EVENING + 4 * 3600)["a"]["activity"] == "charge"
+    assert _plan(runtime, EVENING + 8 * 3600)["a"]["activity"] != "charge"
+
+
+def test_a_cat_does_not_sleep_the_night_through(hass, monkeypatch):
+    member = _sleeper(kind="cat", energy=60)
+    member.needs_updated_at = EVENING
+    runtime, _visit = _house(hass, monkeypatch, [BED], [member])
+    assert _asleep(runtime, EVENING)
+    member.energy = 100
+    assert not _asleep(runtime, EVENING + TICK)
+
+
+def test_who_is_awake_and_rested_at_night_stays_up(hass, monkeypatch):
+    member = _sleeper(energy=80, planned_activity="nap")
+    member.needs_updated_at = EVENING
+    runtime, _visit = _house(hass, monkeypatch, [BED], [member])
+    # A nap that ran past 22:00 above the threshold is not a night's sleep: with the
+    # light on (a dark room still sends one to bed) they get up.
+    views = _by_id(runtime._evaluate_residents(EVENING, {"home"}, update_plan=True))
+    assert views["a"]["activity"] not in SLEEPING
+    assert "a" not in runtime._night_sleep
+
+
+def test_a_rested_sleeper_in_a_dark_room_gets_up_with_the_light(hass, monkeypatch):
+    member = _sleeper(energy=80)
+    member.needs_updated_at = EVENING
+    runtime, _visit = _house(hass, monkeypatch, [BED], [member])
+    assert _asleep(runtime, EVENING)
+    views = _by_id(
+        runtime._evaluate_residents(EVENING + TICK, {"home"}, update_plan=True)
+    )
+    assert views["a"]["activity"] not in SLEEPING
+
+
+def test_a_nap_past_ten_becomes_the_nights_sleep(hass, monkeypatch):
+    member = _sleeper(energy=60, planned_activity="nap")
+    ten = DAY + 22 * 3600
+    member.needs_updated_at = ten
+    runtime, _visit = _house(hass, monkeypatch, [SOFA], [member])
+    assert _asleep(runtime, ten)
+    member.energy = 100
+    assert _asleep(runtime, ten + 3600)
+
+
+def test_an_alarm_only_interrupts_the_night(hass, monkeypatch):
+    clock = Furniture("clock", "home", "alarm_clock", 50, 30)
+    runtime, _member = _abed(hass, monkeypatch, furniture=(BED, clock))
+    runtime.apartment.bindings["furniture:clock"] = "sensor.alarm"
+    hass.states.async_set(
+        "sensor.alarm",
+        datetime.fromtimestamp(EVENING + TICK - 5, UTC).isoformat(),
+        {"device_class": "timestamp"},
+    )
+    planned = _plan(runtime, EVENING + TICK)["a"]
+    assert planned["activity"] == "wake_alarm"
+    [read] = runtime._resident_members_snapshot(EVENING + TICK, set())
+    assert _spot(read) == _spot(planned)
+    hass.states.async_remove("sensor.alarm")
+    assert _asleep(runtime, EVENING + 4 * TICK)
+
+
+def test_a_reaction_only_interrupts_the_night(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    member.reaction = {"activity": "play", "until": EVENING + 2 * TICK}
+    assert not _asleep(runtime, EVENING + TICK)
+    assert _asleep(runtime, EVENING + 3 * TICK)
+
+
+def test_cold_only_interrupts_the_night(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    _cold(monkeypatch, runtime, home=14.0, away=14.0)
+    member.discomfort["cold"] = {
+        "level": 90.0,
+        "active": True,
+        "since": EVENING,
+        "at": EVENING,
+    }
+    assert _plan(runtime, EVENING + TICK)["a"]["coping"]["axis"] == "cold"
+    _cold(monkeypatch, runtime, home=22.0, away=22.0)
+    member.discomfort.clear()
+    member.refuge = None
+    assert _asleep(runtime, EVENING + 40 * TICK)
+
+
+def test_an_onboarding_pin_only_interrupts_the_night(hass, monkeypatch):
+    runtime, _member = _abed(hass, monkeypatch)
+    monkeypatch.setattr(runtime, "_onboarding_pinned", lambda member: True)
+    assert not _asleep(runtime, EVENING + TICK)
+    monkeypatch.setattr(runtime, "_onboarding_pinned", lambda member: False)
+    assert _asleep(runtime, EVENING + 2 * TICK)
+
+
+def test_somebody_back_from_a_night_out_goes_back_to_sleep(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    member.family = Presence(reading=False, away=True, left=EVENING)
+    assert (
+        runtime._evaluate_residents(EVENING + 10 * TICK, set(), update_plan=True) == []
+    )
+    member.family = Presence(reading=True)
+    assert _asleep(runtime, EVENING + 20 * TICK)
+
+
+def test_boredom_waits_for_the_morning(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    member.fun = 5
+    for tick in (1, 2, 3):
+        assert _asleep(runtime, EVENING + tick * TICK)
+
+
+@pytest.mark.parametrize("fun", [30, 40])
+async def test_a_bored_bedtime_is_still_slept_through(monkeypatch, fun):
+    needs = {who: (60, 80, fun, 90) for who in NIGHT_SLEEPERS}
+    timelines = await run_day(monkeypatch, start_hour=22, needs=needs)
+    for who in NIGHT_SLEEPERS:
+        share, wakes, up = _night(timelines[who])
+        assert share >= 0.85 and wakes <= 2, (who, share, wakes)
+        assert up is not None and up.hour == 7, (who, up)
+
+
+def test_a_rested_nap_saved_by_day_is_not_a_nights_sleep():
+    member = _sleeper(energy=90, planned_activity="nap")
+    member.needs_updated_at = DAY + 22 * 3600 - 300
+
+    def hour(ts):
+        return datetime.fromtimestamp(ts, UTC).hour
+
+    assert not advance_needs(member, DAY + 22 * 3600 + 60, hour, offline=True)
+
+
+def test_urgent_hunger_wakes_for_a_short_meal(hass, monkeypatch):
+    fridge = Furniture("fridge", "home", "fridge", 80, 20)
+    runtime, member = _abed(hass, monkeypatch, furniture=(BED, fridge))
+    member.hunger = 25
+    assert _plan(runtime, EVENING + TICK)["a"]["activity"] in ("cook", "snack")
+    member.hunger = 40
+    assert _plan(runtime, EVENING + 2 * TICK)["a"]["activity"] in ("cook", "snack")
+    member.hunger = 46
+    assert _asleep(runtime, EVENING + 3 * TICK)
+
+
+def test_a_restart_in_the_night_leaves_them_asleep(hass, monkeypatch):
+    runtime, member = _abed(hass, monkeypatch)
+    member.planned_activity = "sleep"
+    saved = runtime._storage_data()
+    runtime._night_sleep = {}
+    runtime._restore_world(saved, EVENING + 4 * 3600)
+    [member] = runtime.apartment.residents.values()
+    assert member.planned_activity is None
+    assert _asleep(runtime, EVENING + 4 * 3600)
+
+
+@pytest.mark.parametrize(
+    ("kind", "planned", "energy", "stays"),
+    [
+        ("person_casual", None, 60.0, True),
+        ("robot", None, 60.0, True),
+        ("mori", "sleep", 90.0, True),
+        ("person_casual", None, 90.0, False),
+        ("cat", "sleep", 60.0, False),
+    ],
+)
+def test_catching_up_over_a_night(kind, planned, energy, stays):
+    member = _sleeper(kind=kind, energy=energy, planned_activity=planned)
+    member.hunger = 90
+    member.needs_updated_at = EVENING
+
+    def hour(ts):
+        return datetime.fromtimestamp(ts, UTC).hour
+
+    # Not yet tired enough within the hour; otherwise six hours of the night.
+    hours = 6 if stays or kind == "cat" else 1
+    asleep = advance_needs(member, EVENING + hours * 3600, hour, offline=True)
+    assert asleep is stays
+    if stays:
+        assert member.energy == 100
+        assert member.hunger == pytest.approx(90 - 6 * 2)
+        assert member.habits["sleep"] == 24
+    # By day nobody is left asleep for the night.
+    assert not advance_needs(member, EVENING + 10 * 3600, hour, offline=True)

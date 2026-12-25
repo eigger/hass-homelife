@@ -48,7 +48,7 @@ RESIDENTS = {
     "cat": ("cat", 69, 47, 100, 99),
     "robot": ("robot", 58, 98, 52, 100),
 }
-SLEEPING = ("sleep", "nap")
+SLEEPING = ("sleep", "nap", "charge")
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,7 @@ class Step:
     furniture_id: str | None
     furniture_kind: str | None
     energy: float
+    hunger: float
 
     @property
     def asleep(self) -> bool:
@@ -72,7 +73,7 @@ class Step:
         return self.hour >= 22 or self.hour < 7
 
 
-def _home():
+def _home(needs):
     return SimpleNamespace(
         layout={
             "spaces": [
@@ -100,7 +101,11 @@ def _home():
         },
         needs={
             who: dict(
-                zip(("energy", "hunger", "fun", "comfort"), values[1:], strict=True)
+                zip(
+                    ("energy", "hunger", "fun", "comfort"),
+                    needs.get(who, values[1:]),
+                    strict=True,
+                )
             )
             for who, values in RESIDENTS.items()
         },
@@ -109,9 +114,12 @@ def _home():
 
 
 async def run_day(
-    monkeypatch, *, start_hour: int = 0, seed: int = 1
+    monkeypatch, *, start_hour: int = 0, seed: int = 1, needs: dict | None = None
 ) -> dict[str, list[Step]]:
-    """Plan 24 hours from ``start_hour`` (local time is the test's UTC)."""
+    """Plan 24 hours from ``start_hour`` (local time is the test's UTC).
+
+    ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start.
+    """
     timelines: dict[str, list[Step]] = {who: [] for who in RESIDENTS}
     original = diagnostic_planner._Planner._evaluate_residents
 
@@ -128,13 +136,14 @@ async def run_day(
                     view["furniture_id"],
                     view["furniture_kind"],
                     self.apartment.residents[view["id"]].energy,
+                    self.apartment.residents[view["id"]].hunger,
                 )
             )
         return plans
 
     monkeypatch.setattr(diagnostic_planner._Planner, "_evaluate_residents", record)
     await diagnostic_planner.replay_plans(
-        _home(),
+        _home(needs or {}),
         {
             "mode": "full",
             "resident_id": "anna",
