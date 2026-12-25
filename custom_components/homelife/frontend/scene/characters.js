@@ -339,6 +339,20 @@ export function addChoreProp(group, { activity, id, browse = false, meal_kind: m
   rig.prop = prop;
 }
 
+function addPetDish(rig) {
+  if (rig.dish) return;
+  const dish = rig.dish = new THREE.Group();
+  const add = (geometry, color, y) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    mesh.position.y = y;
+    dish.add(mesh);
+  };
+  add(new THREE.CylinderGeometry(0.043, 0.032, 0.018, 16), "#d9786a", 0.009);
+  add(new THREE.SphereGeometry(0.028, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), "#c99a5b", 0.012);
+  dish.position.set(0, 0, 0.165);
+  rig.root.add(dish);
+}
+
 // A throw over the lap of a sitter who is dozing or warming up. It belongs to
 // the disposable resident tree and shows only while the resident stays seated.
 export function addBlanket(group) {
@@ -1096,7 +1110,10 @@ export class SceneCharacterMethods {
       // What a pet does with its supplies has poses of its own (companion-motion.js).
       const careStep = validLeisure && rig?.petPose ? member.pet_care_step ?? null : null;
       const petCare = careStep ?? (validLeisure && rig?.petPose && ["pet_brush", "leash_stand"].includes(furniture.kind) ? member.pet_step : null);
-      if (petCare || ["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
+      // A hungry pet with no bowl to go to eats from a little dish on the floor (MOT-11).
+      const petMeal = rig?.pet && ["snack", "cook"].includes(member.activity);
+      if (petMeal) addPetDish(rig);
+      if (petMeal || petCare || ["eat_bowl", "hot_rest", "tired_rest"].includes(member.activity)) addTongue(rig);
       if (member.activity === "tired_rest") addYawn(rig);
       if (rig?.spine) {
         rig.seat = seated && validLeisure ? furniture.kind : null;

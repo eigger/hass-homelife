@@ -12,7 +12,7 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 const FRAME = 1 / 30;
 const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
 // The sizes a newly placed piece has (apartment.py).
-const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10], dishwasher: [20, 20], fridge: [16, 16], dining_table: [30, 22], kitchen_counter: [30, 14] };
+const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10], dishwasher: [20, 20], fridge: [16, 16], dining_table: [30, 22], kitchen_counter: [30, 14], sofa: [44, 22] };
 
 // The server stands users south of the piece.
 function use(kind, member, rotation = 0) {
@@ -249,4 +249,53 @@ test("cooking is called cooking only at the counter's hob", () => {
   const label = (furniture_kind) => residentActivityKey({ activity: "cook", furniture_kind });
   assert.equal(label("kitchen_counter"), "act_cook_hob");
   for (const kind of ["fridge", "dining_table", undefined]) assert.equal(label(kind), "act_cook");
+});
+
+test("a snack is a dish held close: a hand under it and a spoon that reaches the mouth", () => {
+  for (const kind of ["person_casual", "person_cozy"]) {
+    for (const piece of ["sofa", "fridge", "dining_table"]) {
+      for (const rotation of [0, 90, 180, 270]) {
+        const scene = use(piece, { kind, activity: "snack" }, rotation);
+        const name = `${kind} at the ${piece}, ${rotation}`;
+        let gap = 0, bite = Infinity, scale = 0;
+        cycle(scene, () => {
+          const { prop, head, hands } = scene.rig;
+          scale = prop.scale.x;
+          gap = Math.max(gap, at(prop, prop.userData.contacts.support).distanceTo(hand(scene.rig, 0)));
+          bite = Math.min(bite, at(prop.userData.spoon).distanceTo(at(head, head.userData.contacts.mouth)));
+        });
+        assert.ok(scale < 0.75, `${name}: the dish is ${scale} of the old size`);
+        assert.ok(gap < 0.01, `${name}: the hand is ${gap.toFixed(3)} under the dish`);
+        assert.ok(bite < 0.01, `${name}: the spoon stops ${bite.toFixed(3)} from the mouth`);
+      }
+    }
+  }
+});
+
+test("Mori and the robot eat from a dish below the face, or from the table's bowl", () => {
+  for (const kind of ["mori", "robot"]) {
+    for (const piece of ["sofa", "fridge"]) {
+      const scene = use(piece, { kind, activity: "snack" });
+      cycle(scene, () => {
+        const top = new THREE.Box3().setFromObject(scene.rig.prop).max.y;
+        const eyes = scene.rig.eyes
+          ? Math.min(...scene.rig.eyes.map((eye) => at(eye.mesh).y)) : at(scene.rig.head).y;
+        assert.ok(scene.rig.prop.visible && top < eyes, `${kind} at the ${piece}: ${top.toFixed(3)} against ${eyes.toFixed(3)}`);
+      });
+    }
+    const table = use("dining_table", { kind, activity: "snack" });
+    cycle(table, () => assert.ok(!table.rig.prop.visible, `${kind}: a second bowl under the table`));
+  }
+});
+
+test("a hungry pet puts its head down to a dish on the floor", () => {
+  const scene = use("fridge", { kind: "cat", activity: "snack" });
+  let low = Infinity, high = -Infinity;
+  cycle(scene, () => {
+    assert.ok(scene.rig.dish.visible);
+    const y = scene.rig.petPose.head.position.y;
+    low = Math.min(low, y);
+    high = Math.max(high, y);
+  });
+  assert.ok(low < 0.14 && high > 0.2, `the head ran ${low.toFixed(3)} to ${high.toFixed(3)}`);
 });

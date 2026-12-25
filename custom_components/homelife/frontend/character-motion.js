@@ -38,6 +38,7 @@ export function idleBreath(time, phase = 0, hopping = false) {
 export function applyCharacterMotion(rig, { focused = false, cleaning = false, focusYaw = 0, walking = false, sleeping = false, sitting = false, activity = "", computerMode = null, coffeeStage = null, filling = false, mirrorStep = null, washStep = null, petBedStep = null, catTreeStep = null, ballStep = null, reclined = false, reaction = null, personality = "", residentKind = "", motion = true, time = 0, phase = 0, gaitPhase = null, gaitStrength = 1, furniture = null, deferMeal = false, arriving = false, quiet = false } = {}) {
   if (!rig) return;
   if (rig.drops) rig.drops.visible = false;
+  if (rig.dish) rig.dish.visible = !walking && !sleeping && !sitting && ["snack", "cook"].includes(activity);
   if (rig.breath) rig.breath.visible = false;
   if (rig.tongue) rig.tongue.visible = false;
   resetFace(rig);
@@ -297,9 +298,10 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       } else if (circling) {
         // Looking back over the shoulder at the spot it is turning around.
         head.rotation.set(0.25, motion ? Math.sin(time * 3.2 + phase + 0.6) * 0.75 : 0.75, 0);
-      } else if (active && activity === "eat_bowl") {
+      } else if (active && ["eat_bowl", "snack", "cook"].includes(activity)) {
         // Down to the bowl for some mouthfuls, then up to lick the muzzle.
-        poseEating(rig, motion, time, phase);
+        // At a table the bowl is up in front, so the head only bows to it.
+        poseEating(rig, motion, time, phase, sitting && activity !== "eat_bowl" ? 0.22 : 1);
       }
       else head.rotation.set(pitch + nod + idle * (residentKind === "cat" ? 0.1 : 0.2), turn, focused ? 0.2 : 0);
     }

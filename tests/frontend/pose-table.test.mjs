@@ -419,7 +419,8 @@ test("a supported bowl stays level while one spoon scoops, feeds and returns", (
         const t = i / 20, tip = frame(start + t);
         assert.ok(tip.distanceTo(previous) < 0.016, String(t));
         previous = tip;
-        assert.ok(bowl.position.equals(origin) && bowl.quaternion.w === 1);
+        // Still in the hand, tipped a little toward the eater (MOT-11).
+        assert.ok(bowl.position.equals(origin) && Math.abs(bowl.rotation.x) < 0.2);
         if (t === 1.2) assert.ok(tip.distanceTo(point(bowl, contacts.surface)) < 0.004);
         if (t >= 2.2 && t <= 2.6) assert.ok(tip.distanceTo(point(rig.head, rig.head.userData.contacts.mouth)) < 0.005);
         if (t >= 3.3) assert.ok(tip.distanceTo(rest) < 0.001);
@@ -471,7 +472,8 @@ test("meals travel in two hands, then reach the mouth from the assigned seat or 
         }
         if (i % 120 === 80 && handFood) {
           if (fruit) assert.ok(point(item).y < 0.22);
-          else assert.ok(Math.abs(point(item, [0, 0.008, 0]).y - point(bowl, [0, 0.011, 0]).y) < 1e-6);
+          // The food rests on the dish, measured in the dish's own tilted frame.
+          else assert.ok(Math.abs(bowl.worldToLocal(item.localToWorld(new THREE.Vector3(0, 0.008, 0))).y - 0.011) < 1e-6);
         }
       }
     }
@@ -479,7 +481,7 @@ test("meals travel in two hands, then reach the mouth from the assigned seat or 
       place[1] = 0.4;
       applyCharacterMotion(rig, { activity: "snack", sitting: true, furniture, motion: false });
       assert.equal(rig.mealTable, 0);
-      assert.ok(bowl.parent === g && item.parent === bowl && bowl.scale.x === 1);
+      assert.ok(bowl.parent === g && item.parent === bowl && bowl.scale.x === (fruit ? 1 : 0.72));
     }
   }
 });

@@ -183,6 +183,20 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
     return true;
   }
   if (rig.workShift) shiftBody(rig, 0, 0);
+  if (activity === "snack" && prop && !walking) {
+    // A small dish held under the face, lifted a little for each mouthful.
+    const clock = ((moving ? time + phase * 1.3 : 0) % 5 + 5) % 5;
+    const bite = pulse(clock, 0.8, 1.5, 2.2, 2.9);
+    if (rig.trunk) rig.trunk.rotation.x = 0.1 * bite;
+    // At the dining table their bowl is on the table; one in the hands would be under its top.
+    prop.visible = !station?.userData?.contacts?.meals;
+    if (!prop.visible) return true;
+    prop.scale.setScalar(robot ? 0.6 : 0.55);
+    prop.position.set(0, (robot ? 0.135 : 0.065) + 0.022 * bite, (robot ? 0.115 : 0.2) - 0.012 * bite);
+    prop.rotation.set(-0.2 - 0.2 * bite, 0, 0);
+    cradle(rig, rest.copy(prop.position).setY(prop.position.y - 0.01), 0.045);
+    return true;
+  }
   const fridge = activity === "peek_fridge" ? station?.userData?.contacts?.fridge : null;
   if (fridge && !walking) {
     station.userData.working = true;
