@@ -162,6 +162,12 @@ def _scene(hass, monkeypatch, items, residents=None, bind=None):
     return runtime
 
 
+def _after_meals(runtime):
+    """Enough has been eaten that the dishes are due; reads do not use it up."""
+    runtime._chore_log.meals = [0, 0]
+    return runtime
+
+
 def _views(runtime, now=NOON):
     return _by_id(runtime._resident_members_snapshot(now, {"home"}))
 
@@ -407,8 +413,8 @@ def test_unusable_state_keeps_the_virtual_chore_deterministic(
     hass, monkeypatch, kind, activity, state
 ):
     bind = {"m": ("sensor.s", state, 30)} if state else None
-    runtime = _scene(
-        hass, monkeypatch, [Furniture("m", "home", kind, 50, 50)], bind=bind
+    runtime = _after_meals(
+        _scene(hass, monkeypatch, [Furniture("m", "home", kind, 50, 50)], bind=bind)
     )
     first = _sequence(runtime)
     assert first.count(activity) > 0
@@ -418,8 +424,8 @@ def test_unusable_state_keeps_the_virtual_chore_deterministic(
         _scene(hass, monkeypatch, [Furniture("m", "home", "washer", 50, 50)])
     )
     assert first.count(activity) == washer.count("laundry")
-    runtime = _scene(
-        hass, monkeypatch, [Furniture("m", "home", kind, 50, 50)], bind=bind
+    runtime = _after_meals(
+        _scene(hass, monkeypatch, [Furniture("m", "home", kind, 50, 50)], bind=bind)
     )
     assert _sequence(runtime) == first
 
@@ -427,10 +433,10 @@ def test_unusable_state_keeps_the_virtual_chore_deterministic(
 def test_a_dishwasher_stands_in_for_washing_up_at_the_counter(hass, monkeypatch):
     counter = Furniture("c", "home", "kitchen_counter", 70, 20)
     dishwasher = Furniture("d", "home", "dishwasher", 30, 20)
-    before = _sequence(_scene(hass, monkeypatch, [counter]))
+    before = _sequence(_after_meals(_scene(hass, monkeypatch, [counter])))
     assert "wash_dishes" in before
     assert "load_dishwasher" not in before
-    after = _sequence(_scene(hass, monkeypatch, [counter, dishwasher]))
+    after = _sequence(_after_meals(_scene(hass, monkeypatch, [counter, dishwasher])))
     assert "wash_dishes" not in after
     assert "load_dishwasher" in after
 
@@ -514,3 +520,22 @@ def test_no_appliance_path_calls_a_service(hass, monkeypatch):
     )
     _sequence(runtime, 40)
     assert calls == []
+
+
+def test_folding_a_real_dryer_load_is_not_a_days_chore(hass, monkeypatch):
+    runtime = _scene(
+        hass,
+        monkeypatch,
+        [Furniture("m", "home", "dryer", 50, 50)],
+        bind={"m": ("sensor.s", "end", 30)},
+    )
+    seen = []
+    for n in range(int(UNLOAD_WINDOW // TICK) + 3):
+        views = runtime._evaluate_residents(NOON + n * TICK, {"home"}, update_plan=True)
+        seen.append(views[0]["activity"])
+        if n == 0:
+            assert not runtime._chore_log.claims
+    assert seen[0] == "fold_laundry"
+    # Only the folding chosen as a chore later is written down.
+    done = runtime._chore_log.done.get("m", [])
+    assert all(at * TICK > NOON + UNLOAD_WINDOW for _, at in done)

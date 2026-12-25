@@ -73,16 +73,20 @@ class Step:
         return self.hour >= 22 or self.hour < 7
 
 
-def _home(needs):
+def _home(needs, extra=(), only=None, friends=()):
+    """``only`` keeps the living room and those residents; ``friends`` are close."""
+    rooms = ROOMS[:1] if only else ROOMS
+    who_is = {who: RESIDENTS[who] for who in (only or RESIDENTS)}
     return SimpleNamespace(
         layout={
             "spaces": [
                 {"id": i, "kind": k, "x": x, "y": y, "width": w, "height": h}
-                for i, k, x, y, w, h in ROOMS
+                for i, k, x, y, w, h in rooms
             ],
             "furniture": [
                 {"id": i, "kind": k, "room_id": r, "x": x, "y": y}
-                for i, k, r, x, y in FURNITURE
+                for i, k, r, x, y in (*FURNITURE, *extra)
+                if only is None or r == LIVING
             ],
             "openings": [],
             "bowls": {},
@@ -95,8 +99,11 @@ def _home(needs):
                     "traits": [],
                     "preferences": {},
                     "habits": {},
+                    "affinity": {
+                        other: 9000 for other in friends if who in friends != other
+                    },
                 }
-                for who, values in RESIDENTS.items()
+                for who, values in who_is.items()
             },
         },
         needs={
@@ -107,20 +114,28 @@ def _home(needs):
                     strict=True,
                 )
             )
-            for who, values in RESIDENTS.items()
+            for who, values in who_is.items()
         },
         observed_at="2026-12-25T00:00:00+00:00",
     )
 
 
 async def run_day(
-    monkeypatch, *, start_hour: int = 0, seed: int = 1, needs: dict | None = None
+    monkeypatch,
+    *,
+    start_hour: int = 0,
+    seed: int = 1,
+    needs: dict | None = None,
+    **home,
 ) -> dict[str, list[Step]]:
     """Plan 24 hours from ``start_hour`` (local time is the test's UTC).
 
-    ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start.
+    ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start;
+    ``home`` changes the home as in ``_home``.
     """
-    timelines: dict[str, list[Step]] = {who: [] for who in RESIDENTS}
+    timelines: dict[str, list[Step]] = {
+        who: [] for who in (home.get("only") or RESIDENTS)
+    }
     original = diagnostic_planner._Planner._evaluate_residents
 
     def record(self, now, lit_rooms, **kwargs):
@@ -143,7 +158,7 @@ async def run_day(
 
     monkeypatch.setattr(diagnostic_planner._Planner, "_evaluate_residents", record)
     await diagnostic_planner.replay_plans(
-        _home(needs or {}),
+        _home(needs or {}, **home),
         {
             "mode": "full",
             "resident_id": "anna",

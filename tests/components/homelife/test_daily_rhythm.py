@@ -1,12 +1,16 @@
 """The daily rhythm: sleepers stay put, a nap is finished where it began."""
 
 import json
+import random
+from collections import Counter
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
+from custom_components.homelife import christmas, diagnostic_planner
 from custom_components.homelife.apartment import Furniture, ResidentMember
+from custom_components.homelife.chores import ChoreLog
 from custom_components.homelife.diagnostic_world import query
 from custom_components.homelife.family import Presence
 from custom_components.homelife.room_perception import Reading
@@ -631,3 +635,276 @@ def test_catching_up_over_a_night(kind, planned, energy, stays):
         assert member.habits["sleep"] == 24
     # By day nobody is left asleep for the night.
     assert not advance_needs(member, EVENING + 10 * 3600, hour, offline=True)
+
+
+# Chores -------------------------------------------------------------------------------
+
+# A home with every chore that is paced, the machines in sight of the sofa.
+CHORE_THINGS = (
+    ("pot", "plant", "home", 30, 5),
+    ("pot2", "plant", "bed_plain", 80, 80),
+    ("washer", "washer", "home", 45, 5),
+    ("dryer", "dryer", "home", 62, 5),
+    ("counter", "kitchen_counter", "bed_charger", 80, 80),
+)
+LOADS = {"load_dishwasher", "wash_dishes"}
+PER_DAY = {"water_plant": 1, "laundry": 2, "fold_laundry": 2}
+
+
+def _finished(timelines):
+    """(day, activity, furniture) of each chore seen on both ticks of its turn."""
+    done = []
+    for steps in timelines.values():
+        slots, last = set(), None
+        for step in (*steps, None):
+            chore = step and step.activity in (*LOADS, *PER_DAY)
+            key = (step.activity, step.furniture_id) if chore else None
+            slot = int(step.at // TICK) if step else 0
+            if key != last or (slots and slot - max(slots) > 1):
+                if last and len(slots) > 1:
+                    day = datetime.fromtimestamp(max(slots) * TICK, UTC).date()
+                    done.append((day, *last))
+                slots, last = set(), key
+            if key:
+                slots.add(slot)
+    return done
+
+
+@pytest.mark.parametrize(
+    ("start_hour", "seed", "needs"),
+    [
+        (0, 1, {}),
+        (7, 2, {"anna": (60, 30, 90, 90), "ben": (70, 40, 90, 90)}),
+        (18, 3, {"anna": (30, 80, 40, 90), "mori": (80, 35, 80, 90)}),
+    ],
+)
+@pytest.mark.parametrize("things", [(), CHORE_THINGS], ids=["dishwasher", "everything"])
+async def test_a_day_of_chores_is_a_few(monkeypatch, start_hour, seed, needs, things):
+    timelines = await run_day(
+        monkeypatch, start_hour=start_hour, seed=seed, needs=needs, extra=things
+    )
+    done = _finished(timelines)
+    loads = Counter(day for day, activity, _ in done if activity in LOADS)
+    assert loads and max(loads.values()) <= 4
+    times = Counter(entry for entry in done if entry[1] in PER_DAY)
+    assert all(n <= PER_DAY[activity] for (_, activity, _), n in times.items())
+    if things:
+        assert {activity for _, activity, _ in done} >= set(PER_DAY)
+    # Loading used to fill a quarter of the day; sweeping does not take its place.
+    steps = [step for line in timelines.values() for step in line]
+    assert sum(step.activity in LOADS for step in steps) < len(steps) / 100
+    assert sum(step.activity == "sweep" for step in steps) < len(steps) * 0.06
+
+
+@pytest.mark.parametrize(("start_hour", "seed"), [(9, 3), (0, 1), (12, 2), (15, 6)])
+async def test_the_presents_are_swapped_on_christmas_day(monkeypatch, start_hour, seed):
+    """Two people and a dishwasher: nobody is too busy loading it to come."""
+    held = []
+    finish = diagnostic_planner._Planner._finish_event
+
+    def note(self, event, key, *args):
+        held.append((event.name, key))
+        return finish(self, event, key, *args)
+
+    monkeypatch.setattr(diagnostic_planner._Planner, "_finish_event", note)
+    rnd = random.Random(start_hour * 100 + seed)
+    pair = ("anna", "ben")
+    await run_day(
+        monkeypatch,
+        start_hour=start_hour,
+        seed=seed,
+        needs={who: tuple(rnd.randint(30, 100) for _ in range(4)) for who in pair},
+        only=pair,
+        friends=pair,
+        extra=(("gifts", "gift_boxes", "home", 35, 50),),
+    )
+    assert ("gifts", "2026-12-25") in held
+
+
+# The rules one by one -----------------------------------------------------------------
+
+DAY_ONE = 700000
+
+
+def _view(who, activity, item=None, kind="person_casual"):
+    return {"id": who, "kind": kind, "activity": activity, "furniture_id": item}
+
+
+def _commit(log, slot, *views, day=DAY_ONE):
+    log.commit(views, slot, day, {"a", "b", "m", "cat"}, {"d", "c", "pot", "w"})
+
+
+def _meals(log, *slots, who="a"):
+    for slot in slots:
+        _commit(log, slot, _view(who, "snack"))
+
+
+def test_one_long_meal_counts_once_and_two_meals_make_the_dishes_due():
+    log = ChoreLog()
+    # An hour of cooking and eating, with a short break in the middle.
+    for slot in range(100, 130):
+        _commit(log, slot, _view("a", ("cook", "snack")[slot % 2]))
+    _commit(log, 150, _view("a", "snack"))
+    assert not log.open("load_dishwasher", "d", 200, DAY_ONE)
+    # Cooking alone is not a meal, and a pet's bowl does not count.
+    _commit(log, 300, _view("b", "cook"))
+    _commit(log, 301, _view("cat", "snack", kind="cat"))
+    assert not log.open("load_dishwasher", "d", 302, DAY_ONE)
+    _meals(log, 310, who="b")
+    # Not on the slot of the meal itself: its own reads must not change.
+    assert not log.open("load_dishwasher", "d", 310, DAY_ONE)
+    assert log.open("load_dishwasher", "d", 311, DAY_ONE)
+    assert log.open("wash_dishes", "c", 311, DAY_ONE)
+
+
+def test_a_chore_is_done_on_its_second_slot_only():
+    log = ChoreLog()
+    _meals(log, 10)
+    _meals(log, 20, who="b")
+    _commit(log, 30, _view("a", "load_dishwasher", "d"))
+    # Somebody else does not get the same job, at the counter either.
+    assert not log.open("load_dishwasher", "d", 30, DAY_ONE)
+    assert not log.open("wash_dishes", "c", 31, DAY_ONE)
+    assert log.holds("load_dishwasher", "d", "a", 31)
+    assert not log.holds("load_dishwasher", "d", "b", 31)
+    # Cut off: not done, and due again.
+    _commit(log, 31, _view("a", "rest"))
+    assert log.open("load_dishwasher", "d", 40, DAY_ONE)
+    _commit(log, 40, _view("a", "load_dishwasher", "d"))
+    _commit(log, 41, _view("a", "load_dishwasher", "d"))
+    # Planned again, the slot counts it once.
+    _commit(log, 41, _view("a", "load_dishwasher", "d"))
+    assert log.done == {"dishes": [(DAY_ONE, 41)]}
+    assert not log.meals
+    assert not log.open("wash_dishes", "c", 50, DAY_ONE)
+
+
+def test_a_turn_planned_again_into_something_else_is_not_begun():
+    log = ChoreLog()
+    _commit(log, 30, _view("a", "water_plant", "pot"))
+    _commit(log, 30, _view("a", "rest"))
+    assert not log.claims
+    assert log.open("water_plant", "pot", 30, DAY_ONE)
+
+
+def test_a_chore_waits_for_the_next_day_or_for_hours():
+    log = ChoreLog()
+    for slot, who, activity, item in (
+        (100, "a", "water_plant", "pot"),
+        (102, "b", "laundry", "w"),
+    ):
+        _commit(log, slot, _view(who, activity, item))
+        _commit(log, slot + 1, _view(who, activity, item))
+    assert not log.open("water_plant", "pot", 900, DAY_ONE)
+    assert not log.open("laundry", "w", 200, DAY_ONE)
+    assert log.open("laundry", "w", 600, DAY_ONE)
+    # Just after midnight the last one still counts.
+    assert not log.open("water_plant", "pot", 200, DAY_ONE + 1)
+    assert log.open("water_plant", "pot", 600, DAY_ONE + 1)
+
+
+def test_the_log_stays_small_and_survives_a_clock_set_back():
+    log = ChoreLog()
+    for slot in range(0, 3000, 50):
+        _meals(log, slot)
+    assert len(log.meals) == 2
+    _commit(log, 3000, _view("a", "water_plant", "pot"))
+    _commit(log, 3001, _view("a", "water_plant", "pot"))
+    _commit(log, 5)
+    assert not log.claims and not log.done
+    assert log.open("water_plant", "pot", 6, DAY_ONE)
+    # Meals eaten "later" stay eaten.
+    assert log.open("load_dishwasher", "d", 6, DAY_ONE)
+    log.commit((), 7, DAY_ONE, set(), set())
+    assert not log.eating
+
+
+DISHWASHER = Furniture("d", "home", "dishwasher", 50, 50)
+
+
+def _kitchen(hass, monkeypatch, *names):
+    residents = [_sleeper(name, energy=90) for name in names]
+    for member in residents:
+        member.hunger, member.fun = 95, 90
+    runtime, _visit = _house(hass, monkeypatch, [DISHWASHER], residents)
+    runtime._chore_log.meals = [0, 0]
+    return runtime
+
+
+def _first_load(runtime):
+    """Plan tick by tick until somebody starts loading; reads agree all along."""
+    for n in range(80):
+        now = AFTERNOON + n * TICK
+        views = _plan(runtime, now)
+        read = runtime._resident_members_snapshot(now, set())
+        assert {v["id"]: _spot(v) for v in read} == {
+            who: _spot(view) for who, view in views.items()
+        }
+        loading = [w for w, v in views.items() if v["activity"] == "load_dishwasher"]
+        if loading:
+            return now, loading
+    raise AssertionError("nobody loaded the dishwasher")
+
+
+def test_one_of_two_loads_it_and_only_once(hass, monkeypatch):
+    runtime = _kitchen(hass, monkeypatch, "a", "b")
+    now, loading = _first_load(runtime)
+    assert len(loading) == 1
+    views = _plan(runtime, now + TICK)
+    assert views[loading[0]]["activity"] == "load_dishwasher"
+    for n in range(2, 60):
+        views = _plan(runtime, now + n * TICK)
+        assert not any(v["activity"] == "load_dishwasher" for v in views.values())
+
+
+def test_a_restart_forgets_the_meals(hass, monkeypatch):
+    runtime = _kitchen(hass, monkeypatch, "a")
+    runtime._chore_log = ChoreLog()
+    with pytest.raises(AssertionError, match="nobody"):
+        _first_load(runtime)
+
+
+@pytest.mark.parametrize("state", ["running", "off"])
+def test_a_running_dishwasher_is_not_loaded(hass, monkeypatch, state):
+    runtime = _kitchen(hass, monkeypatch, "a")
+    runtime.apartment.bindings["furniture:d"] = "switch.d"
+    hass.states.async_set("switch.d", "on" if state == "running" else "off")
+    if state == "running":
+        with pytest.raises(AssertionError, match="nobody"):
+            _first_load(runtime)
+    else:
+        _first_load(runtime)
+
+
+@pytest.mark.parametrize(
+    ("mat", "a_visits", "b_is_in"),
+    [
+        ("home", "home", "home"),
+        # "a" is due next door on the tick the presents come out beside the dishes.
+        ("home", "away", "home"),
+        # The presents come out next door, where "a" is due.
+        ("away", "away", "away"),
+    ],
+)
+def test_an_event_takes_somebody_from_a_chore_which_stays_undone(
+    hass, monkeypatch, mat, a_visits, b_is_in
+):
+    runtime = _kitchen(hass, monkeypatch, "a", "b")
+    monkeypatch.setattr(
+        "custom_components.homelife.room_snapshot.resident_room",
+        lambda member, space_ids, now: a_visits if member.id == "a" else b_is_in,
+    )
+    runtime.apartment.furniture["g"] = Furniture("g", mat, "gift_boxes", 20, 20)
+    a, b = runtime.apartment.residents.values()
+    a.affinity, b.affinity = {"b": 9000}, {"a": 9000}
+    christmas_day = datetime(2026, 12, 25, 12, tzinfo=UTC).timestamp()
+    start = int(christmas_day // TICK)
+    start += (christmas.GIFTS.START - start) % 53
+    # "a" began loading on the tick before the presents come out.
+    runtime._chore_log.claims["dishes"] = ("a", "d", start - 1)
+    a.planned_activity = "load_dishwasher"
+    for n in range(2):
+        views = _plan(runtime, (start + n) * TICK)
+        assert views["a"]["furniture_id"] == "g"
+    assert "dishes" not in runtime._chore_log.done
+    assert len(runtime._chore_log.meals) == 2

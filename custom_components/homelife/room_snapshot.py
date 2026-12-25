@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from . import activity as pacing
 from . import (
     birthday,
+    chores,
     christmas,
     comforts,
     creativity,
@@ -56,6 +57,7 @@ from .appliances import (
     DONE,
     ERROR,
     FRIDGE_PEEK_WINDOW,
+    RUNNING,
     door_open,
     vacuum_actions,
     vacuum_areas,
@@ -979,6 +981,11 @@ def _leisure_target(
     recent=(),
     real_pots=frozenset(),
     washed=False,
+    chore_log=None,
+    chore_slot=0,
+    day=0,
+    taken=frozenset(),
+    running=frozenset(),
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -987,6 +994,10 @@ def _leisure_target(
     maps the IDs of humidifiers due for their chore to its activity. ``real_pots`` are
     plants with something linked to them: nobody pretends to water those. Who has
     ``washed`` today leaves the bath to the other chores.
+
+    With a ``chore_log`` the chores of ``chores.PACED`` are offered only when due, not to
+    a second person (``taken`` holds what others have picked on this tick) and only
+    from the first slot of a turn to its second. ``running`` machines are not loaded.
     """
     free = [
         item
@@ -1031,6 +1042,16 @@ def _leisure_target(
     ]
     turn = slot // 2
     if not fun_only:
+        if chore_log and not pet:
+            # A chore begun on the slot before is finished, whatever else is due.
+            for item in free:
+                activity = CHORES.get(item.kind)
+                if (
+                    activity in chores.PACED
+                    and item.id not in running
+                    and chore_log.holds(activity, item.id, member.id, chore_slot)
+                ):
+                    return activity, item
         bowl = next(
             (
                 item
@@ -1082,7 +1103,7 @@ def _leisure_target(
                 ]
         # A dishwasher in the room stands in for washing up at the counter.
         dishwasher = any(item.kind == "dishwasher" for item in items)
-        chores = [
+        tasks = [
             item
             for item in free
             if item.kind in CHORES
@@ -1090,8 +1111,27 @@ def _leisure_target(
             and not (washed and CHORES[item.kind] == "bathe")
             and not (dishwasher and item.kind == "kitchen_counter")
         ]
-        if not pet and chores and turn % (4 if choices else 2) == 0:
-            target = chores[(turn // 4 if choices else turn // 2) % len(chores)]
+        available = [
+            item
+            for item in tasks
+            if chore_log is None
+            or CHORES[item.kind] not in chores.PACED
+            or (
+                item.id not in running
+                and chores.key_of(CHORES[item.kind], item.id) not in taken
+                and chore_log.open(CHORES[item.kind], item.id, chore_slot, day)
+            )
+        ]
+        # A new turn begins on its first slot, so that it can be seen to its end.
+        due = [
+            item
+            for item in available
+            if chore_log is None
+            or slot % 2 == 0
+            or CHORES[item.kind] not in chores.PACED
+        ]
+        if not pet and due and turn % (4 if choices else 2) == 0:
+            target = due[(turn // 4 if choices else turn // 2) % len(due)]
             return CHORES[target.kind], target
         if expired and not choices:
             return ("groom" if pet else "rest"), None
@@ -1122,7 +1162,9 @@ def _leisure_target(
                 return "nap", None
             if pet:
                 return ("groom" if turn % 3 == 0 else "play"), None
-            return "sweep", None
+            # Time freed from a chore that is not due is a break, not more sweeping.
+            freed = tasks and not available and turn % 2 == 0
+            return ("rest" if freed else "sweep"), None
     if not choices:
         return "play", None
     preferred = LEISURE_PREFERENCES.get(member.personality, ())
@@ -1351,8 +1393,8 @@ EVENTS = (
     *christmas.CHRISTMAS,
     *comforts.COMFORTS,
 )
-# What the two leave to begin one.
-EVENT_LEAVES = frozenset(
+# What the two leave to begin one. A chore that is left counts as not done.
+EVENT_LEAVES = chores.PACED | frozenset(
     (
         "play",
         "rest",
@@ -3092,6 +3134,9 @@ class SnapshotMixin(YardMixin):
             }
             return kimjang.portions(self.apartment) > len(waiting)
 
+        chore_log = self._chore_log
+        taken: set[str] = set()  # chores picked on this tick
+        chored: set[str] = set()  # who picked one
         awake = []
         shared_candidates = []
         pet_candidates = []
@@ -3425,6 +3470,38 @@ class SnapshotMixin(YardMixin):
                 ):
                     held_item = item
                     current_room_id = item.room_id
+            # The second tick of a chore often falls on a one-tick room visit: finish
+            # it first, as with a dish, unless something matters more.
+            chore_item = self.apartment.furniture.get(
+                chore_log.under_way(member.id, slot_base)
+            )
+            if (
+                chore_item
+                and chore_item.room_id in self.apartment.indoor_spaces()
+                and routine == "rest"
+                and not (
+                    at_event
+                    or pinned
+                    or reaction
+                    or urgent_sleep
+                    or urgent_food
+                    or urgent_fun
+                    or wants_wash
+                    or wants_mirror
+                    or wants_toilet
+                    or member.refuge
+                    or refuge_ended
+                )
+                and not feelings.active_temperature_axis(member)
+                and not feelings.active_humidity_axis(member)
+                # An event starting where they are calls them away from the chore.
+                and (not event_start or chore_item.room_id in event_rooms)
+            ):
+                current_room_id = chore_item.room_id
+                # Staying at the chore can keep them beside an event that starts.
+                event_start = event_start or (
+                    event_free and event_phase == 0 and current_room_id in event_rooms
+                )
             # A one-tick room visit can start a shower. Stay for the following
             # towel only if neither room has a higher-priority reason to do otherwise.
             shower_before = shower_log.get(member.id)
@@ -4112,6 +4189,17 @@ class SnapshotMixin(YardMixin):
                         recent=prior.recent if prior and now >= prior.since else (),
                         real_pots=real_pots,
                         washed=washed(member.id),
+                        chore_log=chore_log,
+                        chore_slot=slot_base,
+                        day=local_day,
+                        taken=taken,
+                        running=frozenset(
+                            item.id
+                            for item in room_items
+                            if item.kind in UNLOAD_ACTIVITIES
+                            and cycles.current(self, f"furniture:{item.id}", now)
+                            in (RUNNING, "paused")
+                        ),
                         hour=local_hour((slot_base - slot % 2) * 55),
                         refill=frozenset(
                             item.id
@@ -4514,7 +4602,8 @@ class SnapshotMixin(YardMixin):
             if (
                 human
                 and reason in ("leisure", "weather", "travel_hold", "minimum_duration")
-                and activity in EVENT_LEAVES
+                # The lid can wait until a chore is finished.
+                and activity in EVENT_LEAVES - chores.PACED
                 and leisure_step is None
                 and not event_start
                 and not (pinned or reaction or coping or climate_axis)
@@ -5729,6 +5818,10 @@ class SnapshotMixin(YardMixin):
                 if had and had[0] == meal:
                     dish, kimchi = had[1], had[2]
             seats.done(member.id)
+            # A real appliance's reaction shares a name with a chore but is not one.
+            if leisure_pick and activity in chores.PACED and furniture_id:
+                chored.add(member.id)
+                taken.add(chores.key_of(activity, furniture_id))
             borrowed = reason == "library_book" and activity == "read"
             if update_plan and outings.has_book(member, now):
                 self._read_borrowed(member, now, borrowed)
@@ -6203,6 +6296,17 @@ class SnapshotMixin(YardMixin):
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
         if update_plan:
+            chore_log.commit(
+                [
+                    view
+                    for view in result
+                    if view["activity"] not in chores.PACED or view["id"] in chored
+                ],
+                slot_base,
+                local_day,
+                self.apartment.residents,
+                self.apartment.furniture,
+            )
             for bowl_id in meals.keys() | pours.keys():
                 entry = logged(bowl_id)
                 entry["eaters"] = entry["eaters"] | meals.get(bowl_id, set())
