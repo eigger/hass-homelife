@@ -57,26 +57,51 @@ function tidyClothes(rig, t, amount) {
   rig.head.rotation.x += 0.24 * amount;
 }
 
-// ------------------------------------------------------------------ ACT-24
-function sweep(rig, t, { parts, vacuum }, walking, carried, oneHand) {
+// ------------------------------------------------------------------ ACT-24, MOT-13
+// Two push and pull strokes on one strip of floor, then over to the next one.
+const STRIP = 4.8;
+const NO_STROKE = { push: 0, side: 0 };
+function strip(t, turn) {
+  const side = turn % 2 ? -1 : 1;
+  return { push: t < STRIP ? 0.5 - 0.5 * Math.cos(t * Math.PI * 2 / (STRIP / 2)) : 0,
+    side: side * (1 - 2 * ramp(t, STRIP, 5.9)) };
+}
+
+function sweep(rig, t, { parts, vacuum }, walking, carried, oneHand, turn, moving) {
   const { head, handle } = parts;
+  // Pushed and pulled only where one stands; on the way the head just rolls on ahead.
+  const { push, side } = vacuum && moving && !carried && !walking ? strip(t, turn) : NO_STROKE;
   const stroke = carried ? 0 : Math.sin(t * Math.PI * 4 / 3);
+  if (vacuum) {
+    // The body goes with the head, far enough for the feet to step.
+    if (!walking) rig.pelvis.position.set(0.022 * side, rig.pelvis.position.y, 0.036 * push);
+    rig.spine.rotation.set(0.21 + 0.1 * push, -0.58 + 0.1 * side, 0);
   // The short arms only share one handle while the lower shoulder leads.
-  rig.spine.rotation.set(0.25, vacuum ? -0.58 + stroke * 0.08 : -0.45 + stroke * 0.23, 0);
-  rig.head.rotation.y += 0.5;
-  if (!walking) rig.head.rotation.x = 0.16;
+  } else rig.spine.rotation.set(0.25, -0.45 + stroke * 0.23, 0);
+  rig.head.rotation.y += vacuum ? 0.5 + 0.16 * side : 0.5;
+  if (!walking) rig.head.rotation.x = 0.16 + 0.05 * push;
   // Undo the hop of the walk, so the head of the tool never leaves the floor.
-  const floor = carried ? 0.035 : walking ? (0.02 - rig.root.position.y) / rig.root.scale.y : 0;
-  if (vacuum) head.position.set(0.05, floor, 0.151 + 0.035 * stroke);
-  else head.position.set(0.093 + 0.05 * stroke, floor, 0.129 - 0.016 * stroke * stroke);
-  head.rotation.y = vacuum ? 0.2 : 0.2 + 0.3 * stroke;
+  // Just taken out it is held clear of the stand. The vacuum rolls along the floor when walked with.
+  const floor = carried && !(vacuum && walking) ? 0.035 : walking ? (0.02 - rig.root.position.y) / rig.root.scale.y : 0;
+  const { x: shiftX, z: shiftZ } = walking ? NO_SHIFT : rig.pelvis.position;
+  if (vacuum) {
+    // Never further out than there is floor (floor-care.js).
+    const ahead = Math.min(0.146 + 0.042 * push + shiftZ, Math.max(0.13, rig.sweepReach ?? Infinity));
+    head.position.set(0.05 + 0.03 * side + shiftX, floor, ahead);
+    head.rotation.y = 0.2 + 0.16 * side;
+  } else {
+    head.position.set(0.093 + 0.05 * stroke + shiftX, floor, 0.129 - 0.016 * stroke * stroke);
+    head.rotation.y = 0.2 + 0.3 * stroke;
+  }
   on(head, head.userData.contacts.neck, handle.position);
-  direction.set(vacuum ? -0.043 : -0.056, vacuum ? 0.231 : 0.239, vacuum ? 0.07 : 0.064).sub(handle.position).normalize();
+  direction.set((vacuum ? -0.043 : -0.056) + shiftX, vacuum ? 0.231 : 0.239, (vacuum ? 0.07 : 0.064) + shiftZ)
+    .sub(handle.position).normalize();
   handle.quaternion.setFromUnitVectors(Y, direction);
   const { low, high } = handle.userData.contacts;
   slide(rig, 0, handle, high, 0.24);
   if (!oneHand) slide(rig, 1, handle, low, handle.userData.held[0] - 0.034);
 }
+const NO_SHIFT = { x: 0, z: 0 };
 
 // A hand slides along the handle from its usual place until the arm is long enough.
 function slide(rig, hand, handle, along, end) {
@@ -803,7 +828,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   } else if (moving && data) data.start = Math.min(data.start ?? (t < 1 ? turn : turn + 1), Math.max(turn, data.start ?? turn));
   const done = moving && data ? turn - data.start : 0;
   const worker = root.userData.pick?.id ?? root;
-  if (chore === "sweep") return sweep(rig, t, data, away, carried, waving);
+  if (chore === "sweep") return sweep(rig, t, data, away, carried, waving, turn, moving);
   if (away) {
     if (data?.parts.basket) carryBasket(rig, data.parts);
     else if (prop) prop.visible = false;

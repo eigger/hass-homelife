@@ -17,6 +17,7 @@ import { animatePhotoFrame, animatePlayTent } from "./camp-photo.js";
 import { animateJangdok } from "./jangdok.js";
 import { animateUpkeep } from "./upkeep.js";
 import { choreTime, feedLevel } from "./chore-motion.js";
+import { cleaningTool } from "./floor-care.js";
 import { tickBoard } from "./board-game.js";
 import { POSES, beatAt, poseKeyOf } from "./pose-table.js";
 
@@ -259,7 +260,11 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
     if (motion && (active === "piano" || active === "guitar") && resident.currentRoomId) {
       (musicRooms ??= new Set()).add(resident.currentRoomId);
     }
-    if (data.tool) for (const part of data.tool) part.visible = !active || (active === "return_tool" && !resident.walk);
+    if (data.tool) {
+      const tool = cleaningTool(renderer.spacesById?.get(entry.roomId)?.kind);
+      const hung = !active || (active === "return_tool" && !resident.walk);
+      for (const part of data.tool) part.visible = hung && part.name === tool;
+    }
     if (data.linen) {
       // Clay people lift it out by hand; then it is in their arms.
       const lifted = active === "collect" ? resident.group?.userData.rig?.prop?.userData : null;

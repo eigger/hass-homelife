@@ -24,6 +24,7 @@ import * as THREE from "../vendor/three.module.min.js";
 import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
 import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
+import { buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
@@ -123,7 +124,7 @@ export function equipWeights(rig) {
   });
 }
 
-export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index }, ctx = null, inPlace = true) {
+export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_stage: coffeeStage, mirror_step: mirrorStep, wash_step: washStep, shower_step: showerStep, furniture_kind: furnitureKind, dol_pick: dolPick, present, memory_recall: recall, seat_index, tool = "vacuum" }, ctx = null, inPlace = true) {
   const rig = group.userData.rig;
   if (!rig || rig.pet || rig.prop) return;
   const prop = new THREE.Group();
@@ -145,7 +146,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   }
   // A resident keeps the same tool across snapshots, even if the route changes.
   const eating = activity === "snack" && rig.spine && rig.hands?.[0] && rig.hands[1] && rig.head?.userData?.contacts?.mouth;
-  if (addChoreParts(rig, prop, activity, id)) {
+  if (addChoreParts(rig, prop, activity, tool)) {
     if (STOOLS[activity] && inPlace && !rig.stool) addStool(rig, STOOLS[activity]);
   } else if (mealKind || (activity === "cook" && furnitureKind === "kitchen_counter")) {
     // At the counter's hob it is the same pan as on the induction stand.
@@ -214,18 +215,11 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
   } else if (activity === "household_shoes") {
     part(new THREE.BoxGeometry(0.045, 0.025, 0.11), "#8b654d", 0, 0, 0);
     part(new THREE.BoxGeometry(0.047, 0.007, 0.112), "#e6d7ba", 0, -0.015, 0);
-  } else if (activity === "sweep" && id.charCodeAt(id.length - 1) % 2) {
-    part(new THREE.BoxGeometry(0.145, 0.034, 0.07), "#344655", 0, 0.017, 0.18);
-    part(new THREE.BoxGeometry(0.14, 0.014, 0.013), "#67e1cc", 0, 0.02, 0.215);
-    part(new THREE.CylinderGeometry(0.012, 0.012, 0.205, 10), "#a3b6c4", 0, 0.108, 0.123, -0.54);
-    part(new THREE.CylinderGeometry(0.038, 0.033, 0.084, 12), "#d85b47", 0, 0.198, 0.079, -0.54);
-    part(new THREE.CylinderGeometry(0.04, 0.04, 0.028, 12), "#384655", 0, 0.239, 0.053, -0.54);
   } else if (activity === "sweep") {
-    part(new THREE.CylinderGeometry(0.009, 0.009, 0.36, 8), "#99572b", 0, 0.198, 0.083, -0.38);
-    part(new THREE.BoxGeometry(0.14, 0.025, 0.035), "#408e87", 0, 0.043, 0.145);
-    for (let i = -3; i <= 3; i++) {
-      part(new THREE.BoxGeometry(0.017, 0.034, 0.029), "#f1c175", i * 0.019, 0.015, 0.145);
-    }
+    const piece = buildTool(tool, tool === "vacuum" ? 0.54 : 0.38);
+    piece.position.z = tool === "vacuum" ? 0.18 : 0.145;
+    prop.userData.tool = tool;
+    prop.add(piece);
   } else if (activity === "drink" || (activity === "coffee" && (coffeeStage ?? "sip") === "sip")) {
     // The cup is carried from the machine to the seat and sipped from.
     const cup = buildCup({ ctx, lid: false, liquid: activity === "drink" ? "#7ac7f2" : "#4a2c17" });
@@ -1001,6 +995,15 @@ export class SceneCharacterMethods {
           if (door) yaw = Math.atan2(door.x - goal.x, door.y - goal.y);
         }
       }
+      // Cleaning on the spot, one turns to where the head has floor in front of it (MOT-13).
+      const tool = cleaningTool(space.kind);
+      const sweeping = member.activity === "sweep" || (held && member.household_step === "clean_floor");
+      let reach = Infinity;
+      if (sweeping && route && !seated) {
+        const facing = sweepFacing(world, space, goal, yaw, tool, room.lamp);
+        yaw = facing.yaw;
+        reach = facing.clear;
+      }
       const finish = route && wantedFurniture ? { furnitureId: wantedFurniture, raised: seated || sleeping || target.y > 0.05 } : null;
       // Climbing on, the walk ends on the floor beside the piece and the rest is the climb.
       if (!route) onto = off = null;
@@ -1041,8 +1044,16 @@ export class SceneCharacterMethods {
       const validMeal = member.meal_kind && (validLeisure || (route && !member.furniture_id && member.activity === "snack"));
       built.mealKind = validMeal ? member.meal_kind : null;
       built.filling = filling && validLeisure;
+      // The tool follows the room. It is only ever changed between two places, never mid-stroke.
+      const carriedOver = built.group.userData.rig;
+      if (carriedOver?.prop?.userData.tool && carriedOver.prop.userData.tool !== tool) {
+        carriedOver.prop.removeFromParent();
+        disposeObjectTree(carriedOver.prop, this.sharedMaterials, this.sharedGeometries);
+        carriedOver.prop = null;
+      }
+      if (carriedOver) carriedOver.sweepReach = reach / built.baseScale;
       if ((!member.shared_step || sharedStep) && (!member.meal_kind || validMeal)) {
-        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : choreMember, this, validLeisure);
+        addChoreProp(built.group, sharedPose ? { ...member, activity: sharedPose } : { ...choreMember, tool }, this, validLeisure);
       }
       // Wiping off the sweat on the mat.
       if (exerciseStep === "rest") addChoreProp(built.group, { ...member, activity: "exercise_rest" }, this);
@@ -1456,8 +1467,16 @@ export class SceneCharacterMethods {
     if (!info.arrivalPose) info.group.rotation.x = info.sleepTilt;
     if (!info.arrivalPose) info.group.position.set(walk.goal.x - cx, info.baseY, walk.goal.y - cz);
     faceWork(info, this);
-    if (walk.cleaning) info.finalRotation = info.group.rotation.y;
-    if (animateMotion && !walk.cleaning) info.arrivalTurning = true;
+    if (walk.cleaning) {
+      // At either end of the strip, turn to the floor that is free.
+      const space = this.spacesById.get(walk.goal.roomId);
+      const tool = cleaningTool(space?.kind);
+      const facing = space && this.routingWorld
+        ? sweepFacing(this.routingWorld, space, walk.goal, info.group.rotation.y, tool, this.routingLamp) : null;
+      info.finalRotation = facing?.yaw ?? info.group.rotation.y;
+      if (rig) rig.sweepReach = (facing?.clear ?? Infinity) / info.baseScale;
+    }
+    if (animateMotion) info.arrivalTurning = true;
     else { info.group.rotation.y = info.finalRotation; info.arrivalTurning = false; }
     if (!info.arrivalPose) applyCharacterMotion(rig, { sitting: info.sitting, sleeping: info.sleeping, activity: info.activity, computerMode: info.computerMode, coffeeStage: info.coffeeStage, filling: info.filling, mirrorStep: info.mirrorStep, washStep: info.washStep, petBedStep: info.petBedStep, catTreeStep: info.catTreeStep, ballStep: info.ballStep, reclined: info.reclined, motion: false, furniture: this._reachFurniture?.(info) ?? null });
     this.updateShowerEffects();

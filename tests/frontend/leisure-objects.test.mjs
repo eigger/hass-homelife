@@ -439,7 +439,7 @@ test("shoe returns to its model position and unrelated furniture skips resident 
 
 test("the tool returns on arrival and the rack clears when folding or interrupted", () => {
   const resident = { householdId: "stand", householdStep: "return_tool", walk: {} };
-  const tool = [{}], towels = [{}];
+  const tool = [{ name: "vacuum" }], towels = [{}];
   const renderer = { furnitureGroups: new Map([
     ["stand", { group: { userData: { tool } } }],
     ["rack", { group: { userData: { towels } } }],
