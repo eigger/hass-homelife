@@ -397,7 +397,7 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       rig.root.rotation.z = [0.02, 0.07, 0.14][level] * (step === "recital" ? 1.6 : 1) * Math.sin(t * 2);
     }
   }
-  if (!rig.spine && !sleeping) poseSmallHands(rig, activity, { moving: motion, walking: walking || arriving, time, phase });
+  if (!rig.spine && !sleeping) poseSmallHands(rig, activity, { moving: motion, walking: walking || arriving, time, phase, station });
   // Listening to a housemate's song (ACT-97): the head tilts and keeps time, eyes closed.
   if (rig.listening && !walking && !sleeping && !focused) {
     const beat = motion ? Math.sin((time + phase) * Math.PI) : 0.6;

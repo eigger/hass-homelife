@@ -2,6 +2,7 @@
 // float at the thing itself. The robot's short rigid arms cannot go far, so the thing comes to them.
 import * as THREE from "../vendor/three.module.min.js";
 import { HEAD_FITS } from "./party.js";
+import { DISH_ACTIVITIES, dishPlan, moveMachine, placePlate } from "./dish-motion.js";
 
 const point = new THREE.Vector3(), mid = new THREE.Vector3(), way = new THREE.Vector3();
 // A nub hangs this far below its pivot (projects.js).
@@ -56,8 +57,65 @@ function between(rig) {
 
 const wave = (t, rate) => Math.sin(t * rate);
 
+const target = new THREE.Vector3(), knob = new THREE.Vector3(), front = new THREE.Vector3();
+
+// Moves the whole small body toward what it works on, as far as `hold` short of it. Writes nothing
+// back to the plan: the shift is undone before the next one (characters.js reads `rig.workShift`).
+export function shiftBody(rig, x, z) {
+  const was = rig.workShift ??= { x: 0, z: 0 };
+  rig.root.position.x += x - was.x;
+  rig.root.position.z += z - was.z;
+  was.x = x;
+  was.z = z;
+}
+
+// The dishwasher for the small ones: the door opens, they come up to it with a plate in their hands.
+function dishwasher(rig, machine, unloading, t, round) {
+  const robot = Boolean(rig.handReach);
+  const { parts } = rig.prop.userData;
+  const plan = dishPlan(t, unloading, round);
+  shiftBody(rig, 0, 0);
+  rig.root.updateWorldMatrix(true, false);
+  moveMachine(machine, plan);
+  parts.crate.visible = true;
+  parts.plate.visible = plan.holding;
+  if (plan.u >= 0) placePlate(rig, parts.plate, machine, plan);
+  // What the hands are on now.
+  let weight = 0;
+  target.set(0, 0.17, 0.1);
+  if (plan.u >= 0) {
+    target.copy(parts.plate.position);
+    weight = plan.busy;
+  }
+  for (const [name, at, part] of [["handle", machine.handle, machine.door], ["rim", machine.rim, machine.rack], ["press", machine.button, machine.model]]) {
+    if (plan[name] <= weight) continue;
+    part.updateWorldMatrix(true, false);
+    rig.root.worldToLocal(part.localToWorld(target.fromArray(at)));
+    weight = Math.min(1, plan[name]);
+  }
+  // Up to it, stopping short by the reach of the hands.
+  const distance = Math.hypot(target.x, target.z), hold = robot ? 0.12 : 0.17;
+  const step = Math.max(0, distance - hold) * weight;
+  front.set(target.x / (distance || 1) * step, 0, target.z / (distance || 1) * step);
+  knob.copy(target).sub(front);
+  front.multiplyScalar(rig.root.scale.x).applyQuaternion(rig.root.quaternion);
+  shiftBody(rig, front.x, front.z);
+  // The plate and the crate stay where they are in the room while the body moves to them.
+  way.copy(front).applyQuaternion(rig.root.quaternion.clone().invert()).divideScalar(rig.root.scale.x);
+  rig.prop.position.set(-way.x, 0, -way.z);
+  rig.prop.rotation.set(0, 0, 0);
+  if (plan.u >= 0) knob.copy(parts.plate.position).add(rig.prop.position);
+  if (robot) {
+    for (let i = 0; i < 2; i++) aim(rig, i, knob.x * weight + (i ? 0.06 : -0.06), 0.17 + (knob.y - 0.17) * weight, 0.09 + (knob.z - 0.09) * weight);
+  } else {
+    const hands = nubs(rig);
+    hands.forEach((hand, i) => place(hand, point.set((i ? 0.12 : -0.12) * (1 - weight) + (knob.x + (i ? 0.055 : -0.055)) * weight,
+      0.12 * (1 - weight) + knob.y * weight, 0.1 * (1 - weight) + knob.z * weight)));
+  }
+}
+
 // Returns false when there is nothing to hold.
-export function poseSmallHands(rig, activity, { moving = false, walking = false, time = 0, phase = 0 } = {}) {
+export function poseSmallHands(rig, activity, { moving = false, walking = false, time = 0, phase = 0, station = null } = {}) {
   for (const hand of rig.nubs ?? []) hand.visible = false;
   if (rig.spine || !rig.root) return false;
   const robot = Boolean(rig.handReach), mori = Boolean(rig.trunk);
@@ -74,6 +132,15 @@ export function poseSmallHands(rig, activity, { moving = false, walking = false,
     prop.rotation.set(0, 0, 0);
     return true;
   }
+  const machine = DISH_ACTIVITIES.has(activity) && prop?.userData.parts?.crate ? station?.userData?.contacts?.dishes : null;
+  if (prop?.userData.parts?.crate) prop.visible = !walking;
+  if (machine && !walking && !machine.load.visible) {
+    station.userData.working = true;
+    const clock = moving ? time + phase * 1.913 : 2.3;
+    dishwasher(rig, machine, prop.userData.unloading, ((clock % 6) + 6) % 6, moving ? Math.floor(clock / 6) % 2 : 0);
+    return true;
+  }
+  if (rig.workShift) shiftBody(rig, 0, 0);
   if (robot) {
     if (!prop?.visible) return false;
     if (activity === "wash_dishes") {

@@ -23,7 +23,7 @@ import { syncPlushes } from "./plush.js";
 import * as THREE from "../vendor/three.module.min.js";
 import { detachStep, dropStep, setStep, stepFoot, stepOff, workSpot } from "./work-stations.js";
 import { addStool, equipArtist, equipPlayer, syncDisplays, syncProjects } from "./projects.js";
-import { addChoreParts, STOOLS, choreProgress, resumeChore } from "./chore-props.js";
+import { addChoreParts, STOOLS, choreProgress, resumeChore, addCrate } from "./chore-props.js";
 import { addBreath, addTongue } from "./social-motion.js";
 import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
@@ -39,6 +39,7 @@ import { buildCharacterModel } from "./character-models.js";
 import { attachProp, heightIn } from "./character-rig.js";
 import { disposeObjectTree, wallCellOf, withEventProps } from "./shared.js";
 import { buildCup } from "./cup.js";
+import { DISH_ACTIVITIES } from "./dish-motion.js";
 import { CHASE_REACH, updateBallEffects } from "./pet-ball.js";
 import { wandSpots } from "./cat-play.js";
 import { robotBodyPose, sideSpots } from "./robot-vacuum.js";
@@ -269,6 +270,19 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.CylinderGeometry(0.043, 0.052, 0.09, 16), "#45b8ab", 0, 0, 0);
     part(new THREE.CylinderGeometry(0.012, 0.017, 0.12, 8), "#45b8ab", 0, 0.015, 0.083, 1.12);
     part(new THREE.TorusGeometry(0.036, 0.008, 6, 16), "#ffd76e", 0, 0.05, 0);
+  } else if (DISH_ACTIVITIES.has(activity) && !rig.spine) {
+    // Mori and the robot put plates into the machine too (dish-motion.js).
+    prop.userData.parts = {};
+    for (const name of ["plate", "crate"]) prop.add(prop.userData.parts[name] = new THREE.Group());
+    const put = (name) => (geometry, color, x = 0, y = 0, z = 0) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+      mesh.position.set(x, y, z);
+      prop.userData.parts[name].add(mesh);
+      return mesh;
+    };
+    put("plate")(new THREE.CylinderGeometry(0.048, 0.036, 0.008, 18), "#f4efe6");
+    addCrate(put("crate"));
+    prop.userData.unloading = activity === "unload_dishes";
   } else if (["wash_dishes", "unload_dishes", "load_dishwasher"].includes(activity)) {
     part(new THREE.CylinderGeometry(0.077, 0.055, 0.018, 18), "#eefaff", 0, 0, 0, 0.8);
     const sponge = part(new THREE.BoxGeometry(0.058, 0.03, 0.038), "#ffcd50", 0, 0.025, 0.02);
@@ -585,8 +599,8 @@ export class SceneCharacterMethods {
       const chore = existing ? choreProgress(existing) : previousResidents.get(change.id)?.chore;
       const oldPosition = existing ? {
         // A cat at play is a little off its place (cat-play.js); it sets off from the place.
-        x: existing.group.position.x - (existing.playShift?.x ?? 0) - (existing.chaseShift?.x ?? 0) + cx,
-        y: existing.group.position.z - (existing.playShift?.z ?? 0) - (existing.chaseShift?.z ?? 0) + cz,
+        x: existing.group.position.x - (existing.playShift?.x ?? 0) - (existing.chaseShift?.x ?? 0) - (existing.group.userData.rig?.workShift?.x ?? 0) + cx,
+        y: existing.group.position.z - (existing.playShift?.z ?? 0) - (existing.chaseShift?.z ?? 0) - (existing.group.userData.rig?.workShift?.z ?? 0) + cz,
         roomId: existing.currentRoomId, furnitureId: onFurniture(existing),
       } : previousResidents.get(change.id);
       if (change.kind === "remove") {
@@ -727,7 +741,8 @@ export class SceneCharacterMethods {
           .find((point) => residentRoute(world, from, point, { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp })) ?? null;
         if (bodySpot) robotBody = pot;
       }
-      const anchor = usesFurniturePose ? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
+      const atDishes = DISH_ACTIVITIES.has(member.activity) && furniture?.kind === "dishwasher" ? model?.userData?.sideAnchor : null;
+      const anchor = usesFurniturePose ? atDishes ?? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;

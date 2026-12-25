@@ -11,7 +11,7 @@ import { createResourcePool } from "../../custom_components/homelife/frontend/sc
 const FRAME = 1 / 30;
 const spaces = [{ id: "a", x: 0, y: 0, width: 4, height: 4 }, { id: "b", x: 4, y: 0, width: 4, height: 4 }];
 // The sizes a newly placed piece has (apartment.py).
-const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10] };
+const SIZES = { turntable: [12, 10], alarm_clock: [8, 8], umbrella_stand: [10, 10], humidifier: [12, 12], coffee_machine: [16, 14], washer: [22, 22], wardrobe: [18, 12], plant: [16, 16], tea_table: [34, 26], headphone_stand: [10, 10], dishwasher: [20, 20] };
 
 // The server stands users south of the piece.
 function use(kind, member, rotation = 0) {
@@ -165,5 +165,47 @@ test("headphones are fitted round the head and its hair", () => {
     const band = prop.children[0];
     const crown = band.geometry.parameters.radius * band.scale.y;
     assert.ok(crown >= fit.top && crown <= fit.top * (fit.bulge ?? 1) + 0.01, `${kind}: band ${crown.toFixed(3)} over ${fit.top.toFixed(3)}`);
+  }
+});
+
+// How deep any point of a visible plate is inside the door's panel.
+function inDoor(scene) {
+  const { door } = scene.piece.userData.contacts.dishes;
+  const plates = [];
+  scene.piece.traverseVisible((node) => { if (node.isMesh && node.geometry.parameters?.radiusTop > 0.07) plates.push(node); });
+  scene.rig.prop.traverseVisible((node) => { if (node.isMesh && node.geometry.parameters?.radiusTop === 0.048) plates.push(node); });
+  const point = new THREE.Vector3();
+  let worst = 0;
+  for (const plate of plates) {
+    const positions = plate.geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) {
+      door.worldToLocal(plate.localToWorld(point.fromBufferAttribute(positions, i)));
+      // The panel is 0.46 wide, 0.24 high and 0.02 thick, standing on its hinge.
+      worst = Math.max(worst, Math.min(0.23 - Math.abs(point.x), point.y, 0.24 - point.y, 0.01 - Math.abs(point.z)));
+    }
+  }
+  return worst;
+}
+
+test("the dishwasher's door opens for everyone and no plate passes through it", () => {
+  for (const kind of ["person_casual", "mori", "robot"]) {
+    for (const activity of ["load_dishwasher", "unload_dishes"]) {
+      for (const rotation of [0, 90]) {
+        const scene = use("dishwasher", { kind, activity }, rotation);
+        const { door } = scene.piece.userData.contacts.dishes;
+        let widest = 0, deepest = 0, shut = Infinity;
+        cycle(scene, () => {
+          widest = Math.max(widest, door.rotation.x);
+          shut = Math.min(shut, door.rotation.x);
+          deepest = Math.max(deepest, inDoor(scene));
+        });
+        const name = `${kind} ${activity} at ${rotation}`;
+        assert.ok(widest > 1.5 && shut < 0.05, `${name}: the door ran ${shut.toFixed(2)} to ${widest.toFixed(2)}`);
+        assert.ok(deepest < 0.002, `${name}: a plate is ${deepest.toFixed(3)} into the door`);
+        // Beside the open door, not where it folds down.
+        const aside = scene.piece.worldToLocal(scene.info.group.position.clone());
+        assert.ok(aside.x > 0.25, `${name}: stands at ${aside.x.toFixed(2)} across the machine`);
+      }
+    }
   }
 });

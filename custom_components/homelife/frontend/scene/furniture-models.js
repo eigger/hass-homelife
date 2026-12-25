@@ -1544,7 +1544,7 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
   for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.3, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
   for (let i = -2; i <= 2; i++) ctx._addBox(rack, 0.006, 0.03, 0.14, i * 0.066, 0.015, 0, ctx.kit.matMetalDark, false, false);
   // On the side of the right hand; the left one keeps the pile over the other half.
-  const slots = [-0.128, -0.09, -0.052, -0.014].map((x) => [x, 0.085, 0]);
+  const slots = [0.14, 0.121, 0.102, 0.083].map((x) => [x, 0.085, 0]);
   const plates = slots.map((at) => {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.012, 18), ctx._stdMat("#f4efe6", 0.4));
     plate.rotation.z = Math.PI / 2;
@@ -1553,6 +1553,8 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     rack.add(plate);
     return plate;
   });
+  // The start button beside the lamp, above the door.
+  ctx._addBox(g, 0.05, 0.026, 0.01, 0.19, 0.47, 0.232, ctx.kit.matMetalDark);
   // The plates behind the window: a rack of upright discs.
   const load = new THREE.Group();
   load.visible = false;
@@ -1568,9 +1570,11 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     liveTarget: { kind: "appliance", ledMat, glassMat, load },
     height: 0.62,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
+    // Plates are handled from beside the open door, not from where it folds down (MOT-11).
+    sideAnchor: { x: 0.34, y: 0, z: 0.39, yaw: -2 },
     contacts: {
       glass: [0, 0.275, 0.25],
-      dishes: { model: g, door, rack, plates, slots, load, handle: [-0.12, 0.214, 0.034], rim: [-0.12, 0.045, 0.075], in: RACK_IN, out: 0.39 },
+      dishes: { model: g, door, rack, plates, slots, load, handle: [0.12, 0.214, 0.034], rim: [0.12, 0.045, 0.075], button: [0.19, 0.47, 0.243], in: RACK_IN, out: 0.39 },
     },
   };
 }

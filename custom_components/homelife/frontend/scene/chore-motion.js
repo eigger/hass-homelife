@@ -7,6 +7,7 @@ import { attachProp } from "./character-rig.js";
 import { handAt, hold, holdBoth, inRoot, lookAt, on, reach, restHand, self, squint, stepTo } from "./chore-hands.js";
 import { CHORES } from "./chore-props.js";
 import { HOME_STILL, carryBundle, poseHome } from "./home-motion.js";
+import { poseDishes } from "./dish-motion.js";
 import { pulse, ramp } from "./work-motion.js";
 
 const CYCLE = 6;
@@ -208,77 +209,22 @@ function unload(rig, t, { parts, heap }, washer, again) {
   lookAt(rig, b.copy(drum).lerp(parts.basket.position, down), 0.8);
 }
 
-const upright = new THREE.Quaternion(), flat = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
-// When each plate is reached for, and how long until it is lifted and let go.
-const MOVES = [1.55, 2.75], GRAB = 0.42, DROP = 0.86;
-// Four plates go in, or come out, over two rounds: two while the door is open. The left hand holds
-// the pile, the right one does the rest. A running machine stays shut: the plates are polished.
-function dishes(rig, t, { parts, pile, unloading }, machine, round, moving) {
+// Two plates go in, or come out, each round (dish-motion.js). Without room beside the machine, or
+// while it runs and stays shut, the plates are polished.
+function dishes(rig, t, data, machine, round, moving) {
   if (machine?.load.visible) machine = null;
   if (machine) {
     inRoot(rig, machine.model, [0, 0.27, machine.out], from);
     if (Math.hypot(from.x, from.z) > 0.32) machine = null;
   }
-  if (!machine) return polish(rig, t, parts, pile, moving);
-  const open = pulse(t, 0.35, 0.95, 4.8, 5.4), slide = pulse(t, 1.05, 1.45, 4.2, 4.6);
-  // Half a step back for the door, and forward again to reach the handle.
-  stepTo(rig, from, mix(0.06, 0.13, pulse(t, 0.3, 0.8, 5, 5.5)), 0.17, 0.1);
-  machine.door.rotation.x = open * Math.PI / 2;
-  machine.rack.visible = open > 0.02;
-  machine.rack.position.z = mix(machine.in, machine.out, slide);
-  const held = MOVES.filter((start) => t - start >= GRAB).length, put = MOVES.filter((start) => t - start >= DROP).length;
-  const before = round * 2;
-  const inRack = unloading ? 4 - before - held : before + put, onPile = unloading ? before + put : 4 - before - held;
-  machine.plates.forEach((plate, i) => { plate.visible = i < inRack; });
-  pile.forEach((plate, i) => { plate.visible = i < onPile; });
-  // A new pile comes in, and a full one goes, while the door is shut.
-  const fresh = round === 0 && !unloading ? ramp(t, 0, 0.3) : 1, gone = round === 1 && unloading ? 1 - ramp(t, 5.65, 5.95) : 1;
-  parts.pile.scale.setScalar(moving ? Math.max(0.01, fresh * gone) : 1);
-  const pull = pulse(t, 0, 0.32, 0.85, 1.15), push = pulse(t, 4.5, 4.82, 5.4, 5.85);
-  const rim = pulse(t, 0.85, 1.15, 1.45, 1.8) + pulse(t, 3.8, 4.18, 4.55, 4.85);
-  let u = -1, slot = 0, move = 0;
-  MOVES.forEach((start, i) => {
-    if (t < start || t >= start + 1.2) return;
-    u = t - start;
-    slot = unloading ? 3 - before - i : before + i;
-    move = ramp(u, GRAB, DROP);
-  });
-  const atRack = u < 0 ? 0 : unloading ? pulse(u, 0, GRAB, GRAB, DROP) : pulse(u, GRAB, DROP, DROP, 1.2);
-  const atPile = u < 0 ? 0 : unloading ? pulse(u, GRAB, DROP, DROP, 1.2) : pulse(u, 0, GRAB, GRAB, DROP);
-  // The door goes down low, so the body follows the handle.
-  const low = (pull + push) * open;
-  rig.spine.rotation.set(0.1 + 0.4 * low + 0.42 * rim + 0.42 * atRack + 0.1 * atPile, -0.15 * low - 0.2 * atRack - 0.45 * atPile, 0);
-  parts.pile.rotation.x = 0;
-  self(rig, -0.08 + 0.03 * atPile, 0.195 + 0.008 * atPile, 0.1, parts.pile.position);
-  hold(rig, 0, parts.pile, parts.pile.userData.contacts.grip);
-  const { plate } = parts;
-  plate.visible = u >= GRAB && u < DROP;
-  restHand(rig, 1, goal);
-  goal.lerp(inRoot(rig, machine.door, machine.handle, b), pull + push);
-  goal.lerp(inRoot(rig, machine.rack, machine.rim, b), rim);
-  // Past the front of the shoulder, so that the elbow never folds shut.
-  goal.z += 0.02 * Math.sin(Math.PI * Math.min(1, pull + push + rim)) ** 2;
-  if (u >= 0) {
-    const reached = u < GRAB ? ramp(u, 0, GRAB) : 1 - ramp(u, DROP, 1.2), along = unloading ? 1 - move : move;
-    // Flat on the pile, standing across the rack.
-    rig.root.getWorldQuaternion(upright).invert().multiply(machine.rack.getWorldQuaternion(flat)).multiply(tilt);
-    plate.quaternion.identity().slerp(upright, along);
-    plate.position.copy(parts.pile.position);
-    plate.position.y += 0.009 * (unloading ? onPile : u < GRAB ? onPile - 1 : onPile);
-    plate.position.lerp(inRoot(rig, machine.rack, machine.slots[slot], b), along);
-    // Around the front of the body, under the chin.
-    plate.position.y += 0.012 * Math.sin(Math.PI * along);
-    plate.position.z += 0.02 * Math.sin(Math.PI * along);
-    if (plate.visible) hold(rig, 1, plate, plate.userData.contacts.grip);
-    else reach(rig, 1, goal.lerp(on(plate, plate.userData.contacts.grip, a), reached));
-  } else reach(rig, 1, goal);
-  lookAt(rig, b.copy(from).lerp(parts.pile.position, atPile), 0.85);
+  if (!machine) return polish(rig, t, data.parts, data.pile, moving);
+  poseDishes(rig, t, data, machine, round);
 }
 
 function polish(rig, t, parts, pile, moving) {
   pile.forEach((plate, i) => { plate.visible = i < 1; });
-  parts.plate.visible = false;
-  parts.pile.scale.setScalar(1);
+  parts.plate.visible = parts.crate.visible = false;
+  parts.pile.visible = true;
   const rub = moving ? pulse(t, 0.2, 0.7, 3.8, 4.2) : 1, check = pulse(t, 4, 4.5, 5.3, 5.8);
   rig.spine.rotation.set(0.12 - 0.08 * check, -0.12, 0);
   self(rig, -0.035, 0.19 + 0.02 * check, 0.108, parts.pile.position);

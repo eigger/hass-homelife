@@ -52,7 +52,8 @@ function working(activity, { id = "p2", kind = "person_casual" } = {}) {
   if (furniture) {
     station = ctx._buildFurnitureItem(ctx.houseRoot, furniture, 0, 0, w, d, true, false);
     ctx.furnitureGroups.set("item", { group: station });
-    const at = station.userData.residentAnchor ?? { x: 0, z: 0.48, yaw: Math.PI };
+    // Plates are handled from beside the dishwasher's door (characters.js).
+    const at = station.userData.sideAnchor ?? station.userData.residentAnchor ?? { x: 0, z: 0.48, yaw: Math.PI };
     group.position.set(at.x * station.scale.x, 0, at.z * station.scale.z);
     group.rotation.y = at.yaw;
   }
@@ -88,8 +89,8 @@ const GRIPS = {
   household_feed_fish: [[0, "can", (c) => c.grip, 0, 6]],
   household_paint: [[0, "palette", (c) => c.grip, 0, 6], [1, "brush", (c) => c.grip, 0, 6]],
   exercise_rest: [[1, "towel", (c) => c.grip, 0, 6]],
-  load_dishwasher: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
-  unload_dishes: [[0, "pile", (c) => c.grip, 0.4, 4.4], [1, "plate", (c) => c.grip, 2, 2.4], [1, "plate", (c) => c.grip, 3.2, 3.6]],
+  load_dishwasher: [[0, "plate", () => [0, 0, -0.046], 1.9, 2.4], [1, "plate", () => [0, 0, 0.046], 3.3, 3.75]],
+  unload_dishes: [[0, "plate", () => [0, 0, -0.046], 1.9, 2.4], [1, "plate", () => [0, 0, 0.046], 3.3, 3.75]],
   unload_laundry: [[1, "first", (c) => c.grip, 1.4, 2], [1, "second", (c) => c.grip, 3.15, 3.75]],
   check_mail: [[1, "letter", (c) => c.grips[1], 1.85, 6], [0, "letter", (c) => c.grips[0], 2.95, 4]],
   check_batteries: [[1, "cell", (c) => c.grip, 1.7, 4]],
@@ -218,17 +219,17 @@ test("plates go into the dishwasher and out of it one by one, over an open door"
     const { ctx, rig, contacts, parts, data, show } = working(activity);
     const { door, rack, rim, handle, plates, slots } = contacts.dishes;
     const inRack = () => plates.filter((plate) => plate.visible).length;
-    const onPile = () => data.pile.filter((plate) => plate.visible).length;
     const seen = [];
     let worst = 0;
     show(0);
     for (const time of steps(0.05, 11.95, 0.05)) {
       show(time);
       seen.push(inRack());
-      assert.equal(inRack() + onPile() + (parts.plate.visible ? 1 : 0), 4, `${activity}: four plates at ${time.toFixed(2)}`);
+      // No pile in the hand any more: the crate's walls hide what waits there (MOT-11).
+      assert.ok(!parts.pile.visible && parts.crate.visible, `${activity}: the crate at ${time.toFixed(2)}`);
       if (parts.plate.visible || rack.position.z > contacts.dishes.in + 0.01) assert.ok(door.rotation.x > 1.4, `${activity}: open at ${time.toFixed(2)}`);
       // Where the hand lets go of a plate, or takes it, the rack has its place.
-      const t = time % 6, edge = first < last ? [2.4, 3.6] : [1.98, 3.18];
+      const t = time % 6, edge = first < last ? [2.43, 3.78] : [1.92, 3.27];
       if (parts.plate.visible && edge.some((when) => Math.abs(t - when) < 0.03)) {
         worst = Math.max(worst, at(parts.plate).distanceTo(at(rack, slots[inRack()])) / rig.root.scale.y);
       }
@@ -236,9 +237,9 @@ test("plates go into the dishwasher and out of it one by one, over an open door"
     if (process.env.SHOW_GAPS) console.log(activity, "slot", worst.toFixed(4));
     assert.ok(worst < 0.03, `${activity}: plate to slot ${worst}`);
     assert.deepEqual([...new Set(seen)], first < last ? [0, 1, 2, 3, 4] : [4, 3, 2, 1, 0]);
-    show(0.32);
+    show(0.5);
     assert.ok(gap(rig, 1, door, handle) < 0.04, `handle ${gap(rig, 1, door, handle)}`);
-    show(0.85);
+    show(0.9);
     assert.ok(gap(rig, 1, door, handle) < 0.05, `handle down ${gap(rig, 1, door, handle)}`);
     show(1.3);
     assert.ok(gap(rig, 1, rack, rim) < 0.05, `rim ${gap(rig, 1, rack, rim)}`);
