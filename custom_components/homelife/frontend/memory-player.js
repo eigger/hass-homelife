@@ -73,6 +73,7 @@ export class MemoryPlayer {
     this.describe(card);
     if (!this.createStage()) {
       this.say(view.copy.replayNoGraphics);
+      this.find(".replay-again").disabled = true;
       return;
     }
     await this.assetsReady();
