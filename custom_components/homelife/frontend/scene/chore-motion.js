@@ -102,18 +102,26 @@ function carryBasket(rig, parts) {
   for (let hand = 0; hand < 2; hand++) reach(rig, hand, on(parts.basket, parts.basket.userData.contacts.rims[hand], a));
 }
 
+// The basket stands on the floor beside where one works, and stays there however the body shifts
+// to and from the machine (MOT-11): beside the step that stepTo takes to `point` when at rest.
+function setDown(basket, point, gap, limit, back = 0) {
+  const distance = Math.hypot(point.x, point.z) || 1;
+  const step = Math.max(-back, Math.min(limit, distance - gap)) / distance;
+  basket.position.set(BASKET[0] + point.x * step, BASKET[1], BASKET[2] + point.z * step);
+}
+
 const DRUM = new THREE.Vector3(0, 0.2, 0.23);
 function load(rig, t, { parts }, washer) {
   const drum = washer ? inRoot(rig, washer.model, washer.drum, from) : from.copy(DRUM);
   // Half a step back while the door swings past.
   const swing = washer ? pulse(t, 0.2, 0.5, 0.65, 1) + pulse(t, 4.5, 4.9, 5.05, 5.4) : 0;
   stepTo(rig, drum, 0.135 + 0.1 * swing, 0.17, 0.08);
+  setDown(parts.basket, drum, 0.135, 0.17, 0.08);
   // Beside the machine without a seat: sort the basket instead of opening a door out of reach.
   if (Math.hypot(drum.x - rig.pelvis.position.x, drum.z - rig.pelvis.position.z) > 0.25) {
     washer = null;
     drum.copy(DRUM).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   }
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   const pull = pulse(t, 0, 0.27, 0.32, 0.74), push = pulse(t, 4.35, 4.75, 5.3, 5.7), open = pulse(t, 0.25, 0.85, 4.7, 5.35);
   if (washer) {
     washer.door.rotation.y = 1.85 * open;
@@ -158,11 +166,11 @@ function unload(rig, t, { parts, heap }, washer, again) {
   const drum = washer ? inRoot(rig, washer.model, washer.drum, from) : from.copy(DRUM);
   const swing = washer ? pulse(t, 0.2, 0.5, 0.65, 1) + pulse(t, 4.5, 4.9, 5.05, 5.4) : 0;
   stepTo(rig, drum, 0.135 + 0.1 * swing, 0.17, 0.08);
+  setDown(parts.basket, drum, 0.135, 0.17, 0.08);
   if (Math.hypot(drum.x - rig.pelvis.position.x, drum.z - rig.pelvis.position.z) > 0.25) {
     washer = null;
     drum.copy(DRUM).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   }
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
   const pull = pulse(t, 0, 0.27, 0.32, 0.74), push = pulse(t, 4.35, 4.75, 5.3, 5.7), open = pulse(t, 0.25, 0.85, 4.7, 5.35);
   const taken = (t > 1.35 ? 1 : 0) + (t > 3.1 ? 1 : 0), dropped = (t > 2.15 ? 1 : 0) + (t > 3.9 ? 1 : 0);
   if (washer) {
@@ -322,7 +330,8 @@ function hang(rig, t, { parts }, rack, moving) {
   // Walk along the bar from the last cloth to the next place.
   if (moving && rack?.index) bar.lerp(inRoot(rig, rack.model, rack.slots[(rack.index - 1) % 3], b), 1 - ramp(t, 0, 0.7));
   stepTo(rig, bar, 0.09, 0.205);
-  parts.basket.position.fromArray(BASKET).add(b.set(rig.pelvis.position.x, 0, rig.pelvis.position.z));
+  // Set down once, before the middle of the bar, so that walking along it leaves the basket there.
+  setDown(parts.basket, rack ? inRoot(rig, rack.model, rack.slots[1], a) : bar, 0.09, 0.205);
   const pick = pulse(t, 0, 0.45, 0.6, 1.15), up = ramp(t, 2.7, 3.6), away = ramp(t, 5, 5.7);
   const shake = pulse(t, 1.35, 1.6, 2.3, 2.6) * Math.sin((t - 1.35) * 13);
   rig.spine.rotation.set(0.06 + 0.26 * pick + 0.22 * up * (1 - away), 0.25 * pick, 0);
