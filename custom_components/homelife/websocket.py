@@ -43,6 +43,7 @@ from .const import (
     WorldPreset,
 )
 from .controls import SCHEMAS as CONTROL_SCHEMAS
+from .memory_book import SCENE_CARDS
 from .room import RoomRuntime, async_add_subscriber
 from .websocket_validators import strict_float, strict_int
 
@@ -1173,6 +1174,19 @@ async def websocket_reset_world(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/memory_scene",
+        vol.Required("card"): vol.In(tuple(sorted(SCENE_CARDS))),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_memory_scene(hass, connection, msg) -> None:
+    """Read the kept scene of one card of the memory book; nothing is changed."""
+    connection.send_result(msg["id"], _runtime(hass).memory_book.scene(msg["card"]))
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the HomeLife WebSocket commands."""
@@ -1234,5 +1248,6 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_dismiss_notice,
         websocket_away_summary,
         websocket_reset_world,
+        websocket_memory_scene,
     ):
         websocket_api.async_register_command(hass, handler)

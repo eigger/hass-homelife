@@ -8984,3 +8984,67 @@ test("card controls on touch: the tap that opens a confirmation cannot answer it
     server.close();
   }
 });
+
+test("the memory book has its own tab with cards, rewards and the wallpapers they open", async () => {
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  try {
+    for (const ko of [false, true]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+      await page.goto(`http://127.0.0.1:${server.address().port}/${ko ? "?ko" : ""}`);
+      const panel = page.locator("homelife-panel");
+      await panel.locator('[data-diorama-action="journal"]').click();
+      await page.evaluate(() => {
+        window.fixture.state.unlocks = ["blush"];
+        window.fixture.state.memory_book = {
+          rewards: { blush: 5, lavender: 12, gold: 20 },
+          cards: {
+            kimjang: { count: 2, first: 1700000000, last: 1731000000, scene: true,
+              who: [{ id: "mori", name: "Mori" }, { id: "cat1", name: "<b>Nabi</b>" }] },
+          },
+        };
+        window.fixture.publish();
+      });
+      const drawer = panel.locator(".diorama-journal-drawer");
+      const journalTab = drawer.getByRole("tab", { name: ko ? "일지" : "Journal" });
+      const bookTab = drawer.getByRole("tab", { name: ko ? "추억 도감" : "Memory book" });
+      const book = drawer.locator("#journal-panel-book");
+      assert.equal(await journalTab.getAttribute("aria-selected"), "true");
+      assert.equal(await book.isHidden(), true);
+      assert.equal(await drawer.locator(".album-photos").count(), 1);
+
+      // The arrow keys move between the two tabs and take the focus along.
+      await journalTab.focus();
+      await page.keyboard.press("ArrowRight");
+      await book.waitFor();
+      assert.equal(await bookTab.getAttribute("aria-selected"), "true");
+      assert.equal(await bookTab.evaluate((tab) => tab.getRootNode().activeElement === tab), true);
+      assert.equal(await drawer.locator(".journal-list").isHidden(), true);
+
+      assert.equal(await book.locator(".book-card").count(), 44);
+      assert.equal(await book.locator(".book-card.unseen").count(), 43);
+      assert.match(await book.locator(".book-progress").textContent(), /1.*44|44.*1/);
+      const seen = book.locator('[data-card="kimjang"]');
+      assert.match(await seen.textContent(), ko ? /김장.*함께: 모리, <b>Nabi<\/b>/ : /Kimjang.*With Mori, <b>Nabi<\/b>/);
+      assert.equal(await seen.locator("b").count(), 0);
+      const hidden = book.locator('[data-card="fireplace"]');
+      assert.match(await hidden.textContent(), ko ? /벽난로가 필요해요/ : /with a fireplace/);
+      assert.doesNotMatch(await hidden.textContent(), ko ? /불멍/ : /By the fire/);
+      assert.match(await book.locator(".book-rewards").textContent(), ko ? /분홍빛.*획득.*1\/12/ : /Blush.*Earned.*1\/12/);
+      // Nothing spills out sideways on a phone.
+      assert.equal(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+
+      await journalTab.click();
+      assert.equal(await book.isHidden(), true);
+      assert.equal(await drawer.locator(".journal-list").count(), 1);
+      await drawer.locator(".journal-close").click();
+      await page.evaluate(() => { const d = document.querySelector("homelife-panel").diorama; d.setEditing(true); d.selectRoom("home"); d.refresh(); });
+      const wallpapers = await panel.locator('.room-finish-form select[name="wallpaper"] option').evaluateAll((all) => all.map((option) => option.value));
+      assert.ok(wallpapers.includes("blush") && !wallpapers.includes("gold"), wallpapers.join());
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

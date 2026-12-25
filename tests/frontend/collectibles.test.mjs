@@ -1,17 +1,46 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { WALL_COLORS } from "../../custom_components/homelife/frontend/interior-finishes.js";
+import { CARD_COUNT, CARD_GROUPS } from "../../custom_components/homelife/frontend/memory-cards.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 import { dioramaLayout } from "../../custom_components/homelife/frontend/diorama.js";
 
-test("collection rewards have distinct visible finishes and localized goals", () => {
+const cards = CARD_GROUPS.flatMap((group) => group.cards.map(([id]) => id));
+
+test("collection rewards have distinct visible finishes and localized names", () => {
   const finishes = ["blush", "lavender", "gold"];
   assert.equal(new Set(finishes.map((finish) => WALL_COLORS[finish])).size, 3);
   for (const language of ["en", "ko"]) {
-    for (const finish of finishes) {
-      assert.ok(messages[language][`goal_${finish}`]);
-      assert.ok(messages[language][`finish_${finish}`]);
-    }
+    for (const finish of finishes) assert.ok(messages[language][`finish_${finish}`]);
   }
-  assert.match(dioramaLayout, /collection-goals/);
+});
+
+test("every card of the memory book has a name and a hint in both languages", () => {
+  assert.equal(new Set(cards).size, CARD_COUNT);
+  for (const language of ["en", "ko"]) {
+    for (const card of cards) {
+      assert.ok(messages[language][`card_${card}`], `${language} ${card}`);
+      assert.ok(messages[language][`cardHint_${card}`], `${language} ${card}`);
+    }
+    for (const group of CARD_GROUPS) assert.ok(messages[language][`bookGroup_${group.id}`]);
+    assert.equal(messages[language].collectionTitle, undefined);
+  }
+});
+
+test("the journal has a tab for the memory book in place of the challenges", () => {
+  assert.match(dioramaLayout, /role="tablist"/);
+  assert.match(dioramaLayout, /id="journal-panel-book"/);
+  assert.doesNotMatch(dioramaLayout, /collection-goals/);
+});
+
+test("the screen lists the same cards as the server", () => {
+  const source = readFileSync(new URL("../../custom_components/homelife/memory_book.py", import.meta.url), "utf8");
+  const shared = source.match(/_SHARED = \(([\s\S]*?)\)\n/)[1];
+  const others = source.match(/\} \| \{\n([\s\S]*?)\n\}\n/)[1];
+  const server = [
+    ...[...shared.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]),
+    ...[...others.matchAll(/^ {4}"([a-z_]+)":/gm)].map((match) => match[1]),
+  ];
+  assert.deepEqual([...cards].sort(), server.sort());
 });

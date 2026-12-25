@@ -24,6 +24,7 @@ from .const import (
 from .conversations import Conversations
 from .family import clean_links
 from .household import clean_household
+from .memory_book import MemoryBook
 from .newsletter import Newsletters
 from .outings import FAMILY_PLANS
 from .requests_rules import clean_settings, default_settings
@@ -109,6 +110,7 @@ class StorageMixin:
         self.lamp_position: tuple[int, int] | None = None
         self.lamp_hidden = minimal
         self.newsletters = Newsletters()
+        self.memory_book = MemoryBook()
         self.outing_day: str | None = None
         # Which resident stands for which person, and what was seen since (family.py).
         self.family_links: dict[str, str] = {}
@@ -250,6 +252,13 @@ class StorageMixin:
                 saved.get("saved_at"),
                 self.apartment.works,
             )
+        names = {who: one.name for who, one in self.apartment.residents.items()}
+        book = saved.get("memory_book")
+        if isinstance(book, dict):
+            self.memory_book = MemoryBook.restore(book)
+        else:
+            self.memory_book = MemoryBook()
+            self.memory_book.backfill(self.journal, self.memories, names)
         self._last_ball_plays = {}
         self._throw = None
         self._memory_observations = {}
@@ -267,6 +276,7 @@ class StorageMixin:
             if isinstance(unlocks, list)
             else set()
         )
+        self.unlocks |= self.memory_book.rewards()
         self.request_settings = clean_settings(saved.get("request_settings"))
         self.request_budget = clean_budget(saved.get("request_budget"))
         self._requests_checked_at = None
@@ -340,6 +350,7 @@ class StorageMixin:
             "journal": list(self.journal),
             "memories": list(self.memories),
             "newsletters": self.newsletters.dump(),
+            "memory_book": self.memory_book.dump(),
             "season_marker": self.season_marker,
             "outing_day": self.outing_day,
             "family_links": dict(self.family_links),

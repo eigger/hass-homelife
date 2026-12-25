@@ -1286,9 +1286,30 @@
 .room-area-readings dd { margin: 0; text-align: end; }
 .room-area-sensors-empty { margin: 0; padding: 0 9px 9px; font-size: 12px; color: var(--muted, #c4c4ae); }
 
-.collection { margin: 12px 0; }
-.collection-goals { padding-inline-start: 1.3em; }
-.collection-goals li { margin: 5px 0; }
+.journal-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.journal-tabs button {
+  min-height: 36px;
+  border: 1px solid var(--line, #505743);
+  border-radius: 6px;
+  background: var(--surface, #2c3329);
+  font-size: 12px;
+}
+.journal-tabs button[aria-selected="true"] { border-color: var(--emphasis); color: var(--emphasis); font-weight: 700; }
+.journal-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.journal-panel[hidden] { display: none; }
+.book-progress { display: grid; gap: 4px; font-size: 13px; }
+.book-progress progress { width: 100%; }
+.book-rewards { margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted, #c4c4ae); }
+.book-rewards li.earned { color: var(--emphasis); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book-group h3 { margin: 4px 0 6px; font-size: 12px; color: var(--emphasis); }
+.book-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.book-card { display: grid; align-content: start; justify-items: center; gap: 4px; padding: 8px; border-radius: 8px; background: var(--surface-alt); text-align: center; overflow-wrap: anywhere; }
+.book-art { font-size: 30px; line-height: 1.2; }
+.book-card.unseen { border: 1px dashed var(--line, #505743); background: none; }
+.book-card.unseen .book-art { filter: brightness(0) invert(0.55); opacity: 0.6; }
+.book-body { display: grid; gap: 2px; font-size: 12px; min-width: 0; }
+.book-body small { color: var(--muted, #c4c4ae); font-size: 11px; }
 
 .asset-progress-bar {
   width: 100%;

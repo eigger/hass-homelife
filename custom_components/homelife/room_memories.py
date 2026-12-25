@@ -74,6 +74,7 @@ class MemoryMixin(SleepDreamMixin):
             and retained.get("last_at") == round(now, 1)
         ):
             self.newsletters.add(episode)
+            self._note_in_book(episode)
         if retained is not None:
             if episode["pinned"] and marker not in member.memory_marks:
                 member.memory_marks.append(marker)

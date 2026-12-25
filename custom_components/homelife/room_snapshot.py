@@ -1432,6 +1432,7 @@ def _shared_event(
         steps = (event.ALONE[phase],)
     else:
         steps = event.STEPS[phase]
+    cast = []
     for n, (member, view) in enumerate(pair):
         item, seat, step = mat, n, steps[n]
         if step == "kimjang_store":
@@ -1470,6 +1471,21 @@ def _shared_event(
             view["dol_pick"] = birthday.pick_of(pair[0][0].id)
         if event is christmas.GIFTS:
             view["present"] = christmas.present_for(member.id)
+        cast.append(
+            {
+                key: view.get(key)
+                for key in (
+                    "id",
+                    "activity",
+                    "furniture_id",
+                    "seat_index",
+                    "x",
+                    "y",
+                    "present",
+                )
+            }
+            | {"step": step}
+        )
         if update_plan:
             member.planned_activity = (
                 "rest" if restful else "shared_meal" if meal else "shared_game"
@@ -1479,6 +1495,11 @@ def _shared_event(
         "pair": tuple(member.id for member, _ in pair),
         "slot": slot,
         "phase": phase,
+        # What each tick showed, for the scene of the memory book.
+        "trail": [
+            tick for tick in (run or {}).get("trail", ()) if tick["phase"] < phase
+        ]
+        + [{"phase": phase, "cast": cast}],
     }
 
 
@@ -1695,6 +1716,7 @@ class SnapshotMixin(YardMixin):
             "journal": list(self.journal),
             "memories": list(self.memories),
             "newsletters": self.newsletters.view(now),
+            "memory_book": self.memory_book.view(),
             "unlocks": sorted(self.unlocks),
             "requests": self._requests_snapshot(),
             "notices": self._notices_snapshot(),
@@ -5847,7 +5869,9 @@ class SnapshotMixin(YardMixin):
                     room_id = (
                         self.apartment.furniture.get(mat) or self.apartment.props[mat]
                     ).room_id
-                    self._finish_event(event, event_key, pair, room_id, now)
+                    self._finish_event(
+                        event, event_key, pair, room_id, now, run["trail"]
+                    )
             checkpoint(decisions, "shared_event", result)
         if update_plan:
             self._event_seen = (slot_base, event, event_key)
