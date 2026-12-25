@@ -18,6 +18,7 @@ export function residentActivityKey(member, renderer = null) {
     if (member.toilet_step === "flush") return "act_toilet_flush";
   }
   if (member?.activity === "read" && member.borrowed_book) return "act_read_borrowed";
+  if (member?.activity === "sweep" && member.in_yard) return "act_sweep_yard";
   // Shoes going on at the door is still getting ready to leave.
   if (["outing_prepare", "outing_away", "outing_return", "family_leave", "family_away", "family_return"].includes(member?.activity)) return `act_${member.activity}`;
   if (member?.activity === "drink" && member.furniture_kind === "water_purifier"
@@ -192,6 +193,7 @@ export function residentThought(member) {
   if (member.daily_talk && ["first_snow", "rain_window", "tropical_night", "first_music", "first_request", "first_interaction"].includes(member.memory_recall)) return `recall_${member.memory_recall}`;
   if (["new", "familiar"].includes(member.daily_talk)) return `daily_talk_${member.daily_talk}`;
   if (member.social_peer_id) return "social";
+  if (member.activity === "sweep" && member.in_yard) return "sweep_yard";
   if (["sweep", "wash_dishes", "water_plant", "laundry", "bathe", "shower", "toilet", "groom"].includes(member.activity)) return member.activity;
   if (APPLIANCE_ACTIVITIES.includes(member.activity)) return member.activity;
   // A calendar glance on a day that lasts all day is a small special-day thought (no event text exists here).

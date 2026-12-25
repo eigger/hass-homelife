@@ -71,11 +71,12 @@ test("towels appear in order during the hang beat and clear when folding starts"
   assert.ok(towels.every(t => !t.visible));
 });
 
-test("pot and pan steam rise during stirring and disappear on hold or while walking", () => {
+test("pan steam rises during stirring and disappears on hold or while walking", () => {
+  // The counter's hob and the induction stand; nothing else cooks (MOT-11).
   for (const meal_kind of [undefined, "induction"]) {
     const group = new THREE.Group();
     const rig = group.userData.rig = { root: group };
-    addChoreProp(group, { activity: "cook", meal_kind });
+    addChoreProp(group, { activity: "cook", meal_kind, furniture_kind: meal_kind ?? "kitchen_counter" });
     const steam = rig.prop.userData.steam;
     const render = options => applyCharacterMotion(rig, { activity: "cook", ...options });
     render({ time: 0.3 });

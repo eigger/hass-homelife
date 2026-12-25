@@ -61,6 +61,8 @@ const ELSEWHERE = {
   "an easel (characters.js)": ["create"],
   "the tool stand (leisure-effects.js)": ["household_take_tool"],
   "the same activity as fresh_air": ["clean_air"],
+  // Only the name differs out of doors; the brush itself is checked in floor-care.test.mjs.
+  "the same activity as sweep": ["sweep_yard"],
   "a privacy screen or water (shower effects)": ["toilet", "toilet_flush", "shower"],
   "the step it is sent with": ["wash"],
   "no body: out of the house": ["outing_away", "family_away"],

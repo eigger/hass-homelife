@@ -12,13 +12,15 @@ from pytest_homeassistant_custom_component.common import async_mock_service
 from custom_components.homelife import (
     apartment,
     energy,
+    looks,
     outings,
     room,
     room_storage,
     yard,
+    yard_life,
 )
 from custom_components.homelife.apartment import Apartment, Furniture
-from custom_components.homelife.const import MOVEMENT_SECONDS, ROOM_ID
+from custom_components.homelife.const import MOVEMENT_SECONDS, PET_KINDS, ROOM_ID
 from custom_components.homelife.diagnostic_clone import DebugClones
 from custom_components.homelife.diagnostic_world import observe
 from custom_components.homelife.room import RoomRuntime
@@ -433,3 +435,71 @@ async def test_nobody_sets_out_from_something_under_way(hass, monkeypatch, held)
         clock.runtime._throw = {"pet": who, "ends": until}
     member = clock.home.residents[who]
     assert not clock.runtime._yard_free_to_go(member, clock.now, set())
+
+
+def sweepers(clock) -> set[str]:
+    return {
+        view["id"]
+        for view in clock.runtime._yard_views(clock.now)
+        if view["activity"] == "sweep"
+    }
+
+
+def day_of_sweeping(clock, hours=8) -> list[tuple[int, str, int, int]]:
+    """Tick through; return (tick, who, x, y) for every tick somebody sweeps."""
+    seen = []
+    for tick in range(int(hours * 3600 // MOVEMENT_SECONDS)):
+        clock.run(MOVEMENT_SECONDS)
+        seen += [
+            (tick, view["id"], view["x"], view["y"])
+            for view in clock.runtime._yard_views(clock.now)
+            if view["activity"] == "sweep"
+        ]
+    return seen
+
+
+async def test_people_sometimes_sweep_the_yard(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch, start=at(9))
+    clock.home.add_furniture(clock.out, "planter_box", 20, 80)
+    seen = day_of_sweeping(clock)
+    ticks = {(tick, who) for tick, who, *_ in seen}
+    spells = [(tick, who) for tick, who in ticks if (tick - 1, who) not in ticks]
+    # A few short spells a day, far less than the sitting and standing about.
+    assert 1 <= len(spells) <= 8
+    assert len(seen) <= len(spells) * yard_life.SWEEP_SLOTS
+    for _, who, x, y in seen:
+        assert clock.home.residents[who].kind not in PET_KINDS
+        # On free floor, never on the chair or the planter.
+        assert not clock.home._furniture_position_error(
+            clock.home.yard, "chair", x, y, 0, None, None
+        )
+
+
+async def test_sweeping_is_the_same_every_time(hass, monkeypatch):
+    first = day_of_sweeping(Clock(hass, monkeypatch, start=at(9)), hours=4)
+    second = day_of_sweeping(Clock(hass, monkeypatch, start=at(9)), hours=4)
+    assert first and first == second
+
+
+@pytest.mark.parametrize("weather", ["rainy", "snowy", "unavailable"])
+async def test_nobody_sweeps_in_bad_weather(hass, monkeypatch, weather):
+    clock = Clock(hass, monkeypatch, start=at(9), weather=weather)
+    assert not day_of_sweeping(clock)
+
+
+async def test_nobody_sweeps_at_night(hass, monkeypatch):
+    assert not day_of_sweeping(Clock(hass, monkeypatch, start=at(19)), hours=6)
+
+
+async def test_a_sweeper_is_not_drawn_into_anything_indoors(hass, monkeypatch):
+    clock = Clock(hass, monkeypatch, start=at(9))
+    for _ in range(600):
+        clock.run(MOVEMENT_SECONDS)
+        for who in sweepers(clock):
+            plan = clock.plans()[who]
+            assert plan["current_room_id"] == clock.out and plan["in_yard"]
+            assert plan["furniture_id"] is None
+            assert not any(plan.get(key) for key in looks.BUSY_KEYS)
+            assert clock.home.residents[who].planned_activity == "rest"
+            return
+    raise AssertionError("nobody swept")
