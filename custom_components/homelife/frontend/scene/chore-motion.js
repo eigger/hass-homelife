@@ -6,7 +6,7 @@ import { crouchLegs } from "./arm-ik.js";
 import { attachProp } from "./character-rig.js";
 import { handAt, hold, holdBoth, inRoot, lookAt, on, reach, restHand, self, squint, stepTo } from "./chore-hands.js";
 import { CHORES } from "./chore-props.js";
-import { HOME_STILL, poseHome } from "./home-motion.js";
+import { HOME_STILL, carryBundle, poseHome } from "./home-motion.js";
 import { pulse, ramp } from "./work-motion.js";
 
 const CYCLE = 6;
@@ -727,7 +727,7 @@ export function poseParcel(rig, box, motion, time) {
 // ------------------------------------------------------------------ once is enough
 // Work that has an end, in cycles. The server keeps an activity for most of a minute: starting over
 // would refill the rack or the drum out of nowhere. These run on a clock that starts on arrival.
-const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4 };
+const ROUNDS = { load: 2, unload: 1, dishes: 2, battery: 3, fold: 4, store: 1 };
 
 const standing = ({ pelvis, spine, head }) => [[pelvis.position, "x"], [pelvis.position, "z"], [spine.rotation, "x"], [spine.rotation, "y"],
   [spine.rotation, "z"], [head.rotation, "x"], [head.rotation, "y"], [head.rotation, "z"]];
@@ -806,6 +806,7 @@ export function poseChore(rig, chore, { station = null, moving = false, away = f
   if (chore === "sweep") return sweep(rig, t, data, away, carried, waving);
   if (away) {
     if (data?.parts.basket) carryBasket(rig, data.parts);
+    else if (chore === "store") carryBundle(rig, data);
     else if (prop) prop.visible = false;
     return;
   }

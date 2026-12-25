@@ -174,7 +174,8 @@ test("tabletop objects stand above the floor while anchors and shadows stay down
     const built = buildFurnitureModel(context(), g, kind, 0.36, 0.32);
     const item = g.getObjectByName("tabletop");
     const bottom = new THREE.Box3().setFromObject(item).min.y;
-    assert.ok(bottom >= 0.3 && Math.abs(bottom - item.position.y) < 0.003, kind);
+    // The humidifier is tall itself and stands low, so that hands reach its tank (MOT-11).
+    assert.ok(bottom >= (kind === "humidifier" ? 0.09 : 0.3) && Math.abs(bottom - item.position.y) < 0.003, kind);
     const stand = g.children.filter(child => child.isMesh && !child.userData.floorShadow);
     assert.equal(stand.length, 5, kind);
     const legs = stand.filter(child => new THREE.Box3().setFromObject(child).min.y < 0.01);

@@ -741,7 +741,8 @@ test("table poses keep the feet on the floor and props out of the body and head"
 });
 
 test("side-on work reaches the near side of the station with either camera direction", () => {
-  for (const key of ["coffee:brew", "wash:hands", "peek_fridge", "cook"]) {
+  // The brew button is the machine's own point, met square on (MOT-11): work-stations.test.mjs.
+  for (const key of ["wash:hands", "peek_fridge", "cook"]) {
     for (const sign of [-1, 1]) {
       const { g, rig } = person();
       if (MEMBERS[key]) addChoreProp(g, { id: "p1", ...MEMBERS[key] });

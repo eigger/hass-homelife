@@ -204,7 +204,7 @@ export function addChoreProp(group, { activity, id, meal_kind: mealKind, coffee_
     part(new THREE.BoxGeometry(0.06, 0.085, 0.026), "#ffb463", 0, 0.04, 0.04, 0.8);
   } else if (activity === "household_harvest") {
     part(new THREE.SphereGeometry(0.043, 12, 8), "#eb6446", 0, 0.02, 0);
-  } else if (["household_collect", "household_load", "household_hang", "household_fold", "household_store", "household_choose_outfit"].includes(activity)) {
+  } else if (["household_collect", "household_load", "household_hang", "household_fold", "household_choose_outfit"].includes(activity)) {
     const hanging = activity === "household_hang" || activity === "household_choose_outfit";
     part(new THREE.BoxGeometry(0.16, hanging ? 0.14 : 0.045, hanging ? 0.025 : 0.1), "#75b7cb", 0, 0, 0);
     part(new THREE.BoxGeometry(0.16, 0.016, hanging ? 0.026 : 0.1), "#fff2d8", 0, hanging ? -0.04 : 0.03, 0);

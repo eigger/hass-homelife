@@ -11,7 +11,7 @@ const mix = (x, y, u) => x + (y - x) * u;
 const wave = (t, times) => Math.sin(t * Math.PI * times / 3);
 
 // The still moment of each for reduced motion.
-export const HOME_STILL = { admire: 1.6, household_admire: 1.6, household_fish: 1.2, mail: 3.2, battery: 2.7, collect: 2, outfit: 2.9, scrub: 1.2 };
+export const HOME_STILL = { admire: 1.6, household_admire: 1.6, household_fish: 1.2, mail: 3.2, battery: 2.7, collect: 2, store: 3.2, outfit: 2.9, scrub: 1.2 };
 
 function glad(rig) {
   for (const eye of rig.eyes) if (eye.happy) { eye.happy.visible = true; eye.mesh.visible = false; }
@@ -176,7 +176,57 @@ function collect(rig, t, data, basket, first) {
   squint(rig, 0.85 * smell);
 }
 
-// ------------------------------------------------------------------ ACT-65
+// ------------------------------------------------------------------ ACT-65, MOT-11
+// Where the folded pile is left: on the box at the bottom of the wardrobe.
+const SHELF = [0.12, 0.14, 0.02];
+// One hand opens its door with the pile on the other arm, they change over, the pile goes in with
+// both and each hand shuts its own door.
+export function carryBundle(rig, data) {
+  const { bundle } = data.parts;
+  for (const [name, piece] of Object.entries(data.parts)) piece.visible = name === "bundle";
+  armful(rig, bundle.position);
+  holdBoth(rig, bundle, bundle.userData.contacts.grips);
+}
+function store(rig, t, data, wardrobe) {
+  const { bundle } = data.parts, { grips } = bundle.userData.contacts;
+  bundle.visible = true;
+  if (!wardrobe) {
+    armful(rig, bundle.position);
+    holdBoth(rig, bundle, grips);
+    return;
+  }
+  const rail = inRoot(rig, wardrobe.model, wardrobe.rail, from);
+  const inside = pulse(t, 2.4, 3.1, 3.5, 4);
+  // Back while the doors swing, in to put the pile down.
+  stepTo(rig, rail, mix(0.235, 0.12, inside), 0.17, 0.08);
+  for (const [i, door] of wardrobe.doors.entries()) {
+    const open = (i ? ramp(t, 0.35, 1.05) : ramp(t, 1.45, 2.15)) * (1 - ramp(t, 4.3, 5.2));
+    door.rotation.y = door.userData.side * 1.75 * open;
+  }
+  wardrobe.inside.visible = wardrobe.doors.some((door) => Math.abs(door.rotation.y) > 0.02);
+  const put = ramp(t, 2.5, 3.2), laid = t >= 3.3 && data.lay;
+  rig.spine.rotation.set(0.5 * inside, 0, 0);
+  crouchLegs(rig, 0.02 * inside, rig.footY);
+  if (laid) inRoot(rig, wardrobe.model, data.lay, bundle.position);
+  else armful(rig, bundle.position).lerp(inRoot(rig, wardrobe.model, SHELF, b), put);
+  bundle.visible = t < 4.9;
+  // Which hand is at its door: the right one first, then the left.
+  const at = [pulse(t, 1.2, 1.45, 2.15, 2.45), pulse(t, 0, 0.35, 1.05, 1.35)];
+  const shut = pulse(t, 3.9, 4.3, 5.2, 5.7);
+  for (let hand = 0; hand < 2; hand++) {
+    if (!laid) on(bundle, grips[hand], goal);
+    else restHand(rig, hand, goal).lerp(on(bundle, grips[hand], a), 1 - ramp(t, 3.3, 3.8));
+    goal.lerp(inRoot(rig, wardrobe.doors[hand], wardrobe.knobs[hand], b), Math.max(at[hand], shut));
+    reach(rig, hand, goal);
+  }
+  if (!laid) {
+    // The pile stays with the hands that hold it, and is left where they take it.
+    if (!at[0] && !at[1] && !shut) holdBoth(rig, bundle, grips);
+    data.lay = wardrobe.model.worldToLocal(rig.root.localToWorld(a.copy(bundle.position))).toArray();
+  }
+  lookAt(rig, laid ? b.copy(rail) : b.copy(bundle.position), 0.8);
+}
+
 const hung = new THREE.Quaternion(), facing = new THREE.Quaternion(), front = new THREE.Quaternion(), yaw = new THREE.Vector3(0, 1, 0);
 // Where a shirt is: on the rail, held out to the side of its hand, or against the chest.
 function placeShirt(rig, hand, shirt, wardrobe, out, chest, forward) {
@@ -285,6 +335,7 @@ export function poseHome(rig, chore, t, { data, contacts, station, turn, moving 
   else if (chore === "mail") mail(rig, t, data, contacts?.mailbox, round === 0);
   else if (chore === "battery") battery(rig, t, data, contacts?.battery, round);
   else if (chore === "collect") collect(rig, t, data, contacts?.laundry, round === 0);
+  else if (chore === "store") store(rig, t, data, contacts?.wardrobe);
   else if (chore === "outfit") outfit(rig, t, data, contacts?.wardrobe, round);
   else scrub(rig, t, data, contacts?.tank);
   if (waiting) {

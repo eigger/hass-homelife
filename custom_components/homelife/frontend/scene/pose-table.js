@@ -160,7 +160,7 @@ export const POSES = {
   // over and help).
   "coffee:brew": {
     pose: pose([0.1, 0, 0], [0.12, 0, 0], [[-0.2, 0], [-0.3, 0]], [-0.5, -0.6]),
-    reach: [{ hand: 1, on: "work", at: [0.035, 0.25, 0.085], sideAt: [0.145, 0.25, 0.035] }],
+    reach: [{ hand: 1, on: "furniture", contact: "button", at: [0.035, 0.25, 0.085] }],
     cycle: { beats: [["reach", 0.5], ["press", 0.7], ["settle", 0.5], ["hold", 2.6]] },
     simple: simple(0.2, both(-1), both(0.03), { rate: 1.6, shift: PAIR }),
   },
@@ -493,7 +493,9 @@ export const POSES = {
   },
   household_music: {
     pose: pose([-0.05, 0, 0], [-0.08, 0, 0.1], [[-0.7, -0.2], [-0.7, 0.2]], [-1.2, -1.2]),
-    cycle: { beats: [["dance", 3], ["hold", 0.5]] },
+    // A hand sets the tone arm on the record, then the resident keeps time.
+    reach: [{ hand: 1, on: "furniture", contact: "arm", at: [0.035, 0.2, 0.09] }],
+    cycle: { beats: [["reach", 0.7], ["dial", 0.9], ["settle", 0.7], ["dance", 3], ["hold", 0.5]], rest: "dance" },
     simple: simple(null, both(-0.5), both(0.35), { rate: 2.8, shift: PAIR, busy: true, sway: [0.09, 2.8] }),
   },
   // O-10 pastimes: a comic held in one hand while the other turns its pages, then a good laugh; the
@@ -1558,7 +1560,9 @@ export const POSES = {
   },
   wake_alarm: {
     pose: pose([-0.14, 0, 0], [-0.3, 0, 0], [[-2.8, -0.35], [-2.8, 0.35]], [-0.6, -0.6]),
-    cycle: { beats: [["yawn", 2.2], ["hold", 1]] },
+    // A long yawn, then a hand down on the clock to stop it.
+    reach: [{ hand: 1, on: "furniture", contact: "button", at: [0.03, 0.26, 0.1] }],
+    cycle: { beats: [["yawn", 2.2], ["reach", 0.6], ["press", 0.9], ["settle", 0.6], ["hold", 0.6]], rest: "yawn" },
     simple: simple(-0.2, both(-2.4), sides(0.12)),
   },
   check_batteries: {

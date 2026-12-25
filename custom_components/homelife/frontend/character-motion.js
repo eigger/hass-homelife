@@ -10,6 +10,7 @@ import { attachProp } from "./scene/character-rig.js";
 import { throwArm } from "./scene/pet-ball.js";
 import { listenNod, mealTogether, poseEating, poseSocial, poseTableTalk, resetFace, socialPose, teaTogether } from "./scene/social-motion.js";
 import { unplantFeet } from "./scene/foot-steps.js";
+import { poseTouch } from "./scene/touch-motion.js";
 
 // The wave of a table entry's simple motion: `rate` rad/s (3.8 by default), shifted per arm.
 function simpleWave(spec, index, live, time, phase) {
@@ -404,6 +405,8 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     } else if (rig.root) rig.root.rotation.z = 0.06 * beat;
     for (const eye of rig.eyes ?? []) eye.mesh.scale.y = 0.2 * (eye.baseScaleY ?? 1);
   }
+  // What moves under the hands (MOT-11); arriving, the hands are not on it yet.
+  if (articulated && station && !arriving) poseTouch(rig, activity, station, motion, time, phase);
   if (parcel) poseParcel(rig, parcel, motion, time);
   if (meal) {
     const eating = live && !greeting && !arriving;

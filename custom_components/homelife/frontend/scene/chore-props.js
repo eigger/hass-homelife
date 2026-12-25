@@ -12,7 +12,7 @@ export const CHORES = {
   water_plant: "water", household_water: "water", refill_bowl: "feed", household_feed_fish: "fish",
   household_paint: "paint", household_guitar: "guitar", household_shoes: "shoes", household_bag: "bag",
   exercise_rest: "wipe", load_dishwasher: "dishes", unload_dishes: "dishes",
-  check_mail: "mail", check_batteries: "battery", household_collect: "collect",
+  check_mail: "mail", check_batteries: "battery", household_collect: "collect", household_store: "store",
   household_choose_outfit: "outfit", household_clean_tank: "scrub",
 };
 
@@ -223,7 +223,7 @@ export function addChoreParts(rig, prop, activity, id) {
   } else if (chore === "battery") {
     add("cell", { grip: [0.016, -0.004, -0.006] });
     addCell(prop.userData.parts.cell, 0.9);
-  } else if (chore === "collect") {
+  } else if (chore === "collect" || chore === "store") {
     // The two folded pieces of the basket, in the arms with a corner hanging out.
     const bundle = add("bundle", { grips: [[-0.066, -0.004, -0.028], [0.066, -0.004, -0.028]] });
     bundle(box(0.13, 0.024, 0.088), "#75b7cb", 0, -0.009, 0);
