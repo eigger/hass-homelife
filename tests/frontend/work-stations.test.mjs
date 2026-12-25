@@ -360,3 +360,50 @@ test("reduced motion just leaves the step", () => {
   assert.equal(info.stepDown, null);
   assert.equal(leftovers(ctx), 0);
 });
+
+test("a lid, a door or a lever is worked once a meal, and what came out stays", () => {
+  for (const kind of ["rice_cooker", "microwave", "toaster"]) {
+    const { piece, send } = scene(kind, 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { contacts, toast } = piece.userData;
+    const { paddle, handFood } = rig.prop.userData;
+    const moved = () => kind === "rice_cooker" ? contacts.rice_cooker.lid.rotation.x < -0.5
+      : kind === "microwave" ? contacts.microwave.door.rotation.y < -0.5 : toast.visible && toast.position.y > toast.userData.restY + 0.04;
+    let times = 0, was = false;
+    for (let time = 100; time < 155; time += 0.05) {
+      applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, furniture: piece });
+      info.group.updateMatrixWorld(true);
+      if (moved() && !was) times++;
+      was = moved();
+      if (time < 107) continue;
+      assert.ok(!moved() && rig.spine.rotation.x < 0.45, `${kind} ${time}`);
+      // Both hands stay at the bowl or the plate.
+      for (const hand of rig.hands) assert.ok(world(hand).distanceTo(world(rig.prop)) < 0.19, `${kind} ${time}`);
+      if (paddle) assert.equal(paddle.visible, false);
+      if (handFood) assert.ok(handFood.visible && handFood.scale.x === 1, `${kind} ${time}: the toast stays on the plate`);
+    }
+    // The door of the microwave opens to put in and again to take out.
+    assert.equal(times, kind === "microwave" ? 2 : 1, kind);
+  }
+});
+
+test("a redrawn house or a rebuilt resident goes on with the same meal", () => {
+  const { piece, send, plan, redraw } = scene("rice_cooker", 0);
+  let info = send("cook"), time = 100;
+  const { lid } = piece.userData.contacts.rice_cooker;
+  const run = (seconds) => {
+    for (const until = time + seconds; time < until; time += 0.1) {
+      applyCharacterMotion(info.group.userData.rig, { activity: "cook", motion: true, time, phase: 0, furniture: piece });
+    }
+  };
+  run(10);
+  for (const again of [() => plan("cook", "person_casual", { listening_to: "q" }), () => redraw("cook")]) {
+    const before = info.group.userData.rig;
+    info = again();
+    assert.notEqual(info.group.userData.rig, before, "a new body");
+    info.walk = info.arrivalPose = null;
+    run(1);
+    assert.ok(Math.abs(lid.rotation.x) < 1e-6);
+  }
+});

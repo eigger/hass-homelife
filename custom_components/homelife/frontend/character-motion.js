@@ -45,6 +45,11 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
   resetFace(rig);
   if (!rig.spine) resetCompanion(rig);
   if (rig.prop?.userData?.utensil) rig.prop.userData.utensil.visible = false;
+  if (rig.prop?.userData?.dish === "kimchi_fridge" && rig.prop.userData.tongs) {
+    rig.prop.userData.tongs.visible = false;
+    // Still coming to the fridge: there is no kimchi in the bowl yet.
+    if (arriving && !rig.prop.userData.served) rig.prop.userData.topping.visible = false;
+  }
   const carrying = ["household_load", "household_hang", "household_store", "shared_kimjang_store"].includes(activity);
   const active = !walking && !sleeping && !focused;
   const station = active && !arriving && reaction !== "greet" && reaction !== "play" ? furniture : null;

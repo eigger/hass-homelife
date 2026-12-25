@@ -1,5 +1,6 @@
 import { onFurniture } from "../resident-traffic.js";
 import { choreProgress } from "./chore-props.js";
+import { mealClock } from "./work-motion.js";
 import { seatState, shiftsOf } from "./seat-moves.js";
 import { buildGlows, lightTint } from "./glow.js";
 import { addFrost } from "./season-effects.js";
@@ -65,6 +66,7 @@ export class SceneRoomMethods {
         roomId: info.currentRoomId,
         furnitureId: onFurniture(info),
         chore: choreProgress(info),
+        meal: mealClock(info),
         seat: seatState(info),
         shifts: shiftsOf(info),
         ...(rest && { rest: info, at: this._placed(info.furnitureId) }),
