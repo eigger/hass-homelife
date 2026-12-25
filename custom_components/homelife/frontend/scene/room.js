@@ -52,16 +52,47 @@ export class SceneRoomMethods {
     }
   }
 
+  // What the residents report before the house is drawn again. Whoever is at rest on a piece, or
+  // getting down off a step, is also kept as they are: leaving it starts from that body.
+  _holdResidents() {
+    return new Map([...this.residentGroups].map(([id, info]) => {
+      const rest = info.stepDown || (info.furnitureId && !info.walk && !info.arrivalPose && !info.seatMove);
+      // Out of the tree, so that drawing the house again does not dispose of them.
+      if (rest) this.residentRoot.remove(info.group, ...(info.stepDown ? [info.stepDown.step] : []));
+      return [id, {
+        x: info.group.position.x - (info.playShift?.x ?? 0) + this.worldOrigin.cx,
+        y: info.group.position.z - (info.playShift?.z ?? 0) + this.worldOrigin.cz,
+        roomId: info.currentRoomId,
+        furnitureId: onFurniture(info),
+        chore: choreProgress(info),
+        seat: seatState(info),
+        ...(rest && { rest: info, at: this._placed(info.furnitureId) }),
+      }];
+    }));
+  }
+
+  // Where a piece stands in the scene: a moved, turned or removed one reads differently.
+  _placed(furnitureId) {
+    const group = this.furnitureGroups?.get(furnitureId)?.group;
+    return [this.worldOrigin.cx, this.worldOrigin.cz, group?.position.x, group?.position.z, group?.rotation.y].join();
+  }
+
+  _returnResidents(room, previous) {
+    const held = [];
+    for (const state of previous.values()) {
+      const { rest } = state;
+      if (!rest) continue;
+      held.push(rest);
+      if (state.at !== this._placed(rest.furnitureId)) delete state.rest;
+      else if (rest.stepDown) this.residentRoot.add(rest.stepDown.step);
+    }
+    this.setResidents(room, previous);
+    for (const info of held) this._disposeResident(info);
+  }
+
   setRoom(room, selection) {
     const sel = typeof selection === "string" ? { roomId: selection } : (selection ?? {});
-    const previousResidents = new Map([...this.residentGroups].map(([id, info]) => [id, {
-      x: info.group.position.x + this.worldOrigin.cx,
-      y: info.group.position.z + this.worldOrigin.cz,
-      roomId: info.currentRoomId,
-      furnitureId: onFurniture(info),
-      chore: choreProgress(info),
-      seat: seatState(info),
-    }]));
+    const previousResidents = this._holdResidents();
     disposeObjectTree(this.houseRoot, this.sharedMaterials, this.sharedGeometries);
     this.houseRoot.clear();
     this.glows = [];
@@ -798,7 +829,7 @@ export class SceneRoomMethods {
 
     this.glows = buildGlows(this);
     this._syncFurnitureLiveEffects(world, room);
-    this.setResidents(room, previousResidents);
+    this._returnResidents(room, previousResidents);
     this._syncBowls(world);
 
     const windows = new Map();
