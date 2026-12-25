@@ -1,0 +1,98 @@
+// The motion audit (PLAY-00) itself: every named activity has a scene, the scenes are the ones they
+// say, the list of known faults is sound and each check catches a fault put there on purpose.
+// The audit of the scenes is in motion-audit-1..4.test.mjs.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
+import { residentActivityKey } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { messages } from "../../custom_components/homelife/frontend/strings.js";
+import { audit } from "./motion-audit/audit.mjs";
+import { partsOf } from "./motion-audit/checks.mjs";
+import { baselineCases, compare } from "./motion-audit/report.mjs";
+import { NO_BODY, sceneResidents, scenes } from "./motion-audit/scenes.mjs";
+
+const scene = (id) => scenes.find((one) => one.id === id);
+
+test("every named activity has a scene, and a scene shows what it names", () => {
+  const keys = Object.keys(messages.en).filter((key) => key.startsWith("act_")).map((key) => key.slice(4));
+  const covered = new Set(scenes.flatMap((one) => one.keys));
+  assert.deepEqual(keys.filter((key) => !covered.has(key) && !NO_BODY.includes(key)), [], "add a scene to motion-audit/scenes.mjs");
+  for (const key of [...covered, ...NO_BODY]) assert.ok(keys.includes(key), `${key} is still an activity`);
+  for (const one of scenes) {
+    const shown = sceneResidents(one, one.kinds[0], true).map((member) => residentActivityKey(member).replace(/^act_/, ""));
+    assert.ok(shown.includes(one.keys[0]) && shown.every((key) => one.keys.includes(key)), `${one.id} shows ${shown}`);
+  }
+});
+
+test("the list of known faults names only scenes and kinds there are", () => {
+  const names = new Set(scenes.flatMap((one) => one.kinds.map((kind) => `${one.id}/${kind}`)));
+  for (const key of baselineCases().keys()) assert.ok(names.has(key.slice(0, key.indexOf(" "))), `${key}: no such scene`);
+});
+
+test("a new fault, a grown one and a fixed one each fail", () => {
+  const cases = new Map([["a/b float", 0.1]]), where = new Map([["float", "work"], ["sink", "work"]]);
+  assert.deepEqual(compare("a/b", new Map([["float", 0.1]]), where, cases), []);
+  assert.match(compare("a/b", new Map([["float", 0.1], ["sink", 0.05]]), where, cases)[0], /^new/);
+  assert.match(compare("a/b", new Map([["float", 0.2]]), where, cases)[0], /^worse/);
+  assert.match(compare("a/b", new Map(), where, cases)[0], /^fixed/);
+});
+
+// The checks a tampered run has and the sound one of the same scene has not.
+function caught(id, kind, tamper) {
+  const sound = audit(scene(id), kind).found, broken = audit(scene(id), kind, { tamper }).found;
+  return [...broken].filter(([check, value]) => !(value <= (sound.get(check) ?? 0) + 0.005)).map(([check]) => check);
+}
+
+test("lifted feet are caught", () => {
+  const found = caught("rest", "person_casual", (info, { layer }) => { if (!layer) info.group.position.y += 0.1; });
+  assert.ok(found.includes("float"), `${found}`);
+});
+
+test("a thing taken out of the hand is caught", () => {
+  const found = caught("household_feed_fish", "person_casual", (info, { layer, phase }) => {
+    if (layer || phase !== "work") return;
+    // The thing is set down in the air, wherever the pose has put it.
+    for (const part of partsOf(info.group.userData.rig)) part.position.y += 0.6;
+  });
+  assert.ok(found.includes("prop"), `${found}`);
+});
+
+test("a joint turned a second time on top of the action is caught", () => {
+  const found = caught("household_iron", "person_casual", (info, { layer, phase }) => {
+    const arm = info.group.userData.rig.arms?.[1];
+    if (layer && phase === "work" && arm) arm.rotation.x *= 2;
+  });
+  assert.ok(found.includes("stacked"), `${found}`);
+});
+
+test("a turn that adds to itself draw after draw is caught", () => {
+  let draws = 0;
+  const found = caught("household_iron", "person_casual", (info, { layer }) => {
+    const arm = info.group.userData.rig.arms?.[0];
+    if (layer && arm) arm.rotation.x += (draws++ % 50) * 0.02;
+  });
+  assert.ok(found.includes("accumulate"), `${found}`);
+});
+
+test("a thing left behind after the action is caught", () => {
+  const given = new WeakSet();
+  const found = caught("household_iron", "person_casual", (info, { phase }) => {
+    if (!/^(work|leave)/.test(phase) || given.has(info.group)) return;
+    given.add(info.group);
+    const thing = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), new THREE.MeshStandardMaterial());
+    thing.position.y = 0.2;
+    info.group.add(thing);
+  });
+  assert.ok(found.includes("leftover-thing"), `${found}`);
+});
+
+test("a jump between two frames is caught", () => {
+  const found = caught("rest", "person_casual", (info, { layer, frame }) => {
+    if (!layer && frame === 40) info.group.userData.rig.head.position.x += 0.2;
+  });
+  assert.ok(found.includes("pop"), `${found}`);
+});
+
+test("a scene plays the same every time", () => {
+  assert.deepEqual([...audit(scene("shared_clear"), "person_casual").found], [...audit(scene("shared_clear"), "person_casual").found]);
+});

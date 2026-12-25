@@ -1,0 +1,3 @@
+# Scenes whose review frames CI draws for a pull request: "<scene>" or "<scene>/<kind>".
+# The ids are in scenes.mjs. A PLAY task puts its new and changed motions here.
+sit/person_casual
