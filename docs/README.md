@@ -28,7 +28,7 @@
 
 ## README 이미지 다시 만들기
 
-장면은 [`scripts/readme-scenes.mjs`](../scripts/readme-scenes.mjs)에 있고 실제 프런트엔드로 촬영합니다. 실제로 나올 수 있는 계절·시각·배치만 씁니다. `cwebp`와 `img2webp`(libwebp)가 필요합니다. macOS에서는 `HOMELIFE_ANGLE=metal`로 GPU를 쓰면 빠릅니다.
+장면은 [`scripts/readme-scenes.mjs`](../scripts/readme-scenes.mjs)에 있고 실제 프런트엔드로 촬영합니다. 실제로 나올 수 있는 계절·시각·배치만 씁니다. `cwebp`와 `img2webp`(libwebp)가 필요합니다. macOS에서는 `HOMELIFE_ANGLE=metal`로 GPU를 쓰면 빠릅니다. `HOMELIFE_FRAMES=<폴더>`를 주면 PNG 프레임이 남아 영상을 한 장씩 확인할 수 있습니다.
 
 ```bash
 python scripts/export_starter.py > starter.json

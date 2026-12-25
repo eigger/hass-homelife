@@ -119,8 +119,8 @@ export const scenes = {
     // From beside the worktop, low enough to see under the hood: pan, food, cook and step stool.
     camera: { look: [-0.7, 0.45, -0.15], theta: -0.15, phi: 1.3, radius: 2.5 },
     residents: [{ id: "dae", ...DAE, ...at(range, { activity: "cook", x: 34 }) }],
-    // One round of stirring and holding.
-    clip: { seconds: 3.7, fps: 12 },
+    // One whole round (stir, toss, taste), so the loop has no jump.
+    clip: { seconds: 6, fps: 10 },
   },
   music: {
     ...CLIP, season: "autumn", sky: day("2026-10-10T03:00:00Z"),
