@@ -453,6 +453,7 @@ class YardLifeMixin:
             if (
                 not item
                 or item.room_id != yard.id
+                or self._pretend_on_a_real_plant(task, item)
                 # It takes both, to the end.
                 or any(
                     (self._yard_visits.get(one, {}).get("task") or {}).get("item")
@@ -478,6 +479,12 @@ class YardLifeMixin:
                     )
             elif item.kind in PLANT_STEPS:
                 self._yard_tended[item.id] = self._yard_local(now).date().toordinal()
+
+    def _pretend_on_a_real_plant(self, task, item) -> bool:
+        """Whether this is tending that was begun before the pot was linked."""
+        return task.get("steps") == PLANT_STEPS.get(item.kind) and bool(
+            self.apartment.bindings.get(f"furniture:{item.id}")
+        )
 
     def _yard_trail(self, task, item) -> list[dict]:
         """What the ticks of an event in the yard showed, from both of their tasks."""
@@ -554,6 +561,7 @@ class YardLifeMixin:
             not 0 <= index < len(task["steps"])
             or not item
             or item.room_id != visit["yard"]
+            or self._pretend_on_a_real_plant(task, item)
         ):
             return {}
         step = task["steps"][index]

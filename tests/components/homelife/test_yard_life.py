@@ -254,6 +254,22 @@ async def test_yard_plants_and_planters_are_tended_once_a_day(hass, monkeypatch)
 SOIL = {"device_class": "moisture", "unit_of_measurement": "%"}
 
 
+@pytest.mark.parametrize("kind", ["plant", "planter_box"])
+async def test_tending_stops_once_the_pot_is_linked(hass, monkeypatch, kind):
+    home = Home(hass, monkeypatch, kind, "chair")
+    pot = home.items[0]
+    monkeypatch.setattr(creativity, "work_turn", lambda *args, **kwargs: False)
+
+    def pretending(view):
+        return view["activity"] == "water_plant" or view.get("household_step")
+
+    home.until(pretending)
+    hass.states.async_set("sensor.soil", "50", SOIL)
+    home.runtime.async_bind_object("furniture", pot, "sensor.soil")
+    assert not any(map(pretending, home.views().values()))
+    assert not any(map(pretending, home.seen(1)))
+
+
 def link_soil(home, item_id, value="5"):
     home.hass.states.async_set("sensor.soil", value, SOIL)
     home.home.bindings[f"furniture:{item_id}"] = "sensor.soil"
