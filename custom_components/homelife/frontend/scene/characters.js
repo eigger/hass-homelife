@@ -793,26 +793,28 @@ export class SceneCharacterMethods {
       const wantedFurniture = held ? furniture.id : undefined;
       // A move on or off a seat that is under way.
       const moving = existing ? seatState(existing) : previousResidents.get(change.id)?.seat;
+      // The body as it was: the model in place, or the one kept while the house was drawn again.
+      const was = existing ?? previousResidents.get(change.id)?.rest;
       // On the way up to a piece, or off one, the feet are still on the free floor beside it.
-      if (start?.furnitureId && existing?.walk && !existing.seatMove && (existing.walk.finish?.mount || existing.walk.off)) {
+      if (start?.furnitureId && was?.walk && !was.seatMove && (was.walk.finish?.mount || was.walk.off)) {
         start = { ...start, furnitureId: undefined };
       }
       // Sitting down, one is as good as there.
-      const settling = existing?.arrivalPose?.at ?? null;
+      const settling = was?.arrivalPose?.at ?? null;
       // Up on a step and wanted elsewhere: get down first, and walk on from the floor beside it.
-      let foot = existing?.stepDown?.to ?? null;
+      let foot = was?.stepDown?.to ?? null;
       const stays = work?.lift && start && Math.hypot((settling ?? start).x - goal.x, (settling ?? start).y - goal.y) < 0.02;
-      if (!foot && !stays && existing && !existing.walk && existing.group.userData.rig?.step?.visible && existing.group.position.y > 0.05) {
-        foot = stepFoot(existing, (spot) => residentRoute(world, null,
-          { x: spot.x + cx, y: spot.z + cz, roomId: existing.currentRoomId }, { radius, lamp: room.lamp }));
+      if (!foot && !stays && was && !was.walk && was.group.userData.rig?.step?.visible && was.group.position.y > 0.05) {
+        foot = stepFoot(was, (spot) => residentRoute(world, null,
+          { x: spot.x + cx, y: spot.z + cz, roomId: was.currentRoomId }, { radius, lamp: room.lamp }));
       }
       if (foot && start) start = { ...start, x: foot.x + cx, y: foot.z + cz };
       const here = settling ?? start;
-      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !existing?.walk
+      const atSamePose = wantedFurniture && start?.furnitureId === wantedFurniture && !was?.walk
         // Kneeling on the bench, one lies down or sits up again right there.
-        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || existing?.sleeping))
+        && (Math.hypot(here.x - goal.x, here.y - goal.y) < 0.02 || (furniture.kind === "pyeongsang" && (sleeping || was?.sleeping))
           // The hammock has carried whoever sleeps on in it a little to the side.
-          || (furniture.kind === HAMMOCK && sleeping && existing?.sleeping));
+          || (furniture.kind === HAMMOCK && sleeping && was?.sleeping));
       // A booth's doorway is measured in the scaled and rotated model's coordinates.
       const boothFront = (group) => {
         const front = group?.userData.showerApproach;
@@ -831,9 +833,9 @@ export class SceneCharacterMethods {
       // Leave on the same side as the chair or computer stool.
       const startKind = (world.furniture ?? []).find((item) => item.id === start?.furnitureId)?.kind;
       const leavingBooth = ["shower_booth", "toilet"].includes(startKind);
-      const leaving = TABLES.has(startKind) && existing ? existing.finalRotation : startKind === "computer"
+      const leaving = TABLES.has(startKind) && was ? was.finalRotation : startKind === "computer"
         ? Math.PI - (world.rotations?.[start.furnitureId] ?? 0) * Math.PI / 180 : null;
-      const rising = existing?.sitting && !existing.walk && OPEN_SEATS.has(startKind) ? existing.finalRotation : null;
+      const rising = was?.sitting && !was.walk && OPEN_SEATS.has(startKind) ? was.finalRotation : null;
       const departure = rising !== null ? { x: start.x + Math.sin(rising) * 0.75, y: start.y + Math.cos(rising) * 0.75 } : leavingBooth ? boothFront(this.furnitureGroups?.get(start.furnitureId)?.group) : leaving === null ? undefined
         : { x: start.x - Math.sin(leaving) * 0.4, y: start.y - Math.cos(leaving) * 0.4 };
       const claims = destinations(this, pending, change.id, wantedFurniture);
@@ -870,14 +872,14 @@ export class SceneCharacterMethods {
       if (moving && !backOn && moving.move.furnitureId !== wantedFurniture && start) {
         // Carry on from where the body is, also back the way it came.
         offs = [{ move: moving.move, t: moving.t }];
-      } else if (!moving && existing && !existing.walk && existing.surface > 0.02 && start?.furnitureId
+      } else if (!moving && was && !was.walk && was.surface > 0.02 && start?.furnitureId
           && start.furnitureId !== wantedFurniture) {
         const item = (world.furniture ?? []).find((entry) => entry.id === start.furnitureId);
         const itemSpace = item && this.spacesById.get(item.room_id);
         if (itemSpace && hasOpenSides(item.kind)) {
-          const body = existing.group;
+          const body = was.group;
           offs = seatExits(world, itemSpace, item, start, radius, goal).filter((exit) => free(exit.floor)).map((exit) => {
-            const move = seatMove(item.id, exit, start, { surface: existing.surface, ...gait() });
+            const move = seatMove(item.id, exit, start, { surface: was.surface, ...gait() });
             move.rest = { y: body.position.y, yaw: body.rotation.y, tilt: body.rotation.x };
             move.facing = body.rotation.y;
             return { move, t: 0 };
@@ -1014,8 +1016,8 @@ export class SceneCharacterMethods {
       const toiletUsed = toiletVisible && member.activity === "toilet" && member.toilet_step === "flush"
         && Boolean(existing?.toiletUsed || (existing?.activity === "toilet" && existing.toiletStep === "use" && !existing.walk && existing.furnitureId));
       const toiletFlushed = toiletVisible && member.activity === "toilet" && member.toilet_step === "hands" && Boolean(existing?.toiletFlushed);
-      const down = foot && existing && !appears ? existing.stepDown ?? detachStep(existing, this.residentRoot, foot) : null;
-      if (down) existing.stepDown = null;
+      const down = foot && was && !appears ? was.stepDown ?? detachStep(was, this.residentRoot, foot) : null;
+      if (down) was.stepDown = null;
       if (existing && built !== existing) {
         if (appears) {
           const oldRig = existing.group.userData.rig;
@@ -1112,8 +1114,8 @@ export class SceneCharacterMethods {
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
       built.washStep = validLeisure && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
       const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
-      if (bedStep !== "circle" || existing?.petBedStep !== "circle") built.bedCircleTime = 0;
-      else if (built !== existing) built.bedCircleTime = existing.bedCircleTime;
+      if (bedStep !== "circle" || was?.petBedStep !== "circle") built.bedCircleTime = 0;
+      else if (built !== was) built.bedCircleTime = was.bedCircleTime;
       built.petBedStep = bedStep;
       built.idlePhase = residentPhase(member.id);
       built.vacuumPet = !PET_KINDS.has(member.kind) || !route ? null
@@ -1160,7 +1162,7 @@ export class SceneCharacterMethods {
       built.baseY = target.y + poseOffset + (built.group.userData.rig?.lift ?? 0);
       // A changed pose can rebuild the model mid-stride. Always validate the
       // new route, but keep the gait and forward speed for the same destination.
-      const previousWalk = existing?.walk;
+      const previousWalk = was?.walk;
       built.routeOptions = routeOptions;
       built.surface = route && wantedFurniture && stationAnchor && !work ? target.y : null;
       let climb = null;
@@ -1178,7 +1180,7 @@ export class SceneCharacterMethods {
       // Getting down is the first part of a walk, even one that goes nowhere else.
       if (down && !built.walk) built.walk = { points: [goal], index: 0, goal };
       if (built.walk && previousWalk && !previousWalk.cleaning) {
-        built.gaitPhase = existing.gaitPhase;
+        built.gaitPhase = was.gaitPhase;
         if (previousWalk.goal.roomId === goal.roomId &&
             Math.hypot(previousWalk.goal.x - goal.x, previousWalk.goal.y - goal.y) < 0.02) {
           built.walk.speed = previousWalk.speed;
@@ -1199,10 +1201,10 @@ export class SceneCharacterMethods {
       const initial = built.walk || (built.arrivalPose && start) ? start : goal;
       built.currentRoomId = initial.roomId;
       // Off a seat, a bed or a platform the body comes down on the first steps.
-      const body = existing?.group;
-      if (existing?.lying) {
-        body.rotation.set(existing.lying.tilt, existing.lying.yaw, 0, "YXZ");
-        existing.lying = null;
+      const body = was?.group;
+      if (was?.lying) {
+        body.rotation.set(was.lying.tilt, was.lying.yaw, 0, "YXZ");
+        was.lying = null;
       }
       built.departPose = !down && !off && !backOn && built.walk && body && (Math.abs(body.position.y - 0.02) > 0.06 || Math.abs(body.rotation.x) > 0.01)
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
@@ -1228,18 +1230,18 @@ export class SceneCharacterMethods {
         turn: !built.walk && previousWork?.id === furniture.id ? previousWork.turn : null } : null;
       if (built.group.userData.rig) built.group.userData.rig.workTurn = 0;
       if (!built.walk) faceWork(built, this);
-      if (!built.seatMove && !built.arrivalPose?.mount) built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && existing ? existing.group.rotation.y : built.finalRotation, 0, "YXZ");
+      if (!built.seatMove && !built.arrivalPose?.mount) built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && was ? was.group.rotation.y : built.finalRotation, 0, "YXZ");
       built.group.scale.setScalar(built.baseScale);
       if (built.seatMove || built.arrivalPose?.mount) resume();
       const posed = { walk: built.walk, sitting: seated, sleeping: built.sleeping, ...built.seatPose };
       applyCharacterMotion(built.group.userData.rig, { walking: Boolean(posed.walk), sitting: posed.sitting, sleeping: posed.sleeping, activity: built.activity, computerMode: built.computerMode, coffeeStage: built.coffeeStage, filling: built.filling, mirrorStep: built.mirrorStep, washStep: built.washStep, petBedStep: built.petBedStep, catTreeStep: built.catTreeStep, ballStep: built.ballStep, reclined: built.reclined, motion: false, furniture: built.walk ? null : this._reachFurniture?.(built) ?? null });
       // A quiet wake-up has no server step. Only stretch when the next pose leaves both hands free.
-      if (rig?.spine && existing?.sleeping && !existing.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
+      if (rig?.spine && was?.sleeping && !was.walk && !built.walk && !built.sleeping && built.activity === "rest" && !rig.prop) {
         rig.waking = true;
       }
-      if (existing && built !== existing) {
-        carryPoseBlend(existing.group.userData.rig, built.group.userData.rig);
-        carryFeet(existing.group.userData.rig, built.group.userData.rig);
+      if (was && built !== was) {
+        carryPoseBlend(was.group.userData.rig, built.group.userData.rig);
+        carryFeet(was.group.userData.rig, built.group.userData.rig);
       }
       this._tagPick(built.group, { type: "resident", id: member.id, roomId: built.currentRoomId });
       this.residentGroups.set(member.id, built);

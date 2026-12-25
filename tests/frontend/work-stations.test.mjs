@@ -5,6 +5,7 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
+import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { climbStep } from "../../custom_components/homelife/frontend/scene/work-stations.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 
@@ -46,6 +47,18 @@ function scene(kind, rotation = 0, at = { x: 50, y: 50 }) {
   };
   return {
     ctx, piece, plan,
+    // As `setRoom` does it, with a change of plan in the same update.
+    redraw(use, kindOfBody = "person_casual") {
+      const previous = ctx._holdResidents();
+      disposeObjectTree(ctx.residentRoot, ctx.sharedMaterials, ctx.sharedGeometries);
+      ctx.residentRoot.clear();
+      ctx.residentVisuals.clear();
+      ctx.residentGroups.clear();
+      const member = { id: "p", kind: kindOfBody, color: "#fff", current_room_id: "b", x: at.x, y: at.y + SERVER_BELOW,
+        ...(use === "rest" ? { activity: "rest", x: 20, y: 80 } : { furniture_id: "it", furniture_kind: kind, ...USE[use](kind) }) };
+      ctx._returnResidents({ id: "b", apartment: { ...world, residents: [member] } }, previous);
+      return ctx.residentGroups.get("p");
+    },
     // Walk there and settle.
     send(use, kindOfBody = "person_casual") {
       const member = { id: "p", kind: kindOfBody, color: "#fff", current_room_id: "b", x: at.x, y: at.y + SERVER_BELOW,
@@ -274,6 +287,33 @@ test("a plan that changes on the way up or down leaves nobody in the air and no 
   run(ctx, "called away climbing");
   assert.equal(leftovers(ctx), 0);
   assert.ok(ctx.residentGroups.get("p").group.position.y < 0.05);
+});
+
+test("a room drawn again as someone leaves a step, or on the way down, climbs down the same way", () => {
+  for (const kindOfBody of ["person_casual", "mori", "robot"]) for (const wait of [0, 6]) {
+    const way = (redrawn) => {
+      const { ctx, send, plan, redraw } = scene("kitchen_counter", 90);
+      send("cook", kindOfBody);
+      if (wait) plan("rest", kindOfBody);
+      for (let i = 0; i < wait; i++) frame(ctx);
+      if (redrawn) redraw("rest", kindOfBody);
+      else if (!wait) plan("rest", kindOfBody);
+      const frames = [ctx.residentGroups.get("p").group.position.toArray()];
+      for (let i = 0; i < 600 && ctx.residentGroups.get("p").walk; i++) {
+        frames.push(frame(ctx).group.position.toArray());
+        supported(ctx, kindOfBody);
+      }
+      assert.equal(leftovers(ctx), 0);
+      return frames;
+    };
+    const plain = way(false), drawn = way(true), label = `${kindOfBody} after ${wait}`;
+    assert.equal(drawn.length, plain.length, label);
+    drawn.forEach((spot, i) => spot.forEach((value, at) => assert.ok(Math.abs(value - plain[i][at]) < 1e-6, `${label}, frame ${i}`)));
+  }
+  const { ctx, send, redraw } = scene("kitchen_counter", 90);
+  const at = send("cook").group.position.clone(), info = redraw("cook");
+  assert.ok(!info.walk && !info.stepDown && leftovers(ctx) === 0 && info.group.userData.rig.step, "stays up on a new step");
+  assert.ok(info.group.position.distanceTo(at) < 1e-6);
 });
 
 test("reduced motion just leaves the step", () => {
