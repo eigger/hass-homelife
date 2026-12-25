@@ -424,6 +424,6 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
     const tea = entry && motion && !filling && activity === "drink" && !arriving && rig.pairRole != null ? teaTogether(rig, time) : null;
     if (tea) rig.cupToast = tea.toast;
     const beat = tea ?? (entry && motion ? beatAt(filling ? row.fillCycle : row.cycle, time, phase) : null);
-    poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null);
+    poseCup(rig, beat, coffee, filling, entry && filling ? furniture?.userData?.contacts?.spout?.node : null, sitting ? furniture : null);
   }
 }
