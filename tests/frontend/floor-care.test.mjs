@@ -160,3 +160,46 @@ test("the tool follows a cleaner from room to room, changed only when they set o
   applyCharacterMotion(rig(), { activity: "sweep", walking: true });
   assert.equal(rig().prop.visible, false);
 });
+
+test("Mori and the robot keep the head on the floor through the hops of a walk", () => {
+  for (const kind of ["mori", "robot"]) {
+    for (const tool of ["vacuum", "brush"]) {
+      const { group, rig, show } = cleaner(tool, kind);
+      const floor = group.position.y;
+      for (let time = 0; time <= 3; time += 0.07) {
+        group.position.y = floor + Math.abs(Math.sin(time * 9)) * 0.025;
+        show(time, { walking: true, cleaning: true });
+        const bottom = new THREE.Box3().setFromObject(rig.prop.children[0].children[0], true).min.y;
+        assert.ok(rig.prop.visible && Math.abs(bottom - 0.02) < 0.004, `${kind} ${tool} at ${time}: ${bottom}`);
+      }
+    }
+  }
+});
+
+test("on the spot Mori and the robot push and pull, the body with it, the tool clear of Mori's face", () => {
+  for (const kind of ["mori", "robot"]) {
+    for (const tool of ["vacuum", "brush"]) {
+      const { group, rig, show } = cleaner(tool, kind);
+      const head = rig.prop.children[0].children[0], handle = rig.prop.children[0].children[1];
+      const z = [], body = [];
+      for (let time = 0; time <= 4.8; time += 0.1) {
+        show(time);
+        z.push(group.worldToLocal(head.getWorldPosition(new THREE.Vector3())).z);
+        body.push(rig.trunk ? rig.trunk.rotation.x : group.rotation.z);
+        assert.ok(Math.abs(headBottom(rig, group)) < 0.004, `${kind} ${tool} floor at ${time}`);
+        if (kind !== "mori") continue;
+        // Every point of the stick stays outside the round body and face.
+        for (let at = 0; at <= 0.235; at += 0.01) {
+          const p = rig.trunk.worldToLocal(handle.localToWorld(new THREE.Vector3(0, at, 0)));
+          assert.ok(Math.hypot(p.x / 0.145, (p.y - 0.14) / 0.157, p.z / 0.138) > 1, `${tool} into Mori at ${time}, ${at}`);
+        }
+      }
+      assert.ok(Math.max(...z) - Math.min(...z) > 0.04, `${kind} ${tool} stroke`);
+      assert.ok(Math.max(...body) - Math.min(...body) > 0.05, `${kind} ${tool} body`);
+      show(null);
+      const still = head.getWorldPosition(new THREE.Vector3());
+      show(null, { phase: 2 });
+      assert.ok(still.distanceTo(head.getWorldPosition(new THREE.Vector3())) < 1e-9, "calm without motion");
+    }
+  }
+});

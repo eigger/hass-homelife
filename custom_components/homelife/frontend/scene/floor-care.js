@@ -66,6 +66,34 @@ export function buildTool(tool, lean = 0) {
   return group;
 }
 
+// Mori has no hands: its tool stands off to the side, clear of the face. The robot's is in reach.
+const BESIDE = { mori: 0.17, robot: 0.09 };
+const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const roll = new THREE.Quaternion();
+
+/**
+ * Where the one-piece tool of Mori or the robot is now: its head on the floor also while they hop
+ * along, and pushed and pulled with the body where they clean on the spot (``stroke``).
+ */
+export function moveTool(rig, { walking, stroke, time }) {
+  const { prop, root } = rig;
+  if (!prop || !root) return;
+  const push = stroke ? 0.5 - 0.5 * Math.cos(time * Math.PI * 2 / 2.4) : 0;
+  // The robot rocks from foot to foot, Mori leans into the push.
+  if (rig.trunk) rig.trunk.rotation.x += 0.12 * push;
+  else if (stroke) {
+    root.rotation.z = 0.035 * Math.sin(time * Math.PI * 2 / 4.8);
+    if (rig.head) rig.head.rotation.x += 0.14 * push;
+  }
+  // Never further out than there is floor. The head stands 0.18 ahead at rest.
+  const ahead = stroke ? Math.min(0.05 * push - 0.015, Math.max(-0.04, (rig.sweepReach ?? Infinity) - 0.18)) : 0;
+  const floor = walking ? (0.02 - root.position.y) / root.scale.y : 0;
+  // The body's roll does not lift the head.
+  roll.setFromAxisAngle(Z, -root.rotation.z);
+  prop.position.set(rig.trunk ? BESIDE.mori : BESIDE.robot, floor, ahead).applyQuaternion(roll);
+  prop.quaternion.setFromAxisAngle(Y, stroke ? 0.12 * (1 - 2 * push) : 0).premultiply(roll);
+}
+
 // The height along the handle that Mori and the robot's tool is held at, at most.
 const GRIP_TOP = 0.235, STRETCH = 1.35;
 const DOWN = new THREE.Vector3(0, -1, 0), shoulder = new THREE.Vector3(), point = new THREE.Vector3(), best = new THREE.Vector3();
