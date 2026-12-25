@@ -17,16 +17,6 @@ export class ViewBookMethods {
     this.journalDrawerEl.scrollTop = 0;
   }
 
-  onJournalTabKey(event) {
-    const at = TABS.indexOf(this.journalTab);
-    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: TABS.length - 1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.selectJournalTab(TABS[(next + TABS.length) % TABS.length]);
-    this.find(`[data-journal-tab="${this.journalTab}"]`).focus();
-  }
-
   /** Show the chosen tab; the book is only built while it is open. */
   refreshJournalTabs() {
     this.find(".journal-tabs").setAttribute("aria-label", this.copy.journalTitle);

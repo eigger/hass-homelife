@@ -114,7 +114,7 @@ export const dioramaLayout = `
           <p class="album-status" role="status"></p>
           <div class="album-photos"></div>
           </div>
-          <div id="journal-panel-book" class="journal-panel" role="tabpanel" aria-labelledby="journal-tab-book" hidden></div>
+          <div id="journal-panel-book" class="journal-panel" role="tabpanel" aria-labelledby="journal-tab-book" tabindex="0" hidden></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>

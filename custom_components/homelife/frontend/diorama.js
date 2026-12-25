@@ -162,7 +162,6 @@ export class DioramaView {
       this.wake();
       void this.shareSkyHeading();
     });
-    this.find(".journal-tabs").addEventListener("keydown", (event) => this.onJournalTabKey(event));
     this.find(".journal-filter-select").addEventListener("change", (event) => {
       this.journalFilter = event.target.value;
       this.refreshJournalDrawer();

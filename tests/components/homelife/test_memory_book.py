@@ -150,6 +150,7 @@ def test_a_finished_event_keeps_its_scene(hass):
     runtime = held(hass)
     scene = runtime.memory_book.scene("kimjang")
     assert scene["event"] == "resident_kimjang"
+    assert scene["room"]["kind"] == runtime.apartment.spaces["home"].kind
     assert scene["step_seconds"] == MOVEMENT_SECONDS
     assert [p["id"] for p in scene["actors"]] == ["a", "b"]
     assert {p["id"] for p in scene["furniture"]} == {MAT, FRIDGE}
@@ -270,3 +271,45 @@ async def test_a_new_world_starts_an_empty_book(hass, entry, hass_ws_client):
     assert (await _command(client, "reset_world", preset="minimal"))["success"]
     assert "dol" not in entry.runtime_data.memory_book.cards
     assert not entry.runtime_data.unlocks
+
+
+def test_those_who_were_there_before_are_not_pushed_out_by_repeats():
+    book = MemoryBook()
+    for n, who in enumerate("abcdefefef"):
+        book.add(row("interaction", n + 1, who=who, name=who))
+    assert [p["id"] for p in book.cards["greeting"]["who"]] == list("fedcba")
+
+
+def test_backfill_does_not_count_a_repeated_memory_twice():
+    def memory(kind, who, count):
+        return {
+            "event": f"memory_{kind}",
+            "kind": kind,
+            "at": 10,
+            "last_at": 40,
+            "count": count,
+            "resident_id": who,
+        }
+
+    book = MemoryBook()
+    journal = [row("resident_gift", at) for at in (10, 20, 40)]
+    book.backfill(journal, [memory("gift", "b", 3)], {})
+    assert book.cards["present"]["count"] == 3
+    # Two who saw the same four rains.
+    book = MemoryBook()
+    book.backfill([], [memory("rain_window", who, 4) for who in "ab"], {})
+    assert book.cards["rain_window"]["count"] == 4
+    assert book.cards["rain_window"]["last"] == 40
+
+
+def test_one_sighting_is_counted_once():
+    book = MemoryBook()
+    book.add(row("memory_first_flight", 10, detail="scene1"))
+    book.add(row("resident_saw_fledge", 70, detail="scene1"))
+    card = book.cards["fledge"]
+    assert (card["count"], card["last"]) == (1, 70)
+    book = MemoryBook.restore(json.loads(json.dumps(book.dump())))
+    book.add(row("resident_saw_fledge", 90, detail="scene1"))
+    book.add(row("resident_saw_fledge", 900, detail="scene2"))
+    assert book.cards["fledge"]["count"] == 2
+    assert "refs" not in book.view()["cards"]["fledge"]

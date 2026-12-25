@@ -17,6 +17,8 @@ MAX_WHO = 6
 MAX_ACTORS = 2
 MAX_STEPS = 16
 MAX_PIECES = 8
+MAX_REFS = 8
+MAX_REFS = 8
 _TEXT = 64
 
 # The wallpapers a number of cards opens.
@@ -102,6 +104,12 @@ CARDS: dict[str, tuple[str, ...]] = {
 }
 # The cards that keep a scene: the shared events, planned step by step.
 SCENE_CARDS = frozenset(_SHARED)
+# Cards of something seen, which is written twice: when somebody sees it and when it is
+# over. Both records name the same sighting in ``detail``.
+SIGHTING_CARDS = frozenset({"fledge", "stray", "note", "ball"})
+# Cards of something seen, which is written twice: when somebody sees it and when it is
+# over. Both records name the same sighting in ``detail``.
+SIGHTING_CARDS = frozenset({"fledge", "stray", "note", "ball"})
 CARD_OF = {event: card for card, events in CARDS.items() for event in events}
 
 
@@ -127,10 +135,10 @@ def _rows(value, limit: int) -> list[dict]:
 
 def _who(rows) -> list[dict]:
     seen: dict[str, str] = {}
-    for row in _rows(rows, MAX_WHO):
+    for row in _rows(rows, MAX_WHO * 4):
         if (who := _text(row.get("id"))) and (name := _text(row.get("name"))):
             seen.setdefault(who, name)
-    return [{"id": who, "name": name} for who, name in seen.items()]
+    return [{"id": who, "name": name} for who, name in seen.items()][:MAX_WHO]
 
 
 def clean_scene(value) -> dict | None:
@@ -211,6 +219,7 @@ def clean_scene(value) -> dict | None:
         "step_seconds": _number(value.get("step_seconds"), 55),
         "room": {
             "id": _text(room.get("id")),
+            "kind": _text(room.get("kind")),
             "name": _text(room.get("name")) or "",
             "width": _number(room.get("width")),
             "height": _number(room.get("height")),
@@ -279,6 +288,7 @@ def build_scene(home, event: str, trail, room_id: str, at: float, **facts) -> di
         "step_seconds": facts.get("step_seconds"),
         "room": {
             "id": room_id,
+            "kind": getattr(space, "kind", None),
             "name": getattr(space, "name", ""),
             "width": getattr(space, "width", 0),
             "height": getattr(space, "height", 0),
@@ -325,6 +335,7 @@ class MemoryBook:
         for person in people:
             if not person["name"] and isinstance(person["id"], str):
                 person["name"] = (names or {}).get(person["id"])
+        ref = _text(entry.get("detail")) if card_id in SIGHTING_CARDS else None
         card = self.cards.get(card_id)
         if card is None:
             self.cards[card_id] = {
@@ -332,14 +343,18 @@ class MemoryBook:
                 "first": at,
                 "last": at,
                 "who": _who(people),
+                **({"refs": [ref]} if ref else {}),
             }
             return True
-        if at not in (card["first"], card["last"]):
+        known = ref is not None and ref in card.get("refs", ())
+        if ref and not known:
+            card["refs"] = [*card.get("refs", ()), ref][-MAX_REFS:]
+        if not known and at not in (card["first"], card["last"]):
             card["count"] = min(card["count"] + 1, MAX_COUNT)
         # The latest moment's people first; a clock set back adds to the end.
         newest = _who(people)
         rows = newest + card["who"] if at >= card["last"] else card["who"] + newest
-        card["who"] = _who(rows[: MAX_WHO * 3])
+        card["who"] = _who(rows)
         card["first"], card["last"] = min(card["first"], at), max(card["last"], at)
         return True
 
@@ -360,16 +375,41 @@ class MemoryBook:
             for row in (*journal, *memories)
             if _time(row.get("at")) is not None and isinstance(row.get("event"), str)
         ]
+        moments: dict[str, set[float]] = {}
+        repeats: dict[str, list[tuple[float, float, int]]] = {}
         for row in sorted(rows, key=lambda row: row["at"]):
-            if not self.add(row, names) or not row.get("kind"):
+            before = self.cards.get(CARD_OF.get(row["event"]), {}).get("count", 0)
+            if not self.add(row, names):
                 continue
-            # A memory that came again keeps one record with its own count.
-            card = self.cards[CARD_OF[row["event"]]]
-            again = _number(row.get("count"), 1) - 1
-            if again > 0:
-                card["count"] = min(card["count"] + again, MAX_COUNT)
-                if (last := _time(row.get("last_at"))) is not None:
-                    card["last"] = max(card["last"], last)
+            card_id, at = CARD_OF[row["event"]], _time(row["at"])
+            if self.cards[card_id]["count"] > before:
+                moments.setdefault(card_id, set()).add(at)
+            again = _number(row.get("count"), 1)
+            if row.get("kind") and again > 1:
+                last = max(at, _time(row.get("last_at")) or at)
+                repeats.setdefault(card_id, []).append((at, last, again))
+        for card_id, spans in repeats.items():
+            self._add_repeats(card_id, spans, moments.get(card_id, set()))
+
+    def _add_repeats(self, card_id: str, spans, moments: set[float]) -> None:
+        """Count what only a memory that came again still knows of.
+
+        A memory keeps how often and between when. The moments of those times that were
+        counted already are taken off, and memories of the same stretch of time (two
+        friends who saw the same rain) are one story, not two.
+        """
+        card = self.cards[card_id]
+        merged: list[list] = []
+        for start, end, times in sorted(spans):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+                merged[-1][2] = max(merged[-1][2], times)
+            else:
+                merged.append([start, end, times])
+        for start, end, times in merged:
+            counted = sum(start <= moment <= end for moment in moments)
+            card["count"] = min(card["count"] + max(0, times - counted), MAX_COUNT)
+            card["last"] = max(card["last"], end)
 
     def rewards(self) -> set[str]:
         return {finish for finish, need in REWARDS.items() if len(self.cards) >= need}
@@ -420,6 +460,10 @@ class MemoryBook:
                 "last": max(first, last),
                 "who": _who(row.get("who")),
             }
+            if card_id in SIGHTING_CARDS and isinstance(row.get("refs"), list):
+                card["refs"] = [ref for ref in row["refs"] if _text(ref) == ref][
+                    -MAX_REFS:
+                ]
             if card_id in SCENE_CARDS and (scene := clean_scene(row.get("scene"))):
                 card["scene"] = scene
             book.cards[card_id] = card
