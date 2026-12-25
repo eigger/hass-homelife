@@ -444,19 +444,23 @@ test("a greeting while the toast is on its way puts the tongs by and leaves the 
   }
 });
 
-test("a rebuild or a redraw during a greeting keeps what was taken out", () => {
+test("a rebuild or a redraw around a greeting keeps what was taken out", () => {
   for (const kind of ["rice_cooker", "toaster"]) {
-    const { piece, send, plan, redraw } = scene(kind, 0);
-    let info = send("cook");
-    const frame = (time, reaction) => applyCharacterMotion(info.group.userData.rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
-    for (let step = 0; step <= 200; step++) frame(100 + step / 20);
-    frame(111, "greet");
-    for (const again of [() => plan("cook", "person_casual", { listening_to: "q" }), () => redraw("cook")]) {
-      info = again();
-      frame(112, "greet");
-      const { paddle, handFood } = info.group.userData.rig.prop.userData;
-      if (paddle) assert.equal(paddle.visible, false, kind);
-      if (handFood) assert.ok(handFood.visible, kind);
+    // The greeting is under way, or starts with the same snapshot as the rebuild.
+    for (const under of [true, false]) {
+      const { piece, send, plan, redraw } = scene(kind, 0);
+      let info = send("cook");
+      const frame = (time, reaction) => applyCharacterMotion(info.group.userData.rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+      for (let step = 0; step <= 200; step++) frame(100 + step / 20);
+      if (under) frame(111, "greet");
+      for (const again of [() => plan("cook", "person_casual", { listening_to: "q" }), () => redraw("cook")]) {
+        info = again();
+        frame(112, "greet");
+        const { paddle, handFood } = info.group.userData.rig.prop.userData;
+        if (paddle) assert.equal(paddle.visible, false, `${kind} ${under}`);
+        if (handFood) assert.ok(handFood.visible, `${kind} ${under}`);
+        if (!under) frame(112.05);
+      }
     }
   }
 });

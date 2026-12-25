@@ -503,7 +503,8 @@ export function resumeMeal(rig, clock) {
   const data = rig?.prop?.userData;
   if (clock && data?.dish === clock.dish && !data.served) {
     const { step, since, last, held } = clock;
-    Object.assign(data, { step, since, last, held });
+    // `resumed`: the one still picture drawn before the next moving frame shows the meal as it was.
+    Object.assign(data, { step, since, last, held, resumed: true });
   }
 }
 
@@ -518,9 +519,11 @@ export function poseWork(rig, activity, step, furniture, motion, time, phase) {
     data.held = false;
     data.last = time;
   }
-  // A resident rebuilt during a greeting is drawn once as the meal was left, not as the still picture:
-  // the greeting keeps what that draw shows.
-  const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? (data.held ? data.last - data.since : once)
+  // A rebuilt resident is first drawn as the meal was left, not as the still picture: a greeting that
+  // starts then keeps what that draw shows.
+  const kept = once !== undefined && (data.held || data.resumed);
+  if (once !== undefined) data.resumed = false;
+  const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? (kept ? data.last - data.since : once)
     : motion ? workTime(time, phase) : activity === "peek_fridge" ? 4 : 1.9;
   if ((activity === "wash" || activity === "toilet") && contacts.basin) {
     if (step === "face") splash(rig, furniture, contacts.basin, t);
