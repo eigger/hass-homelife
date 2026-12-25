@@ -18,7 +18,6 @@ MAX_ACTORS = 2
 MAX_STEPS = 16
 MAX_PIECES = 8
 MAX_REFS = 8
-MAX_REFS = 8
 _TEXT = 64
 
 # The wallpapers a number of cards opens.
@@ -107,9 +106,8 @@ SCENE_CARDS = frozenset(_SHARED)
 # Cards of something seen, which is written twice: when somebody sees it and when it is
 # over. Both records name the same sighting in ``detail``.
 SIGHTING_CARDS = frozenset({"fledge", "stray", "note", "ball"})
-# Cards of something seen, which is written twice: when somebody sees it and when it is
-# over. Both records name the same sighting in ``detail``.
-SIGHTING_CARDS = frozenset({"fledge", "stray", "note", "ball"})
+# How long a sighting may last after it was seen.
+_SIGHTING_SPAN = 3600
 CARD_OF = {event: card for card, events in CARDS.items() for event in events}
 
 
@@ -406,8 +404,10 @@ class MemoryBook:
                 merged[-1][2] = max(merged[-1][2], times)
             else:
                 merged.append([start, end, times])
+        # A sighting is journalled when it is over, a while after it was remembered.
+        slack = _SIGHTING_SPAN if card_id in SIGHTING_CARDS else 0
         for start, end, times in merged:
-            counted = sum(start <= moment <= end for moment in moments)
+            counted = sum(start <= moment <= end + slack for moment in moments)
             card["count"] = min(card["count"] + max(0, times - counted), MAX_COUNT)
             card["last"] = max(card["last"], end)
 

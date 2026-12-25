@@ -313,3 +313,22 @@ def test_one_sighting_is_counted_once():
     book.add(row("resident_saw_fledge", 900, detail="scene2"))
     assert book.cards["fledge"]["count"] == 2
     assert "refs" not in book.view()["cards"]["fledge"]
+
+
+def test_backfill_knows_a_sighting_that_ended_after_it_was_remembered():
+    memory = {
+        "event": "memory_first_flight",
+        "kind": "first_flight",
+        "at": 1000,
+        "last_at": 90000,
+        "count": 2,
+        "detail": "s1",
+        "resident_id": "a",
+    }
+    journal = [
+        row("resident_saw_fledge", 1060, detail="s1"),
+        row("resident_saw_fledge", 90060, detail="s2"),
+    ]
+    book = MemoryBook()
+    book.backfill(journal, [memory], {})
+    assert book.cards["fledge"]["count"] == 2
