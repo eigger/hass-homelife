@@ -4,6 +4,7 @@
 import { Diorama3DRenderer, weatherScene } from "./diorama-scene.js";
 import { buildReplay } from "./memory-replay.js";
 import { residentActivityKey } from "./resident-thought.js";
+import { kimchiPhase } from "./scene/meal-motion.js";
 import * as THREE from "./vendor/three.module.min.js";
 
 const FADE_MS = 220;
@@ -221,6 +222,11 @@ export class MemoryPlayer {
     this.frameCamera();
     this.shown = 0;
     this.stepStart = performance.now();
+    if (step.kimchi) {
+      [...renderer.residentGroups.values()].forEach((info, seat) => {
+        info.idlePhase = kimchiPhase(this.stepStart / 1000 + step.skip + 0.9 * seat);
+      });
+    }
     // The step's own clock starts with the first picture; the next one is already well into it.
     this.draw(0);
     this.draw(0, 0.5);

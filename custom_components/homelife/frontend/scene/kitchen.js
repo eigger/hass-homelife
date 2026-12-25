@@ -110,6 +110,41 @@ export function addSpoon(bowl, served, key = "spoon") {
   spoon.add(scoop, handle, bite);
   bowl.add(spoon);
   bowl.userData[key] = spoon;
+  if (bowl.userData.side && key === "spoon") addChopsticks(bowl);
+}
+
+// Beside the spoon of a kimchi meal: a pair of chopsticks that takes a piece off the plate. Like the
+// spoon it has its origin at the tips; it is longer and held farther up. The sticks turn about their far end.
+function addChopsticks(bowl) {
+  const chopsticks = new THREE.Group();
+  chopsticks.userData.contacts = { tip: [0, 0, 0], grip: [0.119, 0, 0] };
+  const wood = new THREE.MeshStandardMaterial({ color: "#7a4a30", roughness: 0.7 });
+  chopsticks.userData.sticks = [-1, 1].map((side) => {
+    const stick = new THREE.Group();
+    stick.position.set(0.148, 0, side * 0.0045);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.005, 0.005), wood);
+    mesh.position.x = -0.074;
+    stick.add(mesh);
+    return stick;
+  });
+  const bite = chopsticks.userData.bite = kimchiPiece(0, 0);
+  bite.visible = false;
+  chopsticks.add(...chopsticks.userData.sticks, bite);
+  chopsticks.visible = false;
+  bowl.add(chopsticks);
+  bowl.userData.chopsticks = chopsticks;
+  // Eaten out of the hand there is no plate: the kimchi on the rice comes along on the spoon.
+  const { spoon } = bowl.userData;
+  spoon.userData.kimchi = kimchiPiece(0.014, 0.014);
+  spoon.userData.kimchi.visible = false;
+  spoon.add(spoon.userData.kimchi);
+}
+
+function kimchiPiece(x, y) {
+  const piece = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 6), new THREE.MeshStandardMaterial({ color: "#d4502f" }));
+  piece.scale.set(1.1, 0.7, 0.9);
+  piece.position.set(x, y, 0);
+  return piece;
 }
 
 // Both meshes travel together. Keep their original coordinates for simple rigs.
@@ -153,7 +188,8 @@ export function addDish(prop, part, kind, cooking, eating = false) {
   } else {
     part(new THREE.SphereGeometry(0.042, 12, 8), "#fff6dd", 0, 0.017, 0);
     if (kind === "kimchi_fridge") {
-      // Kimchi over rice; at a table more of it on a plate of its own beside the bowl.
+      // Kimchi over rice; at a table more of it on a plate of its own, behind the
+      // bowl and to the right, as far as the right hand reaches with chopsticks.
       const topping = prop.userData.topping = new THREE.Group();
       topping.add(part(new THREE.SphereGeometry(0.02, 12, 8), "#e2643c", 0.014, 0.05, -0.004), part(new THREE.SphereGeometry(0.014, 10, 8), "#a8542c", 0.002, 0.054, 0.01));
       prop.add(topping);
@@ -165,7 +201,7 @@ export function addDish(prop, part, kind, cooking, eating = false) {
           piece.scale.set(1.1, 0.7, 0.9);
           side.add(piece);
         }
-        side.position.set(-0.128, -0.005, 0.03);
+        side.position.set(0.076, -0.005, 0.11);
         side.visible = false;
         prop.add(side);
       }

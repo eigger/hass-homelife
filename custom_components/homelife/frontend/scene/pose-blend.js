@@ -43,7 +43,7 @@ function channelsOf(rig) {
   if (rig.pelvis) { add(rig.pelvis.rotation, "xyz"); add(rig.pelvis.position, "xyz"); }
   if (rig.spine) {
     add(rig.spine.rotation, "xyz");
-    add(rig, ["cupTip", "cupYaw", "mealLift", "mealDip", "mealCarry", "mealRaise", "mealTable", "mealTalk", "cupToast"]);
+    add(rig, ["cupTip", "cupYaw", "mealLift", "mealDip", "mealCarry", "mealRaise", "mealTable", "mealTalk", "mealRest", "cupToast"]);
   }
   for (const knee of rig.knees ?? []) add(knee.rotation, "x");
   for (const elbow of rig.elbows ?? []) add(elbow.rotation, "x");

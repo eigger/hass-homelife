@@ -45,11 +45,13 @@ export function linkPartners(residents) {
 // Eight seconds of eating (the second person starts two seconds later), then four of talk while both
 // put the spoon down. The speaker changes every round.
 const ROUND = 12;
-const meal = { bite: null, talk: 0, speaking: false };
+const meal = { bite: null, time: 0, talk: 0, speaking: false };
 export function mealTogether(rig, time) {
   const t = mod(time + rig.pairPhase, ROUND * 2);
   const u = t % ROUND, start = rig.pairRole ? 2 : 0;
   meal.bite = u >= start && u < start + 6 ? u - start : null;
+  // The bites are counted on: with kimchi on the table one of the two takes some while the other has rice.
+  meal.time = (meal.bite ?? 0) + 6 * ((t < ROUND ? 0 : 1) + rig.pairRole);
   meal.talk = pulse(u, 8, 8.5, 11.4, 12);
   meal.speaking = (t < ROUND ? 0 : 1) === rig.pairRole;
   return meal;
