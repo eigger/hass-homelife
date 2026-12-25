@@ -6,6 +6,7 @@ import pytest
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife import memory_book
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 
@@ -290,7 +291,18 @@ async def test_collectibles_are_gated_and_survive_resident_deletion_and_restart(
     first = runtime.apartment.residents[a]
     first.habits["play"] = 4
     first.affinity[b] = 3600
-    runtime._collect_memories(dt_util.utcnow().timestamp())
+    now = dt_util.utcnow().timestamp()
+    runtime._collect_memories(now)
+    # Wallpapers come from the number of cards, not from what was just done:
+    # newcomers, a habit and a friendship (and a greeting, unless they are sleepy)
+    # are too few cards.
+    assert {"newcomer", "habit", "best_friends"} <= set(runtime.memory_book.cards)
+    assert len(runtime.memory_book.cards) < memory_book.REWARDS["blush"]
+    assert not runtime.unlocks
+    for n, events in enumerate(memory_book.CARDS.values()):
+        runtime._note_in_book(
+            {"event": events[0], "at": now + n, "resident_id": a, "resident_name": "A"}
+        )
     assert runtime.unlocks == {"blush", "lavender", "gold"}
     assert (
         await _command(

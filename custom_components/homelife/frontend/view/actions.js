@@ -325,6 +325,11 @@ export class ViewActionMethods {
       return;
     }
 
+    if (action === "journal-tab") {
+      this.selectJournalTab(button.dataset.journalTab);
+      return;
+    }
+
     if (["top-view", "whole-home", "reset-view", "focus-room", "show-sensors", "journal", "close-journal"].includes(action)) {
       if (action === "top-view") {
         this.topView = !this.topView;

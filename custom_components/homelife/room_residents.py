@@ -28,6 +28,7 @@ from .apartment import Furniture
 from .const import MOVEMENT_SECONDS, PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .family import refresh_returning
+from .memory_book import build_scene
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social, connected
 
@@ -165,7 +166,6 @@ class ResidentsMixin:
         if action in ("play", "pet") and reaction != "sleepy":
             member.fun = min(100, member.fun + (8 if action == "play" else 5))
         state = self._player_snapshot(now, reaction, member.player_reaction_until, now)
-        self.unlocks.add("blush")
         self._changed(now)
         return state
 
@@ -495,8 +495,40 @@ class ResidentsMixin:
         ]
 
     @callback
-    def _finish_event(self, event, key, pair, room_id, now):
-        """Record an event whose last step has just been planned."""
+    def _finish_event(self, event, key, pair, room_id, now, trail=()):
+        """Record an event whose last step has just been planned, and keep its scene."""
+        previous = self.journal[-1] if self.journal else None
+        self._record_event(event, key, pair, room_id, now)
+        # A second look at the same party writes nothing, and keeps the scene too.
+        if self.journal and (entry := self.journal[-1]) is not previous:
+            self._keep_scene(event, entry, pair, room_id, now, trail)
+
+    def _keep_scene(self, event, entry, pair, room_id, now, trail):
+        extra = {}
+        if event is birthday.DOL:
+            extra["dol_pick"] = birthday.pick_of(pair[0].id)
+        if event is yutnori:
+            extra["winner"] = pair[0].id
+        if event is comforts.FRAME:
+            run = getattr(self, "_event_run", None) or {}
+            extra["recall"] = run.get("recall")
+        if crop := entry.get("crop"):
+            extra["crop"] = crop
+        scene = build_scene(
+            self.apartment,
+            entry["event"],
+            trail,
+            room_id,
+            entry["at"],
+            date=dt_util.as_local(datetime.fromtimestamp(now, UTC)).date().isoformat(),
+            season=self._season(now)[0],
+            step_seconds=MOVEMENT_SECONDS,
+            extra=extra,
+        )
+        self.memory_book.set_scene(entry["event"], scene)
+
+    @callback
+    def _record_event(self, event, key, pair, room_id, now):
         if event in birthday.PARTIES:
             self._finish_birthday(event, key, pair, room_id, now)
             return
@@ -766,6 +798,7 @@ class ResidentsMixin:
             }
         )
         entry = self.journal[-1]
+        self._note_in_book(entry)
         work = self.apartment.works.get(work_id)
         self.newsletters.add(
             entry,
@@ -775,6 +808,12 @@ class ResidentsMixin:
         )
         if len(self.journal) > MAX_JOURNAL_ENTRIES:
             self.journal = self.journal[-MAX_JOURNAL_ENTRIES:]
+
+    def _note_in_book(self, entry: dict) -> None:
+        """Put a record on its card; enough cards open a wallpaper."""
+        names = {who: one.name for who, one in self.apartment.residents.items()}
+        if self.memory_book.add(entry, names):
+            self.unlocks |= self.memory_book.rewards()
 
     def _advance_world(
         self,
@@ -866,7 +905,6 @@ class ResidentsMixin:
                         detail=activity,
                     )
                     self._retain_milestone(self.journal[-1], marker, now)
-                    self.unlocks.add("lavender")
                     created = True
             for other_id, seconds in member.affinity.items():
                 other = members.get(other_id)
@@ -887,7 +925,6 @@ class ResidentsMixin:
                         peer_name=other.name,
                     )
                     self._retain_milestone(self.journal[-1], marker, now)
-                    self.unlocks.add("gold")
                     created = True
         if created and schedule_save:
             self.store.async_delay_save(self._storage_data, 1)

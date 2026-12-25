@@ -468,9 +468,39 @@ class YardLifeMixin:
             if event := task["event"]:
                 if task["role"] == 0 and not self._event_done(event, task["key"]):
                     pair = tuple(self.apartment.residents[one] for one in task["pair"])
-                    self._finish_event(event, task["key"], pair, yard.id, now)
+                    self._finish_event(
+                        event,
+                        task["key"],
+                        pair,
+                        yard.id,
+                        now,
+                        self._yard_trail(task, item),
+                    )
             elif item.kind in PLANT_STEPS:
                 self._yard_tended[item.id] = self._yard_local(now).date().toordinal()
+
+    def _yard_trail(self, task, item) -> list[dict]:
+        """What the ticks of an event in the yard showed, from both of their tasks."""
+        steps = [self._yard_visits[who]["task"]["steps"] for who in task["pair"]]
+        return [
+            {
+                "cast": [
+                    {
+                        "id": who,
+                        "step": own[index],
+                        "activity": "rest" if own[index] in RESTING else "play",
+                        "furniture_id": item.id,
+                        "seat_index": role,
+                        "x": item.x,
+                        "y": item.y,
+                    }
+                    for role, (who, own) in enumerate(
+                        zip(task["pair"], steps, strict=True)
+                    )
+                ]
+            }
+            for index in range(len(steps[0]))
+        ]
 
     def _yard_doing(self, who: str, visit, now: float) -> dict[str, Any]:
         """What the view of a visitor shows in place of just sitting or standing."""

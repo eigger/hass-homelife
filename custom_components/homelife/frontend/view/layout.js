@@ -79,6 +79,11 @@ export const dioramaLayout = `
             <strong data-diorama-text="journalTitle"></strong>
             <button type="button" class="journal-close" data-diorama-action="close-journal" data-diorama-text="cancel"></button>
           </div>
+          <div class="journal-tabs" role="tablist">
+            <button type="button" role="tab" id="journal-tab-journal" aria-controls="journal-panel-journal" data-diorama-action="journal-tab" data-journal-tab="journal" data-diorama-text="journalTab"></button>
+            <button type="button" role="tab" id="journal-tab-book" aria-controls="journal-panel-book" data-diorama-action="journal-tab" data-journal-tab="book" data-diorama-text="bookTab"></button>
+          </div>
+          <div id="journal-panel-journal" class="journal-panel" role="tabpanel" aria-labelledby="journal-tab-journal">
           <details class="highlights">
             <summary data-diorama-text="highlightsTitle"></summary>
             <ul class="highlight-list"></ul>
@@ -104,11 +109,12 @@ export const dioramaLayout = `
           <label class="journal-filter"><span data-diorama-text="journalDate"></span><input type="date" class="journal-date"></label>
           <ul class="journal-list"></ul>
           <p class="journal-empty" data-diorama-text="journalEmpty" hidden></p>
-          <section class="collection"><strong data-diorama-text="collectionTitle"></strong><ul class="collection-goals"></ul></section>
           <div class="album-head"><strong data-diorama-text="albumTitle"></strong><button type="button" data-diorama-action="capture-photo" data-diorama-text="capturePhoto"></button></div>
           <p class="album-note" data-diorama-text="albumLocalNote"></p>
           <p class="album-status" role="status"></p>
           <div class="album-photos"></div>
+          </div>
+          <div id="journal-panel-book" class="journal-panel" role="tabpanel" aria-labelledby="journal-tab-book" tabindex="0" hidden></div>
         </div>
         <div class="diorama-live-status" aria-live="polite" hidden></div>
         <div class="camera-direction-pad" role="group" data-diorama-label="cameraMovement">${cameraDirectionButtons}</div>
