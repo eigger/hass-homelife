@@ -74,6 +74,15 @@ async function sheet({ scene, kind }) {
     renderer.setWeather({ sky: "day", motion: "none" });
     renderer.setCelestial({ lat: 37.5, lon: 127, date: new Date("2026-07-15T03:00:00Z"), sunState: { state: "above_horizon", attributes: { elevation: 60, azimuth: 160 } } });
     renderer.setWeather = renderer.setCelestial = () => {};
+    // Only the two views of a shot are drawn to the screen. The sixty frames a second between
+    // them just move everything, which keeps a sheet to about a minute on CI's software GL.
+    const gl = renderer.renderer, draw = gl.render;
+    let shooting = false;
+    gl.render = (scene, camera) => {
+      if (shooting || gl.getRenderTarget() || scene !== renderer.scene) return draw.call(gl, scene, camera);
+      scene.updateMatrixWorld();
+      if (camera.parent === null) camera.updateMatrixWorld();
+    };
     window.stage = {
       now: performance.now(), busy: false,
       plan(residents) {
@@ -103,7 +112,9 @@ async function sheet({ scene, kind }) {
           renderer.radius = renderer.targetRadius = 2.4 + apart * 2;
           renderer.renderer.shadowMap.needsUpdate = true;
           // The same moment: no time passes between the two views.
+          shooting = true;
           renderer.render(this.now, 0, true);
+          shooting = false;
           context.drawImage(renderer.canvas, x, y + row * cell, cell, cell);
         }
       },

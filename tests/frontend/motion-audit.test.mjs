@@ -86,6 +86,60 @@ test("a thing left behind after the action is caught", () => {
   assert.ok(found.includes("leftover-thing"), `${found}`);
 });
 
+test("a body sunk into its seat is caught, however deep", () => {
+  for (const [id, down] of [["sit", 0.04], ["sit", 0.1], ["meal_eat", 0.04], ["sleep", 0.1]]) {
+    const found = caught(id, "person_casual", (info, { layer }) => { if (!layer && !info.walk) info.group.position.y -= down; });
+    assert.ok(found.includes("sink"), `${id} ${down}: ${found}`);
+  }
+});
+
+test("a lean that snaps in one frame is caught", () => {
+  const found = caught("household_iron", "person_casual", (info, { layer, phase, frame }) => {
+    if (!layer && phase === "work" && frame % 600 === 0) info.group.rotation.z += 0.4;
+  });
+  assert.ok(found.includes("pop"), `${found}`);
+});
+
+test("an effect left in the home is caught, see-through or not", () => {
+  for (const make of [() => new THREE.Sprite(new THREE.SpriteMaterial()),
+    () => new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.4 }))]) {
+    const given = new WeakSet();
+    const found = caught("household_iron", "person_casual", (info, { phase, stage }) => {
+      if (phase !== "work" || given.has(stage)) return;
+      given.add(stage);
+      stage.ctx.furnitureGroups.get("it").group.add(make());
+    });
+    assert.ok(found.includes("leftover-effect"), `${found}`);
+  }
+});
+
+test("a lean left behind after the action is caught", () => {
+  const found = caught("household_iron", "person_casual", (info, { layer, phase }) => {
+    if (!layer && phase.startsWith("leave")) info.group.userData.rig.root.rotation.z = 0.3;
+  });
+  assert.ok(found.includes("leftover-pose"), `${found}`);
+});
+
+test("a body past the wall, or walking through the piece, is caught", () => {
+  const wall = caught("rest", "person_casual", (info, { layer, phase }) => {
+    if (!layer && phase === "work") info.group.position.x = 2.6;
+  });
+  assert.ok(wall.includes("solid"), `${wall}`);
+  const through = caught("household_iron", "person_casual", (info, { layer, stage }) => {
+    if (!layer && info.walk) info.group.position.copy(stage.ctx.furnitureGroups.get("it").group.position);
+  });
+  assert.ok(through.includes("solid-walk"), `${through}`);
+});
+
+test("a body that vanishes or is placed by no number is caught", () => {
+  const gone = caught("household_iron", "person_casual", (info, { layer, phase }) => { if (!layer && phase === "work") info.group.visible = false; });
+  assert.ok(gone.includes("hidden"), `${gone}`);
+  const broken = caught("household_iron", "person_casual", (info, { layer, phase }) => {
+    if (!layer && phase === "work") info.group.position.y = NaN;
+  });
+  assert.ok(broken.includes("broken"), `${broken}`);
+});
+
 test("a jump between two frames is caught", () => {
   const found = caught("rest", "person_casual", (info, { layer, frame }) => {
     if (!layer && frame === 40) info.group.userData.rig.head.position.x += 0.2;

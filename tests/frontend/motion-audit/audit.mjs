@@ -9,6 +9,8 @@ import { createStage, FRAME } from "./stage.mjs";
 export const TRAVELS = new Set(["exercise_walk", "exercise_run", "dance_together"]);
 // Activities that leave the ground on purpose. Every flight is at most 0.6 s and ends on the floor.
 export const JUMPS = new Set(["welcome_home"]);
+// Activities behind a closed booth or screen: the body is not drawn there (characters.js).
+export const HIDES = new Set(["shower", "toilet"]);
 // Pieces one stands on or in: the body is meant to be within their outline.
 export const STOOD_ON = new Set(["treadmill", "cat_tree", "scratching_post", "cardboard_box", "pet_bed", "dog_cushion",
   "bathtub", "shower_booth", "toilet", "charging_station", "electric_blanket"]);
@@ -50,13 +52,18 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
     const geometry = frame % EVERY === 0 || !motion;
     stage.infos().forEach((info, role) => {
       const track = tracks[role];
-      if (!info || !info.group.visible) { track.before = null; return; }
+      if (!info) { track.before = null; return; }
       tamper?.(info, { phase, frame, stage });
+      // A body that is gone, or placed by a number that is none, passes every other check.
+      if (!info.group.visible) { if (!HIDES.has(scene.keys[0])) note("hidden", 1, role); track.before = null; return; }
+      if (!C.finite(info)) { note("broken", 1, role); track.before = null; return; }
       info.group.updateMatrixWorld(true);
       const { rig } = C.anatomy(info);
       const stool = Boolean(rig.stool && C.shown(rig.stool));
       const lying = info.sleeping && !info.walk, seated = (info.sitting || stool) && !info.walk;
-      const onTheWay = Boolean(info.walk || info.arrivalPose || info.seatMove || info.stepDown || info.departPose || info.appearing != null);
+      // Getting on or off something, as against walking across the room.
+      const climbing = Boolean(info.arrivalPose || info.seatMove || info.stepDown || info.departPose || info.appearing != null);
+      const onTheWay = Boolean(info.walk) || climbing;
       const tag = motion ? "" : "-still";
       // One frame's jump, and the feet, are looked at every frame.
       const now = C.trace(info);
@@ -100,10 +107,11 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
       if (info.furnitureId && !info.walk) track.piece = info.furnitureId;
       const own = info.furnitureId ?? info.nearbyId;
       const kindOf = stage.world.furniture.find((item) => item.id === own)?.kind;
-      const onIt = lying || seated || onTheWay || STOOD_ON.has(kindOf)
-        ? stage.ctx.furnitureGroups.get(onTheWay ? track.piece ?? own : own)?.group : null;
+      // Walking goes round every piece; only one that is stood on may be walked into.
+      const onIt = lying || seated || climbing || STOOD_ON.has(kindOf)
+        ? stage.ctx.furnitureGroups.get(climbing ? track.piece ?? own : own)?.group : null;
       const deep = C.solidDepth(info, pieces, onIt);
-      if (deep > C.LIMITS.solid) note(`solid${tag}`, deep, role);
+      if (deep > C.LIMITS.solid) note(`solid${info.walk ? "-walk" : ""}${tag}`, deep, role);
     });
     const [one, two] = stage.infos();
     if (geometry && one?.group.visible && two?.group.visible && !scene.keys.some((key) => CONTACT.has(key.replace("shared_", "")))) {
@@ -172,6 +180,8 @@ export function audit(scene, kind, { tamper = null, cycle = CYCLE } = {}) {
     });
     const moved = C.displaced(home);
     if (moved > C.LIMITS.leftover) note("leftover-piece", moved);
+    const more = Math.abs(C.houseDrawn(stage.ctx) - C.houseDrawn(rest.ctx));
+    if (more) note("leftover-effect", more);
   };
   leave(1);
   for (const [i, part] of [0.35, 0.8].entries()) {

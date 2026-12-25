@@ -116,6 +116,10 @@ export function scenery(ctx) {
   return [...ctx.furnitureGroups.values()].map(({ group }) => ({ group, meshes: meshes(group) }));
 }
 
+// How far above a body's lowest point the look for its support starts: a body sunk that deep in a
+// seat or a mattress still finds the top of it, and a table or a blanket above stays out.
+const DEEP = 0.14;
+
 // The height of what is under a point: a piece, a step or the floor. `from` is how far above the
 // point the look starts.
 export function supportAt(pieces, rig, at, from = 0.05) {
@@ -135,12 +139,12 @@ export function footGap(info, pieces) {
   const { rig, soles, body } = anatomy(info);
   if (!quickFeet(info)) {
     boundsOf(body, box);
-    return box.min.y - supportAt(pieces, rig, box.getCenter(point).setY(box.min.y), 0.06);
+    return box.min.y - supportAt(pieces, rig, box.getCenter(point).setY(box.min.y), DEEP);
   }
   let lowest = null;
   for (const sole of soles) {
     const at = sole.node.localToWorld(sole.local.clone());
-    const gap = at.y - supportAt(pieces, rig, at);
+    const gap = at.y - supportAt(pieces, rig, at, DEEP);
     lowest = lowest === null ? gap : Math.min(lowest, gap);
   }
   return lowest;
@@ -156,12 +160,12 @@ export function seatGap(info, pieces, lying) {
       vertex(mesh, i, at);
       if (!low || at.y < low.y) low = at.clone();
     }
-    return low.y - supportAt(pieces, rig, low, 0.08);
+    return low.y - supportAt(pieces, rig, low, DEEP);
   }
   boundsOf(body, box);
   if (box.isEmpty()) return 0;
   const bottom = box.min.y, centre = box.getCenter(new THREE.Vector3());
-  return bottom - supportAt(pieces, rig, centre.setY(bottom), 0.08);
+  return bottom - supportAt(pieces, rig, centre.setY(bottom), DEEP);
 }
 
 // ---------------------------------------------------------------- props
@@ -262,27 +266,20 @@ export function overlapDepth(one, two) {
 }
 
 // ---------------------------------------------------------------- two frames
-// Where the hands, head, hips and things are on the body, and the body itself, to compare with the
-// next frame. Turning or walking carries the whole body along and is no jump of a part.
+// Where the body, its hands, head, hips and things are in the room, to compare with the next frame.
+// A turn or a lean that snaps moves them as much as a joint does.
 export function trace(info) {
   const { rig, head } = anatomy(info);
   const names = new Map(Object.entries(rig.prop?.userData?.parts ?? {}).map(([name, part]) => [part, name]));
-  const nodes = [...handsOf(rig).map((hand, i) => [`hand${i}`, hand]), ["head", head], ["hips", rig.pelvis ?? rig.petPose?.body ?? rig.trunk],
+  const nodes = [["body", info.group], ...handsOf(rig).map((hand, i) => [`hand${i}`, hand]), ["head", head],
+    ["hips", rig.pelvis ?? rig.petPose?.body ?? rig.trunk],
     ...partsOf(rig).map((part, i) => [`thing:${names.get(part) ?? i}`, part])];
-  const own = info.group.matrixWorld.clone().invert(), size = info.group.scale.x;
-  return {
-    at: info.group.position.clone(), yaw: info.group.rotation.y,
-    parts: new Map(nodes.filter(([, node]) => node && shown(node))
-      .map(([name, node]) => [name, node.getWorldPosition(new THREE.Vector3()).applyMatrix4(own).multiplyScalar(size)])),
-  };
+  return new Map(nodes.filter(([, node]) => node && shown(node)).map(([name, node]) => [name, node.getWorldPosition(new THREE.Vector3())]));
 }
 
 export function popOf(before, now) {
-  let worst = now.at.distanceTo(before.at);
-  // A turn that snaps round counts as the way an outstretched hand would go.
-  const turn = Math.abs(Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw)));
-  if (turn > 0.6) worst = Math.max(worst, turn * 0.2);
-  for (const [name, at] of now.parts) if (before.parts.has(name)) worst = Math.max(worst, at.distanceTo(before.parts.get(name)));
+  let worst = 0;
+  for (const [name, at] of now) if (before.has(name)) worst = Math.max(worst, at.distanceTo(before.get(name)));
   return worst;
 }
 
@@ -340,12 +337,35 @@ export function jointDiff(a, b) {
   return worst;
 }
 
+// Everything that is drawn under a node: solid or see-through meshes, sprites, points and lines.
+export function drawn(root, skip = []) {
+  let count = 0;
+  const visit = (node) => {
+    if (skip.includes(node) || !node.visible || node.userData.floorShadow) return;
+    if ((node.isMesh || node.isSprite || node.isPoints || node.isLine) && node.material.visible !== false
+      && !(node.material.transparent && node.material.opacity < 0.05)) count++;
+    node.children.forEach(visit);
+  };
+  visit(root);
+  return count;
+}
+
+// What is drawn in the home besides the residents: the pieces, their effects and anything else added.
+export function houseDrawn(ctx) {
+  const residents = [...ctx.residentGroups.values()].map((info) => info.group);
+  return drawn(ctx.houseRoot) + drawn(ctx.residentRoot, residents) + drawn(ctx.scene, [ctx.houseRoot, ctx.residentRoot]);
+}
+
+// Whether every number that places the body is one.
+export function finite(info) {
+  const { rig } = anatomy(info);
+  return [...joints(rig), ...info.group.position.toArray(), info.group.rotation.x, info.group.rotation.y, info.group.rotation.z].every(Number.isFinite);
+}
+
 // What shows of a resident besides its joints: the things, the lean and the length of the legs.
 export function traits(info) {
   const { rig } = anatomy(info);
-  let parts = 0;
-  info.group.traverse((node) => { if (solidMesh(node) && shown(node) && node !== info.contactShadow) parts++; });
-  return { parts, lean: info.group.rotation.x, sway: rig.root.rotation.z, size: info.group.scale.x / info.baseScale };
+  return { parts: drawn(info.group, [info.contactShadow]), lean: info.group.rotation.x, sway: rig.root.rotation.z, size: info.group.scale.x / info.baseScale };
 }
 
 // Where every node of the pieces stands, to see that they are put back.

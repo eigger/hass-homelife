@@ -15,6 +15,8 @@ export const IDLE = [{ x: 22, y: 82 }, { x: 78, y: 82 }];
 
 export const PERSON = ["person_casual"];
 export const HELPERS = ["person_casual", "mori", "robot"];
+// Who has a creative field (creativity.py): people and Mori.
+export const MAKERS = ["person_casual", "mori"];
 export const PETS = ["cat", "dog"];
 export const ANYONE = [...HELPERS, ...PETS];
 
@@ -51,7 +53,7 @@ solo("sleep", "bed", {}, ANYONE);
 solo("nap", "sofa", {}, ANYONE);
 solo("doze", "armchair", { activity: "nap" });
 solo("sit", "sofa", { seat_index: 0 }, ANYONE);
-solo("tv", "sofa", { seat_index: 0 });
+solo("tv", "sofa", { seat_index: 0 }, HELPERS);
 solo("watch_game", "sofa", { seat_index: 0 });
 solo("read", "desk", {}, HELPERS);
 solo("read_borrowed", "desk", { activity: "read", borrowed_book: true }, HELPERS);
@@ -72,9 +74,9 @@ for (const kind of ["induction", "rice_cooker", "oven", "toaster", "microwave", 
 }
 solo("meal_eat", "dining_table", { activity: "snack", meal_kind: "rice_cooker", seat_index: 0 }, HELPERS);
 solo("meal_kimchi", "dining_table", { activity: "snack", meal_kind: "kimchi_fridge", kimchi: true, seat_index: 0 }, HELPERS);
-solo("cooking_done", "kitchen_counter", {}, HELPERS);
-solo("wait_cooking", "kitchen_counter", {}, HELPERS);
-solo("await_finish", "washer", {}, HELPERS);
+solo("cooking_done", "kitchen_counter");
+solo("wait_cooking", "kitchen_counter");
+solo("await_finish", "washer");
 solo("watch_machine", "washer", {}, HELPERS);
 solo("watch_cover", "curtain", {}, HELPERS);
 solo("peek_fridge", "fridge", {}, HELPERS);
@@ -89,9 +91,9 @@ solo("shower", "shower_booth", { shower_step: "shower" });
 solo("bathe", "bathtub", {}, HELPERS);
 solo("dance_together", null, {}, HELPERS);
 solo("music", null, {}, HELPERS);
-solo("music_nod", null, {}, HELPERS);
-solo("music_practice", "piano", { activity: "play", household_step: "piano", music: { step: "practice" } });
-solo("music_recital", "piano", { activity: "play", household_step: "piano", music: { step: "recital" } });
+solo("music_nod", null);
+solo("music_practice", "piano", { activity: "play", household_step: "piano", music: { step: "practice", level: 1 } }, MAKERS);
+solo("music_recital", "piano", { activity: "play", household_step: "piano", music: { step: "recital", level: 2 } }, MAKERS);
 solo("music_listening", "sofa", { activity: "sit", listening_to: "it", seat_index: 0 }, HELPERS);
 solo("create", "desk", {}, HELPERS);
 solo("admire", "desk", {}, HELPERS);
@@ -100,12 +102,13 @@ solo("fresh_air", "curtain", {}, HELPERS);
 solo("clean_air", "air_purifier", { activity: "fresh_air" }, HELPERS);
 solo("warm_hands", "heater", {}, HELPERS);
 solo("warm_floor", null, {}, ANYONE);
-for (const key of ["cold_rest", "hot_rest", "tired_rest", "stuffy", "smell_coffee", "safety_look", "take_memo"]) {
+for (const key of ["cold_rest", "hot_rest", "tired_rest", "stuffy", "safety_look", "take_memo"]) {
   solo(key, key === "take_memo" ? "memo_board" : null, {}, HELPERS);
 }
+solo("smell_coffee", null);
 solo("device_start", "washer", {}, HELPERS);
 solo("empty_tank", "humidifier", {}, HELPERS);
-solo("enjoy_mist", "humidifier", {}, HELPERS);
+solo("enjoy_mist", "humidifier");
 solo("refill_water", "humidifier", {}, HELPERS);
 solo("refill_bowl", "pet_bowl", {}, HELPERS);
 solo("eat_bowl", "pet_bowl", {}, PETS);
@@ -153,7 +156,9 @@ const HOUSEHOLD = {
   open_shade: "curtain", close_shade: "blinds", clean_floor: "vacuum_stand", take_tool: "vacuum_stand", return_tool: "vacuum_stand",
 };
 for (const [step, piece] of Object.entries(HOUSEHOLD)) {
-  solo(`household_${step}`, piece, { activity: "play", household_step: step }, PERSON,
+  // Chores and hobbies are people's; instruments and the garden are creative work too.
+  solo(`household_${step}`, piece, { activity: "play", household_step: step },
+    ["piano", "guitar", "sow", "water", "harvest"].includes(step) ? MAKERS : PERSON,
     { room: ["check_jars", "cover_jars"].includes(step) ? "yard" : "living" });
 }
 
