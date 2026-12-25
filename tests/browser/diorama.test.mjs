@@ -5421,7 +5421,9 @@ test("wall activities turn toward the camera without moving the working spot", a
         return [document.querySelector("homelife-panel").diorama, document.querySelector("homelife-card")].map(({ renderer }) => {
           const { group, finalRotation } = renderer.residentGroups.get(id);
           const model = renderer.furnitureGroups.get(id).group;
-          const anchor = model.userData.residentAnchor;
+          // The fridge is looked into from beside the swing of its door (MOT-14).
+          const beside = model.userData.sideAnchor;
+          const anchor = beside ?? model.userData.residentAnchor;
           const spot = anchor ? model.localToWorld(model.position.clone().set(anchor.x, anchor.y, anchor.z))
             : model.position.clone().set(goal.x - renderer.worldOrigin.cx, 0, goal.y - renderer.worldOrigin.cz);
           const dx = model.position.x - group.position.x, dz = model.position.z - group.position.z;
@@ -5445,6 +5447,7 @@ test("wall activities turn toward the camera without moving the working spot", a
           return { steam: rig.prop?.userData.steam?.visible, hands: rig.hands.map(hand => [-0.02, 0, 0.02].some(x => visible(hand, x))),
             exposed: rig.prop && [-0.06, 0, 0.06].some(x => visible(rig.prop, x)),
             gap: Math.hypot(spot.x - group.position.x, spot.z - group.position.z), ahead, facing,
+            across: beside && Math.cos(finalRotation - model.rotation.y - beside.yaw),
             turn: Math.atan2(Math.sin(finalRotation - yaw), Math.cos(finalRotation - yaw)), side, prop: rig.prop?.visible };
         });
       }, kind);
@@ -5454,6 +5457,8 @@ test("wall activities turn toward the camera without moving the working spot", a
         if (station) {
           // The work is at the piece itself; the turn goes only as far as the step allows.
           assert.ok(sample.ahead > 0.15 && sample.facing < -0.85, `${kind} ${sample.ahead} ${sample.facing}`);
+        } else if (kind === "fridge") {
+          assert.ok(sample.gap < 1e-6 && sample.across > 1 - 1e-6, `${kind} ${sample.gap} ${sample.across}`);
         } else {
           assert.ok(sample.gap < 1e-6, kind);
           assert.ok(Math.abs(sample.turn - Math.sign(sample.side) * Math.PI / 6) < 1e-6, kind);
