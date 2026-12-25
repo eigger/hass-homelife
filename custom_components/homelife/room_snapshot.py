@@ -1050,6 +1050,8 @@ def _leisure_target(
                 if (
                     activity in chores.PACED
                     and item.id not in running
+                    # Linked since it was begun: it is a real plant now.
+                    and item.id not in real_pots
                     and chore_log.holds(activity, item.id, member.id, chore_slot)
                 ):
                     return activity, item
@@ -3495,6 +3497,7 @@ class SnapshotMixin(YardMixin):
             )
             if (
                 chore_item
+                and chore_item.id not in real_pots
                 and chore_item.room_id in self.apartment.indoor_spaces()
                 and routine == "rest"
                 and not (

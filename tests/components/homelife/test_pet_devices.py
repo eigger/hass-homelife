@@ -24,6 +24,7 @@ from custom_components.homelife.pet_devices import (
     LITTER_QUIET,
     classify,
 )
+from custom_components.homelife.world_events import WorldEvents
 
 from .helpers import _set_state
 from .test_memo_board import views
@@ -39,6 +40,9 @@ async def clock(hass, entry, freezer):
     freezer.move_to(NOON)
     await _set_state(hass, "on")
     runtime = entry.runtime_data
+    # Set up ran on the real clock: a tick that fell due since may have dated the event
+    # clock after NOON, and it then refuses every offer as one from the past.
+    runtime.events = WorldEvents()
     runtime.events.offer = lambda *args, **kwargs: None
     for item_id, item in list(runtime.apartment.furniture.items()):
         if item.room_id != "home" or item.kind in ("desk", "bed", "chair"):
