@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from . import event_props
 from .apartment import Apartment
+from .chores import ChoreLog
 from .const import (
     DOMAIN,
     WorldPreset,
@@ -147,6 +148,7 @@ class StorageMixin:
         self._reset_nest()
         self._reset_yard()
         self._night_sleep = {}  # who -> the night they have already slept in
+        self._chore_log = ChoreLog()  # what has been eaten and done today
         self._baths = {}  # who -> (local day, first tick) of the day's ordinary bath
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath
         self._window_closed_at = {}
