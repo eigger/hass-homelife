@@ -6,6 +6,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import christmas, kimjang, pyeongsang
+from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
@@ -336,6 +337,43 @@ def test_a_summer_christmas_cuts_nothing_off(hass):
     for n in range(2):
         hold(runtime, at(hour=12) + n * 53 * TICK, len(TRIM.STEPS))
     assert len(events(runtime)) == 1
+
+
+def got_away(runtime, who, now, rooms, axis="dry"):
+    """``who`` left the dry room and feels well again where they went."""
+    runtime._room_humidity_readings = lambda _: {
+        room: Reading(value, "real", 0, True) for room, value in rooms.items()
+    }
+    runtime.apartment.residents[who].refuge = {
+        "room_id": "living",
+        "origin": "bedroom",
+        "axis": axis,
+        "at": now,
+    }
+
+
+@BOTH
+@pytest.mark.parametrize(("axis", "joins"), [("dry", True), ("dark", False)])
+def test_who_got_away_and_feels_well_joins(hass, event, axis, joins):
+    runtime = _home(hass, friends(), {"bedroom": ("sofa",), "living": (event.MAT,)})
+    for who in runtime.apartment.residents.values():
+        who.room_id = "living"
+    got_away(runtime, "a", at(event), {"bedroom": 21, "living": 50}, axis)
+    shown = hold(runtime, at(event), len(event.STEPS))
+    assert bool(events(runtime)) is joins
+    assert all(bool(steps(views)) is joins for views in shown)
+
+
+# At 31 % the room is not bad enough to drive anybody out, nor good enough to return to.
+@pytest.mark.parametrize("left", [21, 31])
+def test_who_got_away_is_not_called_back(hass, left):
+    """The tree stands in the room that was left: they stay where they are."""
+    runtime = _home(hass, friends(), {"bedroom": (TRIM.MAT,), "living": ("sofa",)})
+    got_away(runtime, "a", at(), {"bedroom": left, "living": 50})
+    for n in range(len(TRIM.STEPS)):
+        views = look(runtime, at() + n * TICK, update_plan=True)
+        assert views["a"]["current_room_id"] == "living"
+        assert not views["a"].get("shared_step")
 
 
 def test_presents():

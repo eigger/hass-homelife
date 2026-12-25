@@ -317,7 +317,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 16 | [주민 동작 개선 MOT-07~14](RESIDENT-MOTION-DESIGN.md#진행-상황) | MOT-07 선 채 작업할 때 미끄러지지 않고 발걸음 옮기기 **완료**. MOT-08 조리대·세면대 작업 위치와 손 **완료**. MOT-09 의자·침대에서 일어나고 올라가기 **완료**. MOT-10 고양이 낚싯대와 반려동물 목 **완료**. MOT-11 개별 동작 보정 **완료**. MOT-13 청소 도구(방은 무선청소기, 마당·욕실은 솔)와 마당 쓸기 **완료**. MOT-12 README 영상·카드 톱뷰 이미지와 동작 재감사 **완료**. MOT-14 감사에 남은 결함(손·머리의 튐, 손에서 떨어지는 물건, 캣타워 머리 겹침, 냉장고 앞 발 미끄러짐) 보정 **완료**. 17번의 MEM도 마쳤고 남은 작업은 18번에 있다([남은 후보](#next-candidates)) |
 | 17 | [추억 도감과 장면 재연 MEM](MEMORY-BOOK-DESIGN.md) | MEM-01 추억 도감·영구 기록·장면 저장·벽지 보상 **완료**. [MEM-02 장면 재연](MEMORY-BOOK-DESIGN.md#mem-02) **완료**(카드 44장) |
 | 18 | 하루 리듬 바로잡기 | 네 단계를 PR 하나씩 순서대로 진행한다. ① 잠자리 유지, 낮잠이 다른 방의 침대 잠으로 바뀌지 않기, MCP `get_memories`의 `start`·`end` **완료** → ② 아침까지 이어지는 밤잠 **완료** → ③ 끝없이 반복되던 집안일(식기세척기 채우기 등)을 할 때가 됐을 때만 하기 **완료** → ④ 한 시간 동안 조리와 식사를 번갈아 하던 식사를 몇 분짜리 한 끼로 바꾸기 **완료**. **18번을 모두 마쳤다** |
-| 19 | [주민과의 소통·놀이와 새 이벤트 PLAY-00~21](RESIDENT-PLAY-DESIGN.md) | 진행 중. [PLAY-00](RESIDENT-PLAY-DESIGN.md#play-00) 동작 자동 검사와 검수용 프레임 **완료**. [PLAY-01](RESIDENT-PLAY-DESIGN.md#play-01) 창작이 완성되지 않는 문제 **완료**. **다음 작업은 PLAY-02**([크리스마스 행사 누락 조사](RESIDENT-PLAY-DESIGN.md#play-02)). PR 하나씩 순서대로 진행한다. 구현은 Sonnet, 리뷰는 Opus가 맡고 PR마다 새 세션을 쓴다([지시서](RESIDENT-PLAY-AGENT.md)) |
+| 19 | [주민과의 소통·놀이와 새 이벤트 PLAY-00~21](RESIDENT-PLAY-DESIGN.md) | 진행 중. [PLAY-00](RESIDENT-PLAY-DESIGN.md#play-00) 동작 자동 검사와 검수용 프레임 **완료**. [PLAY-01](RESIDENT-PLAY-DESIGN.md#play-01) 창작이 완성되지 않는 문제 **완료**. [PLAY-02](RESIDENT-PLAY-DESIGN.md#play-02) 크리스마스 행사 누락 조사 **완료**. **다음 작업은 PLAY-03**([눈사람](RESIDENT-PLAY-DESIGN.md#play-03)). PR 하나씩 순서대로 진행한다. 구현은 Sonnet, 리뷰는 Opus가 맡고 PR마다 새 세션을 쓴다([지시서](RESIDENT-PLAY-AGENT.md)) |
 
 <a id="next-candidates"></a>
 

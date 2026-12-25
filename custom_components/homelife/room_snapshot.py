@@ -3413,7 +3413,12 @@ class SnapshotMixin(YardMixin):
                 event_phase is not None
                 and human
                 and routine in ("rest", "play")
-                and not (pinned or reaction or member.refuge or refuge_ended)
+                and not (pinned or reaction or refuge_ended)
+                # Whoever got away from the heat or the dry air and feels well again may
+                # join. Those called in are only called to a room that is comfortable.
+                and not (
+                    member.refuge and member.refuge["axis"] not in feelings.CLIMATE_AXES
+                )
                 and not (urgent_sleep or urgent_food or urgent_fun)
                 and at_ease(member)
             )
@@ -6172,6 +6177,10 @@ class SnapshotMixin(YardMixin):
             hot, cold, humid nor dry for any of them."""
             return (
                 room_id in self.apartment.spaces
+                # Nobody is called back to a room they got away from.
+                and not any(
+                    who.refuge and who.refuge["origin"] == room_id for who, _ in pair
+                )
                 and quiet(room_id, due)
                 and all(
                     pressure < feelings.ACTIVE_ON
