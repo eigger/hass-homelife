@@ -6,6 +6,7 @@ globalThis.window = {};
 globalThis.customElements = { get() {}, define() {} };
 globalThis.document = { hidden: false };
 const { HomeLifeCard } = await import("../../custom_components/homelife/frontend/lovelace-card.js");
+const { messages } = await import("../../custom_components/homelife/frontend/strings.js");
 
 function card() {
   const instance = Object.create(HomeLifeCard.prototype);
@@ -83,4 +84,29 @@ test("card retries on unknown_command, provides getGridOptions, and skips redund
   assert.ok(view.retry !== undefined);
   view.endSubscription();
   assert.equal(view.retry, undefined);
+});
+
+test("the card's chip says what the panel would: cooking at the hob, sweeping the yard", () => {
+  const view = card(); let chips = [];
+  view.copy = messages.en;
+  view.select = { dataset: {}, replaceChildren() {}, append() {} };
+  view.shadowRoot = { querySelector: () => ({ dataset: {}, replaceChildren: (...items) => { chips = items.map((item) => item.textContent); } }) };
+  view.renderRequests = view.renderHazards = () => {};
+  const create = document.createElement;
+  document.createElement = () => ({});
+  const show = (member) => {
+    view.room = { apartment: { spaces: [], residents: [{ id: "p", name: "P", current_room_id: "a", ...member }] } };
+    view.renderInfo();
+    return chips[0];
+  };
+  try {
+    assert.equal(show({ activity: "cook", furniture_kind: "kitchen_counter" }), `P: ${view.copy.act_cook_hob}`);
+    assert.equal(show({ activity: "cook" }), `P: ${view.copy.act_cook}`);
+    assert.equal(show({ activity: "sweep", in_yard: true }), `P: ${view.copy.act_sweep_yard}`);
+    assert.equal(show({ activity: "sweep" }), `P: ${view.copy.act_sweep}`);
+    assert.equal(show({ activity: "no_such_thing" }), `P: ${view.copy.liveResidentUnknown}`);
+  } finally {
+    if (create) document.createElement = create;
+    else delete document.createElement;
+  }
 });
