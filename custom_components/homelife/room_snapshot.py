@@ -821,6 +821,9 @@ class _Seats:
         """Keep an object for whoever has its cloth or dustbin, until they are planned."""
         self._lent[item_id] = who
 
+    def lent_away(self, item, who: str | None) -> bool:
+        return self._lent.get(item.id, who) != who
+
     def full(self, item, who: str | None = None) -> bool:
         taken = self._used.get(item.id, set()) | self._held(item, who)
         full = len(taken) >= self.count(item) or (self._lent.get(item.id, who) != who)
@@ -860,7 +863,8 @@ class _Seats:
 
 
 def _sleep_spot(apartment, seats, who, room_id, kinds, *, local_only=False):
-    """Prefer furniture kind, then the current room, then stable furniture ID."""
+    """Prefer furniture kind, then a place nobody else is keeping, then the current
+    room, then stable furniture ID."""
     return min(
         (
             item
@@ -870,7 +874,12 @@ def _sleep_spot(apartment, seats, who, room_id, kinds, *, local_only=False):
             and (not local_only or item.room_id == room_id)
             and seats.empty(item, who)
         ),
-        key=lambda item: (kinds.index(item.kind), item.room_id != room_id, item.id),
+        key=lambda item: (
+            kinds.index(item.kind),
+            seats.lent_away(item, who),
+            item.room_id != room_id,
+            item.id,
+        ),
         default=None,
     )
 
@@ -2615,7 +2624,8 @@ class SnapshotMixin(YardMixin):
         def sleeping_place(res):
             """Where a person or Mori sleeps by the last plan, while it can be kept."""
             entry = sleep_log.get(res.id)
-            if not entry or res.planned_activity not in ("sleep", "nap"):
+            # Woken by an alarm, somebody is still where they slept.
+            if not entry or res.planned_activity not in ("sleep", "nap", WAKE_ALARM):
                 return None
             return sleep_furniture(res, entry["item"])
 
@@ -3219,7 +3229,17 @@ class SnapshotMixin(YardMixin):
                 place is not None
                 and place.kind != "bed"
                 and member.energy < NAP_UNTIL
+                and member.planned_activity != WAKE_ALARM
                 and not urgent_food
+                # Cold, heat and damp are coped with first, by a nap or otherwise.
+                and not member.refuge
+                and not (
+                    (
+                        axis := feelings.active_temperature_axis(member)
+                        or feelings.active_humidity_axis(member)
+                    )
+                    and not feelings.coping_paused(member, axis, now)
+                )
                 and not any(
                     record["room_id"] == place.room_id
                     for record in self.notice_state["hazards"].values()
@@ -3570,16 +3590,12 @@ class SnapshotMixin(YardMixin):
                 if place.kind != "bed" and (
                     hour >= 22 or hour < 7 or member.energy < 25
                 ):
-                    place = (
-                        _sleep_spot(
-                            self.apartment,
-                            seats,
-                            member.id,
-                            place.room_id,
-                            ("bed",),
-                        )
-                        or place
+                    bed = _sleep_spot(
+                        self.apartment, seats, member.id, place.room_id, ("bed",)
                     )
+                    # Nobody gets up to take the bed Mori is keeping.
+                    if bed and not seats.lent_away(bed, member.id):
+                        place = bed
                 if not seats.empty(place, member.id):
                     place = None
             # A sleeper stays in the room of their bed when the schedule sends them
@@ -5120,13 +5136,26 @@ class SnapshotMixin(YardMixin):
             if (human or member.kind == "mori") and activity in ("sleep", "nap"):
                 # Asleep again, they lie down where they lay, unless coping or a
                 # reaction is settling it in the room they are in.
-                if (
+                kinds = HUMAN_SLEEP_FURNITURE if human else MORI_SLEEP_FURNITURE
+                keeps = (
                     place is not None
                     and coping is None
                     and reaction is None
-                    and not (member.refuge and place.room_id != current_room_id)
                     and seats.empty(place, member.id)
-                ):
+                )
+                if keeps and member.refuge and place.room_id != current_room_id:
+                    # They sleep in the refuge if it has somewhere to lie down.
+                    spot = _sleep_spot(
+                        self.apartment,
+                        seats,
+                        member.id,
+                        current_room_id,
+                        kinds,
+                        local_only=True,
+                    )
+                    if spot is not None:
+                        keeps, target_item = False, spot
+                if keeps:
                     target_item = place
                 elif (
                     target_item is None
@@ -5141,7 +5170,7 @@ class SnapshotMixin(YardMixin):
                         seats,
                         member.id,
                         current_room_id,
-                        HUMAN_SLEEP_FURNITURE if human else MORI_SLEEP_FURNITURE,
+                        kinds,
                         local_only=bool(coping or reaction),
                     )
                 if target_item:
@@ -5153,6 +5182,13 @@ class SnapshotMixin(YardMixin):
                     activity = "tired_rest" if activity == "sleep" else "sweep"
                 else:
                     activity = "nap"
+            slept_on = (
+                target_item.id
+                if (human or member.kind == "mori")
+                and activity in ("sleep", "nap")
+                and target_item is not None
+                else None
+            )
             if (
                 notices is not None
                 and human
@@ -5482,13 +5518,7 @@ class SnapshotMixin(YardMixin):
                     else media.stored(activity)
                 )
             if update_plan:
-                lying = (
-                    target_item.id
-                    if (human or member.kind == "mori")
-                    and activity in ("sleep", "nap")
-                    and target_item is not None
-                    else None
-                )
+                lying = slept_on if activity in ("sleep", "nap", WAKE_ALARM) else None
                 if lying or lay_before:
                     sleep_log[member.id] = {
                         "slot": slot_base,

@@ -1,12 +1,14 @@
 """The daily rhythm: sleepers stay put, a nap is finished where it began."""
 
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
 from custom_components.homelife.apartment import Furniture, ResidentMember
 from custom_components.homelife.diagnostic_world import query
+from custom_components.homelife.room_perception import Reading
 
 from .day_sim import SLEEPING, run_day
 from .test_coping import HOMEBODY, _by_id, _readings, _runtime
@@ -191,6 +193,78 @@ def test_a_reaction_interrupts_a_nap(hass, monkeypatch):
     runtime, _visit, member = _napper(hass, monkeypatch, energy=60)
     member.reaction = {"activity": "play", "until": AFTERNOON + 600}
     assert _plan(runtime, AFTERNOON)["a"]["activity"] == "play"
+
+
+def test_an_alarm_does_not_move_the_sleeper(hass, monkeypatch):
+    clock = Furniture("clock", "home", "alarm_clock", 50, 30)
+    runtime, visit = _house(hass, monkeypatch, [*BEDS, clock], [_sleeper()])
+    assert _plan(runtime, AFTERNOON)["a"]["furniture_id"] == "z_bed"
+    runtime.apartment.bindings["furniture:clock"] = "sensor.alarm"
+    hass.states.async_set(
+        "sensor.alarm",
+        datetime.fromtimestamp(AFTERNOON + TICK - 5, UTC).isoformat(),
+        {"device_class": "timestamp"},
+    )
+    visit["room"] = "away"
+    for tick in (1, 2, 3):
+        view = _plan(runtime, AFTERNOON + tick * TICK)["a"]
+        assert (view["activity"], view["furniture_id"]) == ("wake_alarm", "clock")
+    hass.states.async_remove("sensor.alarm")
+    view = _plan(runtime, AFTERNOON + 4 * TICK)["a"]
+    assert _spot(view) == ("sleep", "home", "z_bed")
+
+
+def _cold(monkeypatch, runtime, **temps):
+    monkeypatch.setattr(
+        runtime,
+        "_room_temperature_readings",
+        lambda now: {
+            room: Reading(value, "real", 0.0, True) for room, value in temps.items()
+        },
+    )
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori"])
+def test_cold_is_coped_with_before_a_nap_goes_on(hass, monkeypatch, kind):
+    runtime, _visit, member = _napper(hass, monkeypatch, kind=kind, energy=60)
+    _cold(monkeypatch, runtime, home=14.0, away=14.0)
+    member.discomfort["cold"] = {
+        "level": 90.0,
+        "active": True,
+        "since": AFTERNOON,
+        "at": AFTERNOON,
+    }
+    view = _plan(runtime, AFTERNOON)["a"]
+    assert view["coping"]["axis"] == "cold"
+
+
+def test_a_refuge_without_a_bed_leaves_the_sleeper_in_their_own(hass, monkeypatch):
+    runtime, _visit = _house(hass, monkeypatch, BEDS[1:], [_sleeper()])
+    runtime.apartment.furniture["spare"] = Furniture("spare", "away", "chair", 5, 5)
+    runtime.apartment.spaces["third"] = type(runtime.apartment.spaces["away"])(
+        "third", "bedroom", 6, 0, 3, 3
+    )
+    runtime.apartment.furniture["a_bed"] = Furniture("a_bed", "third", "bed", 5, 5)
+    member = runtime.apartment.residents["a"]
+    assert _plan(runtime, AFTERNOON)["a"]["furniture_id"] == "z_bed"
+    member.refuge = {"room": "away", "axis": "cold", "since": AFTERNOON}
+    monkeypatch.setattr(
+        "custom_components.homelife.feelings.sticky_refuge",
+        lambda *args: "away",
+    )
+    view = _plan(runtime, AFTERNOON + TICK)["a"]
+    assert _spot(view) == ("sleep", "home", "z_bed")
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori"])
+def test_a_free_bed_is_taken_before_the_one_mori_keeps(hass, monkeypatch, kind):
+    mori = _sleeper("z", kind="mori", planned_activity="sleep")
+    newcomer = _sleeper("a", kind=kind)
+    runtime, _visit = _house(hass, monkeypatch, BEDS, [newcomer, mori])
+    _lay(runtime, z="z_bed")
+    views = _plan(runtime, AFTERNOON)
+    assert views["a"]["furniture_id"] == "a_bed"
+    assert views["z"]["furniture_id"] == "z_bed"
 
 
 async def test_a_whole_day_has_no_needless_bed_changes(monkeypatch):
