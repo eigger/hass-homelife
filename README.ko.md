@@ -45,11 +45,11 @@ Home Assistant 기기, 날씨, 현지 시간을 반영하는 3D 집 디오라마
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/readme/cooking.webp" width="100%" alt="앞치마를 두르고 프라이팬으로 요리하는 주민"><br><b>요리</b> · 주방에서 한 끼를 준비해요</td>
+    <td width="50%"><img src="docs/images/readme/cooking.webp" width="100%" alt="발판에 올라서서 프라이팬으로 요리하는 앞치마 차림의 주민"><br><b>요리</b> · 주방에서 한 끼를 준비해요</td>
     <td width="50%"><img src="docs/images/readme/music.webp" width="100%" alt="러그 위에서 기타를 치는 주민"><br><b>연습</b> · 한 곡을 며칠에 걸쳐 익혀요</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/readme/cat.webp" width="100%" alt="깃털 낚싯대를 향해 뛰어오르는 고양이"><br><b>놀이</b> · 고양이와 낚싯대로 놀아요</td>
+    <td width="50%"><img src="docs/images/readme/cat.webp" width="100%" alt="깃털 낚싯대를 덮치고 앞발로 치는 고양이"><br><b>놀이</b> · 고양이와 낚싯대로 놀아요</td>
     <td width="50%"><img src="docs/images/readme/laundry.webp" width="100%" alt="세탁기에서 빨래를 꺼내는 주민"><br><b>빨래</b> · 실제 세탁이 끝나면 꺼내요</td>
   </tr>
 </table>
@@ -100,14 +100,22 @@ Home Assistant를 재시작하고 **설정 → 기기 및 서비스 → 통합 �
 
 ## 대시보드 카드
 
+<p align="center">
+  <img src="docs/images/readme/card-ko.webp" width="640" alt="위에서 본 대시보드 카드. 거실, 주방, 침실, 욕실의 러그에 방마다 온도와 습도가 표시되고, 더운 주방은 붉게, 추운 침실은 파랗게, 습한 욕실은 청록색으로 물들어 있다">
+  <br>
+  위에서 보기(<code>view: top</code>)와 방별 온습도(<code>climate: auto</code>)를 켠 카드
+</p>
+
 카드 목록에서 **HomeLife**를 고르거나 직접 추가합니다.
 
 ```yaml
 type: custom:homelife-card
 controls: true   # 연결한 기기를 눌러 조작 (기본값 false, 보기 전용)
+view: top        # 위에서 보기 고정
+climate: auto    # 방별 온습도 표시 (기본값 off)
 ```
 
-사이드바 패널처럼 카드도 관리자 계정에서만 동작합니다. 위에서 보기로 고정하거나 [방별 온습도를 표시](docs/USER-GUIDE.ko.md#카드의-방별-환경-표시-선택-사항)할 수도 있습니다. [카드 옵션 전체 보기](docs/USER-GUIDE.ko.md#대시보드-카드)
+사이드바 패널처럼 카드도 관리자 계정에서만 동작합니다. [방별 온습도](docs/USER-GUIDE.ko.md#카드의-방별-환경-표시-선택-사항)는 방의 센서를 읽어 쾌적 범위를 벗어난 방을 색으로 알려줍니다. [카드 옵션 전체 보기](docs/USER-GUIDE.ko.md#대시보드-카드)
 
 ## 더 보기
 

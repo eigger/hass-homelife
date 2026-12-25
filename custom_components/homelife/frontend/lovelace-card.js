@@ -321,8 +321,8 @@ export class HomeLifeCard extends HTMLElement {
         const space = world.spaces.find(({ id }) => id === member.current_room_id);
         return `${name}: ${this.copy.residentTravelling.replace("{room}", space.name || this.copy[roomNameKind(space)] || space.id)}`;
       }
-      const act = member.borrowed_book ? residentActivityKey(member) : `act_${member.activity}`;
-      return `${name}: ${this.copy[act] || this.copy.liveResidentUnknown}`;
+      const action = this.copy[residentActivityKey(member, this.renderer)] ?? this.copy[`act_${member.activity}`];
+      return `${name}: ${action || this.copy.liveResidentUnknown}`;
     });
     const resSig = JSON.stringify(items);
     if (list.dataset.sig !== resSig) {

@@ -54,7 +54,41 @@ const yut = piece("yut", "yut_mat", "room", 50, 58);
 const kimjang = piece("kimjang", "kimjang_mat", "room", 50, 60);
 const tree = piece("tree", "christmas_tree", "room", 45, 42, { trimmed: true });
 
+// The dashboard card seen from above: four rooms, one of them dark, each with its own climate.
+const flat = {
+  spaces: [room("living", "living", 0, 0, 4, 3), room("kitchen", "kitchen", 4, 0, 3, 3),
+    room("bedroom", "bedroom", 0, 3, 4, 3, false), room("bathroom", "bathroom", 4, 3, 3, 3)],
+  doors: [{ rooms: ["living", "kitchen"], x: 4, y: 2.3, axis: "vertical" }, { rooms: ["living", "bedroom"], x: 3, y: 3, axis: "horizontal" },
+    { rooms: ["kitchen", "bathroom"], x: 5, y: 3, axis: "horizontal" }],
+  lights: [ceiling("l1", "living", 60, 8), ceiling("l2", "kitchen", 92, 8),
+    { ...ceiling("l3", "bedroom", 92, 92), on: false, state: "off" }, ceiling("l4", "bathroom", 92, 8)],
+  openings: [pane("w1", "living", "north", 0), pane("w2", "living", "north", 2), pane("w3", "kitchen", "north", 1),
+    pane("w4", "bedroom", "west", 1), pane("w5", "living", "west", 1)],
+  furniture: [sofa, armchair, counter, piece("rug", "rug", "living", 42, 58), piece("tea", "table", "living", 40, 56), piece("plant", "plant", "living", 9, 14),
+    piece("fridge", "fridge", "kitchen", 82, 14), piece("dining", "dining_table", "kitchen", 56, 68),
+    piece("bed", "bed", "bedroom", 72, 40), piece("desk", "desk", "bedroom", 22, 14), piece("books", "bookcase", "bedroom", 50, 11),
+    piece("washer", "washer", "bathroom", 20, 16), piece("basin", "washbasin", "bathroom", 70, 16)],
+};
+const CARD_NAMES = { ko: ["지우", "모리", "나비", "도윤"], en: ["Ann", "Mori", "Nabi", "Dae"] };
+const dashboard = (language, [ann, mori, nabi, dae] = CARD_NAMES[language]) => ({
+  size: [720, 760], scale: 1.5, season: "autumn", world: flat,
+  sky: { elevation: -8, azimuth: 265, date: "2026-10-10T10:00:00Z" },
+  card: {
+    language, height: 470, config: { type: "custom:homelife-card", view: "top", climate: "auto" },
+    sensors: { living: { temperature: 23.4, humidity: 45 }, kitchen: { temperature: 28.1, humidity: 52 },
+      bedroom: { temperature: 18.6, humidity: 41 }, bathroom: { temperature: 24.2, humidity: 74 } },
+  },
+  residents: [
+    { id: "ann", ...ANN, name: ann, ...at(sofa, { activity: "sit", seat_index: 0 }) },
+    { id: "mori", name: mori, kind: "mori", color: "#98bd5e", ...at(armchair, { activity: "read" }) },
+    { id: "nabi", name: nabi, kind: "cat", color: "#ffbb77", current_room_id: "living", activity: "play", x: 62, y: 84 },
+    { id: "dae", ...DAE, name: dae, ...at(counter, { activity: "cook", y: 33 }) },
+  ],
+});
+
 export const scenes = {
+  "card-ko": dashboard("ko"),
+  "card-en": dashboard("en"),
   hero: {
     size: [1280, 720], scale: 1.5, season: "autumn", world: home,
     sky: { elevation: 1, azimuth: 250, date: "2026-10-10T09:00:00Z" },
@@ -83,14 +117,16 @@ export const scenes = {
   cooking: {
     ...CLIP, season: "autumn", sky: day("2026-10-10T03:00:00Z"),
     world: single("kitchen", [range, piece("dining", "dining_table", "room", 68, 62), piece("fridge", "fridge", "room", 50, 12)], { rotations: { range: 270 } }),
-    camera: { look: [-0.7, 0.45, -0.15], theta: 0.1, phi: 1.05, radius: 2.7 },
+    // From beside the worktop, low enough to see under the hood: pan, food, cook and step stool.
+    camera: { look: [-0.7, 0.45, -0.15], theta: -0.15, phi: 1.3, radius: 2.5 },
     residents: [{ id: "dae", ...DAE, ...at(range, { activity: "cook", x: 34 }) }],
-    clip: { seconds: 3.6, fps: 12 },
+    // One whole round (stir, toss, taste), so the loop has no jump.
+    clip: { seconds: 6, fps: 10 },
   },
   music: {
     ...CLIP, season: "autumn", sky: day("2026-10-10T03:00:00Z"),
     world: single("living", [guitar, piece("rug", "rug", "room", 45, 55), piece("books", "bookcase", "room", 20, 11), piece("plant", "plant", "room", 85, 14)], { rotations: { guitar: 180 } }),
-    camera: { look: [-0.1, 0.42, 0.05], theta: 0.1, phi: 1.05, radius: 2.7 },
+    camera: { look: [-0.1, 0.42, 0.05], theta: -0.5, phi: 1.05, radius: 2.7 },
     residents: [{ id: "ben", ...BEN, ...at(guitar, { activity: "play", household_step: "guitar" }) }],
     clip: { seconds: 3.6, fps: 12 },
   },
@@ -102,16 +138,19 @@ export const scenes = {
       { id: "ann", ...ANN, ...at(wand, { activity: "play", pet_step: "wave", pet_partner_id: "nabi" }) },
       { id: "nabi", name: "Nabi", kind: "cat", color: "#ffbb77", ...at(wand, { activity: "play", pet_step: "pounce", pet_partner_id: "ann" }) },
     ],
-    clip: { seconds: 3.6, fps: 12 },
+    // Out of the ten seconds of play: the pounce, the jerk up, both paws and the circle overhead.
+    // The feather is on the floor at both ends, so the loop has no visible jump.
+    clip: { from: 2.6, seconds: 6.6, fps: 10, quality: 55 },
   },
   // The linked washer has just finished.
   laundry: {
     ...CLIP, season: "autumn", sky: day("2026-10-10T03:00:00Z"),
     world: single("bathroom", [washer, piece("rack", "drying_rack", "room", 55, 12)], { rotations: { washer: 270 },
       bindings: { "furniture:washer": { entity_id: "sensor.washer", domain: "sensor", name: "Washer", state: "end", appliance_phase: "done" } } }),
-    camera: { look: [-0.7, 0.35, -0.1], theta: 0.12, phi: 0.98, radius: 2.7 },
+    camera: { look: [-0.7, 0.35, -0.1], theta: 0.45, phi: 0.98, radius: 2.7 },
     residents: [{ id: "dae", ...DAE, ...at(washer, { activity: "unload_laundry", x: 38 }) }],
-    clip: { seconds: 6, fps: 12 },
+    // The whole round, from shut door to shut door.
+    clip: { from: 0, seconds: 6, fps: 12 },
   },
 
   spring: {

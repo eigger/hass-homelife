@@ -45,11 +45,11 @@ Residents never operate your devices. Lights, covers, locks and more respond onl
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/readme/cooking.webp" width="100%" alt="A resident in an apron cooking with a frying pan"><br><b>Cooking</b> a meal in the kitchen</td>
+    <td width="50%"><img src="docs/images/readme/cooking.webp" width="100%" alt="A resident in an apron standing on a step stool, cooking with a frying pan"><br><b>Cooking</b> a meal in the kitchen</td>
     <td width="50%"><img src="docs/images/readme/music.webp" width="100%" alt="A resident playing the guitar on a rug"><br><b>Practising</b> a song over several days</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/readme/cat.webp" width="100%" alt="A cat jumping for a feather wand"><br><b>Playing</b> with the cat</td>
+    <td width="50%"><img src="docs/images/readme/cat.webp" width="100%" alt="A cat pouncing on a feather wand and swatting it"><br><b>Playing</b> with the cat</td>
     <td width="50%"><img src="docs/images/readme/laundry.webp" width="100%" alt="A resident taking laundry out of a washing machine"><br><b>Emptying the washer</b> when your real one is done</td>
   </tr>
 </table>
@@ -100,14 +100,22 @@ Then rearrange the rooms, link more devices and add residents. The [user guide](
 
 ## Dashboard card
 
+<p align="center">
+  <img src="docs/images/readme/card-en.webp" width="640" alt="The dashboard card seen from above: the living room, kitchen, bedroom and bathroom each show temperature and humidity on a rug, with the hot kitchen tinted red, the cold bedroom blue and the damp bathroom teal">
+  <br>
+  The card with a top view (<code>view: top</code>) and room climate (<code>climate: auto</code>)
+</p>
+
 Choose **HomeLife** in the card picker, or add it by hand:
 
 ```yaml
 type: custom:homelife-card
 controls: true   # tap linked devices to operate them (default: false, view only)
+view: top        # lock the view from above
+climate: auto    # temperature and humidity per room (default: off)
 ```
 
-Like the sidebar panel, the card works for administrators only. It can also lock a top view and [show the climate of each room](docs/USER-GUIDE.md#room-climate-on-the-card-optional). [All card options](docs/USER-GUIDE.md#dashboard-card)
+Like the sidebar panel, the card works for administrators only. [Room climate](docs/USER-GUIDE.md#room-climate-on-the-card-optional) reads the sensors of each room and colours the rooms that are out of comfort. [All card options](docs/USER-GUIDE.md#dashboard-card)
 
 ## More
 
