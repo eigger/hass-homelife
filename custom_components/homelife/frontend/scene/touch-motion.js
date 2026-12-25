@@ -150,11 +150,32 @@ function soilCan(rig, moving, time) {
   touch(rig, 0, aim.copy(can.position).add(grip), 1, 0);
 }
 
+// Writing or painting: the pen's point on the near half of the sheet, moving a little across it.
+const PEN_TIP = [0, -0.09, 0], SHEET = [0, 0.515, 0.05];
+function draw(rig, station, moving, time, phase) {
+  const { rate, range } = rig.stroke;
+  const sweep = moving ? Math.sin(time * rate + phase) : 0;
+  inRoot(rig, station, [SHEET[0] + sweep * range * 0.12, SHEET[1], station.userData.paperZ + SHEET[2]], tip);
+  // The pen turns with the forearm, so the hand's place is found in a few steps.
+  for (let step = 0; step < 4; step++) {
+    rig.instrument.updateWorldMatrix(true, false);
+    rig.root.worldToLocal(rig.instrument.localToWorld(grip.fromArray(PEN_TIP)));
+    touch(rig, 1, aim.copy(tip).sub(grip).add(handAt(rig, 1, from)), 1, 0.3);
+  }
+  lookAt(rig, tip, 0.6);
+}
+
 // Returns false when the activity is none of these or the station does not offer it.
 export function poseTouch(rig, activity, station, moving, time, phase) {
   if (activity === "check_soil" && rig.spine && rig.hands?.[1] && rig.prop) {
     rig.root.updateWorldMatrix(true, false);
     soilCan(rig, moving, time);
+    return true;
+  }
+  if (activity === "create" && rig.spine && rig.instrument && rig.stroke && station?.userData?.paper) {
+    station.updateWorldMatrix(true, false);
+    rig.root.updateWorldMatrix(true, false);
+    draw(rig, station, moving, time, phase);
     return true;
   }
   const contacts = station?.userData?.contacts;
