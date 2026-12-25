@@ -322,8 +322,7 @@ test("a greeting halfway stops the work, and a walk back does not empty the bowl
   // Mori and the robot do not take anything out: their bowl stays as it is made.
   const small = build("mori");
   addChoreProp(small.root, { activity: "cook", id: "b", meal_kind: "kimchi_fridge" });
-  if (small.prop) {
-    applyCharacterMotion(small, { activity: "cook", motion: true, time: 1, arriving: true });
-    assert.ok(small.prop.userData.topping.visible);
-  }
+  assert.ok(small.prop, "it has a bowl");
+  applyCharacterMotion(small, { activity: "cook", motion: true, time: 1, arriving: true });
+  assert.ok(small.prop.userData.topping.visible);
 });

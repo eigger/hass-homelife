@@ -170,8 +170,14 @@ export function applyCharacterMotion(rig, { focused = false, cleaning = false, f
       const cloth = rig.prop.userData.cloth;
       const wiping = Boolean(cloth && active && ((!motion && dish === "toaster") || (motion && Math.sin(time * 2) < 0)));
       if (begun) {
-        // What was taken out stays as it was left.
-        if (cloth) cloth.visible = false;
+        // What was taken out stays as it was left; a tool and what was in it are put by.
+        if (cloth) {
+          cloth.visible = false;
+          const { handFood, tongs } = rig.prop.userData;
+          if (tongs) tongs.visible = false;
+          handFood?.position.set(0, 0, 0);
+          handFood?.rotation.set(0, 0, 0);
+        }
       } else if (cloth) {
         cloth.scale.setScalar(1);
         cloth.position.set(0, 0, 0);

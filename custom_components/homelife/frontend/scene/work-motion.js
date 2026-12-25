@@ -241,7 +241,7 @@ function takeKimchi(rig, fridge, t) {
   rig.root.updateMatrixWorld(true);
   rig.spine.rotation.x = 0.06;
   // High enough to clear the top of the drawer's front, which it is held over.
-  prop.position.set(-0.044 * (1 - rest) + aside, 0.213, 0.11 + 0.012 * use + rig.pelvis.position.z);
+  prop.position.set(-0.044 * (1 - rest) + aside, 0.213, 0.11 + 0.012 * use + 0.014 * rest + rig.pelvis.position.z);
   holdMeal(rig, t, 5.8);
   topping.visible = t > 3.4;
   tongs.visible = t >= 1.85 && t < 4.35;

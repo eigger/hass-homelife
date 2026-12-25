@@ -100,7 +100,9 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
         }
       }
       if (data.toast) {
-        data.toast.visible = Boolean(user?.group.userData.rig?.prop?.userData.cloth?.visible);
+        // Begun and not yet on the plate, the bread is still in the toaster.
+        const bowl = user?.group.userData.rig?.prop?.userData;
+        data.toast.visible = Boolean(bowl?.cloth?.visible || (bowl?.since != null && !bowl.served && !bowl.handFood.visible));
         data.toast.position.y = data.toast.userData.restY + (motion ? Math.max(0, -Math.sin(time * 2)) * 0.105 : 0.06);
       } else {
         const stream = data.waterStream;

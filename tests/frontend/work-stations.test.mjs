@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
+import { updateLeisureEffects } from "../../custom_components/homelife/frontend/scene/leisure-effects.js";
 import { applyCharacterMotion } from "../../custom_components/homelife/frontend/character-motion.js";
 import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { climbStep } from "../../custom_components/homelife/frontend/scene/work-stations.js";
@@ -423,5 +424,22 @@ test("what was taken out stays during a greeting", () => {
       assert.ok(rig.prop.visible && !cloth.visible && food() === before, `${kind} ${time}`);
       if (handFood) assert.ok(handFood.visible);
     }
+  }
+});
+
+test("a greeting while the toast is on its way puts the tongs by and leaves the bread in one place", () => {
+  for (const at of [1, 2.4, 3.2, 4.2]) {
+    const { ctx, piece, send } = scene("toaster", 0);
+    const info = send("cook");
+    const rig = info.group.userData.rig;
+    const { handFood, tongs } = rig.prop.userData;
+    const frame = (time, reaction) => {
+      applyCharacterMotion(rig, { activity: "cook", motion: true, time, phase: 0, reaction, furniture: piece });
+      updateLeisureEffects(ctx, time);
+    };
+    for (let step = 0; step <= at * 20; step++) frame(100 + step / 20);
+    frame(100 + at + 0.05, "greet");
+    assert.ok(!tongs.visible && handFood.position.length() === 0, `${at}`);
+    assert.equal(piece.userData.toast.visible, !handFood.visible, `${at}: one piece of bread`);
   }
 });
