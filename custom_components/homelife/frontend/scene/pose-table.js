@@ -15,6 +15,7 @@
 // spread shifts it along the resident's own x, in resident units).
 import { leanToward, reachArm, crouchLegs } from "./arm-ik.js";
 import { attachProp, handSocket } from "./character-rig.js";
+import { holdBoth } from "./chore-hands.js";
 import { throwArm } from "./pet-ball.js";
 import * as THREE from "../vendor/three.module.min.js";
 
@@ -338,7 +339,7 @@ export const POSES = {
     pose: pose([0.68, 0, 0], [0.04, 0, 0], [[-0.2, -0.12], [-0.9, 0]], [-0.3, -0.3], { crouch: 0.029 }),
     prop: { hand: 0, upright: true, offset: [0, -0.01, 0.055], rotation: [0, 0, 0] },
     reach: [{ hand: 1, on: "furniture", contact: "soil", at: [0.04, 0.13, 0.19] }],
-    cycle: { beats: [["reach", 0.7], ["poke", 1.6], ["settle", 0.7], ["ponder", 1.6], ["hold", 0.6]] },
+    cycle: { beats: [["reach", 0.7], ["poke", 1.6], ["settle", 0.7], ["ponder", 1.6], ["hold", 0.6]], rest: "ponder" },
   },
   // HA-07 (ACT-88): a leaf lifted to look at, then both hands together in delight.
   plant_cheer: {
@@ -612,6 +613,7 @@ export const POSES = {
     pose: pose([0.14, 0, -0.04], [0.16, 0, -0.18], [[-0.8, 0], [-0.8, 0]], [-0.7, -0.7]),
     prop: { hand: null, offset: [0, 0.21, 0.14], rotation: [0.45, 0, 0], lowered: [0, 0.175, 0.13] },
     reach: [{ hand: 1, on: "prop", at: [0.022, -0.03, 0] }, { hand: 0, on: "prop", at: [-0.022, -0.03, 0] }],
+    held: true,
     cycle: { beats: [["reach", 0.7], ["present", 1.6], ["settle", 0.7], ["hold", 0.8]] },
     glad: true,
     simple: simple(0.24, both(-1.1), both(0.1), { rate: 2, busy: true, prop: { at: [0, 0.2, 0.16], turn: [0.45, 0, 0] } }),
@@ -898,7 +900,7 @@ export const POSES = {
   household_cover_jars: {
     pose: pose([0.38, 0, 0], [0.2, 0, -0.08], [[-1, 0.06], [-1, -0.06]], [-0.3, -0.3]),
     reach: [{ hand: 1, on: "furniture", contact: "lid", at: [0.035, 0.25, 0.14], spread: 0.045 }, { hand: 0, on: "furniture", contact: "lid", at: [-0.035, 0.25, 0.14], spread: -0.045 }],
-    cycle: { beats: [["reach", 0.4], ["press_down", 2.8], ["settle", 0.8], ["skyward_look", 1.4], ["hold", 0.8]] },
+    cycle: { beats: [["reach", 0.4], ["press_down", 2.8], ["settle", 0.8], ["skyward_look", 1.4], ["hold", 0.8]], rest: "skyward_look" },
     simple: simple(0.32, both(-1.0), both(0.08), { rate: 2, busy: true }),
   },
   household_empty_dustbin: {
@@ -951,6 +953,7 @@ export const POSES = {
     pose: pose([0.12, 0, 0], [0.28, 0, 0], [[-0.85, 0], [-0.85, 0]], [-0.7, -0.7], { kneel: true }),
     prop: { hand: null, offset: [0, 0.155, 0.122], lowered: [0, 0.215, 0.1] },
     reach: [{ hand: 1, on: "prop", at: [0.034, 0.018, -0.004] }, { hand: 0, on: "prop", at: [-0.034, 0.018, -0.004] }],
+    held: true,
     cycle: { beats: [["reach", 1], ["press_in", 1.6], ["settle", 1], ["hold", 0.8]] },
     simple: simple(0.28, both(-1.2), both(0.1), { rate: 3, busy: true, prop: { at: [0, 0.18, 0.13], move: [0, 0.03, 0] } }),
   },
@@ -991,7 +994,8 @@ export const POSES = {
     pose: pose([0.08, 0, 0], [0.12, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.8, -0.8], { kneel: true }),
     prop: { hand: null, offset: [0, 0.196, 0.128], lowered: [0, 0.165, 0.14], rotation: [-0.6, 0, 0] },
     reach: [{ hand: 1, on: "prop", at: [0.042, -0.008, 0] }, { hand: 0, on: "prop", at: [-0.042, -0.008, 0] }],
-    cycle: { beats: [["reach", 0.7], ["munch", 2], ["settle", 0.7], ["look_up", 1.1], ["hold", 0.6]] },
+    held: true,
+    cycle: { beats: [["reach", 0.7], ["munch", 2], ["settle", 0.7], ["look_up", 1.1], ["hold", 0.6]], rest: "look_up" },
     together: true,
     glad: true,
     simple: simple(0.1, both(-1.1), both(0.08), { rate: 5, busy: true, prop: { at: [0, 0.17, 0.15] } }),
@@ -1331,6 +1335,7 @@ export const POSES = {
     away: { spine: -0.14, tilt: -0.1, head: 0.14 },
     prop: { hand: null, offset: [0.03, 0.2, 0.18], lowered: [0, 0.19, 0.125] },
     reach: [{ hand: 1, on: "prop", at: [0.034, 0, -0.012] }, { hand: 0, on: "prop", at: [-0.034, 0, -0.012] }],
+    held: true,
     cycle: { beats: [["reach", 1.1], ["offer", 1.8], ["settle", 1.1], ["hold", 1]] },
     together: true,
     glad: true,
@@ -2007,10 +2012,11 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   }
   // Before the hands go to it, so that they stay on the bowl.
   if (entry.browse && motion && !sitting) browseAbout(rig, time + phase);
-  for (const spec of reaches) {
-    if (spec.on !== "prop") continue;
-    reachHand(rig, spec, furniture, weight, false);
-  }
+  const onProp = reaches.filter((spec) => spec.on === "prop");
+  // Carried in both hands all round: it goes up and down with the beat and stays between the hands,
+  // wherever the short arms can really take it.
+  if (entry.held && rig.prop) holdBoth(rig, rig.prop, [0, 1].map((hand) => onProp.find((spec) => spec.hand === hand).at));
+  else for (const spec of onProp) reachHand(rig, spec, furniture, weight, false);
   if (entry.device) deviceGesture(rig, entry.device, motion, time + phase);
   return true;
 }

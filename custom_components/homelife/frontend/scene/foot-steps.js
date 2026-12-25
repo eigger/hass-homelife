@@ -18,7 +18,7 @@ const RAISED = 0.008, AIR_SPEED = 0.25;
 // How far the sole reaches ahead of and behind the ankle.
 const TOE = 0.056, HEEL = 0.036;
 // A longer gap (hidden tab, a rebuilt model) starts with the feet under the body.
-const STALE_SECONDS = 0.5;
+export const STALE_SECONDS = 0.5;
 
 const foot = new THREE.Vector3(), was = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
 const turn = new THREE.Quaternion(), back = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
@@ -60,7 +60,8 @@ export function carryFeet(fromRig, toRig) {
 }
 
 // Where each foot is, as an offset of the floor under the body (x, z) and a lift.
-function walkFeet(state, x, z, raised, dt) {
+// Short legs take shorter, quicker steps: `pace` scales both.
+export function walkFeet(state, x, z, raised, dt, pace = 1) {
   const { feet } = state;
   let { step } = state;
   for (const [index, place] of feet.entries()) {
@@ -74,21 +75,21 @@ function walkFeet(state, x, z, raised, dt) {
   // Standing on one leg, the other one is not picked up.
   if (!step) {
     if (raised.some(Boolean)) return;
-    let worst = -1, far = STEP_TRIGGER;
+    let worst = -1, far = STEP_TRIGGER * pace;
     for (const [index, place] of feet.entries()) {
       const gap = Math.hypot(x - place.x, z - place.z);
       if (!raised[index] && gap > far) { worst = index; far = gap; }
     }
     if (worst < 0) return;
     const { x: fromX, z: fromZ } = feet[worst];
-    step = state.step = { index: worst, fromX, fromZ, x, z, u: 0, seconds: far > HURRY ? HURRY_SECONDS : STEP_SECONDS };
+    step = state.step = { index: worst, fromX, fromZ, x, z, u: 0, seconds: pace * (far > HURRY * pace ? HURRY_SECONDS : STEP_SECONDS) };
   }
   step.u = Math.min(1, step.u + dt / step.seconds);
   if (step.u < AIMED) { step.x = x; step.z = z; }
   const place = feet[step.index], along = smooth(Math.max(0, Math.min(1, (step.u - LEAVE) / (LAND - LEAVE))));
   place.x = step.fromX + (step.x - step.fromX) * along;
   place.z = step.fromZ + (step.z - step.fromZ) * along;
-  place.lift = STEP_LIFT * Math.sin(Math.PI * step.u);
+  place.lift = STEP_LIFT * pace * Math.sin(Math.PI * step.u);
   if (step.u >= 1) state.step = null;
 }
 

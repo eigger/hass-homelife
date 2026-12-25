@@ -51,7 +51,7 @@ const PLANT_STAND = 0.26;
 import { roomAt } from "./robot-vacuum-path.js";
 import { bodyDistance, cleaningRobot, routeAway, routeBeside } from "./vacuum-pets.js";
 import { addYawn } from "./companion-motion.js";
-import { facesRest, hasOpenSides, headFirst, placeOnMove, seatExits, seatMove, seatState } from "./seat-moves.js";
+import { facesRest, hasOpenSides, headFirst, placeOnMove, seatExits, seatMove, seatState, shiftsOf } from "./seat-moves.js";
 
 const PET_KINDS = new Set(["cat", "dog", "dog_shiba", "dog_husky", "fox"]);
 // Choose once at arrival. The camera may not have rendered its first frame yet.
@@ -68,6 +68,37 @@ function faceWork(info, scene) {
   }
   info.finalRotation = work.yaw + work.turn;
   if (info.group.userData.rig) info.group.userData.rig.workTurn = work.turn;
+}
+
+// The fridge's place beside its door (furniture.js), where there is floor to stand on.
+function besideDoor(model, small, free) {
+  const side = small ? model?.userData?.sideAnchor?.small : model?.userData?.sideAnchor;
+  if (!side) return null;
+  const spot = new THREE.Vector3(side.x, 0, side.z).multiply(model.scale).applyEuler(model.rotation).add(model.position);
+  return free(spot) ? side : null;
+}
+
+// A body a little off its place (up at the fridge, at play, running after the ball) is where it
+// is: it does not snap back onto the place when the plan changes. Leaving, it walks on from there;
+// staying, what moved it keeps hold of it. `lowered`: the body is already copied, getting down.
+function keepShift(info, shifts, start, goal, lowered, { cx, cz }) {
+  const { work, play, chase, activity } = shifts ?? {};
+  const x = (work?.x ?? 0) + (play?.x ?? 0) + (chase?.x ?? 0), z = (work?.z ?? 0) + (play?.z ?? 0) + (chase?.z ?? 0);
+  if (!x && !z) return;
+  const rig = info.group.userData.rig;
+  if (!lowered && !info.seatMove) {
+    info.group.position.x += x;
+    info.group.position.z += z;
+    // Done with what it went up for, it steps back even if it stays at the piece.
+    if (!info.walk && info.activity !== activity && (work?.x || work?.z)) info.walk = { points: [goal], index: 0, goal };
+  }
+  const gone = Boolean(info.walk) || lowered;
+  // The route begins at the place it was shifted from: there is no going back there first.
+  const [first] = info.walk?.points ?? [];
+  if (info.walk?.points.length > 1 && Math.hypot(first.x - start.x, first.y - start.y) < 0.001) info.walk.points = info.walk.points.slice(1);
+  if (rig && (work || rig.workShift)) rig.workShift = gone ? { x: 0, z: 0 } : { ...work };
+  info.playShift = gone || !play ? null : { ...play };
+  info.chaseShift = gone || !chase ? null : { ...chase };
 }
 
 // The camera over the floor, for a body turning a little its way.
@@ -768,7 +799,12 @@ export class SceneCharacterMethods {
         if (bodySpot) robotBody = pot;
       }
       const atDishes = DISH_ACTIVITIES.has(member.activity) && furniture?.kind === "dishwasher" ? model?.userData?.sideAnchor : null;
-      const anchor = usesFurniturePose ? atDishes ?? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null;
+      // And the fridge is looked into past the edge of its door, which swings out in front of it.
+      // With something else standing at that side one is left before it, as before.
+      const atFridge = furniture?.kind === "fridge" && (member.activity === "peek_fridge" || browsingAs(member, furniture.kind) === "peek_fridge")
+        ? besideDoor(model, ["mori", "robot"].includes(member.kind), (spot) => residentRoute(world, null,
+          { x: spot.x + cx, y: spot.z + cz, roomId: space.id }, { radius: residentRadius(member.kind), goalFurnitureId: furniture.id, lamp: room.lamp })) : null;
+      const anchor = atFridge ?? (usesFurniturePose ? atDishes ?? residentSeatAnchor(model?.userData, member.pet_step || furniture?.kind === "litter_box" ? (PET_KINDS.has(member.kind) && member.activity !== "cat_inspect" ? 0 : 1) : onCatTree ? treeSeat : onBall ? ballSeat : member.activity === "shower" ? (member.shower_step === "dry" ? 1 : 0) : member.seat_index, sleeping) : null);
       const furnitureYaw = -(world.rotations?.[furniture?.id] ?? 0) * Math.PI / 180;
       const target = new THREE.Vector3(rx, 0, rz);
       let yaw = 0;
@@ -843,6 +879,8 @@ export class SceneCharacterMethods {
       const moving = existing ? seatState(existing) : previousResidents.get(change.id)?.seat;
       // The body as it was: the model in place, or the one kept while the house was drawn again.
       const was = existing ?? previousResidents.get(change.id)?.rest;
+      // Copied now: what follows may hand the same model on and change it.
+      const shifts = existing ? shiftsOf(existing) : previousResidents.get(change.id)?.shifts;
       // On the way up to a piece, or off one, the feet are still on the free floor beside it.
       if (start?.furnitureId && was?.walk && !was.seatMove && (was.walk.finish?.mount || was.walk.off)) {
         start = { ...start, furnitureId: undefined };
@@ -1299,6 +1337,7 @@ export class SceneCharacterMethods {
         ? { elapsed: 0, y: body.position.y, tilt: body.rotation.x } : null;
       built.group.position.set(initial.x - cx, built.departPose || (built.arrivalPose && body) ? body.position.y : built.walk ? 0.02 : built.baseY, initial.y - cz);
       if (down) built.group.position.copy(body.position);
+      if (!appears) keepShift(built, shifts, initial, goal, Boolean(down), this.worldOrigin);
       built.danceOrigin = null;
       built.finalRotation = yaw;
       const resume = () => {
@@ -1310,7 +1349,7 @@ export class SceneCharacterMethods {
       const working = route && angle && !seated && !work && !blocked && (
         (furniture.kind === "coffee_machine" && built.coffeeStage === "brew") ||
         (furniture.kind === "washbasin" && built.washStep) ||
-        (furniture.kind === "fridge" && built.activity === "peek_fridge") ||
+        (furniture.kind === "fridge" && built.activity === "peek_fridge" && !stationAnchor) ||
         (furniture.kind === "drying_rack" && householdStep) ||
         built.activity === "cook" || built.activity === "wash_dishes"
       );
@@ -1320,6 +1359,7 @@ export class SceneCharacterMethods {
       if (built.group.userData.rig) built.group.userData.rig.workTurn = 0;
       if (!built.walk) faceWork(built, this);
       if (!built.seatMove && !built.arrivalPose?.mount) built.group.rotation.set(built.departPose || built.arrivalPose ? body.rotation.x : built.walk ? 0 : built.sleepTilt, (built.walk || turning) && was ? was.group.rotation.y : built.finalRotation, 0, "YXZ");
+      if (built.playShift) built.group.rotation.y += built.playShift.yaw;
       built.group.scale.setScalar(built.baseScale);
       if (built.seatMove || built.arrivalPose?.mount) resume();
       const posed = { walk: built.walk, sitting: seated, sleeping: built.sleeping, ...built.seatPose };

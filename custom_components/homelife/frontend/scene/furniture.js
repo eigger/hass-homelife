@@ -165,6 +165,9 @@ export class SceneFurnitureMethods {
         // A shallow door bin moves with the handle. The bound sensor still owns the glow.
         this._addBox(door, 0.29, 0.018, 0.095, 0.32, 0.044, -0.054, this.kit.matStainless);
         g.userData.contacts = { fridge: { door, handle: [0.44, 0.15, 0.032], inside: [0.415, 0.104, -0.074] } };
+        // Beside the swing of the door, on the side it opens from. Mori and the robot, broader and
+        // shorter, stand farther out and face in past the door's edge.
+        g.userData.sideAnchor = { x: 0.27, y: 0, z: 0.55, yaw: -1.4, small: { x: 0.32, y: 0, z: 0.6, yaw: -3 } };
         if (this.quality !== "low") {
           this._addRoundedBox(g, 0.135, 0.052, 0.012, -0.115, 1.085, 0.24, this.kit.matMetalDark, 0.006);
           this._addBox(g, 0.068, 0.009, 0.004, -0.132, 1.085, 0.247, this.kit.matStainless, false);
