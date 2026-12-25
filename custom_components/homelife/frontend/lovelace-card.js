@@ -100,7 +100,7 @@ export class HomeLifeCard extends HTMLElement {
       const dx = e.clientX - point.x, dy = e.clientY - point.y;
       point.x = e.clientX; point.y = e.clientY;
       if (this.pointers.size === 1) { if (!this.options?.top) this.renderer?.orbit(dx, dy); }
-      else { const next = distance(); if (next && this.pinchDistance) this.renderer?.zoom((this.pinchDistance - next) * 4.5); this.pinchDistance = next; }
+      else { const next = distance(); if (next && this.pinchDistance) this.renderer?.pinch(this.pinchDistance, next); this.pinchDistance = next; }
       this.wake();
     });
     const release = (e) => { if (this.pointers.delete(e.pointerId)) this.wake(); if (this.pointers.size === 2) this.pinchDistance = distance(); else if (this.pointers.size < 2) this.pinchDistance = 0; };
