@@ -518,7 +518,9 @@ export function poseWork(rig, activity, step, furniture, motion, time, phase) {
     data.held = false;
     data.last = time;
   }
-  const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? once
+  // A resident rebuilt during a greeting is drawn once as the meal was left, not as the still picture:
+  // the greeting keeps what that draw shows.
+  const t = once !== undefined ? stepSeconds(data, "cook", time, motion) ?? (data.held ? data.last - data.since : once)
     : motion ? workTime(time, phase) : activity === "peek_fridge" ? 4 : 1.9;
   if ((activity === "wash" || activity === "toilet") && contacts.basin) {
     if (step === "face") splash(rig, furniture, contacts.basin, t);
