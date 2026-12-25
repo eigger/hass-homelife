@@ -876,9 +876,25 @@ def test_a_running_dishwasher_is_not_loaded(hass, monkeypatch, state):
         _first_load(runtime)
 
 
-def test_an_event_takes_somebody_from_a_chore_which_stays_undone(hass, monkeypatch):
+@pytest.mark.parametrize(
+    ("mat", "a_visits", "b_is_in"),
+    [
+        ("home", "home", "home"),
+        # "a" is due next door on the tick the presents come out beside the dishes.
+        ("home", "away", "home"),
+        # The presents come out next door, where "a" is due.
+        ("away", "away", "away"),
+    ],
+)
+def test_an_event_takes_somebody_from_a_chore_which_stays_undone(
+    hass, monkeypatch, mat, a_visits, b_is_in
+):
     runtime = _kitchen(hass, monkeypatch, "a", "b")
-    runtime.apartment.furniture["g"] = Furniture("g", "home", "gift_boxes", 20, 20)
+    monkeypatch.setattr(
+        "custom_components.homelife.room_snapshot.resident_room",
+        lambda member, space_ids, now: a_visits if member.id == "a" else b_is_in,
+    )
+    runtime.apartment.furniture["g"] = Furniture("g", mat, "gift_boxes", 20, 20)
     a, b = runtime.apartment.residents.values()
     a.affinity, b.affinity = {"b": 9000}, {"a": 9000}
     christmas_day = datetime(2026, 12, 25, 12, tzinfo=UTC).timestamp()

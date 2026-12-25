@@ -520,3 +520,22 @@ def test_no_appliance_path_calls_a_service(hass, monkeypatch):
     )
     _sequence(runtime, 40)
     assert calls == []
+
+
+def test_folding_a_real_dryer_load_is_not_a_days_chore(hass, monkeypatch):
+    runtime = _scene(
+        hass,
+        monkeypatch,
+        [Furniture("m", "home", "dryer", 50, 50)],
+        bind={"m": ("sensor.s", "end", 30)},
+    )
+    seen = []
+    for n in range(int(UNLOAD_WINDOW // TICK) + 3):
+        views = runtime._evaluate_residents(NOON + n * TICK, {"home"}, update_plan=True)
+        seen.append(views[0]["activity"])
+        if n == 0:
+            assert not runtime._chore_log.claims
+    assert seen[0] == "fold_laundry"
+    # Only the folding chosen as a chore later is written down.
+    done = runtime._chore_log.done.get("m", [])
+    assert all(at * TICK > NOON + UNLOAD_WINDOW for _, at in done)

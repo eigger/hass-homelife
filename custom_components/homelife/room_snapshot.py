@@ -3136,6 +3136,7 @@ class SnapshotMixin(YardMixin):
 
         chore_log = self._chore_log
         taken: set[str] = set()  # chores picked on this tick
+        chored: set[str] = set()  # who picked one
         awake = []
         shared_candidates = []
         pet_candidates = []
@@ -3493,8 +3494,14 @@ class SnapshotMixin(YardMixin):
                 )
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
+                # An event starting where they are calls them away from the chore.
+                and (not event_start or chore_item.room_id in event_rooms)
             ):
                 current_room_id = chore_item.room_id
+                # Staying at the chore can keep them beside an event that starts.
+                event_start = event_start or (
+                    event_free and event_phase == 0 and current_room_id in event_rooms
+                )
             # A one-tick room visit can start a shower. Stay for the following
             # towel only if neither room has a higher-priority reason to do otherwise.
             shower_before = shower_log.get(member.id)
@@ -5811,7 +5818,9 @@ class SnapshotMixin(YardMixin):
                 if had and had[0] == meal:
                     dish, kimchi = had[1], had[2]
             seats.done(member.id)
-            if activity in chores.PACED and furniture_id:
+            # A real appliance's reaction shares a name with a chore but is not one.
+            if leisure_pick and activity in chores.PACED and furniture_id:
+                chored.add(member.id)
                 taken.add(chores.key_of(activity, furniture_id))
             borrowed = reason == "library_book" and activity == "read"
             if update_plan and outings.has_book(member, now):
@@ -6288,7 +6297,11 @@ class SnapshotMixin(YardMixin):
         self._share_growth(awake, urgent, result, now, update_plan)
         if update_plan:
             chore_log.commit(
-                result,
+                [
+                    view
+                    for view in result
+                    if view["activity"] not in chores.PACED or view["id"] in chored
+                ],
                 slot_base,
                 local_day,
                 self.apartment.residents,
