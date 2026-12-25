@@ -739,6 +739,8 @@ SEAT_COUNTS = {
     **{one.MAT: 2 for one in comforts.COMFORTS},
     pet_care.PET_FEEDER: 3,
 }
+# A nap begun on a sofa or an armchair lasts until the energy is back to this.
+NAP_UNTIL = 65
 MORI_SLEEP_FURNITURE = ("bed", "sofa")
 HUMAN_SLEEP_FURNITURE = (*MORI_SLEEP_FURNITURE, "armchair")
 
@@ -2585,6 +2587,56 @@ class SnapshotMixin(YardMixin):
                 return entry
             return None
 
+        # Sleeping places. ``sleep_log`` (not saved) keeps the furniture a person or
+        # Mori sleeps or naps on, so they stay there instead of picking again:
+        # {ID: {"slot", "item", "prev"}}. ``prev`` is the place as it stood before the
+        # slot; it settles who chooses first, so a later look at the slot agrees.
+        sleep_log = getattr(self, "_sleep_log", None)
+        if sleep_log is None:
+            sleep_log = self._sleep_log = {}
+
+        def sleep_furniture(res, item_id):
+            """That furniture, if this resident can still sleep on it."""
+            if res.kind.startswith("person_"):
+                kinds = HUMAN_SLEEP_FURNITURE
+            elif res.kind == "mori":
+                kinds = MORI_SLEEP_FURNITURE
+            else:
+                return None
+            item = self.apartment.furniture.get(item_id)
+            if (
+                item is None
+                or item.kind not in kinds
+                or item.room_id not in self.apartment.indoor_spaces()
+            ):
+                return None
+            return item
+
+        def sleeping_place(res):
+            """Where a person or Mori sleeps by the last plan, while it can be kept."""
+            entry = sleep_log.get(res.id)
+            if not entry or res.planned_activity not in ("sleep", "nap"):
+                return None
+            return sleep_furniture(res, entry["item"])
+
+        def place_before(res):
+            """Where they slept as it stood before this slot."""
+            entry = sleep_log.get(res.id)
+            if entry and entry["slot"] == slot_base:
+                return sleep_furniture(res, entry["prev"])
+            return sleeping_place(res)
+
+        def sleeper_rank(res) -> int:
+            """People in bed choose first, then other sleeping people, then everybody
+            else. A sleeping Mori does not go first: a person who needs its bed has it."""
+            place = place_before(res) if res.kind.startswith("person_") else None
+            return 2 if place is None else 0 if place.kind == "bed" else 1
+
+        for one in present.values():
+            # Nobody sits down where Mori sleeps; a person who has to sleep still may.
+            if one.kind == "mori" and (spot := place_before(one)):
+                seats.lend(spot.id, one.id)
+
         # Cat trees. ``tree_log`` (not saved) remembers each cat's last step on a tree:
         # {cat ID: {"tree", "step", "slot", "prev"}}. A perch or a descent is only ever
         # shown for a cat whose record from the slot just before says it took the step
@@ -3083,6 +3135,7 @@ class SnapshotMixin(YardMixin):
                 ),
                 not continuing_meal(item),
                 not (item.kind in PET_KINDS and sleeping_run(item)),
+                sleeper_rank(item),
                 tree_due(item) in (None, CAT_TREE_STEPS[0]),
                 item.id,
             ),
@@ -3156,6 +3209,23 @@ class SnapshotMixin(YardMixin):
                     and member.energy < 55
                 )
             )
+            lay_before = place_before(member)
+            place = sleeping_place(member)
+            if pinned or reaction:
+                place = None
+            # A nap on a sofa or an armchair is finished where it began, unless the
+            # resident is hungry or a safety sensor of that room is raising an alert.
+            if (
+                place is not None
+                and place.kind != "bed"
+                and member.energy < NAP_UNTIL
+                and not urgent_food
+                and not any(
+                    record["room_id"] == place.room_id
+                    for record in self.notice_state["hazards"].values()
+                )
+            ):
+                urgent_sleep = True
 
             def continuing_coffee(items, member=member, slot=slot):
                 return (
@@ -3494,6 +3564,43 @@ class SnapshotMixin(YardMixin):
                 # (advance_social) keeps the schedule's room rule, so that tick
                 # counts with the schedule's room (as for a refuge or a meal).
                 current_room_id = pet_beds[run["bed"]].room_id
+            if place is not None:
+                # At night, or worn out, a sofa or armchair is left for a free bed.
+                # Having reached it they keep it, so this happens once.
+                if place.kind != "bed" and (
+                    hour >= 22 or hour < 7 or member.energy < 25
+                ):
+                    place = (
+                        _sleep_spot(
+                            self.apartment,
+                            seats,
+                            member.id,
+                            place.room_id,
+                            ("bed",),
+                        )
+                        or place
+                    )
+                if not seats.empty(place, member.id):
+                    place = None
+            # A sleeper stays in the room of their bed when the schedule sends them
+            # visiting. As for a pet, only the plan is held: shared-time accounting
+            # keeps the schedule's room rule.
+            if (
+                place is not None
+                and not (urgent_food and not urgent_sleep)
+                and not (member.refuge or wants_wash or wants_mirror or wants_toilet)
+                and (
+                    urgent_sleep
+                    or routine == "sleep"
+                    or (
+                        place.kind == "bed"
+                        and dark_bedtime
+                        and member.energy < 90
+                        and not self._room_context(place.room_id, lit_rooms)[2]
+                    )
+                )
+            ):
+                current_room_id = place.room_id
             if refuge_ended and update_plan:
                 # The hold ended (or its room is gone): the room that was left
                 # is not an order any more, or the resident would be sent back
@@ -5011,7 +5118,17 @@ class SnapshotMixin(YardMixin):
             if decision:
                 decision.choice("meal_or_charge", activity, target_item)
             if (human or member.kind == "mori") and activity in ("sleep", "nap"):
+                # Asleep again, they lie down where they lay, unless coping or a
+                # reaction is settling it in the room they are in.
                 if (
+                    place is not None
+                    and coping is None
+                    and reaction is None
+                    and not (member.refuge and place.room_id != current_room_id)
+                    and seats.empty(place, member.id)
+                ):
+                    target_item = place
+                elif (
                     target_item is None
                     or (
                         member.kind == "mori"
@@ -5364,6 +5481,22 @@ class SnapshotMixin(YardMixin):
                     if activity == "play" and (care_step or cat_prop_step)
                     else media.stored(activity)
                 )
+            if update_plan:
+                lying = (
+                    target_item.id
+                    if (human or member.kind == "mori")
+                    and activity in ("sleep", "nap")
+                    and target_item is not None
+                    else None
+                )
+                if lying or lay_before:
+                    sleep_log[member.id] = {
+                        "slot": slot_base,
+                        "item": lying,
+                        "prev": lay_before.id if lay_before else None,
+                    }
+                else:
+                    sleep_log.pop(member.id, None)
 
             opening_id = None
             if target_item is not None:

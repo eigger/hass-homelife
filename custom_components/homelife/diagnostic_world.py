@@ -494,9 +494,12 @@ def query(sample: Observation, name: str, args: dict) -> dict[str, Any]:
         except ValueError, OverflowError:
             raise HomeAssistantError("invalid_arguments") from None
         rows = [r for r in rows if r["at"] >= since]
+    # Read the two ends in time first: paging sorts these rows by ID in place.
+    start = rows[0]["at"] if rows else None
+    end = rows[-1]["at"] if rows else None
     return {
         **_page(rows, sample.revision, name, args),
-        "start": rows[0]["at"] if rows else None,
-        "end": rows[-1]["at"] if rows else None,
+        "start": start,
+        "end": end,
         "truncated": first is None or bool(since and since < first),
     }
