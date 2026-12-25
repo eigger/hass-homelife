@@ -312,3 +312,71 @@ def test_a_meal_is_had_where_the_food_is(hass, monkeypatch):
     assert _plan(runtime, start)["a"]["current_room_id"] == "other"
     view = _plan(runtime, start + TICK)["a"]
     assert view["current_room_id"] == "other" and view["dish"]
+
+
+@pytest.mark.parametrize("at", range(1, 7))
+def test_a_reaction_in_the_middle_of_a_slot_keeps_the_meal(hass, at):
+    a = hungry("a")
+    a.hunger = 29
+    runtime = _runtime(hass, [a], kinds=KITCHEN)
+    _shelve(runtime.apartment, 5)
+    start = _at(12)
+    a.needs_updated_at = start
+    for tick in range(14):
+        now = start + tick * TICK
+        advance_needs(a, now, lambda _: 12)
+        _evaluate(runtime, now, update_plan=True)
+        if tick == at:
+            a.reaction = {"activity": "safety_look", "until": now + 50}
+            advance_needs(a, now + 10, lambda _: 12)
+            _evaluate(runtime, now + 10, update_plan=True)
+    assert len(runtime.apartment.pantry) == 4
+    assert 29 + 30 <= a.hunger <= 29 + 40
+
+
+@pytest.mark.parametrize("at", range(1, 7))
+def test_a_meal_goes_along_to_a_refuge(hass, at):
+    a = hungry("a")
+    a.hunger = 39
+    runtime = _home(hass, [a], {"home": KITCHEN, "other": KITCHEN})
+    _shelve(runtime.apartment, 4)
+    start = _at(12)
+    a.needs_updated_at = start
+    meal_slots, view = 0, {}
+    for tick in range(14):
+        now = start + tick * TICK
+        advance_needs(a, now, lambda _: 12)
+        if tick == at:
+            here = view["current_room_id"]
+            there = "other" if here == "home" else "home"
+            a.refuge = {"room_id": there, "origin": here, "axis": "cold", "at": now}
+        view = _evaluate(runtime, now, update_plan=True)["a"]
+        meal_slots += view["activity"] in ("cook", "snack")
+    assert meal_slots <= MAX_SLOTS
+    assert len(runtime.apartment.pantry) == 3
+    assert 39 + 30 <= a.hunger <= 39 + 40
+
+
+def test_a_shared_bite_is_no_meal(hass):
+    a = hungry("a")
+    a.hunger, a.planned_activity, a.needs_updated_at = 50, "shared_meal", _at(12)
+    advance_needs(a, _at(12) + TICK, lambda _: 12)
+    assert a.hunger == pytest.approx(50 + 30 * TICK / 3600)
+    assert "cook" not in a.habits
+
+
+@pytest.mark.parametrize("hunger", [24, 30, 39])
+@pytest.mark.parametrize("day", range(8))  # A habit picks only some days.
+def test_a_habit_does_not_follow_a_meal_with_another(hass, day, hunger):
+    a = hungry("a")
+    a.hunger, a.habits = hunger, {"cook": 40}
+    runtime = _runtime(hass, [a], kinds=KITCHEN)
+    start = _at(16) + day * 86400
+    a.needs_updated_at = start
+    meal_slots = 0
+    for tick in range(60):
+        now = start + tick * TICK
+        advance_needs(a, now, lambda _: 16)
+        view = _evaluate(runtime, now, update_plan=True)["a"]
+        meal_slots += view["activity"] in ("cook", "snack")
+    assert meal_slots <= MAX_SLOTS

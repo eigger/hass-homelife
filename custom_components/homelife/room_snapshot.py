@@ -2639,6 +2639,11 @@ class SnapshotMixin(YardMixin):
         if bed_log is None:
             bed_log = self._bed_log = {}
         bed_updates: dict[str, dict | None] = {}
+        # The last slot each pet was shown asleep in a pet bed, by the slot's latest
+        # plan: a stretch follows only a sleep that was seen.
+        bed_seen = getattr(self, "_bed_seen", None)
+        if bed_seen is None:
+            bed_seen = self._bed_seen = {}
 
         def bed_record(res) -> dict | None:
             """The pet's sleep record as it stood before this slot."""
@@ -5173,7 +5178,29 @@ class SnapshotMixin(YardMixin):
                     meal.room not in self.apartment.spaces
                     or (member.refuge and meal.room != current_room_id)
                 ):
-                    meal = None
+                    # The meal goes along: what it has taken and how far it is stay.
+                    meal = replace(
+                        meal,
+                        room=current_room_id,
+                        prep=(),
+                        source=None,
+                        table="" if member.kind in PET_KINDS else None,
+                        kind=meal.kind if meal.taken else None,
+                    )
+                    if not meal.taken and member.kind not in PET_KINDS:
+                        # Nothing taken yet: the food may come from what is here.
+                        found = _new_meal(
+                            room_items,
+                            seats,
+                            member.id,
+                            slot_base,
+                            meal.turn,
+                            seed,
+                            current_room_id,
+                            cooks=human,
+                            kimchi=kimchi_left(member.id),
+                        )
+                        meal = replace(meal, source=found.source, kind=found.kind)
                 if meal and activity == "cook" and meal.room != current_room_id:
                     # Finish it even if the ordinary room visit just ended.
                     current_room_id = meal.room
@@ -5466,6 +5493,7 @@ class SnapshotMixin(YardMixin):
                         and bed_log[member.id]["state"] == "sleep"
                     )
                     and run["last"] == slot_base - 1
+                    and bed_seen.get(member.id) == slot_base - 1
                     and pet_beds[run["bed"]].room_id == current_room_id
                     and activity in STRETCH_AFTER
                     and seat_index is None
@@ -6047,7 +6075,7 @@ class SnapshotMixin(YardMixin):
                 if (
                     who not in cooking
                     and (member := self.apartment.residents.get(who))
-                    and meal.last < slot_base
+                    and meal.last <= slot_base
                     and meals.under_way(meal, slot_base, member.hunger, False)
                 ):
                     cooking[who] = meal
@@ -6385,6 +6413,13 @@ class SnapshotMixin(YardMixin):
                     written is None or written["last"] != slot_base
                 ):
                     bed_log[pet_id] = record
+            for view in result:
+                if view.get("pet_bed_step") in ("circle", "curl"):
+                    bed_seen[view["id"]] = slot_base
+                elif bed_seen.get(view["id"]) == slot_base:
+                    del bed_seen[view["id"]]
+            for pet_id in [p for p in bed_seen if p not in self.apartment.residents]:
+                del bed_seen[pet_id]
             for pet_id in [
                 key
                 for key, entry in bed_log.items()

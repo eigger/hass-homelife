@@ -22,7 +22,9 @@ NIGHT_MEAL_UNTIL = 45
 MEAL_GAIN = 35
 MEAL_SECONDS = 7 * MOVEMENT_SECONDS
 # Somebody fond of cooking starts a meal by habit only when this peckish.
-HABIT_MEAL_BELOW = 60
+HABIT_MEAL_BELOW = 50
+# Hunger a shared bite restores per hour.
+SHARED_GAIN = 30
 # Cooking picked for something to do, at a counter: no meal, but practice all the same.
 POTTER = "potter"
 # Activities that are not a routine and so never build a habit. Hunger needs no
@@ -164,7 +166,10 @@ def advance_needs(
             "shared_game": "play",
         }.get(member.planned_activity, member.planned_activity)
         hours = elapsed / 3600
-        eating = activity in ("cook", "snack")
+        # What two share at a table is a bite of company, not one of their meals: it
+        # recovers slowly, or friends would live on it and never sit down to eat.
+        shared = member.planned_activity == "shared_meal"
+        eating = activity in ("cook", "snack") and not shared
         # A meal is a few minutes long: a longer gap between updates is not all eating.
         meal = min(elapsed, MEAL_SECONDS) if eating else 0.0
         member.energy = max(
@@ -190,7 +195,7 @@ def advance_needs(
                 100,
                 member.hunger
                 + MEAL_GAIN * meal / MEAL_SECONDS
-                - loss * (elapsed - meal) / 3600,
+                + (SHARED_GAIN * hours if shared else -loss * (elapsed - meal) / 3600),
             ),
         )
         fun_activities = (
@@ -214,7 +219,7 @@ def advance_needs(
             # Cooking is counted by the meal, getting ready and eating together; a
             # shared meal is nobody's cooking habit.
             unit, spent = STEP, elapsed
-            if eating and member.planned_activity != "shared_meal":
+            if eating:
                 activity, unit, spent = "cook", MEAL_SECONDS, meal
             elif activity == POTTER:
                 # A quarter of an hour of it is as much practice as one meal.

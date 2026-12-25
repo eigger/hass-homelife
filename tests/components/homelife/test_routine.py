@@ -356,7 +356,7 @@ def test_personalities_habits_and_social_progress_are_persistent():
 
     assert choose_activity(80, 80, 55, 12, "playful") == "play"
     assert choose_activity(80, 80, 55, 12, "calm") == "rest"
-    assert choose_activity(80, 55, 80, 16, "calm", {"cook": 4}) == "cook"
+    assert choose_activity(80, 45, 80, 16, "calm", {"cook": 4}) == "cook"
     # A habit starts a meal only for somebody peckish.
     assert choose_activity(80, 80, 80, 16, "calm", {"cook": 4}) == "rest"
     apartment = Apartment.starter()

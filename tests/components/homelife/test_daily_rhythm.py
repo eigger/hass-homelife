@@ -945,3 +945,13 @@ async def test_a_day_has_a_few_short_meals(monkeypatch, start_hour, hunger):
             awake = Counter(s.activity for s in steps if not s.asleep)
             # The time a meal no longer takes is not all spent on one thing.
             assert max(awake.values()) <= 0.5 * awake.total(), (who, awake)
+
+
+async def test_friends_at_the_table_still_eat_their_own_meals(monkeypatch):
+    needs = {who: (70, 60, 70, 90) for who in ("anna", "ben")}
+    timelines = await run_day(
+        monkeypatch, start_hour=12, seed=13, needs=needs, friends=("anna", "ben")
+    )
+    for who in ("anna", "ben"):
+        own = [meal for meal in _meals_of(timelines[who]) if len(meal) >= 7]
+        assert 2 <= len(own) <= 4, (who, len(own))
