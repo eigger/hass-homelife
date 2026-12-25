@@ -1520,31 +1520,35 @@ function buildDryer(ctx, g, targetW, targetD, ghost) {
 }
 
 const RACK_IN = 0.12;
+// The door hinges well up the front, so that a resident reaches its handle and the rack on straight
+// legs (MOT-11).
+const HINGE = 0.25;
 function buildDishwasher(ctx, g, targetW, targetD, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.58, 0.54, 0, 0, 0.62);
   ctx._addRoundedBox(g, 0.5, 0.62, 0.46, 0, 0.31, 0, ctx.kit.matStainless, 0.035);
   ctx._addBox(g, 0.5, 0.02, 0.466, 0, 0.62, 0, ctx.kit.matMetalDark);
   const ledMat = applianceLight(ctx, g, 0.16, 0.575, 0.236);
   // The door folds down on its lower edge over a dark tub (ACT-56, ACT-57).
-  ctx._addBox(g, 0.42, 0.23, 0.004, 0, 0.29, 0.231, ctx._stdMat("#26303a", 0.9), false, false);
+  ctx._addBox(g, 0.37, 0.23, 0.004, 0, HINGE + 0.12, 0.231, ctx._stdMat("#26303a", 0.9), false, false);
   const door = new THREE.Group();
-  door.position.set(0, 0.17, 0.236);
+  door.position.set(0, HINGE, 0.236);
+  ctx._addRoundedBox(g, 0.4, HINGE - 0.05, 0.012, 0, (HINGE + 0.02) / 2, 0.232, ctx._stdMat("#dfe5e8", 0.4), 0.006);
   g.add(door);
-  ctx._addRoundedBox(door, 0.46, 0.24, 0.02, 0, 0.12, 0, ctx._stdMat("#dfe5e8", 0.4), 0.008);
-  ctx._addRoundedBox(door, 0.36, 0.02, 0.026, 0, 0.214, 0.018, ctx.kit.matMetalDark, 0.008);
+  ctx._addRoundedBox(door, 0.4, 0.24, 0.02, 0, 0.12, 0, ctx._stdMat("#dfe5e8", 0.4), 0.008);
+  ctx._addRoundedBox(door, 0.34, 0.02, 0.026, 0, 0.214, 0.018, ctx.kit.matMetalDark, 0.008);
   const glassMat = new THREE.MeshStandardMaterial({ color: "#283542", emissive: "#000000", emissiveIntensity: 0, roughness: 0.2 });
   const window = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.155, 0.012), glassMat);
   window.position.set(0, 0.105, 0.007);
   door.add(window);
   // The rack rides out over the open door. Its plates are the ones put in or taken out by hand.
   const rack = new THREE.Group();
-  rack.position.set(0, 0.195, RACK_IN);
+  rack.position.set(0, HINGE + 0.025, RACK_IN);
   rack.visible = false;
   g.add(rack);
-  for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.3, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
+  for (const [y, z] of [[0.012, -0.07], [0.012, 0.07], [0.045, 0.075]]) ctx._addBox(rack, 0.39, 0.008, 0.008, 0, y, z, ctx.kit.matMetalDark, false, false);
   for (let i = -2; i <= 2; i++) ctx._addBox(rack, 0.006, 0.03, 0.14, i * 0.066, 0.015, 0, ctx.kit.matMetalDark, false, false);
   // On the side of the right hand; the left one keeps the pile over the other half.
-  const slots = [0.14, 0.121, 0.102, 0.083].map((x) => [x, 0.085, 0]);
+  const slots = [0.188, 0.169, 0.15, 0.131].map((x) => [x, 0.085, 0]);
   const plates = slots.map((at) => {
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.056, 0.012, 18), ctx._stdMat("#f4efe6", 0.4));
     plate.rotation.z = Math.PI / 2;
@@ -1553,8 +1557,8 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     rack.add(plate);
     return plate;
   });
-  // The start button beside the lamp, above the door.
-  ctx._addBox(g, 0.05, 0.026, 0.01, 0.19, 0.47, 0.232, ctx.kit.matMetalDark);
+  // The start button at the end of the door, where a resident reaches it (MOT-11).
+  ctx._addBox(door, 0.03, 0.02, 0.01, 0.18, 0.188, 0.012, ctx.kit.matMetalDark);
   // The plates behind the window: a rack of upright discs.
   const load = new THREE.Group();
   load.visible = false;
@@ -1571,10 +1575,10 @@ function buildDishwasher(ctx, g, targetW, targetD, ghost) {
     height: 0.62,
     residentAnchor: { x: 0, y: 0, z: 0.5, yaw: Math.PI },
     // Plates are handled from beside the open door, not from where it folds down (MOT-11).
-    sideAnchor: { x: 0.34, y: 0, z: 0.39, yaw: -2 },
+    sideAnchor: { x: 0.39, y: 0, z: 0.42, yaw: -1.25 },
     contacts: {
-      glass: [0, 0.275, 0.25],
-      dishes: { model: g, door, rack, plates, slots, load, handle: [0.12, 0.214, 0.034], rim: [0.12, 0.045, 0.075], button: [0.19, 0.47, 0.243], in: RACK_IN, out: 0.39 },
+      glass: [0, HINGE + 0.105, 0.25],
+      dishes: { model: g, door, rack, plates, slots, load, handle: [0.215, 0.214, 0.034], rim: [0.14, 0.045, 0.075], button: [0.18, HINGE + 0.188, 0.253], in: RACK_IN, out: 0.39 },
     },
   };
 }

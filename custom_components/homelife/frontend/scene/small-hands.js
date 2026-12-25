@@ -2,7 +2,7 @@
 // float at the thing itself. The robot's short rigid arms cannot go far, so the thing comes to them.
 import * as THREE from "../vendor/three.module.min.js";
 import { HEAD_FITS } from "./party.js";
-import { DISH_ACTIVITIES, dishPlan, moveMachine, placePlate } from "./dish-motion.js";
+import { CRATE, DISH_ACTIVITIES, dishPlan, moveMachine, placePlate } from "./dish-motion.js";
 import { pulse } from "./work-motion.js";
 
 const point = new THREE.Vector3(), mid = new THREE.Vector3(), way = new THREE.Vector3();
@@ -70,6 +70,7 @@ export function shiftBody(rig, x, z) {
   was.x = x;
   was.z = z;
 }
+const basis = new THREE.Matrix3(), turn = new THREE.Quaternion();
 
 // Up to `target` (in the resident's frame, before any step), stopping short by the reach of the
 // hands. Sets `knob` to where it then is, and `way` to the step taken.
@@ -119,7 +120,19 @@ function lookInFridge(rig, fridge, t) {
   cradle(rig, rest, rig.handReach ? 0.04 : 0.05);
 }
 
-// The dishwasher for the small ones: the door opens, they come up to it with a plate in their hands.
+// How far across the machine a small one's middle stands, and where its crate is (resident units).
+const CLEAR = 0.53, MORI_CRATE = [0.24, 0.12, 0.08], ROBOT_CRATE = [0.22, 0.14, 0.08];
+function clearDoor(rig, model) {
+  model.updateWorldMatrix(true, false);
+  rig.root.getWorldPosition(front);
+  const short = Math.max(0, CLEAR - model.worldToLocal(front).x);
+  front.set(short, 0, 0).applyMatrix3(basis.setFromMatrix4(model.matrixWorld));
+  front.applyQuaternion(rig.root.parent.getWorldQuaternion(turn).invert());
+  shiftBody(rig, front.x, front.z);
+  rig.root.updateWorldMatrix(true, false);
+}
+
+// The dishwasher for the small ones: the door opens, and they stand by it with a plate in their hands.
 function dishwasher(rig, machine, unloading, t, round) {
   const robot = Boolean(rig.handReach);
   const { parts } = rig.prop.userData;
@@ -127,9 +140,13 @@ function dishwasher(rig, machine, unloading, t, round) {
   shiftBody(rig, 0, 0);
   rig.root.updateWorldMatrix(true, false);
   moveMachine(machine, plan);
+  // Broader than a person, they stand further out from the door, with the crate at their side.
+  const crate = robot ? ROBOT_CRATE : MORI_CRATE;
+  clearDoor(rig, machine.model);
   parts.crate.visible = true;
+  parts.crate.position.set(crate[0] - CRATE[0], crate[1] - CRATE[1], crate[2] - CRATE[2]);
   parts.plate.visible = plan.holding;
-  if (plan.u >= 0) placePlate(rig, parts.plate, machine, plan);
+  if (plan.u >= 0) placePlate(rig, parts.plate, machine, plan, crate);
   // What the hands are on now.
   let weight = 0;
   target.set(0, 0.17, 0.1);
@@ -143,10 +160,10 @@ function dishwasher(rig, machine, unloading, t, round) {
     rig.root.worldToLocal(part.localToWorld(target.fromArray(at)));
     weight = Math.min(1, plan[name]);
   }
-  comeUp(rig, weight);
-  rig.prop.position.set(-way.x, 0, -way.z);
+  knob.copy(target);
+  rig.prop.position.set(0, 0, 0);
   rig.prop.rotation.set(0, 0, 0);
-  if (plan.u >= 0) knob.copy(parts.plate.position).add(rig.prop.position);
+  if (plan.u >= 0) knob.copy(parts.plate.position);
   if (robot) {
     for (let i = 0; i < 2; i++) aim(rig, i, knob.x * weight + (i ? 0.06 : -0.06), 0.17 + (knob.y - 0.17) * weight, 0.09 + (knob.z - 0.09) * weight);
   } else {

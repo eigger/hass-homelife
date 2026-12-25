@@ -181,8 +181,8 @@ function inDoor(scene) {
     const positions = plate.geometry.attributes.position;
     for (let i = 0; i < positions.count; i++) {
       door.worldToLocal(plate.localToWorld(point.fromBufferAttribute(positions, i)));
-      // The panel is 0.46 wide, 0.24 high and 0.02 thick, standing on its hinge.
-      worst = Math.max(worst, Math.min(0.23 - Math.abs(point.x), point.y, 0.24 - point.y, 0.01 - Math.abs(point.z)));
+      // The panel is 0.4 wide, 0.24 high and 0.02 thick, standing on its hinge.
+      worst = Math.max(worst, Math.min(0.2 - Math.abs(point.x), point.y, 0.24 - point.y, 0.01 - Math.abs(point.z)));
     }
   }
   return worst;
@@ -207,6 +207,49 @@ test("the dishwasher's door opens for everyone and no plate passes through it", 
         const aside = scene.piece.worldToLocal(scene.info.group.position.clone());
         assert.ok(aside.x > 0.25, `${name}: stands at ${aside.x.toFixed(2)} across the machine`);
       }
+    }
+  }
+});
+
+// How deep the body (not the arms or what is held) is inside the door's panel, and how far a shin
+// leans from upright: a shoe has no ankle of its own and tips with it.
+function bodyInDoor({ info, piece, rig }) {
+  const { door } = piece.userData.contacts.dishes;
+  const inverse = door.matrixWorld.clone().invert(), point = new THREE.Vector3();
+  const apart = [rig.prop, ...(rig.arms ?? []), ...(rig.hands ?? []), ...(rig.nubs ?? []), ...(rig.playing ?? [])];
+  const arm = new Set([7, 8, 9, 10]);
+  let worst = 0;
+  info.group.traverseVisible((node) => {
+    if (!node.isMesh) return;
+    for (let at_ = node; at_; at_ = at_.parent) if (apart.includes(at_)) return;
+    const { position, skinIndex, skinWeight } = node.geometry.attributes;
+    for (let i = 0; i < position.count; i += 7) {
+      if (node.isSkinnedMesh) {
+        let share = 0;
+        for (let n = 0; n < 4; n++) if (arm.has(skinIndex.getComponent(i, n))) share += skinWeight.getComponent(i, n);
+        if (share > 0.3) continue;
+      }
+      node.getVertexPosition(i, point).applyMatrix4(node.matrixWorld).applyMatrix4(inverse);
+      worst = Math.max(worst, Math.min(0.2 - Math.abs(point.x), point.y, 0.24 - point.y, point.z + 0.012, 0.032 - point.z));
+    }
+  });
+  return worst;
+}
+
+test("nobody stands in the dishwasher's door, and soles stay flat while bending", () => {
+  const up = new THREE.Vector3(), turned = new THREE.Quaternion();
+  for (const kind of ["person_casual", "person_cozy", "person_cute", "person_long", "person_maker", "mori", "robot"]) {
+    for (const activity of ["load_dishwasher", "unload_dishes"]) {
+      const scene = use("dishwasher", { kind, activity });
+      let deepest = 0, tilt = 0;
+      cycle(scene, () => {
+        deepest = Math.max(deepest, bodyInDoor(scene));
+        for (const knee of scene.rig.spine ? scene.rig.knees : []) {
+          tilt = Math.max(tilt, up.set(0, 1, 0).applyQuaternion(knee.getWorldQuaternion(turned)).angleTo(new THREE.Vector3(0, 1, 0)));
+        }
+      });
+      assert.ok(deepest < 0.006, `${kind} ${activity}: the body is ${deepest.toFixed(3)} into the door`);
+      assert.ok(tilt < 0.1, `${kind} ${activity}: a shin leans ${tilt.toFixed(2)}`);
     }
   }
 });

@@ -244,7 +244,7 @@ test("plates go into the dishwasher and out of it one by one, over an open door"
     show(0.9);
     assert.ok(gap(rig, 1, door, handle) < 0.05, `handle down ${gap(rig, 1, door, handle)}`);
     show(1.3);
-    assert.ok(gap(rig, 1, rack, rim) < 0.05, `rim ${gap(rig, 1, rack, rim)}`);
+    assert.ok(gap(rig, 0, rack, rim) < 0.05, `rim ${gap(rig, 0, rack, rim)}`);
     show(2);
     show(5.9);
     assert.ok(door.rotation.x < 0.01 && !rack.visible, "shut at the end");
