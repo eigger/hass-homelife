@@ -211,6 +211,10 @@ const hass = { user: { is_admin: true }, locale: {language: new URLSearchParams(
       window.fixture.publish();
       return true;
     }
+    if (data.type === "homelife/memory_scene") {
+      if (window.fixture.sceneError) throw { code: "failed" };
+      return structuredClone(window.fixture.scenes?.[data.card] ?? null);
+    }
     if (data.type === "homelife/away_summary") {
       return { items: hasAway ? [
         { id: "rq_a", kind: "heat", outcome: "naturally", resident_id: "cat1", resident_name: "Nabi", at: 1 },

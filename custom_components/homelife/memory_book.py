@@ -3,7 +3,8 @@
 The journal and the memories keep only the latest records, so a card is written when a
 moment is recorded and is never rebuilt from them afterwards (except once, when a world
 that has no book yet is restored). A card keeps when it was first and last seen, how
-often, who was there, and for the shared events one scene that can be played again.
+often, who was there, and for the shared events one scene that can be played again. Every other card keeps the
+latest moment instead: the room and who was there, to stage the card's usual action in.
 
 Nothing of Home Assistant is kept: no entity, person link or area.
 """
@@ -17,6 +18,8 @@ MAX_WHO = 6
 MAX_ACTORS = 2
 MAX_STEPS = 16
 MAX_PIECES = 8
+# A moment copies the whole room, not only what an event uses.
+MAX_ROOM_PIECES = 32
 MAX_REFS = 8
 _TEXT = 64
 
@@ -139,6 +142,50 @@ def _who(rows) -> list[dict]:
     return [{"id": who, "name": name} for who, name in seen.items()][:MAX_WHO]
 
 
+def _actors(value) -> list[dict]:
+    return [
+        {
+            "id": who,
+            "name": name,
+            "kind": kind,
+            "color": _text(row.get("color")) or "#6c92b8",
+        }
+        for row in _rows(value, MAX_ACTORS)
+        if (who := _text(row.get("id")))
+        and (name := _text(row.get("name")))
+        and (kind := _text(row.get("kind")))
+    ]
+
+
+def _pieces(value, limit: int = MAX_PIECES) -> list[dict]:
+    return [
+        {
+            "id": key,
+            "kind": kind,
+            "x": _number(row.get("x")),
+            "y": _number(row.get("y")),
+            "rotation": _number(row.get("rotation")),
+            "color": _text(row.get("color")) or "default",
+            "material": _text(row.get("material")) or "default",
+        }
+        for row in _rows(value, limit)
+        if (key := _text(row.get("id"))) and (kind := _text(row.get("kind")))
+    ]
+
+
+def _room(room: dict) -> dict:
+    return {
+        "id": _text(room.get("id")),
+        "kind": _text(room.get("kind")),
+        "name": _text(room.get("name")) or "",
+        "width": _number(room.get("width")),
+        "height": _number(room.get("height")),
+        "wallpaper": _text(room.get("wallpaper")) or "default",
+        "floor": _text(room.get("floor")) or "default",
+        "yard": room.get("yard") is True,
+    }
+
+
 def clean_scene(value) -> dict | None:
     """A scene that can be played, rebuilt from known fields only, or None."""
     if not isinstance(value, dict) or value.get("version") != SCENE_VERSION:
@@ -150,31 +197,8 @@ def clean_scene(value) -> dict | None:
     )
     if at is None or event is None or not isinstance(room, dict):
         return None
-    actors = [
-        {
-            "id": who,
-            "name": name,
-            "kind": kind,
-            "color": _text(row.get("color")) or "#6c92b8",
-        }
-        for row in _rows(value.get("actors"), MAX_ACTORS)
-        if (who := _text(row.get("id")))
-        and (name := _text(row.get("name")))
-        and (kind := _text(row.get("kind")))
-    ]
-    pieces = [
-        {
-            "id": key,
-            "kind": kind,
-            "x": _number(row.get("x")),
-            "y": _number(row.get("y")),
-            "rotation": _number(row.get("rotation")),
-            "color": _text(row.get("color")) or "default",
-            "material": _text(row.get("material")) or "default",
-        }
-        for row in _rows(value.get("furniture"), MAX_PIECES)
-        if (key := _text(row.get("id"))) and (kind := _text(row.get("kind")))
-    ]
+    actors = _actors(value.get("actors"))
+    pieces = _pieces(value.get("furniture"))
     people, items = {row["id"] for row in actors}, {row["id"] for row in pieces}
     steps = []
     for row in _rows(value.get("steps"), MAX_STEPS):
@@ -215,16 +239,7 @@ def clean_scene(value) -> dict | None:
         "date": _text(value.get("date")),
         "season": _text(value.get("season")),
         "step_seconds": _number(value.get("step_seconds"), 55),
-        "room": {
-            "id": _text(room.get("id")),
-            "kind": _text(room.get("kind")),
-            "name": _text(room.get("name")) or "",
-            "width": _number(room.get("width")),
-            "height": _number(room.get("height")),
-            "wallpaper": _text(room.get("wallpaper")) or "default",
-            "floor": _text(room.get("floor")) or "default",
-            "yard": room.get("yard") is True,
-        },
+        "room": _room(room),
         "actors": actors,
         "furniture": pieces,
         "steps": steps,
@@ -233,6 +248,89 @@ def clean_scene(value) -> dict | None:
             for key in ("dol_pick", "recall", "crop", "winner")
             if (text := _text(extra.get(key)))
         },
+    }
+
+
+def clean_moment(value) -> dict | None:
+    """Where the latest moment of a card without a scene was, or None."""
+    if not isinstance(value, dict) or value.get("version") != SCENE_VERSION:
+        return None
+    at, event, room = (
+        _time(value.get("at")),
+        _text(value.get("event")),
+        value.get("room"),
+    )
+    if at is None or event is None or not isinstance(room, dict):
+        return None
+    actors = _actors(value.get("actors"))
+    if not actors:
+        return None
+    return {
+        "version": SCENE_VERSION,
+        "at": at,
+        "event": event,
+        "date": _text(value.get("date")),
+        "season": _text(value.get("season")),
+        "room": _room(room),
+        "actors": actors,
+        "furniture": _pieces(value.get("furniture"), MAX_ROOM_PIECES),
+    }
+
+
+def build_moment(home, entry: dict, names_of: list[str], **facts) -> dict | None:
+    """The room of a record and who of it is still here, copied as they are now.
+
+    ``names_of`` are the IDs of those the record is about, the first one first.
+    """
+    space = home.spaces.get(entry.get("room_id"))
+    people = [home.residents[who] for who in names_of if who in home.residents]
+    if space is None or not people:
+        return None
+    yard = home.yard
+    return clean_moment(
+        {
+            "version": SCENE_VERSION,
+            "event": entry.get("event"),
+            "at": entry.get("at"),
+            "date": facts.get("date"),
+            "season": facts.get("season"),
+            "room": _room_of(space, bool(yard and yard.id == space.id)),
+            "actors": [_actor_of(member.id, member) for member in people],
+            "furniture": [
+                _piece_of(home, key, item)
+                for key, item in sorted(home.furniture.items())
+                if item.room_id == space.id
+            ],
+        }
+    )
+
+
+def _actor_of(who: str, member) -> dict:
+    return {"id": who, "name": member.name, "kind": member.kind, "color": member.color}
+
+
+def _piece_of(home, key: str, item) -> dict:
+    return {
+        "id": key,
+        "kind": item.kind,
+        "x": item.x,
+        "y": item.y,
+        "rotation": home.rotations.get(key, 0),
+        "color": item.color,
+        "material": item.material,
+    }
+
+
+def _room_of(space, yard: bool) -> dict:
+    return {
+        "id": getattr(space, "id", None),
+        "kind": getattr(space, "kind", None),
+        "name": getattr(space, "name", ""),
+        "width": getattr(space, "width", 0),
+        "height": getattr(space, "height", 0),
+        "wallpaper": getattr(space, "wallpaper", "default"),
+        "floor": getattr(space, "floor", "default"),
+        "yard": yard,
     }
 
 
@@ -256,25 +354,10 @@ def build_scene(home, event: str, trail, room_id: str, at: float, **facts) -> di
                 keys.append(key)
             cast.append({**part, "actor": who})
         steps.append({"cast": cast})
-    actors, pieces = [], []
-    for who in ids:
-        member = home.residents[who]
-        actors.append(
-            {"id": who, "name": member.name, "kind": member.kind, "color": member.color}
-        )
-    for key in keys:
-        item = home.furniture.get(key) or home.props[key]
-        pieces.append(
-            {
-                "id": key,
-                "kind": item.kind,
-                "x": item.x,
-                "y": item.y,
-                "rotation": home.rotations.get(key, 0),
-                "color": item.color,
-                "material": item.material,
-            }
-        )
+    actors = [_actor_of(who, home.residents[who]) for who in ids]
+    pieces = [
+        _piece_of(home, key, home.furniture.get(key) or home.props[key]) for key in keys
+    ]
     space = home.spaces.get(room_id)
     yard = home.yard
     return {
@@ -284,16 +367,7 @@ def build_scene(home, event: str, trail, room_id: str, at: float, **facts) -> di
         "date": facts.get("date"),
         "season": facts.get("season"),
         "step_seconds": facts.get("step_seconds"),
-        "room": {
-            "id": room_id,
-            "kind": getattr(space, "kind", None),
-            "name": getattr(space, "name", ""),
-            "width": getattr(space, "width", 0),
-            "height": getattr(space, "height", 0),
-            "wallpaper": getattr(space, "wallpaper", "default"),
-            "floor": getattr(space, "floor", "default"),
-            "yard": bool(yard and yard.id == room_id),
-        },
+        "room": {**_room_of(space, bool(yard and yard.id == room_id)), "id": room_id},
         "actors": actors,
         "furniture": pieces,
         "steps": steps,
@@ -366,6 +440,20 @@ class MemoryBook:
         card["scene"] = cleaned
         return True
 
+    def set_moment(self, moment: dict | None) -> None:
+        """Keep the latest moment of a card that has no scene of its own.
+
+        A record that only copies a moment already kept (a memory of a milestone) does
+        not replace it.
+        """
+        if moment is None or (card_id := CARD_OF.get(moment["event"])) is None:
+            return
+        card = self.cards.get(card_id)
+        if card is None or card_id in SCENE_CARDS:
+            return
+        if card.get("moment", {}).get("at") != moment["at"]:
+            card["moment"] = moment
+
     def backfill(self, journal, memories, names: dict[str, str]) -> None:
         """Fill a new book from what is still kept. No scene can be had from it."""
         rows = [
@@ -415,7 +503,9 @@ class MemoryBook:
         return {finish for finish, need in REWARDS.items() if len(self.cards) >= need}
 
     def scene(self, card_id: str) -> dict | None:
-        return self.cards.get(card_id, {}).get("scene")
+        """The scene of a card, or else the latest moment (which has no steps)."""
+        card = self.cards.get(card_id, {})
+        return card.get("scene") or card.get("moment")
 
     def view(self) -> dict:
         """What a screen shows: every card seen, without the scenes themselves."""
@@ -466,5 +556,9 @@ class MemoryBook:
                 ]
             if card_id in SCENE_CARDS and (scene := clean_scene(row.get("scene"))):
                 card["scene"] = scene
+            if card_id not in SCENE_CARDS and (
+                moment := clean_moment(row.get("moment"))
+            ):
+                card["moment"] = moment
             book.cards[card_id] = card
         return book

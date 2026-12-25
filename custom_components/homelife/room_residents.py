@@ -28,7 +28,7 @@ from .apartment import Furniture
 from .const import MOVEMENT_SECONDS, PET_KINDS, RESIDENT_ID, ROOM_ID
 from .conversations import free_to_talk
 from .family import refresh_returning
-from .memory_book import build_scene
+from .memory_book import CARD_OF, SCENE_CARDS, build_moment, build_scene
 from .room_relationship import add_familiarity, local_date
 from .routine import advance_needs, advance_social, connected
 
@@ -814,6 +814,27 @@ class ResidentsMixin:
         names = {who: one.name for who, one in self.apartment.residents.items()}
         if self.memory_book.add(entry, names):
             self.unlocks |= self.memory_book.rewards()
+            self._keep_moment(entry)
+
+    def _keep_moment(self, entry: dict) -> None:
+        """Copy where a card without a scene happened, so that it can be staged."""
+        if CARD_OF[entry["event"]] in SCENE_CARDS:
+            return
+        others = entry.get("resident_ids")
+        people = [entry.get("resident_id"), entry.get("peer_id")]
+        people += others if isinstance(others, list) else []
+        at = entry["at"]
+        self.memory_book.set_moment(
+            build_moment(
+                self.apartment,
+                entry,
+                list(dict.fromkeys(who for who in people if isinstance(who, str))),
+                date=dt_util.as_local(datetime.fromtimestamp(at, UTC))
+                .date()
+                .isoformat(),
+                season=self._season(at)[0],
+            )
+        )
 
     def _advance_world(
         self,

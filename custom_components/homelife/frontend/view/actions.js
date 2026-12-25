@@ -166,6 +166,9 @@ export class ViewActionMethods {
     const button = event.target.closest("[data-diorama-action]");
     if (!button) return;
     const action = button.dataset.dioramaAction;
+    if (action === "replay-card") { await this.memoryPlayer.open(button.dataset.replay); return; }
+    if (action === "replay-again") { this.memoryPlayer.again(); return; }
+    if (action === "close-replay") { this.memoryPlayer.close(); return; }
     // Pointer presses already stepped the camera on pointerdown; keyboard clicks have no detail.
     if (action === "camera-direction") {
       if (event.detail === 0 && this.renderer) {

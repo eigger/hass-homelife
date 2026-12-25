@@ -248,7 +248,7 @@ function animateHeld(rig, step, time, motion) {
 // Down into the bowl, then up with its tip at the mouth.
 export function eatWithSpoon(rig, held, name, u, motion) {
   const lifted = !motion ? 0 : name === "settle" ? smooth(u) : name === "hold" ? 1 : name === "reach" ? 1 - smooth(u) : 0;
-  const mouth = rig.head.userData.contacts?.mouth;
+  const mouth = rig.head?.userData.contacts?.mouth;
   held.spoon.quaternion.copy(DIP);
   if (lifted && mouth) {
     held.spoon.updateWorldMatrix(true, false);

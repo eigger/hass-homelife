@@ -1,4 +1,5 @@
 import { CARD_COUNT, CARD_GROUPS } from "../memory-cards.js";
+import { canReplay } from "../memory-replay.js";
 
 const FINISHES = ["blush", "lavender", "gold"];
 const TABS = ["journal", "book"];
@@ -95,6 +96,14 @@ export class ViewBookMethods {
       }
       const names = card.who.map(who => who.id === "mori" && who.name === "Mori" ? copy.residentName : who.name);
       if (names.length) body.append(element("small", "", copy.bookWith.replace("{names}", names.join(", "))));
+    }
+    if (canReplay(id, card)) {
+      const replay = element("button", "book-replay", copy.replayAction);
+      replay.type = "button";
+      replay.dataset.dioramaAction = "replay-card";
+      replay.dataset.replay = id;
+      replay.setAttribute("aria-label", `${copy[`card_${id}`]} — ${copy.replayAction}`);
+      body.append(replay);
     }
     item.append(art, body);
     return item;

@@ -440,6 +440,18 @@ export const dioramaLayout = `
       </div>
       </div>
     </aside>
+    <dialog class="replay-dialog" aria-labelledby="replay-title" aria-describedby="replay-note">
+      <div class="replay-head"><span class="replay-badge"></span><h2 id="replay-title" class="replay-title"></h2></div>
+      <p class="replay-meta"></p>
+      <div class="replay-stage"></div>
+      <progress class="replay-progress" max="1" value="0"></progress>
+      <p class="replay-caption" role="status" aria-live="polite"></p>
+      <p id="replay-note" class="replay-note"></p>
+      <div class="dialog-actions">
+        <button type="button" class="replay-again" data-diorama-action="replay-again"></button>
+        <button type="button" class="replay-close" data-diorama-action="close-replay"></button>
+      </div>
+    </dialog>
     <dialog class="confirm-dialog" aria-labelledby="confirm-dialog-message">
       <form method="dialog">
         <p id="confirm-dialog-message" class="confirm-dialog-message"></p>
