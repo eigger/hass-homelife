@@ -519,7 +519,9 @@ export class SceneCharacterMethods {
       this.expressionClock = Math.max(this.expressionClock ?? -Infinity, room.event_time - performance.now() / 1000);
     }
     for (const item of world.furniture ?? []) {
-      if (item.shade_open != null) this.furnitureGroups?.get(item.id)?.group.userData.shade?.(item.shade_open);
+      const hung = this.furnitureGroups?.get(item.id)?.group.userData;
+      if (hung?.shade) hung.shadeOpen = item.shade_open ?? null;
+      if (item.shade_open != null) hung?.shade?.(item.shade_open);
       if (item.energy) this.furnitureGroups?.get(item.id)?.group.userData.energy?.(item.energy);
       if (item.memo_notes != null) this.furnitureGroups?.get(item.id)?.group.userData.memo?.(item.memo_notes);
       if (item.lid_open != null) {

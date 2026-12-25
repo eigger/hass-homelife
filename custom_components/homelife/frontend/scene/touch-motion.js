@@ -42,7 +42,10 @@ export function touchBoth(rig, points, weight = 1, lean = 0.45) {
 
 const ends = [new THREE.Vector3(), new THREE.Vector3()];
 function shade(rig, contacts, station, open, t, moving) {
-  const amount = moving ? 0.3 * (open ? pulse(t, 0.8, 2.4, 3.8, 4.8) : pulse(t, 0.8, 1.3, 2.2, 4.4)) : 0.12;
+  // A shade with a real state stays as that says; a plain one gives a little to the hands.
+  const real = station.userData.shadeOpen;
+  const amount = real != null ? Number(real)
+    : moving ? 0.3 * (open ? pulse(t, 0.8, 2.4, 3.8, 4.8) : pulse(t, 0.8, 1.3, 2.2, 4.4)) : 0.12;
   const weight = moving ? pulse(t, 0, 0.7, 5.2, 5.9) : 1;
   station.userData.working = true;
   contacts.shade(amount);
