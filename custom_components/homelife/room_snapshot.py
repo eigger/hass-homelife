@@ -4146,6 +4146,9 @@ class SnapshotMixin(YardMixin):
                             now,
                             slot // 2,
                             (slot_base - slot % 2) * 55,
+                            # A work left waiting, perhaps in the dark, must
+                            # not silence the devices around it.
+                            catch_up=False,
                         )
                         and any(i.kind == "desk" for i in room_items)
                     )

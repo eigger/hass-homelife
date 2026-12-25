@@ -570,6 +570,7 @@ def test_a_taken_desk_elsewhere_is_busy_and_a_removed_one_is_left(hass):
             f"{who.id}:1", "art", "sketch", "home", "daily", 0, 1800 * art.SECOND
         )
     # This room's own lamp is off.
+    runtime.onboarding.light_id = "light.main"
     runtime.light = "off"
     noon = int(
         datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
@@ -596,3 +597,35 @@ def test_a_lamp_on_furniture_decides_its_room(hass):
     home.furniture["lamp"] = Furniture("lamp", "kitchen", "floor_lamp", 50, 50)
     home.bindings["furniture:lamp"] = "light.lamp"
     assert not runtime._daylit("kitchen", 12)
+
+
+def test_a_waiting_first_work_does_not_silence_the_devices(hass, monkeypatch):
+    """A dark desk with a work long waiting leaves reactions as often as before."""
+    noon = int(
+        datetime(2026, 1, 5, 12, tzinfo=dt_util.get_default_time_zone()).timestamp()
+    )
+
+    def reactions(started_at):
+        runtime, member = creative_home(hass)
+        # Only people give work precedence over a device.
+        member.kind = "person_maker"
+        runtime.apartment.bindings["furniture:anything"] = "fan.living"
+        runtime.onboarding.light_id = "light.main"
+        runtime.light = "off"
+        member.creative.sequence = 1
+        member.creative.goal = art.Goal(
+            "mori:1", "art", "sketch", "home", "daily", started_at, 1800 * art.SECOND
+        )
+        asked = []
+        monkeypatch.setattr(
+            runtime,
+            "_member_device_reaction",
+            lambda member, items, windows, now, seats: asked.append(now),
+        )
+        for now in range(noon, noon + 7200, 55):
+            runtime._plan_residents(now)
+        assert member.creative.goal.progress_us == 0
+        return asked
+
+    fresh = reactions(noon)
+    assert fresh and reactions(noon - art.STALLED_AFTER) == fresh

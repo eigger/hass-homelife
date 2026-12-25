@@ -810,16 +810,18 @@ def serve(home: Apartment) -> dict | None:
     }
 
 
-def work_turn(home, member, now, turn, turn_start):
+def work_turn(home, member, now, turn, turn_start, *, catch_up=True):
     """One deterministic offer per leisure turn, including after completion.
 
     45 turns in 100, and every turn for a first work that has been waiting.
+    Without ``catch_up`` only the 45 in 100 count.
     """
     if not _eligible(member):
         return False
     state = member.creative
     stalled = (
-        state.goal is not None
+        catch_up
+        and state.goal is not None
         and not state.completed
         and now - state.goal.started_at >= STALLED_AFTER
     )
