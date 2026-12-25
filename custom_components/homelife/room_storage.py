@@ -148,6 +148,8 @@ class StorageMixin:
         self._reset_nest()
         self._reset_yard()
         self._night_sleep = {}  # who -> the night they have already slept in
+        self._cooking = {}  # who -> the meal under way (see meals.py)
+        self._meal_turns = {}  # who -> meals begun, so the food rotates
         self._chore_log = ChoreLog()  # what has been eaten and done today
         self._baths = {}  # who -> (local day, first tick) of the day's ordinary bath
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath

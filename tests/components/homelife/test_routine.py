@@ -356,7 +356,9 @@ def test_personalities_habits_and_social_progress_are_persistent():
 
     assert choose_activity(80, 80, 55, 12, "playful") == "play"
     assert choose_activity(80, 80, 55, 12, "calm") == "rest"
-    assert choose_activity(80, 80, 80, 16, "calm", {"cook": 4}) == "cook"
+    assert choose_activity(80, 55, 80, 16, "calm", {"cook": 4}) == "cook"
+    # A habit starts a meal only for somebody peckish.
+    assert choose_activity(80, 80, 80, 16, "calm", {"cook": 4}) == "rest"
     apartment = Apartment.starter()
     a = ResidentMember(
         "a",
@@ -801,7 +803,7 @@ def test_urgent_needs_recover_without_furniture_despite_tv(hass, monkeypatch):
     assert all(r["activity"] == "snack" and r["furniture_id"] is None for r in snack)
     end = runtime._resident_members_snapshot(54000, {"home"})
     assert all(r["needs"]["energy"] > 20 and r["needs"]["hunger"] > 10 for r in end)
-    assert all(runtime.apartment.residents[r["id"]].habits["snack"] >= 1 for r in end)
+    assert all(runtime.apartment.residents[r["id"]].habits["cook"] >= 1 for r in end)
 
 
 def test_urgent_fun_can_interrupt_passive_comfort(hass, monkeypatch):

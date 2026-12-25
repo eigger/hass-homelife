@@ -17,6 +17,14 @@ HUNGER_LOSS = 5
 # A meal that hunger woke somebody for in the night stops here, enough to last until
 # morning; by day a meal goes on to 70.
 NIGHT_MEAL_UNTIL = 45
+# One meal (see meals.py): seven plan slots of 55 seconds that restore this much hunger.
+# A day loses about 96 points, so this makes two to four meals of it.
+MEAL_GAIN = 35
+MEAL_SECONDS = 7 * MOVEMENT_SECONDS
+# Somebody fond of cooking starts a meal by habit only when this peckish.
+HABIT_MEAL_BELOW = 60
+# Cooking picked for something to do, at a counter: no meal, but practice all the same.
+POTTER = "potter"
 # Activities that are not a routine and so never build a habit. Hunger needs no
 # entry: only "cook" and "snack" restore it, a drink decays like any other activity.
 # What a resident does because an appliance in the room is running, finished or open is a
@@ -124,7 +132,8 @@ def choose_activity(
         count = max(0, min(10000, habits.get(favourite, 0)))
         # At most half of eligible days; urgent needs above always win.
         weight = min(4, count // 4)
-        if weight and habit_slot % 8 < weight:
+        hungry_enough = favourite != "cook" or hunger < HABIT_MEAL_BELOW
+        if weight and habit_slot % 8 < weight and hungry_enough:
             return favourite
     return "rest"
 
@@ -155,6 +164,9 @@ def advance_needs(
             "shared_game": "play",
         }.get(member.planned_activity, member.planned_activity)
         hours = elapsed / 3600
+        eating = activity in ("cook", "snack")
+        # A meal is a few minutes long: a longer gap between updates is not all eating.
+        meal = min(elapsed, MEAL_SECONDS) if eating else 0.0
         member.energy = max(
             0,
             min(
@@ -171,19 +183,14 @@ def advance_needs(
                 * hours,
             ),
         )
+        loss = SLEEP_HUNGER_LOSS if activity in ("sleep", "nap") else HUNGER_LOSS
         member.hunger = max(
             0,
             min(
                 100,
                 member.hunger
-                + (
-                    30
-                    if activity in ("cook", "snack")
-                    else -SLEEP_HUNGER_LOSS
-                    if activity in ("sleep", "nap")
-                    else -HUNGER_LOSS
-                )
-                * hours,
+                + MEAL_GAIN * meal / MEAL_SECONDS
+                - loss * (elapsed - meal) / 3600,
             ),
         )
         fun_activities = (
@@ -204,9 +211,18 @@ def advance_needs(
             0, min(100, member.fun + (20 if activity in fun_activities else -3) * hours)
         )
         if activity not in NON_HABIT_ACTIVITIES:
-            total = member.habit_progress.get(activity, 0.0) + elapsed
-            complete = int(total // STEP)
-            member.habit_progress[activity] = total - complete * STEP
+            # Cooking is counted by the meal, getting ready and eating together; a
+            # shared meal is nobody's cooking habit.
+            unit, spent = STEP, elapsed
+            if eating and member.planned_activity != "shared_meal":
+                activity, unit, spent = "cook", MEAL_SECONDS, meal
+            elif activity == POTTER:
+                # A quarter of an hour of it is as much practice as one meal.
+                activity, unit = "cook", MEAL_SECONDS
+                spent = elapsed * MEAL_SECONDS / STEP
+            total = member.habit_progress.get(activity, 0.0) + spent
+            complete = int(total // unit)
+            member.habit_progress[activity] = total - complete * unit
             if complete:
                 member.habits[activity] = min(
                     10000, member.habits.get(activity, 0) + complete
@@ -250,16 +266,21 @@ def advance_needs(
             ),
             asleep=asleep,
         )
-        # A meal in the night does not end it.
+        # A meal in the night does not end it, and fills only enough to sleep on.
+        woken = asleep and is_night(hour)
         asleep = night_sleeper and is_night(hour) and (asleep or activity == "sleep")
         member.habits[activity] = min(10000, member.habits.get(activity, 0) + 1)
         member.energy = max(
             0, min(100, member.energy + (18 if activity == "sleep" else -4) * hours)
         )
-        hunger_change = {"cook": 30, "sleep": -SLEEP_HUNGER_LOSS}.get(
-            activity, -HUNGER_LOSS
-        )
-        member.hunger = max(0, min(100, member.hunger + hunger_change * hours))
+        if activity == "cook":
+            # One step holds a whole meal.
+            gain = MEAL_GAIN
+            if woken:
+                gain = max(0, min(gain, NIGHT_MEAL_UNTIL - member.hunger))
+        else:
+            gain = -hours * (SLEEP_HUNGER_LOSS if activity == "sleep" else HUNGER_LOSS)
+        member.hunger = max(0, min(100, member.hunger + gain))
         member.fun = max(
             0, min(100, member.fun + (20 if activity == "play" else -3) * hours)
         )

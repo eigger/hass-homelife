@@ -908,3 +908,40 @@ def test_an_event_takes_somebody_from_a_chore_which_stays_undone(
         assert views["a"]["furniture_id"] == "g"
     assert "dishes" not in runtime._chore_log.done
     assert len(runtime._chore_log.meals) == 2
+
+
+EATING = ("cook", "snack", "eat_bowl")
+# A meal interrupted and taken up again within this many ticks is the same meal.
+MEAL_GAP_TICKS = 6
+
+
+def _meals_of(steps):
+    """The ticks of each meal of a day."""
+    meals = []
+    for tick, step in enumerate(steps):
+        if step.activity in EATING:
+            if meals and tick - meals[-1][-1] <= MEAL_GAP_TICKS + 1:
+                meals[-1].append(tick)
+            else:
+                meals.append([tick])
+    return meals
+
+
+@pytest.mark.parametrize("start_hour", [0, 7, 12, 18])
+@pytest.mark.parametrize("hunger", [30, 70])
+async def test_a_day_has_a_few_short_meals(monkeypatch, start_hour, hunger):
+    needs = {who: (70, hunger, 70, 90) for who in ("anna", "ben", "mori", "robot")}
+    timelines = await run_day(
+        monkeypatch, start_hour=start_hour, seed=start_hour + 1, needs=needs
+    )
+    for who, steps in timelines.items():
+        meals = _meals_of(steps)
+        assert 2 <= len(meals) <= 4, (who, len(meals))
+        # No meal over ten minutes.
+        assert max(len(meal) for meal in meals) * TICK <= 600, who
+        assert sum(step.hunger < 30 for step in steps) * TICK <= 900, who
+        assert sum(step.hunger >= 90 for step in steps) * TICK <= 2 * 3600, who
+        if who in needs and who != "robot":
+            awake = Counter(s.activity for s in steps if not s.asleep)
+            # The time a meal no longer takes is not all spent on one thing.
+            assert max(awake.values()) <= 0.5 * awake.total(), (who, awake)

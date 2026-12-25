@@ -62,8 +62,9 @@ def test_a_drink_is_not_a_meal_and_builds_no_habit():
     member.planned_activity = "cook"
     member.needs_updated_at = NOON
     advance_needs(member, NOON + 3600, lambda _t: 12)
-    assert member.hunger == pytest.approx(75.0)  # a real meal still restores it
-    assert member.habits == {"cook": 4}
+    # One meal restores MEAL_GAIN however long the gap, and is one cooking habit.
+    assert member.hunger == pytest.approx(45 + 35 - 5 * (3600 - 385) / 3600)
+    assert member.habits == {"cook": 1}
 
 
 @pytest.mark.parametrize(
@@ -89,8 +90,10 @@ def test_a_day_of_coping_drinks_does_not_feed_hunger_or_habits(
     assert drink_ticks
     # While drinking, hunger never rises and no cook habit is counted.
     assert all(dh <= 1e-9 and dc == 0 for _, dh, dc in drink_ticks)
-    # Cook habits are counted only on ticks that were planned as cooking...
-    assert all(dc == 0 for plan, _, dc in ticks if plan != "cook")
+    # Cook habits are counted only on ticks that were planned as a meal...
+    assert all(
+        dc == 0 for plan, _, dc in ticks if plan not in ("cook", "snack", "potter")
+    )
     # ...and residents still cook and eat normally.
     assert any(plan == "cook" and dh > 0 for plan, dh, _ in ticks)
     assert any(s["activity"] == "cook" and not s["coping"] for s in seen)

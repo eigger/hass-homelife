@@ -26,7 +26,7 @@ MEALS_PER_LOAD = 2
 EATING = "snack"
 MEAL_ACTIVITIES = frozenset(("cook", EATING))
 # Eating again within this many slots is still the same meal (about half an hour): a
-# resident who goes back for a bite whenever the needs are updated eats one long meal.
+# meal interrupted and taken up again, or followed at once by a shared one, counts once.
 MEAL_GAP = 30 * 60 // 55
 
 

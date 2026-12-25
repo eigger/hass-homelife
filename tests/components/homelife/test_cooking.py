@@ -14,20 +14,25 @@ def hungry(who):
 
 
 def test_meal_rotation(hass):
+    """Every appliance takes its turn, from one meal to the next and not within one."""
     kinds = sorted(COOKING_KINDS)
-    runtime = _runtime(hass, [hungry("a")], kinds=[*kinds, "dining_table"])
+    a = hungry("a")
+    runtime = _runtime(hass, [a], kinds=[*kinds, "dining_table"])
     dishes = set()
-    for tick in range(0, 2 * len(kinds), 2):
-        now = _at(10) + tick * TICK
+    for meal in range(len(kinds)):
+        now = _at(10) + meal * 20 * TICK
+        a.hunger = 12
         cook = _evaluate(runtime, now, update_plan=True)["a"]
         dish = cook["meal_kind"]
         assert cook["activity"] == "cook" and cook["furniture_kind"] == dish
         dishes.add(dish)
         assert _evaluate(runtime, now)["a"]["furniture_id"] == cook["furniture_id"]
-        for update in (False, True, True, False):
-            eat = _evaluate(runtime, now + TICK, update_plan=update)["a"]
-            assert eat["meal_kind"] == dish and eat["activity"] == "snack"
-            assert eat["furniture_kind"] == "dining_table" and eat["seat_index"] == 0
+        for step in range(1, 7):
+            for update in (False, True, True, False):
+                eat = _evaluate(runtime, now + step * TICK, update_plan=update)["a"]
+                assert eat["meal_kind"] == dish and eat["activity"] == "snack"
+                assert eat["furniture_kind"] == "dining_table"
+                assert eat["seat_index"] == 0
     assert dishes == COOKING_KINDS
 
 
@@ -61,7 +66,8 @@ def test_interrupt(hass, interrupt):
         now += TICK
     view = _evaluate(runtime, now + TICK, update_plan=True)["a"]
     if interrupt == "skip":
-        assert view["activity"] == "cook" and view["furniture_kind"] == "oven"
+        # A missed tick does not start the cooking over.
+        assert view["activity"] == "snack" and view["meal_kind"] == "oven"
     else:
         assert view["meal_kind"] is None
 

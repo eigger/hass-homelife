@@ -7,6 +7,7 @@ from .appliances import DONE, RUNNING, appliance_phase
 from .const import PET_KINDS
 from .cycles import current, watts
 from .device_roles import BREWERS, COOKERS, MACHINES
+from .routine import POTTER
 from .signals import NO_REAL_STATE, parse_timestamp
 
 COOKING_ACTION = {
@@ -152,7 +153,8 @@ def nearest(runtime, item):
         if (
             not member
             or where != item.room_id
-            or member.planned_activity in ("sleep", "nap", "charge", "create", "cook")
+            or member.planned_activity
+            in ("sleep", "nap", "charge", "create", "cook", POTTER)
         ):
             continue
         if not member.kind.startswith("person_") and member.kind not in PET_KINDS:

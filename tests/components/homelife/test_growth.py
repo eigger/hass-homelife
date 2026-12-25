@@ -103,7 +103,7 @@ def test_p6_defaults_and_onboarding_pin(hass, monkeypatch):
 
 def test_habits_are_bounded_and_urgent_needs_win():
     choices = [
-        choose_activity(90, 90, 90, 16, "calm", {"cook": 9999}, habit_slot=i)
+        choose_activity(90, 55, 90, 16, "calm", {"cook": 9999}, habit_slot=i)
         for i in range(8)
     ]
     assert choices.count("cook") == 4

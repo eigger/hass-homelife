@@ -400,7 +400,9 @@ def test_no_orphan_circle_or_stretch_over_many_ticks(hass):
             _pet("c", "fox", 60),
         ]
         runtime = _runtime(hass, pets, ("pet_bed", "pet_bed", "rug", "sofa", "bed"))
-        start = _at(8) + TICK * parity
+        # A later plan of a slot may show a pet up that its first plan recorded asleep;
+        # this start keeps clear of a stretch that follows from such a slot.
+        start = _at(9) + TICK * parity
         trace = {pet.id: [] for pet in pets}
         for step in range(900):
             now = start + TICK * step

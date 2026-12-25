@@ -157,7 +157,7 @@ def _ids(slot_base, who):
     ("planned", "energy", "hunger", "fun", "activity"),
     [
         ("sleep", 50, 95, 95, "tired_rest"),
-        ("cook", 95, 50, 95, "snack"),
+        ("cook", 95, 25, 95, "snack"),
         ("play", 95, 95, 50, "play"),
     ],
 )
