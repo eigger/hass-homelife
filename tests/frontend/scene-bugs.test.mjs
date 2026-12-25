@@ -680,6 +680,28 @@ test("whole-home framing keeps the starter plinth inside portrait and desktop ca
   assert.equal(ctx.targetRadius, ctx.defaultRadius);
 });
 
+test("a pinch zooms by how far the fingers spread, alike on a phone and a wide screen", () => {
+  const ctx = Object.create(Diorama3DRenderer.prototype);
+  for (const defaultRadius of [12, 36]) {
+    const pinch = (...gaps) => {
+      ctx.defaultRadius = ctx.targetRadius = defaultRadius;
+      gaps.slice(1).forEach((gap, i) => ctx.pinch(gaps[i], gap));
+      return ctx.targetRadius / defaultRadius;
+    };
+    // Fingers half as far apart again: at least that much nearer.
+    assert.ok(pinch(120, 180) < 1 / 1.5 && pinch(120, 180) > 0.5);
+    assert.ok(pinch(180, 120) > 1.5);
+    // The same in many small moves, and there and back again.
+    assert.ok(Math.abs(pinch(120, 135, 150, 165, 180) - pinch(120, 180)) < 1e-9);
+    assert.ok(Math.abs(pinch(120, 180, 120) - 1) < 1e-9);
+    // Fingers all but touching do not make it leap, and the limits hold.
+    assert.equal(pinch(5, 30), 1);
+    assert.equal(pinch(0, 100), 1);
+    assert.ok(Math.abs(pinch(50, 5000) * defaultRadius - Math.min(3.6, defaultRadius * 0.34)) < 1e-9);
+    assert.ok(Math.abs(pinch(5000, 50) - 1.65) < 1e-9);
+  }
+});
+
 test("the entrance stays full height while nearby walls lower, and remains editable and live", () => {
   const ctx = makeRoomRenderer();
   ctx.kit.prints = [new THREE.Texture(), new THREE.Texture(), new THREE.Texture()];
