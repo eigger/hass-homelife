@@ -256,6 +256,23 @@ def test_a_refuge_without_a_bed_leaves_the_sleeper_in_their_own(hass, monkeypatc
     assert _spot(view) == ("sleep", "home", "z_bed")
 
 
+def test_a_refuge_whose_bed_mori_keeps_leaves_the_sleeper_in_their_own(
+    hass, monkeypatch
+):
+    mori = _sleeper("z", kind="mori", planned_activity="sleep")
+    runtime, _visit = _house(hass, monkeypatch, BEDS, [_sleeper("a"), mori])
+    _lay(runtime, a="z_bed", z="a_bed")
+    member = runtime.apartment.residents["a"]
+    member.planned_activity = "sleep"
+    member.refuge = {"room": "away", "axis": "cold", "since": AFTERNOON}
+    monkeypatch.setattr(
+        "custom_components.homelife.feelings.sticky_refuge", lambda *args: "away"
+    )
+    views = _plan(runtime, AFTERNOON)
+    assert _spot(views["a"]) == ("sleep", "home", "z_bed")
+    assert views["z"]["furniture_id"] == "a_bed"
+
+
 @pytest.mark.parametrize("kind", ["person_casual", "mori"])
 def test_a_free_bed_is_taken_before_the_one_mori_keeps(hass, monkeypatch, kind):
     mori = _sleeper("z", kind="mori", planned_activity="sleep")

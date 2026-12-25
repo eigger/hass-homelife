@@ -5158,7 +5158,8 @@ class SnapshotMixin(YardMixin):
                         kinds,
                         local_only=True,
                     )
-                    if spot is not None:
+                    # The one Mori is keeping there does not count.
+                    if spot is not None and not seats.lent_away(spot, member.id):
                         keeps, target_item = False, spot
                 if keeps:
                     target_item = place
