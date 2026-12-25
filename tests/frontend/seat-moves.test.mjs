@@ -5,8 +5,8 @@ import { test } from "node:test";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { Diorama3DRenderer } from "../../custom_components/homelife/frontend/diorama-scene.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
+import { disposeObjectTree } from "../../custom_components/homelife/frontend/scene/shared.js";
 import { heightIn } from "../../custom_components/homelife/frontend/scene/character-rig.js";
-import { seatState } from "../../custom_components/homelife/frontend/scene/seat-moves.js";
 
 const FRAME = 1 / 30;
 const SIZES = { chair: [22, 22], armchair: [26, 24], sofa: [42, 24], bed: [28, 42] };
@@ -285,16 +285,73 @@ test("someone picked half way off a seat or a step still gets down, and then hol
   }
 });
 
-// As `setRoom` does it: the old models are gone, and only what they reported is carried on.
+// As `setRoom` does it: only what `_holdResidents` kept is carried on.
 function rebuild(ctx, world, resident) {
-  const before = new Map([...ctx.residentGroups].map(([id, info]) => [id, {
-    x: info.group.position.x + 4, y: info.group.position.z + 2, roomId: info.currentRoomId,
-    furnitureId: info.walk || info.seatMove ? undefined : info.furnitureId, seat: seatState(info) }]));
+  const previous = ctx._holdResidents();
+  disposeObjectTree(ctx.residentRoot, ctx.sharedMaterials, ctx.sharedGeometries);
   ctx.residentRoot.clear();
-  ctx.residentGroups.clear();
   ctx.residentVisuals.clear();
-  ctx.setResidents({ id: "a", apartment: { ...world, residents: [resident] } }, before);
+  ctx.residentGroups.clear();
+  ctx._returnResidents({ id: "a", apartment: { ...world, residents: [resident] } }, previous);
 }
+
+// The body frame by frame, from the change of plan until it rests.
+function way({ name, who, to, redraw }) {
+  const kind = name.split(" ")[0], home = scene(kind, 90, { at: { x: 30, y: 30 } });
+  const { ctx, world, plan, step, info } = home;
+  // A second piece to go to: the README's chair and bed.
+  const other = kind === "bed" ? "armchair" : "bed", [w, d] = SIZES[other];
+  const group = ctx._buildFurnitureItem(ctx.houseRoot, other, 0, 0, w * 0.03, d * 0.03, true, false);
+  group.position.set(81 / 25, group.position.y, 70 / 25 - 2);
+  ctx.furnitureGroups.set("there", { group });
+  world.furniture.push({ id: "there", kind: other, room_id: "b", x: 81, y: 70 });
+  const pet = who === "cat";
+  const first = seated(name, { kind: who, x: 30, y: 30, ...(pet && { activity: kind === "chair" ? "pet_watch_tv" : "nap" }) });
+  const then = to === "floor" ? elsewhere(who, [15, 80])
+    : { ...first, furniture_id: "there", furniture_kind: other, x: 81, y: 70, activity: pet ? "nap" : other === "bed" ? "sleep" : "sit" };
+  plan([first]);
+  const frames = [];
+  const note = () => {
+    const body = info().group;
+    frames.push([...body.position.toArray(), body.rotation.x, body.rotation.y]);
+  };
+  note();
+  if (redraw) rebuild(ctx, world, then);
+  else plan([then]);
+  note();
+  for (let i = 0; i < 900 && (info().walk || info().arrivalPose); i++) { step(); note(); }
+  assert.ok(!info().walk && !info().arrivalPose, "settles");
+  return frames;
+}
+
+test("leaving a seat or a bed as the room is drawn again is the same as without it", () => {
+  for (const who of ["person_casual", "mori", "cat"]) for (const name of ["chair", "sofa", "sofa nap", "bed"]) for (const to of ["floor", "seat"]) {
+    const plain = way({ name, who, to }), drawn = way({ name, who, to, redraw: true }), label = `${who} ${name} to ${to}`;
+    assert.equal(drawn.length, plain.length, label);
+    drawn.forEach((frame, i) => frame.forEach((value, at) =>
+      assert.ok(Math.abs(value - plain[i][at]) < 1e-6, `${label}, frame ${i}: ${frame} instead of ${plain[i]}`)));
+  }
+});
+
+test("whoever stays is not moved by a redraw, and a moved piece is not climbed off", () => {
+  for (const who of ["person_casual", "mori", "cat"]) for (const name of ["chair", "bed"]) {
+    const { ctx, world, plan, info } = scene(name), there = seated(name, { kind: who, ...(who === "cat" && { activity: "nap" }) });
+    plan([there]);
+    const at = info().group.position.clone(), turn = info().group.rotation.clone();
+    rebuild(ctx, world, there);
+    assert.ok(!info().walk && !info().seatMove && !info().arrivalPose, `${who} ${name} replays nothing`);
+    assert.ok(info().group.position.distanceTo(at) < 1e-6 && Math.abs(info().group.rotation.y - turn.y) < 1e-6, `${who} ${name} stays`);
+    // The piece is carried off in the same update: nothing to get down from.
+    const previous = ctx._holdResidents();
+    ctx.furnitureGroups.get("it").group.position.x += 0.5;
+    ctx.residentRoot.clear();
+    ctx.residentVisuals.clear();
+    ctx.residentGroups.clear();
+    ctx._returnResidents({ id: "a", apartment: { ...world, residents: [elsewhere(who, [15, 80])] } }, previous);
+    assert.ok(!info().seatMove && !info().departPose, `${who} ${name} moved`);
+    assert.equal(ctx.residentRoot.children.length, 1);
+  }
+});
 
 test("a room drawn again while someone is getting onto a seat carries the move on", () => {
   for (const who of ["person_casual", "cat"]) for (const name of ["chair", "bed"]) {
