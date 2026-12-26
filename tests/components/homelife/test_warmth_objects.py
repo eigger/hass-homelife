@@ -2,7 +2,7 @@
 
 import pytest
 
-from custom_components.homelife import feelings
+from custom_components.homelife import choice, feelings
 from custom_components.homelife.apartment import (
     FURNITURE_SIZES,
     Furniture,
@@ -580,11 +580,13 @@ def test_charging_robot_leaves_its_planned_nap_spot_free(hass, monkeypatch):
 
     planned = []
 
-    def nap(items, seats, member, *args, **kwargs):
+    def nap(self, member, start, home, now, **kwargs):
         planned.append(member.id)
-        return "nap", bed
+        return choice.Pick(
+            choice.Choice("nap", "home", "bed", "bed", now, now + 900, now, now)
+        )
 
-    monkeypatch.setattr("custom_components.homelife.room_snapshot._leisure_target", nap)
+    monkeypatch.setattr("custom_components.homelife.room_choice.ChoiceMixin._pick", nap)
     views = _by_id(runtime._resident_members_snapshot(NOON, {"home", "away"}))
     assert "r" in planned
     assert views["r"]["activity"] == "charge"

@@ -550,14 +550,14 @@ def test_a_first_work_left_waiting_takes_every_turn(hass):
     def offered(now=art.STALLED_AFTER):
         return sum(art.work_turn(home, member, now, turn, now) for turn in range(400))
 
-    # Not yet begun: the ordinary 45 in 100.
-    assert 140 < offered() < 220
+    # Not yet begun: the ordinary 35 quarters of an hour in 100.
+    assert 80 < offered() < 200
     member.creative.sequence = 1
     member.creative.goal = art.Goal("mori:1", "art", "sketch", "home", "daily", 0, 1800)
-    assert 140 < offered(art.STALLED_AFTER - 1) < 220
+    assert 80 < offered(art.STALLED_AFTER - 1) < 200
     assert offered() == 400
     member.creative.completed = 1
-    assert 140 < offered() < 220
+    assert 80 < offered() < 200
 
 
 def test_a_taken_desk_elsewhere_is_busy_and_a_removed_one_is_left(hass):

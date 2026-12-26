@@ -238,8 +238,12 @@ def test_a_week_of_declines_means_fewer_requests_and_life_goes_on(
         member = house.runtime.apartment.residents["a"]
         asked = 0
         activities = set()
+        # Cold at noon: at four in the morning a blanket is enough to sleep on.
+        house.temps["home"] = 22.0
+        house.run(8 * 3600, step=240)
+        noon = house.now
         for day in range(10):
-            end = BASE + (day + 1) * DAY
+            end = noon + (day + 1) * DAY
             house.temps["home"] = 14.0
             house.run(1500, step=240)
             for request in house.requests("pending"):

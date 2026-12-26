@@ -25,81 +25,24 @@ TARGETS = {
 
 # scene -> name -> resident (or None) -> the worst value allowed for now.
 LIMITS = {
-    "comfort": {
-        "top_activity": {"ben": 45, "cat": 54},
-        "sweep": {"anna": 13, "ben": 15, "mori": 14, "robot": 15},
-        "filler": {"anna": 14, "ben": 16, "mori": 17, "cat": 13, "robot": 19},
-        "sit_computer_minutes": {
-            "anna": 1.7,
-            "ben": 1.7,
-            "mori": 0.85,
-            "cat": 2.7,
-            "robot": 0.85,
-        },
-        "switches_per_hour": {
-            "anna": 39,
-            "ben": 42,
-            "mori": 49,
-            "cat": 39,
-            "robot": 49,
-        },
-        "back_and_forth": {"anna": 11, "cat": 18},
-        "apart_between_days": {"anna": 4.0, "ben": 3.5, "mori": 4.0},
-    },
+    "comfort": {"top_activity": {"cat": 49}},
     "dry": {
-        "top_activity": {"anna": 76, "mori": 42, "cat": 55},
-        "sweep": {"anna": 76, "ben": 13, "mori": 13, "robot": 14},
-        "filler": {"anna": 81, "ben": 14, "mori": 15, "cat": 13, "robot": 18},
-        "sit_computer_minutes": {
-            "anna": 1.7,
-            "ben": 1.7,
-            "mori": 1.7,
-            "cat": 2.7,
-            "robot": 0.85,
-        },
-        "switches_per_hour": {
-            "anna": 24,
-            "ben": 39,
-            "mori": 42,
-            "cat": 39,
-            "robot": 51,
-        },
-        "back_and_forth": {"anna": 58, "cat": 17},
-        "apart_between_days": {"anna": 9.0, "ben": 4.0, "mori": 7.0},
+        "top_activity": {"anna": 56, "cat": 50},
+        "filler": {"anna": 20},
+        "apart_between_days": {"mori": 7.0},
     },
-    "evening": {
-        "top_activity": {"ben": 44, "cat": 57},
-        "sweep": {"anna": 13, "ben": 15, "mori": 16, "robot": 13.5},
-        "filler": {"anna": 14.5, "ben": 17, "mori": 19, "robot": 17},
-        "sit_computer_minutes": {
-            "anna": 1.7,
-            "ben": 1.7,
-            "mori": 0.85,
-            "cat": 2.7,
-            "robot": 0.85,
-        },
-        "switches_per_hour": {
-            "anna": 39,
-            "ben": 42,
-            "mori": 46.5,
-            "cat": 40.5,
-            "robot": 48.5,
-        },
-        "back_and_forth": {"anna": 11, "cat": 13.5},
-        "apart_between_days": {"anna": 4.0, "ben": 4.0, "mori": 5.0},
-    },
+    "evening": {"top_activity": {"cat": 49}},
     # The comfortable home without one of its furniture (choice_metrics.DROPS);
     # the keys are "furniture:resident".
     "dropped": {
         "taken_by_one": {
-            "computer:anna": 75,
-            "computer:ben": 80,
-            "computer:mori": 66,
-            "rug:anna": 74,
-            "rug:ben": 92,
-            "rug:mori": 92,
-            "sofa:ben": 74,
-            "sofa:mori": 100,
+            "computer:anna": 63,
+            "computer:ben": 60,
+            "computer:mori": 57,
+            "rug:anna": 54,
+            "rug:ben": 55,
+            "rug:mori": 64,
+            "sofa:mori": 64,
         },
     },
 }

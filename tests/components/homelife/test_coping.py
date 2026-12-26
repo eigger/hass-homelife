@@ -320,6 +320,8 @@ def test_wanting_light_to_read(hass, monkeypatch):
         residents=[_person("a", {**RUNNER, "curiosity": 0.5})],
     )
     _readings(monkeypatch, runtime, {})
+    home = _lit(monkeypatch, runtime, {"home"})
+    runtime._resident_members_snapshot(NOON - 55, home)
     study = _lit(monkeypatch, runtime, {"study"})
     [snap] = runtime._resident_members_snapshot(NOON, study)
     assert snap["current_room_id"] == "study"
@@ -488,6 +490,7 @@ def test_a_dark_room_refuge_holds_until_the_origin_is_lit(hass, monkeypatch):
     )
     member = runtime.apartment.residents["a"]
     _readings(monkeypatch, runtime, {})
+    runtime._resident_members_snapshot(NOON - 55, _lit(monkeypatch, runtime, {"home"}))
     study = _lit(monkeypatch, runtime, {"study"})
     rooms = [
         runtime._resident_members_snapshot(NOON + step, study)[0]["current_room_id"]
@@ -495,13 +498,10 @@ def test_a_dark_room_refuge_holds_until_the_origin_is_lit(hass, monkeypatch):
     ]
     assert set(rooms) == {"study"}
     both = _lit(monkeypatch, runtime, {"home", "study"})
-    later = [
-        runtime._resident_members_snapshot(NOON + 1800 + step, both)[0][
-            "current_room_id"
-        ]
-        for step in range(0, 300, 55)
-    ]
-    assert "home" in later and member.refuge is None
+    for step in range(0, 300, 55):
+        [snap] = runtime._resident_members_snapshot(NOON + 1800 + step, both)
+    # The hold ends. Nobody is walked back for it: they go on from where they are.
+    assert member.refuge is None and snap["coping"] is None
 
 
 def test_deleting_the_refuge_room_ends_the_hold_and_the_coping(hass, monkeypatch):

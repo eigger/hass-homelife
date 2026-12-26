@@ -189,9 +189,10 @@ def test_desk_fallback_reading_in_the_dark_gets_dark_coping(hass):
             break
     else:
         raise AssertionError("no time with a computer user and a desk reader")
+    runtime._evaluate_residents(now, {"home"}, update_plan=True)
     dark = {
         item["id"]: item
-        for item in runtime._evaluate_residents(now, set(), update_plan=True)
+        for item in runtime._evaluate_residents(now + 55, set(), update_plan=True)
     }
     assert dark["a"]["activity"] == "computer"
     assert dark["b"]["coping"] == {"axis": "dark", "kind": "dark_switch"}
@@ -202,6 +203,9 @@ def test_calm_resident_still_uses_the_computer_in_a_room_with_a_desk(hass):
     """A computer is more than a reading corner: calm residents do not only read."""
     runtime = _runtime(hass, [_person("a")], ("desk", "computer"))
     activities = {
-        _evaluate(runtime, DAY + 55 * step)["a"]["activity"] for step in range(600)
+        runtime._evaluate_residents(DAY + 55 * step, {"home"}, update_plan=True)[0][
+            "activity"
+        ]
+        for step in range(600)
     }
     assert "computer" in activities

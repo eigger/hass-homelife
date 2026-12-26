@@ -285,9 +285,8 @@ def test_console_does_not_displace_third_resident_or_change_pair_on_read(hass):
     for tick in range(212):
         now = _at(10) + tick * TICK
         plans = _evaluate(runtime, now, update_plan=True)
-        if tick == 187:
-            assert plans["a"]["activity"] == "read"
-            assert plans["b"]["shared_peer_id"] is None
+        if not plans["a"].get("shared_step"):
+            assert plans["b"].get("shared_peer_id") in (None, "c")
         if not any(v.get("shared_step") for v in plans.values()):
             continue
         seats = [

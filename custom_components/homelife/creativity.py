@@ -810,11 +810,16 @@ def serve(home: Apartment) -> dict | None:
     }
 
 
+# Leisure turns (of 110 seconds) that somebody sits down to work for, or does not.
+SITTING = 8
+OFFERED = 35
+
+
 def work_turn(home, member, now, turn, turn_start, *, catch_up=True):
     """One deterministic offer per leisure turn, including after completion.
 
-    45 turns in 100, and every turn for a first work that has been waiting.
-    Without ``catch_up`` only the 45 in 100 count.
+    Offered for a quarter of an hour on end, 35 of them in 100, and on every turn for
+    a first work that has been waiting. Without ``catch_up`` only the 35 count.
     """
     if not _eligible(member):
         return False
@@ -825,7 +830,7 @@ def work_turn(home, member, now, turn, turn_start, *, catch_up=True):
         and not state.completed
         and now - state.goal.started_at >= STALLED_AFTER
     )
-    if not stalled and _seed(f"leisure:{member.id}:{turn}") % 100 >= 45:
+    if not stalled and _seed(f"leisure:{member.id}:{turn // SITTING}") % 100 >= OFFERED:
         return False
     goal = state.goal
     if goal and goal.since_us is not None:

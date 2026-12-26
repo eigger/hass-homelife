@@ -415,8 +415,8 @@ def test_single_resident_with_panel_reads(hass):
 
 
 def test_gallery_is_not_starved(hass):
-    """The first day; test_pacing_with_two_friends follows the same home for 120 days."""
-    _, home = run_days(hass, 1)
+    """The first days; test_pacing_with_two_friends follows the same home for 120."""
+    _, home = run_days(hass, 3)
     members = home.residents.values()
     assert home.works
     for field in ("writing", "art", "gardening", "cooking"):

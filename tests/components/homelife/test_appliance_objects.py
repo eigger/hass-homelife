@@ -14,11 +14,8 @@ from custom_components.homelife.appliances import (
     door_open,
 )
 from custom_components.homelife.room_snapshot import (
-    CHORES,
     SnapshotMixin,
     _ambient_due,
-    _leisure_target,
-    _Seats,
 )
 
 from .test_coping import HOMEBODY, NOON, _by_id, _person, _readings, _runtime
@@ -439,18 +436,6 @@ def test_a_dishwasher_stands_in_for_washing_up_at_the_counter(hass, monkeypatch)
     after = _sequence(_after_meals(_scene(hass, monkeypatch, [counter, dishwasher])))
     assert "wash_dishes" not in after
     assert "load_dishwasher" in after
-
-
-def test_homes_without_the_new_objects_choose_as_before():
-    member = _person("a", HOMEBODY)
-    washer = Furniture("w", "home", "washer", 10, 10)
-    counter = Furniture("c", "home", "kitchen_counter", 70, 20)
-    picks = {
-        slot: _leisure_target([washer, counter], _Seats(), member, slot)
-        for slot in range(0, 80, 2)
-    }
-    chores = [activity for activity, _ in picks.values() if activity in CHORES.values()]
-    assert set(chores) == {"laundry", "wash_dishes"}
 
 
 def test_water_purifier_is_preferred_for_a_drink_only_when_present():

@@ -108,7 +108,7 @@ def test_same_instant_replan_keeps_the_bed_after_fleeing(hass, monkeypatch):
         },
     )
     [plan] = runtime._advance_world(now)
-    assert member.refuge and _place(plan)[2] == "home_bed0"
+    assert member.refuge and _place(plan)[2] == "kitchen_sofa0"
     for update in (False, True, False):
         [view] = runtime._evaluate_residents(now, set(rooms), update_plan=update)
         assert _place(view) == _place(plan)

@@ -2,6 +2,7 @@
 
 import itertools
 from datetime import UTC, datetime
+from itertools import count
 from uuid import UUID
 
 import pytest
@@ -476,7 +477,21 @@ async def test_people_sometimes_sweep_the_yard(hass, monkeypatch):
 
 
 async def test_sweeping_is_the_same_every_time(hass, monkeypatch):
+    def fixed_ids():
+        # What is done in free time follows from who one is.
+        ids = count()
+        monkeypatch.setattr(
+            "custom_components.homelife.apartment.uuid4",
+            lambda: UUID(int=next(ids)),
+        )
+        # The things that pass by the window are drawn from the world's id.
+        monkeypatch.setattr(
+            "custom_components.homelife.room_storage.uuid4", lambda: UUID(int=1)
+        )
+
+    fixed_ids()
     first = day_of_sweeping(Clock(hass, monkeypatch, start=at(9)), hours=4)
+    fixed_ids()
     second = day_of_sweeping(Clock(hass, monkeypatch, start=at(9)), hours=4)
     assert first and first == second
 

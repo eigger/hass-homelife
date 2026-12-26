@@ -6,6 +6,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife import choice
 from custom_components.homelife.apartment import (
     FURNITURE_SIZES,
     Apartment,
@@ -636,6 +637,8 @@ def test_sofa_ball_queries_interruption_and_departure(hass):
 
 
 def test_direct_throw(hass, monkeypatch):
+    # The pets are at something else than the ball, so it is free to throw.
+    monkeypatch.setitem(choice.BASE, "groom", 50.0)
     now = _at(12)
     monkeypatch.setattr(dt_util, "utcnow", lambda: dt_util.utc_from_timestamp(now))
     runtime = _runtime(hass, [_pet("d", fun=85), _pet("c", "cat", fun=85)])

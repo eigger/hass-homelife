@@ -30,40 +30,6 @@ KINDS = ("person_casual", "mori", "cat", "dog", "robot")
 AXES = ("dry", "cold")
 
 
-# Where a plan and a read of the tick already differ today, measured on f5fbcb6:
-# (kind, bed, axis) -> "hour:energy,energy ...". To be mended, never added to.
-DIFFERS = {
-    ("cat", "left", "cold"): "9:30,45,55 13:45,55",
-    ("cat", "left", "dry"): "9:30,45,55 13:45,55",
-    ("cat", "none", "cold"): "9:30,45,55 13:45,55",
-    ("cat", "none", "dry"): "9:30,45,55 13:45,55",
-    ("cat", "third", "cold"): "9:30,45,55 13:45,55",
-    ("cat", "third", "dry"): "9:30,45,55 13:45,55",
-    ("dog", "left", "cold"): "9:30,45,55 13:45,55",
-    ("dog", "left", "dry"): "9:30,45,55 13:45,55",
-    ("dog", "none", "cold"): "9:30,45,55 13:45,55",
-    ("dog", "none", "dry"): "9:30,45,55 13:45,55",
-    ("dog", "third", "cold"): "9:30,45,55",
-    ("dog", "third", "dry"): "9:30,45,55",
-    ("mori", "left", "cold"): "2:55 6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("mori", "left", "dry"): "2:55 6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("mori", "third", "cold"): "6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("mori", "third", "dry"): "6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("person_casual", "left", "cold"): "2:55 6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("person_casual", "left", "dry"): "2:55 6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("person_casual", "third", "cold"): "6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-    ("person_casual", "third", "dry"): "6.75:10,30,45,55 9:10 21.75:10,30,45,55",
-}
-
-
-def _already_so(hour, energy, bed, kind, axis):
-    for part in DIFFERS.get((kind, bed, axis), "").split():
-        at, levels = part.split(":")
-        if float(at) == hour and str(energy) in levels.split(","):
-            return True
-    return False
-
-
 def _house(kind, bed):
     rest = {"robot": "charging_station", "dog": "pet_bed"}.get(kind, "bed")
     if bed == "pair":
@@ -185,16 +151,7 @@ def test_every_way_a_flight_goes(hass, monkeypatch):
         )
         for fault in _faults(ticks):
             broken.setdefault(fault, []).append(case)
-    new = {
-        rule: left
-        for rule, cases in broken.items()
-        if (
-            left := sorted(
-                {c for c in cases if rule != "plan_read" or not _already_so(*c)}
-            )
-        )
-    }
-    report = {rule: (len(cases), cases[:4]) for rule, cases in new.items()}
+    report = {rule: (len(cases), cases[:4]) for rule, cases in broken.items()}
     assert not report, report
 
 

@@ -413,8 +413,8 @@ def test_weekly_house_profiles(hass, population):
     # Fixed half-hour draws. Count first responses, not later arrivals.
     assert (len(kinds), shared, missed, empty, cooldown, repeats) == {
         0: (0, 0, 0, 168, 0, 0),
-        1: (7, 0, 5, 0, 99, 4),
-        3: (8, 2, 0, 0, 108, 3),
+        1: (8, 0, 0, 0, 109, 3),
+        3: (8, 6, 0, 0, 109, 3),
     }[population]
 
 

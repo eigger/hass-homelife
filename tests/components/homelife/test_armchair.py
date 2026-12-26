@@ -223,10 +223,13 @@ def test_reading_in_the_dark_in_an_armchair_gets_dark_coping(hass):
     }
     runtime = _runtime(hass, [_person("a")])
     runtime.apartment.residents["a"].traits = traits
-    copings = {
-        (v["a"]["activity"], v["a"]["coping"]["kind"] if v["a"]["coping"] else None)
-        for v in _ticks(runtime, 400, lit=())
-    }
+    copings = set()
+    for step in range(400):
+        # The book is taken up under a lamp, which then goes out.
+        lit = {"home"} if step % 20 < 2 else set()
+        [v] = runtime._evaluate_residents(DAY + 55 * step, lit, update_plan=True)
+        coping = v["coping"]["kind"] if v["coping"] else None
+        copings.add((v["activity"], coping))
     assert ("rest", "dark_switch") in copings
 
 

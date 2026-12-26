@@ -171,7 +171,7 @@ def test_shower_on_short_visit_finishes_towel_in_bathroom(hass):
             now + 2 * TICK, {"a_bath", "z_home"}, update_plan=True
         )
     }["a"]
-    assert following["current_room_id"] == "z_home"
+    assert following["shower_step"] is None and following["activity"] != "bathe"
 
 
 def test_each_bathtub_is_reserved_for_one_person(hass):
@@ -214,7 +214,9 @@ def test_completed_booth_choice_is_stable_on_reads_and_replans(hass, monkeypatch
     runtime.apartment.furniture[tub.id] = tub
     booth = runtime.apartment.furniture["shower_booth0"]
     monkeypatch.setattr(
-        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", booth)
+        room_snapshot,
+        "_chore_options",
+        lambda *args, **kwargs: (("bathe", booth), [], []),
     )
     for view in (
         plan(runtime, now + TICK)["a"],
@@ -244,7 +246,9 @@ def test_completed_day_survives_booth_replacement(hass, monkeypatch):
     replacement = Furniture("replacement", "bath", "shower_booth", 30, 40)
     runtime.apartment.furniture[replacement.id] = replacement
     monkeypatch.setattr(
-        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", replacement)
+        room_snapshot,
+        "_chore_options",
+        lambda *args, **kwargs: (("bathe", replacement), [], []),
     )
     for view in (
         plan(runtime, now + 2 * TICK)["a"],

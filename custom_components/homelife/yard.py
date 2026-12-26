@@ -20,8 +20,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import creativity, feelings, outings
-from .activity import MOVEMENT_SECONDS
-from .const import PET_KINDS
+from .const import MOVEMENT_SECONDS, PET_KINDS
 from .room_perception import normalize_sun
 from .yard_life import YardLifeMixin
 

@@ -132,7 +132,11 @@ def test_placed_furniture_wins_the_spot(hass):
     runtime.apartment.add_furniture(room, "sofa", x, y)
     runtime._prune_event_props(now)
     assert key not in runtime.apartment.props
-    tick(runtime, now + TICK)
+    # As soon as nobody is in the way.
+    for n in range(1, 20):
+        tick(runtime, now + n * TICK)
+        if key in runtime.apartment.props:
+            break
     assert spot(runtime, key) != (room, x, y)
     moved = runtime.apartment.props[key]
     assert event_props.is_clear(

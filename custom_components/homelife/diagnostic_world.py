@@ -124,6 +124,28 @@ class Observation:
     payload: str
 
 
+def _shelter(room, member):
+    """The room somebody got away from, why and since when, while they stay away.
+
+    For somebody linked to a real person the time is left out: it would say when that
+    person came home (see family.py).
+    """
+    dated = member.id not in room.family_links
+    if hold := member.refuge:
+        return {
+            "room_left": hold.get("origin"),
+            "cause": hold.get("axis"),
+            "since": _utc(hold["at"]) if dated and hold.get("at") else None,
+        }
+    if hold := room._air_holds.get(member.id):
+        return {
+            "room_left": hold["origin"],
+            "cause": "stuffy",
+            "since": _utc(hold["at"]) if dated else None,
+        }
+    return None
+
+
 def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Observation:
     """Project the committed plan without evaluating residents or advancing time."""
     home = room.apartment
@@ -213,6 +235,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
             "ball_partner_id": plan.get("ball_partner_id"),
             "needs": plan["needs"],
             "reaction": plan["player"]["reaction"],
+            "shelter": _shelter(room, member),
         }
         relationships[member.id] = [
             {
@@ -262,6 +285,7 @@ def observe(room: RoomRuntime, now: float, plans: list[dict], decisions) -> Obse
                 for key in ("energy", "hunger", "fun", "comfort")
             },
             "reaction": None,
+            "shelter": None,
         }
         relationships[member.id] = []
     revision = uuid4().hex

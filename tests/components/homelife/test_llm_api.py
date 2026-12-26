@@ -14,6 +14,7 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 from probatio import to_openapi
 
+from custom_components.homelife import choice
 from custom_components.homelife.const import (
     CONF_DIAGNOSTICS,
     CONF_INTERACTIONS,
@@ -596,7 +597,9 @@ def test_alarm_is_a_shared_signal(hass, monkeypatch):
     assert not clock["occupants"]
 
 
-async def test_sofa_and_direct_ball_evidence(api, entry, hass, freezer):
+async def test_sofa_and_direct_ball_evidence(api, entry, hass, freezer, monkeypatch):
+    # The pets are at something else than the ball, so it is free to throw.
+    monkeypatch.setitem(choice.BASE, "groom", 50.0)
     from . import test_pet_ball as ball
 
     now = ball._at(12)
@@ -1121,6 +1124,8 @@ async def test_recheck(live, hass, entry, freezer, monkeypatch, change):
 
 @pytest.mark.parametrize("swap", [False, True])
 async def test_ball_preview(live, hass, entry, freezer, monkeypatch, swap):
+    # The pets are at something else than the ball, so it is free to throw.
+    monkeypatch.setitem(choice.BASE, "groom", 50.0)
     from . import test_pet_ball as ball
 
     freezer.move_to(dt_util.utc_from_timestamp(ball._at(12)))

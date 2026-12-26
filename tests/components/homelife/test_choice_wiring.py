@@ -1,0 +1,447 @@
+"""CHOICE-02-C and D: the selector carrying real days (docs/RESIDENT-CHOICE-DESIGN.md)."""
+
+import math
+
+import pytest
+
+from custom_components.homelife import choice
+from custom_components.homelife.diagnostic_world import _shelter
+from custom_components.homelife.room_perception import Reading
+from custom_components.homelife.room_snapshot import _Seats
+
+from .choice_engine import _place
+from .test_coping import RUNNER
+from .test_pet_bed import TICK, _at, _home, _person
+
+ASLEEP = ("sleep", "nap", "charge")
+KINDS = ["person_casual", "cat", "mori", "robot"]
+HOUSE = {
+    "home": ("sofa", "rug", "chair"),
+    "study": ("desk", "computer", "bookcase"),
+    "bed": ("bed",),
+}
+
+
+def _live(runtime, lit, start, ticks, *, before=None):
+    """What everybody did on each tick; a later look at a tick shows the same."""
+    days = []
+    runtime._lit_rooms = lambda: set(lit)
+    for n in range(ticks):
+        now = start + n * TICK
+        if before:
+            before(n, now)
+        planned = {v["id"]: v for v in runtime._advance_world(now)}
+        read = runtime._evaluate_residents(now + 20, set(lit), update_plan=False)
+        assert {w: _place(v) for w, v in planned.items()} == {
+            v["id"]: _place(v) for v in read
+        }, n
+        days.append(planned)
+    return days
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_leisure_is_kept_up_and_no_rotation_is_left(hass, kind):
+    member = _person("a", kind, energy=90)
+    runtime = _home(hass, [member], HOUSE, _at(10))
+    line = [d["a"] for d in _live(runtime, HOUSE, _at(10), 200)]
+    changes = sum(
+        a["activity"] != b["activity"] for a, b in zip(line, line[1:], strict=False)
+    )
+    # Three hours: not a new thing every tick or two.
+    assert changes / (200 * TICK / 3600) <= 15
+    assert len({v["activity"] for v in line}) >= 3
+
+
+def _reading(hass, left):
+    """Somebody reading at the desk with ``left`` seconds to go at noon."""
+    now = _at(12)
+    member = _person("a", energy=90)
+    runtime = _home(hass, [member], HOUSE, now - TICK)
+    runtime._lit_rooms = lambda: set(HOUSE)
+    runtime._choices["a"] = choice.Choice(
+        "read", "study", "study_desk0", "desk", now - 600, now + left, now - TICK, 0
+    )
+    return runtime, member, now
+
+
+@pytest.mark.parametrize(("left", "resumed"), [(1200, True), (420, False)])
+def test_reading_is_taken_up_again_after_a_meal(hass, left, resumed):
+    """With five minutes of it left; else something new is chosen."""
+    runtime, member, now = _reading(hass, left)
+    assert runtime._advance_world(now)[0]["activity"] in ("read", "create")
+    member.hunger = 5
+    for n in (1, 2, 3):
+        [view] = runtime._advance_world(now + n * TICK)
+        assert view["activity"] not in ("read", "create")
+        member.hunger = 5 if n < 3 else 95
+    member.planned_activity = "snack"
+    for n in range(4, 9):
+        member.hunger = 95
+        runtime._advance_world(now + n * TICK)
+        if "a" in runtime._choices and runtime._choices["a"].decided >= now + 4 * TICK:
+            break
+    held = runtime._choices["a"]
+    assert (held.started == now - 600) is resumed
+
+
+def test_the_bored_with_nothing_to_play_with_play_on_the_spot(hass):
+    member = _person("a", energy=90)
+    member.fun, member.personality = 30, "playful"
+    runtime = _home(hass, [member], {"home": ("fridge",)}, _at(12))
+    line = [d["a"] for d in _live(runtime, ("home",), _at(12), 20)]
+    assert {v["activity"] for v in line} == {"play"}
+
+
+def _temperature(monkeypatch, runtime, values):
+    monkeypatch.setattr(
+        runtime,
+        "_room_temperature_readings",
+        lambda now: {
+            room: Reading(value(now) if callable(value) else value, "real", 0.0, True)
+            for room, value in values.items()
+        },
+    )
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori", "robot"])
+@pytest.mark.parametrize("value", [12.0, 33.0])
+def test_a_night_in_a_bad_home_is_slept_through(hass, monkeypatch, kind, value):
+    """They cope with it, lie down, and are not got up again every quarter hour."""
+    member = _person("a", kind, energy=40)
+    runtime = _home(hass, [member], {"home": ("bed", "sofa")}, _at(23))
+    _temperature(monkeypatch, runtime, {"home": value})
+    line = [d["a"]["activity"] in ASLEEP for d in _live(runtime, (), _at(23), 380)]
+    assert sum(line) >= 0.9 * len(line)
+    assert sum(a and not b for a, b in zip(line, line[1:], strict=False)) <= 2
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori", "robot"])
+def test_the_rested_do_not_doze_on_and_off_in_the_dark(hass, kind):
+    member = _person("a", kind, energy=89)
+    runtime = _home(hass, [member], {"home": ("bed", "sofa")}, _at(23))
+    line = [d["a"]["activity"] in ASLEEP for d in _live(runtime, (), _at(23), 380)]
+    assert sum(a != b for a, b in zip(line, line[1:], strict=False)) <= 1
+    assert sum(line) >= 0.95 * len(line)
+
+
+def test_a_nap_is_slept_until_rested(hass):
+    member = _person("a", energy=52)
+    runtime = _home(hass, [member], HOUSE, _at(14))
+    line = [d["a"] for d in _live(runtime, HOUSE, _at(14), 260)]
+    naps = [n for n, v in enumerate(line) if v["activity"] in ASLEEP]
+    assert naps
+    first = naps[0]
+    end = next(n for n in range(first, 260) if line[n]["activity"] not in ASLEEP)
+    assert end - first >= 5
+    assert (
+        member.energy > 0
+        and line[end]["current_room_id"] == (line[end - 1]["current_room_id"])
+    )
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "cat", "mori"])
+def test_who_fled_stays_out_of_the_room_they_left(hass, monkeypatch, kind):
+    """Not even for the better things that are there."""
+    member = _person("a", kind, energy=90)
+    member.traits = dict(RUNNER)
+    rooms = {"home": ("sofa", "rug", "chair"), "study": ("chair",)}
+    runtime = _home(hass, [member], rooms, _at(12))
+    _temperature(
+        monkeypatch,
+        runtime,
+        {
+            "home": lambda now: 11.0 if runtime.cold else 21.0,
+            "study": 21.0,
+        },
+    )
+    runtime._lit_rooms = lambda: set(rooms)
+    runtime.cold = False
+    fled = 0
+    for n in range(200):
+        now = _at(12) + n * TICK
+        before = dict(member.refuge or {})
+        if not runtime.cold and member.planned_activity:
+            runtime.cold = runtime._choices["a"].room_id == "home"
+        [view] = runtime._advance_world(now)
+        if before and member.refuge and before["origin"] == "home":
+            fled += 1
+            assert view["current_room_id"] != "home", n
+            told = _shelter(runtime, member)
+            assert (told["room_left"], told["cause"]) == ("home", "cold")
+            assert told["since"]
+    assert fled
+
+
+def test_nobody_shelters_in_a_good_home(hass):
+    member = _person("a")
+    runtime = _home(hass, [member], HOUSE, _at(12))
+    runtime._advance_world(_at(12))
+    assert _shelter(runtime, member) is None
+    runtime._air_holds["a"] = {
+        "room_id": "study",
+        "origin": "home",
+        "causes": ["co2"],
+        "at": _at(12),
+    }
+    assert _shelter(runtime, member)["cause"] == "stuffy"
+
+
+def test_a_reader_takes_the_book_to_the_light(hass):
+    runtime, member, now = _reading(hass, 1500)
+    runtime.apartment.furniture = {
+        key: item
+        for key, item in runtime.apartment.furniture.items()
+        if item.kind != "bed"
+    }
+    runtime._advance_world(now)
+    taken = runtime._choices["a"]
+    view = {
+        "id": "a",
+        "activity": "read",
+        "current_room_id": "home",
+        "furniture_id": "home_chair2",
+        "furniture_kind": "chair",
+        "coping": {"axis": "dark", "kind": "move_lit"},
+    }
+    runtime._keep_choices({"a": choice.Pick(taken)}, [view], now + TICK, ({}, {}))
+    held = runtime._choices["a"]
+    assert (held.activity, held.room_id, held.furniture_id, held.ends) == (
+        "read",
+        "home",
+        "home_chair2",
+        taken.ends,
+    )
+
+
+def test_the_place_somebody_sleeps_at_is_kept_for_them():
+    bed = choice.Spot("bed", "bed", "home")
+    seats = _Seats()
+    seats.hold("bed", "b")
+    assert seats.full(bed, "a") and not seats.full(bed, "b")
+    # Two who lay down at one place: only the first keeps it.
+    seats.hold("bed", "c")
+    assert not seats.full(bed, "b")
+    seats.done("b")
+    assert not seats.full(bed, "a")
+
+
+def test_everybody_has_favourites_of_their_own():
+    low, high = choice.LEANING
+    for who in ("anna", "ben", "mori", "x"):
+        found = sorted(choice._leaning(who, name) for name in choice.PASTIMES)
+        assert found[0] == pytest.approx(low) and found[-1] == pytest.approx(high)
+        steps = [b - a for a, b in zip(found, found[1:], strict=False)]
+        assert max(steps) == pytest.approx(min(steps))
+        assert choice._leaning(who, "window") == 1
+    orders = {
+        tuple(sorted(choice.PASTIMES, key=lambda a: choice._leaning(f"r{n}", a)))
+        for n in range(12)
+    }
+    assert len(orders) > 4
+
+
+def test_two_things_to_do_are_each_kept_up_their_longest():
+    home = choice.Home(
+        rooms=frozenset({"home"}),
+        spots=(
+            choice.Spot("sofa", "sofa", "home"),
+            choice.Spot("rug", "rug", "home"),
+        ),
+    )
+    who = choice.Chooser("a", "person_casual", "home")
+    now = 1_800_000_000 // TICK * TICK
+    done = {"sweep": now}
+    for n in range(20):
+        at = now + n * 660
+        taken = choice.choose(who, home, None, done, at).choice
+        at = at // TICK * TICK
+        assert taken.ends - taken.started == pytest.approx(
+            60 * choice.MINUTES[taken.activity][1]
+        )
+
+
+@pytest.mark.parametrize(
+    ("energy", "refused"), [(59, "expected"), (45, "expected"), (44, None)]
+)
+def test_nobody_lies_down_just_before_a_hobby(energy, refused):
+    home = choice.Home(
+        rooms=frozenset({"home"}), spots=(choice.Spot("bed", "bed", "home"),)
+    )
+    who = choice.Chooser("a", "person_casual", "home", energy=energy, expected=True)
+    nap = choice.Candidate("nap", "home", "bed", "bed")
+    assert choice.blocked(nap, who, home) == refused
+    # One under way goes on.
+    held = choice.Choice("nap", "home", "bed", "bed", 0, math.inf, 0, 0)
+    assert choice.blocked(held, who, home) is None
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("energy", [20, 50])
+def test_a_room_taken_away_during_the_tick(hass, kind, energy):
+    """Asleep there or just up: they are at once in a room there is."""
+    for removed_at in range(1, 60, 4):
+        member = _person("a", kind, energy=energy)
+        rooms = {"home": ("sofa",), "b": ("bed", "charging_station", "pet_bed")}
+        runtime = _home(hass, [member], rooms, _at(14))
+        runtime._lit_rooms = lambda: {"home", "b"}
+        for n in range(removed_at):
+            now = _at(14) + n * TICK
+            runtime._advance_world(now)
+        runtime.apartment.furniture = {
+            key: item
+            for key, item in runtime.apartment.furniture.items()
+            if item.room_id != "b"
+        }
+        del runtime.apartment.spaces["b"]
+        [read] = runtime._evaluate_residents(now + 5, {"home"}, update_plan=False)
+        [view] = runtime._advance_world(now + 10)
+        assert read["current_room_id"] == view["current_room_id"] == "home"
+
+
+def _napping(hass, monkeypatch, kind="person_casual", bed="bed", **temps):
+    """Somebody a few ticks into a nap of their own choosing in the only room."""
+    monkeypatch.setitem(choice.BASE, "nap", 50.0)
+    member = _person("a", kind, energy=50)
+    runtime = _home(hass, [member], {"home": (bed,)}, _at(13))
+    runtime._lit_rooms = lambda: {"home"}
+    if temps:
+        _temperature(monkeypatch, runtime, temps)
+    for n in range(60):
+        now = _at(13) + n * TICK
+        [view] = runtime._advance_world(now)
+        if runtime._choices.get("a") and view["activity"] == "nap" and n > 3:
+            break
+    else:
+        raise AssertionError("no nap")
+    return runtime, member, now
+
+
+@pytest.mark.parametrize("bed", ["bed", "sofa"])
+def test_an_alert_in_the_room_ends_a_chosen_nap(hass, monkeypatch, bed):
+    runtime, member, now = _napping(hass, monkeypatch, bed=bed)
+    runtime.notice_state["hazards"]["binary_sensor.smoke"] = {
+        "room_id": "home",
+        "hazard": "smoke",
+    }
+    for n in range(1, 30):
+        member.energy = 57
+        [view] = runtime._advance_world(now + n * TICK)
+        assert view["activity"] not in ASLEEP, n
+
+
+@pytest.mark.parametrize("value", [12.0, 33.0])
+def test_a_nap_after_coping_is_not_cut_short(hass, monkeypatch, value):
+    runtime, member, now = _napping(hass, monkeypatch, home=value)
+    for n in range(1, 90):
+        [view] = runtime._advance_world(now + n * TICK)
+        if view["activity"] not in ASLEEP:
+            break
+    assert member.energy >= choice.NAP_UNTIL - 1
+
+
+@pytest.mark.parametrize(("value", "worse"), [(12.0, 2.0), (33.0, 39.0)])
+def test_a_sleeper_minds_a_room_that_gets_much_worse(hass, monkeypatch, value, worse):
+    """They had coped and lain down; now they get away to where it is good."""
+    member = _person("a", energy=40)
+    rooms = {"home": ("bed",), "b": ("bed", "sofa")}
+    runtime = _home(hass, [member], rooms, _at(23))
+    turn = _at(23) + 60 * TICK
+    _temperature(
+        monkeypatch,
+        runtime,
+        {
+            "home": lambda now: value if now < turn else worse,
+            "b": lambda now: value if now < turn else 21.0,
+        },
+    )
+    line = [d["a"] for d in _live(runtime, (), _at(23), 260)]
+    last = line[160:]
+    assert {v["current_room_id"] for v in last} == {"b"}
+    assert sum(v["activity"] in ASLEEP for v in last) >= 90
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "cat"])
+def test_life_stays_varied_after_the_clock_goes_back(hass, kind):
+    member = _person("a", kind, energy=90)
+    runtime = _home(hass, [member], HOUSE, _at(15))
+    _live(runtime, HOUSE, _at(15), 200)
+    line = [d["a"]["activity"] for d in _live(runtime, HOUSE, _at(9), 300)]
+    assert len(set(line)) >= 3
+    assert max(line.count(a) for a in set(line)) < 0.7 * len(line)
+
+
+def test_a_read_keeps_nothing_and_the_gone_are_forgotten(hass):
+    runtime = _home(hass, [_person("a"), _person("b")], HOUSE, _at(12))
+    runtime._lit_rooms = lambda: set(HOUSE)
+    kept = ("_choices", "_done", "_starts", "_lain")
+    runtime._evaluate_residents(_at(12), set(HOUSE), update_plan=False)
+    assert not any(getattr(runtime, name) for name in kept)
+    runtime._advance_world(_at(12))
+    assert set(runtime._starts) == {"a", "b"}
+    del runtime.apartment.residents["b"]
+    runtime._advance_world(_at(12) + TICK)
+    assert all("b" not in getattr(runtime, name) for name in kept)
+
+
+def test_when_a_linked_resident_took_shelter_is_not_told(hass):
+    member = _person("a")
+    runtime = _home(hass, [member], HOUSE, _at(12))
+    member.refuge = {"axis": "cold", "origin": "home", "at": _at(12)}
+    assert _shelter(runtime, member)["since"]
+    runtime.family_links["a"] = "person.anna"
+    told = _shelter(runtime, member)
+    assert (told["room_left"], told["since"]) == ("home", None)
+    member.refuge = None
+    runtime._air_holds["a"] = {"origin": "home", "at": _at(12)}
+    assert _shelter(runtime, member)["since"] is None
+
+
+@pytest.mark.parametrize("kind", ["cat", "dog"])
+@pytest.mark.parametrize("things", [(), ("chair",)])
+def test_an_alert_ends_a_nap_on_the_floor(hass, kind, things):
+    member = _person("a", kind, energy=57)
+    runtime = _home(hass, [member], {"home": things}, _at(13))
+    runtime._lit_rooms = lambda: {"home"}
+    alarm = {"room_id": "home", "hazard": "smoke"}
+    napped = 0
+    for n in range(120):
+        member.energy = 57
+        [view] = runtime._advance_world(_at(13) + n * TICK)
+        if runtime.notice_state["hazards"]:
+            assert view["activity"] not in ASLEEP, n
+        elif view["activity"] in ASLEEP:
+            napped += 1
+            if napped == 3:
+                runtime.notice_state["hazards"]["binary_sensor.smoke"] = alarm
+    assert napped == 3
+
+
+def test_a_chosen_nap_is_over_at_an_alert(hass, monkeypatch):
+    runtime, member, now = _napping(hass, monkeypatch)
+    runtime.notice_state["hazards"]["binary_sensor.smoke"] = {"room_id": "home"}
+    tick = int(now // TICK) + 1
+    assert not runtime._choice_start(member, tick, None, True, False).napping
+    runtime.notice_state["hazards"].clear()
+    assert runtime._choice_start(member, tick, None, True, False).napping
+
+
+def test_since_when_somebody_lies_is_never_ahead_of_the_clock(hass):
+    runtime = _home(hass, [_person("a")], HOUSE, _at(12))
+    view = {"id": "a", "activity": "sleep", "current_room_id": "bed"}
+    for at in (_at(12), _at(13), _at(6)):
+        runtime._keep_choices({}, [view], at, ({}, {}))
+    assert runtime._lain["a"][0] <= _at(6)
+
+
+@pytest.mark.parametrize(("value", "humidity"), [(12.0, 20.0), (33.0, 85.0)])
+def test_a_night_both_hot_or_cold_and_dry_or_damp(hass, monkeypatch, value, humidity):
+    """The temperature is coped with; the humidity waits, and wakes nobody."""
+    runtime = _home(hass, [_person("a", energy=40)], {"home": ("bed", "sofa")}, _at(23))
+    _temperature(monkeypatch, runtime, {"home": value})
+    monkeypatch.setattr(
+        runtime,
+        "_room_humidity_readings",
+        lambda now: {"home": Reading(humidity, "real", 0.0, True)},
+    )
+    line = [d["a"]["activity"] in ASLEEP for d in _live(runtime, (), _at(23), 380)]
+    assert sum(a and not b for a, b in zip(line, line[1:], strict=False)) <= 2
