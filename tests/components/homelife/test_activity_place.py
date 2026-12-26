@@ -24,10 +24,31 @@ def _on_rug(runtime, view):
     )
 
 
+def _walkable(runtime, view):
+    """Whether the browser can put a body right there, not somewhere near it."""
+    space = runtime.apartment.spaces[view["current_room_id"]]
+    radius = {"mori": 0.2, "fox": 0.25, "cat": 0.24, "dog": 0.24}.get(
+        view["kind"], 0.22
+    )
+    x, y = view["x"] * space.width / 100, view["y"] * space.height / 100
+    for item in runtime.apartment.floor_items():
+        if item.room_id != space.id or item.kind in RUGS:
+            continue
+        width, depth = (side * 0.03 for side in FURNITURE_SIZES[item.kind])
+        if (
+            abs(x - item.x * space.width / 100) < width / 2 + radius + 0.025 - 1e-6
+            and abs(y - item.y * space.height / 100) < depth / 2 + radius + 0.025 - 1e-6
+        ):
+            return False
+    return True
+
+
 def _assert_places(runtime, views, when):
     for view in views.values():
-        if view["furniture_kind"] in RUGS:
+        if view["furniture_kind"] in RUGS and not view.get("off_rug"):
             assert _on_rug(runtime, view), (when, view["id"], view["activity"])
+            if view["activity"] == "play" and not view.get("pet_step"):
+                assert _walkable(runtime, view), (when, view["id"], view["kind"])
         if view.get("pet_bed_step"):
             assert view["furniture_kind"] == "pet_bed", (when, view["id"])
 
@@ -100,18 +121,22 @@ async def test_a_full_rug_is_not_named_for_who_is_beside_it(hass):
         for index in range(8)
     ]
     separate_targets(runtime.apartment, plans, None)
-    kept = [plan for plan in plans if plan["furniture_id"]]
+    kept = [plan for plan in plans if not plan.get("off_rug")]
     assert 1 < len(kept) < len(plans)
     assert all(_on_rug(runtime, plan) for plan in kept)
-    assert all(plan["furniture_kind"] is None for plan in plans if plan not in kept)
+    assert all(plan["furniture_id"] == rug.id for plan in plans), "the plan stands"
 
 
-async def test_a_rug_under_a_table_is_named_only_off_the_table(hass):
+@pytest.mark.parametrize("table", ["table", "dining_table"])
+@pytest.mark.parametrize("planned", ["middle", "off"])
+async def test_a_table_on_a_rug_is_stood_clear_of(hass, table, planned):
+    # The plan of a player on a rug is its middle, where the table stands.
     runtime = _home(hass, [_pet("a")], {"home": ("rug",)})
+    space = runtime.apartment.spaces["home"]
+    space.width = space.height = 5
     rug = runtime.apartment.furniture["rug0"]
-    runtime.apartment.furniture["t"] = Furniture(
-        "t", "home", "dining_table", rug.x, rug.y
-    )
+    rug.x = rug.y = 50
+    runtime.apartment.furniture["t"] = Furniture("t", "home", table, 50, 50)
     plan = dict(
         id="a",
         kind="cat",
@@ -120,8 +145,10 @@ async def test_a_rug_under_a_table_is_named_only_off_the_table(hass):
         furniture_id=rug.id,
         furniture_kind="rug",
         seat_index=None,
-        x=10,
-        y=10,
+        x=50 if planned == "middle" else 10,
+        y=50 if planned == "middle" else 10,
     )
     separate_targets(runtime.apartment, [plan], None)
-    assert plan["furniture_kind"] is None
+    if not plan.get("off_rug"):
+        assert _on_rug(runtime, plan) and _walkable(runtime, plan)
+    assert plan.get("off_rug") or (plan["x"], plan["y"]) != (50, 50)

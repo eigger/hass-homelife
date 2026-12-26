@@ -50,7 +50,7 @@ export function residentActivityKey(member, renderer = null) {
   if (member?.cat_tree_step) return `act_cat_tree_${member.cat_tree_step}`;
   if (member?.ball_step) return `act_ball_${member.ball_step}`;
   // Play happens at many places; the rug is only named when that is where it is.
-  if (member?.activity === "play" && ["rug", "runner_rug"].includes(member.furniture_kind)) return "place_play_rug";
+  if (member?.activity === "play" && ["rug", "runner_rug"].includes(member.furniture_kind) && !member.off_rug) return "place_play_rug";
   return `act_${member?.activity}`;
 }
 
@@ -95,7 +95,7 @@ export function residentActivityText(copy, member, { renderer = null, world = nu
     return copy.residentTravelling.replace("{room}", roomName(world.spaces.find(({ id }) => id === member.current_room_id)));
   }
   if (headingResidents(renderer, world).has(member.id)) {
-    const place = member.furniture_kind && copy[`furniture_${member.furniture_kind}`];
+    const place = !member.off_rug && member.furniture_kind && copy[`furniture_${member.furniture_kind}`];
     return place ? copy.residentHeading.replace("{place}", place) : copy.residentMoving;
   }
   return copy[residentActivityKey(member, renderer)] ?? copy[`act_${member.activity}`];

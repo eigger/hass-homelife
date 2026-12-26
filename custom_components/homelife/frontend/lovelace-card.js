@@ -314,6 +314,7 @@ export class HomeLifeCard extends HTMLElement {
       this.select.value = previous;
     }
     const list = this.shadowRoot.querySelector(".residents");
+    this.underwayKey = underwayKey(this.renderer, world);
     const roomName = (space) => space.name || this.copy[roomNameKind(space)] || space.id;
     const items = (world.residents ?? []).map((member) => {
       const name = member.id === "mori" && member.name === "Mori" ? this.copy.residentName : member.name;

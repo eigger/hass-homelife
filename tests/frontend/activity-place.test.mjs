@@ -7,6 +7,7 @@ import { choreProgress } from "../../custom_components/homelife/frontend/scene/c
 import { onFurniture } from "../../custom_components/homelife/frontend/resident-traffic.js";
 import { createResourcePool } from "../../custom_components/homelife/frontend/scene/resource-pool.js";
 import { headingResidents, residentActivityKey, residentActivityText, underwayKey } from "../../custom_components/homelife/frontend/resident-thought.js";
+import { residentRoute } from "../../custom_components/homelife/frontend/resident-routing.js";
 import { messages } from "../../custom_components/homelife/frontend/strings.js";
 
 const FRAME = 1 / 30;
@@ -164,4 +165,14 @@ for (const [width, height] of [[4, 5], [3, 4], [5, 5]]) test(`a screen opened af
   } finally {
     spaces.splice(0, 2, ...kept);
   }
+});
+
+// Where the server puts the player on a rug with a table on it (test_activity_place.py).
+test("the place the server gives on a rug with a table is where the screen puts the body", () => {
+  const world = { spaces: [{ id: "home", x: 0, y: 0, width: 5, height: 5 }], doors: [], openings: [], rotations: {},
+    furniture_sizes: { rug: [40, 33], table: [31, 26] },
+    furniture: [{ id: "rug", kind: "rug", room_id: "home", x: 50, y: 50 }, { id: "t", kind: "table", room_id: "home", x: 60, y: 50 }] };
+  const put = (x) => residentRoute(world, null, { x, y: 2.5, roomId: "home" }, { radius: 0.24 }).at(-1);
+  assert.deepEqual(put(2.2), { x: 2.2, y: 2.5, roomId: "home" });
+  assert.notEqual(put(2.5).x + put(2.5).y * 10, 27.5, "the middle of the rug is not open floor");
 });

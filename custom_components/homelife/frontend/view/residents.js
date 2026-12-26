@@ -35,12 +35,15 @@ export class ViewResidentMethods {
     if (key === (this.underwayKey ?? "|")) return;
     this.underwayKey = key;
     this.refreshLiveResident();
+    this.refreshStatusLine?.();
     if (this.editing && this.editTab === "residents") this.refreshResidentsPanel();
     if (this.liveEntityTarget?.type === "resident") this.updateEntityBadge();
   }
 
   refreshLiveResident() {
     const { copy, world, room } = this;
+    // What the labels drawn now were drawn from: a walk over by the next frame redraws them.
+    this.underwayKey = underwayKey(this.renderer, world);
     const hud = this.find(".live-residents");
     if (this.renderer?.residentFocus && (
       !this.residentCardOpen || this.editing || !room ||
