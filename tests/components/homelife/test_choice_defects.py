@@ -13,6 +13,8 @@ from .test_humidity_light import _humidity
 from .test_pet_bed import TICK, _at, _evaluate, _home
 
 ROOMS = ("home", "kitchen")
+# Midday in the tests' time zone: only by day is a flight cut short.
+DAY = NOON + 8 * 3600
 
 
 # -- A flight from damp or dry air ends when the discomfort does -----------------------
@@ -22,6 +24,7 @@ def _dry_home(hass, monkeypatch, humidity=12.0, furniture=()):
     runtime = _runtime(
         hass, rooms=ROOMS, furniture=list(furniture), residents=[_person("a", RUNNER)]
     )
+    runtime.apartment.residents["a"].needs_updated_at = DAY
     _lit(monkeypatch, runtime, ROOMS)
     _readings(monkeypatch, runtime, {"home": 21.0, "kitchen": 21.0})
     values = {"home": humidity, "kitchen": 50.0}
@@ -39,7 +42,7 @@ def _until_relieved(runtime, now):
     member = runtime.apartment.residents["a"]
     while member.discomfort.get("dry", {}).get("active"):
         now += TICK
-        assert now < NOON + 1800
+        assert now < DAY + 1800
         _tick(runtime, now)
     return now
 
@@ -47,9 +50,9 @@ def _until_relieved(runtime, now):
 def test_a_flight_from_dry_air_ends_when_the_discomfort_does(hass, monkeypatch):
     runtime, _ = _dry_home(hass, monkeypatch)
     member = runtime.apartment.residents["a"]
-    assert _tick(runtime, NOON)["current_room_id"] == "kitchen"
+    assert _tick(runtime, DAY)["current_room_id"] == "kitchen"
     assert member.refuge
-    now = _until_relieved(runtime, NOON)
+    now = _until_relieved(runtime, DAY)
     # The room that was left is as dry as before: nobody waits there for three hours.
     _tick(runtime, now + TICK)
     assert member.refuge is None
@@ -58,8 +61,8 @@ def test_a_flight_from_dry_air_ends_when_the_discomfort_does(hass, monkeypatch):
 def test_the_same_air_is_not_fled_again_for_three_hours(hass, monkeypatch):
     runtime, _ = _dry_home(hass, monkeypatch)
     member = runtime.apartment.residents["a"]
-    _tick(runtime, NOON)
-    now = _until_relieved(runtime, NOON) + TICK
+    _tick(runtime, DAY)
+    now = _until_relieved(runtime, DAY) + TICK
     _tick(runtime, now)
     ended = now
     felt = 0
@@ -82,11 +85,11 @@ def test_every_look_at_the_tick_relief_comes_shows_the_same_scene(hass, monkeypa
     """The end waits for the next tick: a second plan or a read sees no other room."""
     runtime, _ = _dry_home(hass, monkeypatch)
     member = runtime.apartment.residents["a"]
-    _tick(runtime, NOON)
-    now = NOON
+    _tick(runtime, DAY)
+    now = DAY
     while member.refuge:
         now += TICK
-        assert now < NOON + 1800
+        assert now < DAY + 1800
         planned = _tick(runtime, now)
         state = (dict(member.refuge or {}), member.refuge_rest)
         [read] = runtime._evaluate_residents(now, set(ROOMS), update_plan=False)
@@ -133,26 +136,97 @@ def test_a_pet_stays_in_its_bed_when_the_flight_ends(hass, monkeypatch, hour, hu
         seen.append((view["current_room_id"], view["furniture_kind"]))
         held.append(bool(member.refuge))
     lay = seen.index(("kitchen", "pet_bed"))
-    # Down while still away, and there through the end of the flight and after it.
-    assert held[lay] and not held[-1]
+    # Down while still away, and there afterwards: a sleeper is not sent back early.
+    assert held[lay]
     assert set(seen[lay:]) == {("kitchen", "pet_bed")}, seen
 
 
-def test_a_sleeper_keeps_the_refuge_bed_when_the_flight_ends(hass, monkeypatch):
+def test_a_sleeper_is_not_sent_back_early(hass, monkeypatch):
     bed = Furniture("bed", "kitchen", "bed", 50, 50)
     runtime, _ = _dry_home(hass, monkeypatch, furniture=[bed])
     member = runtime.apartment.residents["a"]
     member.energy = 10
-    assert _tick(runtime, NOON)["furniture_id"] == "bed"
-    now = NOON
-    while member.refuge:
+    assert _tick(runtime, DAY)["furniture_id"] == "bed"
+    now = DAY
+    while now < DAY + 1800:
         now += TICK
         view = _tick(runtime, now)
         assert (view["furniture_id"], view["current_room_id"]) == ("bed", "kitchen")
-        assert now < NOON + 1800
-    for _ in range(3):
-        now += TICK
-        assert _tick(runtime, now)["furniture_id"] == "bed"
+        assert member.refuge
+        assert "eased" not in view["refuge"]
+    assert not member.discomfort.get("dry", {}).get("active")
+
+
+def _watched(hass, monkeypatch, rooms, humidity, member, start):
+    """A home run tick by tick; each tick gives the plan and a read of the same tick."""
+    runtime = _home(hass, [member], rooms, start)
+    _lit(monkeypatch, runtime, tuple(rooms))
+    _readings(monkeypatch, runtime, dict.fromkeys(rooms, 22.0))
+    _humidity(monkeypatch, runtime, humidity)
+    plans = []
+    evaluate = runtime._evaluate_residents
+
+    def recording(now, lit, *, update_plan, **kwargs):
+        views = evaluate(now, lit, update_plan=update_plan, **kwargs)
+        if update_plan:
+            plans.append(dict(views[0]))
+        return views
+
+    monkeypatch.setattr(runtime, "_evaluate_residents", recording)
+
+    def tick(now):
+        plans.clear()
+        runtime._advance_world(now)
+        [read] = runtime._evaluate_residents(now, set(rooms), update_plan=False)
+        return plans[-1], read
+
+    return tick
+
+
+@pytest.mark.parametrize("kind", ["person_casual", "mori"])
+@pytest.mark.parametrize("humidity", [22.0, 26.0])
+def test_a_bed_in_a_dry_room_still_gives_a_night(hass, monkeypatch, kind, humidity):
+    start = _at(22)
+    member = ResidentMember("a", "a", kind, "home", energy=60, hunger=95, fun=80)
+    tick = _watched(
+        hass,
+        monkeypatch,
+        {"home": ("chair",), "kitchen": ("bed",)},
+        {"home": 45.0, "kitchen": humidity},
+        member,
+        start,
+    )
+    asleep = []
+    for n in range(8 * 3600 // TICK):
+        _, read = tick(start + n * TICK)
+        if n * TICK >= 3600:
+            asleep.append(read["activity"] in ("sleep", "nap"))
+    assert sum(asleep) >= 0.85 * len(asleep)
+
+
+def test_the_plan_and_a_read_agree_when_a_flight_ends(hass, monkeypatch):
+    """Also when what was taken up in the room fled to must be let go."""
+    start = _at(10)
+    member = ResidentMember(
+        "a", "a", "person_casual", "home", personality="calm", energy=85, hunger=95
+    )
+    tick = _watched(
+        hass,
+        monkeypatch,
+        {"home": ("sofa",), "kitchen": ("computer",), "third": ("plant",)},
+        {"home": 45.0, "kitchen": 50.0, "third": 16.0},
+        member,
+        start,
+    )
+    ended = 0
+    for n in range(250):
+        was = bool(member.refuge)
+        planned, read = tick(start + n * TICK)
+        if was and not member.refuge:
+            ended += 1
+            for key in ("current_room_id", "activity", "furniture_id"):
+                assert read[key] == planned[key], (key, n)
+    assert ended
 
 
 @pytest.mark.parametrize("axis", ["cold", "hot"])

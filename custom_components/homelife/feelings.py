@@ -638,7 +638,9 @@ def apply_temperature(member, reading: ReadingLike | None, now: float) -> bool:
     return apply_pressures(member, pressures, now) or flipped
 
 
-def apply_humidity(member, reading: ReadingLike | None, now: float) -> bool:
+def apply_humidity(
+    member, reading: ReadingLike | None, now: float, *, ends_flight: bool = True
+) -> bool:
     """Feel the room's humidity; being dry ends feeling humid at once, and vice versa."""
     pressures = humidity_pressures(reading, member.preferences, member.traits)
     flipped = _pop_opposite_axis(
@@ -650,6 +652,7 @@ def apply_humidity(member, reading: ReadingLike | None, now: float) -> bool:
         hold
         and hold["axis"] in HUMIDITY_AXES
         and not member.discomfort.get(hold["axis"], {}).get("active")
+        and ends_flight
     ):
         hold.setdefault("eased", now)
     return flipped
