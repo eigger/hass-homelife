@@ -355,6 +355,8 @@ def complete(home, member, now):
     return home.works[goal.id]
 
 
+# Start at night so Mori has no daytime project before the first assertion.
+@pytest.mark.freeze_time("2026-01-15 11:00:00+00:00")
 async def test_display_commands_and_reload(hass, entry, hass_ws_client):
     from .helpers import _command, _room
 
