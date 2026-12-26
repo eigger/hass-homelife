@@ -500,9 +500,29 @@ def test_the_last_two_are_passed_over_while_a_third_is_left():
         for n in range(100)
     }
     assert not picked & {"computer", "play"}
-    # With only two things to do, neither is passed over.
-    two = replace(home, spots=(Spot("sofa", "sofa", "home"),))
-    assert choose(_who(), two, None, {"sit": NOW, "sweep": NOW}, NOW).choice.activity
+
+
+@pytest.mark.parametrize(
+    ("furniture", "offered", "expected"),
+    [
+        # One kind: it is taken up again, however recent.
+        ((), {"sweep"}, {"sweep"}),
+        # Two kinds: neither is passed over.
+        (("sofa",), {"sit", "sweep"}, {"sit", "sweep"}),
+        # Three: only the one that was not among the last two.
+        (("sofa", "computer"), {"sit", "computer", "sweep"}, {"sweep"}),
+    ],
+)
+def test_the_last_two_need_a_third(furniture, offered, expected):
+    home = _home(
+        spots=tuple(s for s in SPOTS if s.id in furniture), windows=frozenset()
+    )
+    assert _activities(_who(), home) == offered
+    done = {"sit": NOW - 4 * 3600, "computer": NOW - 5 * 3600}
+    done["sweep"] = NOW - (4 if "computer" not in offered else 6) * 3600
+    picks = [choose(_who(), home, None, done, NOW + n * 600).choice for n in range(200)]
+    assert not any(p.fallback for p in picks)
+    assert {p.activity for p in picks} == expected
 
 
 # --- keeping on ---------------------------------------------------------------------
