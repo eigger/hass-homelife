@@ -10,14 +10,11 @@ from statistics import mean, median
 
 from .day_sim import RESIDENTS, run_day
 
-GROUPS = {
-    "people": ("anna", "ben"),
-    "mori": ("mori",),
-    "robot": ("robot",),
-    "cat": ("cat",),
-}
+# Every yardstick is measured resident by resident (§5): two people who lean on
+# different things would hide each other in a sum.
+PEOPLE_AND_MORI = ("anna", "ben", "mori")
 # Who sleeps through the night (a cat does not).
-NIGHT_SLEEPERS = ("people", "mori", "robot")
+NIGHT_SLEEPERS = (*PEOPLE_AND_MORI, "robot")
 
 
 def _evening_lamps(hour):
@@ -95,12 +92,8 @@ def spells(line):
     ]
 
 
-def _lines(runs, group):
-    return [run[who] for run in runs for who in GROUPS[group]]
-
-
 def measure(runs):
-    """Yardstick name -> group -> value, over every run of one home."""
+    """Yardstick name -> resident -> value, over every run of one home."""
     found = {
         name: {}
         for name in (
@@ -111,14 +104,16 @@ def measure(runs):
             "switches_per_hour",
             "back_and_forth",
             "night_asleep",
+            "naps_while_rested",
+            "apart_between_days",
         )
     }
-    for group in GROUPS:
-        lines = _lines(runs, group)
+    for who in RESIDENTS:
+        lines = [run[who] for run in runs]
         part = shares(lines)
-        found["top_activity"][group] = max(part.values())
-        found["sweep"][group] = part.get("sweep", 0)
-        found["filler"][group] = sum(
+        found["top_activity"][who] = max(part.values())
+        found["sweep"][who] = part.get("sweep", 0)
+        found["filler"][who] = sum(
             part.get(k, 0) for k in ("sweep", "rest(-)", "play(-)")
         )
         each = [spells(line) for line in lines]
@@ -128,40 +123,33 @@ def measure(runs):
             for what, _, minutes in line
             if what in ("sit", "computer")
         ]
-        found["sit_computer_minutes"][group] = median(lengths) if lengths else 0.0
+        found["sit_computer_minutes"][who] = median(lengths) if lengths else 0.0
         awake = sum(not s.asleep for line in lines for s in line) * 55 / 3600
-        found["switches_per_hour"][group] = sum(map(len, each)) / awake
+        found["switches_per_hour"][who] = sum(map(len, each)) / awake
         # A, B, A, B: two activities taking turns.
         abab = sum(
             line[i - 2][0] == line[i][0] and line[i - 1][0] == line[i - 3][0]
             for line in each
             for i in range(3, len(line))
         )
-        found["back_and_forth"][group] = 100 * abab / sum(map(len, each))
-        if group in NIGHT_SLEEPERS:
+        found["back_and_forth"][who] = 100 * abab / sum(map(len, each))
+        if who in NIGHT_SLEEPERS:
             night = [s for line in lines for s in line if s.hour >= 23 or s.hour < 6]
             if night:
-                found["night_asleep"][group] = 100 * mean(s.asleep for s in night)
-    return found
-
-
-def naps_while_rested(runs):
-    """Daytime sleeps begun with energy of 85 or more, per resident and day."""
-    begun = sum(
-        now.asleep and not before.asleep and 9 <= now.hour < 18 and before.energy >= 85
-        for run in runs
-        for line in run.values()
-        for before, now in pairwise(line)
-    )
-    return begun / (len(runs) * len(RESIDENTS) * DAYS)
-
-
-def differences(runs):
-    """How unlike two people of one home are, and one resident's two days."""
-    between = mean(apart(shares([run["anna"]]), shares([run["ben"]])) for run in runs)
-    days = []
-    for run in runs:
-        for who in ("anna", "ben", "mori"):
+                found["night_asleep"][who] = 100 * mean(s.asleep for s in night)
+        # Daytime sleeps (charging too) begun with energy of 85 or more, per day.
+        begun = sum(
+            now.asleep
+            and not before.asleep
+            and 9 <= now.hour < 18
+            and before.energy >= 85
+            for line in lines
+            for before, now in pairwise(line)
+        )
+        found["naps_while_rested"][who] = begun / (len(runs) * DAYS)
+    for who in PEOPLE_AND_MORI:
+        days = []
+        for run in runs:
             line = run[who]
             first = line[0].at
             split = [
@@ -169,18 +157,28 @@ def differences(runs):
                 for i in range(DAYS)
             ]
             days += [apart(a, b) for a, b in pairwise(split)]
-    return between, mean(days)
+        found["apart_between_days"][who] = mean(days)
+    return found
 
 
-def taken_by_one(before, after):
+def apart_between_people(runs):
+    """How unlike the two people of one home are."""
+    return mean(apart(shares([run["anna"]]), shares([run["ben"]])) for run in runs)
+
+
+def uses(runs, kinds):
+    """How many ticks anybody spent on furniture of these kinds."""
+    return sum(
+        s.furniture_kind in kinds for run in runs for line in run.values() for s in line
+    )
+
+
+def taken_by_one(before, after, who):
     """Of the time a missing furniture frees, the percent one activity takes.
 
-    ``None`` when too little moved to say.
+    ``None`` when too little of this resident's time moved to say.
     """
-    a, b = (
-        shares([run[who] for run in runs for who in ("anna", "ben", "mori")])
-        for runs in (before, after)
-    )
+    a, b = (shares([run[who] for run in runs]) for runs in (before, after))
     gains = [b.get(k, 0) - a.get(k, 0) for k in a.keys() | b.keys()]
     moved = sum(g for g in gains if g > 0)
     return 100 * max(gains) / moved if moved >= MOVED_AT_LEAST else None

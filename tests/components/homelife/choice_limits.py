@@ -23,66 +23,106 @@ TARGETS = {
     "taken_by_one": ("max", 50),
 }
 
-# scene -> name -> group (or None) -> the worst value allowed for now.
+# scene -> name -> resident (or None) -> the worst value allowed for now.
 LIMITS = {
     "comfort": {
-        "top_activity": {"cat": 54},
-        "sweep": {"people": 14, "mori": 15, "robot": 15},
-        "filler": {"people": 16, "mori": 17, "robot": 19, "cat": 13},
+        "top_activity": {"ben": 45, "cat": 54},
+        "sweep": {"anna": 13, "ben": 15, "mori": 14, "robot": 15},
+        "filler": {"anna": 14, "ben": 16, "mori": 17, "cat": 13, "robot": 19},
         "sit_computer_minutes": {
-            "people": 1.7,
+            "anna": 1.7,
+            "ben": 1.7,
             "mori": 0.85,
-            "robot": 0.85,
             "cat": 2.7,
+            "robot": 0.85,
         },
-        "switches_per_hour": {"people": 40, "mori": 49, "robot": 50, "cat": 40},
-        "back_and_forth": {"people": 10, "cat": 14},
-        "apart_between_people": {None: 9},
-        "apart_between_days": {None: 4.5},
+        "switches_per_hour": {
+            "anna": 39,
+            "ben": 42,
+            "mori": 49,
+            "cat": 39,
+            "robot": 49,
+        },
+        "back_and_forth": {"anna": 11, "cat": 18},
+        "apart_between_days": {"anna": 4.0, "ben": 3.5, "mori": 4.0},
     },
     "dry": {
-        "top_activity": {"people": 43, "mori": 42, "cat": 56},
-        "sweep": {"people": 43, "mori": 13, "robot": 14},
-        "filler": {"people": 46, "mori": 15, "robot": 19, "cat": 13},
+        "top_activity": {"anna": 76, "mori": 42, "cat": 55},
+        "sweep": {"anna": 76, "ben": 13, "mori": 13, "robot": 14},
+        "filler": {"anna": 81, "ben": 14, "mori": 15, "cat": 13, "robot": 18},
         "sit_computer_minutes": {
-            "people": 1.7,
+            "anna": 1.7,
+            "ben": 1.7,
             "mori": 1.7,
-            "robot": 0.85,
             "cat": 2.7,
+            "robot": 0.85,
         },
-        "switches_per_hour": {"people": 32, "mori": 42, "robot": 51, "cat": 40},
-        "back_and_forth": {"people": 27, "cat": 14},
-        "apart_between_days": {None: 6.5},
+        "switches_per_hour": {
+            "anna": 24,
+            "ben": 39,
+            "mori": 42,
+            "cat": 39,
+            "robot": 51,
+        },
+        "back_and_forth": {"anna": 58, "cat": 17},
+        "apart_between_days": {"anna": 9.0, "ben": 4.0, "mori": 7.0},
     },
     "evening": {
-        "top_activity": {"cat": 57},
-        "sweep": {"people": 14, "mori": 17, "robot": 13},
-        "filler": {"people": 17, "mori": 19, "robot": 17},
+        "top_activity": {"ben": 44, "cat": 57},
+        "sweep": {"anna": 13, "ben": 15, "mori": 16, "robot": 12},
+        "filler": {"anna": 16, "ben": 17, "mori": 18, "robot": 17},
         "sit_computer_minutes": {
-            "people": 1.7,
+            "anna": 1.7,
+            "ben": 1.7,
             "mori": 0.85,
-            "robot": 0.85,
             "cat": 2.7,
+            "robot": 0.85,
         },
-        "switches_per_hour": {"people": 41, "mori": 51, "robot": 52, "cat": 42},
-        "back_and_forth": {"people": 10, "cat": 15},
-        "naps_while_rested": {None: 24},
-        "apart_between_people": {None: 9},
-        "apart_between_days": {None: 4.5},
+        "switches_per_hour": {
+            "anna": 39,
+            "ben": 42,
+            "mori": 50,
+            "cat": 42,
+            "robot": 52,
+        },
+        "back_and_forth": {"anna": 11, "cat": 17},
+        "naps_while_rested": {"mori": 54, "robot": 63},
+        "apart_between_days": {"anna": 4.0, "ben": 4.0, "mori": 5.0},
     },
-    # The comfortable home without one of its furniture (choice_metrics.DROPS).
+    # The comfortable home without one of its furniture (choice_metrics.DROPS);
+    # the keys are "furniture:resident".
     "dropped": {
-        "taken_by_one": {"computer": 63, "rug": 83, "sofa": 90},
+        "taken_by_one": {
+            "computer:anna": 75,
+            "computer:ben": 80,
+            "computer:mori": 66,
+            "rug:anna": 74,
+            "rug:ben": 92,
+            "rug:mori": 92,
+            "sofa:ben": 74,
+            "sofa:mori": 100,
+        },
     },
 }
 
 
 def check(scene, name, group, value):
-    """What is wrong with one measured value, or ``None``."""
+    """What is wrong with one measured value, or ``None``.
+
+    A limit left on a value that meets its target is wrong too: it would let the
+    value slip back.
+    """
     way, target = TARGETS[name]
-    bound = LIMITS.get(scene, {}).get(name, {}).get(group, target)
-    if value <= bound if way == "max" else value >= bound:
-        return None
+    limits = LIMITS.get(scene, {}).get(name, {})
+    bound = limits.get(group, target)
     who = f" ({group})" if group else ""
-    side = "over" if way == "max" else "under"
-    return f"{scene}: {name}{who} is {value:.2f}, {side} {bound}"
+    found = f"{scene}: {name}{who} is {value:.2f}"
+
+    def within(edge):
+        return value <= edge if way == "max" else value >= edge
+
+    if not within(bound):
+        return f"{found}, {'over' if way == 'max' else 'under'} {bound}"
+    if group in limits and within(target):
+        return f"{found}, on target {target}: delete its limit"
+    return None
