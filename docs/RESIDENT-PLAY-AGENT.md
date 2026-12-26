@@ -24,6 +24,17 @@
 
 **세션을 열 수 없을 때** — 앱이 자동으로 이어진 턴에서 새 세션 시작을 거부하면 시작 카드를 남긴다. 대기용 세션을 미리 열거나 끝난 구현 세션에 다음 작업을 맡기지 않는다. 구현 세션의 결과는 마지막 메시지로만 보고한다.
 
+<a id="choice"></a>
+
+**CHOICE 작업에 쓰기** — [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) CHOICE-00~04도 이 문서의 역할과 절차를 그대로 따른다. PR마다 새 Sonnet 구현 세션, 회차마다 새 Opus 리뷰를 쓰고, 두 판정이 통과이며 필수 CI가 성공하면 묻지 않고 squash 머지한다. 아래 두 요청문은 다음만 바꿔 쓴다.
+
+| 요청문의 글 | CHOICE에서 쓸 글 |
+|---|---|
+| `docs/RESIDENT-PLAY-DESIGN.md의 §1` | `docs/RESIDENT-CHOICE-DESIGN.md의 §2`(공통 원칙) |
+| 다른 PLAY 작업 | 다른 CHOICE·PLAY 작업 |
+
+`docs/RESIDENT-PLAY-AGENT.md`는 바꾸지 않는다. 진행 상황은 [행동 선택 설계의 §8](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 새 동작이 없는 작업은 동작 판정에 그 이유를 적되, CHOICE-02는 길어진 행동의 동작을 반드시 확인한다.
+
 <a id="build-prompt"></a>
 
 ## 2. 구현 세션에 보낼 요청문
