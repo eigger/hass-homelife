@@ -13,7 +13,6 @@ from custom_components.homelife.choice import (
     Choice,
     Chooser,
     Home,
-    Offer,
     Spot,
     blocked,
     candidates,
@@ -208,47 +207,6 @@ def test_sweeping_is_not_what_is_left_when_there_is_nothing_else():
     assert choose(_who(), home, None, done, NOW + 197 * TICK).choice.activity == "sweep"
 
 
-# --- chores in other rooms ----------------------------------------------------------
-
-LAUNDRY = Offer("laundry", "washer", "util")
-
-
-def test_a_due_chore_elsewhere_is_taken_up():
-    home = _home(offers=(LAUNDRY,))
-    pick = choose(_who(), home, None, {}, NOW)
-    assert (pick.choice.activity, pick.choice.room_id) == ("laundry", "util")
-    assert pick.choice.chore
-    assert pick.choice.ends == NOW + 2 * TICK
-    # Offered still while it is under way: carried on. Gone from the offers: dropped.
-    second = choose(_who(), home, pick.choice, {}, NOW + TICK)
-    assert second.kept
-    assert second.choice.activity == "laundry"
-    gone = choose(_who(), _home(), pick.choice, {}, NOW + TICK)
-    assert not gone.kept
-    assert gone.choice.activity != "laundry"
-
-
-@pytest.mark.parametrize(
-    ("changes", "home_changes", "reason"),
-    [
-        ({"chores_ok": False}, {}, "unwell"),
-        ({}, {"avoid": frozenset(("util",))}, "uncomfortable"),
-        ({}, {"full": frozenset(("washer",))}, "taken"),
-        ({}, {"closed": frozenset(("washer",))}, "closed"),
-        ({"kind": "cat"}, {}, "not_able"),
-        ({}, {"offers": ()}, "not_due"),
-    ],
-)
-def test_a_chore_begins_only_where_it_could_go_on(changes, home_changes, reason):
-    """One rule for both: otherwise a chore is begun and dropped a tick later."""
-    who, home = _who(), _home(offers=(LAUNDRY,))
-    under_way = choose(who, home, None, {}, NOW).choice
-    who = replace(who, **changes)
-    home = replace(home, **home_changes)
-    assert blocked(under_way, who, home) == reason
-    assert "laundry" not in _activities(who, home)
-
-
 def test_a_choice_is_dropped_when_its_furniture_goes():
     taken = choose(_who(), _home(), None, {}, NOW).choice
     assert taken.furniture_id
@@ -258,26 +216,104 @@ def test_a_choice_is_dropped_when_its_furniture_goes():
     assert blocked(taken, _who(), _home(rooms=frozenset())) == "no_room"
 
 
-SCRATCH = Offer("play", "post", "home", chore=False)
+BLANKET = Spot("blanket", "electric_blanket", "home")
 
 
-def test_what_else_is_due_is_open_to_pets_and_the_unwell():
-    """A cat's post, a hobby: not a chore."""
-    home = _home(offers=(SCRATCH,))
-    cat = _who("cat", chores_ok=False)
-    [found] = [c for c in candidates(cat, home) if c.furniture_id == "post"]
-    # Its schedule says how often: what was just done does not put it off.
-    fresh = score(found, cat, {"play": NOW}, NOW)
-    assert (fresh.base, fresh.need, fresh.recent, fresh.taste) == (1.5, 1, 1, 1)
-    under_way = choose(cat, home, None, {"play": NOW}, NOW).choice
-    assert (under_way.furniture_id, under_way.offered) == ("post", True)
-    assert choose(cat, home, under_way, {}, NOW + TICK).kept
-    assert blocked(under_way, cat, _home()) == "not_due"
-    # A restful hobby is not the rest of somebody tired, nor is a due sweep put off.
-    tidy = _home(offers=(Offer("rest", "box", "home", chore=False),))
-    assert "box" in {c.furniture_id for c in candidates(_who(energy=100), tidy)}
-    due = _home(offers=(Offer("sweep", None, "util"),))
-    assert choose(_who(), due, None, {"sweep": NOW}, NOW).choice.room_id == "util"
+def _under_way(activity, furniture=None, kind=None, room="home"):
+    return Choice(activity, room, furniture, kind, NOW, NOW + 20 * TICK, NOW)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "who", "home", "reason"),
+    [
+        (_under_way("nap", "bed", "bed", "bed"), {"energy": 65}, {}, "not_tired"),
+        (_under_way("rest"), {"energy": 65}, {}, "not_tired"),
+        (
+            _under_way("nap", "sofa", "sofa"),
+            {"energy": 40},
+            {"in_use": frozenset(("sofa",))},
+            "taken",
+        ),
+        (
+            _under_way("nap", "bed", "bed", "bed"),
+            {"energy": 40},
+            {"full": frozenset(("bed",))},
+            "taken",
+        ),
+        (
+            _under_way("nap", "blanket", "electric_blanket"),
+            {"kind": "cat", "energy": 40},
+            {"spots": (BLANKET,)},
+            "closed",
+        ),
+        (
+            _under_way("nap", "armchair", "armchair"),
+            {"kind": "mori", "energy": 40},
+            {},
+            "not_able",
+        ),
+        (
+            _under_way("read", "desk", "desk", "bed"),
+            {},
+            {"readable": frozenset()},
+            "dark",
+        ),
+        (_under_way("window"), {}, {"windows": frozenset()}, "no_window"),
+        (
+            _under_way("sit", "sofa", "sofa"),
+            {},
+            {"full": frozenset(("sofa",))},
+            "taken",
+        ),
+        (
+            _under_way("sit", "sofa", "sofa"),
+            {},
+            {"closed": frozenset(("sofa",))},
+            "closed",
+        ),
+        (
+            _under_way("sit", "sofa", "sofa"),
+            {},
+            {"avoid": frozenset(("home",))},
+            "uncomfortable",
+        ),
+        (
+            _under_way("computer", "computer", "computer"),
+            {"kind": "cat"},
+            {},
+            "not_able",
+        ),
+    ],
+)
+def test_what_could_not_be_begun_is_not_carried_on(chosen, who, home, reason):
+    """One rule for both: otherwise something is begun and dropped a tick later."""
+    who, home = _who(**who), _home(**home)
+    assert blocked(chosen, who, home) == reason
+    assert not choose(who, home, chosen, {}, NOW + TICK).kept
+
+
+@pytest.mark.parametrize(
+    ("kind", "furniture"), [("person_casual", "bed"), ("cat", "pet_bed")]
+)
+def test_a_nap_is_slept_to_its_end(kind, furniture):
+    """Still tired, it is neither cut short nor drawn out."""
+    who = _who(kind, energy=40)
+    pick = next(
+        pick
+        for n in range(500)
+        if (pick := choose(who, _home(), None, {}, NOW + n * 600)).choice.activity
+        == "nap"
+    )
+    nap = pick.choice
+    assert nap.furniture_id == furniture
+    assert 10 * 60 <= nap.ends - nap.started <= 25 * 60
+    at = nap.started
+    while at + TICK < nap.ends:
+        at += TICK
+        again = choose(who, _home(), nap, {}, at)
+        assert again.kept
+        nap = again.choice
+    assert not choose(who, _home(), nap, {}, at + TICK).kept
 
 
 # --- the score ------------------------------------------------------------------
@@ -398,7 +434,7 @@ def test_a_clock_set_back_chooses_anew():
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_same_input_gives_the_same_answer_and_changes_nothing(kind):
-    who, home = _who(kind, energy=40), _home(offers=(LAUNDRY,))
+    who, home = _who(kind, energy=40), _home()
     shuffled = replace(home, spots=tuple(reversed(home.spots)))
     done = {"sit": NOW - 100, "play": NOW - 200}
     before = dict(done)
