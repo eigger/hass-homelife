@@ -405,26 +405,26 @@ def test_the_end_of_a_refuge_does_not_break_the_event(hass, event, why, step):
     """The hold runs out, or the room that was left gets better, on the way."""
     runtime = apart(hass, event)
     now = at(event)
-    # A flight from the cold: one from dry air ends with the discomfort.
-    got_away(runtime, "a", now, {"bedroom": 10, "living": 23}, "cold")
+    got_away(runtime, "a", now, {"bedroom": 21, "living": 50})
     if why == "time":
         runtime.apartment.residents["a"].refuge["at"] = (
             now + step * TICK - feelings.REFUGE_HOLD - 1
         )
     for n in range(len(event.STEPS)):
         if why == "cleared" and n == step:
-            better = dict.fromkeys(("bedroom", "living"), Reading(23, "real", 0, True))
-            runtime._room_temperature_readings = lambda _, found=better: found
+            better = dict.fromkeys(("bedroom", "living"), Reading(50, "real", 0, True))
+            runtime._room_humidity_readings = lambda _, found=better: found
         assert len(steps(planned_and_read(runtime, now + n * TICK))) == 2
     assert events(runtime)
     assert runtime.apartment.residents["a"].refuge is None
 
 
-@pytest.mark.parametrize(("axis", "left"), [("cold", 10), ("hot", 34)])
-def test_who_got_away_is_not_called_back(hass, axis, left):
+# At 31 % the room is not bad enough to drive anybody out, nor good enough to return to.
+@pytest.mark.parametrize("left", [21, 31])
+def test_who_got_away_is_not_called_back(hass, left):
     """The tree stands in the room that was left: they stay where they are."""
     runtime = _home(hass, friends(), {"bedroom": (TRIM.MAT,), "living": ("sofa",)})
-    got_away(runtime, "a", at(), {"bedroom": left, "living": 23}, axis)
+    got_away(runtime, "a", at(), {"bedroom": left, "living": 50})
     for n in range(len(TRIM.STEPS)):
         views = planned_and_read(runtime, at() + n * TICK)
         assert views["a"]["current_room_id"] == "living"

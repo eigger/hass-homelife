@@ -39,13 +39,13 @@ async def test_each_home_is_the_home_it_is_meant_to_be(monkeypatch):
     seen = {}
     for scene in choice_metrics.SCENES:
         runs = await choice_metrics.simulate(monkeypatch, scene)
-        day = [s for run in runs for s in run["anna"] if 9 <= s.hour < 18]
+        steps = [s for run in runs for s in run["anna"]]
         seen[scene] = (
-            sum(choice_metrics.label(s) == "rest(-)" for s in day),
-            sum(s.activity == "read" for s in day),
+            sum(s.room_id == "home" for s in steps),
+            sum(s.activity == "read" for s in steps if 9 <= s.hour < 18),
         )
-    # Only the damp keeps sitting it out on the floor; only unlit days stop reading.
-    assert seen["dry"][0] > 3 * seen["comfort"][0]
+    # The dry living room is avoided; only unlit days stop the reading.
+    assert seen["dry"][0] < seen["comfort"][0] / 2
     assert seen["evening"][1] == 0 < seen["comfort"][1]
 
 

@@ -1731,7 +1731,6 @@ class SnapshotMixin(YardMixin):
         # Sent as a short public view, only while it can be shown.
         view.pop("sleep_dream", None)
         view.pop("outing", None)
-        view.pop("refuge_rest", None)
         if project := creativity.project_view(member):
             view["project"] = project
         view["relationship"] = {
@@ -2996,8 +2995,9 @@ class SnapshotMixin(YardMixin):
                 return 0, None, key
             return None
 
-        def base_room(res) -> str:
-            """Where a resident is before coping moves them (reads only)."""
+        def base_room(res) -> tuple[str, bool]:
+            """Where a resident is before coping moves them, and whether a held
+            refuge has just ended (the caller clears it; this reads only)."""
             res_pinned = self._onboarding_pinned(res)
             res_reaction = (
                 res.reaction
@@ -3005,63 +3005,23 @@ class SnapshotMixin(YardMixin):
                 else None
             )
             if res_pinned and ROOM_ID in self.apartment.spaces:
-                return ROOM_ID
+                return ROOM_ID, False
             if res_reaction and res_reaction.get("room_id") in self.apartment.spaces:
-                return res_reaction["room_id"]
+                return res_reaction["room_id"], False
             room_id = resident_room(res, space_ids, now)
             if res_pinned or res_reaction is not None:
-                return room_id
+                return room_id, False
             if not res.refuge and (held := self._air_refuge(res, air_readings, now)):
-                return held
-            # A held flight is followed as stored; only the plan ends it (below).
-            refuge = res.refuge["room_id"] if res.refuge else feelings.refuge_room(res)
-            return refuge if refuge in self.apartment.spaces else room_id
-
-        # Whether a flight is over is decided here and nowhere else: once a tick for
-        # each resident, from what the last tick left, before anyone is placed. A
-        # second plan or a read of the tick follows what was decided.
-        flights = getattr(self, "_flights", None)
-        if flights is None:
-            flights = self._flights = {}  # resident -> (tick judged, ended then)
-        tick = int(now // MOVEMENT_SECONDS)
-        for who, res in present.items() if update_plan else ():
-            judged, ended = flights.get(who, (None, False))
-            gone = bool(res.refuge) and res.refuge["room_id"] not in (
-                self.apartment.spaces
-            )
-            if judged == tick and not gone:
-                continue
-            flights[who] = (tick, False)
-            if (
-                not res.refuge
-                or self._onboarding_pinned(res)
-                or (res.reaction and now < res.reaction.get("until", 0))
-            ):
-                continue
-            end = (
-                "over"
-                if gone
-                else feelings.flight_end(
-                    res,
-                    temp_readings,
-                    lit_rooms,
-                    now,
-                    humidity_readings,
-                    night=not 7 <= local_hour(now) < 22,
+                return held, False
+            if res.refuge:
+                refuge = feelings.sticky_refuge(
+                    res, temp_readings, lit_rooms, now, humidity_readings
                 )
-            )
-            if end is None:
-                continue
-            # The room that was left is not an order any more, or the resident
-            # would be sent back there every tick.
-            held = res.discomfort.get(res.refuge["axis"])
-            if held:
-                held["refuge"] = None
-            if end == "relieved":
-                res.refuge_rest = now + feelings.REFUGE_REST
-            res.refuge = None
-            flights[who] = (tick, True)
-            self._world_dirty = True
+            else:
+                refuge = feelings.refuge_room(res)
+            if refuge in self.apartment.spaces:
+                return refuge, False
+            return room_id, bool(res.refuge)
 
         error_helpers: dict[str, str | None] = {}
 
@@ -3086,7 +3046,7 @@ class SnapshotMixin(YardMixin):
                         and res.hunger >= 30
                         and res.fun >= 20
                         and res.id not in gone
-                        and base_room(res) == room_id
+                        and base_room(res)[0] == room_id
                     ),
                     default=None,
                 )
@@ -3467,8 +3427,7 @@ class SnapshotMixin(YardMixin):
             )
             if update_plan and not air_free:
                 self._air_holds.pop(member.id, None)
-            current_room_id = base_room(member)
-            refuge_ended = flights.get(member.id) == (tick, True)
+            current_room_id, refuge_ended = base_room(member)
             if member.refuge and not refuge_ended:
                 left_rooms[member.id] = member.refuge.get("origin")
             prior = turns.get(member.id)
@@ -3776,8 +3735,7 @@ class SnapshotMixin(YardMixin):
                 and not urgent_food
                 and not pinned
                 and reaction is None
-                # A hold that ends on this tick takes nobody out of bed.
-                and not (member.refuge and not refuge_ended)
+                and not member.refuge
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
                 and (run := sleeping_run(member))
@@ -3809,8 +3767,7 @@ class SnapshotMixin(YardMixin):
             if (
                 place is not None
                 and not (urgent_food and not urgent_sleep)
-                and not (wants_wash or wants_mirror or wants_toilet)
-                and not (member.refuge and not refuge_ended)
+                and not (member.refuge or wants_wash or wants_mirror or wants_toilet)
                 and (
                     urgent_sleep
                     or routine == "sleep"
@@ -3823,6 +3780,15 @@ class SnapshotMixin(YardMixin):
                 )
             ):
                 current_room_id = place.room_id
+            if refuge_ended and update_plan:
+                # The hold ended (or its room is gone): the room that was left
+                # is not an order any more, or the resident would be sent back
+                # there every tick.
+                held = member.discomfort.get(member.refuge["axis"])
+                if held:
+                    held["refuge"] = None
+                member.refuge = None
+                self._world_dirty = True
             room_items, room_windows, room_lit = self._room_context(
                 current_room_id, lit_rooms
             )
@@ -3893,7 +3859,6 @@ class SnapshotMixin(YardMixin):
                         humidity_readings,
                         now,
                         weather=weather,
-                        night=night,
                     )
                     new_refuge = member.discomfort.get(humidity_axis, {}).get("refuge")
                     if (
@@ -5417,13 +5382,7 @@ class SnapshotMixin(YardMixin):
                     and reaction is None
                     and seats.empty(place, member.id)
                 )
-                if (
-                    keeps
-                    and member.refuge
-                    # A read of the tick the hold ends on must agree with its plan.
-                    and not refuge_ended
-                    and place.room_id != current_room_id
-                ):
+                if keeps and member.refuge and place.room_id != current_room_id:
                     # They sleep in the refuge if it has somewhere to lie down.
                     spot = _sleep_spot(
                         self.apartment,
@@ -6723,12 +6682,9 @@ class SnapshotMixin(YardMixin):
         weather=None,
         *,
         heat_phase=0,
-        night=False,
     ) -> None:
         """Pick, once per episode, how this resident copes with being cold or hot."""
         entry = member.discomfort[axis]
-        # The wait after a flight is for the waking day; a night is left as it was.
-        resting = not night and feelings.rests_from_flight(member, now)
         held = now - entry.get("coping_at", 0.0) < feelings.COPING_HOLD
         if entry.get("coping") and (held or entry.get("refuge")):
             return
@@ -6779,10 +6735,8 @@ class SnapshotMixin(YardMixin):
                 if item.kind == HUMIDIFIER
             ):
                 options["dehumidifier"] = None
-            if not resting and (
-                other := feelings.better_room(
-                    "humid", room_id, readings, member.preferences
-                )
+            if other := feelings.better_room(
+                "humid", room_id, readings, member.preferences
             ):
                 options["move_drier"] = other
         else:
@@ -6795,10 +6749,8 @@ class SnapshotMixin(YardMixin):
                 if item.kind == HUMIDIFIER
             ):
                 options["humidifier"] = None
-            if not resting and (
-                other := feelings.better_room(
-                    "dry", room_id, readings, member.preferences
-                )
+            if other := feelings.better_room(
+                "dry", room_id, readings, member.preferences
             ):
                 options["move_moister"] = other
         avoid = entry.get("avoid")

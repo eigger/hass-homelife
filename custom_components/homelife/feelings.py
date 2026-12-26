@@ -105,8 +105,6 @@ JITTER = 0.2
 DEFAULT_EXPECTED_ACCEPT = 0.6
 REFUGE_HOLD = 3 * 3600.0  # the longest a resident stays away from a room that was bad
 REFUGE_MARGIN = 0.5  # the origin must be this far inside the comfortable band
-# Once a flight from damp or dry air has brought relief, the next one is this far off.
-REFUGE_REST = REFUGE_HOLD
 
 # Learning (P4): everything below is slow, bounded and deterministic.
 COPING_ALPHA = 0.2
@@ -393,13 +391,12 @@ def clean_refuge(raw: Any) -> dict[str, Any] | None:
         or room == origin
     ):
         return None
-    hold = {
+    return {
         "room_id": room,
         "origin": origin,
         "axis": axis,
         "at": clean_number(raw.get("at"), 0.0, 0.0, 1e12),
     }
-    return hold
 
 
 def clean_mood(raw: Any) -> dict[str, Any]:
@@ -883,11 +880,6 @@ def hold_refuge(member, room_id: str, origin: str, axis: str, now: float) -> Non
     member.refuge = {"room_id": room_id, "origin": origin, "axis": axis, "at": now}
 
 
-def rests_from_flight(member, now: float) -> bool:
-    """Whether it is too soon after a flight from the air to set out on another."""
-    return 0 < member.refuge_rest - now <= REFUGE_REST
-
-
 def sticky_refuge(
     member,
     readings: Mapping[str, ReadingLike],
@@ -930,34 +922,6 @@ def sticky_refuge(
         return None if comfortable else room
     # Nothing is known about the room that was left: stay for a coping hold, then try it.
     return room if now - hold["at"] < COPING_HOLD else None
-
-
-def flight_end(
-    member,
-    readings: Mapping[str, ReadingLike],
-    lit_rooms: Iterable[str],
-    now: float,
-    humidity_readings: Mapping[str, ReadingLike] | None = None,
-    *,
-    night: bool,
-) -> str | None:
-    """Why a held flight is over, or None to go on with it.
-
-    Asked once a tick, before anyone is placed, about what the last tick left behind.
-    "relieved": someone up and about by day no longer feels the damp or dry air.
-    "over": the refuge no longer holds (see ``sticky_refuge``).
-    """
-    hold = member.refuge
-    if (
-        hold["axis"] in HUMIDITY_AXES
-        and not night
-        and member.planned_activity not in ("sleep", "nap", "charge")
-        and not member.discomfort.get(hold["axis"], {}).get("active")
-    ):
-        return "relieved"
-    if sticky_refuge(member, readings, lit_rooms, now, humidity_readings) is None:
-        return "over"
-    return None
 
 
 def better_room(
