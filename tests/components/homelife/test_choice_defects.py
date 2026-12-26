@@ -50,6 +50,23 @@ def test_who_goes_to_bed_in_a_dark_room(hass, kind, hour, energy, sleeps):
     assert (view["activity"] in ("sleep", "nap", "charge")) is sleeps, view
 
 
+@pytest.mark.parametrize("lamps", ["on", "off"])
+@pytest.mark.parametrize("hour", [13, 23], ids=["day", "night"])
+@pytest.mark.parametrize("kind", ["person_casual", "cat", "robot", "mori"])
+def test_plan_and_read_agree_about_sleep(hass, kind, hour, lamps):
+    rooms = {"home": ("bed",), "x": ("sofa",)}
+    lit = set(rooms) if lamps == "on" else ()
+    for energy in (30, 66, 74, 95):
+        member = _sleeper_to_be(kind, energy)
+        runtime = _home(hass, [member], rooms, _at(hour, 1))
+        for step in range(40):
+            now = _at(hour, 1) + step * TICK
+            plan = _evaluate(runtime, now, lit=lit, update_plan=True)["a"]
+            read = _evaluate(runtime, now, lit=lit)["a"]
+            for field in ("activity", "current_room_id", "furniture_id"):
+                assert read[field] == plan[field], (energy, step, field)
+
+
 @pytest.mark.parametrize("kind", ["cat", "robot", "mori"])
 def test_a_read_names_the_sleep_the_plan_did(hass, kind):
     """A nap taken up this tick must not count as sleep already under way."""
