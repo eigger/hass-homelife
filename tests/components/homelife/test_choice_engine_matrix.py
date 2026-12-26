@@ -15,10 +15,12 @@ import pytest
 from custom_components.homelife import chores, routine
 
 from .choice_engine import (
+    CHORE_LIMITS,
     CLIMATES,
     HOUSEHOLDS,
     ROOM_PLANS,
     SCOPES,
+    TICK,
     TIMES,
     faults,
     run,
@@ -70,6 +72,7 @@ def _found(hass, monkeypatch, case):
 def test_chores_are_counted(hass, monkeypatch):
     result, found = _found(hass, monkeypatch, CHORE_HOME)
     assert result.chore_starts == {"laundry": 2, "fold_laundry": 2, "water_plant": 1}
+    assert result.chore_finishes == result.chore_starts
     assert not found
 
 
@@ -82,15 +85,27 @@ def test_a_chore_without_a_daily_limit_is_caught(hass, monkeypatch):
 def test_a_chore_dropped_after_a_tick_is_caught(hass, monkeypatch):
     monkeypatch.setattr(chores.ChoreLog, "under_way", lambda *args: None)
     monkeypatch.setattr(chores.ChoreLog, "holds", lambda *args: False)
-    _, found = _found(hass, monkeypatch, CHORE_HOME)
+    result, found = _found(hass, monkeypatch, CHORE_HOME)
     assert "cut_short" in found
+    assert result.chore_finishes != result.chore_starts
 
 
 def test_a_shuttled_sleeper_is_caught(hass, monkeypatch):
-    # Every other tick is a visit, and nobody keeps their place.
-    monkeypatch.setattr(
-        routine, "visit_index", lambda slot: slot // 2 if slot % 2 else None
-    )
+    # Utility rooms no longer receive ordinary visits. Inject the defect
+    # directly into the output instead of relying on a visit to wake a pet.
+    from custom_components.homelife.room_snapshot import SnapshotMixin
+
+    evaluate = SnapshotMixin._evaluate_all
+
+    def shuttle(self, now, lit, **kwargs):
+        views = evaluate(self, now, lit, **kwargs)
+        if int(now // TICK) % 2 == 0:
+            for view in views:
+                if view["activity"] in ("sleep", "nap"):
+                    view["current_room_id"] = "util"
+        return views
+
+    monkeypatch.setattr(SnapshotMixin, "_evaluate_all", shuttle)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert "moved_sleeper" in found
 
@@ -156,3 +171,24 @@ def test_hobbies_are_not_lost(hass, monkeypatch):
         if result.hobbies.get(kind, 0) < 0.9 * count
     }
     assert not short
+
+
+@pytest.mark.parametrize("household", ["solo", "many"])
+def test_utility_chores_without_scheduled_visits(hass, monkeypatch, household):
+    monkeypatch.setattr(routine, "visit_index", lambda slot: None)
+    case = ("comfort", "all", "utility", household, "day")
+    result, _ = _found(hass, monkeypatch, case)
+    for activity in ("laundry", "fold_laundry", "water_plant"):
+        assert 1 <= result.chore_finishes.get(activity, 0) <= CHORE_LIMITS[activity]
+        assert result.chore_starts[activity] == result.chore_finishes[activity]
+
+
+@pytest.mark.parametrize(("climate", "scope"), [("hot", "living"), ("dry", "all")])
+def test_dishes_finish_before_a_meal_or_climate_response(
+    hass, monkeypatch, climate, scope
+):
+    case = (climate, scope, "bedroom", "many", "day")
+    result, _ = _found(hass, monkeypatch, case)
+    for activity in ("load_dishwasher", "wash_dishes"):
+        assert result.chore_starts.get(activity) == result.chore_finishes.get(activity)
+    assert any(a in result.chore_finishes for a in ("load_dishwasher", "wash_dishes"))

@@ -955,3 +955,45 @@ async def test_friends_at_the_table_still_eat_their_own_meals(monkeypatch):
     for who in ("anna", "ben"):
         own = [meal for meal in _meals_of(timelines[who]) if len(meal) >= 7]
         assert 2 <= len(own) <= 4, (who, len(own))
+
+
+def test_chore_options_across_rooms_keep_the_claim_and_check_devices():
+    from custom_components.homelife.room_snapshot import _chore_options
+
+    log = ChoreLog()
+    _meals(log, 10, 100)
+    owner = _sleeper("a", energy=90)
+    counter = Furniture("c", "home", "kitchen_counter", 25, 30)
+    other = Furniture("other", "away", "kitchen_counter", 20, 30)
+    dishwasher = Furniture("d", "away", "dishwasher", 40, 30)
+    washer = Furniture("w", "away", "washer", 60, 30)
+    pot = Furniture("pot", "away", "plant", 80, 30)
+    items = [counter, other, dishwasher, washer, pot]
+
+    def options(slot, *, running=(), linked=(), taken=(), free=items):
+        held, _, due = _chore_options(
+            items,
+            free,
+            owner,
+            log,
+            slot,
+            DAY_ONE,
+            running=running,
+            real_pots=linked,
+            taken=taken,
+            washed=False,
+        )
+        return held, [item.id for item in due]
+
+    assert options(101) == (None, ["c", "d", "w", "pot"])
+    assert options(101, free=[counter, other]) == (None, ["c"])
+    assert options(101, taken={"dishes"}, linked={"pot"}) == (None, ["w"])
+    _commit(log, 101, _view("a", "laundry", "w"))
+    for slot in (101, 102):
+        assert options(slot)[0] == ("laundry", washer)
+        assert options(slot, running={"w"})[0] is None
+        assert options(slot, free=[pot])[0] is None
+    _commit(log, 102, _view("a", "laundry", "w"))
+    assert options(103) == (None, ["c", "d", "pot"])
+    _commit(log, 103, _view("a", "water_plant", "pot"))
+    assert options(104, linked={"pot"})[0] is None

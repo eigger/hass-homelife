@@ -761,3 +761,28 @@ def test_days_are_not_lopsided(kind, personality):
         for i in range(3, len(runs))
     )
     assert 100 * abab / len(runs) <= (12 if pet else 8)
+
+
+def test_robot_starts_charging_below_sixty_and_stops_at_sixty_five():
+    charger = Spot("dock", "charging_station", "util")
+    home = _home(spots=(*SPOTS, charger))
+    who = _who("robot", energy=59.99)
+    assert [c.furniture_id for c in candidates(who, home) if c.activity == "nap"] == [
+        "dock"
+    ]
+    assert "nap" not in _activities(replace(who, energy=60), home)
+    nap = Choice("nap", "util", "dock", charger.kind, NOW, NOW + 900, NOW, NOW)
+    assert choose(replace(who, energy=64.99), home, nap, {}, NOW + TICK).kept
+    assert not choose(replace(who, energy=65), home, nap, {}, NOW + TICK).kept
+    busy = replace(home, full=frozenset({"dock"}))
+    assert [c.furniture_id for c in candidates(who, busy) if c.activity == "nap"] == [
+        "bed"
+    ]
+
+
+@pytest.mark.parametrize("activity", ["groom", "window"])
+def test_short_pastimes_end_on_interruption(activity):
+    who = _who("cat")
+    current = Choice(activity, "home", None, None, NOW, NOW + 420, NOW, NOW)
+    assert choose(who, _home(), current, {}, NOW + TICK).kept
+    assert not choose(who, _home(), current, {}, NOW + 2 * TICK).kept

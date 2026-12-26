@@ -93,6 +93,8 @@ class StorageMixin:
         self._visit_preferences = (None, {})
         self._activity_turns = {}
         self._activity_input = (None, {}, None)
+        self._activity_before = {}
+        self._ended_refuges = set()
         self.decision_history: dict[str, list[dict]] = {}
         minimal = preset == WorldPreset.MINIMAL
         self.world_id: str | None = uuid4().hex

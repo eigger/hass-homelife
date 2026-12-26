@@ -182,3 +182,34 @@ def taken_by_one(before, after, who):
     gains = [b.get(k, 0) - a.get(k, 0) for k in a.keys() | b.keys()]
     moved = sum(g for g in gains if g > 0)
     return 100 * max(gains) / moved if moved >= MOVED_AT_LEAST else None
+
+
+def leisure_patterns(lines):
+    """Measure repeated triples and room changes without joining runs across nights."""
+    windows = triples = moves = awake = 0
+    stays = []
+    for line in lines:
+        recent = []
+        previous = None
+        for step in line:
+            if step.asleep:
+                recent.clear()
+                previous = None
+                continue
+            awake += 1
+            if previous != step.room_id:
+                moves += previous is not None
+                stays.append(0)
+                previous = step.room_id
+            stays[-1] += 1
+            if recent and recent[-1] == step.activity:
+                continue
+            recent = [*recent[-5:], step.activity]
+            if len(recent) == 6:
+                windows += 1
+                triples += len(set(recent[:3])) == 3 and recent[:3] == recent[3:]
+    return {
+        "abcabc_percent": 100 * triples / windows if windows else None,
+        "room_moves_per_hour": moves * 3600 / (awake * 55) if awake else None,
+        "median_stay_minutes": median(stays) * 55 / 60 if stays else None,
+    }

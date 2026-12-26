@@ -41,7 +41,8 @@ PET_LEISURE = frozenset(("chair", "armchair", "sofa", "rug", "runner_rug"))
 RUGS = ("rug", "runner_rug")
 # Where one who is not a pet lies down, best first.
 SLEEP_FURNITURE = ("bed", "sofa", "armchair")
-# A tired resident may doze off below this energy, and sleeps no longer than to it.
+# A fresh nap needs less energy than a continuing one to avoid a one-tick doze.
+NAP_FROM = 60
 NAP_UNTIL = 65
 
 # Score (§3.3).
@@ -219,6 +220,8 @@ def activity_of(furniture_kind: str, who: Chooser) -> str | None:
 def _nap_kinds(who: Chooser) -> tuple[str, ...]:
     if who.pet:
         return ("pet_bed", "electric_blanket", *RUGS, "bed", "sofa")
+    if who.kind == "robot":
+        return ("charging_station", *SLEEP_FURNITURE[:2])
     # Only a person dozes in an armchair.
     return SLEEP_FURNITURE if who.kind.startswith("person_") else SLEEP_FURNITURE[:2]
 
@@ -303,6 +306,12 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     # With nowhere comfortable to go, staying away from a room means nothing.
     if what.room_id in home.avoid and not home.rooms <= home.avoid:
         return "uncomfortable"
+    if (
+        isinstance(what, Candidate)
+        and what.activity == "nap"
+        and who.energy >= NAP_FROM
+    ):
+        return "not_tired"
     if what.activity in ("nap", "rest") and who.energy >= NAP_UNTIL:
         return "not_tired"
     if what.furniture_id is None:
@@ -414,7 +423,10 @@ def choose(
         and (
             # Carried out on the tick before, or enough left to go back to.
             now - current.seen < 2 * MOVEMENT_SECONDS
-            or current.ends - now >= RESUME_SECONDS
+            or (
+                current.activity not in ("window", "groom", "coffee")
+                and current.ends - now >= RESUME_SECONDS
+            )
         )
     ):
         seen = max(now, current.seen)

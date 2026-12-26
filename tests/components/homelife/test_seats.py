@@ -1,5 +1,6 @@
 """A sofa has two seats: residents share it, and lying down needs both."""
 
+from custom_components.homelife import creativity
 from custom_components.homelife.apartment import (
     Apartment,
     CeilingLight,
@@ -314,7 +315,9 @@ def _reading_corner(hass):
     return runtime
 
 
-def test_reading_follows_lights_and_rearranged_desks(hass):
+def test_reading_follows_lights_and_rearranged_desks(hass, monkeypatch):
+    # Isolate the reading seat from a project that could take over this turn.
+    monkeypatch.setattr(creativity, "work_turn", lambda *args, **kwargs: False)
     runtime = _reading_corner(hass)
     home = runtime.apartment
     left = CeilingLight("l", "home", 20, 20, on=True)
@@ -369,7 +372,9 @@ def test_reading_corner_preserves_needs_and_room_visits(hass):
     assert _plan(runtime, READ_TIME)["a"]["activity"] == "sleep"
 
 
-def test_bound_and_placed_lamps_only_attract_readers_when_on(hass):
+def test_bound_and_placed_lamps_only_attract_readers_when_on(hass, monkeypatch):
+    # Isolate the reading seat from a project that could take over this turn.
+    monkeypatch.setattr(creativity, "work_turn", lambda *args, **kwargs: False)
     runtime = _reading_corner(hass)
     home = runtime.apartment
     home.furniture["lamp1"] = Furniture("lamp1", "home", "floor_lamp", 80, 45)
