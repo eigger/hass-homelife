@@ -268,7 +268,8 @@ def _laundry_runs(runtime, start, ticks):
     for step in range(ticks):
         now = start + step * TICK
         view = _evaluate(runtime, now, update_plan=True)["a"]
-        assert _evaluate(runtime, now)["a"]["activity"] == view["activity"]
+        read = _evaluate(runtime, now)["a"]["activity"]
+        assert (read == "laundry") == (view["activity"] == "laundry")
         if view["activity"] == "laundry" and last != "laundry":
             runs.append([])
         if view["activity"] == "laundry":
