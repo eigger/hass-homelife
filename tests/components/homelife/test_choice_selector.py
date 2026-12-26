@@ -518,7 +518,8 @@ def test_the_last_two_need_a_third(furniture, offered, expected):
         spots=tuple(s for s in SPOTS if s.id in furniture), windows=frozenset()
     )
     assert _activities(_who(), home) == offered
-    done = {"sit": NOW - 4 * 3600, "computer": NOW - 5 * 3600}
+    # Sitting is the newest, so sweeping wins at first and sitting later.
+    done = {"sit": NOW - 60, "computer": NOW - 5 * 3600}
     done["sweep"] = NOW - (4 if "computer" not in offered else 6) * 3600
     picks = [choose(_who(), home, None, done, NOW + n * 600).choice for n in range(200)]
     assert not any(p.fallback for p in picks)
@@ -562,6 +563,20 @@ def test_an_interrupted_choice_is_resumed_only_with_five_minutes_left():
     # Away for a while since the last tick it was carried out: 330 s left, then 275.
     assert choose(_who(), _home(), _taken(), {}, NOW + 10 * TICK).kept
     assert not choose(_who(), _home(), _taken(), {}, NOW + 11 * TICK).kept
+
+
+def test_five_minutes_left_is_exactly_enough_to_go_back():
+    at = NOW + 4 * TICK
+    for left, kept in ((300, True), (299.5, False)):
+        away = replace(_taken(), ends=at + left)
+        assert choose(_who(), _home(), away, {}, at).kept == kept
+
+
+def test_three_hours_after_sweeping_is_exactly_enough_to_sweep_again():
+    home = Home(rooms=frozenset(("home",)))
+    for ago, activity in ((3 * 3600, "sweep"), (3 * 3600 - 0.5, "rest")):
+        done = {"sweep": NOW - ago}
+        assert choose(_who(), home, None, done, NOW).choice.activity == activity
 
 
 def test_a_clock_set_back_chooses_anew():
