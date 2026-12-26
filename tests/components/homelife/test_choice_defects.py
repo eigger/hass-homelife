@@ -153,7 +153,6 @@ def test_a_sleeper_is_not_sent_back_early(hass, monkeypatch):
         view = _tick(runtime, now)
         assert (view["furniture_id"], view["current_room_id"]) == ("bed", "kitchen")
         assert member.refuge
-        assert "eased" not in view["refuge"]
     assert not member.discomfort.get("dry", {}).get("active")
 
 
@@ -185,9 +184,13 @@ def _watched(hass, monkeypatch, rooms, humidity, member, start):
 
 @pytest.mark.parametrize("kind", ["person_casual", "mori"])
 @pytest.mark.parametrize("humidity", [22.0, 26.0])
-def test_a_bed_in_a_dry_room_still_gives_a_night(hass, monkeypatch, kind, humidity):
+@pytest.mark.parametrize("wait", [0, 3 * 3600], ids=["", "just_back_from_a_flight"])
+def test_a_bed_in_a_dry_room_still_gives_a_night(
+    hass, monkeypatch, kind, humidity, wait
+):
     start = _at(22)
     member = ResidentMember("a", "a", kind, "home", energy=60, hunger=95, fun=80)
+    member.refuge_rest = start + wait if wait else 0.0
     tick = _watched(
         hass,
         monkeypatch,

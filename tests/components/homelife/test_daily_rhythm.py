@@ -253,7 +253,12 @@ def test_a_refuge_without_a_bed_leaves_the_sleeper_in_their_own(hass, monkeypatc
     runtime.apartment.furniture["a_bed"] = Furniture("a_bed", "third", "bed", 5, 5)
     member = runtime.apartment.residents["a"]
     assert _plan(runtime, AFTERNOON)["a"]["furniture_id"] == "z_bed"
-    member.refuge = {"room": "away", "axis": "cold", "since": AFTERNOON}
+    member.refuge = {
+        "room_id": "away",
+        "origin": "home",
+        "axis": "cold",
+        "at": AFTERNOON,
+    }
     monkeypatch.setattr(
         "custom_components.homelife.feelings.sticky_refuge",
         lambda *args: "away",
@@ -270,7 +275,12 @@ def test_a_refuge_whose_bed_mori_keeps_leaves_the_sleeper_in_their_own(
     _lay(runtime, a="z_bed", z="a_bed")
     member = runtime.apartment.residents["a"]
     member.planned_activity = "sleep"
-    member.refuge = {"room": "away", "axis": "cold", "since": AFTERNOON}
+    member.refuge = {
+        "room_id": "away",
+        "origin": "home",
+        "axis": "cold",
+        "at": AFTERNOON,
+    }
     monkeypatch.setattr(
         "custom_components.homelife.feelings.sticky_refuge", lambda *args: "away"
     )
