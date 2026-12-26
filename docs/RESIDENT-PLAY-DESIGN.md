@@ -30,7 +30,7 @@ PR 하나가 작업 하나다. 공통 파일(`room_snapshot.py`, `characters.js`
 | 2 | [PLAY-01](#play-01) | 창작이 완성되지 않는 문제 | 기반 | 중 | |
 | 3 | [PLAY-02](#play-02) | 크리스마스 행사 누락 조사 | 기반 | 하 | |
 | – | [CHOICE-00](RESIDENT-CHOICE-DESIGN.md#choice-00) | 쏠림 자동 검사 | 행동 선택 | 하 | PLAY-02 |
-| – | [CHOICE-01](RESIDENT-CHOICE-DESIGN.md#choice-01) | 지금 구조의 결함 3건 | 행동 선택 | 중 | CHOICE-00 |
+| – | [CHOICE-01](RESIDENT-CHOICE-DESIGN.md#choice-01) | 지금 구조의 결함 (낮잠) | 행동 선택 | 중 | CHOICE-00 |
 | – | [CHOICE-02](RESIDENT-CHOICE-DESIGN.md#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 행동 선택 | 상 | CHOICE-01 |
 | – | [CHOICE-03](RESIDENT-CHOICE-DESIGN.md#choice-03) | 집안일·취미·창작 통합과 기록 저장 | 행동 선택 | 상 | CHOICE-02 |
 | – | [CHOICE-04](RESIDENT-CHOICE-DESIGN.md#choice-04) | 주민별 차이 | 행동 선택 | 중 | CHOICE-03 |

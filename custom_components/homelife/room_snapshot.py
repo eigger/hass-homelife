@@ -987,7 +987,6 @@ def _leisure_target(
     day=0,
     taken=frozenset(),
     running=frozenset(),
-    visiting=False,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -1000,8 +999,6 @@ def _leisure_target(
     With a ``chore_log`` the chores of ``chores.PACED`` are offered only when due, not to
     a second person (``taken`` holds what others have picked on this tick) and only
     from the first slot of a turn to its second. ``running`` machines are not loaded.
-    Somebody ``visiting`` for one tick may begin one on either: the hold on a chore under
-    way keeps them there for its second.
     """
     free = [
         item
@@ -1134,18 +1131,11 @@ def _leisure_target(
             for item in available
             if chore_log is None
             or slot % 2 == 0
-            or visiting
             or CHORES[item.kind] not in chores.PACED
         ]
         if not pet and due and turn % (4 if choices else 2) == 0:
             target = due[(turn // 4 if choices else turn // 2) % len(due)]
             return CHORES[target.kind], target
-        # A visit lasts one tick and the rooms take turns, so some rooms are never
-        # visited on the turn above: what is due and counted is done on any visit.
-        if visiting and chore_log and not pet:
-            for item in due:
-                if CHORES[item.kind] in chores.PACED:
-                    return CHORES[item.kind], item
         if expired and not choices:
             return ("groom" if pet else "rest"), None
         if not choices or turn % 11 == 4:
@@ -3023,6 +3013,10 @@ class SnapshotMixin(YardMixin):
                 return refuge, False
             return room_id, bool(res.refuge)
 
+        if not hasattr(self, "_slept"):
+            self._slept = {}  # resident -> (tick, asleep as it began)
+        tick = int(now // MOVEMENT_SECONDS)
+
         error_helpers: dict[str, str | None] = {}
 
         def error_helper(room_id: str) -> str | None:
@@ -3309,11 +3303,14 @@ class SnapshotMixin(YardMixin):
             dark_bedtime = not human or night
             # By day only a tired one lies down because the lamps are out; whoever is
             # already asleep sleeps on until rested.
-            dark_sleep_below = (
-                90
-                if night or member.planned_activity in ("sleep", "nap", "charge")
-                else 65
-            )
+            # Asleep as the tick began: a read of the tick must not take a nap that its
+            # plan has just begun for one already under way.
+            slept = self._slept.get(member.id)
+            if slept is None or slept[0] != tick:
+                slept = (tick, member.planned_activity in ("sleep", "nap", "charge"))
+                if update_plan:
+                    self._slept[member.id] = slept
+            dark_sleep_below = 90 if night or slept[1] else 65
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             # Boredom waits for the morning: only hunger gets a sleeper up.
@@ -4245,8 +4242,6 @@ class SnapshotMixin(YardMixin):
                         chore_slot=slot_base,
                         day=local_day,
                         taken=taken,
-                        visiting=visit_index(slot) is not None
-                        and current_room_id != member.room_id,
                         running=frozenset(
                             item.id
                             for item in room_items

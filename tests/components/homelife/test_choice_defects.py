@@ -1,6 +1,6 @@
-"""Two faults of how a resident's time was taken up (CHOICE-01)."""
+"""A dark room by day, and how a resident's time was taken up there (CHOICE-01)."""
 
-from itertools import pairwise
+from itertools import pairwise, product
 
 import pytest
 
@@ -14,7 +14,7 @@ from .test_pet_bed import TICK, _at, _evaluate, _home
 
 def _dark_home(hass, resident, hour):
     """The needs are as given at the hour looked at: none have run down since."""
-    return _home(hass, [resident], {"home": ("bed",)}, _at(hour))
+    return _home(hass, [resident], {"home": ("bed",)}, _at(hour, 1))
 
 
 def _sleeper_to_be(kind, energy):
@@ -34,14 +34,33 @@ def _sleeper_to_be(kind, energy):
         ("mori", 14, 60, True),
         ("cat", 23, 80, True),
         ("mori", 6, 80, True),
+        # Both ends of the night.
+        ("cat", 6, 80, True),
+        ("cat", 7, 80, False),
+        ("cat", 21, 80, False),
+        ("cat", 22, 80, True),
         ("person_casual", 14, 80, False),
         ("person_casual", 23, 80, True),
     ],
 )
 def test_who_goes_to_bed_in_a_dark_room(hass, kind, hour, energy, sleeps):
     runtime = _dark_home(hass, _sleeper_to_be(kind, energy), hour)
-    view = _evaluate(runtime, _at(hour), lit=(), update_plan=True)["a"]
+    # A minute past: the plan tick of the full hour may begin before it.
+    view = _evaluate(runtime, _at(hour, 1), lit=(), update_plan=True)["a"]
     assert (view["activity"] in ("sleep", "nap", "charge")) is sleeps, view
+
+
+@pytest.mark.parametrize("kind", ["cat", "robot", "mori"])
+def test_a_read_names_the_sleep_the_plan_did(hass, kind):
+    """A nap taken up this tick must not count as sleep already under way."""
+    for energy, hour in product((66, 70, 74), (9, 13, 16)):
+        member = _sleeper_to_be(kind, energy)
+        runtime = _home(hass, [member], {"home": ("bed",), "x": ("sofa",)}, _at(hour))
+        for step in range(60):
+            now = _at(hour) + step * TICK
+            plan = _evaluate(runtime, now, lit=(), update_plan=True)["a"]
+            read = _evaluate(runtime, now, lit=())["a"]
+            assert read["activity"] == plan["activity"], (energy, hour, step)
 
 
 @pytest.mark.parametrize("kind", ["cat", "robot", "mori"])
@@ -87,63 +106,3 @@ async def test_moris_night_is_not_napped_away_by_day(monkeypatch):
         and 9 <= now.hour < 18
         and before.energy >= 85
     ]
-
-
-# -- The washing is done in a room that is only visited --------------------------------
-
-
-def _laundry_runs(runtime, start, ticks):
-    runs, last = [], None
-    for step in range(ticks):
-        now = start + step * TICK
-        view = _evaluate(runtime, now, update_plan=True)["a"]
-        read = _evaluate(runtime, now)["a"]["activity"]
-        assert (read == "laundry") == (view["activity"] == "laundry")
-        if view["activity"] == "laundry" and last != "laundry":
-            runs.append([])
-        if view["activity"] == "laundry":
-            runs[-1].append(view["current_room_id"])
-        last = view["activity"]
-    return runs
-
-
-def test_the_washing_is_done_in_a_room_only_visited(hass):
-    resident = ResidentMember(
-        "a",
-        "a",
-        "person_casual",
-        "home",
-        personality="calm",
-        energy=95,
-        hunger=95,
-        fun=95,
-    )
-    runtime = _home(hass, [resident], {"home": ("sofa",), "utility": ("washer",)})
-    runs = _laundry_runs(runtime, _at(9), 8 * 3600 // TICK)
-    assert 1 <= len(runs) <= 2, runs
-    # Begun on the one-tick visit and finished on the next.
-    assert all(run == ["utility", "utility"] for run in runs), runs
-
-
-def test_the_washing_is_done_whichever_room_of_the_round_it_is(hass):
-    """With a seat beside it and four rooms to go round, the washer's room is only
-    visited on turns that an ordinary chore never takes."""
-    resident = ResidentMember(
-        "a",
-        "a",
-        "person_casual",
-        "home",
-        personality="calm",
-        energy=95,
-        hunger=95,
-        fun=95,
-    )
-    rooms = {
-        "home": ("sofa",),
-        "utility": ("washer", "armchair"),
-        "third": ("sofa",),
-        "fourth": ("sofa",),
-    }
-    runtime = _home(hass, [resident], rooms)
-    runs = _laundry_runs(runtime, _at(9), 8 * 3600 // TICK)
-    assert 1 <= len(runs) <= 2, runs
