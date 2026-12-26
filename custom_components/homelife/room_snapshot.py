@@ -3049,6 +3049,8 @@ class SnapshotMixin(YardMixin):
         # Whether this tick's plan has already found that the event does not start.
         event_missed = False
         event_rooms = set()
+        # The room each resident got away from, while that hold lasts.
+        left_rooms: dict[str, str | None] = {}
         # Those who come to it from other rooms: for a birthday, whose it is and friends.
         event_guests = set()
         event_hosts = set()
@@ -3408,6 +3410,8 @@ class SnapshotMixin(YardMixin):
             if update_plan and not air_free:
                 self._air_holds.pop(member.id, None)
             current_room_id, refuge_ended = base_room(member)
+            if member.refuge and not refuge_ended:
+                left_rooms[member.id] = member.refuge.get("origin")
             prior = turns.get(member.id)
             held_item = None
             # Free to join; once it is under way the two come back for every step.
@@ -3415,7 +3419,15 @@ class SnapshotMixin(YardMixin):
                 event_phase is not None
                 and human
                 and routine in ("rest", "play")
-                and not (pinned or reaction or member.refuge or refuge_ended)
+                and not (pinned or reaction)
+                # Whoever got away from the heat or the dry air and feels well again may
+                # join, and the end of that hold takes nobody out of what has begun.
+                # Those called in are only called to a room that is comfortable.
+                # Asked of a hold that lasts, as a read after the plan has none left.
+                and not (
+                    member.id in left_rooms
+                    and member.refuge.get("axis") not in feelings.CLIMATE_AXES
+                )
                 and not (urgent_sleep or urgent_food or urgent_fun)
                 and at_ease(member)
             )
@@ -6175,6 +6187,8 @@ class SnapshotMixin(YardMixin):
             hot, cold, humid nor dry for any of them."""
             return (
                 room_id in self.apartment.spaces
+                # Nobody is called back to a room they got away from.
+                and not any(left_rooms.get(who.id) == room_id for who, _ in pair)
                 and quiet(room_id, due)
                 and all(
                     pressure < feelings.ACTIVE_ON

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 from custom_components.homelife import diagnostic_planner
+from custom_components.homelife.room_perception import Reading
 
 LIVING = "home"
 ROOMS = (
@@ -130,6 +131,10 @@ async def run_day(
     lit=None,
     main_lamp: bool = False,
     works: list | None = None,
+    start: str | None = None,
+    props: bool = False,
+    journal: list | None = None,
+    humidity: dict | None = None,
     **home,
 ) -> dict[str, list[Step]]:
     """Plan ``days`` days from ``start_hour``.
@@ -140,6 +145,13 @@ async def run_day(
     Every room is lit unless ``lit`` returns the rooms whose lamps are on in a
     given hour. ``main_lamp`` connects the home's one main lamp, in the living
     room. ``works`` collects every finished work and pantry item.
+
+    ``start`` is the UTC date the replay begins on. ``props`` lays out and puts
+    away the props of events, as the server's tick does. ``journal`` collects what
+    was written in the journal. ``humidity`` overrides the relative humidity of
+    rooms (the others stay at 50 %).
+
+    Call it once per test: a second call would record into the first one too.
 
     ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start;
     ``home`` changes the home as in ``_home``.
@@ -158,7 +170,14 @@ async def run_day(
             lit_rooms = lit(hour)
             on = "on" if LIVING in lit_rooms else "off"
             self.light = on if main_lamp else "unavailable"
+        if props:
+            self._prune_event_props(now)
         plans = original(self, now, lit_rooms, **kwargs)
+        if props:
+            self._add_event_props(now, plans)
+        if journal is not None:
+            journal.extend(self.journal)
+            self.journal.clear()
         finished.update(self.apartment.works)
         finished.update(self.apartment.pantry)
         for view in plans:
@@ -177,8 +196,20 @@ async def run_day(
         return plans
 
     monkeypatch.setattr(diagnostic_planner._Planner, "_evaluate_residents", record)
+    if humidity:
+        monkeypatch.setattr(
+            diagnostic_planner._Planner,
+            "_room_humidity_readings",
+            lambda self, now: {
+                room: Reading(humidity.get(room, 50), "real", 0, True)
+                for room in self.apartment.indoor_spaces()
+            },
+        )
+    clone = _home(needs or {}, **home)
+    if start:
+        clone.observed_at = f"{start}T00:00:00+00:00"
     await diagnostic_planner.replay_plans(
-        _home(needs or {}, **home),
+        clone,
         {
             "mode": "full",
             "resident_id": "anna",
