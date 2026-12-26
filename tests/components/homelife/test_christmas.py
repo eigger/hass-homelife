@@ -419,12 +419,11 @@ def test_the_end_of_a_refuge_does_not_break_the_event(hass, event, why, step):
     assert runtime.apartment.residents["a"].refuge is None
 
 
-# At 31 % the room is not bad enough to drive anybody out, nor good enough to return to.
-@pytest.mark.parametrize("left", [21, 31])
-def test_who_got_away_is_not_called_back(hass, left):
+@pytest.mark.parametrize(("axis", "left"), [("cold", 10), ("hot", 34)])
+def test_who_got_away_is_not_called_back(hass, axis, left):
     """The tree stands in the room that was left: they stay where they are."""
     runtime = _home(hass, friends(), {"bedroom": (TRIM.MAT,), "living": ("sofa",)})
-    got_away(runtime, "a", at(), {"bedroom": left, "living": 50})
+    got_away(runtime, "a", at(), {"bedroom": left, "living": 23}, axis)
     for n in range(len(TRIM.STEPS)):
         views = planned_and_read(runtime, at() + n * TICK)
         assert views["a"]["current_room_id"] == "living"

@@ -427,6 +427,8 @@ async def test_a_pot_linked_while_being_watered_is_left_alone(hass, entry, clock
     """Watering begun on a pretend pot does not go on once it is a real one."""
     runtime = entry.runtime_data
     who = person(runtime)
+    # Mori is asleep in the dark and leaves the watering to the other one.
+    runtime.apartment.residents["mori"].energy = 30
     item = pot(runtime)
     for _ in range(8):
         await wait(hass, clock, 55)

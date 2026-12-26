@@ -987,6 +987,7 @@ def _leisure_target(
     day=0,
     taken=frozenset(),
     running=frozenset(),
+    visiting=False,
 ):
     """Rotate through interests, chores and quiet breaks without changing HA devices.
 
@@ -999,6 +1000,8 @@ def _leisure_target(
     With a ``chore_log`` the chores of ``chores.PACED`` are offered only when due, not to
     a second person (``taken`` holds what others have picked on this tick) and only
     from the first slot of a turn to its second. ``running`` machines are not loaded.
+    Somebody ``visiting`` for one tick may begin one on either: the hold on a chore under
+    way keeps them there for its second.
     """
     free = [
         item
@@ -1131,6 +1134,7 @@ def _leisure_target(
             for item in available
             if chore_log is None
             or slot % 2 == 0
+            or visiting
             or CHORES[item.kind] not in chores.PACED
         ]
         if not pet and due and turn % (4 if choices else 2) == 0:
@@ -1721,6 +1725,7 @@ class SnapshotMixin(YardMixin):
         # Sent as a short public view, only while it can be shown.
         view.pop("sleep_dream", None)
         view.pop("outing", None)
+        view.pop("refuge_rest", None)
         if project := creativity.project_view(member):
             view["project"] = project
         view["relationship"] = {
@@ -3295,7 +3300,15 @@ class SnapshotMixin(YardMixin):
                 + simulation_seed,
                 asleep=slept_tonight and not urgent_food,
             )
-            dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
+            night = hour < 7 or hour >= 22 or routine == "sleep"
+            dark_bedtime = not human or night
+            # By day only a tired one lies down because the lamps are out; whoever is
+            # already asleep sleeps on until rested.
+            dark_sleep_below = (
+                90
+                if night or member.planned_activity in ("sleep", "nap", "charge")
+                else 65
+            )
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             # Boredom waits for the morning: only hunger gets a sleeper up.
@@ -3540,7 +3553,10 @@ class SnapshotMixin(YardMixin):
             )
 
             def shower_room_preempted(
-                room_id, member=member, dark_bedtime=dark_bedtime
+                room_id,
+                member=member,
+                dark_bedtime=dark_bedtime,
+                dark_sleep_below=dark_sleep_below,
             ):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
@@ -3549,7 +3565,7 @@ class SnapshotMixin(YardMixin):
                     or (
                         not lit
                         and dark_bedtime
-                        and member.energy < 90
+                        and member.energy < dark_sleep_below
                         and any(i.kind == "bed" for i in items)
                     )
                 )
@@ -3753,7 +3769,7 @@ class SnapshotMixin(YardMixin):
                     or (
                         place.kind == "bed"
                         and dark_bedtime
-                        and member.energy < 90
+                        and member.energy < dark_sleep_below
                         and not self._room_context(place.room_id, lit_rooms)[2]
                     )
                 )
@@ -3766,6 +3782,8 @@ class SnapshotMixin(YardMixin):
                 held = member.discomfort.get(member.refuge["axis"])
                 if held:
                     held["refuge"] = None
+                if feelings.relieved(member):
+                    member.refuge_rest = now + feelings.REFUGE_REST
                 member.refuge = None
                 self._world_dirty = True
             room_items, room_windows, room_lit = self._room_context(
@@ -4041,7 +4059,7 @@ class SnapshotMixin(YardMixin):
                 and dark_bedtime
                 and mirror is None
                 and basin is None
-                and member.energy < 90
+                and member.energy < dark_sleep_below
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
                 reason = "dark_bedtime"
@@ -4224,6 +4242,8 @@ class SnapshotMixin(YardMixin):
                         chore_slot=slot_base,
                         day=local_day,
                         taken=taken,
+                        visiting=visit_index(slot) is not None
+                        and current_room_id != member.room_id,
                         running=frozenset(
                             item.id
                             for item in room_items
@@ -5359,7 +5379,13 @@ class SnapshotMixin(YardMixin):
                     and reaction is None
                     and seats.empty(place, member.id)
                 )
-                if keeps and member.refuge and place.room_id != current_room_id:
+                if (
+                    keeps
+                    and member.refuge
+                    # A read of the tick the hold ends on must agree with its plan.
+                    and not refuge_ended
+                    and place.room_id != current_room_id
+                ):
                     # They sleep in the refuge if it has somewhere to lie down.
                     spot = _sleep_spot(
                         self.apartment,
@@ -6712,8 +6738,10 @@ class SnapshotMixin(YardMixin):
                 if item.kind == HUMIDIFIER
             ):
                 options["dehumidifier"] = None
-            if other := feelings.better_room(
-                "humid", room_id, readings, member.preferences
+            if not feelings.rests_from_flight(member, now) and (
+                other := feelings.better_room(
+                    "humid", room_id, readings, member.preferences
+                )
             ):
                 options["move_drier"] = other
         else:
@@ -6726,8 +6754,10 @@ class SnapshotMixin(YardMixin):
                 if item.kind == HUMIDIFIER
             ):
                 options["humidifier"] = None
-            if other := feelings.better_room(
-                "dry", room_id, readings, member.preferences
+            if not feelings.rests_from_flight(member, now) and (
+                other := feelings.better_room(
+                    "dry", room_id, readings, member.preferences
+                )
             ):
                 options["move_moister"] = other
         avoid = entry.get("avoid")

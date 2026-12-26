@@ -310,6 +310,8 @@ class ResidentMember:
     expected_accept: dict = field(default_factory=dict)
     # A room moved to for relief: {"room_id", "origin", "axis", "at"}, held until the origin is fine.
     refuge: dict | None = None
+    # Until when damp or dry air is put up with, after a flight from it brought relief.
+    refuge_rest: float = 0.0
     # When each wish that is not a discomfort (softer light, sunlight, music) began.
     desire_since: dict = field(default_factory=dict)
     creative: creativity.Creative | None = None
@@ -342,6 +344,7 @@ class ResidentMember:
 
         self.relationship = clean_relationship(self.relationship)
         self.refuge = feelings.clean_refuge(self.refuge)
+        self.refuge_rest = feelings.clean_number(self.refuge_rest, 0.0, 0.0, 1e12)
         self.desire_since = feelings.clean_desire_since(self.desire_since)
         self.sleep_dream = sleep_dreams.clean(self.sleep_dream)
         self.outing = outings.clean(self.outing)
@@ -695,6 +698,7 @@ class Apartment:
             coping_value=item.get("coping_value"),
             expected_accept=item.get("expected_accept"),
             refuge=item.get("refuge"),
+            refuge_rest=item.get("refuge_rest"),
             desire_since=item.get("desire_since"),
             sleep_dream=item.get("sleep_dream"),
             outing=item.get("outing"),

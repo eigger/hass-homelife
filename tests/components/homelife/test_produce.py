@@ -487,10 +487,15 @@ def test_a_dark_desk_goal_keeps_waiting(hass):
     for kind in (PLANTER, STOVE, OVEN):
         del home.furniture[kind]
     goal = art.choose(home, mori, morning())
+    # Asleep in the dark all along.
+    mori.energy = 60
     runtime.light = "off"
     for now in range(morning(), morning() + 3 * 86400, 55):
         runtime._plan_residents(now)
     assert mori.creative.goal is goal and goal.dark_at is None
+    # Darkness never counts against work at a desk.
+    assert not art.shade(mori, morning() + 3 * 86400, True)
+    assert mori.creative.goal is goal
 
 
 @pytest.mark.parametrize(

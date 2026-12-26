@@ -105,6 +105,8 @@ JITTER = 0.2
 DEFAULT_EXPECTED_ACCEPT = 0.6
 REFUGE_HOLD = 3 * 3600.0  # the longest a resident stays away from a room that was bad
 REFUGE_MARGIN = 0.5  # the origin must be this far inside the comfortable band
+# Once a flight from damp or dry air has brought relief, the next one is this far off.
+REFUGE_REST = REFUGE_HOLD
 
 # Learning (P4): everything below is slow, bounded and deterministic.
 COPING_ALPHA = 0.2
@@ -880,6 +882,19 @@ def hold_refuge(member, room_id: str, origin: str, axis: str, now: float) -> Non
     member.refuge = {"room_id": room_id, "origin": origin, "axis": axis, "at": now}
 
 
+def relieved(member) -> bool:
+    """Whether a held flight from damp or dry air has nothing left to flee from."""
+    hold = member.refuge
+    if not hold or hold["axis"] not in HUMIDITY_AXES:
+        return False
+    return not member.discomfort.get(hold["axis"], {}).get("active")
+
+
+def rests_from_flight(member, now: float) -> bool:
+    """Whether it is too soon after a flight from the air to set out on another."""
+    return 0 < member.refuge_rest - now <= REFUGE_REST
+
+
 def sticky_refuge(
     member,
     readings: Mapping[str, ReadingLike],
@@ -891,7 +906,8 @@ def sticky_refuge(
 
     A resident who moved to a better room stays there until the room they left is
     comfortable again, so the room schedule cannot send them straight back. The hold
-    also ends when the refuge itself turns bad, or after REFUGE_HOLD.
+    also ends when the refuge itself turns bad, or after REFUGE_HOLD. A flight from
+    damp or dry air ends with the discomfort: going back does not hurt at once.
     """
     hold = member.refuge
     if not hold or now - hold["at"] > REFUGE_HOLD:
@@ -901,6 +917,8 @@ def sticky_refuge(
         lit = set(lit_rooms)
         return room if room in lit and origin not in lit else None
     if axis in HUMIDITY_AXES:
+        if relieved(member):
+            return None
         low, high = humidity_band(member.preferences)
         # A band narrower than twice the margin must still be able to hold the origin.
         margin = min(
