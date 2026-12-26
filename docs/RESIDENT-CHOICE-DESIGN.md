@@ -331,6 +331,6 @@ PR 하나가 작업 하나이며 순서대로 진행한다. PLAY보다 먼저 �
 |---|---|---|---|---|---|
 | CHOICE-00 | 완료 | [#314](https://github.com/eigger/hass-homelife/pull/314) | 새 검사 10개, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | |
 | CHOICE-01 | 완료(낮잠) | [#315](https://github.com/eigger/hass-homelife/pull/315) | 새 검사, 관련 pytest, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | 습도 피난과 다용도실 빨래는 CHOICE-02, 실제 집 확인 |
-| CHOICE-02 (1/2) | 완료(선택기·검사, 행동 불변) | | 새 검사, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | 연결(2/2) |
+| CHOICE-02 (1/2) | 완료(선택기·검사, 행동 불변) | [#316](https://github.com/eigger/hass-homelife/pull/316) | 새 검사, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | 연결(2/2) |
 | CHOICE-02 (2/2) | 미착수 | | | | [연결 순서](#choice-02) |
 | CHOICE-03~04 | 미착수 | | | | 02 뒤 |
