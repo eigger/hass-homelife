@@ -11,8 +11,17 @@ LIGHT = "light.study"
 
 
 async def _command(client, action, **data):
-    await client.send_json_auto_id({"type": f"{DOMAIN}/{action}", **data})
-    return await client.receive_json()
+    """Send one command and return its result.
+
+    A subscribed client is also sent the room whenever it is published, for one when a
+    server tick falls due, so what arrives next need not be the answer.
+    """
+    message = {"type": f"{DOMAIN}/{action}", **data}
+    await client.send_json_auto_id(message)
+    while True:
+        response = await client.receive_json()
+        if response["type"] == "result" and response["id"] == message["id"]:
+            return response
 
 
 async def _room(client):
