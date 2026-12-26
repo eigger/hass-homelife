@@ -69,7 +69,9 @@ def test_a_booth_that_comes_free_does_not_end_a_bath(hass, monkeypatch):
     booth = Furniture("booth", "bath", "shower_booth", 60, 40)
     runtime.apartment.furniture[booth.id] = booth
     monkeypatch.setattr(
-        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", booth)
+        room_snapshot,
+        "_chore_options",
+        lambda *args, **kwargs: (("bathe", booth), [], []),
     )
     view = plan(runtime, now + TICK)["a"]
     assert (view["activity"], view["furniture_kind"]) == ("bathe", "bathtub")
@@ -89,15 +91,15 @@ def test_a_warm_extra_bath_leaves_the_ordinary_one(hass, monkeypatch, kinds, act
         lambda self, item_id, now: "ready" if item_id == warm else None,
     )
     monkeypatch.setattr(water_heater, "bath_roll", lambda *args: True)
-    real = room_snapshot._leisure_target
+    real = room_snapshot._chore_options
     monkeypatch.setattr(
-        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("rest", None)
+        room_snapshot, "_chore_options", lambda *args, **kwargs: (None, [], [])
     )
     view = plan(runtime, start)["a"]
     assert (view["activity"], view["furniture_id"]) == (activity, warm)
     assert runtime._warm_baths and not runtime._baths
     plan(runtime, start + TICK)
-    monkeypatch.setattr(room_snapshot, "_leisure_target", real)
+    monkeypatch.setattr(room_snapshot, "_chore_options", real)
     found = washes(runtime, start + 2 * TICK, 200)
     assert [kind for _, kind, _ in found] == ["bathe"]
 
@@ -119,13 +121,15 @@ def test_a_bath_over_midnight_leaves_the_next_day_its_own(hass, monkeypatch):
     last = start + (midnight - start - 1) // TICK * TICK
     while dt_util.as_local(dt_util.utc_from_timestamp(last)).hour != 23:
         last -= TICK
-    real = room_snapshot._leisure_target
+    real = room_snapshot._chore_options
     monkeypatch.setattr(
-        room_snapshot, "_leisure_target", lambda *args, **kwargs: ("bathe", tub)
+        room_snapshot,
+        "_chore_options",
+        lambda *args, **kwargs: (("bathe", tub), [], []),
     )
     for now in (last, last + TICK, last + TICK, last + TICK):
         assert plan(runtime, now)["a"]["activity"] == "bathe"
     assert dt_util.as_local(dt_util.utc_from_timestamp(last + TICK)).hour == 0
-    monkeypatch.setattr(room_snapshot, "_leisure_target", real)
+    monkeypatch.setattr(room_snapshot, "_chore_options", real)
     found = washes(runtime, last + 2 * TICK, 11 * 3600 // TICK)
     assert [kind for _, kind, _ in found] == ["bathe"]

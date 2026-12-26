@@ -171,23 +171,18 @@ def test_an_occupied_machine_sends_the_second_resident_elsewhere(hass):
         assert len(at_machine) <= 1
 
 
-def test_a_sipper_beside_a_busy_machine_stands_next_to_it(hass):
-    """b finishes the cup while a already brews the next one: no sharing."""
+def test_the_machine_is_kept_until_the_cup_is_finished(hass):
+    """Nobody brews the next one while the other still sips there."""
     runtime = _runtime(hass, [_person("a"), _person("b")])
-    seen = False
+    drank = set()
     for view in _ticks(runtime, 1500):
-        for who in "ab":
+        for who, other in ("ab", "ba"):
             item = view[who]
-            if (
-                item["activity"] == "coffee"
-                and item["coffee_stage"] == "sip"
-                and item["furniture_id"] is None
-            ):
-                seen = True
-                assert view["a" if who == "b" else "b"]["furniture_id"] == (
-                    "coffee_machine0"
-                )
-    assert seen
+            if item["activity"] == "coffee" and item["coffee_stage"] == "sip":
+                drank.add(who)
+                assert item["furniture_id"] == "coffee_machine0"
+                assert view[other]["furniture_id"] is None
+    assert drank == {"a", "b"}
 
 
 def test_two_machines_serve_two_residents(hass):

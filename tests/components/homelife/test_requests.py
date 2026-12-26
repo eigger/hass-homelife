@@ -654,7 +654,10 @@ def test_house_daily_limit_is_a_setting(hass, monkeypatch, freezer):
 def test_quiet_hours_block_creation(hass, monkeypatch, freezer):
     """No request is made inside the quiet window, then one is made after it."""
     house = House(hass, monkeypatch, freezer)
-    local = dt_util.as_local(datetime.fromtimestamp(BASE, UTC))
+    # By day: at four in the morning, who has a blanket sleeps on instead of asking.
+    house.run(8 * 3600, step=8 * 3600)
+    house.runtime.requests.clear()
+    local = dt_util.as_local(datetime.fromtimestamp(house.now, UTC))
     start = f"{local.hour:02d}:00"
     end = f"{(local.hour + 2) % 24:02d}:00"
     house.runtime.request_settings["quiet_hours"] = [start, end]
@@ -771,6 +774,9 @@ def test_light_up_when_reading_in_the_dark(hass, monkeypatch, freezer):
     )
     hass.states.async_set("light.ceiling", "off")
     runtime._light_states = {"light.ceiling": "off"}
+    # The book is taken up under a lamp, which then goes out.
+    monkeypatch.setattr(runtime, "_lit_rooms", lambda: {"home"})
+    house.run(60)
     monkeypatch.setattr(runtime, "_lit_rooms", lambda: set())
     house.run(120)
     assert runtime.requests == []

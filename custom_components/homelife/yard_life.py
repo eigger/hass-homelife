@@ -22,8 +22,7 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from . import comforts, creativity, feelings, jangdok, pyeongsang
-from .activity import MOVEMENT_SECONDS
-from .const import PET_KINDS
+from .const import MOVEMENT_SECONDS, PET_KINDS
 from .plants import CHECK, CHEER
 from .routine import connected
 

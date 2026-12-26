@@ -401,6 +401,8 @@ def test_no_orphan_circle_or_stretch_over_many_ticks(hass):
             _pet("c", "fox", 60),
         ]
         runtime = _runtime(hass, pets, ("pet_bed", "pet_bed", "rug", "sofa", "bed"))
+        # The lamp is on for the plan and for every look at it.
+        runtime._lit_rooms = lambda: {"home"}
         start = _at(8) + TICK * parity
         trace = {pet.id: [] for pet in pets}
         for step in range(900):

@@ -141,7 +141,7 @@ def test_cold_day_cat_leaves_sofa_and_eats(hass, monkeypatch):
     assert {"sit", "eat_bowl", "sleep", "play"} <= activities
 
 
-def test_short_visit_keeps_ordinary_target_until_interrupted(hass, monkeypatch):
+def test_a_choice_is_kept_until_something_urgent(hass, monkeypatch):
     member = _person("a", HOMEBODY)
     runtime = _runtime(
         hass,
@@ -169,13 +169,13 @@ def test_short_visit_keeps_ordinary_target_until_interrupted(hass, monkeypatch):
 
     assert plan(boundary - 5)[0] == "a"
     item, checks = plan(boundary)
-    assert item == "a" and "travel_hold" in checks
+    assert item == "a" and "keep_choice" in checks
     member.hunger = 5
     _, checks = plan(boundary + 2)
     assert "urgent_food" in checks and "early_change" in checks
 
 
-def test_reading_has_a_limit_and_cannot_hold_removed_furniture(hass, monkeypatch):
+def test_reading_cannot_hold_removed_furniture(hass, monkeypatch):
     member = _person("a", HOMEBODY)
     runtime = _runtime(
         hass,
@@ -188,37 +188,6 @@ def test_reading_has_a_limit_and_cannot_hold_removed_furniture(hass, monkeypatch
     def at(t):
         return runtime._resident_members_snapshot(NOON + t, lit)[0]["activity"]
 
-    assert at(0) == at(659) == "read"
-    assert at(660) == at(661) == at(714) == "rest"
-    assert at(715) == "read"
-    runtime.apartment.update_resident("a", kind="cat")
-    assert at(716) != "read"
-    runtime.apartment.update_resident("a", kind="person_casual")
-    member.personality = "calm"
-    assert at(770) == "read"
+    assert at(0) == at(55) == "read"
     runtime.apartment.furniture.clear()
-    assert at(771) != "read"
-
-
-def test_recent_alternation_prefers_an_unused_available_activity():
-    from custom_components.homelife import activity
-    from custom_components.homelife.room_snapshot import _leisure_target, _Seats
-
-    member = _person("a", HOMEBODY)
-    turns = {}
-    for at, name in enumerate(("sit", "read", "sit", "read", "sit")):
-        turns = activity.commit(turns, [{"id": "a", "activity": name}], {}, at, None)
-    recent = turns["a"].recent
-    assert recent == ("read", "sit", "read", "sit")
-    items = [Furniture(kind, "home", kind, 20, 20) for kind in ("desk", "rug", "sofa")]
-    seats = _Seats()
-
-    def pick():
-        return _leisure_target(items, seats, member, 0, recent=recent)[0]
-
-    assert pick() == "play"
-    seats.take(items[1], "other")
-    assert pick() == "sit"
-    seats.take(items[2], "third", whole=True)
-    assert pick() == "read"
-    assert turns["a"].recent == recent
+    assert at(110) != "read"

@@ -469,7 +469,6 @@ class LightingMixin:
             for key, until in self._motion_until.items()
             if key in self._room_sensor_ids
         }
-        self._visit_preferences = (None, {})
         self._hazards_ready = True
         if self._update_hazards():
             self.store.async_delay_save(self._storage_data, 1)

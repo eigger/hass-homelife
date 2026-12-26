@@ -5,7 +5,7 @@ The yardsticks are in ``choice_metrics``, the bounds in ``choice_limits``.
 
 import pytest
 
-from custom_components.homelife import room_snapshot
+from custom_components.homelife import choice
 
 from . import choice_limits, choice_metrics
 from .day_sim import Step
@@ -74,15 +74,9 @@ async def test_a_lost_furniture_hands_no_more_to_one_activity(monkeypatch):
 
 
 async def test_more_sweeping_is_caught(monkeypatch):
-    chosen = room_snapshot._leisure_target
-
-    def sweeping(items, seats, member, slot, **kwargs):
-        """One turn in ten goes to the broom."""
-        if member.kind not in room_snapshot.PET_KINDS and slot // 2 % 10 == 0:
-            return "sweep", None
-        return chosen(items, seats, member, slot, **kwargs)
-
-    monkeypatch.setattr(room_snapshot, "_leisure_target", sweeping)
+    # The selector takes up the broom as readily as the best thing there is.
+    monkeypatch.setitem(choice.BASE, "sweep", 20.0)
+    monkeypatch.setattr(choice, "SWEEP_GAP", 0)
     problems = _wrong("comfort", await choice_metrics.simulate(monkeypatch, "comfort"))
     over = [p for p in problems if " over " in p]
     for who in ("anna", "ben"):
@@ -108,7 +102,7 @@ def test_a_limit_on_a_met_target_is_refused():
     assert "delete its limit" in choice_limits.check(
         "comfort", "top_activity", "cat", 30
     )
-    assert choice_limits.check("comfort", "top_activity", "cat", 52) is None
+    assert choice_limits.check("comfort", "top_activity", "cat", 49) is None
     assert " over " in choice_limits.check("comfort", "top_activity", "cat", 90)
 
 

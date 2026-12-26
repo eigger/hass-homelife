@@ -7,6 +7,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, callback
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife import choice
 from custom_components.homelife.room_onboarding import OnboardingStep
 
 from .helpers import LIGHT, _advance, _command, _room, _set_state
@@ -220,20 +221,12 @@ async def _lit_reader(hass, entry, hass_ws_client, freezer, energy, monkeypatch)
         "custom_components.homelife.creativity.work_turn", lambda *args: False
     )
     runtime.async_remove_furniture("starter_rug")
+    monkeypatch.setitem(choice.BASE, "read", 50.0)
     member.energy = energy
     created = await _command(client, "add_fixture", room_id="home", x=50, y=35)
     request = {"light_id": created["result"]["light_id"], "entity_id": None}
     assert (await _command(client, "set_fixture", on=True, **request))["success"]
     return runtime, member, client, request
-
-
-@pytest.fixture(autouse=True)
-def _stay_home(monkeypatch):
-    """Keep residents in their own room so the reader is where the test expects."""
-    monkeypatch.setattr(
-        "custom_components.homelife.room_snapshot.resident_room",
-        lambda member, space_ids, now: member.room_id,
-    )
 
 
 @pytest.mark.parametrize(
@@ -310,9 +303,17 @@ async def test_trace_is_cleared_when_the_resident_reads_in_a_lit_room(
     # Still dark: the book stays where it was left.
     assert [trace["resident_id"] for trace in runtime.traces] == [member.id]
     assert (await _command(client, "set_fixture", on=True, **request))["success"]
-    await _advance(hass, freezer, 120)
+    # What she took up in the dark is finished first; then the book again.
+    for _ in range(40):
+        await _advance(hass, freezer, 60)
+        if not runtime.traces:
+            break
     assert runtime.traces == []
-    assert (await _command(client, "set_fixture", on=False, **request))["success"]
+    # The websocket client's login has run out meanwhile.
+    await runtime.async_set_fixture(
+        request["light_id"], entity_id=None, turn_on=False, context=None
+    )
+    await hass.async_block_till_done()
     assert len(runtime.traces) == 1
     assert runtime.traces[0]["at"] > first
 

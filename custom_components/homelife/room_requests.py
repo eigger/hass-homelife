@@ -224,7 +224,6 @@ class RequestsMixin:
             "room_occupancy", False
         ):
             self._motion_until.clear()
-            self._visit_preferences = (None, {})
         previous = self.request_settings
         self.request_settings = cleaned
         mower_changed = (

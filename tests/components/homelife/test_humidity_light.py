@@ -374,17 +374,25 @@ def test_a_daylit_room_is_no_dark_discomfort(hass, monkeypatch):
     assert "dark" not in runtime.apartment.residents["a"].discomfort
 
 
+def _dimmed(runtime, monkeypatch):
+    """Take up the book under a lamp, then look again with the lamp out."""
+    _lit(monkeypatch, runtime, {"home"})
+    runtime._resident_members_snapshot(NOON - 55, {"home"})
+    _lit(monkeypatch, runtime, set())
+    return runtime._resident_members_snapshot(NOON, set())
+
+
 def test_a_dim_room_is_dark_with_or_without_a_sensor(hass, monkeypatch):
     for lux in ({"home": 2.0}, None, {"home": None}):
         runtime = _reader(hass, monkeypatch, lux)
-        [snap] = runtime._resident_members_snapshot(NOON, set())
+        [snap] = _dimmed(runtime, monkeypatch)
         assert snap["coping"] == {"axis": "dark", "kind": "dark_switch"}
 
 
 def test_a_halfway_lit_room_is_less_dark_than_a_black_one(hass, monkeypatch):
     def level(value):
         runtime = _reader(hass, monkeypatch, {"home": value})
-        runtime._resident_members_snapshot(NOON, set())
+        _dimmed(runtime, monkeypatch)
         entry = runtime.apartment.residents["a"].discomfort.get("dark")
         return entry["level"] if entry else 0.0
 

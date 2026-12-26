@@ -347,8 +347,8 @@ def test_the_mirror_in_another_room_is_reached(hass):
     assert {v["current_room_id"] for v in turns} == {"bath"}
     assert {v["furniture_id"] for v in turns} == {"bath_full_length_mirror"}
     _assert_no_orphan_steps(views, "a")
-    # Between turns the resident is back in their own room, not parked at the mirror.
-    assert any(v["a"]["current_room_id"] == "bedroom" for v in views)
+    # Between turns the resident goes elsewhere, not parked at the mirror.
+    assert any(v["a"]["current_room_id"] != "bath" for v in views)
 
 
 def test_an_unlit_bedroom_with_a_bed_still_has_its_turn_at_the_mirror(hass):

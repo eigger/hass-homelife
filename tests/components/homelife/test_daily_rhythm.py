@@ -97,7 +97,10 @@ def test_a_bed_that_is_gone_is_chosen_again(hass, monkeypatch):
     runtime, visit = _house(hass, monkeypatch, BEDS, [_sleeper()])
     _plan(runtime, AFTERNOON)
     del runtime.apartment.furniture["z_bed"]
-    assert _spot(_plan(runtime, AFTERNOON + TICK)["a"]) == ("sleep", "away", "a_bed")
+    # Up first, and over to the other room: nobody is carried there asleep.
+    assert _spot(_plan(runtime, AFTERNOON + TICK)["a"]) == ("rest", "away", None)
+    view = _plan(runtime, AFTERNOON + 2 * TICK)["a"]
+    assert _spot(view) == ("sleep", "away", "a_bed")
 
 
 def test_a_newcomer_does_not_take_a_sleepers_bed(hass, monkeypatch):
@@ -154,11 +157,7 @@ def test_an_afternoon_nap_stays_on_the_sofa(hass, monkeypatch, kind):
         assert _spot(view) == ("nap", "home", "sofa")
     member.energy = 65
     view = _plan(runtime, AFTERNOON + 4 * TICK)["a"]
-    if kind == "mori":
-        # Mori dozes in any dark home with a bed; asleep again, it is the same sofa.
-        assert view["furniture_id"] == "sofa"
-    else:
-        assert view["activity"] not in SLEEPING
+    assert view["activity"] not in SLEEPING
 
 
 @pytest.mark.parametrize(

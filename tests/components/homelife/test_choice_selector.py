@@ -347,7 +347,7 @@ def test_what_could_not_be_begun_is_not_carried_on(chosen, who, home, reason):
     ("kind", "furniture"), [("person_casual", "bed"), ("cat", "pet_bed")]
 )
 def test_a_nap_is_slept_to_its_end(kind, furniture):
-    """Still tired, it is neither cut short nor drawn out."""
+    """It is not cut short, and lasts until they are rested."""
     who = _who(kind, energy=40)
     pick = next(
         pick
@@ -364,7 +364,12 @@ def test_a_nap_is_slept_to_its_end(kind, furniture):
         again = choose(who, _home(), nap, {}, at)
         assert again.kept
         nap = again.choice
-    assert not choose(who, _home(), nap, {}, at + TICK).kept
+    # Still tired they sleep on; rested, they are up.
+    late = choose(who, _home(), nap, {}, at + TICK)
+    assert late.kept
+    rested = replace(who, energy=choice.NAP_UNTIL)
+    up = choose(rested, _home(), late.choice, {}, at + 2 * TICK)
+    assert not up.kept and up.ended == "not_tired"
 
 
 # --- the score ------------------------------------------------------------------
@@ -401,8 +406,9 @@ def test_taste_distance_and_base():
     found = {(c.activity, c.room_id): c for c in candidates(_who(), _home())}
     read = found["read", "bed"]
     calm = score(read, _who(personality="calm"), {}, NOW)
-    assert calm.taste == 1.6
-    assert score(read, _who(), {}, NOW).taste == 1
+    plain = score(read, _who(), {}, NOW).taste
+    assert choice.LEANING[0] <= plain <= choice.LEANING[1]
+    assert calm.taste == pytest.approx(1.6 * plain)
     assert calm.distance == 0.9
     assert score(found["sit", "home"], _who(), {}, NOW).distance == 1
     assert score(found["sweep", "home"], _who(), {}, NOW).base == 0.4
@@ -542,7 +548,8 @@ def test_a_choice_lasts_its_time(activity):
             seen.add((pick.choice.ends - pick.choice.started) / 60)
     assert seen, f"{activity} never chosen"
     # Not always the same length.
-    assert max(seen) - min(seen) > (high - low) / 2
+    if high > low:
+        assert max(seen) - min(seen) > (high - low) / 2
     assert all(low <= minutes <= high for minutes in seen)
 
 

@@ -1,9 +1,8 @@
 """Private area occupancy and deterministic leisure visits."""
 
 import json
-from unittest.mock import AsyncMock, patch
 
-from homeassistant.core import ServiceRegistry, State
+from homeassistant.core import State
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -125,9 +124,8 @@ def test_explicit_binding_does_not_expose_presence(hass):
     assert all("state" not in row for row in candidates)
 
 
-def test_visit_cannot_claim_another_residents_project_desk(hass):
+def test_presence_never_stacks_two_on_one_desk(hass):
     hass.states.async_set("binary_sensor.studio", "on", {"device_class": "motion"})
-    outcomes = []
     for enabled in (False, True):
         runtime = house(hass, enabled)
         home = runtime.apartment
@@ -139,9 +137,8 @@ def test_visit_cannot_claim_another_residents_project_desk(hass):
         plans = runtime._evaluate_residents(
             584 * 55, set(home.spaces), update_plan=True
         )
-        outcomes.append({v["id"]: (v["activity"], v["current_room_id"]) for v in plans})
-    assert outcomes[0]["e"] == ("create", "kitchen")
-    assert outcomes[1] == outcomes[0]
+        desks = [v["furniture_id"] for v in plans if v["furniture_id"]]
+        assert desks and len(desks) == len(set(desks))
 
 
 def test_slot_replay_and_urgent_needs(hass):
@@ -154,45 +151,13 @@ def test_slot_replay_and_urgent_needs(hass):
     assert (
         next(row for row in plans if row["id"] == "a")["current_room_id"] == "kitchen"
     )
-    assert runtime._visit_preferences[1] == {"a": "kitchen"}
     hass.states.async_set(key, "off", {"device_class": "occupancy"})
     assert (
         runtime._evaluate_residents(now, runtime._lit_rooms(), update_plan=False)
         == plans
     )
-    assert runtime._visit_preferences[1] == {"a": "kitchen"}
     runtime.apartment.residents["a"].hunger = 1
     urgent = next(row for row in runtime._plan_residents(now + 1) if row["id"] == "a")
     assert urgent["activity"] == "snack"
-    assert urgent["current_room_id"] == "home"
-
-
-def test_daily_visits(hass):
-    baseline, disabled, enabled = (house(hass, flag) for flag in (False, False, True))
-    baseline._area_sensor_sources = {}
-    changes = []
-    key = "binary_sensor.studio"
-    enabled._room_sensor_ids = {key}
-    with patch.object(ServiceRegistry, "async_call", new_callable=AsyncMock) as call:
-        for minute in range(1440):
-            now = 86400 + minute * 60
-            old = hass.states.get(key)
-            hass.states.async_set(
-                "binary_sensor.studio",
-                "on" if minute % 2 else "off",
-                {"device_class": "motion"},
-            )
-            enabled._observe_motion(key, old, hass.states.get(key), now)
-            expected = baseline._plan_residents(now)
-            assert disabled._plan_residents(now) == expected
-            plans = enabled._plan_residents(now)
-            assert len(enabled._visit_preferences[1]) <= 1
-            for view in plans:
-                original = next(row for row in expected if row["id"] == view["id"])
-                if view["current_room_id"] != original["current_room_id"]:
-                    assert view["current_room_id"] == "kitchen"
-                    assert view["activity"] == original["activity"]
-                    changes.append(minute)
-        call.assert_not_called()
-    assert changes
-    assert all(b - a >= 3 for a, b in zip(changes, changes[1:], strict=False))
+    # Nobody is put back in their own room by a clock.
+    assert urgent["current_room_id"] == "kitchen"

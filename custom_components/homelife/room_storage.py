@@ -90,7 +90,7 @@ class StorageMixin:
         self._device_starts = {}
         self._bell_edges = {}
         self._motion_until: dict[str, float] = {}
-        self._visit_preferences = (None, {})
+        self._reset_choices()
         self._activity_turns = {}
         self._coffee_brews = {}
         self._activity_input = (None, {}, None)
@@ -202,6 +202,7 @@ class StorageMixin:
         self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
+        self._reset_choices()
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
                 asleep = advance_needs(

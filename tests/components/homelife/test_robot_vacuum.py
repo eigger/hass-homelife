@@ -10,9 +10,11 @@ from custom_components.homelife.apartment import (
     FURNITURE_SIZES,
     Furniture,
     ResidentMember,
+    Space,
 )
 from custom_components.homelife.appliances import vacuum_phase
 from custom_components.homelife.room import RoomRuntime
+from custom_components.homelife.room_choice import Start
 from custom_components.homelife.room_snapshot import _ambient_due
 
 from .test_routine import _set_temps
@@ -417,3 +419,23 @@ def test_a_changed_area_mapping_is_published(hass, monkeypatch):
     assert published == []
     update("vacuum.robot", {"options": {}})
     assert published == [1]
+
+
+@pytest.mark.parametrize("where", ["home", "other"])
+def test_who_helps_is_somebody_really_in_the_robots_room(hass, monkeypatch, where):
+    """Not whoever has that room as their own while they are elsewhere."""
+    runtime = _people_home(
+        hass, monkeypatch, [("a", "person_casual", {}), ("b", "person_casual", {})]
+    )
+    runtime.apartment.spaces["other"] = Space("other", "bedroom", 9, 0, 3, 3)
+    hass.states.async_set("vacuum.robot", "error")
+    now = hass.states.get("vacuum.robot").last_changed.timestamp() + 30
+    tick = int(now // 55)
+    for who, room in (("a", where), ("b", "home")):
+        member = runtime.apartment.residents[who]
+        runtime._starts[who] = Start(
+            tick, member.room_id, member.energy, member.fun, room
+        )
+    views = _help_view(runtime, now)
+    helpers = [who for who, v in views.items() if v["activity"] == "vacuum_help"]
+    assert helpers == (["a"] if where == "home" else ["b"])

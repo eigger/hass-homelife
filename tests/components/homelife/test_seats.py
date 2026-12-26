@@ -1,6 +1,8 @@
 """A sofa has two seats: residents share it, and lying down needs both."""
 
-from custom_components.homelife import creativity
+from dataclasses import replace
+
+from custom_components.homelife import choice, creativity
 from custom_components.homelife.apartment import (
     Apartment,
     CeilingLight,
@@ -9,7 +11,7 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import _leisure_target, _Seats
+from custom_components.homelife.room_snapshot import _Seats
 
 from .test_routine import _due
 
@@ -98,10 +100,11 @@ def test_two_residents_watch_tv_on_different_seats(hass):
 def test_third_resident_falls_back_to_chair(hass):
     runtime = _runtime(hass, [_person(k) for k in "abc"], chair=True)
     view = _view(runtime)
-    assert _seat(view["a"]) == ("sofa", 0)
-    assert _seat(view["b"]) == ("sofa", 1)
-    assert view["c"]["furniture_id"] == "chair"
-    assert view["c"]["seat_index"] is None
+    assert {_seat(view[key]) for key in "abc"} == {
+        ("sofa", 0),
+        ("sofa", 1),
+        ("chair", None),
+    }
 
 
 def test_single_seat_kinds_have_no_seat_index(hass):
@@ -137,17 +140,6 @@ def test_nap_falls_back_to_a_free_bed(hass):
     view = _view(runtime)
     assert _seat(view["a"]) == ("sofa", 0)
     assert (view["b"]["activity"], view["b"]["furniture_id"]) == ("nap", "bed")
-
-
-def test_leisure_nap_needs_an_empty_sofa():
-    sofa = Furniture("sofa", "home", "sofa", 50, 60)
-    member = _person("a")
-    member.energy = 40
-    seats = _Seats()
-    assert _leisure_target([sofa], seats, member, 8) == ("nap", sofa)
-    seats.take(sofa)
-    assert not seats.full(sofa)
-    assert _leisure_target([sofa], seats, member, 8) == ("sweep", None)
 
 
 def test_seats_are_numbered_and_whole_take_fills_the_sofa():
@@ -206,11 +198,12 @@ def test_repeated_reads_give_identical_seats(hass):
     assert {k: _seat(i) for k, i in _plan(runtime).items()} == seats
 
 
-def test_leisure_sofa_nap_runs_through_evaluation(hass):
+def test_leisure_sofa_nap_runs_through_evaluation(hass, monkeypatch):
+    monkeypatch.setitem(choice.BASE, "nap", 50.0)
     runtime = _runtime(hass, [_person("a"), _person("b")])
     del runtime.apartment.furniture["tv"]
     hass.states.async_remove("media_player.tv")
-    runtime.apartment.residents["a"].energy = 64
+    runtime.apartment.residents["a"].energy = 40
     # Plan slot 1680 (resident "a" adds 97) is a quiet break; the test clock
     # is behind UTC, so this is the afternoon and the routine is leisure.
     # Evaluate without advancing the needs, which would make "a" sleepy.
@@ -245,14 +238,6 @@ def test_saves_without_seats_still_restore():
     assert restored.furniture["sofa1"].kind == "sofa"
     dumped = str(restored.dump())
     assert "seat" not in dumped
-
-
-def test_leisure_nap_prefers_sofa_to_armchair_in_any_order():
-    member = _person("a")
-    member.energy = 40
-    sofa = Furniture("sofa", "home", "sofa", 50, 60)
-    chair = Furniture("armchair", "home", "armchair", 30, 30)
-    assert _leisure_target([chair, sofa], _Seats(), member, 8) == ("nap", sofa)
 
 
 def test_comfortable_leisure_spot_is_occasional_and_quiet():
@@ -304,7 +289,16 @@ def test_comfortable_sofa_requires_nearby_rug_and_free_seat():
 READ_TIME = 783 * 55
 
 
-def _reading_corner(hass):
+def _reading_corner(hass, monkeypatch):
+    """The bookcase is where they would read, but for the preference."""
+    plain = choice.score
+
+    def score(what, *args, **kwargs):
+        scored = plain(what, *args, **kwargs)
+        factor = 100 if what.furniture_id == "a_books" else 1
+        return replace(scored, score=scored.score * factor)
+
+    monkeypatch.setattr(choice, "score", score)
     runtime = _runtime(hass, [_person("a")], sofa=False)
     runtime.apartment.furniture = {
         "a_books": Furniture("a_books", "home", "bookcase", 50, 80),
@@ -318,7 +312,7 @@ def _reading_corner(hass):
 def test_reading_follows_lights_and_rearranged_desks(hass, monkeypatch):
     # Isolate the reading seat from a project that could take over this turn.
     monkeypatch.setattr(creativity, "work_turn", lambda *args, **kwargs: False)
-    runtime = _reading_corner(hass)
+    runtime = _reading_corner(hass, monkeypatch)
     home = runtime.apartment
     left = CeilingLight("l", "home", 20, 20, on=True)
     right = CeilingLight("r", "home", 80, 20)
@@ -344,7 +338,7 @@ def test_reading_follows_lights_and_rearranged_desks(hass, monkeypatch):
 def test_daylight_preference_requires_current_bright_reading(hass, monkeypatch):
     from .test_humidity_light import _lux
 
-    runtime = _reading_corner(hass)
+    runtime = _reading_corner(hass, monkeypatch)
 
     def pick(value, age=0):
         _lux(monkeypatch, runtime, {"home": value}, age=age)
@@ -353,20 +347,14 @@ def test_daylight_preference_requires_current_bright_reading(hass, monkeypatch):
 
     assert pick(300) == "left"
     assert pick(95) == "a_books"
-    assert pick(300, 36000) == "a_books"
-    assert pick(None) == "a_books"
+    # An old reading, or none, in an unlit room is no light to read by.
+    assert pick(300, 36000) is None
+    assert pick(None) is None
 
 
-def test_reading_corner_preserves_needs_and_room_visits(hass):
-    runtime = _reading_corner(hass)
+def test_reading_corner_preserves_needs(hass, monkeypatch):
+    runtime = _reading_corner(hass, monkeypatch)
     home = runtime.apartment
-    home.spaces["study"] = Space("study", "bedroom", 3, 0, 3, 3)
-    home.furniture["other"] = Furniture("other", "study", "bookcase", 50, 50)
-    # Slot 901 is both a visit and a preference turn.
-    [visit] = runtime._evaluate_residents(
-        804 * 55, {"home", "study"}, update_plan=False
-    )
-    assert (visit["current_room_id"], visit["furniture_id"]) == ("study", "other")
     home.furniture["bed"] = Furniture("bed", "home", "bed", 80, 80)
     home.residents["a"].energy = 10
     assert _plan(runtime, READ_TIME)["a"]["activity"] == "sleep"
@@ -375,7 +363,7 @@ def test_reading_corner_preserves_needs_and_room_visits(hass):
 def test_bound_and_placed_lamps_only_attract_readers_when_on(hass, monkeypatch):
     # Isolate the reading seat from a project that could take over this turn.
     monkeypatch.setattr(creativity, "work_turn", lambda *args, **kwargs: False)
-    runtime = _reading_corner(hass)
+    runtime = _reading_corner(hass, monkeypatch)
     home = runtime.apartment
     home.furniture["lamp1"] = Furniture("lamp1", "home", "floor_lamp", 80, 45)
     home.bindings["furniture:lamp1"] = "switch.floor"
