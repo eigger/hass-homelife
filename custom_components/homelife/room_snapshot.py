@@ -3213,7 +3213,7 @@ class SnapshotMixin(YardMixin):
         # A room with a chair as well as a washer still needs a deliberate
         # visit. Include tanks even in rooms the ordinary visit cycle skips.
         errands = dict(utility)
-        for room, items in by_room.items():
+        for room, items in sorted(by_room.items()):
             if room not in utility and any(
                 i.kind in CHORES or i.kind == "pet_bowl" or i.id in tanks for i in items
             ):
@@ -3274,6 +3274,18 @@ class SnapshotMixin(YardMixin):
             bath = self._baths.get(who)
             return bool(bath and 0 < slot_base - bath[1] < BATH_TICKS)
 
+        def drying(who):
+            """The towel keeps its place in line on the plan and its reads."""
+            record = shower_log.get(who)
+            return record and (
+                (record["slot"] == slot_base - 1 and record["step"] == "shower")
+                or (
+                    shower_frozen
+                    and record["slot"] == slot_base
+                    and record["step"] == "dry"
+                )
+            )
+
         def washed(who) -> bool:
             """Whether an ordinary bath or shower is over for today. The one under way,
             on its own tick or the next of its turn, is not."""
@@ -3305,10 +3317,7 @@ class SnapshotMixin(YardMixin):
                 not (
                     toilet_turn(item) is not None and toilet_turn(item)["step"] != "use"
                 ),
-                not (
-                    shower_log.get(item.id, {}).get("slot") == slot_base - 1
-                    and shower_log[item.id]["step"] == "shower"
-                ),
+                not (drying(item.id) or bathing(item.id)),
                 not continuing_meal(item),
                 not (item.kind in PET_KINDS and sleeping_run(item)),
                 sleeper_rank(item),
@@ -3628,6 +3637,22 @@ class SnapshotMixin(YardMixin):
             chore_item = self.apartment.furniture.get(
                 chore_log.under_way(member.id, slot_base)
             )
+            # A tub, unlike a washer, has no ChoreLog claim. Keep the
+            # previous plan's tub through the second tick, even after 18:00.
+            tub = (
+                self.apartment.furniture.get(prior.key[2])
+                if prior and prior.activity == "bathe" and bathing(member.id)
+                else None
+            )
+            if (
+                tub
+                and tub.kind == "bathtub"
+                and tub.room_id == prior.key[1]
+                and tub.room_id != member.room_id
+                and tub.room_id in errands
+                and not seats.full(tub, member.id)
+            ):
+                chore_item = tub
             if (
                 (routine == "rest" or (routine == "play" and chore_item))
                 and member.kind not in PET_KINDS
@@ -3668,6 +3693,9 @@ class SnapshotMixin(YardMixin):
                             chore_item and room != chore_item.room_id
                         ):
                             continue
+                        if chore_item and chore_item is tub:
+                            job = ("bathe", tub)
+                            break
                         free = [i for i in items if not seats.full(i, member.id)]
                         held, _, due = _chore_options(
                             items,
@@ -3757,17 +3785,10 @@ class SnapshotMixin(YardMixin):
                 and shower_booth
                 and shower_booth.kind == "shower_booth"
                 and shower_booth.room_id in self.apartment.spaces
+                and drying(member.id)
                 and (
-                    (
-                        shower_before["slot"] == slot_base - 1
-                        and shower_before["step"] == "shower"
-                        and member.planned_activity == "shower"
-                    )
-                    or (
-                        shower_frozen
-                        and shower_before["slot"] == slot_base
-                        and shower_before["step"] == "dry"
-                    )
+                    shower_before["step"] == "dry"
+                    or member.planned_activity == "shower"
                 )
                 and routine == "rest"
                 and not (
