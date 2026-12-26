@@ -232,5 +232,5 @@ PR 하나가 작업 하나이며 순서대로 진행한다. PLAY와 번갈아 �
 
 | ID | 상태 | PR | 검증 | 리뷰 | 남은 것 |
 |---|---|---|---|---|---|
-| CHOICE-00 | 완료 | PR_LINK | 새 검사 7개, Ruff, PR CI | REVIEW | |
+| CHOICE-00 | 완료 | [#314](https://github.com/eigger/hass-homelife/pull/314) | 새 검사 7개, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | |
 | CHOICE-01~04 | 미착수 | | | | 다음은 CHOICE-01 |
