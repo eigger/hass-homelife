@@ -3212,12 +3212,12 @@ class SnapshotMixin(YardMixin):
 
         # A room with a chair as well as a washer still needs a deliberate
         # visit. Include tanks even in rooms the ordinary visit cycle skips.
-        errands = dict(utility)
+        errand_rooms = dict(utility)
         for room, items in sorted(by_room.items()):
             if room not in utility and any(
                 i.kind in CHORES or i.kind == "pet_bowl" or i.id in tanks for i in items
             ):
-                errands[room] = sorted(items, key=lambda i: i.id)
+                errand_rooms[room] = sorted(items, key=lambda i: i.id)
 
         def comfortable_job(member, room):
             for readings, band in (
@@ -3637,22 +3637,21 @@ class SnapshotMixin(YardMixin):
             chore_item = self.apartment.furniture.get(
                 chore_log.under_way(member.id, slot_base)
             )
-            # A tub, unlike a washer, has no ChoreLog claim. Keep the
-            # previous plan's tub through the second tick, even after 18:00.
-            tub = (
-                self.apartment.furniture.get(prior.key[2])
-                if prior and prior.activity == "bathe" and bathing(member.id)
-                else None
-            )
-            if (
-                tub
-                and tub.kind == "bathtub"
-                and tub.room_id == prior.key[1]
-                and tub.room_id != member.room_id
-                and tub.room_id in errands
-                and not seats.full(tub, member.id)
-            ):
-                chore_item = tub
+            # Only a deliberate trip to a tub claims a second tick away
+            # from home. An incidental bath keeps its ordinary turn.
+            tub = None
+            if bathing(member.id) and prior and prior.activity == "bathe":
+                tub_id = self._baths[member.id][2]
+                tub = self.apartment.furniture.get(tub_id)
+                if (
+                    tub
+                    and tub.kind == "bathtub"
+                    and tub.room_id == prior.key[1]
+                    and tub.room_id != member.room_id
+                    and tub.room_id in errand_rooms
+                    and not seats.full(tub, member.id)
+                ):
+                    chore_item = tub
             if (
                 (routine == "rest" or (routine == "play" and chore_item))
                 and member.kind not in PET_KINDS
@@ -3675,7 +3674,7 @@ class SnapshotMixin(YardMixin):
                 )
             ):
                 if (
-                    errands
+                    errand_rooms
                     and not (
                         held_item
                         or machine
@@ -3686,7 +3685,7 @@ class SnapshotMixin(YardMixin):
                     and (chore_item or 9 <= hour < 18)
                     and comfortable_job(member, member.room_id)
                 ):
-                    for room, items in errands.items():
+                    for room, items in errand_rooms.items():
                         if room == member.room_id:
                             continue
                         if not comfortable_job(member, room) or (
@@ -5580,7 +5579,11 @@ class SnapshotMixin(YardMixin):
                     not (bath and 0 <= slot_base - bath[1] < BATH_TICKS)
                     and self._warm_baths.get(member.id) != day_turn
                 ):
-                    self._baths[member.id] = (local_day, slot_base)
+                    self._baths[member.id] = (
+                        local_day,
+                        slot_base,
+                        target_item.id if job and job[1] is target_item else None,
+                    )
             toilet_step = (
                 toilet["step"]
                 if toilet and activity == "toilet" and target_item

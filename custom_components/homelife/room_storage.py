@@ -154,7 +154,7 @@ class StorageMixin:
         self._cooking = {}  # who -> the meal under way (see meals.py)
         self._meal_turns = {}  # who -> meals begun, so the food rotates
         self._chore_log = ChoreLog()  # what has been eaten and done today
-        self._baths = {}  # who -> (local day, first tick) of the day's ordinary bath
+        self._baths = {}  # who -> (local day, first tick, tub ID for a scheduled trip)
         self._warm_baths = {}  # who -> (local day, turn) of the extra bath
         self._window_closed_at = {}
         self._forecast_checked_at = -1e12
