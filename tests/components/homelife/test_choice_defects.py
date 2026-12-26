@@ -204,6 +204,49 @@ def test_a_bed_in_a_dry_room_still_gives_a_night(hass, monkeypatch, kind, humidi
     assert sum(asleep) >= 0.85 * len(asleep)
 
 
+@pytest.mark.parametrize(
+    ("kind", "rooms", "energy", "personality"),
+    [
+        ("cat", ("chair", "bed"), 30, "playful"),
+        ("cat", ("chair", "bed"), 45, "calm"),
+        ("mori", ("sofa", "pet_bed"), 55, "calm"),
+    ],
+)
+def test_who_has_just_lain_down_is_not_sent_back(
+    hass, monkeypatch, kind, rooms, energy, personality
+):
+    start = _at(9)
+    member = ResidentMember(
+        "a",
+        "a",
+        kind,
+        "home",
+        personality=personality,
+        energy=energy,
+        hunger=95,
+        fun=80,
+    )
+    tick = _watched(
+        hass,
+        monkeypatch,
+        {"home": (rooms[0],), "kitchen": (rooms[1],)},
+        {"home": 20.0, "kitchen": 50.0},
+        member,
+        start,
+    )
+    before = None
+    for n in range(20):
+        planned, _ = tick(start + n * TICK)
+        asleep = planned["activity"] in ("sleep", "nap")
+        # A nap taken up in the room fled to is not cut off after one tick.
+        if before:
+            assert asleep, n
+            assert planned["furniture_id"] == before, n
+            break
+        before = planned["furniture_id"] if asleep and member.refuge else None
+    assert before
+
+
 def test_the_plan_and_a_read_agree_when_a_flight_ends(hass, monkeypatch):
     """Also when what was taken up in the room fled to must be let go."""
     start = _at(10)

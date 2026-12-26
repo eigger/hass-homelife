@@ -3855,11 +3855,9 @@ class SnapshotMixin(YardMixin):
                     member,
                     humidity_readings.get(current_room_id),
                     now,
-                    # A flight is cut short only for someone up and about by day:
-                    # a sleeper stays where it is, as at night.
-                    ends_flight=not (
-                        night or member.planned_activity in ("sleep", "nap", "charge")
-                    ),
+                    # A flight is cut short only by day; see also where the
+                    # activity of the tick is stored.
+                    ends_flight=not night,
                 ):
                     self._world_dirty = True
                 humidity_axis = feelings.active_humidity_axis(member)
@@ -5798,6 +5796,14 @@ class SnapshotMixin(YardMixin):
                     else media.stored(activity)
                 )
             if update_plan:
+                # Who just lay down is not sent back: decided once this tick's
+                # activity is known, not from the one before.
+                if member.refuge and member.planned_activity in (
+                    "sleep",
+                    "nap",
+                    "charge",
+                ):
+                    member.refuge.pop("eased", None)
                 # An alarm that wakes a sleeper does not forget the night's sleep.
                 # Only tiredness starts one: who lies down rested in a dark room
                 # still gets up when the light comes on.
