@@ -393,8 +393,8 @@
 | CHOICE-02 (1/2) | 완료(선택기·검사, 행동 불변) | [#316](https://github.com/eigger/hass-homelife/pull/316) | 새 검사, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | 연결(2/2) |
 | CHOICE-02-A | 틱 입력·조회 개선 | [#317](https://github.com/eigger/hass-homelife/pull/317) | 156조합·피난·첫 조회 검사 | 독립 리뷰 후 창작 미리보기, 입퇴장, 피난 직후 재계획 보완 | 남은 불일치 추적 |
 | CHOICE-02-B | 다용도실 연결 | [#317](https://github.com/eigger/hass-homelife/pull/317) | 가구별 시작·완료 및 156조합 | 독립 리뷰 후 공기 피난·기기 가동·조회 시각 보완 | 혼합 용도 방은 C에서 확장 |
-| CHOICE-02-C | 완료 | [#317](https://github.com/eigger/hass-homelife/pull/317), #PRNUM | 새 검사, 156조합, 피난 조합, 세 환경 | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
-| CHOICE-02-D | 완료 | #PRNUM | 여가 연결 전과 참여 횟수 비교, 동작 검사 | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
+| CHOICE-02-C | 완료 | [#317](https://github.com/eigger/hass-homelife/pull/317), [#318](https://github.com/eigger/hass-homelife/pull/318) | 새 검사, 156조합, 피난 조합, 세 환경 | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
+| CHOICE-02-D | 완료 | [#318](https://github.com/eigger/hass-homelife/pull/318) | 여가 연결 전과 참여 횟수 비교, 동작 검사 | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
 | CHOICE-03~05 | 대기 | | | | 02 뒤 |
 
 ### CHOICE-02-A 검증 기록
