@@ -139,3 +139,29 @@ test("only play on a rug is said to be on a rug, whatever the target", () => {
     assert.equal(messages.ko[key].includes("러그"), onRug, `${kind} ${activity} ${furniture_kind}: ${messages.ko[key]}`);
   }
 });
+
+// A pet bed against the big bed leaves no body's width on that side of its middle.
+const BESIDE = cat({ activity: "sleep", furniture_id: "it", furniture_kind: "pet_bed", pet_bed_step: "curl", x: 80, y: 39 });
+for (const [width, height] of [[4, 5], [3, 4], [5, 5]]) test(`a screen opened afresh has the cat in the pet bed beside the big bed (${width}x${height})`, () => {
+  const kept = spaces.map((space) => ({ ...space }));
+  spaces[0] = { id: "a", x: 0, y: 0, width: 4, height };
+  spaces[1] = { id: "b", x: 4, y: 0, width, height };
+  try {
+    const s = scene("pet_bed");
+    const bed = s.ctx._buildFurnitureItem(s.ctx.houseRoot, "bed", width * 0.64, height * 0.53 - 2, 0.84, 1.26, true, false);
+    s.ctx.furnitureGroups.get("it").group.position.set(width * 0.8, 0, height * 0.39 - 2);
+    s.ctx.furnitureGroups.set("bed", { group: bed });
+    Object.assign(s.world.furniture[0], { x: 80, y: 39 });
+    s.world.furniture.push({ id: "bed", kind: "bed", room_id: "b", x: 64, y: 53 });
+    s.plan([BESIDE]);
+    s.run(5);
+    const info = s.ctx.residentGroups.get("c");
+    const [x, z] = whereIs(s);
+    assert.ok(Math.hypot(x - (4 + width * 0.8), z - height * 0.39) < 0.21, `in the bed, not at ${x}, ${z}`);
+    assert.equal(info.furnitureId, "it");
+    assert.ok(info.sleeping, "lying down, as the words say");
+    assert.equal(says(s, BESIDE), messages.en.act_pet_bed_curl);
+  } finally {
+    spaces.splice(0, 2, ...kept);
+  }
+});

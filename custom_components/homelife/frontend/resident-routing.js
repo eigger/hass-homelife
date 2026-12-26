@@ -115,8 +115,19 @@ function floorGraph(world, { radius, lamp, blockers = [] }) {
         halfDepth: rect.halfDepth + radius + 0.025,
       });
     }
-    const clear = (a, b = a, ignoredId) =>
-      !obstacles.some((box) => box.id !== ignoredId && intersects(a, b, box))
+    // A place on a piece (a pet bed beside the big bed) may be nearer to its neighbour than a
+    // body's width. It is still got to: only the neighbour itself is in the way then.
+    const snug = (point, id) => {
+      const own = id && obstacles.find((box) => box.id === id);
+      if (!own || Math.abs(point.x - own.x) > own.width - TRUNK || Math.abs(point.y - own.y) > own.depth - TRUNK) return null;
+      const beside = obstacles.filter((box) => box !== own
+        && Math.abs(point.x - box.x) < box.halfWidth && Math.abs(point.y - box.y) < box.halfDepth
+        && (Math.abs(point.x - box.x) > box.width - TRUNK || Math.abs(point.y - box.y) > box.depth - TRUNK));
+      return beside.length ? new Set(beside) : null;
+    };
+    const clear = (a, b = a, ignoredId, near) =>
+      !obstacles.some((box) => box.id !== ignoredId && intersects(a, b,
+        near?.has(box) ? { x: box.x, y: box.y, halfWidth: box.width - TRUNK, halfDepth: box.depth - TRUNK } : box))
       && !blockers.some((peer) => crossesResident(a, b, peer, radius));
     const contains = (p) => p.x >= minX - 1e-8 && p.x <= maxX + 1e-8 && p.y >= minY - 1e-8 && p.y <= maxY + 1e-8;
     const nodes = new Map();
@@ -140,7 +151,7 @@ function floorGraph(world, { radius, lamp, blockers = [] }) {
       const own = id && obstacles.find((box) => box.id === id);
       return own ? OVER * lengthOver(a, b, own) : 0;
     };
-    rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains, over });
+    rooms.set(roomId, { room, nodes: [...nodes.values()], clear, contains, over, snug });
   }
   return rooms;
 }
@@ -166,6 +177,7 @@ const OVER = 10;
 const TRUNK = 0.08;
 
 const connect = (graph, point, ignoredId, preferred, strict = false) => {
+  const near = graph.snug(point, ignoredId);
   if (strict) {
     if (!preferred || !graph.contains(preferred) || !graph.clear(preferred) || !graph.clear(point, preferred, ignoredId)) return null;
     const portal = connect(graph, { ...preferred, roomId: point.roomId });
@@ -175,7 +187,7 @@ const connect = (graph, point, ignoredId, preferred, strict = false) => {
     return endpoint;
   }
   const reach = ignoredId ? 1.25 : STEP * 2;
-  let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId));
+  let nearby = graph.nodes.filter((node) => distance(node, point) <= reach && graph.clear(point, node, ignoredId, near));
   // Furniture used from one side is entered from that side when a floor node is there.
   const front = preferred ? nearby.filter((node) => distance(node, preferred) <= 0.5) : [];
   if (front.length) nearby = front;
@@ -239,7 +251,8 @@ function linkDoors(world, rooms, start, radius) {
 
 // Where the walk from ``start`` enters the grid.
 function sourceNode(sourceRoom, start, departure, strict = false) {
-  return sourceRoom.contains(start) && sourceRoom.clear(start, start, start.furnitureId)
+  return sourceRoom.contains(start)
+    && sourceRoom.clear(start, start, start.furnitureId, sourceRoom.snug(start, start.furnitureId))
     ? connect(sourceRoom, start, start.furnitureId, departure, strict)
     : sourceRoom.doorStart;
 }
@@ -256,7 +269,7 @@ export function residentRoute(world, start, goal, { radius = 0.22, goalFurniture
   const available = (p) => !reserved.some((peer) => crossesResident(p, p, peer, radius));
   const closest = (graph, point) => graph.nodes.reduce((best, node) =>
     available(node) && (!best || distance(node, point) < distance(best, point)) ? node : best, null);
-  const pointIsClear = available(goal) && destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId);
+  const pointIsClear = available(goal) && destinationRoom.contains(goal) && destinationRoom.clear(goal, goal, goalFurnitureId, destinationRoom.snug(goal, goalFurnitureId));
   const destination = pointIsClear && connect(destinationRoom, goal, goalFurnitureId, approach, strictApproach);
   if (goalFurnitureId && !destination) return null;
   const target = destination || closest(destinationRoom, goal);
