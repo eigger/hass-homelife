@@ -4,7 +4,7 @@
 
 주민이 한가할 때 무엇을 할지 고르는 방식을 바꾼다. 지금은 방을 먼저 정하고 그 방의 가구를 시간 순번으로 고른다. 앞으로는 집 전체에서 할 수 있는 일을 모아 점수로 비교하고, 고른 일을 몇 분 이상 이어서 한다.
 
-**상태** — CHOICE-00(쏠림 자동 검사)과 [CHOICE-01](#choice-01)(지금 구조의 결함 3건) 완료(2026-12-26). 여가를 고르는 방식은 아직 그대로이고 다음은 PLAY-03이며, 그 뒤 PLAY-04와 CHOICE-02다([순서](#4-구현-순서)).
+**상태** — CHOICE-00(쏠림 자동 검사)과 [CHOICE-01](#choice-01)(지금 구조의 결함 3건) 완료(2026-12-26). 여가를 고르는 방식은 아직 그대로이고 다음은 CHOICE-02다. CHOICE를 모두 마친 뒤 PLAY를 잇는다([순서](#4-구현-순서)).
 
 ## 1. 지금 구조와 문제
 
@@ -112,17 +112,17 @@
 
 ## 4. 구현 순서
 
-PR 하나가 작업 하나이며 순서대로 진행한다. PLAY와 번갈아 하므로 아래 확정 순서를 함께 따른다.
+PR 하나가 작업 하나이며 순서대로 진행한다. PLAY보다 먼저 끝내며 아래 확정 순서를 함께 따른다.
 
 | 순서 | ID | 작업 | 난이도 | 선행 |
 |---|---|---|---|---|
 | 1 | [CHOICE-00](#choice-00) | 쏠림 자동 검사 | 하 | [PR #310](https://github.com/eigger/hass-homelife/pull/310) 병합 |
 | 2 | [CHOICE-01](#choice-01) | 지금 구조의 결함 3건 | 중 | 00 |
-| 3 | [CHOICE-02](#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 상 | 01, PLAY-04 |
+| 3 | [CHOICE-02](#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 상 | 01 |
 | 4 | [CHOICE-03](#choice-03) | 집안일·취미·창작 통합과 기록 저장 | 상 | 02 |
 | 5 | [CHOICE-04](#choice-04) | 주민별 차이 | 중 | 03 |
 
-**PLAY와의 순서(확정)** — PLAY-02 → CHOICE-00 → CHOICE-01 → PLAY-03 → PLAY-04 → CHOICE-02 → CHOICE-03 → CHOICE-04 → PLAY-19 → 이후 [PLAY 문서의 기존 순서](RESIDENT-PLAY-DESIGN.md#2-구현-순서)(20, 21, 05~18). 두 묶음 모두 `room_snapshot.py`를 고치므로 동시에 진행하지 않는다. 청소 쏠림을 먼저 줄이고, 눈 오는 시기에 PLAY-03·04를 넣고, 창작을 늘리는 PLAY-19 전에 선택기를 마친다.
+**PLAY와의 순서(확정)** — PLAY-02 → CHOICE-00 → CHOICE-01 → CHOICE-02 → CHOICE-03 → CHOICE-04 → PLAY-03 → PLAY-04 → PLAY-19 → 이후 [PLAY 문서의 기존 순서](RESIDENT-PLAY-DESIGN.md#2-구현-순서)(20, 21, 05~18). 두 묶음 모두 `room_snapshot.py`를 고치므로 동시에 진행하지 않는다. 행동을 고르는 방식을 먼저 끝낸 뒤 새 놀이와 행동을 더한다.
 
 **절차** — 역할과 절차는 [PLAY 구현 지시서](RESIDENT-PLAY-AGENT.md)를 따른다. PR마다 새 Sonnet 세션이 구현하고, 회차마다 새 Opus 에이전트가 동작과 로직을 리뷰한다. 두 판정이 통과이고 필수 CI가 성공하면 묻지 않고 squash 머지한다. 요청문은 [CHOICE에 쓰는 방법](RESIDENT-PLAY-AGENT.md#choice)대로 바꿔 쓴다.
 
@@ -249,4 +249,4 @@ PR 하나가 작업 하나이며 순서대로 진행한다. PLAY와 번갈아 �
 |---|---|---|---|---|---|
 | CHOICE-00 | 완료 | [#314](https://github.com/eigger/hass-homelife/pull/314) | 새 검사 10개, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | |
 | CHOICE-01 | 완료 | [#315](https://github.com/eigger/hass-homelife/pull/315) | 새 검사, 전체 pytest, Ruff, PR CI | 새 Opus 에이전트(결과는 PR 설명) | 검사 집의 건조한 집 쓸기 12.4~12.6%(목표 12), 실제 집 확인 |
-| CHOICE-02~04 | 미착수 | | | | 다음은 PLAY-03, PLAY-04 뒤에 CHOICE-02 |
+| CHOICE-02~04 | 미착수 | | | | 다음은 CHOICE-02 |
