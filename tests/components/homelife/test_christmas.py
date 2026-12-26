@@ -5,7 +5,8 @@ from datetime import date, datetime, timedelta
 import pytest
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import christmas, kimjang, pyeongsang
+from custom_components.homelife import christmas, feelings, kimjang, pyeongsang
+from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
@@ -336,6 +337,98 @@ def test_a_summer_christmas_cuts_nothing_off(hass):
     for n in range(2):
         hold(runtime, at(hour=12) + n * 53 * TICK, len(TRIM.STEPS))
     assert len(events(runtime)) == 1
+
+
+def got_away(runtime, who, now, rooms, axis="dry"):
+    """``who`` left the bedroom and feels well again where they went.
+
+    ``rooms`` maps a room to what its sensor reads for that axis.
+    """
+    found = {room: Reading(value, "real", 0, True) for room, value in rooms.items()}
+    temperature = axis in ("cold", "hot")
+    name = "_room_temperature_readings" if temperature else "_room_humidity_readings"
+    setattr(runtime, name, lambda _: found)
+    runtime.apartment.residents[who].refuge = {
+        "room_id": "living",
+        "origin": "bedroom",
+        "axis": axis,
+        "at": now,
+    }
+
+
+def apart(hass, event):
+    """Two friends who live by the event, in a home with a bedroom next door."""
+    runtime = _home(hass, friends(), {"bedroom": ("sofa",), "living": (event.MAT,)})
+    for who in runtime.apartment.residents.values():
+        who.room_id = "living"
+    return runtime
+
+
+def planned_and_read(runtime, now, lit=("bedroom", "living")):
+    """The plan tick and a read after it, which must show the same steps."""
+    planned = _evaluate(runtime, now, lit, True)
+    read = _evaluate(runtime, now, lit)
+    for who, view in planned.items():
+        for key in ("current_room_id", "shared_step"):
+            assert read[who].get(key) == view.get(key), (who, key)
+    return planned
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("axis", "left"), [("dry", 21), ("humid", 90), ("cold", 10), ("hot", 34)]
+)
+def test_who_got_away_and_feels_well_joins(hass, event, axis, left):
+    runtime = apart(hass, event)
+    got_away(runtime, "a", at(event), {"bedroom": left, "living": 23}, axis)
+    if axis in ("dry", "humid"):
+        got_away(runtime, "a", at(event), {"bedroom": left, "living": 50}, axis)
+    for n in range(len(event.STEPS)):
+        assert len(steps(planned_and_read(runtime, at(event) + n * TICK))) == 2
+    assert events(runtime)
+
+
+@BOTH
+def test_who_went_to_the_light_stays_out(hass, event):
+    """Getting away from the dark is not about comfort, and is left as it was."""
+    runtime = apart(hass, event)
+    got_away(runtime, "a", at(event), {}, "dark")
+    for n in range(len(event.STEPS)):
+        assert not steps(planned_and_read(runtime, at(event) + n * TICK, ("living",)))
+    assert not events(runtime)
+
+
+@BOTH
+@pytest.mark.parametrize("step", [0, 2])
+@pytest.mark.parametrize("why", ["time", "cleared"])
+def test_the_end_of_a_refuge_does_not_break_the_event(hass, event, why, step):
+    """The hold runs out, or the room that was left gets better, on the way."""
+    runtime = apart(hass, event)
+    now = at(event)
+    got_away(runtime, "a", now, {"bedroom": 21, "living": 50})
+    if why == "time":
+        runtime.apartment.residents["a"].refuge["at"] = (
+            now + step * TICK - feelings.REFUGE_HOLD - 1
+        )
+    for n in range(len(event.STEPS)):
+        if why == "cleared" and n == step:
+            better = dict.fromkeys(("bedroom", "living"), Reading(50, "real", 0, True))
+            runtime._room_humidity_readings = lambda _, found=better: found
+        assert len(steps(planned_and_read(runtime, now + n * TICK))) == 2
+    assert events(runtime)
+    assert runtime.apartment.residents["a"].refuge is None
+
+
+# At 31 % the room is not bad enough to drive anybody out, nor good enough to return to.
+@pytest.mark.parametrize("left", [21, 31])
+def test_who_got_away_is_not_called_back(hass, left):
+    """The tree stands in the room that was left: they stay where they are."""
+    runtime = _home(hass, friends(), {"bedroom": (TRIM.MAT,), "living": ("sofa",)})
+    got_away(runtime, "a", at(), {"bedroom": left, "living": 50})
+    for n in range(len(TRIM.STEPS)):
+        views = planned_and_read(runtime, at() + n * TICK)
+        assert views["a"]["current_room_id"] == "living"
+        assert not views["a"].get("shared_step")
 
 
 def test_presents():
