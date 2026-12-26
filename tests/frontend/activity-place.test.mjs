@@ -176,3 +176,33 @@ test("the place the server gives on a rug with a table is where the screen puts 
   assert.deepEqual(put(2.2), { x: 2.2, y: 2.5, roomId: "home" });
   assert.notEqual(put(2.5).x + put(2.5).y * 10, 27.5, "the middle of the rug is not open floor");
 });
+
+test("a place with no way to it is not said to be reached", () => {
+  for (const opened of ["playing", "afresh"]) {
+    const s = scene("pet_bed");
+    // Shut in on all four sides.
+    for (const [id, x, y] of [["n", 50, 39], ["s", 50, 61], ["w", 36, 50], ["e", 64, 50]]) {
+      s.world.furniture.push({ id, kind: "bookcase", room_id: "b", x, y });
+    }
+    if (opened === "playing") play(s);
+    s.plan([CURLED]);
+    s.run(8);
+    s.plan([CURLED]);
+    s.run(8);
+    assert.ok(!inBed(s), `${opened}: nothing leads there`);
+    assert.equal(says(s, CURLED), "Heading to: Pet bed", opened);
+  }
+});
+
+test("a screen opened afresh has the cat in a pet bed against the wall", () => {
+  const s = scene("pet_bed");
+  s.ctx.furnitureGroups.get("it").group.position.set(2, 0, -1.68);
+  Object.assign(s.world.furniture[0], { x: 50, y: 8 });
+  const member = { ...CURLED, y: 8 };
+  s.plan([member]);
+  s.run(5);
+  const [x, z] = whereIs(s);
+  assert.ok(Math.hypot(x - 6, z - 0.32) < 0.21, `in the bed, not at ${x}, ${z}`);
+  assert.ok(s.ctx.residentGroups.get("c").sleeping);
+  assert.equal(says(s, member), messages.en.act_pet_bed_curl);
+});

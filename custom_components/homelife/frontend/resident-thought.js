@@ -70,13 +70,16 @@ const JOURNEYS = new Set([...VACUUM_ACTIVITIES, "welcome_home", "pet_welcome", "
 const NEARLY = 0.3;
 
 // Residents whose body has not got to where their plan already has them: still walking there, or
-// held where they are while one looks at them (focusResident).
+// left where the screen last put them (held while one looks at them, or with no way there).
 export function headingResidents(renderer, world) {
   return new Set((world?.residents ?? []).filter((member) => {
     const info = renderer?.residentGroups?.get(member.id);
     if (!info || member.away || JOURNEYS.has(member.activity)) return false;
-    const shown = renderer.residentVisuals?.get(member.id)?.location;
-    if (shown && renderer.residentFocus?.id === member.id && shown !== residentVisual(member).location) return true;
+    // Waiting at a taken bathroom or sipping beside a blocked dispenser has words of its own.
+    if (info.activity === "toilet_wait" || (member.activity === "drink" && info.filling === false)) return false;
+    // Without a location the screen stood them on free floor instead of the planned place.
+    const shown = renderer.residentVisuals?.get(member.id);
+    if (shown && shown.location !== residentVisual(member).location) return true;
     const { walk, group } = info;
     if (!walk?.goal || walk.cleaning || !group || !renderer.worldOrigin) return false;
     const { cx, cz } = renderer.worldOrigin;
