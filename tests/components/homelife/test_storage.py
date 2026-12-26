@@ -67,6 +67,8 @@ def _ids(room):
     return [item["id"] for item in room["apartment"]["furniture"]]
 
 
+# Start at night so Mori has no daytime project before the first assertion.
+@pytest.mark.freeze_time("2026-01-15 11:00:00+00:00")
 async def test_fresh_install_starts_with_the_starter_home_and_mori(
     hass, hass_storage, hass_ws_client
 ):
@@ -181,6 +183,8 @@ async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_cl
     assert "mori_player" not in hass_storage["homelife.world"]["data"]
 
 
+# Start at night so Mori has no daytime project before the first assertion.
+@pytest.mark.freeze_time("2026-01-15 11:00:00+00:00")
 @pytest.mark.parametrize("version", [1, 2, 3])
 async def test_old_room_file_is_ignored_and_a_new_world_starts(
     hass, hass_storage, hass_ws_client, version

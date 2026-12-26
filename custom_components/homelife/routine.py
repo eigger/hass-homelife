@@ -14,6 +14,7 @@ ASLEEP_PLANS = frozenset({"sleep", "nap", "charge", "tired_rest"})
 # Hunger lost per hour asleep and awake: a whole night must not wake a full stomach.
 SLEEP_HUNGER_LOSS = 2
 HUNGER_LOSS = 5
+MEAL_BELOW = 40
 # A meal that hunger woke somebody for in the night stops here, enough to last until
 # morning; by day a meal goes on to 70.
 NIGHT_MEAL_UNTIL = 45
@@ -125,7 +126,7 @@ def choose_activity(
         is_night(hour) and (energy < 75 or asleep and hunger >= 30)
     ):
         return "sleep"
-    if hunger < 40:
+    if hunger < MEAL_BELOW:
         return "cook"
     if fun < (65 if personality == "playful" else 45):
         return "play"

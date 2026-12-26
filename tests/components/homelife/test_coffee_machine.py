@@ -90,15 +90,21 @@ def _brewing(who):
 
 def test_brew_then_sip_over_consecutive_ticks_with_a_seat(hass):
     runtime = _runtime(hass, [_person("a")], ("coffee_machine", "chair"))
-    step, views = _find(runtime, _brewing("a"))
-    first = views[step]["a"]
+    # Read the sip while it is current, before planning any later ticks.
+    for step in range(600):
+        views = _evaluate(runtime, DAY + step * 55, update_plan=True)
+        if _brewing("a")(views):
+            break
+    else:
+        raise AssertionError("no brew")
+    first = views["a"]
     assert (first["furniture_id"], first["furniture_kind"]) == (
         "coffee_machine0",
         "coffee_machine",
     )
     assert first["seat_index"] is None
     # One plan tick later the cup is carried to the free chair.
-    second = views[step + 1]["a"]
+    second = _evaluate(runtime, DAY + (step + 1) * 55, update_plan=True)["a"]
     assert second["activity"] == "coffee"
     assert second["coffee_stage"] == "sip"
     assert (second["furniture_id"], second["furniture_kind"]) == ("chair1", "chair")

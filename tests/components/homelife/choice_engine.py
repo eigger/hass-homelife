@@ -4,7 +4,7 @@ For ``test_choice_engine_matrix.py``: the climate, who lives there, how the room
 laid out and the time of day are combined, and every tick is planned and then read.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from custom_components.homelife.apartment import ResidentMember
 from custom_components.homelife.room_perception import Reading
@@ -75,6 +75,7 @@ class Result:
     night_asleep: float | None = None
     # Chore runs begun, and those of them that lasted a single tick.
     chore_starts: dict | None = None
+    chore_finishes: dict[str, int] = field(default_factory=dict)
     cut_short: int = 0
     # Times somebody went to each thing of HOBBY_KINDS.
     hobbies: dict | None = None
@@ -186,12 +187,18 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
             previous[who] = plan
             activity = plan["activity"]
             run_of = doing.get(who)
-            if run_of and run_of[0] != activity:
+            # Changing machines is a fresh start, even for the same activity.
+            target = (activity, plan["furniture_id"])
+            if run_of and run_of[0] != target:
                 result.cut_short += n - run_of[1] == 1
                 run_of = doing[who] = None
             if activity in CHORE_LIMITS and not run_of:
-                doing[who] = (activity, n)
+                doing[who] = (target, n)
                 result.chore_starts[activity] = result.chore_starts.get(activity, 0) + 1
+            elif run_of and n - run_of[1] == 1:
+                result.chore_finishes[activity] = (
+                    result.chore_finishes.get(activity, 0) + 1
+                )
     if night:
         result.night_asleep = min(
             100 * sum(seen) / len(seen) for seen in night.values()

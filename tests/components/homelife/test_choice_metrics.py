@@ -147,3 +147,21 @@ def test_the_yardsticks_on_a_line_made_by_hand():
     assert found["filler"]["mori"] == 40.0
     assert found["back_and_forth"]["mori"] == pytest.approx(20.0)
     assert found["naps_while_rested"]["mori"] == pytest.approx(1 / choice_metrics.DAYS)
+
+
+def test_triples_ignore_repeated_ticks_and_do_not_cross_sleep_or_run_boundaries():
+    def line(actions):
+        return [
+            Step(i * 55.0, 12, action, "home" if i < 3 else "bed", None, None, 80, 80)
+            for i, action in enumerate(actions)
+        ]
+
+    abc = ["sit", "read", "play"]
+    found = choice_metrics.leisure_patterns([line(["sit", *abc, *abc])])
+    assert found["abcabc_percent"] == 100
+    assert found["room_moves_per_hour"] == pytest.approx(3600 / (7 * 55))
+    assert found["median_stay_minutes"] == pytest.approx(3.5 * 55 / 60)
+    for lines in ([line(abc), line(abc)], [line([*abc, "nap", *abc])]):
+        assert choice_metrics.leisure_patterns(lines)["abcabc_percent"] is None
+    alternating = line(["sit", "read"] * 3)
+    assert choice_metrics.leisure_patterns([alternating])["abcabc_percent"] == 0

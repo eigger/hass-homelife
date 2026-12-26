@@ -28,7 +28,7 @@
 
 <a id="choice"></a>
 
-**CHOICE 작업에 쓰기** — [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) CHOICE-00~04도 이 문서의 역할과 절차를 그대로 따른다. PR마다 새 Sonnet 구현 세션, 회차마다 새 Opus 리뷰를 쓰고, 두 판정이 통과이며 필수 CI가 성공하면 묻지 않고 squash 머지한다. 아래 두 요청문은 다음만 바꿔 쓴다.
+**CHOICE 작업에 쓰기** — [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) CHOICE-00~05도 이 문서의 역할과 절차를 그대로 따른다. PR마다 새 Sonnet 구현 세션, 회차마다 새 Opus 리뷰를 쓰고, 두 판정이 통과이며 필수 CI가 성공하면 묻지 않고 squash 머지한다. 아래 두 요청문은 다음만 바꿔 쓴다.
 
 | 요청문의 글 | CHOICE에서 쓸 글 |
 |---|---|
