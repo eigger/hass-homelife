@@ -508,6 +508,10 @@ async def test_a_busy_real_box_is_left_alone(hass, entry, clock):
 
 # --------------------------------------------------------------------------- privacy
 
+# A weight to look for in what is kept. Plain digits turn up by chance in the IDs and
+# real-clock timestamps of the same data; a sign and a decimal point do not.
+WEIGHT = "-43.21"
+
 
 async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
     caplog.set_level(logging.DEBUG)
@@ -527,7 +531,7 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
     fed_at = stamp(3)
     with patch.object(ServiceRegistry, "async_call", spy):
         rest(runtime)
-        await put(hass, timed, fed_at, weight="4321", pet_name="Mochi Secret")
+        await put(hass, timed, fed_at, weight=WEIGHT, pet_name="Mochi Secret")
         assert doing(runtime, GATHER)
         later(clock, 60)
         rest(runtime)
@@ -538,7 +542,7 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
         observe(runtime, now(), plans, {})
     assert calls == []
     shown = json.dumps(runtime.snapshot(now())["apartment"]["bindings"])
-    for secret in (fed_at, "ccp", "4321", "Mochi Secret", "visits"):
+    for secret in (fed_at, "ccp", WEIGHT, "Mochi Secret", "visits"):
         assert secret not in shown, secret
     stored = runtime._storage_data()
     stored["apartment"].pop("bindings")
@@ -549,12 +553,12 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
         json.dumps(runtime.memories),
         json.dumps(runtime.journal),
     ):
-        for secret in (*secrets, "4321"):
+        for secret in (*secrets, WEIGHT):
             assert secret not in text, secret
     for member in runtime.apartment.residents.values():
         assert member.planned_activity not in (GATHER, INSPECT)
     ours = [r.getMessage() for r in caplog.records if "homelife" in r.name]
-    for secret in (NAME, fed_at, "Mochi Secret", "4321"):
+    for secret in (NAME, fed_at, "Mochi Secret", WEIGHT):
         assert not any(secret in message for message in ours), secret
 
 
