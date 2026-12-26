@@ -405,15 +405,16 @@ def test_the_end_of_a_refuge_does_not_break_the_event(hass, event, why, step):
     """The hold runs out, or the room that was left gets better, on the way."""
     runtime = apart(hass, event)
     now = at(event)
-    got_away(runtime, "a", now, {"bedroom": 21, "living": 50})
+    # A flight from the cold: one from dry air ends with the discomfort.
+    got_away(runtime, "a", now, {"bedroom": 10, "living": 23}, "cold")
     if why == "time":
         runtime.apartment.residents["a"].refuge["at"] = (
             now + step * TICK - feelings.REFUGE_HOLD - 1
         )
     for n in range(len(event.STEPS)):
         if why == "cleared" and n == step:
-            better = dict.fromkeys(("bedroom", "living"), Reading(50, "real", 0, True))
-            runtime._room_humidity_readings = lambda _, found=better: found
+            better = dict.fromkeys(("bedroom", "living"), Reading(23, "real", 0, True))
+            runtime._room_temperature_readings = lambda _, found=better: found
         assert len(steps(planned_and_read(runtime, now + n * TICK))) == 2
     assert events(runtime)
     assert runtime.apartment.residents["a"].refuge is None

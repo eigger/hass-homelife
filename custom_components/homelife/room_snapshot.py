@@ -1140,6 +1140,12 @@ def _leisure_target(
         if not pet and due and turn % (4 if choices else 2) == 0:
             target = due[(turn // 4 if choices else turn // 2) % len(due)]
             return CHORES[target.kind], target
+        # A visit lasts one tick and the rooms take turns, so some rooms are never
+        # visited on the turn above: what is due and counted is done on any visit.
+        if visiting and chore_log and not pet:
+            for item in due:
+                if CHORES[item.kind] in chores.PACED:
+                    return CHORES[item.kind], item
         if expired and not choices:
             return ("groom" if pet else "rest"), None
         if not choices or turn % 11 == 4:
@@ -3730,7 +3736,8 @@ class SnapshotMixin(YardMixin):
                 and not urgent_food
                 and not pinned
                 and reaction is None
-                and not member.refuge
+                # A hold that ends on this tick takes nobody out of bed.
+                and not (member.refuge and not refuge_ended)
                 and not feelings.active_temperature_axis(member)
                 and not feelings.active_humidity_axis(member)
                 and (run := sleeping_run(member))
@@ -3762,7 +3769,8 @@ class SnapshotMixin(YardMixin):
             if (
                 place is not None
                 and not (urgent_food and not urgent_sleep)
-                and not (member.refuge or wants_wash or wants_mirror or wants_toilet)
+                and not (wants_wash or wants_mirror or wants_toilet)
+                and not (member.refuge and not refuge_ended)
                 and (
                     urgent_sleep
                     or routine == "sleep"
@@ -3782,7 +3790,7 @@ class SnapshotMixin(YardMixin):
                 held = member.discomfort.get(member.refuge["axis"])
                 if held:
                     held["refuge"] = None
-                if feelings.relieved(member):
+                if feelings.relieved(member, now):
                     member.refuge_rest = now + feelings.REFUGE_REST
                 member.refuge = None
                 self._world_dirty = True

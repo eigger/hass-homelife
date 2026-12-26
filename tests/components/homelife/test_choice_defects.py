@@ -78,14 +78,64 @@ def test_the_same_air_is_not_fled_again_for_three_hours(hass, monkeypatch):
     assert fled
 
 
-def test_reading_the_tick_a_flight_ends_changes_nothing(hass, monkeypatch):
+def test_every_look_at_the_tick_relief_comes_shows_the_same_scene(hass, monkeypatch):
+    """The end waits for the next tick: a second plan or a read sees no other room."""
     runtime, _ = _dry_home(hass, monkeypatch)
     member = runtime.apartment.residents["a"]
     _tick(runtime, NOON)
-    now = _until_relieved(runtime, NOON) + TICK
-    held = dict(member.refuge)
-    runtime._evaluate_residents(now, set(ROOMS), update_plan=False)
-    assert member.refuge == held and not member.refuge_rest
+    now = NOON
+    while member.refuge:
+        now += TICK
+        assert now < NOON + 1800
+        planned = _tick(runtime, now)
+        state = (dict(member.refuge or {}), member.refuge_rest)
+        [read] = runtime._evaluate_residents(now, set(ROOMS), update_plan=False)
+        assert (dict(member.refuge or {}), member.refuge_rest) == state
+        again = _tick(runtime, now + 5)
+        for view in (read, again):
+            for key in ("current_room_id", "activity", "furniture_id"):
+                assert view[key] == planned[key], (key, now)
+
+
+@pytest.mark.parametrize("hour", [13, 22])
+@pytest.mark.parametrize("humidity", [12.0, 20.0])
+def test_a_pet_stays_in_its_bed_when_the_flight_ends(hass, monkeypatch, hour, humidity):
+    runtime = _home(
+        hass,
+        [_sleeper_to_be("cat", 40)],
+        {"home": ("sofa",), "kitchen": ("pet_bed",)},
+        _at(hour),
+    )
+    _lit(monkeypatch, runtime, ROOMS)
+    _readings(monkeypatch, runtime, {"home": 21.0, "kitchen": 21.0})
+    _humidity(monkeypatch, runtime, {"home": humidity, "kitchen": 50.0})
+    member = runtime.apartment.residents["a"]
+    member.traits = dict(RUNNER)
+    member.discomfort["dry"] = {
+        "level": 30.0,
+        "active": True,
+        "since": _at(hour),
+        "at": _at(hour),
+        "coping": "move_moister",
+        "coping_at": _at(hour),
+        "refuge": "kitchen",
+    }
+    member.refuge = {
+        "room_id": "kitchen",
+        "origin": "home",
+        "axis": "dry",
+        "at": _at(hour),
+    }
+    seen, held = [], []
+    for step in range(30):
+        member.energy = 40
+        view = _tick(runtime, _at(hour) + step * TICK)
+        seen.append((view["current_room_id"], view["furniture_kind"]))
+        held.append(bool(member.refuge))
+    lay = seen.index(("kitchen", "pet_bed"))
+    # Down while still away, and there through the end of the flight and after it.
+    assert held[lay] and not held[-1]
+    assert set(seen[lay:]) == {("kitchen", "pet_bed")}, seen
 
 
 def test_a_sleeper_keeps_the_refuge_bed_when_the_flight_ends(hass, monkeypatch):
@@ -243,3 +293,27 @@ def test_the_washing_is_done_in_a_room_only_visited(hass):
     assert 1 <= len(runs) <= 2, runs
     # Begun on the one-tick visit and finished on the next.
     assert all(run == ["utility", "utility"] for run in runs), runs
+
+
+def test_the_washing_is_done_whichever_room_of_the_round_it_is(hass):
+    """With a seat beside it and four rooms to go round, the washer's room is only
+    visited on turns that an ordinary chore never takes."""
+    resident = ResidentMember(
+        "a",
+        "a",
+        "person_casual",
+        "home",
+        personality="calm",
+        energy=95,
+        hunger=95,
+        fun=95,
+    )
+    rooms = {
+        "home": ("sofa",),
+        "utility": ("washer", "armchair"),
+        "third": ("sofa",),
+        "fourth": ("sofa",),
+    }
+    runtime = _home(hass, [resident], rooms)
+    runs = _laundry_runs(runtime, _at(9), 8 * 3600 // TICK)
+    assert 1 <= len(runs) <= 2, runs

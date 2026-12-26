@@ -393,12 +393,15 @@ def clean_refuge(raw: Any) -> dict[str, Any] | None:
         or room == origin
     ):
         return None
-    return {
+    hold = {
         "room_id": room,
         "origin": origin,
         "axis": axis,
         "at": clean_number(raw.get("at"), 0.0, 0.0, 1e12),
     }
+    if "eased" in raw:
+        hold["eased"] = clean_number(raw["eased"], 0.0, 0.0, 1e12)
+    return hold
 
 
 def clean_mood(raw: Any) -> dict[str, Any]:
@@ -641,7 +644,15 @@ def apply_humidity(member, reading: ReadingLike | None, now: float) -> bool:
     flipped = _pop_opposite_axis(
         member, pressures, (("humid", "dry"), ("dry", "humid")), now
     )
-    return apply_pressures(member, pressures, now) or flipped
+    flipped = apply_pressures(member, pressures, now) or flipped
+    hold = member.refuge
+    if (
+        hold
+        and hold["axis"] in HUMIDITY_AXES
+        and not member.discomfort.get(hold["axis"], {}).get("active")
+    ):
+        hold.setdefault("eased", now)
+    return flipped
 
 
 # -- Learning from how episodes end -------------------------------------------------
@@ -882,12 +893,16 @@ def hold_refuge(member, room_id: str, origin: str, axis: str, now: float) -> Non
     member.refuge = {"room_id": room_id, "origin": origin, "axis": axis, "at": now}
 
 
-def relieved(member) -> bool:
-    """Whether a held flight from damp or dry air has nothing left to flee from."""
+def relieved(member, now: float) -> bool:
+    """Whether a flight from damp or dry air was relieved on an earlier tick.
+
+    Not on this one: whoever planned it was still away, and every later look at the
+    tick must show the same.
+    """
     hold = member.refuge
-    if not hold or hold["axis"] not in HUMIDITY_AXES:
+    if not hold or "eased" not in hold:
         return False
-    return not member.discomfort.get(hold["axis"], {}).get("active")
+    return int(hold["eased"] // MOVEMENT_SECONDS) != int(now // MOVEMENT_SECONDS)
 
 
 def rests_from_flight(member, now: float) -> bool:
@@ -907,7 +922,8 @@ def sticky_refuge(
     A resident who moved to a better room stays there until the room they left is
     comfortable again, so the room schedule cannot send them straight back. The hold
     also ends when the refuge itself turns bad, or after REFUGE_HOLD. A flight from
-    damp or dry air ends with the discomfort: going back does not hurt at once.
+    damp or dry air ends on the tick after the discomfort does; ``refuge_rest`` then
+    keeps the same air from sending them off again.
     """
     hold = member.refuge
     if not hold or now - hold["at"] > REFUGE_HOLD:
@@ -917,7 +933,7 @@ def sticky_refuge(
         lit = set(lit_rooms)
         return room if room in lit and origin not in lit else None
     if axis in HUMIDITY_AXES:
-        if relieved(member):
+        if relieved(member, now):
             return None
         low, high = humidity_band(member.preferences)
         # A band narrower than twice the margin must still be able to hold the origin.

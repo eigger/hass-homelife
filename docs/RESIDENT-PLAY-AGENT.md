@@ -33,7 +33,7 @@
 | `docs/RESIDENT-PLAY-DESIGN.md의 §1` | `docs/RESIDENT-CHOICE-DESIGN.md의 §2`(공통 원칙) |
 | 다른 PLAY 작업 | 다른 CHOICE·PLAY 작업 |
 
-`docs/RESIDENT-PLAY-AGENT.md`는 바꾸지 않는다. 진행 상황은 [행동 선택 설계의 §8](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 새 동작이 없는 작업은 동작 판정에 그 이유를 적되, CHOICE-02는 길어진 행동의 동작을 반드시 확인한다.
+진행 상황은 [행동 선택 설계의 §8](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 새 동작이 없는 작업은 동작 판정에 그 이유를 적되, CHOICE-02는 길어진 행동의 동작을 반드시 확인한다.
 
 <a id="build-prompt"></a>
 
