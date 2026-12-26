@@ -324,6 +324,7 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 **남은 후보** (순서와 착수는 정하지 않았다)
 
 - [HA 연동 실기기 미확인 항목](HA-INTEGRATION-DESIGN.md#13-진행-기록) 확인
+- [주민 행동 선택 CHOICE-00~04](RESIDENT-CHOICE-DESIGN.md) — 청소 같은 한 행동에 쏠리지 않도록 집 전체의 할 일을 점수로 비교한다. 설계를 마쳤고 [PLAY와의 순서](RESIDENT-CHOICE-DESIGN.md#4-구현-순서)를 제안했다
 
 **3단계 병렬 진행 상황** — [WE-00 서버 엔진](WORLD-EVENTS-AGENT.md#we-00-구현-상태)과 [WE-01 창가의 새](WORLD-EVENTS-AGENT.md#we-01-구현-상태)를 완료했다. 지정 작업으로 [WE-02 가상 소포와 빈 상자](WORLD-EVENTS-AGENT.md#we-02-구현-상태)와 [WE-03 바람에 날아간 종이](WORLD-EVENTS-AGENT.md#we-03-구현-상태)에 이어 [WE-04 비가 그친 뒤 무지개](WORLD-EVENTS-AGENT.md#we-04-구현-상태)와 [WE-05 소파 아래로 굴러간 공](WORLD-EVENTS-AGENT.md#we-05-구현-상태)을 완료했다. [WE-06 방문 인사와 목격 연결](WORLD-EVENTS-AGENT.md#we-06-구현-상태)까지 완료했다. 실제 HA 설치에서 두 기기를 연결하는 검증은 남아 있다.
 
