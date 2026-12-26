@@ -141,3 +141,18 @@ def test_a_pet_woken_and_taken_elsewhere_is_caught(hass, monkeypatch):
     monkeypatch.setattr(SnapshotMixin, "_evaluate_all", roused)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert {"woken_away", "short_sleep"} <= found.keys()
+
+
+# How often main goes to each in that half day (c129632).
+HOBBIES_ON_MAIN = {"camera": 14, "dumbbells": 14, "piano": 15, "storage_box": 14}
+
+
+def test_hobbies_are_not_lost(hass, monkeypatch):
+    """The selector takes the place of the visits that lead to them (CHOICE-02 2/2)."""
+    result, _ = _found(hass, monkeypatch, ("comfort", "all", "hobbies", "solo", "day"))
+    short = {
+        kind: result.hobbies.get(kind, 0)
+        for kind, count in HOBBIES_ON_MAIN.items()
+        if result.hobbies.get(kind, 0) < 0.9 * count
+    }
+    assert not short

@@ -1,5 +1,11 @@
 """What a resident does with free time, chosen from the whole home (CHOICE-02).
 
+Two kinds of thing are chosen here and they are not weighed against each other. What
+is **due** (an ``Offer``: a chore, a hobby, a cat's post, an event's room) has a
+schedule of its own that says when and how often; the selector only takes the
+resident there, before and in place of free time. **Free time** is what fills the
+rest, and only it is scored by appetite, need and taste.
+
 Pure functions: nothing here reads Home Assistant, changes an argument or draws a
 random number. The caller gathers what stands in the home and what is closed to this
 resident, keeps the returned choice when it plans (never on a read) and notes what was
@@ -44,7 +50,7 @@ NAP_UNTIL = 65
 BASE = {"window": 0.8, "sweep": 0.4, "groom": 0.4, "rest": 0.4}
 # Bare-floor play of a pet: something to do when nothing stands there.
 FLOOR_PLAY_BASE = 0.4
-CHORE_BASE = 1.5
+DUE_BASE = 1.5
 # Raised by boredom, raised by tiredness; anything else counts as hardly needed.
 FUN_NEEDS = frozenset(("play", "read", "computer", "window"))
 ENERGY_NEEDS = frozenset(("sit", "rest", "nap"))
@@ -142,10 +148,9 @@ class Spot:
 class Offer:
     """Something that is due (or under way) and can be done on this tick.
 
-    The caller offers only what this resident is able to do. A ``chore`` is work: no
-    pet does it, it waits while the resident is unwell and it ranks by being due.
-    Anything else (a hobby, a cat's scratching post, an event's room) is free time and
-    scores like the rest.
+    The caller's own schedule decides that it is due, and offers only what this
+    resident is able to do. A ``chore`` is work: no pet does it and it waits while the
+    resident is unwell. Nothing else sets the kinds apart.
     """
 
     activity: str
@@ -399,12 +404,12 @@ def score(
     now: float,
     seed: int = 0,
 ) -> Scored:
-    if what.chore:
-        # When it is due is the chore's own business; only where it ranks is here.
-        base, need, recent, taste = CHORE_BASE, 1.0, 1.0, 1.0
+    if what.offered:
+        # How often is its schedule's business; only which of the due comes first.
+        base, need, recent, taste = DUE_BASE, 1.0, 1.0, 1.0
     else:
         base = BASE.get(what.activity, 1.0)
-        if what.activity == "play" and what.furniture_id is None and not what.offered:
+        if what.activity == "play" and what.furniture_id is None:
             base = FLOOR_PLAY_BASE
         need = _need(what.activity, who)
         recent = recency(what.activity, done, now)
@@ -427,11 +432,11 @@ def _without_last_two(
     found: list[Candidate], done: Mapping[str, float]
 ) -> list[Candidate]:
     """Not the last thing or the one before, while a third kind of thing is left."""
-    offered = {c.activity for c in found if not c.chore}
-    if len(offered) < 3:
+    kinds = {c.activity for c in found}
+    if len(kinds) < 3:
         return found
-    last = sorted((a for a in done if a in offered), key=lambda a: (-done[a], a))[:2]
-    return [c for c in found if c.chore or c.activity not in last]
+    last = sorted((a for a in done if a in kinds), key=lambda a: (-done[a], a))[:2]
+    return [c for c in found if c.activity not in last]
 
 
 def choose(
@@ -445,11 +450,15 @@ def choose(
     """Carry on with ``current``, or take up the best thing there is."""
     # Every look at one tick, however late, answers the same.
     now = now // MOVEMENT_SECONDS * MOVEMENT_SECONDS
+    found = candidates(who, home)
+    due = [c for c in found if c.offered]
     if (
         current is not None
         and not current.fallback
         and current.started <= now < current.ends
         and blocked(current, who, home) is None
+        # Free time gives way to what is due; nobody is got up from a nap for it.
+        and (current.offered or current.activity == "nap" or not due)
         and (
             # Carried out on the tick before, or enough left to go back to.
             now - current.seen < 2 * MOVEMENT_SECONDS
@@ -457,14 +466,12 @@ def choose(
         )
     ):
         return Pick(replace(current, seen=max(now, current.seen)), kept=True)
-    # What is worth taking up. Unlike ``blocked``, this never ends a run.
-    found = _without_last_two(
+    # What is worth taking up. Unlike ``blocked``, this never ends a run by itself.
+    found = due or _without_last_two(
         [
             c
-            for c in candidates(who, home)
-            if c.activity != "sweep"
-            or c.offered
-            or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP
+            for c in found
+            if c.activity != "sweep" or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP
         ],
         done,
     )

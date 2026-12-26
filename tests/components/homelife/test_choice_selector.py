@@ -261,22 +261,23 @@ def test_a_choice_is_dropped_when_its_furniture_goes():
 SCRATCH = Offer("play", "post", "home", chore=False)
 
 
-def test_what_else_is_due_is_free_time_and_open_to_pets():
-    """A cat's post, a hobby: not a chore, so it scores like other free time."""
+def test_what_else_is_due_is_open_to_pets_and_the_unwell():
+    """A cat's post, a hobby: not a chore."""
     home = _home(offers=(SCRATCH,))
     cat = _who("cat", chores_ok=False)
     [found] = [c for c in candidates(cat, home) if c.furniture_id == "post"]
-    fresh = score(found, cat, {}, NOW)
-    assert (fresh.base, fresh.taste) == (1.0, 1)
-    assert score(found, cat, {"play": NOW}, NOW).recent == pytest.approx(0.05)
-    under_way = Choice(
-        "play", "home", "post", None, NOW, NOW + 2 * TICK, NOW, offered=True
-    )
+    # Its schedule says how often: what was just done does not put it off.
+    fresh = score(found, cat, {"play": NOW}, NOW)
+    assert (fresh.base, fresh.need, fresh.recent, fresh.taste) == (1.5, 1, 1, 1)
+    under_way = choose(cat, home, None, {"play": NOW}, NOW).choice
+    assert (under_way.furniture_id, under_way.offered) == ("post", True)
     assert choose(cat, home, under_way, {}, NOW + TICK).kept
     assert blocked(under_way, cat, _home()) == "not_due"
-    # A restful hobby is not the rest of somebody tired.
+    # A restful hobby is not the rest of somebody tired, nor is a due sweep put off.
     tidy = _home(offers=(Offer("rest", "box", "home", chore=False),))
     assert "box" in {c.furniture_id for c in candidates(_who(energy=100), tidy)}
+    due = _home(offers=(Offer("sweep", None, "util"),))
+    assert choose(_who(), due, None, {"sweep": NOW}, NOW).choice.room_id == "util"
 
 
 # --- the score ------------------------------------------------------------------

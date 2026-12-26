@@ -36,6 +36,9 @@ ROOM_PLANS = {
         "util": ("washer", "plant", "dishwasher"),
     },
 }
+# Not one of the matrix: a home of hobbies, to count how often they are taken up.
+HOBBY_KINDS = ("dumbbells", "piano", "camera", "storage_box")
+EXTRA_PLANS = {"hobbies": {"home": ("sofa", "bed", "rug", *HOBBY_KINDS)}}
 HOUSEHOLDS = {
     "solo": ("person_casual",),
     "pets": ("person_casual", "cat", "dog"),
@@ -73,6 +76,8 @@ class Result:
     # Chore runs begun, and those of them that lasted a single tick.
     chore_starts: dict | None = None
     cut_short: int = 0
+    # Times somebody went to each thing of HOBBY_KINDS.
+    hobbies: dict | None = None
 
 
 def _values(climate, scope, room, step, ticks):
@@ -93,6 +98,7 @@ def _place(view):
 def run(hass, monkeypatch, climate, scope, rooms, household, time):
     """Play one home through half a day or a night."""
     hour, ticks = TIMES[time]
+    plan_of = {**ROOM_PLANS, **EXTRA_PLANS}
     start = _at(hour)
     kinds = HOUSEHOLDS[household]
     members = [
@@ -107,7 +113,7 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
         )
         for n, kind in enumerate(kinds)
     ]
-    runtime = _home(hass, members, ROOM_PLANS[rooms], start)
+    runtime = _home(hass, members, plan_of[rooms], start)
     # ``_home`` lines the furniture up past the far wall in a full room: two rows.
     placed = {}
     for item in runtime.apartment.furniture.values():
@@ -127,11 +133,11 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
                     0.0,
                     True,
                 )
-                for room in ROOM_PLANS[rooms]
+                for room in plan_of[rooms]
             },
         )
     monkeypatch.setattr(runtime, "_weather_condition", lambda: "cloudy")
-    monkeypatch.setattr(runtime, "_lit_rooms", lambda: set(ROOM_PLANS[rooms]))
+    monkeypatch.setattr(runtime, "_lit_rooms", lambda: set(plan_of[rooms]))
     plans = []
     evaluate = runtime._evaluate_residents
 
@@ -143,10 +149,10 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
 
     monkeypatch.setattr(runtime, "_evaluate_residents", recording)
 
-    result = Result(ticks, chore_starts={})
+    result = Result(ticks, chore_starts={}, hobbies={})
     previous, doing, slept = {}, {}, {}
     night = {}
-    lit = set(ROOM_PLANS[rooms])
+    lit = set(plan_of[rooms])
     for n in range(ticks):
         step[0] = n
         now = start + n * TICK
@@ -173,6 +179,10 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
             at = (hour + n * TICK / 3600) % 24
             if kind in NIGHT_SLEEPERS and (at >= 23 or at < 6):
                 night.setdefault(who, []).append(asleep)
+            for hobby in HOBBY_KINDS:
+                used = plan["furniture_kind"] == hobby
+                if used and not (last and last["furniture_id"] == plan["furniture_id"]):
+                    result.hobbies[hobby] = result.hobbies.get(hobby, 0) + 1
             previous[who] = plan
             activity = plan["activity"]
             run_of = doing.get(who)
