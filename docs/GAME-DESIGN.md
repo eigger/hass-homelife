@@ -319,6 +319,8 @@ HomeLife 패널에서 3D 화면을 클릭하거나 Tab으로 화면 또는 방�
 | 18 | 하루 리듬 바로잡기 | 네 단계를 PR 하나씩 순서대로 진행한다. ① 잠자리 유지, 낮잠이 다른 방의 침대 잠으로 바뀌지 않기, MCP `get_memories`의 `start`·`end` **완료** → ② 아침까지 이어지는 밤잠 **완료** → ③ 끝없이 반복되던 집안일(식기세척기 채우기 등)을 할 때가 됐을 때만 하기 **완료** → ④ 한 시간 동안 조리와 식사를 번갈아 하던 식사를 몇 분짜리 한 끼로 바꾸기 **완료**. **18번을 모두 마쳤다** |
 | 19 | [주민과의 소통·놀이와 새 이벤트 PLAY-00~21](RESIDENT-PLAY-DESIGN.md) | 진행 중. [PLAY-00](RESIDENT-PLAY-DESIGN.md#play-00) 동작 자동 검사와 검수용 프레임 **완료**. [PLAY-01](RESIDENT-PLAY-DESIGN.md#play-01) 창작이 완성되지 않는 문제 **완료**. [PLAY-02](RESIDENT-PLAY-DESIGN.md#play-02) 크리스마스 행사 누락 조사 **완료**. **다음 작업은 PLAY-03**([눈사람](RESIDENT-PLAY-DESIGN.md#play-03)). PR 하나씩 순서대로 진행한다. 구현은 Sonnet, 리뷰는 Opus가 맡고 PR마다 새 세션을 쓴다([지시서](RESIDENT-PLAY-AGENT.md)) |
 
+**19번과 번갈아 하는 작업(확정)** — [주민 행동 선택 CHOICE-00~04](RESIDENT-CHOICE-DESIGN.md). 청소 같은 한 행동에 쏠리지 않도록 집 전체의 할 일을 점수로 비교한다. 설계 완료, 구현 미착수. 19번은 PLAY-02 → CHOICE-00 → CHOICE-01 → PLAY-03 → PLAY-04 → CHOICE-02 → CHOICE-03 → CHOICE-04 → PLAY-19 → 이후 [PLAY 순서표](RESIDENT-PLAY-DESIGN.md#2-구현-순서)대로 진행하며, 표의 “다음 작업”보다 이 순서가 우선한다.
+
 <a id="next-candidates"></a>
 
 **남은 후보** (순서와 착수는 정하지 않았다)
