@@ -7,7 +7,8 @@ really done. See docs/RESIDENT-CHOICE-DESIGN.md §3. Not wired in yet.
 
 Everything that could change during a tick (needs, which rooms are uncomfortable,
 whether chores are open to the resident) must be the value of the start of the tick,
-or a later read of the tick answers differently from its plan.
+or a later read of the tick answers differently from its plan. The time needs no care:
+``choose`` counts in whole ticks.
 """
 
 from __future__ import annotations
@@ -96,7 +97,17 @@ MINUTES = {
 RESUME_SECONDS = 300
 NOISE_SECONDS = 600
 # Things really done that count as one of the activities chosen here.
-SAME_AS = {"snack": "cook", "eat_bowl": "cook", "drink": "coffee", "potter": "cook"}
+SAME_AS = {
+    "snack": "cook",
+    "eat_bowl": "cook",
+    "shared_meal": "cook",
+    "drink": "coffee",
+    "potter": "cook",
+    "shared_game": "play",
+    "charge": "nap",
+    "sleep": "nap",
+    "tired_rest": "rest",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,12 +140,19 @@ class Spot:
 
 @dataclass(frozen=True, slots=True)
 class Offer:
-    """A chore that is due (or under way) and can be worked on this tick."""
+    """Something that is due (or under way) and can be done on this tick.
+
+    The caller offers only what this resident is able to do. A ``chore`` is work: no
+    pet does it, it waits while the resident is unwell and it ranks by being due.
+    Anything else (a hobby, a cat's scratching post, an event's room) is free time and
+    scores like the rest.
+    """
 
     activity: str
-    furniture_id: str
+    furniture_id: str | None
     room_id: str
     seconds: float = 2 * MOVEMENT_SECONDS
+    chore: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +172,7 @@ class Home:
     # Furniture that cannot be used now, and electric blankets that warm.
     closed: frozenset[str] = frozenset()
     warm: frozenset[str] = frozenset()
-    chores: tuple[Offer, ...] = ()
+    offers: tuple[Offer, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,8 +181,13 @@ class Candidate:
     room_id: str
     furniture_id: str | None = None
     furniture_kind: str | None = None
-    # Set for a chore: it lasts as long as its own steps do.
+    # Set for an offer: it lasts as long as its own steps do.
     seconds: float | None = None
+    chore: bool = False
+
+    @property
+    def offered(self) -> bool:
+        return self.seconds is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +202,7 @@ class Choice:
     ends: float
     # The last tick it was really carried out.
     seen: float
+    offered: bool = False
     chore: bool = False
     # Nothing could be chosen: a rest for one tick.
     fallback: bool = False
@@ -249,8 +273,8 @@ def candidates(who: Chooser, home: Home) -> list[Candidate]:
         if nap := _nap_spot(who, home, here):
             found.append(nap)
     found += [
-        Candidate(o.activity, o.room_id, o.furniture_id, None, o.seconds)
-        for o in home.chores
+        Candidate(o.activity, o.room_id, o.furniture_id, None, o.seconds, o.chore)
+        for o in home.offers
     ]
     return sorted(
         (c for c in found if blocked(c, who, home) is None),
@@ -293,19 +317,8 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     # With nowhere comfortable to go, staying away from a room means nothing.
     if what.room_id in home.avoid and not home.rooms <= home.avoid:
         return "uncomfortable"
-    chore = what.chore if isinstance(what, Choice) else what.seconds is not None
-    if chore:
-        if who.pet:
-            return "not_able"
-        if not who.chores_ok:
-            return "unwell"
-        offered = any(
-            (o.activity, o.furniture_id, o.room_id)
-            == (what.activity, what.furniture_id, what.room_id)
-            for o in home.chores
-        )
-        if not offered:
-            return "not_due"
+    if what.offered:
+        return _blocked_offer(what, who, home)
     if what.activity in ("nap", "rest") and who.energy >= NAP_UNTIL:
         return "not_tired"
     if what.activity == "window" and what.room_id not in home.windows:
@@ -313,11 +326,6 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if what.furniture_id is None:
         return None
     item = next((i for i in home.spots if i.id == what.furniture_id), None)
-    if chore:
-        # A chore's object need not be among the spots of free time.
-        if what.furniture_id in home.full:
-            return "taken"
-        return "closed" if what.furniture_id in home.closed else None
     if item is None or item.kind != what.furniture_kind or item.room_id != what.room_id:
         return "gone"
     if item.id in home.full:
@@ -338,6 +346,25 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if what.activity == "read" and item.room_id not in home.readable:
         return "dark"
     return None
+
+
+def _blocked_offer(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
+    """The part of ``blocked`` for what was offered rather than found standing."""
+    if what.chore:
+        if who.pet:
+            return "not_able"
+        if not who.chores_ok:
+            return "unwell"
+    if not any(
+        (o.activity, o.furniture_id, o.room_id, o.chore)
+        == (what.activity, what.furniture_id, what.room_id, what.chore)
+        for o in home.offers
+    ):
+        return "not_due"
+    # Its object need not be among the spots of free time.
+    if what.furniture_id in home.full:
+        return "taken"
+    return "closed" if what.furniture_id in home.closed else None
 
 
 def _roll(*key) -> float:
@@ -372,13 +399,12 @@ def score(
     now: float,
     seed: int = 0,
 ) -> Scored:
-    chore = what.seconds is not None
-    if chore:
+    if what.chore:
         # When it is due is the chore's own business; only where it ranks is here.
         base, need, recent, taste = CHORE_BASE, 1.0, 1.0, 1.0
     else:
         base = BASE.get(what.activity, 1.0)
-        if what.activity == "play" and what.furniture_id is None:
+        if what.activity == "play" and what.furniture_id is None and not what.offered:
             base = FLOOR_PLAY_BASE
         need = _need(what.activity, who)
         recent = recency(what.activity, done, now)
@@ -401,11 +427,11 @@ def _without_last_two(
     found: list[Candidate], done: Mapping[str, float]
 ) -> list[Candidate]:
     """Not the last thing or the one before, while a third kind of thing is left."""
-    offered = {c.activity for c in found if c.seconds is None}
+    offered = {c.activity for c in found if not c.chore}
     if len(offered) < 3:
         return found
     last = sorted((a for a in done if a in offered), key=lambda a: (-done[a], a))[:2]
-    return [c for c in found if c.seconds is not None or c.activity not in last]
+    return [c for c in found if c.chore or c.activity not in last]
 
 
 def choose(
@@ -417,6 +443,8 @@ def choose(
     seed: int = 0,
 ) -> Pick:
     """Carry on with ``current``, or take up the best thing there is."""
+    # Every look at one tick, however late, answers the same.
+    now = now // MOVEMENT_SECONDS * MOVEMENT_SECONDS
     if (
         current is not None
         and not current.fallback
@@ -434,7 +462,9 @@ def choose(
         [
             c
             for c in candidates(who, home)
-            if c.activity != "sweep" or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP
+            if c.activity != "sweep"
+            or c.offered
+            or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP
         ],
         done,
     )
@@ -468,6 +498,7 @@ def choose(
         now,
         now + seconds,
         now,
-        chore=best.seconds is not None,
+        offered=best.offered,
+        chore=best.chore,
     )
     return Pick(taken, top=tuple(ranked[:3]))

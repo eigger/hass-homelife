@@ -122,3 +122,22 @@ def test_a_night_awake_is_caught(hass, monkeypatch):
     monkeypatch.setattr(room_snapshot, "is_night", lambda hour: False)
     _, found = _found(hass, monkeypatch, CHORE_NIGHT)
     assert "night_asleep" in found
+
+
+def test_a_pet_woken_and_taken_elsewhere_is_caught(hass, monkeypatch):
+    """It is never asleep on two ticks in a row, so no sleeper is seen to move."""
+    from custom_components.homelife.room_snapshot import SnapshotMixin
+
+    evaluate = SnapshotMixin._evaluate_all
+
+    def roused(self, now, lit, **kwargs):
+        views = evaluate(self, now, lit, **kwargs)
+        if int(now // 55) % 2 == 0:
+            for view in views:
+                if view["id"] != "r0" and view["activity"] in ("sleep", "nap"):
+                    view.update(activity="play", current_room_id="util")
+        return views
+
+    monkeypatch.setattr(SnapshotMixin, "_evaluate_all", roused)
+    _, found = _found(hass, monkeypatch, CHORE_NIGHT)
+    assert {"woken_away", "short_sleep"} <= found.keys()

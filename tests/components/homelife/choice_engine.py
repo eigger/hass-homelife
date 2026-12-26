@@ -60,8 +60,14 @@ class Result:
     ticks: int = 0
     # Ticks on which a resident's read differs from the plan of that tick.
     plan_read: int = 0
+    # The same for a read half a minute into the tick.
+    late_read: int = 0
     # Times somebody asleep was in another room than a tick before.
     moved_sleeper: int = 0
+    # Times somebody asleep was up and in another room on the next tick.
+    woken_away: int = 0
+    # Sleeps over within two ticks: lain down only to get up again.
+    short_sleep: int = 0
     # Percent of 23:00-06:00 that those who sleep nights sleep, the worst of them.
     night_asleep: float | None = None
     # Chore runs begun, and those of them that lasted a single tick.
@@ -138,7 +144,7 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
     monkeypatch.setattr(runtime, "_evaluate_residents", recording)
 
     result = Result(ticks, chore_starts={})
-    previous, doing = {}, {}
+    previous, doing, slept = {}, {}, {}
     night = {}
     lit = set(ROOM_PLANS[rooms])
     for n in range(ticks):
@@ -146,6 +152,8 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
         now = start + n * TICK
         runtime._advance_world(now)
         planned = {view["id"]: view for view in plans}
+        for late in runtime._evaluate_residents(now + 30, lit, update_plan=False):
+            result.late_read += _place(planned[late["id"]]) != _place(late)
         for read in runtime._evaluate_residents(now, lit, update_plan=False):
             who = read["id"]
             plan = planned[who]
@@ -156,6 +164,11 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
                 result.moved_sleeper += (
                     plan["current_room_id"] != last["current_room_id"]
                 )
+            if last and last["activity"] in ASLEEP and not asleep:
+                result.woken_away += plan["current_room_id"] != last["current_room_id"]
+                result.short_sleep += n - slept[who] <= 2
+            if asleep and not (last and last["activity"] in ASLEEP):
+                slept[who] = n
             kind = members[int(who[1:])].kind
             at = (hour + n * TICK / 3600) % 24
             if kind in NIGHT_SLEEPERS and (at >= 23 or at < 6):
@@ -189,7 +202,10 @@ def faults(result, known):
     """What is worse than ``known`` allows, fault name -> value."""
     found = {
         "plan_read": result.plan_read,
+        "late_read": result.late_read,
         "moved_sleeper": result.moved_sleeper,
+        "woken_away": result.woken_away,
+        "short_sleep": result.short_sleep,
         "cut_short": result.cut_short,
         "over_limit": sum(
             count - CHORE_LIMITS[kind]

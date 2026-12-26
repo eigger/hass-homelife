@@ -24,7 +24,7 @@ from custom_components.homelife.choice import (
 )
 from custom_components.homelife.const import MOVEMENT_SECONDS as TICK
 
-NOW = 1_800_000_000.0
+NOW = float(1_800_000_000 // TICK * TICK)
 ROOMS = ("home", "bed", "util")
 SPOTS = tuple(
     Spot(i, kind, room)
@@ -204,8 +204,8 @@ def test_sweeping_is_not_what_is_left_when_there_is_nothing_else():
     # Under way it goes on, though by now it counts as just done.
     done = {"sweep": NOW}
     assert choose(_who(), home, first, done, NOW + TICK).kept
-    assert choose(_who(), home, None, done, NOW + 3 * 3600 - 1).choice.fallback
-    assert choose(_who(), home, None, done, NOW + 3 * 3600).choice.activity == "sweep"
+    assert choose(_who(), home, None, done, NOW + 196 * TICK).choice.fallback
+    assert choose(_who(), home, None, done, NOW + 197 * TICK).choice.activity == "sweep"
 
 
 # --- chores in other rooms ----------------------------------------------------------
@@ -214,7 +214,7 @@ LAUNDRY = Offer("laundry", "washer", "util")
 
 
 def test_a_due_chore_elsewhere_is_taken_up():
-    home = _home(chores=(LAUNDRY,))
+    home = _home(offers=(LAUNDRY,))
     pick = choose(_who(), home, None, {}, NOW)
     assert (pick.choice.activity, pick.choice.room_id) == ("laundry", "util")
     assert pick.choice.chore
@@ -236,12 +236,12 @@ def test_a_due_chore_elsewhere_is_taken_up():
         ({}, {"full": frozenset(("washer",))}, "taken"),
         ({}, {"closed": frozenset(("washer",))}, "closed"),
         ({"kind": "cat"}, {}, "not_able"),
-        ({}, {"chores": ()}, "not_due"),
+        ({}, {"offers": ()}, "not_due"),
     ],
 )
 def test_a_chore_begins_only_where_it_could_go_on(changes, home_changes, reason):
     """One rule for both: otherwise a chore is begun and dropped a tick later."""
-    who, home = _who(), _home(chores=(LAUNDRY,))
+    who, home = _who(), _home(offers=(LAUNDRY,))
     under_way = choose(who, home, None, {}, NOW).choice
     who = replace(who, **changes)
     home = replace(home, **home_changes)
@@ -256,6 +256,27 @@ def test_a_choice_is_dropped_when_its_furniture_goes():
     assert blocked(taken, _who(), moved) == "gone"
     assert not choose(_who(), moved, taken, {}, NOW + TICK).kept
     assert blocked(taken, _who(), _home(rooms=frozenset())) == "no_room"
+
+
+SCRATCH = Offer("play", "post", "home", chore=False)
+
+
+def test_what_else_is_due_is_free_time_and_open_to_pets():
+    """A cat's post, a hobby: not a chore, so it scores like other free time."""
+    home = _home(offers=(SCRATCH,))
+    cat = _who("cat", chores_ok=False)
+    [found] = [c for c in candidates(cat, home) if c.furniture_id == "post"]
+    fresh = score(found, cat, {}, NOW)
+    assert (fresh.base, fresh.taste) == (1.0, 1)
+    assert score(found, cat, {"play": NOW}, NOW).recent == pytest.approx(0.05)
+    under_way = Choice(
+        "play", "home", "post", None, NOW, NOW + 2 * TICK, NOW, offered=True
+    )
+    assert choose(cat, home, under_way, {}, NOW + TICK).kept
+    assert blocked(under_way, cat, _home()) == "not_due"
+    # A restful hobby is not the rest of somebody tired.
+    tidy = _home(offers=(Offer("rest", "box", "home", chore=False),))
+    assert "box" in {c.furniture_id for c in candidates(_who(energy=100), tidy)}
 
 
 # --- the score ------------------------------------------------------------------
@@ -273,7 +294,9 @@ def test_recency_recovers():
 
 def test_what_was_really_done_counts():
     done = note(note({}, "snack", NOW), "shared_meal", NOW + 1)
-    assert done["cook"] == NOW
+    assert done == {"cook": NOW + 1}
+    assert note({}, "charge", NOW) == {"nap": NOW}
+    assert note({}, "shared_game", NOW) == {"play": NOW}
     assert note({}, "eat_bowl", NOW) == {"cook": NOW}
     assert note({}, "drink", NOW) == {"coffee": NOW}
 
@@ -347,22 +370,22 @@ def test_a_choice_lasts_its_time(activity):
 
 
 def _taken():
-    return Choice("sit", "home", "sofa", "sofa", NOW, NOW + 900, NOW)
+    return Choice("sit", "home", "sofa", "sofa", NOW, NOW + 16 * TICK, NOW)
 
 
 def test_a_choice_is_kept_until_it_ends():
     pick = choose(_who(), _home(), _taken(), {}, NOW + TICK)
     assert pick.kept
     assert pick.choice.seen == NOW + TICK
-    done = replace(_taken(), seen=NOW + 900 - TICK)
-    assert choose(_who(), _home(), done, {}, NOW + 900 - 1).kept
-    assert not choose(_who(), _home(), done, {}, NOW + 900).kept
+    done = replace(_taken(), seen=NOW + 15 * TICK)
+    assert choose(_who(), _home(), done, {}, NOW + 16 * TICK - 1).kept
+    assert not choose(_who(), _home(), done, {}, NOW + 16 * TICK).kept
 
 
 def test_an_interrupted_choice_is_resumed_only_with_five_minutes_left():
-    # Away for a while since the last tick it was carried out.
-    assert choose(_who(), _home(), _taken(), {}, NOW + 600).kept
-    assert not choose(_who(), _home(), _taken(), {}, NOW + 601).kept
+    # Away for a while since the last tick it was carried out: 330 s left, then 275.
+    assert choose(_who(), _home(), _taken(), {}, NOW + 10 * TICK).kept
+    assert not choose(_who(), _home(), _taken(), {}, NOW + 11 * TICK).kept
 
 
 def test_a_clock_set_back_chooses_anew():
@@ -374,7 +397,7 @@ def test_a_clock_set_back_chooses_anew():
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_same_input_gives_the_same_answer_and_changes_nothing(kind):
-    who, home = _who(kind, energy=40), _home(chores=(LAUNDRY,))
+    who, home = _who(kind, energy=40), _home(offers=(LAUNDRY,))
     shuffled = replace(home, spots=tuple(reversed(home.spots)))
     done = {"sit": NOW - 100, "play": NOW - 200}
     before = dict(done)
@@ -388,6 +411,19 @@ def test_the_same_input_gives_the_same_answer_and_changes_nothing(kind):
         assert 1 <= len(first.top) <= 3
         assert first.top[0].candidate.activity == first.choice.activity
     assert done == before
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_late_look_at_a_tick_answers_like_its_plan(kind):
+    """A screen reads, and plans again, at any moment of a tick."""
+    who, home = _who(kind, energy=40), _home()
+    current, done = None, {}
+    for n in range(1500):
+        at = NOW + n * TICK
+        current = choose(who, home, current, done, at).choice
+        for late in (1, 30, TICK - 0.001):
+            assert choose(who, home, current, done, at + late).choice == current
+        done = note(done, current.activity, at + 40)
 
 
 def test_the_seed_changes_the_day():
