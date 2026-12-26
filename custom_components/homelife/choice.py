@@ -9,9 +9,10 @@ random number. The caller gathers what stands in the home and what is closed to 
 resident, keeps the returned choice when it plans (never on a read) and notes what was
 really done. See docs/RESIDENT-CHOICE-DESIGN.md §3. Not wired in yet.
 
-Everything that could change during a tick (needs, which rooms are uncomfortable)
-must be the value of the start of the tick, or a later read of the tick answers differently from its plan. The time needs no care:
-``choose`` counts in whole ticks.
+A tick has one answer: ``choose`` counts in whole ticks, and a choice it has already
+given on this tick is given again whatever has changed since, unless the room or the
+thing itself is gone. Needs and uncomfortable rooms are still the caller's to take from
+the start of the tick, for the residents not yet asked.
 """
 
 from __future__ import annotations
@@ -177,6 +178,8 @@ class Choice:
     ends: float
     # The last tick it was really carried out.
     seen: float
+    # The last tick ``choose`` gave it as the answer.
+    decided: float
     # Nothing could be chosen: a rest for one tick.
     fallback: bool = False
 
@@ -274,20 +277,10 @@ def _nap_spot(who: Chooser, home: Home, here: str) -> Candidate | None:
     return Candidate("nap", here) if who.pet else None
 
 
-def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
-    """Why this cannot be done now, or ``None``.
-
-    The one rule for beginning and for carrying on: what is refused for one and not
-    for the other is begun on one tick and dropped on the next. How worth taking up
-    something is (``choose``) is a different question and never ends a run.
-    """
+def _gone(what: Candidate | Choice, home: Home) -> str | None:
+    """Whether what was chosen is no longer in the home at all."""
     if what.room_id not in home.rooms:
         return "no_room"
-    # With nowhere comfortable to go, staying away from a room means nothing.
-    if what.room_id in home.avoid and not home.rooms <= home.avoid:
-        return "uncomfortable"
-    if what.activity in ("nap", "rest") and who.energy >= NAP_UNTIL:
-        return "not_tired"
     if what.activity == "window" and what.room_id not in home.windows:
         return "no_window"
     if what.furniture_id is None:
@@ -295,6 +288,26 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     item = next((i for i in home.spots if i.id == what.furniture_id), None)
     if item is None or item.kind != what.furniture_kind or item.room_id != what.room_id:
         return "gone"
+    return None
+
+
+def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
+    """Why this cannot be done now, or ``None``.
+
+    The one rule for beginning and for carrying on: what is refused for one and not
+    for the other is begun on one tick and dropped on the next. How worth taking up
+    something is (``choose``) is a different question and never ends a run.
+    """
+    if reason := _gone(what, home):
+        return reason
+    # With nowhere comfortable to go, staying away from a room means nothing.
+    if what.room_id in home.avoid and not home.rooms <= home.avoid:
+        return "uncomfortable"
+    if what.activity in ("nap", "rest") and who.energy >= NAP_UNTIL:
+        return "not_tired"
+    if what.furniture_id is None:
+        return None
+    item = next(i for i in home.spots if i.id == what.furniture_id)
     if item.id in home.full:
         return "taken"
     if item.id in home.closed:
@@ -302,9 +315,11 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if what.activity == "nap":
         if item.kind not in _nap_kinds(who):
             return "not_able"
-        # A sleeper takes a whole sofa, and a blanket that is off warms nobody.
-        if not who.pet and item.kind == "sofa" and item.id in home.in_use:
+        # Lying down takes a whole sofa, whoever it is. Every other place to lie
+        # has one seat, so anybody on it has already made it full.
+        if item.kind == "sofa" and item.id in home.in_use:
             return "taken"
+        # A blanket that is off warms nobody.
         if item.kind == "electric_blanket" and item.id not in home.warm:
             return "closed"
         return None
@@ -389,9 +404,11 @@ def choose(
     """Carry on with ``current``, or take up the best thing there is."""
     # Every look at one tick, however late, answers the same.
     now = now // MOVEMENT_SECONDS * MOVEMENT_SECONDS
+    # One tick, one answer: nothing is judged again.
+    if current is not None and current.decided == now and not _gone(current, home):
+        return Pick(current, kept=True)
     if (
         current is not None
-        and not current.fallback
         and current.started <= now < current.ends
         and blocked(current, who, home) is None
         and (
@@ -400,7 +417,8 @@ def choose(
             or current.ends - now >= RESUME_SECONDS
         )
     ):
-        return Pick(replace(current, seen=max(now, current.seen)), kept=True)
+        seen = max(now, current.seen)
+        return Pick(replace(current, seen=seen, decided=now), kept=True)
     # What is worth taking up. Unlike ``blocked``, this never ends a run by itself.
     found = _without_last_two(
         [
@@ -422,7 +440,7 @@ def choose(
     if not ranked:
         room = _floor_room(who, home) or who.room_id
         rest = Choice(
-            "rest", room, None, None, now, now + MOVEMENT_SECONDS, now, fallback=True
+            "rest", room, None, None, now, now + MOVEMENT_SECONDS, now, now, True
         )
         return Pick(rest)
     best = ranked[0].candidate
@@ -435,6 +453,7 @@ def choose(
         best.furniture_kind,
         now,
         now + seconds,
+        now,
         now,
     )
     return Pick(taken, top=tuple(ranked[:3]))

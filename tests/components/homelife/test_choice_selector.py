@@ -84,6 +84,57 @@ def test_the_furniture_rules_are_the_games():
                 )
 
 
+@pytest.mark.parametrize("state", ["free", "sat_on", "lain_on", "filled"])
+@pytest.mark.parametrize(
+    "furniture", ["bed", "sofa", "armchair", "rug", "pet_bed", "electric_blanket"]
+)
+@pytest.mark.parametrize("kind", KINDS)
+def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
+    """What the game's own seat ledger says, for every one who could be on it."""
+    assert choice.SLEEP_FURNITURE[:2] == room_snapshot.MORI_SLEEP_FURNITURE
+    assert choice.RUGS == room_snapshot.RUG_KINDS
+    # Only on a sofa can one be taken without being full.
+    lie = {*choice.SLEEP_FURNITURE, *choice._nap_kinds(_who("cat"))}
+    assert {k for k in lie if room_snapshot.SEAT_COUNTS.get(k, 1) > 1} == {"sofa"}
+    item = SimpleNamespace(id="it", kind=furniture, room_id="home")
+    seats = room_snapshot._Seats()
+    if state == "sat_on":
+        seats.take(item, "other")
+    elif state == "lain_on":
+        seats.take(item, "other", whole=True)
+    elif state == "filled":
+        for n in range(seats.count(item)):
+            seats.take(item, f"other{n}")
+    full, empty = seats.full(item, "anna"), seats.empty(item, "anna")
+    home = _home(
+        spots=(Spot("it", furniture, "home"),),
+        full=frozenset(("it",)) if full else frozenset(),
+        in_use=frozenset() if empty else frozenset(("it",)),
+        warm=frozenset(("it",)),
+    )
+    who = _who(kind, energy=40)
+    if furniture in choice._nap_kinds(who):
+        if kind in ("person_casual", "mori"):
+            # The game's own search for somewhere to lie.
+            apartment = SimpleNamespace(furniture={"it": item}, spaces={"home"})
+            kinds = choice._nap_kinds(who)
+            allowed = (
+                room_snapshot._sleep_spot(apartment, seats, "anna", "home", kinds)
+                is not None
+            )
+        else:
+            # As _evaluate_all writes it for pets and robots.
+            allowed = not full and (furniture != "sofa" or empty)
+        nap = Choice("nap", "home", "it", furniture, NOW, NOW + TICK, NOW, NOW)
+        assert (blocked(nap, who, home) is None) == allowed
+        chosen = [c for c in candidates(who, home) if c.activity == "nap"]
+        assert any(c.furniture_id == "it" for c in chosen) == allowed
+    # Anything done awake only needs one free seat.
+    if activity := choice.activity_of(furniture, who):
+        awake = [c for c in candidates(who, home) if c.activity == activity]
+        assert any(c.furniture_id == "it" for c in awake) == (not full)
+
+
 # --- who can do what ----------------------------------------------------------------
 
 
@@ -186,8 +237,8 @@ def test_with_nothing_to_do_the_resident_rests_one_tick():
     assert (pick.choice.activity, pick.choice.furniture_id) == ("rest", None)
     assert pick.choice.ends == NOW + TICK
     assert pick.choice.fallback
-    # Looked at again at once, and chosen again as soon as there is something.
-    assert not choose(_who(), _home(), pick.choice, {}, NOW + 1).choice.fallback
+    # Chosen again on the next tick, as soon as there is something.
+    assert not choose(_who(), _home(), pick.choice, {}, NOW + TICK).choice.fallback
 
 
 def test_with_every_room_uncomfortable_none_is_left_out():
@@ -220,7 +271,7 @@ BLANKET = Spot("blanket", "electric_blanket", "home")
 
 
 def _under_way(activity, furniture=None, kind=None, room="home"):
-    return Choice(activity, room, furniture, kind, NOW, NOW + 20 * TICK, NOW)
+    return Choice(activity, room, furniture, kind, NOW, NOW + 20 * TICK, NOW, NOW)
 
 
 @pytest.mark.parametrize(
@@ -360,12 +411,78 @@ def test_taste_distance_and_base():
         assert all(0.7 <= value <= 1.6 for value in tastes.values())
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_score_is_the_product_of_its_factors(kind):
+    who = _who(kind, personality="calm", energy=30, fun=20)
+    done = {a: NOW - 1800 for a in choice.MINUTES}
+    for what in candidates(who, _home()):
+        s = score(what, who, done, NOW)
+        product = s.base * s.need * s.recent * s.taste * s.distance * s.noise
+        # Only the tie-break between two places is on top.
+        assert product <= s.score <= product * 1.001
+
+
+def test_the_values_of_the_design():
+    assert choice.BASE == {"window": 0.8, "sweep": 0.4, "groom": 0.4, "rest": 0.4}
+    cat = _who("cat")
+    floor = next(
+        c for c in candidates(cat, _home()) if c == choice.Candidate("play", "home")
+    )
+    assert score(floor, cat, {}, NOW).base == 0.4
+    coffee = next(c for c in candidates(_who(), _home()) if c.activity == "coffee")
+    assert score(coffee, _who(), {}, NOW).need == 0.7
+    assert choice.SAME_AS == {
+        "snack": "cook",
+        "eat_bowl": "cook",
+        "shared_meal": "cook",
+        "potter": "cook",
+        "drink": "coffee",
+        "shared_game": "play",
+        "charge": "nap",
+        "sleep": "nap",
+        "tired_rest": "rest",
+    }
+
+
+def test_the_nearer_of_two_beds_is_dozed_on():
+    two = _home(spots=(Spot("a", "bed", "bed"), Spot("b", "bed", "home")))
+    found = candidates(_who(energy=40), two)
+    assert [c.furniture_id for c in found if c.activity == "nap"] == ["b"]
+
+
+def test_furniture_moved_to_another_room_is_not_carried_on():
+    moved = tuple(replace(s, room_id="util") if s.id == "sofa" else s for s in SPOTS)
+    assert blocked(_taken(), _who(), _home(spots=moved)) == "gone"
+
+
+def test_the_last_two_count_only_what_is_offered():
+    """Also with exactly three, and with something newer that is not on offer."""
+    home = _home(
+        spots=tuple(s for s in SPOTS if s.id in ("sofa", "computer")),
+        windows=frozenset(),
+    )
+    # sit, computer and sweep; a meal is newer than both but is not offered here.
+    done = {"sit": NOW - 40000, "computer": NOW - 30000, "cook": NOW - 10}
+    picked = {
+        choose(_who(), home, None, done, NOW + n * 600).choice.activity
+        for n in range(100)
+    }
+    assert picked == {"sweep"}
+
+
+def test_a_choice_missed_for_a_tick_needs_five_minutes():
+    short = replace(_taken(), ends=NOW + 6 * TICK)
+    assert choose(_who(), _home(), short, {}, NOW + TICK).kept
+    assert not choose(_who(), _home(), short, {}, NOW + 2 * TICK).kept
+
+
 def test_noise_stays_in_bounds_and_moves_every_ten_minutes():
     sit = next(c for c in candidates(_who(), _home()) if c.activity == "sit")
-    start = NOW - NOW % 600
+    start = NOW - NOW % 3600
     values = [score(sit, _who(), {}, start + n * 600).noise for n in range(200)]
     assert all(0.75 <= v <= 1.25 for v in values)
     assert max(values) - min(values) > 0.4
+    assert values[0] != values[1]
     assert (
         score(sit, _who(), {}, start).noise == score(sit, _who(), {}, start + 599).noise
     )
@@ -403,11 +520,13 @@ def test_a_choice_lasts_its_time(activity):
         if pick.choice.activity == activity:
             seen.add((pick.choice.ends - pick.choice.started) / 60)
     assert seen, f"{activity} never chosen"
+    # Not always the same length.
+    assert max(seen) - min(seen) > (high - low) / 2
     assert all(low <= minutes <= high for minutes in seen)
 
 
 def _taken():
-    return Choice("sit", "home", "sofa", "sofa", NOW, NOW + 16 * TICK, NOW)
+    return Choice("sit", "home", "sofa", "sofa", NOW, NOW + 16 * TICK, NOW, NOW)
 
 
 def test_a_choice_is_kept_until_it_ends():
@@ -445,9 +564,71 @@ def test_the_same_input_gives_the_same_answer_and_changes_nothing(kind):
         assert choose(who, shuffled, None, done, at) == first
         # The plan keeps it; a read of the same tick shows the same.
         assert choose(who, home, first.choice, done, at).choice == first.choice
-        assert 1 <= len(first.top) <= 3
+        assert len(first.top) == 3
         assert first.top[0].candidate.activity == first.choice.activity
     assert done == before
+
+
+def _first_answers():
+    """One fresh answer of every activity, and the rest of having nothing to do."""
+    found = {}
+    for n in range(3000):
+        at = NOW + n * 600
+        who = _who("cat" if n % 2 else "person_casual", energy=40)
+        done = {a: at - 60 for a in choice.MINUTES if a != list(choice.MINUTES)[n % 11]}
+        pick = choose(who, _home(), None, done, at).choice
+        found.setdefault(pick.activity, (who, _home(), pick, at))
+    home = Home(rooms=frozenset(("home",)))
+    rest = choose(_who(), home, None, {"sweep": NOW - 60}, NOW).choice
+    found["nothing"] = (_who(), home, rest, NOW)
+    return found
+
+
+def test_a_tick_has_one_answer():
+    """Whatever changes after the first answer of a tick, short of the thing going."""
+    found = _first_answers()
+    assert set(found) == {*choice.MINUTES, "nothing"}
+    ids = frozenset(s.id for s in SPOTS)
+    rooms = frozenset(ROOMS)
+    for who, home, first, at in found.values():
+        changes = (
+            (replace(who, energy=100, fun=0), home, {}, at),
+            (who, replace(home, full=ids), {}, at),
+            (who, replace(home, in_use=ids), {}, at),
+            (who, replace(home, closed=ids), {}, at),
+            (who, replace(home, avoid=frozenset((first.room_id,))), {}, at),
+            (who, replace(home, readable=frozenset()), {}, at),
+            (who, _home(), {}, at),
+            (who, home, {a: at for a in choice.MINUTES}, at),
+            (who, replace(home, full=frozenset(), rooms=home.rooms | rooms), {}, at),
+            (who, home, {}, first.decided + TICK - 0.001),
+        )
+        for changed_who, changed_home, done, when in changes:
+            again = choose(changed_who, changed_home, first, done, when)
+            assert again.choice == first, (first, changed_who, changed_home)
+        # The room or the thing itself gone is the one exception.
+        others = home.rooms - {first.room_id} | {"other"}
+        gone = [replace(home, rooms=others)]
+        if first.furniture_id:
+            left = tuple(s for s in home.spots if s.id != first.furniture_id)
+            gone.append(replace(home, spots=left))
+        if first.activity == "window":
+            gone.append(replace(home, windows=frozenset()))
+        for changed_home in gone:
+            assert choose(who, changed_home, first, {}, at).choice != first
+
+
+def test_a_tick_carried_on_has_one_answer_too():
+    """Also with so little left that it could not be resumed."""
+    at = NOW + 14 * TICK
+    last = replace(_taken(), seen=NOW + 13 * TICK, decided=NOW + 13 * TICK)
+    kept = choose(_who(), _home(), last, {}, at).choice
+    assert (kept.seen, kept.decided) == (at, at)
+    taken = _home(full=frozenset(("sofa",)))
+    assert choose(_who(), taken, kept, {}, at + 30).choice == kept
+    # A caller may roll ``seen`` back for something else done instead.
+    away = replace(kept, seen=NOW)
+    assert choose(_who(), taken, away, {}, at + 30).choice == away
 
 
 @pytest.mark.parametrize("kind", KINDS)
