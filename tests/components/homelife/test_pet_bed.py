@@ -211,7 +211,8 @@ def test_people_and_robots_never_use_the_pet_bed(hass):
 
 
 def test_an_unlit_room_sends_a_pet_to_the_pet_bed(hass):
-    runtime = _runtime(hass, [_pet("a", energy=70)], ("pet_bed", "bed"))
+    # By day only a tired pet lies down for the dark.
+    runtime = _runtime(hass, [_pet("a", energy=60)], ("pet_bed", "bed"))
     view = _evaluate(runtime, _at(12), lit=(), update_plan=True)["a"]
     assert (view["activity"], view["furniture_kind"]) == ("sleep", "pet_bed")
 

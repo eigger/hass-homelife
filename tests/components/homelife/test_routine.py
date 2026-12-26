@@ -181,7 +181,10 @@ def test_rain_watch_uses_the_window_and_gives_way_to_routines(hass, monkeypatch)
     now = 44055
     runtime.apartment.residents = {
         "a": ResidentMember("a", "A", "cat", "home", needs_updated_at=now),
-        "b": ResidentMember("b", "B", "cat", "kitchen", needs_updated_at=now),
+        # Tired enough to lie down by day once the lamp goes out.
+        "b": ResidentMember(
+            "b", "B", "cat", "kitchen", energy=60, needs_updated_at=now
+        ),
     }
     runtime.apartment.furniture = {
         "sofa": Furniture("sofa", "home", "sofa", 50, 50),

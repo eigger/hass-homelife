@@ -69,8 +69,8 @@ LIMITS = {
     },
     "evening": {
         "top_activity": {"ben": 44, "cat": 57},
-        "sweep": {"anna": 13, "ben": 15, "mori": 16, "robot": 12},
-        "filler": {"anna": 16, "ben": 17, "mori": 18, "robot": 17},
+        "sweep": {"anna": 13, "ben": 15, "mori": 16, "robot": 13.5},
+        "filler": {"anna": 14.5, "ben": 17, "mori": 19, "robot": 17},
         "sit_computer_minutes": {
             "anna": 1.7,
             "ben": 1.7,
@@ -81,12 +81,11 @@ LIMITS = {
         "switches_per_hour": {
             "anna": 39,
             "ben": 42,
-            "mori": 50,
-            "cat": 42,
-            "robot": 52,
+            "mori": 46.5,
+            "cat": 40.5,
+            "robot": 48.5,
         },
-        "back_and_forth": {"anna": 11, "cat": 17},
-        "naps_while_rested": {"mori": 54, "robot": 63},
+        "back_and_forth": {"anna": 11, "cat": 13.5},
         "apart_between_days": {"anna": 4.0, "ben": 4.0, "mori": 5.0},
     },
     # The comfortable home without one of its furniture (choice_metrics.DROPS);

@@ -3013,6 +3013,10 @@ class SnapshotMixin(YardMixin):
                 return refuge, False
             return room_id, bool(res.refuge)
 
+        if not hasattr(self, "_slept"):
+            self._slept = {}  # resident -> (tick, asleep as it began)
+        tick = int(now // MOVEMENT_SECONDS)
+
         error_helpers: dict[str, str | None] = {}
 
         def error_helper(room_id: str) -> str | None:
@@ -3295,7 +3299,18 @@ class SnapshotMixin(YardMixin):
                 + simulation_seed,
                 asleep=slept_tonight and not urgent_food,
             )
-            dark_bedtime = not human or hour < 7 or hour >= 22 or routine == "sleep"
+            night = hour < 7 or hour >= 22 or routine == "sleep"
+            dark_bedtime = not human or night
+            # By day only a tired one lies down because the lamps are out; whoever is
+            # already asleep sleeps on until rested.
+            # Asleep as the tick began: a read of the tick must not take a nap that its
+            # plan has just begun for one already under way.
+            slept = self._slept.get(member.id)
+            if slept is None or slept[0] != tick:
+                slept = (tick, member.planned_activity in ("sleep", "nap", "charge"))
+                if update_plan:
+                    self._slept[member.id] = slept
+            dark_sleep_below = 90 if night or slept[1] else 65
             seed = sum(ord(ch) for ch in member.id)
             slot = slot_base + seed
             # Boredom waits for the morning: only hunger gets a sleeper up.
@@ -3540,7 +3555,10 @@ class SnapshotMixin(YardMixin):
             )
 
             def shower_room_preempted(
-                room_id, member=member, dark_bedtime=dark_bedtime
+                room_id,
+                member=member,
+                dark_bedtime=dark_bedtime,
+                dark_sleep_below=dark_sleep_below,
             ):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
                 return bool(
@@ -3549,7 +3567,7 @@ class SnapshotMixin(YardMixin):
                     or (
                         not lit
                         and dark_bedtime
-                        and member.energy < 90
+                        and member.energy < dark_sleep_below
                         and any(i.kind == "bed" for i in items)
                     )
                 )
@@ -3753,7 +3771,7 @@ class SnapshotMixin(YardMixin):
                     or (
                         place.kind == "bed"
                         and dark_bedtime
-                        and member.energy < 90
+                        and member.energy < dark_sleep_below
                         and not self._room_context(place.room_id, lit_rooms)[2]
                     )
                 )
@@ -4041,7 +4059,7 @@ class SnapshotMixin(YardMixin):
                 and dark_bedtime
                 and mirror is None
                 and basin is None
-                and member.energy < 90
+                and member.energy < dark_sleep_below
                 and (beds := [i for i in room_items if i.kind == "bed"])
             ):
                 reason = "dark_bedtime"

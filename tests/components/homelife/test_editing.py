@@ -1818,6 +1818,8 @@ async def test_pet_bowl_can_be_added_rotated_and_removed(hass, entry, hass_ws_cl
     # A new bowl is full: no level is stored until someone eats from it.
     assert item_id not in apartment["bowls"]
     runtime = entry.runtime_data
+    # Nobody who could fill it again if a plan tick falls in here.
+    runtime.apartment.residents.clear()
     runtime.apartment.set_bowl_level(item_id, 12)
     apartment = (await _room(await hass_ws_client()))["apartment"]
     assert apartment["bowls"][item_id] == 12

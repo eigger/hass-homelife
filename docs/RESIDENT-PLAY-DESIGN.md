@@ -4,9 +4,9 @@
 
 지금 사용자가 주민에게 할 수 있는 일은 인사, 놀기, 쓰다듬기, 공 던지기, 부탁에 답하기다. 이 묶음은 사용자가 건네고 묻고 함께하는 방법 8가지, 이벤트 8가지, 새 창작 활동을 더한다. 먼저 동작 검사 도구를 만들고, 실제 집에서 확인된 두 문제를 조사한다.
 
-**상태** — 진행 중. PLAY-00·01·02와 CHOICE-00을 마쳤고 다음은 CHOICE-01이다([진행 상황](#7-진행-상황)).
+**상태** — 진행 중. PLAY-00·01·02와 CHOICE-00·01을 마쳤고 다음은 CHOICE-02이며, CHOICE를 모두 마치고 베타 릴리스를 한 뒤 PLAY-03(눈사람)을 한다([진행 상황](#7-진행-상황)).
 
-**끼어드는 작업** — PLAY-02 다음은 PLAY-03이 아니라 [CHOICE-00·01](RESIDENT-CHOICE-DESIGN.md#4-구현-순서)이다. PLAY-04와 PLAY-19 사이에는 CHOICE-02~04를 한다([순서표](#2-구현-순서)).
+**끼어드는 작업** — PLAY-02 다음은 PLAY-03이 아니라 [CHOICE-00~04](RESIDENT-CHOICE-DESIGN.md#4-구현-순서)이다. CHOICE를 모두 마치고 베타 릴리스를 한 뒤 PLAY-03부터 잇는다([순서표](#2-구현-순서)).
 
 ## 1. 공통 원칙
 
@@ -30,12 +30,12 @@ PR 하나가 작업 하나다. 공통 파일(`room_snapshot.py`, `characters.js`
 | 2 | [PLAY-01](#play-01) | 창작이 완성되지 않는 문제 | 기반 | 중 | |
 | 3 | [PLAY-02](#play-02) | 크리스마스 행사 누락 조사 | 기반 | 하 | |
 | – | [CHOICE-00](RESIDENT-CHOICE-DESIGN.md#choice-00) | 쏠림 자동 검사 | 행동 선택 | 하 | PLAY-02 |
-| – | [CHOICE-01](RESIDENT-CHOICE-DESIGN.md#choice-01) | 지금 구조의 결함 3건 | 행동 선택 | 중 | CHOICE-00 |
-| 4 | [PLAY-03](#play-03) | 눈사람 | 겨울 | 중 | 00 |
-| 5 | [PLAY-04](#play-04) | 사진 찍기 | 겨울 | 중 | 00 |
-| – | [CHOICE-02](RESIDENT-CHOICE-DESIGN.md#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 행동 선택 | 상 | CHOICE-01, PLAY-04 |
+| – | [CHOICE-01](RESIDENT-CHOICE-DESIGN.md#choice-01) | 지금 구조의 결함 (낮잠) | 행동 선택 | 중 | CHOICE-00 |
+| – | [CHOICE-02](RESIDENT-CHOICE-DESIGN.md#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 행동 선택 | 상 | CHOICE-01 |
 | – | [CHOICE-03](RESIDENT-CHOICE-DESIGN.md#choice-03) | 집안일·취미·창작 통합과 기록 저장 | 행동 선택 | 상 | CHOICE-02 |
 | – | [CHOICE-04](RESIDENT-CHOICE-DESIGN.md#choice-04) | 주민별 차이 | 행동 선택 | 중 | CHOICE-03 |
+| 4 | [PLAY-03](#play-03) | 눈사람 | 겨울 | 중 | 00 |
+| 5 | [PLAY-04](#play-04) | 사진 찍기 | 겨울 | 중 | 00 |
 | 6 | [PLAY-19](#play-19) | 컴퓨터로 게임·앱 만들기 | 창작 | 중 | 01 |
 | 7 | [PLAY-20](#play-20) | 디지털 그림·작곡·블로그 | 창작 | 중 | 19 |
 | 8 | [PLAY-21](#play-21) | 재봉·사진 창작 | 창작 | 중 | 01, 04 |
@@ -54,7 +54,7 @@ PR 하나가 작업 하나다. 공통 파일(`room_snapshot.py`, `characters.js`
 | 21 | [PLAY-17](#play-17) | 화해 돕기 | 관계 | 상 | 10 |
 | 22 | [PLAY-18](#play-18) | 이웃 손님 | 확장 | 상 | 08, 10 |
 
-순서가 “–”인 행은 [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) 작업이며 표에 놓인 자리에서 진행한다. 눈이 오는 시기를 놓치지 않도록 겨울 묶음을 앞에 두고 창작 묶음을 이어서 진행한다. ID는 고정이며 순서는 이 표를 따른다. 생일은 입주 기념일이라 1년에 한 번이므로 깜짝 생일은 뒤에 둔다.
+순서가 “–”인 행은 [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) 작업이며 표에 놓인 자리에서 진행한다. CHOICE를 모두 마치고 베타 릴리스를 한 뒤 눈이 오는 시기의 겨울 묶음, 창작 묶음 순으로 진행한다. ID는 고정이며 순서는 이 표를 따른다. 생일은 입주 기념일이라 1년에 한 번이므로 깜짝 생일은 뒤에 둔다.
 
 ## 3. 기반 작업
 
@@ -434,4 +434,4 @@ PLAY 작업 ID는 아니다. 사용자가 본 두 증상의 원인과 고친 것
 | PLAY-00 | 완료 | [#306](https://github.com/eigger/hass-homelife/pull/306) | 단위 테스트와 CI | PR 설명 | PR 설명 | 기준 목록 1,475건의 원인 확인과 수정, 섞인 종류의 둘 장면, 의상별 검사 |
 | PLAY-01 | 완료 | [#307](https://github.com/eigger/hass-homelife/pull/307) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 메인 등이 꺼진 거실의 조리 속도, 실제 집 확인 |
 | PLAY-02 | 완료 | [#310](https://github.com/eigger/hass-homelife/pull/310) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 실제 집 확인, 대피 중 반복 청소 |
-| PLAY-03~21 | 미착수 | | | | | 다음은 CHOICE-01 |
+| PLAY-03~21 | 미착수 | | | | | 다음은 CHOICE-02, PLAY는 CHOICE 뒤 |

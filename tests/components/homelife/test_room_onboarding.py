@@ -59,6 +59,8 @@ async def test_onboarding_flow_end_to_end(hass, entry, hass_ws_client, freezer):
     client = await hass_ws_client()
     freezer.move_to(_noon())
     await _advance(hass, freezer, 5)
+    # The clock has jumped: start from a rested Mori, whatever the jump cost.
+    runtime.apartment.residents["mori"].energy = 80
     before = _mori(runtime)["needs"]
 
     assert (await _command(client, "bind", entity_id=LIGHT))["success"]
