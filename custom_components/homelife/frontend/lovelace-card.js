@@ -6,7 +6,7 @@ import { structureSignature, liveStateSignature } from "./scene/state-signature.
 import { computeLoadingState } from "./loading-progress.js";
 import { messages } from "./strings.js";
 import { activeRequests, noticeModel, requestCardModel } from "./request-card.js";
-import { travellingResidents, residentActivityKey } from "./resident-thought.js";
+import { underwayKey, residentActivityText } from "./resident-thought.js";
 import { roomNameKind } from "./view/catalog.js";
 import { frameDue, advanceFrameTime } from "./render-policy.js";
 import { CardControls } from "./card-controls.js";
@@ -123,8 +123,8 @@ export class HomeLifeCard extends HTMLElement {
       updateSleepDreams(this.sleepDreams, this.renderer, time, this.canvas.parentElement, this.motion.matches,
         { residents: this.room?.apartment?.residents, copy: this.copy });
       this.updateActivityIcons(time);
-      const travelling = [...travellingResidents(this.renderer, this.room?.apartment)].join();
-      if (travelling !== (this.travellingKey ?? "")) { this.travellingKey = travelling; this.renderInfo(); }
+      const underway = underwayKey(this.renderer, this.room?.apartment);
+      if (underway !== (this.underwayKey ?? "|")) { this.underwayKey = underway; this.renderInfo(); }
       if (!this.motion.matches || this.renderer.viewerGreeting || this.renderer.expressionActive || this.renderer.isSettling()) this.wake();
       else { this.lastFrame = undefined; this.lastRenderTime = undefined; }
     };
@@ -314,14 +314,11 @@ export class HomeLifeCard extends HTMLElement {
       this.select.value = previous;
     }
     const list = this.shadowRoot.querySelector(".residents");
-    const travelling = travellingResidents(this.renderer, world);
+    this.underwayKey = underwayKey(this.renderer, world);
+    const roomName = (space) => space.name || this.copy[roomNameKind(space)] || space.id;
     const items = (world.residents ?? []).map((member) => {
       const name = member.id === "mori" && member.name === "Mori" ? this.copy.residentName : member.name;
-      if (travelling.has(member.id)) {
-        const space = world.spaces.find(({ id }) => id === member.current_room_id);
-        return `${name}: ${this.copy.residentTravelling.replace("{room}", space.name || this.copy[roomNameKind(space)] || space.id)}`;
-      }
-      const action = this.copy[residentActivityKey(member, this.renderer)] ?? this.copy[`act_${member.activity}`];
+      const action = residentActivityText(this.copy, member, { renderer: this.renderer, world, roomName });
       return `${name}: ${action || this.copy.liveResidentUnknown}`;
     });
     const resSig = JSON.stringify(items);

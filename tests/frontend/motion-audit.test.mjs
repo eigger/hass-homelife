@@ -19,7 +19,7 @@ test("every named activity has a scene, and a scene shows what it names", () => 
   assert.deepEqual(keys.filter((key) => !covered.has(key) && !NO_BODY.includes(key)), [], "add a scene to motion-audit/scenes.mjs");
   for (const key of [...covered, ...NO_BODY]) assert.ok(keys.includes(key), `${key} is still an activity`);
   for (const one of scenes) {
-    const shown = sceneResidents(one, one.kinds[0], true).map((member) => residentActivityKey(member).replace(/^act_/, ""));
+    const shown = sceneResidents(one, one.kinds[0], true).map((member) => residentActivityKey(member).replace(/^place_(.+)_rug$/, "$1").replace(/^act_/, ""));
     assert.ok(shown.includes(one.keys[0]) && shown.every((key) => one.keys.includes(key)), `${one.id} shows ${shown}`);
   }
 });

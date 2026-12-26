@@ -3,6 +3,7 @@ import { rankAreaMatches } from "../ha-area.js";
 import { vacuumPhase } from "../appliance-state.js";
 import { entityStateText } from "../entity-state-text.js";
 import { TOGGLEABLE_DOMAINS, options } from "./catalog.js";
+import { residentActivityText } from "../resident-thought.js";
 
 const LINK_DOMAINS = [
   "light",
@@ -318,7 +319,7 @@ export class ViewObjectMethods {
         this.entityBadgeEl.hidden = true;
         return;
       }
-      const act = this.copy[`act_${member.activity}`] ?? member.activity;
+      const act = residentActivityText(this.copy, member, { renderer: this.renderer, world: this.world, roomName: (s) => this.roomName(s) }) ?? member.activity;
       const temp = this.room?.environment?.room_temperatures?.[member.current_room_id];
       this.entityBadgeEl.textContent = Number.isFinite(temp)
         ? `${this.residentName(member)} · ${act} (${this.formatRoomTemp(temp)})`
