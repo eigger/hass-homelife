@@ -92,6 +92,7 @@ class StorageMixin:
         self._motion_until: dict[str, float] = {}
         self._visit_preferences = (None, {})
         self._activity_turns = {}
+        self._coffee_brews = {}
         self._activity_input = (None, {}, None)
         self._activity_before = {}
         self._ended_refuges = set()

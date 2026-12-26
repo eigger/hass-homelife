@@ -152,11 +152,7 @@ COFFEE_SEATS = ("armchair", "sofa", "chair", "dining_table")
 
 
 def _coffee_stage(slot: int) -> str:
-    """Brew at the machine on the first plan tick of a turn, sip on the second.
-
-    A leisure choice lasts two slots (``turn = slot // 2``), so the two ticks of
-    one coffee always meet the same choice: the cup is made, then carried off.
-    """
+    """Only an even slot may start a cup. The next slot finishes it."""
     return "brew" if slot % 2 == 0 else "sip"
 
 
@@ -1006,6 +1002,18 @@ def _chore_options(
     return held, tasks, available
 
 
+def _supply_job(free, slot, refill, tanks):
+    """A low bowl on its turn, otherwise a tank in its maintenance window."""
+    if slot // 2 % 2 == 0:
+        for item in free:
+            if item.id in refill:
+                return REFILL_BOWL, item
+    for item in free:
+        if item.id in tanks:
+            return tanks[item.id], item
+    return None
+
+
 def _leisure_target(
     items,
     seats,
@@ -1099,26 +1107,20 @@ def _leisure_target(
         )
         if held:
             return held
-        bowl = next(
-            (
-                item
-                for item in items
-                if item.id in refill and not seats.full(item, member.id)
-            ),
-            None,
-        )
-        if bowl and not pet and turn % 2 == 0:
-            return REFILL_BOWL, bowl
-        unit = next(
-            (
-                item
-                for item in items
-                if tanks and item.id in tanks and not seats.full(item, member.id)
-            ),
-            None,
-        )
-        if unit and not pet:
-            return tanks[unit.id], unit
+        if not pet and (refill or tanks):
+            supplies = _supply_job(
+                [
+                    i
+                    for i in items
+                    if (i.id in refill or (tanks and i.id in tanks))
+                    and not seats.full(i, member.id)
+                ],
+                slot,
+                refill,
+                tanks or {},
+            )
+            if supplies:
+                return supplies
         if expired:
             choices = [
                 item for item in choices if _armchair_activity(item, member) != expired
@@ -3196,17 +3198,26 @@ class SnapshotMixin(YardMixin):
         homes = {member.room_id for member in present.values()}
         by_room = {}
         for item in self.apartment.indoor_furniture():
-            if item.room_id not in homes:
-                by_room.setdefault(item.room_id, []).append(item)
+            by_room.setdefault(item.room_id, []).append(item)
         utility = {
             room: sorted(by_room[room], key=lambda item: item.id)
             for room in space_ids
             if room in by_room
+            and room not in homes
             and all(
                 item.kind in ("washer", "dryer", "plant", "dishwasher")
                 for item in by_room[room]
             )
         }
+
+        # A room with a chair as well as a washer still needs a deliberate
+        # visit. Include tanks even in rooms the ordinary visit cycle skips.
+        errands = dict(utility)
+        for room, items in by_room.items():
+            if room not in utility and any(
+                i.kind in CHORES or i.kind == "pet_bowl" or i.id in tanks for i in items
+            ):
+                errands[room] = sorted(items, key=lambda i: i.id)
 
         def comfortable_job(member, room):
             for readings, band in (
@@ -3419,12 +3430,26 @@ class SnapshotMixin(YardMixin):
                 nap_held = not urgent_sleep
                 urgent_sleep = True
 
-            def continuing_coffee(items, member=member, slot=slot):
-                return (
-                    slot % 2 == 1
-                    and member.planned_activity == "coffee"
-                    and any(item.kind == "coffee_machine" for item in items)
-                )
+            # The previous displayed brew is the only source of a sip.
+            # A visit, a skipped tick, or a restored activity alone cannot make one.
+            brew = self._coffee_brews.get(member.id)
+            machine = (
+                self.apartment.furniture.get(brew[1])
+                if brew
+                and brew[0] == slot_base - 1
+                and slot % 2 == 1
+                and member.planned_activity == "coffee"
+                else None
+            )
+            if machine and (
+                machine.kind != "coffee_machine"
+                or machine.room_id != brew[2]
+                or machine.room_id not in space_ids
+            ):
+                machine = None
+
+            def continuing_coffee(items, machine=machine):
+                return machine is not None and machine in items
 
             # Getting ready: this tick is a step of the resident's turn at a
             # mirror. A turn starts at its first step; the later steps only
@@ -3544,6 +3569,18 @@ class SnapshotMixin(YardMixin):
             if at_event:
                 current_room_id = event_mat.room_id
                 wants_wash = wants_mirror = wants_toilet = False
+            elif machine and not (
+                pinned
+                or reaction
+                or urgent_sleep
+                or urgent_food
+                or urgent_fun
+                or member.refuge
+                or air_refuge
+                or refuge_ended
+                or routine in ("cook", "sleep")
+            ):
+                current_room_id = machine.room_id
             elif (
                 prior
                 and prior.holds(now)
@@ -3613,19 +3650,28 @@ class SnapshotMixin(YardMixin):
                 )
             ):
                 if (
-                    utility
-                    and not (held_item or member.refuge or air_refuge or event_start)
+                    errands
+                    and not (
+                        held_item
+                        or machine
+                        or member.refuge
+                        or air_refuge
+                        or event_start
+                    )
                     and (chore_item or 9 <= hour < 18)
                     and comfortable_job(member, member.room_id)
                 ):
-                    for room, items in utility.items():
+                    for room, items in errands.items():
+                        if room == member.room_id:
+                            continue
                         if not comfortable_job(member, room) or (
                             chore_item and room != chore_item.room_id
                         ):
                             continue
+                        free = [i for i in items if not seats.full(i, member.id)]
                         held, _, due = _chore_options(
                             items,
-                            [i for i in items if not seats.full(i, member.id)],
+                            free,
                             member,
                             chore_log,
                             slot_base,
@@ -3639,15 +3685,27 @@ class SnapshotMixin(YardMixin):
                             },
                             real_pots=real_pots,
                             taken=taken,
-                            washed=False,
+                            washed=washed(member.id) or not human,
                         )
                         # A linked plant or a running washer invalidates its
                         # turn. A replacement needs a fresh start of its own.
                         if chore_item and not held:
                             chore_item = None
                             break
-                        if held or due:
-                            job = held or (CHORES[due[0].kind], due[0])
+                        job = held or _supply_job(
+                            free,
+                            slot,
+                            {
+                                i.id
+                                for i in free
+                                if i.kind == "pet_bowl"
+                                and bowl_wants_food(i, member.id)
+                            },
+                            tanks,
+                        )
+                        if not job and due:
+                            job = CHORES[due[0].kind], due[0]
+                        if job:
                             chore_item = job[1]
                             break
             else:
@@ -6653,6 +6711,20 @@ class SnapshotMixin(YardMixin):
                     last = self._device_recent.get(entity, (-1, -1))[0]
                     if last != turn and view["activity"] in (act, "dance_together"):
                         self._device_recent[entity] = (turn, last)
+            # Keep the brew through the sip slot so reads can replay it,
+            # even after the cup moved to a seat. Replace same-slot replans.
+            self._coffee_brews = {
+                who: brew
+                for who, brew in self._coffee_brews.items()
+                if who in present and brew[0] == slot_base - 1
+            }
+            for view in result:
+                if view["activity"] == "coffee" and view["coffee_stage"] == "brew":
+                    self._coffee_brews[view["id"]] = (
+                        slot_base,
+                        view["furniture_id"],
+                        view["current_room_id"],
+                    )
             self._ended_refuges = ended_refuges
             self._activity_before = activity_before
             self._activity_input = (now, turns, seat_input)
