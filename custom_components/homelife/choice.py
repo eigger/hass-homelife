@@ -347,6 +347,9 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
         return "not_tired"
     if who.fun_only and what.activity not in FUN_ONLY:
         return "not_fun"
+    # On the bare floor as well.
+    if what.activity == "nap" and what.room_id in home.alarmed:
+        return "alert"
     if what.furniture_id is None:
         return None
     item = next(i for i in home.spots if i.id == what.furniture_id)
@@ -355,8 +358,6 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if item.id in home.closed:
         return "closed"
     if what.activity == "nap":
-        if item.room_id in home.alarmed:
-            return "alert"
         if item.kind not in _nap_kinds(who):
             return "not_able"
         # Lying down takes a whole sofa, whoever it is. Every other place to lie

@@ -394,3 +394,54 @@ def test_when_a_linked_resident_took_shelter_is_not_told(hass):
     member.refuge = None
     runtime._air_holds["a"] = {"origin": "home", "at": _at(12)}
     assert _shelter(runtime, member)["since"] is None
+
+
+@pytest.mark.parametrize("kind", ["cat", "dog"])
+@pytest.mark.parametrize("things", [(), ("chair",)])
+def test_an_alert_ends_a_nap_on_the_floor(hass, kind, things):
+    member = _person("a", kind, energy=57)
+    runtime = _home(hass, [member], {"home": things}, _at(13))
+    runtime._lit_rooms = lambda: {"home"}
+    alarm = {"room_id": "home", "hazard": "smoke"}
+    napped = 0
+    for n in range(120):
+        member.energy = 57
+        [view] = runtime._advance_world(_at(13) + n * TICK)
+        if runtime.notice_state["hazards"]:
+            assert view["activity"] not in ASLEEP, n
+        elif view["activity"] in ASLEEP:
+            napped += 1
+            if napped == 3:
+                runtime.notice_state["hazards"]["binary_sensor.smoke"] = alarm
+    assert napped == 3
+
+
+def test_a_chosen_nap_is_over_at_an_alert(hass, monkeypatch):
+    runtime, member, now = _napping(hass, monkeypatch)
+    runtime.notice_state["hazards"]["binary_sensor.smoke"] = {"room_id": "home"}
+    tick = int(now // TICK) + 1
+    assert not runtime._choice_start(member, tick, None, True, False).napping
+    runtime.notice_state["hazards"].clear()
+    assert runtime._choice_start(member, tick, None, True, False).napping
+
+
+def test_since_when_somebody_lies_is_never_ahead_of_the_clock(hass):
+    runtime = _home(hass, [_person("a")], HOUSE, _at(12))
+    view = {"id": "a", "activity": "sleep", "current_room_id": "bed"}
+    for at in (_at(12), _at(13), _at(6)):
+        runtime._keep_choices({}, [view], at, ({}, {}))
+    assert runtime._lain["a"][0] <= _at(6)
+
+
+@pytest.mark.parametrize(("value", "humidity"), [(12.0, 20.0), (33.0, 85.0)])
+def test_a_night_both_hot_or_cold_and_dry_or_damp(hass, monkeypatch, value, humidity):
+    """The temperature is coped with; the humidity waits, and wakes nobody."""
+    runtime = _home(hass, [_person("a", energy=40)], {"home": ("bed", "sofa")}, _at(23))
+    _temperature(monkeypatch, runtime, {"home": value})
+    monkeypatch.setattr(
+        runtime,
+        "_room_humidity_readings",
+        lambda now: {"home": Reading(humidity, "real", 0.0, True)},
+    )
+    line = [d["a"]["activity"] in ASLEEP for d in _live(runtime, (), _at(23), 380)]
+    assert sum(a and not b for a, b in zip(line, line[1:], strict=False)) <= 2
