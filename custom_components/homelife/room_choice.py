@@ -41,8 +41,10 @@ class Start:
     napping: bool = False
     # Asleep on the tick before: whoever gets up does so in the room they slept in.
     slept: bool = False
-    # Since when they were lying asleep, if they were.
-    lain: float | None = None
+    # Since when they were lying asleep, if they were, and what the room was like then.
+    lain: tuple[float, dict[str, float]] | None = None
+    # Settled by the first plan: whether the room has become clearly worse since.
+    worse: bool | None = None
     # Settled by the first plan: whether no room bothers them, whether the tick is
     # free, the rooms stayed out of and the room an existing schedule wants them in
     # ("" for none).
@@ -56,6 +58,25 @@ class Start:
     errand: str | None = None
 
 
+# How much a room changes before somebody who sleeps through it minds it anew.
+WORSE = {"temperature": 3.0, "humidity": 15.0}
+
+
+def _climate(readings, room_id) -> dict[str, float]:
+    """The temperature and humidity of a room, as far as they are known."""
+    return {
+        axis: values[room_id].value
+        for axis, values in zip(WORSE, readings, strict=True)
+        if room_id in values and feelings.reading_weight(values[room_id])
+    }
+
+
+def _bands(member) -> tuple:
+    """The temperatures and the humidity a resident is at ease with."""
+    preferences = member.preferences
+    return feelings.comfort_band(preferences), feelings.humidity_band(preferences)
+
+
 class ChoiceMixin:
     """The selector's state for a room runtime."""
 
@@ -63,13 +84,23 @@ class ChoiceMixin:
         self._choices: dict[str, choice.Choice] = {}
         self._done: dict[str, dict[str, float]] = {}
         self._starts: dict[str, Start] = {}
-        # Since when somebody has been lying asleep.
-        self._lain: dict[str, float] = {}
+        # Since when somebody has been lying asleep, and what their room was like.
+        self._lain: dict[str, tuple[float, dict[str, float]]] = {}
 
     def _choice_start(self, member, tick, prior, asleep_before, update_plan) -> Start:
         """``prior`` is where the last plan before this tick had them, if anywhere."""
         start = self._starts.get(member.id)
-        if start and start.tick == tick and start.own == member.room_id:
+        if (
+            start
+            and start.tick == tick
+            and start.own == member.room_id
+            # A room can be taken out of the home during the tick.
+            and all(
+                room in self.apartment.spaces
+                for room in (start.room_id, start.rose, start.errand)
+                if room
+            )
+        ):
             return start
         room = prior.key[1] if prior else member.room_id
         if room not in self.apartment.spaces:
@@ -88,6 +119,8 @@ class ChoiceMixin:
                 and held.activity == "nap"
                 and 0 <= tick * MOVEMENT_SECONDS - held.seen < 2 * MOVEMENT_SECONDS
                 and member.energy < choice.NAP_UNTIL
+                # Nobody naps on beside a safety alert.
+                and held.room_id not in self._alarmed()
             ),
             slept=bool(asleep_before and prior),
             lain=self._lain.get(member.id),
@@ -95,6 +128,30 @@ class ChoiceMixin:
         if update_plan:
             self._starts[member.id] = start
         return start
+
+    def _alarmed(self) -> frozenset[str]:
+        """The rooms where a safety sensor is raising an alert."""
+        return frozenset(
+            room
+            for record in self.notice_state["hazards"].values()
+            if (room := record.get("room_id"))
+        )
+
+    def _worse(self, member, start, readings) -> bool:
+        """Whether a sleeper's room is clearly worse than when they lay down."""
+        if start.lain is None:
+            return False
+        now = _climate(readings, start.room_id)
+        bands = dict(zip(WORSE, _bands(member), strict=True))
+
+        def beyond(axis, value):
+            low, high = bands[axis]
+            return max(low - value, value - high, 0)
+
+        return any(
+            axis in now and beyond(axis, now[axis]) - beyond(axis, then) >= WORSE[axis]
+            for axis, then in start.lain[1].items()
+        )
 
     def _avoided(self, member, readings, left) -> frozenset[str]:
         """The rooms somebody who got away from a bad one stays out of.
@@ -106,12 +163,7 @@ class ChoiceMixin:
         if left is None:
             return frozenset()
         found = {left}
-        preferences = member.preferences
-        for values, (low, high) in zip(
-            readings,
-            (feelings.comfort_band(preferences), feelings.humidity_band(preferences)),
-            strict=True,
-        ):
+        for values, (low, high) in zip(readings, _bands(member), strict=True):
             found |= {
                 room
                 for room, reading in values.items()
@@ -185,6 +237,7 @@ class ChoiceMixin:
                 < feelings.ACTIVE_ON
             ),
             avoid=start.avoid,
+            alarmed=self._alarmed(),
             full=frozenset(full),
             in_use=frozenset(in_use),
             **more,
@@ -205,7 +258,7 @@ class ChoiceMixin:
         held = self._choices.get(member.id)
         return choice.choose(who, home, held, start.done, now, seed)
 
-    def _keep_choices(self, picks, plans, now) -> None:
+    def _keep_choices(self, picks, plans, now, readings) -> None:
         """Note what everybody was really shown doing, and the choices they hold.
 
         A choice that something else kept its resident from stays as it was last
@@ -247,7 +300,8 @@ class ChoiceMixin:
                 self._choices[who] = taken
             self._done[who] = choice.note(self._done.get(who, {}), activity, at)
             if activity in ("sleep", "nap", "charge"):
-                self._lain.setdefault(who, at)
+                if who not in self._lain or self._lain[who][0] > at:
+                    self._lain[who] = at, _climate(readings, view["current_room_id"])
             else:
                 self._lain.pop(who, None)
         for kept in (self._choices, self._done, self._starts, self._lain):

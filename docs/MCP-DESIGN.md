@@ -61,7 +61,7 @@ MCP-01~07의 이름은 전용 URL 기준이다. 입력은 명시한 필드와 �
 |---|---|---|
 | MCP-01 | `get_diagnostics()` | 스키마 버전, 활성 기능, 수집 준비 여부와 마지막 수집 시각. 첫 사본 전에도 준비 상태를 반환 |
 | MCP-02 | `get_world(query?, room_id?)` | 방·주민·가구의 ID, 표시명, 종류와 위치 요약 |
-| MCP-02 | `get_resident(resident_id)` | 배정 방, 현재 방, 활동, 목표물, 욕구와 반응 |
+| MCP-02 | `get_resident(resident_id)` | 배정 방, 현재 방, 활동, 목표물, 욕구와 반응, 피난 정보(`shelter`: 떠나온 방, 이유, 시작 시각. 가족과 연결된 주민은 시각을 비운다) |
 | MCP-02 | `get_events(room_id?, kind?)` | 진행 사건의 단계·대상·만료 시각과 기록된 재발 제한 |
 | MCP-02 | `get_memories(resident_id?, since?)` | 보존된 일지와 기억의 종류·시각·관련 ID, 실제 조회 범위 |
 | MCP-02 | `get_relationships(resident_id)` | 상대 ID, 기록된 관계와 최근 교류 요약 |

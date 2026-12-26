@@ -125,18 +125,23 @@ class Observation:
 
 
 def _shelter(room, member):
-    """The room somebody got away from, why and since when, while they stay away."""
+    """The room somebody got away from, why and since when, while they stay away.
+
+    For somebody linked to a real person the time is left out: it would say when that
+    person came home (see family.py).
+    """
+    dated = member.id not in room.family_links
     if hold := member.refuge:
         return {
             "room_left": hold.get("origin"),
             "cause": hold.get("axis"),
-            "since": _utc(hold["at"]) if hold.get("at") else None,
+            "since": _utc(hold["at"]) if dated and hold.get("at") else None,
         }
     if hold := room._air_holds.get(member.id):
         return {
             "room_left": hold["origin"],
             "cause": "stuffy",
-            "since": _utc(hold["at"]),
+            "since": _utc(hold["at"]) if dated else None,
         }
     return None
 

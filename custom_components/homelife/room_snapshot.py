@@ -2,7 +2,7 @@
 
 import math
 import zlib
-from dataclasses import asdict, replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1551,23 +1551,37 @@ def _listen_to_recitals(awake, urgent, views):
                 view["listening_to"] = performer["id"]
 
 
+# Parts of a resident that are not sent as they are: growth and creative work stay home,
+# the dream and the trip have a short public view of their own.
+_KEPT_HOME = frozenset({"growth", "creative", "sleep_dream", "outing", "relationship"})
+
+
+def _copied(value):
+    """Saved data (nested dicts and lists of plain values) as a copy of its own."""
+    if isinstance(value, dict):
+        return {key: _copied(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_copied(item) for item in value]
+    return value
+
+
 class SnapshotMixin(ChoiceMixin, YardMixin):
     """Building the state snapshot sent to the frontend."""
 
     @staticmethod
     def _member_view(member) -> dict[str, Any]:
         """The saved resident as a snapshot sends it: internals of growth and stories stay home."""
-        view = asdict(member)
-        view.pop("growth", None)
-        view.pop("creative", None)
-        # Sent as a short public view, only while it can be shown.
-        view.pop("sleep_dream", None)
-        view.pop("outing", None)
+        # Only what is sent is copied: this runs for everybody on every plan.
+        view = {
+            item.name: _copied(getattr(member, item.name))
+            for item in fields(member)
+            if item.name not in _KEPT_HOME
+        }
         if project := creativity.project_view(member):
             view["project"] = project
         view["relationship"] = {
-            key: value
-            for key, value in view["relationship"].items()
+            key: _copied(value)
+            for key, value in member.relationship.items()
             if key not in ("events", "story")
         }
         return view
@@ -3685,7 +3699,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 start.free = (
                     routine in ("rest", "play")
                     and not (urgent_sleep or urgent_food or urgent_fun)
-                    and start.at_ease
+                    and (start.at_ease or start.napping)
                 )
                 start.avoid = self._avoided(
                     member, (temp_readings, humidity_readings), fled_from
@@ -4119,16 +4133,22 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 )
                 if axis
             ]
+            if start.worse is None:
+                start.worse = self._worse(
+                    member, start, (temp_readings, humidity_readings)
+                )
             if (
-                night_sleeper
-                and start.slept
+                start.slept
                 and start.lain is not None
-                and (start.napping or routine == "sleep")
+                and (start.napping or (night_sleeper and routine == "sleep"))
             ):
-                # Whoever lay down between two spells of coping sleeps until rested.
-                curled_up = bool(felt) and all(
-                    entry.get("coping") and entry.get("coping_at", now) <= start.lain
-                    for entry in felt
+                # Whoever lay down between two spells of coping sleeps until rested, or
+                # until the room gets worse. Humidity waits while the temperature is felt.
+                curled_up = bool(
+                    felt
+                    and not start.worse
+                    and felt[0].get("coping")
+                    and felt[0].get("coping_at", now) <= start.lain[0]
                 )
             else:
                 # A pet curled up sleeps its short sleep out and has a stretch, and only
@@ -6784,7 +6804,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                         view["furniture_id"],
                         view["current_room_id"],
                     )
-            self._keep_choices(picks, result, now)
+            self._keep_choices(picks, result, now, (temp_readings, humidity_readings))
             self._ended_refuges = ended_refuges
             self._activity_before = activity_before
             self._activity_input = (now, turns, seat_input)

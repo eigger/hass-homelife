@@ -167,6 +167,8 @@ class Home:
     readable: frozenset[str] = frozenset()
     # Rooms this resident stays out of: too hot, cold, dry or humid for them.
     avoid: frozenset[str] = frozenset()
+    # Rooms with a safety alert: nobody lies down there.
+    alarmed: frozenset[str] = frozenset()
     # Furniture with no place left for this resident, and furniture somebody else is on.
     full: frozenset[str] = frozenset()
     in_use: frozenset[str] = frozenset()
@@ -353,6 +355,8 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
     if item.id in home.closed:
         return "closed"
     if what.activity == "nap":
+        if item.room_id in home.alarmed:
+            return "alert"
         if item.kind not in _nap_kinds(who):
             return "not_able"
         # Lying down takes a whole sofa, whoever it is. Every other place to lie
@@ -485,6 +489,8 @@ def choose(
     # One tick, one answer: nothing is judged again.
     if current is not None and current.decided == now and not _gone(current, home):
         return Pick(current, kept=True)
+    # After the clock went back, what lies ahead was not done lately.
+    done = {activity: at for activity, at in done.items() if at <= now}
     ended = _ended(current, who, home, now) if current is not None else None
     if current is not None and ended is None:
         seen = max(now, current.seen)
