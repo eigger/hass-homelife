@@ -4,9 +4,9 @@
 
 지금 사용자가 주민에게 할 수 있는 일은 인사, 놀기, 쓰다듬기, 공 던지기, 부탁에 답하기다. 이 묶음은 사용자가 건네고 묻고 함께하는 방법 8가지, 이벤트 8가지, 새 창작 활동을 더한다. 먼저 동작 검사 도구를 만들고, 실제 집에서 확인된 두 문제를 조사한다.
 
-**상태** — 진행 중. PLAY-00·01·02와 CHOICE-00·01을 마쳤고 다음은 CHOICE-02이며, CHOICE를 모두 마친 뒤 PLAY-03(눈사람)을 한다([진행 상황](#7-진행-상황)).
+**상태** — 진행 중. PLAY-00·01·02와 CHOICE-00·01을 마쳤고 다음은 CHOICE-02이며, CHOICE를 모두 마치고 베타 릴리스를 한 뒤 PLAY-03(눈사람)을 한다([진행 상황](#7-진행-상황)).
 
-**끼어드는 작업** — PLAY-02 다음은 PLAY-03이 아니라 [CHOICE-00~05](RESIDENT-CHOICE-DESIGN.md#4-구현-순서)이다. CHOICE를 모두 마친 뒤 PLAY-03부터 잇는다([순서표](#2-구현-순서)).
+**끼어드는 작업** — PLAY-02 다음은 PLAY-03이 아니라 [CHOICE-00~04](RESIDENT-CHOICE-DESIGN.md#4-구현-순서)이다. CHOICE를 모두 마치고 베타 릴리스를 한 뒤 PLAY-03부터 잇는다([순서표](#2-구현-순서)).
 
 ## 1. 공통 원칙
 
@@ -32,7 +32,6 @@ PR 하나가 작업 하나다. 공통 파일(`room_snapshot.py`, `characters.js`
 | – | [CHOICE-00](RESIDENT-CHOICE-DESIGN.md#choice-00) | 쏠림 자동 검사 | 행동 선택 | 하 | PLAY-02 |
 | – | [CHOICE-01](RESIDENT-CHOICE-DESIGN.md#choice-01) | 지금 구조의 결함 3건 | 행동 선택 | 중 | CHOICE-00 |
 | – | [CHOICE-02](RESIDENT-CHOICE-DESIGN.md#choice-02) | 여가·창밖 보기·쓸기를 선택기로 | 행동 선택 | 상 | CHOICE-01 |
-| – | [CHOICE-05](RESIDENT-CHOICE-DESIGN.md#choice-05) | 습도 피난이 불편과 함께 끝나게 | 행동 선택 | 상 | CHOICE-02 |
 | – | [CHOICE-03](RESIDENT-CHOICE-DESIGN.md#choice-03) | 집안일·취미·창작 통합과 기록 저장 | 행동 선택 | 상 | CHOICE-02 |
 | – | [CHOICE-04](RESIDENT-CHOICE-DESIGN.md#choice-04) | 주민별 차이 | 행동 선택 | 중 | CHOICE-03 |
 | 4 | [PLAY-03](#play-03) | 눈사람 | 겨울 | 중 | 00 |
@@ -55,7 +54,7 @@ PR 하나가 작업 하나다. 공통 파일(`room_snapshot.py`, `characters.js`
 | 21 | [PLAY-17](#play-17) | 화해 돕기 | 관계 | 상 | 10 |
 | 22 | [PLAY-18](#play-18) | 이웃 손님 | 확장 | 상 | 08, 10 |
 
-순서가 “–”인 행은 [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) 작업이며 표에 놓인 자리에서 진행한다. CHOICE를 모두 마친 뒤 눈이 오는 시기의 겨울 묶음, 창작 묶음 순으로 진행한다. ID는 고정이며 순서는 이 표를 따른다. 생일은 입주 기념일이라 1년에 한 번이므로 깜짝 생일은 뒤에 둔다.
+순서가 “–”인 행은 [주민 행동 선택](RESIDENT-CHOICE-DESIGN.md) 작업이며 표에 놓인 자리에서 진행한다. CHOICE를 모두 마치고 베타 릴리스를 한 뒤 눈이 오는 시기의 겨울 묶음, 창작 묶음 순으로 진행한다. ID는 고정이며 순서는 이 표를 따른다. 생일은 입주 기념일이라 1년에 한 번이므로 깜짝 생일은 뒤에 둔다.
 
 ## 3. 기반 작업
 
@@ -428,7 +427,7 @@ PLAY 작업 ID는 아니다. 사용자가 본 두 증상의 원인과 고친 것
 
 ## 7. 진행 상황
 
-중간에 끼어드는 CHOICE-00~05의 상태는 [행동 선택 설계](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 다음 작업은 [순서표](#2-구현-순서)에서 두 묶음을 함께 보고 고른다.
+중간에 끼어드는 CHOICE-00~04의 상태는 [행동 선택 설계](RESIDENT-CHOICE-DESIGN.md#8-진행-상황)에 적는다. 다음 작업은 [순서표](#2-구현-순서)에서 두 묶음을 함께 보고 고른다.
 
 | ID | 상태 | PR | 자동 검사 | 동작 리뷰 | 로직 리뷰 | 남은 것 |
 |---|---|---|---|---|---|---|
