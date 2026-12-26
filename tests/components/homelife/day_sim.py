@@ -74,8 +74,11 @@ class Step:
         return self.hour >= 22 or self.hour < 7
 
 
-def _home(needs, extra=(), only=None, friends=()):
-    """``only`` keeps the living room and those residents; ``friends`` are close."""
+def _home(needs, extra=(), only=None, friends=(), without=()):
+    """``only`` keeps the living room and those residents; ``friends`` are close.
+
+    ``without`` takes away the furniture of those kinds.
+    """
     rooms = ROOMS[:1] if only else ROOMS
     who_is = {who: RESIDENTS[who] for who in (only or RESIDENTS)}
     return SimpleNamespace(
@@ -87,7 +90,7 @@ def _home(needs, extra=(), only=None, friends=()):
             "furniture": [
                 {"id": i, "kind": k, "room_id": r, "x": x, "y": y}
                 for i, k, r, x, y in (*FURNITURE, *extra)
-                if only is None or r == LIVING
+                if (only is None or r == LIVING) and k not in without
             ],
             "openings": [],
             "bowls": {},
@@ -196,6 +199,13 @@ async def run_day(
         return plans
 
     monkeypatch.setattr(diagnostic_planner._Planner, "_evaluate_residents", record)
+    # A memory of a shared moment notes the weather entity, and a replay has none.
+    monkeypatch.setattr(
+        diagnostic_planner._Planner,
+        "_weather_source",
+        lambda self: None,
+        raising=False,
+    )
     if humidity:
         monkeypatch.setattr(
             diagnostic_planner._Planner,
