@@ -558,6 +558,15 @@ test("view/residents closes card when residents list becomes empty and localizes
   walker.currentRoomId = "home";
   view.refreshTravelling();
   assert.equal(view.find(".live-resident-activity").textContent, "현재 활동: 더위를 식히며 쉬는 중");
+  // With reduced motion a walk drawn as under way is over before the first frame looks at it.
+  view.renderer.worldOrigin = { cx: 0, cz: 0 };
+  walker.group = { position: { x: 0, y: 0, z: 0 } };
+  walker.walk = { goal: { x: 3, y: 0 } };
+  view.refreshLiveResident();
+  assert.equal(view.find(".live-resident-activity").textContent, "현재 활동: 자리를 옮기는 중");
+  walker.walk = null;
+  view.refreshTravelling();
+  assert.equal(view.find(".live-resident-activity").textContent, "현재 활동: 더위를 식히며 쉬는 중");
   view.renderer = null;
   assert.equal(view.find(".live-resident-habit").textContent, "습관: 창밖 구경하기");
   assert.ok(view.find(".live-resident-affinity").textContent.includes("모리"));

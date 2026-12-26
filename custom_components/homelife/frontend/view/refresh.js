@@ -2,11 +2,36 @@ import { isWallMounted } from "../scene/wall-mount.js";
 import { MAX_ROOM_SIZE, isYard, ownDoors, yardOnly } from "../scene/shared.js";
 import { linkedEntityForHit } from "../ha-area.js";
 import { sides, options } from "./catalog.js";
+import { residentActivityText } from "../resident-thought.js";
 import { OBJECT_CATEGORIES, USE_HINTS, furnitureIcon } from "./furniture-catalog.js";
 
 const kinds = ["living", "bathroom", "bedroom", "kitchen", "hallway", "yard"];
 
 export class ViewRefreshMethods {
+  refreshStatusLine() {
+    const { copy, world, room } = this;
+    if (!this.liveStatusEl || !copy || !world || !room) return;
+    if (this.editing || this.rendererFailed) {
+      this.liveStatusEl.hidden = true;
+      return;
+    }
+    const litCount = world.spaces.filter((space) => space.lit).length;
+    const step = room.onboarding?.state ?? "done";
+    const mori = world.residents?.find((member) => member.id === "mori");
+    const statusHint = step !== "done"
+      ? copy[
+          step === "connect"
+            ? "connectHint"
+            : step === "game_on" && room.lamp.state === "on"
+              ? "startOff"
+              : step
+        ]
+      : mori && !room.traces?.length && mori.activity === "read" ? copy.tryLeaving : "";
+    const statusActivity = mori ? `${this.residentName(mori)}: ${residentActivityText(copy, mori, { renderer: this.renderer, world, roomName: (s) => this.roomName(s) }) ?? mori.activity}` : "";
+    this.liveStatusEl.textContent = statusHint || `${statusActivity} · ${copy.litRooms} ${litCount}`;
+    this.liveStatusEl.hidden = false;
+  }
+
   refresh() {
     if (!this.copy) return;
     const { copy, world, room } = this;
@@ -191,26 +216,7 @@ export class ViewRefreshMethods {
       const name = panel.dataset.editPanel;
       panel.hidden = this.editing ? name !== this.editTab : name !== "objects";
     }
-    if (this.liveStatusEl) {
-      if (this.editing || this.rendererFailed) {
-        this.liveStatusEl.hidden = true;
-      } else {
-        const step = room.onboarding?.state ?? "done";
-        const mori = world.residents?.find((member) => member.id === "mori");
-        const statusHint = step !== "done"
-          ? copy[
-              step === "connect"
-                ? "connectHint"
-                : step === "game_on" && room.lamp.state === "on"
-                  ? "startOff"
-                  : step
-            ]
-          : mori && !room.traces?.length && mori.activity === "read" ? copy.tryLeaving : "";
-        const statusActivity = mori ? `${this.residentName(mori)}: ${copy[`act_${mori.activity}`] ?? mori.activity}` : "";
-        this.liveStatusEl.textContent = statusHint || `${statusActivity} · ${copy.litRooms} ${litCount}`;
-        this.liveStatusEl.hidden = false;
-      }
-    }
+    this.refreshStatusLine();
     const protectedRoom = selected.id === room.id;
     const yard = world.spaces.find(isYard);
     const doorCount = ownDoors(world, selected.id).length;
