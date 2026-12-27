@@ -4,10 +4,10 @@ import pytest
 
 from custom_components.homelife import kimjang, pyeongsang, room_snapshot, yutnori
 from custom_components.homelife.holidays import HOLIDAYS
+from custom_components.homelife.planner.seats import SEAT_COUNTS
 from custom_components.homelife.room_snapshot import (
     FLOOR_MEALS,
     FLOOR_TIDY,
-    SEAT_COUNTS,
     SHARED_WINDOWS,
 )
 from custom_components.homelife.routine import advance_needs

@@ -2,7 +2,8 @@
 
 from datetime import UTC, datetime
 
-from .room_snapshot import SEAT_COUNTS, WAKE_ALARM
+from .planner.seats import SEAT_COUNTS
+from .room_snapshot import WAKE_ALARM
 
 
 def occupancy_inputs(room, plans, now):

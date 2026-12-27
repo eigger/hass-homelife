@@ -12,10 +12,10 @@ from custom_components.homelife import (
     pyeongsang,
     yutnori,
 )
+from custom_components.homelife.planner.seats import SEAT_COUNTS
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.room_snapshot import (
     HUMAN_LEISURE_SCHEDULE,
-    SEAT_COUNTS,
     SHARED_WINDOWS,
 )
 

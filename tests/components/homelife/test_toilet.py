@@ -1,12 +1,8 @@
 """Deterministic toilet turns and their independent hand wash."""
 
 from custom_components.homelife.apartment import Apartment, Furniture, Space
-from custom_components.homelife.room_snapshot import (
-    TOILET_PERIOD,
-    TOILET_RETRY,
-    TOILET_START,
-    WASH_SPREAD,
-)
+from custom_components.homelife.planner.const import TOILET_PERIOD, WASH_SPREAD
+from custom_components.homelife.room_snapshot import TOILET_RETRY, TOILET_START
 from tests.components.homelife.test_shower_booth import TICK, home, plan
 
 

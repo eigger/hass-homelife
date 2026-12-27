@@ -1,7 +1,7 @@
 """Household routes are driven by plan ticks, never by panel reads."""
 
 from custom_components.homelife import housework
-from custom_components.homelife.room_snapshot import _Seats
+from custom_components.homelife.planner.seats import _Seats
 
 from .test_pet_bed import TICK, _at, _evaluate, _person, _pet, _runtime
 

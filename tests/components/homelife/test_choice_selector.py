@@ -22,6 +22,7 @@ from custom_components.homelife.choice import (
     score,
 )
 from custom_components.homelife.const import MOVEMENT_SECONDS as TICK
+from custom_components.homelife.planner import seats as ledger
 
 NOW = float(1_800_000_000 // TICK * TICK)
 ROOMS = ("home", "bed", "util")
@@ -95,9 +96,9 @@ def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
     assert choice.RUGS == room_snapshot.RUG_KINDS
     # Only on a sofa can one be taken without being full.
     lie = {*choice.SLEEP_FURNITURE, *choice._nap_kinds(_who("cat"))}
-    assert {k for k in lie if room_snapshot.SEAT_COUNTS.get(k, 1) > 1} == {"sofa"}
+    assert {k for k in lie if ledger.SEAT_COUNTS.get(k, 1) > 1} == {"sofa"}
     item = SimpleNamespace(id="it", kind=furniture, room_id="home")
-    seats = room_snapshot._Seats()
+    seats = ledger._Seats()
     if state == "sat_on":
         seats.take(item, "other")
     elif state == "lain_on":

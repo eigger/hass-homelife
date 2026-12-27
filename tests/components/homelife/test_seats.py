@@ -10,8 +10,8 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
+from custom_components.homelife.planner.seats import _Seats
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import _Seats
 
 from .helpers import preview
 from .test_routine import _due

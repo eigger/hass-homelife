@@ -361,7 +361,7 @@ class AirMixin:
     # -- What is shown ----------------------------------------------------------------
 
     def _purifier_seat(self, plan, plans):
-        from .room_snapshot import _Seats
+        from .planner.seats import _Seats
 
         items = [
             item

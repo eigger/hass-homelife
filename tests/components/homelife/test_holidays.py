@@ -6,7 +6,8 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import holidays, kimjang, pyeongsang
-from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
+from custom_components.homelife.planner.seats import SEAT_COUNTS
+from custom_components.homelife.room_snapshot import SHARED_WINDOWS
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
 from .test_pet_bed import TICK, _evaluate, _person, _runtime

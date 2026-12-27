@@ -3,6 +3,7 @@
 import pytest
 
 from custom_components.homelife import room_snapshot, routine
+from custom_components.homelife.planner import tick
 
 from .choice_engine import _place
 from .helpers import evaluate, preview
@@ -23,7 +24,7 @@ from .test_pet_bed import TICK, _at, _home, _person
 )
 def test_errand_without_a_visit(hass, monkeypatch, kind, expected):
     monkeypatch.setattr(routine, "visit_index", lambda slot: None)
-    monkeypatch.setattr(room_snapshot, "_tank_due", lambda *args: True)
+    monkeypatch.setattr(tick, "_tank_due", lambda *args: True)
     rooms = {"home": ("sofa",), "away": (kind, "chair")}
     start = _at(12)
     runtime = _home(hass, [_person("a", energy=80)], rooms, start)
