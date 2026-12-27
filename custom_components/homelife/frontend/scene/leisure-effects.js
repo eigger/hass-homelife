@@ -11,6 +11,7 @@ import { animateYut } from "./yutnori.js";
 import { animateFloorTable } from "./floor-table.js";
 import { animateDolTable } from "./birthday.js";
 import { animateChristmasTree, animateGiftBoxes } from "./christmas.js";
+import { animateSnowman } from "./snowman.js";
 import { animateFireplace, animateOndolNook } from "./warm-seats.js";
 import { animateAzalea, animateHammock } from "./mild-seats.js";
 import { animatePhotoFrame, animatePlayTent } from "./camp-photo.js";
@@ -208,6 +209,15 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
       animateChristmasTree(data.christmasTree, users, time, motion);
+      continue;
+    }
+    if (data?.snowman) {
+      const users = data.snowman.users ??= [];
+      users.length = 0;
+      for (const info of renderer.residentGroups.values()) {
+        if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
+      }
+      animateSnowman(entry.group, users, time, motion, still);
       continue;
     }
     if (data?.gifts) {

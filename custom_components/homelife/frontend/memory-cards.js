@@ -3,7 +3,7 @@
 export const CARD_GROUPS = [
   { id: "days", cards: [
     ["kimjang", "🥬"], ["birthday_soup", "🥣"], ["birthday_cake", "🎂"], ["dol", "🎏"], ["seollal", "🧧"], ["chuseok", "🌕"],
-    ["yutnori", "🎲"], ["tree_trim", "🎄"], ["gifts", "🎁"],
+    ["yutnori", "🎲"], ["tree_trim", "🎄"], ["gifts", "🎁"], ["snowman", "⛄"],
   ] },
   { id: "seasons", cards: [
     ["pyeongsang", "🍉"], ["ondol", "🍊"], ["fireplace", "🔥"], ["azalea", "🌸"], ["hammock", "🌳"], ["tent", "🏕️"], ["frame", "🖼️"],

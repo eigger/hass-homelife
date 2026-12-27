@@ -7,6 +7,10 @@ const source = readFileSync(new URL("../../../custom_components/homelife/apartme
 export const SIZES = Object.fromEntries([...source.split("FURNITURE_SIZES = {")[1].split("\n}")[0]
   .matchAll(/"(\w+)": \((\d+), (\d+)\)/g)].map(([, kind, w, d]) => [kind, [Number(w), Number(d)]]));
 
+// Event props are not furniture one can place, so their sizes are listed apart.
+const PROPS = Object.fromEntries([...source.split("PROP_SIZES = {")[1].split("}")[0]
+  .matchAll(/"(\w+)": \((\d+), (\d+)\)/g)].map(([, kind, w, d]) => [kind, [Number(w), Number(d)]]));
+
 export const ROOM = 5;
 // Where the piece stands, where the one who uses it is sent (south of it) and where one rests.
 export const PIECE = { x: 50, y: 40 };
@@ -260,6 +264,15 @@ for (const [a, b] of [["hammock_sway", "hammock_push"], ["hammock_nap", "hammock
 for (const [a, b] of [["camp_lamp", "camp_unroll"], ["camp_shadow", "camp_guess"], ["camp_cocoa", "camp_cocoa"], ["camp_dim", "camp_roll"]]) pair("play_tent", a, b);
 for (const [a, b] of [["frame_look", "frame_look"], ["frame_hold", "frame_listen"], ["frame_return", "frame_smile"]]) pair("photo_frame", a, b);
 
+// The snowman (PLAY-03) as the server says it stands during each step, for two and for one.
+const snow = (built, solo = false) => ({ room: "yard", extra: { snow: { built, solo, done: built === 6, melt: 0, gone: false, hat: "straw", scarf: "blue", nose: "carrot" } } });
+for (const [a, b, built] of [["snow_warm", "snow_warm", 0], ["snow_base_a", "snow_base_b", 1], ["snow_head_a", "snow_head_b", 2],
+  ["snow_lift_a", "snow_lift_b", 3], ["snow_trim_a", "snow_trim_b", 4], ["snow_admire", "snow_admire", 6]]) pair("snowman", a, b, snow(built));
+for (const [step, built, name] of [["snow_base_a", 1, "base"], ["snow_head_a", 3, "head"], ["snow_trim_a", 5, "trim"]]) {
+  solo(`shared_${step}`, "snowman", { activity: "play", shared_step: step, seat_index: 0, shared_id: "it" }, PERSON,
+    { ...snow(built, true), id: `shared_snow_${name}_alone` });
+}
+
 // Activities with a name that has no body to look at.
 export const NO_BODY = ["outing_away", "family_away"];
 
@@ -270,7 +283,8 @@ export function sceneWorld(scene) {
   if (scene.piece) furniture.push({ id: "it", kind: scene.piece, room_id: "r", ...PIECE });
   if (scene.extra.screen) furniture.push({ id: "screen", kind: "tv", room_id: "r", x: 50, y: 92 });
   const rotations = scene.extra.screen ? { screen: 180 } : {};
-  return { spaces: [space], doors: [], openings: [], rotations, furniture_sizes: SIZES, furniture };
+  if (scene.extra.snow) furniture[0].snow = scene.extra.snow;
+  return { spaces: [space], doors: [], openings: [], rotations, furniture_sizes: { ...SIZES, ...PROPS }, furniture };
 }
 
 // The residents of a scene as the server would send them: `busy` at the activity, else at rest.

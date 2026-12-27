@@ -1,4 +1,5 @@
 import { onFurniture } from "../resident-traffic.js";
+import { SNOWMAN } from "./snowman.js";
 import { choreProgress } from "./chore-props.js";
 import { mealClock } from "./work-motion.js";
 import { seatState, shiftsOf } from "./seat-moves.js";
@@ -665,7 +666,8 @@ export class SceneRoomMethods {
         const swapped = rotDeg % 180 === 90;
         const effW = swapped ? targetD : targetW;
         const effD = swapped ? targetW : targetD;
-        if (outdoors) this._weatherYardPiece(group, fx, fz, effW, effD);
+        // A snowman is snow already, and its hidden sizes and hats would catch it in mid air.
+        if (outdoors && item.kind !== SNOWMAN) this._weatherYardPiece(group, fx, fz, effW, effD);
         const mount = group.userData.mount ?? MOUNT_HEIGHTS[item.kind];
         const indY = mount?.indicator ?? (item.kind === "floor_lamp" ? 1.24 : 0.72);
         this._addBindingIndicator(group, 0, indY, 0, binding, `furniture:${item.id}`);

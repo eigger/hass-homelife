@@ -180,6 +180,9 @@ FURNITURE_SIZES = {
     "plant": (16, 16),
     "floor_lamp": (14, 14),
 }
+# Only ever laid out for an event, never placed by hand (snowman.py): 1.0 by 1.0 in a
+# yard 3 or wider.
+PROP_SIZES = {"snowman": (34, 34)}
 # A pet bowl holds 0-100 portions of food; one that was never touched is full.
 BOWL_FULL = 100
 WALKABLE_FURNITURE = {"rug", "runner_rug"}
@@ -1765,7 +1768,7 @@ class Apartment:
     ) -> tuple[float, float]:
         if kind == "lamp":
             return 0.21, 0.21
-        catalog_width, catalog_depth = FURNITURE_SIZES[kind]
+        catalog_width, catalog_depth = PROP_SIZES.get(kind) or FURNITURE_SIZES[kind]
         width = catalog_width * min(space.width, 3) / 100
         depth = catalog_depth * min(space.height, 3) / 100
         return (depth, width) if rotation % 180 == 90 else (width, depth)

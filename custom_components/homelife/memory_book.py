@@ -37,6 +37,7 @@ _SHARED = (
     "yutnori",
     "tree_trim",
     "gifts",
+    "snowman",
     "pyeongsang",
     "ondol",
     "fireplace",
@@ -51,6 +52,7 @@ _ALONE = (
     "dol",
     "tree_trim",
     "gifts",
+    "snowman",
     "fireplace",
     "azalea",
     "hammock",
@@ -245,7 +247,7 @@ def clean_scene(value) -> dict | None:
         "steps": steps,
         "extra": {
             key: text
-            for key in ("dol_pick", "recall", "crop", "winner")
+            for key in ("dol_pick", "recall", "crop", "winner", "snow")
             if (text := _text(extra.get(key)))
         },
     }

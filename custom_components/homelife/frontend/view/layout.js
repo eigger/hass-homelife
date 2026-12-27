@@ -26,6 +26,7 @@ export const dioramaLayout = `
           <div class="resident-home-notices" aria-live="polite" aria-relevant="additions text" hidden></div>
           <div class="resident-away" aria-live="polite" data-diorama-label="awayTitle" hidden></div>
           <div class="resident-requests" aria-live="polite" aria-relevant="additions text" data-diorama-label="requestsTitle" hidden></div>
+          <details class="snowman-card" hidden></details>
           <div id="resident-card" class="live-resident-card" hidden>
             <div class="resident-card-head"><strong class="live-resident-name"></strong><button type="button" class="resident-card-close" data-diorama-action="close-resident" data-diorama-label="closeResident">${hudIcon("close")}</button></div>
             <div class="live-resident-detail" aria-live="polite">

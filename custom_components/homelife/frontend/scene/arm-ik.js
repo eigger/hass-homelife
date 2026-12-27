@@ -91,7 +91,13 @@ export function crouchLegs(rig, depth, foot) {
   }
   // The shoe turns with the shin, so its toe would dip into the floor: lift the body until the
   // lowest sole point is back on the floor (the heel comes up, as in a real squat).
-  if (!rig.soles) return;
+  const under = soleDepth(rig);
+  if (under > 0) rig.pelvis.position.y += under;
+}
+
+// How far the lowest sole point is below the floor (negative: above it).
+function soleDepth(rig) {
+  if (!rig.soles) return 0;
   let lowest = Infinity;
   for (const [index, hip] of rig.legs.entries()) {
     const knee = rig.knees[index];
@@ -104,6 +110,17 @@ export function crouchLegs(rig, depth, foot) {
     }
   }
   rig.soleFloor ??= Math.min(...rig.soles.map(([y]) => y));
-  const floor = rig.soleFloor;
-  if (lowest < floor) rig.pelvis.position.y += floor - lowest;
+  return rig.soleFloor - lowest;
+}
+
+const sole = new THREE.Vector3();
+// Where the soles of one standing on the floor are, under the knees and below the floor's height.
+const SOLE_DROP = -0.0907, STANDS = 0.02;
+
+// Set the body's height, between `low` and the floor's, so that the lower foot is where it stands.
+export function groundKneeler(group, rig, low) {
+  group.updateMatrixWorld(true);
+  const height = group.matrixWorld.elements[13];
+  const foot = Math.min(...rig.knees.map((knee) => knee.localToWorld(sole.set(0, SOLE_DROP, -knee.position.z)).y - height));
+  group.position.y = Math.max(low, Math.min(STANDS, STANDS - foot));
 }

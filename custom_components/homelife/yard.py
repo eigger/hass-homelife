@@ -177,6 +177,7 @@ class YardMixin(YardLifeMixin):
         """End the visits that are over and maybe start one; plan ticks only."""
         yard = self.apartment.yard
         if yard is None:
+            self._advance_snowman(None, now, int(now // MOVEMENT_SECONDS))
             for who in self._yard_visits:
                 self._stop_yard_garden(who, now)
             self._reset_yard()
@@ -192,16 +193,22 @@ class YardMixin(YardLifeMixin):
         for who, visit in list(self._yard_visits.items()):
             member = self.apartment.residents.get(who)
             if (
-                (not fair and not self._yard_covering(visit))
+                (
+                    not fair
+                    and not self._yard_covering(visit)
+                    and not self._snow_keeps(visit, now)
+                )
                 or member is None
                 or visit["yard"] != yard.id
                 or slot >= visit["until"]
                 or not self._yard_may_stay(member, now)
             ):
                 self._stop_yard_garden(who, now)
+                self._settle_snow(who)
                 del self._yard_visits[who]
                 self._yard_rest[who] = now + REST_SECONDS
         self._advance_yard_tasks(yard, now, slot)
+        self._advance_snowman(yard, now, slot)
         if fair:
             self._start_yard_looks(yard, now, slot)
         if not self._yard_settled(now):
@@ -268,8 +275,21 @@ class YardMixin(YardLifeMixin):
             and outings.at_home(member, now)
         }
 
+    def _yard_beside_snowman(self, yard, x: int, y: int, index: int):
+        """A free spot, moved aside if the snowman stands on it."""
+        if not self._snow_keeps_off(x, y, yard):
+            return x, y
+        clear = [
+            (across, down)
+            for down in (80, 20)
+            for across in (20, 80, 35, 65, 50)
+            if not self._snow_keeps_off(across, down, yard)
+        ]
+        return clear[index % len(clear)] if clear else (x, y)
+
     def _yard_views(self, now: float) -> list[dict[str, Any]]:
         views = []
+        yard = self.apartment.yard
         for index, who in enumerate(sorted(self._yard_guests(now))):
             member = self.apartment.residents[who]
             visit = self._yard_visits[who]
@@ -285,6 +305,7 @@ class YardMixin(YardLifeMixin):
                 activity = "play" if pet else "fresh_air"
                 x = 25 + (_seed(who) % 2) * 10 + (index % 3) * 20
                 y = 30 + (index // 3 + index % 2) * 20
+                x, y = self._yard_beside_snowman(yard, x, y, index)
             fields = {
                 "activity": activity,
                 "x": x,

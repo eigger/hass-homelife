@@ -136,6 +136,26 @@ const sides = (value) => [-value, value];
 const ALT = [0, Math.PI];
 const PAIR = [0, 1];
 
+// Both hands on a ball of the snowman, at the contacts of one side, bent from the hips only: the
+// legs are too short to crouch that low without the soles leaving the ground.
+// Where the hands are without the model (`lift` high, `reach` forward) tells the steps apart, and
+// `wide` which side one is on.
+function snowHands(side, lean, lift, reach, beat) {
+  const wide = side === "a" ? 0.035 : 0.09;
+  return {
+    pose: pose([lean, 0, 0], [0.16, 0, 0], [[-0.8, 0], [-0.8, 0]], [-0.6, -0.6], { kneel: true }),
+    reach: [{ hand: 1, on: "furniture", contact: `${side}1`, at: [wide, lift, reach] },
+      { hand: 0, on: "furniture", contact: `${side}0`, at: [-wide, lift, reach] }],
+    // Kneeling upright: leaning in would bring the two heads together over the snow.
+    upright: true,
+    cycle: { beats: [[beat, 2.4], ["hold", 0.6]] },
+    simple: simple(0.2, both(-1), both(0.15), { rate: 2, busy: true }),
+  };
+}
+
+// How far a kneeling knee is bent.
+const KNEEL_BEND = 2.5;
+
 export const POSES = {
   // At the computer (seated): typing leans in with both hands on the keys, gaming holds a pad close
   // together, video leans back with the hands in the lap.
@@ -1296,6 +1316,32 @@ export const POSES = {
     glad: true,
     simple: simple(0.1, both(-1.1), both(0.05), { rate: 2, busy: true, sway: [0.04, 2] }),
   },
+  // The snowman (PLAY-03), kneeling on either side of it: hands breathed on, a ball pushed to and
+  // fro, the upper one lifted on together, shaped and dressed, and then looked at. The hands go to
+  // the contacts of the model (scene/snowman.js), which move with the snow.
+  shared_snow_warm: {
+    pose: pose([0.08, 0, 0], [0.12, 0, 0], [[-0.9, 0], [-0.9, 0]], [-1.2, -1.2], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.018, 0.232, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.232, 0.095] }],
+    upright: true,
+    cycle: { beats: [["warm", 2], ["clap", 1.2], ["blow", 1.4]] },
+    simple: simple(0.1, both(-1.1), both(0.05), { rate: 3, busy: true }),
+  },
+  shared_snow_base_a: snowHands("a", 0.1, 0.1, 0.14, "stir_pieces"),
+  shared_snow_base_b: snowHands("b", 0.1, 0.1, 0.14, "stir_pieces"),
+  shared_snow_head_a: snowHands("a", -0.04, 0.25, 0.07, "knead"),
+  shared_snow_head_b: snowHands("b", -0.04, 0.25, 0.07, "knead"),
+  shared_snow_lift_a: snowHands("a", -0.08, 0.27, 0.11, "knead"),
+  shared_snow_lift_b: snowHands("b", -0.08, 0.27, 0.11, "knead"),
+  shared_snow_trim_a: snowHands("a", -0.02, 0.22, 0.04, "knead"),
+  shared_snow_trim_b: snowHands("b", -0.02, 0.22, 0.04, "knead"),
+  shared_snow_admire: {
+    pose: pose([-0.2, 0, 0], [0.04, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1], { kneel: true }),
+    reach: [{ hand: 1, on: "self", at: [0.018, 0.2, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.2, 0.095] }],
+    upright: true,
+    cycle: { beats: [["bask", 3], ["clap", 1.2], ["hold", 0.9]] },
+    glad: true,
+    simple: simple(-0.1, both(-1.1), both(0.06), { rate: 2, busy: true }),
+  },
   // Christmas (O-12), standing at the tree: an ornament hung, the box held out, the star held up, the
   // switch pressed. Then kneeling with the presents: one held out, the ribbon pulled, what was in it hugged.
   shared_tree_hang: {
@@ -1983,7 +2029,7 @@ export function applyPoseEntry(rig, entry, { sitting = false, motion = true, tim
   if (sitting && p.kneel) rig.legs.forEach((leg, i) => {
     leg.rotation.x = -1.5 - tilt;
     leg.rotation.z = i ? 0.2 : -0.2;
-    rig.knees[i].rotation.x = 2.5;
+    rig.knees[i].rotation.x = KNEEL_BEND;
   });
   if (entry.glad) for (const eye of rig.eyes ?? []) {
     if (!eye.happy) continue;

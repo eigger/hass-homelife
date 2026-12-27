@@ -21,6 +21,7 @@ from . import (
     kimjang,
     outings,
     pyeongsang,
+    snowman,
     together,
     yutnori,
 )
@@ -208,6 +209,7 @@ class ResidentsMixin:
         )
         # A pet or a robot cannot stay linked to a person.
         self._sync_family()
+        self._settle_snow(resident_id)
         self._yard_visits.pop(resident_id, None)
         self._changed(dt_util.utcnow().timestamp())
 
@@ -345,6 +347,9 @@ class ResidentsMixin:
         home = self.apartment
         lamp = self._placed_lamp()
         for key, item in list(home.props.items()):
+            # The snowman is laid out and cleared away by its own rules (snowman.py).
+            if key == snowman.PROP:
+                continue
             space = home.spaces.get(item.room_id)
             if (
                 space

@@ -22,7 +22,7 @@ from typing import Any
 from homeassistant.util import dt as dt_util
 
 from . import comforts, creativity, feelings, jangdok, pyeongsang
-from .const import MOVEMENT_SECONDS, PET_KINDS
+from .const import MOVEMENT_SECONDS, PET_KINDS, SNOW_TASK
 from .plants import CHECK, CHEER
 from .routine import connected
 
@@ -344,8 +344,11 @@ class YardLifeMixin:
         first = (slot + sum(map(ord, member.id))) % len(SWEEP_SPOTS)
         for x, y in SWEEP_SPOTS[first:] + SWEEP_SPOTS[:first]:
             # A chair's footprint is about the room a sweeper takes.
-            if self.apartment._furniture_position_error(
-                yard, "chair", x, y, 0, None, None
+            if (
+                self.apartment._furniture_position_error(
+                    yard, "chair", x, y, 0, None, None
+                )
+                or self._snow_keeps_off(x, y, yard)
             ) or any(
                 abs(view["x"] - x) * yard.width < SWEEP_APART * 100
                 and abs(view["y"] - y) * yard.height < SWEEP_APART * 100
@@ -423,6 +426,8 @@ class YardLifeMixin:
             return
         visit = self._yard_visits.setdefault(member.id, {"yard": yard.id})
         self._stop_yard_garden(member.id, now)
+        # A builder of a snowman may be the one: what they were at is counted first.
+        self._settle_snow(member.id)
         visit["until"] = slot + 1
         self._lift_lid(jar.id, slot, day, member.id, jangdok.COVER)
         self._give_yard_chore(member, visit, jar.id, slot, (jangdok.COVER,))
@@ -432,7 +437,8 @@ class YardLifeMixin:
         """Drop what cannot go on and note what has reached its last step."""
         for who, visit in self._yard_visits.items():
             task = visit.get("task")
-            if not task:
+            # The snowman has its own rules (snowman.py).
+            if not task or task["name"] == SNOW_TASK:
                 continue
             if "goal" in task:
                 self._work_yard_garden(who, now)
@@ -524,6 +530,8 @@ class YardLifeMixin:
         task = visit.get("task")
         if not task:
             return {}
+        if task["name"] == SNOW_TASK:
+            return self._snow_doing(visit, now)
         index = int(now // MOVEMENT_SECONDS) - task["start"]
         if "ends" in task:
             index = 0 if now < task["ends"] else 1
@@ -639,7 +647,7 @@ class YardLifeMixin:
             )
             if not self.apartment._furniture_position_error(
                 yard, "plant", *cat, 0, None, None
-            ):
+            ) and not self._snow_keeps_off(*cat, yard):
                 return cat
         return None
 

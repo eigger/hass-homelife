@@ -1,14 +1,12 @@
 # Scenes whose review frames CI draws for a pull request: "<scene>" or "<scene>/<kind>".
 # The ids are in scenes.mjs. A PLAY task puts its new and changed motions here.
-sit/person_casual
-stretch/person_casual
-stretch/cat
-stroll/person_casual
-muse/person_casual
-warm_floor/person_casual
-warm_floor/mori
-warm_floor/robot
-look_around/robot
-look_around/mori
-look_around/cat
-look_around/dog
+# The snowman (PLAY-03)
+shared_snow_warm/person_casual
+shared_snow_base_a+snow_base_b/person_casual
+shared_snow_head_a+snow_head_b/person_casual
+shared_snow_lift_a+snow_lift_b/person_casual
+shared_snow_trim_a+snow_trim_b/person_casual
+shared_snow_admire/person_casual
+shared_snow_base_alone/person_casual
+shared_snow_head_alone/person_casual
+shared_snow_trim_alone/person_casual

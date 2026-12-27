@@ -17,6 +17,7 @@ import { PLUSH_KINDS, buildPlush } from "./plush.js";
 import { PHOTO_FRAME, PLAY_TENT, buildPhotoFrame, buildPlayTent } from "./camp-photo.js";
 import { DOL_TABLE, buildDolTable } from "./birthday.js";
 import { CHRISTMAS_TREE, GIFT_BOXES, buildChristmasTree, buildGiftBoxes } from "./christmas.js";
+import { SNOWMAN, buildSnowman } from "./snowman.js";
 import { FIREPLACE, ONDOL_NOOK, buildFireplace, buildOndolNook } from "./warm-seats.js";
 import { AZALEA_POT, HAMMOCK, buildAzaleaPot, buildHammock } from "./mild-seats.js";
 import { JANGDOKDAE, buildJangdokdae } from "./jangdok.js";
@@ -87,6 +88,7 @@ export const PROCEDURAL_FURNITURE_KINDS = [
   DOL_TABLE,
   CHRISTMAS_TREE,
   GIFT_BOXES,
+  SNOWMAN,
   ONDOL_NOOK,
   FIREPLACE,
   AZALEA_POT,
@@ -2582,6 +2584,7 @@ function buildItem(ctx, g, kind, targetW, targetD, { lit = true, ghost = false, 
   if (kind === DOL_TABLE) return buildDolTable(ctx, g, targetW, targetD);
   if (kind === CHRISTMAS_TREE) return buildChristmasTree(ctx, g, targetW, targetD);
   if (kind === GIFT_BOXES) return buildGiftBoxes(ctx, g, targetW, targetD);
+  if (kind === SNOWMAN) return buildSnowman(ctx, g);
   if (kind === ONDOL_NOOK) return buildOndolNook(ctx, g, targetW, targetD);
   if (kind === FIREPLACE) return buildFireplace(ctx, g, targetW, targetD);
   if (kind === AZALEA_POT) return buildAzaleaPot(ctx, g, targetW, targetD);

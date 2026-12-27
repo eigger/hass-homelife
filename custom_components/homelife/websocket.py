@@ -45,6 +45,7 @@ from .const import (
 from .controls import SCHEMAS as CONTROL_SCHEMAS
 from .memory_book import CARDS
 from .room import RoomRuntime, async_add_subscriber
+from .snowman import PARTS
 from .websocket_validators import strict_float, strict_int
 
 
@@ -619,6 +620,22 @@ def websocket_throw_ball(hass, connection, msg) -> None:
     """Throw a virtual ball on a free floor."""
     _runtime(hass).async_throw_ball(msg["room_id"], msg["x"], msg["y"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/decorate_snowman",
+        vol.Optional("hat"): vol.In(PARTS["hat"]),
+        vol.Optional("scarf"): vol.In(PARTS["scarf"]),
+        vol.Optional("nose"): vol.In(PARTS["nose"]),
+    }
+)
+@websocket_api.require_admin
+@callback
+def websocket_decorate_snowman(hass, connection, msg) -> None:
+    """Choose the hat, scarf and nose of the snowman in the yard."""
+    look = {part: msg[part] for part in PARTS if part in msg}
+    connection.send_result(msg["id"], _runtime(hass).async_decorate_snowman(look))
 
 
 @websocket_api.websocket_command(
@@ -1225,6 +1242,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_set_opening_finish,
         websocket_set_door_finish,
         websocket_throw_ball,
+        websocket_decorate_snowman,
         websocket_interact_resident,
         websocket_add_resident,
         websocket_update_resident,

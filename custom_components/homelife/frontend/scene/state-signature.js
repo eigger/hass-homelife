@@ -17,7 +17,8 @@ export function structureSignature(room) {
     world.openings,
     // A lid is moved, a tree trimmed and a meter read on the model, without building the room again.
     (world.furniture ?? []).map(({ lid_open, trimmed, energy, ...item }) => item),
-    world.event_props ?? null,
+    // What has become of the snowman is put on its model, like the lights of a tree.
+    world.event_props?.map(({ snow, ...item }) => item) ?? null,
     world.furniture_sizes,
     world.rotations,
     (world.lights ?? []).map((light) => [light.id, light.room_id, light.x, light.y]),
@@ -49,6 +50,7 @@ export function liveStateSignature(room) {
     world.mower ?? null,
     (world.furniture ?? []).filter((item) => item.lid_open != null).map((item) => [item.id, item.lid_open]),
     (world.furniture ?? []).filter((item) => item.trimmed != null).map((item) => [item.id, item.trimmed]),
+    (world.event_props ?? []).filter((item) => item.snow).map((item) => [item.id, item.snow]),
     (world.furniture ?? []).filter((item) => item.energy).map((item) => [item.id, item.energy]),
     room.lamp?.state ?? null,
     room.environment?.room_temperatures ?? null,
