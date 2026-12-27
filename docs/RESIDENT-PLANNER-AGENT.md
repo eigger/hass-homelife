@@ -150,7 +150,7 @@ PLAN-00~10과 그 사이에 먼저 하는 PLAN-CI의 작업 지시서다. 설계
 
 ## 6. 작업 카드
 
-위치는 `custom_components/homelife/` 기준이고, 따로 적지 않은 심볼은 `room_snapshot.py`의 `_evaluate_all` 안에 있다. 테스트는 `tests/components/homelife/` 기준이다.
+틱의 입력은 `planner/tick.py`의 `Tick`, 자리 장부는 `planner/seats.py`, 기록 쓰기는 `planner/commit.py`에 있다. 위치는 `custom_components/homelife/` 기준이고, 따로 적지 않은 심볼은 `room_snapshot.py`의 `_evaluate_all` 안에 있다. 테스트는 `tests/components/homelife/` 기준이다.
 
 ### PLAN-00 · 테스트의 ID와 시각 고정
 

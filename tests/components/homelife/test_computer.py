@@ -91,7 +91,7 @@ def test_resident_uses_the_computer_with_a_stable_mode(hass):
 
 
 def test_mode_order_depends_on_personality():
-    from custom_components.homelife.room_snapshot import _computer_mode
+    from custom_components.homelife.planner.present import _computer_mode
 
     calm = _person("a", personality="calm")
     playful = _person("a", personality="playful")

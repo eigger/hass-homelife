@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from homeassistant.util import dt as dt_util
 
+from custom_components.homelife.planner.seats import SEAT_COUNTS
 from custom_components.homelife.room_snapshot import (
-    SEAT_COUNTS,
     SHARED_STEPS,
     SHARED_WINDOWS,
     SOLO_STEPS,

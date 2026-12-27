@@ -4,10 +4,7 @@ import pytest
 from homeassistant.util import dt as dt_util
 
 from custom_components.homelife import jangdok, pyeongsang
-from custom_components.homelife.room_snapshot import (
-    EVENTS,
-    HUMAN_LEISURE_SCHEDULE,
-)
+from custom_components.homelife.room_snapshot import EVENTS, HUMAN_LEISURE_SCHEDULE
 
 from . import test_pyeongsang
 from .test_kimjang import friends

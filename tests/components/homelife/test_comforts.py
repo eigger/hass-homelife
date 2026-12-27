@@ -11,11 +11,8 @@ from custom_components.homelife import (
     pyeongsang,
     together,
 )
-from custom_components.homelife.room_snapshot import (
-    EVENTS,
-    SEAT_COUNTS,
-    SHARED_WINDOWS,
-)
+from custom_components.homelife.planner.seats import SEAT_COUNTS
+from custom_components.homelife.room_snapshot import EVENTS, SHARED_WINDOWS
 
 from .test_kimjang import assert_no_second_thoughts, friends, signal
 from .test_pet_bed import TICK, _evaluate, _person

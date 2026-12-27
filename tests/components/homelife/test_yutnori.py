@@ -5,7 +5,8 @@ from datetime import timedelta
 import pytest
 
 from custom_components.homelife import holidays, kimjang, pyeongsang, yutnori
-from custom_components.homelife.room_snapshot import SEAT_COUNTS, SHARED_WINDOWS
+from custom_components.homelife.planner.seats import SEAT_COUNTS
+from custom_components.homelife.room_snapshot import SHARED_WINDOWS
 
 from .test_holidays import CHUSEOK, SEOLLAL, steps
 from .test_holidays import at as holiday_at

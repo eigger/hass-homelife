@@ -262,7 +262,7 @@ class PlantsMixin:
                 due.append((item_id, activity))
         if not due or self._welcome.active(now):
             return
-        from .room_snapshot import _Seats
+        from .planner.seats import _Seats
 
         seats = _Seats()
         busy = {look["furniture_id"] for look in self._plant_looks.values()}

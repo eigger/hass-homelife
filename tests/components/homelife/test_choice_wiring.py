@@ -9,8 +9,8 @@ import pytest
 from custom_components.homelife import choice
 from custom_components.homelife.diagnostic_world import _shelter, observe, query
 from custom_components.homelife.paper import paper_sites
+from custom_components.homelife.planner.seats import _Seats
 from custom_components.homelife.room_perception import Reading
-from custom_components.homelife.room_snapshot import _Seats
 from custom_components.homelife.world_events import Scene
 
 from .choice_engine import _place

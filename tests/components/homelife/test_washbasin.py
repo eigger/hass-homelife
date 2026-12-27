@@ -12,11 +12,11 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
+from custom_components.homelife.planner.const import WASH_SPREAD
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_snapshot import (
     MIRROR_SPREAD,
     WASH_RETRY,
-    WASH_SPREAD,
     WASH_STEPS,
     WASH_WINDOWS,
     _mirror_step,
