@@ -27,6 +27,7 @@ SET_NAMES = {
     "room_id": "room",
     "target_item": "furniture",
     "furniture_id": "furniture",
+    "target_id": "furniture",
 }
 # ``room_id`` is an ordinary local inside the decision function, so only the keys of a
 # view or a proposal count for it.
@@ -108,9 +109,10 @@ def _found(node):
     elif isinstance(node, ast.Call):
         # ``plan.update(activity=...)`` and ``Proposal(activity=...)``.
         for keyword in node.keywords:
-            if keyword.arg in ("activity", "current_room_id", "room_id") and (
-                keyword.arg != "room_id" or _short(node.func) == "Proposal"
-            ):
+            proposed = keyword.arg in ("room_id", "target_id")
+            if keyword.arg in ("activity", "current_room_id", "room_id", "target_id"):
+                if proposed and _short(node.func) != "Proposal":
+                    continue
                 yield keyword.value.lineno, SET_NAMES[keyword.arg]
         func = node.func
         if (

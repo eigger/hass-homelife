@@ -23,6 +23,8 @@ from custom_components.homelife.choice import (
 )
 from custom_components.homelife.const import MOVEMENT_SECONDS as TICK
 from custom_components.homelife.planner import seats as ledger
+from custom_components.homelife.planner.checks import armchair_activity
+from custom_components.homelife.planner.rules import urgent
 
 NOW = float(1_800_000_000 // TICK * TICK)
 ROOMS = ("home", "bed", "util")
@@ -70,7 +72,7 @@ def _activities(who, home=None):
 
 def test_the_furniture_rules_are_the_games():
     assert choice.LEISURE_ACTIVITIES == room_snapshot.LEISURE_ACTIVITIES
-    assert choice.PET_LEISURE == room_snapshot.PET_LEISURE
+    assert choice.PET_LEISURE == urgent.PET_LEISURE
     assert choice.NAP_UNTIL == room_snapshot.NAP_UNTIL
     assert choice.SLEEP_FURNITURE == room_snapshot.HUMAN_SLEEP_FURNITURE
     for kind in ("person_casual", "mori", "cat", "dog"):
@@ -81,7 +83,7 @@ def test_the_furniture_rules_are_the_games():
                     continue
                 item = SimpleNamespace(kind=furniture)
                 assert choice.activity_of(furniture, who) == (
-                    room_snapshot._armchair_activity(item, who)
+                    armchair_activity(item, who)
                 )
 
 

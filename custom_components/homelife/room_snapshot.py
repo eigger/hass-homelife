@@ -69,13 +69,11 @@ from .appliances import (
     vacuum_phase,
 )
 from .choice import (
-    FUN_ONLY,
     IDLE,
     LEISURE_ACTIVITIES,
     NAP_FIRST,
     NAP_FROM,
     NAP_UNTIL,
-    PET_LEISURE,
     QUIET,
 )
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
@@ -85,8 +83,9 @@ from .direct_play import throw_site
 from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
-from .planner import commit
+from .planner import commit, decide
 from .planner import present as present_view
+from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
 from .planner.commit import (
     bowl_entry,
@@ -117,6 +116,7 @@ from .planner.const import (
     WASH_SPREAD,
     WASHBASIN,
 )
+from .planner.proposal import Who
 from .planner.seats import _Look, _Seats
 from .planner.tick import gather
 from .plants import PLANT, SOIL_KINDS
@@ -776,13 +776,6 @@ def _sleep_spot(apartment, seats, who, room_id, kinds, *, local_only=False):
     )
 
 
-def _armchair_activity(item, member) -> str:
-    """Calm residents read in an armchair, everyone else (pets too) sits back."""
-    if item.kind == "armchair" and member.personality == "calm":
-        return "read" if member.kind not in PET_KINDS else "sit"
-    return LEISURE_ACTIVITIES[item.kind]
-
-
 def _comfortable_leisure_spot(
     items, seats, member, activity, target, lit, turn, *, lights=(), lux=None
 ):
@@ -797,7 +790,7 @@ def _comfortable_leisure_spot(
         for i in items
         if i.kind in LEISURE_ACTIVITIES
         and not seats.full(i, member.id)
-        and _armchair_activity(i, member) == activity
+        and armchair_activity(i, member) == activity
     ]
 
     def near(a, b):
@@ -876,27 +869,6 @@ def _supply_job(free, slot, refill, tanks):
         if item.id in tanks:
             return tanks[item.id], item
     return None
-
-
-def _bored_leisure(items, seats, member, slot):
-    """What somebody badly bored does at once: an urgent need, not a free choice."""
-    free = [i for i in items if not seats.full(i, member.id)]
-    # A computer in use is still chosen when a free desk is left to read at.
-    desk_free = any(item.kind in READING_KINDS for item in free)
-    choices = [
-        item
-        for item in items
-        if (item in free or (item.kind == "computer" and desk_free))
-        and LEISURE_ACTIVITIES.get(item.kind) in FUN_ONLY
-        and (member.kind not in PET_KINDS or item.kind in PET_LEISURE)
-    ]
-    if not choices:
-        return "play", None
-    turn = slot // 2
-    favourites = [i for i in choices if i.kind in ("rug", "runner_rug", "table")]
-    pool = favourites if favourites and turn % 5 != 3 else choices
-    target = pool[turn % len(pool)]
-    return _armchair_activity(target, member), target
 
 
 def _bird_spots(home, space, win, lamp):
@@ -4148,59 +4120,32 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             welcome_door = None
             outing = outings.stage(member, now)
             outing_step = None
-            if pinned:
-                reason = "onboarding"
-                target_item = next(
-                    (i for i in room_items if i.kind in READING_KINDS), None
-                )
-                activity = "read" if target_item else "rest"
-            elif reaction:
-                reason = "reaction"
-                activity = reaction["activity"]
-                target_item = next(
-                    (i for i in room_items if i.id == reaction.get("furniture_id")),
-                    None,
-                )
-            elif outing and (door := outings.entry_door(self.apartment)):
-                reason = "outing"
-                if outings.real_stage(member, now):
-                    activity = (
-                        outings.FAMILY_LEAVE
-                        if outing == "prepare"
-                        else outings.FAMILY_RETURN
+            proposal = decide.first(
+                tick,
+                Who(
+                    member=member,
+                    room_id=current_room_id,
+                    items=room_items,
+                    pinned=pinned,
+                    reaction=reaction,
+                    outing=outing,
+                    urgent_sleep=urgent_sleep,
+                    urgent_food=urgent_food,
+                    urgent_fun=urgent_fun,
+                    slot=slot,
+                ),
+                seats,
+            )
+            if proposal:
+                reason, activity = proposal.rule, proposal.activity
+                if proposal.room_id != current_room_id:
+                    current_room_id = proposal.room_id
+                    room_items, room_windows, room_lit = self._room_context(
+                        current_room_id, lit_rooms
                     )
-                else:
-                    activity = (
-                        outings.PREPARE if outing == "prepare" else outings.RETURN
-                    )
-                current_room_id = door.room_id
-                room_items, room_windows, room_lit = self._room_context(
-                    current_room_id, lit_rooms
-                )
-                if outing == "prepare" and (
-                    cabinet := next(
-                        (
-                            i
-                            for i in room_items
-                            if i.kind == "shoe_cabinet" and not seats.full(i, member.id)
-                        ),
-                        None,
-                    )
-                ):
-                    # Shoes on at the cabinet by the door (the motion of ACT-36).
-                    target_item, outing_step = cabinet, "shoes"
-                else:
-                    welcome_door = door
-            elif urgent_sleep:
-                reason = "urgent_sleep"
-                activity = "sleep"
-            elif urgent_food:
-                reason = "urgent_food"
-                activity = "cook"
-            elif urgent_fun:
-                reason = "urgent_fun"
-                activity, target_item = _bored_leisure(room_items, seats, member, slot)
-                leisure_pick = True
+                target_item = self.apartment.furniture.get(proposal.target_id)
+                welcome_door = self.apartment.openings.get(proposal.opening_id)
+                outing_step, leisure_pick = proposal.step, proposal.leisure
             elif climate_axis:
                 reason = "climate"
                 fallback = f"{climate_axis}_rest"
