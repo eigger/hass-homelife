@@ -480,8 +480,9 @@ export function poseAt(plan, seconds, out) {
 }
 
 // A fixed free spot for reduced motion and for a robot found stopped: the start of the loop.
+export const restingSeconds = (plan) => (plan ? Math.min(plan.preamble ?? 0, FALLBACK_SECONDS) : 0);
 export function restingPose(plan, out) {
-  poseAt(plan, plan ? Math.min(plan.preamble ?? 0, FALLBACK_SECONDS) : 0, out);
+  poseAt(plan, restingSeconds(plan), out);
   out.moving = false; out.cleaning = false; out.turning = false;
   return out;
 }

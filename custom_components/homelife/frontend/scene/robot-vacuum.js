@@ -1,12 +1,13 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { vacuumPhase } from "../appliance-state.js";
-import { dockedPose, planCleaning, planReturn, poseAt, restingPose, robotLayoutKey } from "./robot-vacuum-path.js";
+import { dockedPose, planCleaning, planReturn, poseAt, restingPose, restingSeconds, robotLayoutKey } from "./robot-vacuum-path.js";
 
 // The robot vacuum object: the placed furniture group is the dock (it never moves, nor do its anchors);
 // the round body is a child mesh that is moved in world space each frame, like the toy ball. Which way
 // it drives is decided in sync() when the bound vacuum's state or the layout changes (never per frame):
 // docked, cleaning (a deterministic path, positioned by the time since the entity last changed),
-// returning, or stopped where it is. Nothing is allocated per frame and nothing is saved.
+// returning, or stopped where it is. A path that was interrupted is carried on with, and a robot that is
+// away when it is docked or unbound drives home. Nothing is allocated per frame and nothing is saved.
 export const BODY_Y = 0.012;
 const TRAIL_SLOTS = 24;
 // The sheen a dry robot leaves and the darker, slower-fading wet trail of a mopping one.
@@ -16,6 +17,7 @@ const TRAIL_STYLES = {
 };
 export const trailStyle = (mopping) => (mopping ? TRAIL_STYLES.mop : TRAIL_STYLES.dry);
 const DOCK_DISTANCE = 0.06;
+const ON_PATH = 0.03;
 
 const LEDS = {
   cleaning: ["#7dffb0", "#2ee88a", 1.0],
@@ -26,7 +28,11 @@ const LEDS = {
   off: ["#89949e", "#000000", 0],
 };
 const POSE = { x: 0, y: 0, yaw: 0, moving: false, cleaning: false, turning: false, finished: false };
-const LOCAL = new THREE.Vector3();
+// The dock's group can be turned and, in a small room, squeezed; the body and its trail are placed
+// with a whole matrix that undoes both, so they stay round.
+const INVERSE = new THREE.Matrix4();
+const WANTED = new THREE.Matrix4();
+const TILT = new THREE.Matrix4();
 
 export function buildRobotVacuum(ctx, g, ghost) {
   if (!ghost) ctx._addShadowBlob(g, 0.4, 0.4, 0, 0, 0.45);
@@ -85,7 +91,13 @@ export function buildRobotVacuum(ctx, g, ghost) {
     body.add(brush);
     return brush;
   });
+  body.updateMatrix();
+  body.matrixAutoUpdate = false;
   g.add(body);
+  // Where the dustbin is while the robot stands in its dock (see syncRobot).
+  const binSpot = new THREE.Object3D();
+  binSpot.position.y = BODY_Y;
+  g.add(binSpot);
 
   // A "cleaned" sheen: a fixed pool of flat discs that fade out behind the robot.
   const trail = [];
@@ -96,7 +108,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
       const mat = new THREE.MeshBasicMaterial({ color: "#d9f4ff", transparent: true, opacity: 0, depthWrite: false });
       const mesh = new THREE.Mesh(disc, mat);
       mesh.visible = false;
-      mesh.position.y = 0.02;
+      mesh.matrixAutoUpdate = false;
       mesh.renderOrder = 1;
       g.add(mesh);
       trail.push({ mesh, mat, born: -1e9, fade: TRAIL_STYLES.dry.fade, peak: TRAIL_STYLES.dry.opacity });
@@ -104,7 +116,7 @@ export function buildRobotVacuum(ctx, g, ghost) {
   }
 
   const ctl = {
-    body, brushes, turret, flap, led, fx, trail, group: g,
+    body, binSpot, brushes, turret, flap, led, fx, trail, group: g,
     phase: null, mopping: false, mode: "docked", plan: null, startMs: 0, key: null, stamp: null,
     dock: null, hold: null, synced: false, memory: null, moving: false, nextTrail: 0, trailIndex: 0,
     sync(world, binding, item, lamp, nowMs, memories) {
@@ -120,7 +132,8 @@ export function buildRobotVacuum(ctx, g, ghost) {
     height: 0.16,
     residentAnchor: { x: 0, y: 0, z: 0.34, yaw: Math.PI },
     // Its top, where a resident helping it out reaches. It follows the body, which leaves the dock.
-    contacts: { top: { node: body, at: [0, 0.07, 0] }, dustbin: { node: body, at: [0, 0.085, 0.07] } },
+    // The dustbin is only taken at the dock, maybe while the body is still on its way there.
+    contacts: { top: { node: body, at: [0, 0.07, 0] }, dustbin: { node: binSpot, at: [0, 0.085, 0.07] } },
   };
 }
 
@@ -133,6 +146,18 @@ function setLed(ctl, name) {
 
 const sameSpot = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < DOCK_DISTANCE;
 
+// Carry on with the path the robot was on, when it is one of this kind through the same layout and the
+// robot is still where it left off. False when it needs a new one.
+function carryOn(ctl, home, layout, from, nowMs) {
+  const { trip } = ctl.memory;
+  if (!from || !trip || trip.home !== home || trip.layout !== layout) return false;
+  const at = poseAt(trip.plan, trip.seconds, { x: 0, y: 0, yaw: 0 });
+  if (Math.hypot(at.x - from.x, at.y - from.y) > ON_PATH) return false;
+  ctl.plan = trip.plan;
+  ctl.startMs = nowMs - trip.seconds * 1000;
+  return true;
+}
+
 // Decide what the robot is doing and where its path is. Called when the bound entity or the layout
 // changes (and once after the room is built), never per frame.
 export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
@@ -143,18 +168,20 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   const mopping = Boolean(binding?.mopping);
   // The rooms the real robot is set up to clean in HA, or null when that is not known.
   const allowed = binding?.clean_rooms ?? null;
-  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${mopping}|${robotLayoutKey(world, item.id, lamp, allowed)}`;
+  const layout = robotLayoutKey(world, item.id, lamp, allowed);
+  const key = `${binding ? "b" : "u"}|${phase}|${stamp}|${mopping}|${layout}`;
   if (ctl.synced && key === ctl.key) return;
   ctl.key = key;
   ctl.phase = phase;
   ctl.mopping = mopping;
   ctl.synced = true;
   ctl.dock = dockPose;
+  placeBinSpot(ctl);
   const store = memories ?? new Map();
-  if (!store.has(item.id)) store.set(item.id, { x: dockPose.x, y: dockPose.y, yaw: dockPose.yaw, has: false, dockX: dockPose.x, dockY: dockPose.y });
+  if (!store.has(item.id)) store.set(item.id, { x: dockPose.x, y: dockPose.y, yaw: dockPose.yaw, has: false, trip: null, dockX: dockPose.x, dockY: dockPose.y });
   const mem = store.get(item.id);
   // A dock that was moved starts over on it.
-  if (mem.dockX !== dockPose.x || mem.dockY !== dockPose.y) Object.assign(mem, { x: dockPose.x, y: dockPose.y, yaw: dockPose.yaw, has: false, dockX: dockPose.x, dockY: dockPose.y });
+  if (mem.dockX !== dockPose.x || mem.dockY !== dockPose.y) Object.assign(mem, { x: dockPose.x, y: dockPose.y, yaw: dockPose.yaw, has: false, trip: null, dockX: dockPose.x, dockY: dockPose.y });
   ctl.memory = mem;
   // Where the robot is now, when it has been shown anywhere before (a live change or a rebuild).
   const current = mem.has ? { x: mem.x, y: mem.y, yaw: mem.yaw } : null;
@@ -166,19 +193,27 @@ export function syncRobot(ctl, world, binding, item, lamp, nowMs, memories) {
   ctl.hold = null;
   ctl.mode = "docked";
   if (phase === "cleaning") {
-    ctl.plan = planCleaning(world, item.id, { lamp, from: away, allowed });
+    if (!carryOn(ctl, false, layout, away, nowMs)) ctl.plan = planCleaning(world, item.id, { lamp, from: away, allowed });
     if (ctl.plan) ctl.mode = "cleaning";
-  } else if (phase === "returning") {
-    ctl.plan = planReturn(world, item.id, { lamp, from: away });
+  } else if (phase === "returning" || (away && (phase === "docked" || !binding))) {
+    if (!carryOn(ctl, true, layout, away, nowMs)) ctl.plan = planReturn(world, item.id, { lamp, from: away });
     if (ctl.plan) ctl.mode = "returning";
   } else if (binding && phase !== "docked") {
     // Paused, errored or unavailable: stop where it is. Found stopped on a fresh load, it is
     // somewhere on its cleaning path, the same for everyone.
-    const fresh = phase ? planCleaning(world, item.id, { lamp, allowed }) : null;
+    const fresh = phase && !current ? planCleaning(world, item.id, { lamp, allowed }) : null;
     const resting = current ?? (fresh ? restingPose(fresh, { x: 0, y: 0, yaw: 0 }) : null);
+    if (fresh) mem.trip = { plan: fresh, home: false, layout, seconds: restingSeconds(fresh) };
     if (resting) { ctl.mode = "hold"; ctl.hold = { x: resting.x, y: resting.y, yaw: resting.yaw }; }
   }
+  // One carried on with stays as it was left until the next frame, however often it is synced.
+  if (ctl.plan && ctl.plan !== mem.trip?.plan) mem.trip = { plan: ctl.plan, home: ctl.mode === "returning", layout, seconds: 0 };
   setLed(ctl, binding ? (phase ?? "off") : "off");
+}
+
+// The dock's front can be another side than the model's, so the spot is set from the docked pose.
+function placeBinSpot(ctl) {
+  ctl.binSpot.rotation.y = ctl.dock.yaw - ctl.group.rotation.y;
 }
 
 // Per frame: move and spin the body. Reads the current mode; allocates nothing.
@@ -189,9 +224,11 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
   const pose = POSE;
   pose.moving = false; pose.cleaning = false; pose.turning = false; pose.finished = false;
   if (ctl.mode === "cleaning" || ctl.mode === "returning") {
-    if (motion) poseAt(ctl.plan, (wallMs - ctl.startMs) / 1000, pose);
+    const seconds = motion ? (wallMs - ctl.startMs) / 1000 : restingSeconds(ctl.plan);
+    if (motion) poseAt(ctl.plan, seconds, pose);
     else if (ctl.mode === "cleaning") restingPose(ctl.plan, pose);
     else pose.finished = true;
+    ctl.memory.trip.seconds = seconds;
     if (pose.finished && ctl.mode === "returning") { pose.x = dock.x; pose.y = dock.y; pose.yaw = dock.yaw; }
   } else if (ctl.mode === "hold") {
     pose.x = ctl.hold.x; pose.y = ctl.hold.y; pose.yaw = ctl.hold.yaw;
@@ -204,26 +241,17 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
   const group = ctl.group;
   const { cx, cz } = renderer.worldOrigin;
   group.updateWorldMatrix(true, false);
-  LOCAL.set(pose.x - cx, 0, pose.y - cz);
-  group.worldToLocal(LOCAL);
-  const body = ctl.body;
+  INVERSE.copy(group.matrixWorld).invert();
+  const x = pose.x - cx, z = pose.y - cz;
   const driving = motion && ctl.mode === "cleaning" && pose.moving;
   const erroring = motion && ctl.mode === "hold" && ctl.phase === "error";
-  body.position.set(LOCAL.x, BODY_Y, LOCAL.z);
-  let yaw = pose.yaw - group.rotation.y;
-  body.rotation.z = 0;
-  if (driving) {
-    body.position.y = BODY_Y + Math.sin(time * 60) * 0.0012;
-    body.rotation.z = Math.sin(time * 43) * 0.005;
-  }
-  if (erroring) {
-    // A small back-and-forth jiggle on the spot.
-    yaw += Math.sin(time * 16) * 0.1;
-    const shake = Math.sin(time * 9) * 0.01;
-    body.position.x += Math.sin(pose.yaw - group.rotation.y) * shake;
-    body.position.z += Math.cos(pose.yaw - group.rotation.y) * shake;
-  }
-  body.rotation.y = yaw;
+  // An error is a small back-and-forth jiggle on the spot, driving a slight tremble.
+  const shake = erroring ? Math.sin(time * 9) * 0.01 : 0;
+  WANTED.makeRotationY(pose.yaw + (erroring ? Math.sin(time * 16) * 0.1 : 0));
+  if (driving) WANTED.multiply(TILT.makeRotationZ(Math.sin(time * 43) * 0.005));
+  WANTED.setPosition(x + Math.sin(pose.yaw) * shake, BODY_Y + (driving ? Math.sin(time * 60) * 0.0012 : 0), z + Math.cos(pose.yaw) * shake);
+  ctl.body.matrix.multiplyMatrices(INVERSE, WANTED);
+  ctl.body.matrixWorldNeedsUpdate = true;
   const spin = driving || (motion && ctl.mode === "cleaning" && pose.turning);
   ctl.brushes[0].rotation.y = spin ? time * 14 : 0.35;
   ctl.brushes[1].rotation.y = spin ? -time * 14 : 0.9;
@@ -246,8 +274,8 @@ export function tickRobot(ctl, renderer, time, motion, wallMs) {
     if (driving && pose.cleaning && time >= ctl.nextTrail) {
       const slot = trail[ctl.trailIndex];
       ctl.trailIndex = (ctl.trailIndex + 1) % trail.length;
-      slot.mesh.position.x = LOCAL.x;
-      slot.mesh.position.z = LOCAL.z;
+      slot.mesh.matrix.multiplyMatrices(INVERSE, WANTED.makeTranslation(x, 0.02, z));
+      slot.mesh.matrixWorldNeedsUpdate = true;
       const style = trailStyle(ctl.mopping);
       slot.born = time;
       slot.fade = style.fade;
@@ -285,6 +313,8 @@ export function updateRobotVacuumEffects(renderer, time, motion, wallMs = Date.n
 export function syncRobotVacuums(renderer, world, room, nowMs = Date.now()) {
   if (!renderer.furnitureGroups) return;
   renderer.robotVacuumMemory ??= new Map();
+  // A removed dock takes its memory with it.
+  for (const id of renderer.robotVacuumMemory.keys()) if (!(world.furniture ?? []).some((item) => item.id === id)) renderer.robotVacuumMemory.delete(id);
   for (const [id, entry] of renderer.furnitureGroups) {
     const ctl = entry.group?.userData?.robotVacuum;
     const item = ctl && (world.furniture ?? []).find((candidate) => candidate.id === id);

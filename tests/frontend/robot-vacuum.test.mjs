@@ -210,6 +210,7 @@ function scene(w, binding) {
   return { ctx, group, room, ctl: group.userData.robotVacuum };
 }
 const world2 = () => world([SOFA]);
+const bodyYaw = (group, ctl) => { group.updateWorldMatrix(true, true); const f = new THREE.Vector3(0, 0, 1).transformDirection(ctl.body.matrixWorld); return Math.atan2(f.x, f.z); };
 const bodyWorld = (group, ctl) => { group.updateWorldMatrix(true, false); return ctl.body.getWorldPosition(new THREE.Vector3()); };
 
 test("docked shows the body on the dock with a pulsing dock light, and the dock never moves", () => {
@@ -278,7 +279,7 @@ test("pausing stops where it is; error jiggles and blinks; the way home ends on 
   w.bindings["furniture:dock"] = { domain: "vacuum", state: "error", last_changed: 3, changed_age: 0 };
   syncRobotVacuums(ctx, w, {}, 30_000);
   const yaws = new Set();
-  for (let t = 31; t < 32; t += 0.05) { updateRobotVacuumEffects(ctx, t, true, t * 1000); yaws.add(ctx.furnitureGroups.get("dock").group.userData.robotVacuum.body.rotation.y.toFixed(3)); }
+  for (let t = 31; t < 32; t += 0.05) { updateRobotVacuumEffects(ctx, t, true, t * 1000); yaws.add(bodyYaw(group, ctl).toFixed(3)); }
   assert.ok(yaws.size > 5, "jiggles");
   assert.equal(ctx.robotVacuumMoving, true);
   w.bindings["furniture:dock"] = { domain: "vacuum", state: "returning", last_changed: 4, changed_age: 0 };
@@ -781,4 +782,164 @@ test("pausing and starting again right beside the dock, or under new furniture, 
   }
   const covered = planCleaning(w, "dock", { from: { x: 2.3, y: 1.2, yaw: 0 } });
   assert.ok(covered.loopLength > 60);
+});
+
+// Put the bound vacuum in a state at a time and draw that moment.
+function enter(ctx, w, state, at) {
+  if (state) w.bindings["furniture:dock"] = { domain: "vacuum", state, last_changed: at, changed_age: 0 };
+  else delete w.bindings["furniture:dock"];
+  syncRobotVacuums(ctx, w, {}, at * 1000);
+  updateRobotVacuumEffects(ctx, at, true, at * 1000);
+}
+
+test("the body and its trail stay true discs at the right place on a turned, squeezed dock", () => {
+  for (const rotation of [0, 90, 180, 270]) {
+    const w = world([SOFA], { rotation });
+    const { ctx, group, ctl } = scene(w, null);
+    group.scale.set(0.6, 1, 0.8);
+    const check = (node, x, z, label) => {
+      group.updateWorldMatrix(true, true);
+      const at = new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);
+      assert.ok(Math.hypot(at.x - x, at.z - z) < 1e-4, `${label}: place`);
+      const [ax, , az] = [0, 1, 2].map((i) => new THREE.Vector3().setFromMatrixColumn(node.matrixWorld, i));
+      assert.ok(Math.abs(ax.length() - 1) < 1e-4 && Math.abs(az.length() - 1) < 1e-4 && Math.abs(ax.dot(az)) < 1e-4, `${label}: shape`);
+    };
+    enter(ctx, w, "docked", 0);
+    check(ctl.body, group.position.x, group.position.z, `docked at ${rotation}`);
+    enter(ctx, w, "cleaning", 1);
+    const pose = {};
+    for (const t of [4, 21, 56]) {
+      updateRobotVacuumEffects(ctx, t, true, t * 1000);
+      poseAt(ctl.plan, t - 1, pose);
+      check(ctl.body, pose.x, pose.y, `rotation ${rotation} at ${t}s`);
+      assert.ok(Math.abs(Math.sin(bodyYaw(group, ctl) - pose.yaw)) < 0.02, "heading");
+    }
+    const slot = ctl.trail.find(({ mesh }) => mesh.visible);
+    check(slot.mesh, pose.x, pose.y, `trail at ${rotation}`);
+  }
+});
+
+test("a paused clean carries on along the same path, in any room and after a rebuild", () => {
+  const w = house();
+  const full = planCleaning(w, "dock"), expected = {};
+  for (const seconds of [5, 40, 90, full.preamble + 30, full.duration + 20]) {
+    let { ctx, group, ctl } = scene(w, null);
+    enter(ctx, w, "cleaning", 0);
+    updateRobotVacuumEffects(ctx, seconds, true, seconds * 1000);
+    const stopped = bodyWorld(group, ctl);
+    enter(ctx, w, "paused", seconds);
+    enter(ctx, w, "error", seconds + 10);
+    const { robotVacuumMemory } = ctx;
+    ({ ctx, group, ctl } = scene(w, null));
+    ctx.robotVacuumMemory = robotVacuumMemory;
+    // Two updates may come before the next frame.
+    w.bindings["furniture:dock"] = { domain: "vacuum", state: "cleaning", last_changed: 7, changed_age: 0 };
+    syncRobotVacuums(ctx, w, {}, (seconds + 59) * 1000);
+    enter(ctx, w, "cleaning", seconds + 60);
+    assert.ok(bodyWorld(group, ctl).distanceTo(stopped) < 0.02, `no jump after ${seconds}s`);
+    updateRobotVacuumEffects(ctx, seconds + 80, true, (seconds + 80) * 1000);
+    poseAt(full, seconds + 20, expected);
+    const at = bodyWorld(group, ctl);
+    assert.ok(Math.hypot(at.x - expected.x, at.z - expected.y) < 0.02, `the same path after ${seconds}s`);
+  }
+});
+
+test("a clean found paused on a fresh load carries on from there, and one in a changed room starts anew", () => {
+  const w = world2();
+  const { ctx, group, ctl } = scene(w, null);
+  enter(ctx, w, "paused", 0);
+  const stopped = bodyWorld(group, ctl);
+  enter(ctx, w, "cleaning", 10);
+  assert.ok(bodyWorld(group, ctl).distanceTo(stopped) < 0.02);
+  assert.deepEqual(ctl.plan, planCleaning(w, "dock"));
+  enter(ctx, w, "paused", 30);
+  const second = bodyWorld(group, ctl);
+  w.furniture.push({ id: "plant", room_id: "home", kind: "plant", x: 88, y: 88 });
+  enter(ctx, w, "cleaning", 40);
+  assert.ok(bodyWorld(group, ctl).distanceTo(second) < 0.02);
+  assert.notDeepEqual(ctl.plan, planCleaning(w, "dock"));
+});
+
+test("a robot that is away drives home when it is docked or unbound, instead of appearing there", () => {
+  for (const state of ["docked", null]) {
+    const w = house();
+    const { ctx, group, ctl } = scene(w, null);
+    enter(ctx, w, "cleaning", 0);
+    updateRobotVacuumEffects(ctx, 40, true, 40_000);
+    const away = bodyWorld(group, ctl);
+    enter(ctx, w, state, 40);
+    assert.ok(bodyWorld(group, ctl).distanceTo(away) < 0.02, `${state}: starts where it was`);
+    assert.equal(ctx.pulseFX.some((fx) => fx.active), false, "not charging yet");
+    let last = bodyWorld(group, ctl);
+    for (let t = 40; t < 140; t += 0.1) {
+      updateRobotVacuumEffects(ctx, t, true, t * 1000);
+      const at = bodyWorld(group, ctl);
+      assert.ok(at.distanceTo(last) < 0.05, `${state}: no jump`);
+      last = at;
+    }
+    assert.ok(Math.hypot(last.x - group.position.x, last.z - group.position.z) < 0.02);
+    assert.equal(ctx.robotVacuumMoving, false);
+    assert.equal(ctx.pulseFX.some((fx) => fx.active), state === "docked");
+  }
+});
+
+test("docking on the way home finishes the same way home", () => {
+  const w = world2();
+  const { ctx, group, ctl } = scene(w, null);
+  enter(ctx, w, "cleaning", 0);
+  updateRobotVacuumEffects(ctx, 20, true, 20_000);
+  enter(ctx, w, "returning", 20);
+  const { plan } = ctl;
+  // Already backing into the dock: it must not drive out again first.
+  const at = 20 + plan.duration - 0.8;
+  updateRobotVacuumEffects(ctx, at, true, at * 1000);
+  const before = bodyWorld(group, ctl);
+  enter(ctx, w, "docked", at);
+  assert.equal(ctl.plan, plan);
+  assert.ok(bodyWorld(group, ctl).distanceTo(before) < 0.02);
+  updateRobotVacuumEffects(ctx, at + 1, true, (at + 1) * 1000);
+  assert.ok(ctx.pulseFX.some((fx) => fx.active));
+});
+
+test("without motion a docked robot is on its dock at once", () => {
+  const w = world2();
+  const { ctx, group, ctl } = scene(w, { domain: "vacuum", state: "cleaning", last_changed: 1, changed_age: 0 });
+  syncRobotVacuums(ctx, w, {}, 0);
+  updateRobotVacuumEffects(ctx, 0, false, 0);
+  w.bindings["furniture:dock"] = { domain: "vacuum", state: "docked", last_changed: 2, changed_age: 0 };
+  syncRobotVacuums(ctx, w, {}, 1000);
+  updateRobotVacuumEffects(ctx, 0, false, 1000);
+  const at = bodyWorld(group, ctl);
+  assert.ok(Math.hypot(at.x - group.position.x, at.z - group.position.z) < 0.01);
+  assert.ok(ctx.pulseFX.some((fx) => fx.active));
+});
+
+test("hands take the dustbin at the dock, also while the robot is still on its way there", () => {
+  for (const rotation of [0, 90]) {
+    const w = world([SOFA], { rotation });
+    const { ctx, group, ctl } = scene(w, null);
+    const { contacts } = buildFurnitureModel(ctx, group, "robot_vacuum", 0.42, 0.42, { lit: true, ghost: false });
+    const robot = group.userData.robotVacuum;
+    assert.notEqual(robot, ctl);
+    const bin = () => { const { node, at } = contacts.dustbin; node.updateWorldMatrix(true, false); return node.localToWorld(new THREE.Vector3(...at)); };
+    enter(ctx, w, "docked", 0);
+    const docked = bin();
+    robot.body.updateWorldMatrix(true, false);
+    assert.ok(robot.flap.getWorldPosition(new THREE.Vector3()).distanceTo(docked) < 0.06, "at the flap");
+    enter(ctx, w, "cleaning", 1);
+    updateRobotVacuumEffects(ctx, 30, true, 30_000);
+    enter(ctx, w, "docked", 30);
+    assert.ok(bin().distanceTo(docked) < 1e-6);
+  }
+});
+
+test("the memory of a removed dock goes with it, even the last one", () => {
+  const w = world2();
+  const { ctx } = scene(w, null);
+  enter(ctx, w, "cleaning", 0);
+  assert.ok(ctx.robotVacuumMemory.has("dock"));
+  w.furniture = w.furniture.filter(({ id }) => id !== "dock");
+  ctx.furnitureGroups.delete("dock");
+  syncRobotVacuums(ctx, w, {}, 1000);
+  assert.equal(ctx.robotVacuumMemory.size, 0);
 });
