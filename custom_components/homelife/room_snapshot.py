@@ -49,7 +49,6 @@ from . import (
     device_reactions as devices,
 )
 from .apartment import (
-    BOWL_FULL,
     FURNITURE_SIZES,
     OPENING_KINDS,
     PROP_SIZES,
@@ -87,7 +86,6 @@ from .planner import present as present_view
 from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
 from .planner.commit import (
-    bowl_entry,
     kept,
     serving,
     warm_bath,
@@ -101,7 +99,6 @@ from .planner.commit import tree as write_tree
 from .planner.commit import wash as write_wash
 from .planner.const import (
     BATH_TICKS,
-    BOWL_LOW,
     CAT_TREE,
     CHARGING_STATION,
     ELECTRIC_BLANKET,
@@ -234,15 +231,6 @@ def _wash_tick(slot: int) -> int | None:
     offset = slot % WASH_RETRY - WASH_START
     return offset if 0 <= offset < 3 else None
 
-
-# A pet bowl: a hungry pet eats BOWL_BITE portions per plan slot from a bowl that
-# still has some; a bowl with BOWL_LOW or less is filled up by a resident who is not a
-# pet. A meal (meals.py) is seven such bites, 70 portions, so BOWL_LOW is one
-# meal's worth with a little to spare: a bowl that is filled once it holds less than
-# that always has a whole meal in it. A day of meals takes about as much as before.
-BOWL_BITE = 10
-EAT_BOWL = "eat_bowl"
-REFILL_BOWL = "refill_bowl"
 
 # Air objects. A humidifier is one kind for both roles: a bound entity whose device_class
 # is "dehumidifier" is one (its tank is emptied), anything else - or no binding - is a
@@ -783,12 +771,10 @@ def _chore_options(
     return held, tasks, available
 
 
-def _supply_job(free, slot, refill, tanks):
+def _supply_job(free, slot, bowls, who, tanks):
     """A low bowl on its turn, otherwise a tank in its maintenance window."""
-    if slot // 2 % 2 == 0:
-        for item in free:
-            if item.id in refill:
-                return REFILL_BOWL, item
+    if job := meal_rule.refill_job(free, slot, bowls, who):
+        return job
     for item in free:
         if item.id in tanks:
             return tanks[item.id], item
@@ -2260,6 +2246,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         bowl_log = kept(self, "_bowl_log")
         bowl_meals: dict[str, set[str]] = {}
         pours: dict[str, str] = {}
+        bowls = meal_rule.Bowls(levels, pours, bowl_log, slot_base)
 
         # Pet beds. ``bed_log`` (not saved) remembers each pet's last sleep at a pet
         # bed: {pet ID: {"bed", "state" ("sleep" or "stretch"), "since", "last",
@@ -2414,20 +2401,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
         def ball_clock(ball) -> str | None:
             return _ball_tick(slot_base + BALL_SPREAD * sum(ord(ch) for ch in ball.id))
-
-        def logged(bowl_id: str) -> dict:
-            return bowl_entry(bowl_log, bowl_id, slot_base)
-
-        def bowl_has_food(bowl, who: str) -> bool:
-            # Food just poured is for the next slot's meal: whoever pours holds
-            # the bowl for this one, whatever order the residents are read in.
-            if who in logged(bowl.id)["eaters"]:
-                return True
-            poured = bowl.id in pours or logged(bowl.id)["refiller"] is not None
-            return levels[bowl.id] > 0 and not poured
-
-        def bowl_wants_food(bowl, who: str) -> bool:
-            return levels[bowl.id] <= BOWL_LOW or logged(bowl.id)["refiller"] == who
 
         def local_hour(timestamp: float) -> int:
             return dt_util.as_local(datetime.fromtimestamp(timestamp, UTC)).hour
@@ -2712,17 +2685,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 in MIRROR_STEPS[1:]
             )
 
-        def continuing_meal(res) -> bool:
-            """Whether the pet is in the middle of a meal at a bowl that has food."""
-            return (
-                res.kind in PET_KINDS
-                and res.planned_activity == EAT_BOWL
-                and meals.under_way(
-                    previous_meals.get(res.id), slot_base, res.hunger, False
-                )
-                and any(level > 0 for level in levels.values())
-            )
-
         shower_log = kept(self, "_shower_log")
         shower_frozen = getattr(self, "_shower_slot", None) == slot_base
 
@@ -2904,7 +2866,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     toilet_turn(item) is not None and toilet_turn(item)["step"] != "use"
                 ),
                 not (drying(item.id) or bathing(item.id)),
-                not continuing_meal(item),
+                not meal_rule.continuing_meal(tick, item, bowls),
                 not (
                     choice_start(item).napping
                     or (item.kind in PET_KINDS and sleep_places.sleeping_run(item))
@@ -3151,9 +3113,16 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             elif start.napping:
                 wants_wash = wants_mirror = wants_toilet = False
             elif meal_rule.sip_visit(
-                machine, member, pinned=pinned, reaction=reaction, urgent_sleep=urgent_sleep,
-                urgent_food=urgent_food, urgent_fun=urgent_fun, air_refuge=air_refuge,
-                refuge_ended=refuge_ended, routine=routine,
+                machine,
+                member,
+                pinned=pinned,
+                reaction=reaction,
+                urgent_sleep=urgent_sleep,
+                urgent_food=urgent_food,
+                urgent_fun=urgent_fun,
+                air_refuge=air_refuge,
+                refuge_ended=refuge_ended,
+                routine=routine,
             ):
                 current_room_id = machine.room_id
                 sipping = True
@@ -3245,12 +3214,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         job = held or _supply_job(
                             free,
                             slot,
-                            {
-                                i.id
-                                for i in free
-                                if i.kind == "pet_bowl"
-                                and bowl_wants_food(i, member.id)
-                            },
+                            bowls,
+                            member.id,
                             tanks,
                         )
                         if not job and due:
@@ -3558,34 +3523,17 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     current_room_id = chosen.room_id
                 else:
                     wants_toilet = False
-            if (
-                member.kind in PET_KINDS
-                and urgent_food
-                and not urgent_sleep
-                and not pinned
-                and reaction is None
-                and not member.refuge
-                and not feelings.active_temperature_axis(member)
-                and not feelings.active_humidity_axis(member)
-            ):
-                # A hungry pet goes to a bowl with food: this room's, else the
-                # first room (by ID) that has one. With none, the usual way of
-                # eating stays as it was. Only the plan is moved: shared-time
-                # accounting (advance_social) keeps the schedule's room rule, so a
-                # meal in another room counts its time with the schedule's room for
-                # the roughly 80 minutes it lasts (a known, documented difference).
-                fed = sorted(
-                    (
-                        item
-                        for item in bowl_items.values()
-                        if item.room_id in self.apartment.spaces
-                        and not seats.full(item, member.id)
-                        and bowl_has_food(item, member.id)
-                    ),
-                    key=lambda item: item.id,
-                )
-                if fed and all(item.room_id != current_room_id for item in fed):
-                    current_room_id = fed[0].room_id
+            current_room_id = meal_rule.bowl_room(
+                tick,
+                member,
+                seats,
+                bowls,
+                current_room_id,
+                urgent_food=urgent_food,
+                urgent_sleep=urgent_sleep,
+                pinned=pinned,
+                reaction=reaction,
+            )
             if (
                 wants_mirror
                 and not member.refuge
@@ -3863,7 +3811,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     and ((human and not greeted) or member.kind in PET_KINDS)
                     and not family.just_arrived(member, now)
                     and (self._welcome.cast is None or member.id in self._welcome.cast)
-                    and not (at_event or member.refuge or continuing_meal(member))
+                    and not (
+                        at_event
+                        or member.refuge
+                        or meal_rule.continuing_meal(tick, member, bowls)
+                    )
                     and not (
                         member.creative.goal
                         and member.creative.goal.since_us is not None
@@ -4615,21 +4567,29 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             coffee_stage = None
             beside_machine = None
             if activity == "coffee":
-                cup = meal_rule.coffee(tick, replace(who, room_id=current_room_id, items=room_items), seats)
-                activity, coffee_stage, beside_machine = cup.activity, cup.step, cup.record
+                cup = meal_rule.coffee(
+                    tick, replace(who, room_id=current_room_id, items=room_items), seats
+                )
+                activity, coffee_stage, beside_machine = (
+                    cup.activity,
+                    cup.step,
+                    cup.record,
+                )
                 target_item = self.apartment.furniture.get(cup.target_id)
                 if target_item is not None:
                     seat = seats.take(target_item, member.id)
                     if target_item.kind != "coffee_machine":
                         seat_index = seat
 
-            if activity == REFILL_BOWL and target_item is not None:
-                # One pourer at a bowl; taken, the resident just does something else.
-                if seats.full(target_item, member.id):
-                    activity, target_item = "rest", None
-                else:
+            if activity == meal_rule.REFILL_BOWL and target_item is not None:
+                refill = meal_rule.refill(
+                    replace(who, room_id=current_room_id), seats, target_item
+                )
+                activity = refill.activity
+                target_item = self.apartment.furniture.get(refill.target_id)
+                if target_item is not None:
                     seats.take(target_item, member.id)
-                    levels[target_item.id] = BOWL_FULL
+                    levels[target_item.id] = refill.record
                     pours[target_item.id] = member.id
             elif activity in (REFILL_WATER, EMPTY_TANK) and target_item is not None:
                 # One person at a unit; taken, the resident just does something else.
@@ -4637,44 +4597,22 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     activity, target_item = "rest", None
                 else:
                     seats.take(target_item, member.id)
-            elif (
-                activity == "cook"
-                and member.kind in PET_KINDS
-                and reaction is None
-                and coping is None
+            elif serving_pet := meal_rule.pet_meal(
+                tick,
+                replace(who, room_id=current_room_id, items=room_items),
+                seats,
+                bowls,
+                activity,
+                coping,
             ):
-                # A hungry pet joins a meal of the feeder, else eats at a bowl that has
-                # food and is not in use; without one it eats the way it always did
-                # (hunger recovers alike).
-                feeder = next(
-                    (
-                        item
-                        for item in room_items
-                        if feeding == "feed"
-                        and item.kind == pet_care.PET_FEEDER
-                        and not seats.full(item, member.id)
-                    ),
-                    None,
-                )
-                bowl = feeder or next(
-                    (
-                        item
-                        for item in room_items
-                        if item.kind == "pet_bowl"
-                        and not seats.full(item, member.id)
-                        and bowl_has_food(item, member.id)
-                    ),
-                    None,
-                )
-                if bowl is not None:
-                    activity, target_item = EAT_BOWL, bowl
-                    seat = seats.take(bowl, member.id)
-                if feeder is not None:
-                    seat_index, care_step = seat, feeding
-                elif bowl is not None:
-                    if member.id not in logged(bowl.id)["eaters"]:
-                        levels[bowl.id] = max(0, levels[bowl.id] - BOWL_BITE)
-                    bowl_meals.setdefault(bowl.id, set()).add(member.id)
+                activity = serving_pet.activity
+                target_item = self.apartment.furniture[serving_pet.target_id]
+                seat = seats.take(target_item, member.id)
+                if serving_pet.step:
+                    seat_index, care_step = seat, serving_pet.step
+                else:
+                    levels[target_item.id] = serving_pet.record
+                    bowl_meals.setdefault(target_item.id, set()).add(member.id)
 
             if activity in ("sleep", "nap"):
                 rest = sleep_rule.Rest(
@@ -4741,7 +4679,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             }
             meal = meal_kind = meal_spot = None
             # Somebody pottering at the counter for something to do is not at a meal.
-            if activity in ("cook", EAT_BOWL) and not (
+            if activity in ("cook", meal_rule.EAT_BOWL) and not (
                 pinned or reaction or coping or leisure_pick
             ):
                 meal = previous_meals.get(member.id)
