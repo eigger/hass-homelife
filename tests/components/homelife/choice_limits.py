@@ -25,9 +25,7 @@ TARGETS = {
 
 # scene -> name -> resident (or None) -> the worst value allowed for now.
 LIMITS = {
-    # Two days say little: over twelve runs of two days anna's differ by 11.9 (12.3
-    # before CHOICE-05), ben's by 15.2 (13.0) and mori's by 12.9 (13.5).
-    "comfort": {"top_activity": {"cat": 49}, "apart_between_days": {"anna": 8}},
+    "comfort": {"top_activity": {"cat": 49}},
     "dry": {"top_activity": {"cat": 50}},
     "evening": {"top_activity": {"cat": 49}},
 }

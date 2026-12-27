@@ -154,7 +154,8 @@ MINUTES = {
     "stroll": (4, 10),
     "muse": (4, 10),
     "look_around": (4, 8),
-    "stretch": (2, 4),
+    # One tick: held any longer it is a statue.
+    "stretch": (0.9, 0.9),
 }
 # Not gone back to once interrupted, however much of it was left.
 BRIEF = frozenset(("window", "groom", "coffee", "stretch", "stroll", "look_around"))

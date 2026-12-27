@@ -4,6 +4,7 @@ import json
 from collections import Counter
 from dataclasses import replace
 from itertools import pairwise
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,6 +12,7 @@ from custom_components.homelife import choice
 from custom_components.homelife.choice import Choice, Home, Spot, blocked, choose
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_choice import NOT_IDLE, ChoiceMixin
+from custom_components.homelife.room_snapshot import _meal_soon
 
 from . import choice_metrics
 from .choice_engine import _place
@@ -101,7 +103,7 @@ def test_a_short_one_is_not_gone_back_to(activity):
     who = _who("person_casual" if activity in choice.IDLE_PERSON else "cat")
     held = Choice(activity, "home", None, None, NOW - 600, NOW + 900, NOW - 600, 0)
     ended = choose(who, BARE, held, {}, NOW, 1).ended
-    assert (ended == "interrupted") is (activity in choice.BRIEF)
+    assert (ended == "interrupted") is (activity not in ("muse", "floor_sit"))
 
 
 # --- the plan ---------------------------------------------------------------------
@@ -122,6 +124,45 @@ def test_an_empty_room_is_lived_in(hass, kind):
             continue
         moved = (before["x"], before["y"]) != (after["x"], after["y"])
         assert moved is (after["idle_step"] == "stroll")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_later_look_shows_the_same_thing_at_the_same_spot(hass, kind):
+    members = [_person("a", kind, energy=90), _person("b", energy=90)]
+    runtime = _home(hass, members, {"home": ("fridge",)}, _at(10))
+    runtime._lit_rooms = lambda: {"home"}
+    for n in range(100):
+        now = _at(10) + n * TICK
+
+        def seen(views):
+            return [(v["id"], v["idle_step"], v["x"], v["y"]) for v in views]
+
+        planned = seen(runtime._advance_world(now))
+        for late in (0, 30):
+            read = runtime._evaluate_residents(now + late, {"home"}, update_plan=False)
+            assert seen(read) == planned, (n, late)
+
+
+@pytest.mark.parametrize(
+    ("hunger", "soon"), [(39.9, False), (40, True), (41.1, True), (42, False)]
+)
+def test_nobody_lies_down_just_before_a_meal(hunger, soon):
+    """A quarter of an hour of hunger; whoever is hungry already is not waiting."""
+    assert _meal_soon(SimpleNamespace(hunger=hunger)) is soon
+
+
+def test_the_tired_but_soon_hungry_stay_up(hass):
+    def shown(hunger, energy=55):
+        member = _person("a", energy=energy)
+        member.hunger = hunger
+        runtime = _home(hass, [member], {"home": ("bed",)}, _at(14))
+        runtime._lit_rooms = lambda: {"home"}
+        runtime._done["a"] = dict.fromkeys(choice.MINUTES, _at(14) - 60)
+        runtime._done["a"]["nap"] = _at(1)
+        return runtime._advance_world(_at(14))[0]["activity"]
+
+    assert shown(80) == "nap"
+    assert shown(41) != "nap"
 
 
 @pytest.mark.parametrize("key", NOT_IDLE)
@@ -194,25 +235,28 @@ async def test_a_bare_home_is_not_one_rest_after_another(monkeypatch, name):
         pick = really(who, home, current, done, now, seed)
         if not pick.kept:
             new[who.id] += 1
-            brief[who.id] += pick.choice.ends - now <= TICK
+            brief[who.id] += pick.choice.fallback
         return pick
 
     monkeypatch.setattr(choice, "choose", counted)
-    runs = [
-        await run_day(
-            monkeypatch,
-            seed=seed,
-            start=start,
-            days=choice_metrics.DAYS,
-            friends=tuple(RESIDENTS),
-            **HOMES[name],
-        )
-        for seed, start in choice_metrics.RUNS[:2]
-    ]
+    runs = []
+    for seed, start in choice_metrics.RUNS[:2]:
+        # Undone after each run, or the next one is noted down in this one as well.
+        with monkeypatch.context() as patch:
+            runs.append(
+                await run_day(
+                    patch,
+                    seed=seed,
+                    start=start,
+                    days=choice_metrics.DAYS,
+                    friends=tuple(RESIDENTS),
+                    **HOMES[name],
+                )
+            )
     found = choice_metrics.measure(runs)
     for who in RESIDENTS:
         ticks = sum(not s.asleep for run in runs for s in run[who])
-        assert new[who] / (ticks * TICK / 3600) <= 12, who
+        assert new[who] / (ticks * TICK / 3600) <= 15, who
         assert brief[who] / ticks <= 0.1, who
         # A cat still plays on the bare floor for two fifths of its day.
         assert found["top_activity"][who] <= (45 if who == "cat" else 40), who

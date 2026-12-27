@@ -8,6 +8,7 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
+from custom_components.homelife.choice import Choice
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 from custom_components.homelife.room_perception import Reading
@@ -291,6 +292,13 @@ def test_pinned_mori_ignores_the_cold(hass, monkeypatch):
     assert snap["comfort"] == "cold" and snap["coping"]["axis"] == "cold"
 
 
+def _take_up_reading(runtime, now):
+    """Somebody well into a book at the desk of the living room."""
+    runtime._choices["a"] = Choice(
+        "read", "home", "desk", "desk", now - 300, now + 2100, now - 55, 0
+    )
+
+
 def test_wanting_light_to_read(hass, monkeypatch):
     """A reader in a dark room reads elsewhere in the light, or stops reading."""
     runtime = _runtime(
@@ -300,6 +308,7 @@ def test_wanting_light_to_read(hass, monkeypatch):
     )
     _readings(monkeypatch, runtime, {})
     lit = _lit(monkeypatch, runtime, {"home"})
+    _take_up_reading(runtime, NOON)
     [snap] = runtime._resident_members_snapshot(NOON, lit)
     assert (snap["activity"], snap["coping"]) == ("read", None)
     dark = _lit(monkeypatch, runtime, set())
@@ -321,6 +330,7 @@ def test_wanting_light_to_read(hass, monkeypatch):
     )
     _readings(monkeypatch, runtime, {})
     home = _lit(monkeypatch, runtime, {"home"})
+    _take_up_reading(runtime, NOON - 55)
     runtime._resident_members_snapshot(NOON - 55, home)
     study = _lit(monkeypatch, runtime, {"study"})
     [snap] = runtime._resident_members_snapshot(NOON, study)
@@ -490,6 +500,7 @@ def test_a_dark_room_refuge_holds_until_the_origin_is_lit(hass, monkeypatch):
     )
     member = runtime.apartment.residents["a"]
     _readings(monkeypatch, runtime, {})
+    _take_up_reading(runtime, NOON - 55)
     runtime._resident_members_snapshot(NOON - 55, _lit(monkeypatch, runtime, {"home"}))
     study = _lit(monkeypatch, runtime, {"study"})
     rooms = [

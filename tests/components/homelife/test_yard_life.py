@@ -413,7 +413,7 @@ async def test_a_garden_project_grows_over_visits_to_a_harvest(hass, monkeypatch
 async def test_rain_and_a_restart_keep_what_was_grown(hass, monkeypatch):
     home = Home(hass, monkeypatch, "planter_box")
     goal = garden_goal(home, home.anna, "herbs")
-    home.until(gardening)
+    home.until(lambda view: view["id"] == home.anna and gardening(view))
     home.tick()
     home.tick()
     home.weather("rainy")
@@ -426,7 +426,7 @@ async def test_rain_and_a_restart_keep_what_was_grown(hass, monkeypatch):
     saved = Apartment.restore(home.home.dump()).residents[home.anna].creative.goal
     assert (saved.progress_us, saved.desk) == (grown, home.items[0])
     home.weather("sunny")
-    home.until(gardening)
+    home.until(lambda view: view["id"] == home.anna and gardening(view))
     home.tick()
     assert goal.progress_us > grown
 
