@@ -1316,7 +1316,7 @@ export const POSES = {
     glad: true,
     simple: simple(0.1, both(-1.1), both(0.05), { rate: 2, busy: true, sway: [0.04, 2] }),
   },
-  // The snowman (PLAY-03), standing on either side of it: hands breathed on, a ball pushed to and
+  // The snowman (PLAY-03), kneeling on either side of it: hands breathed on, a ball pushed to and
   // fro, the upper one lifted on together, shaped and dressed, and then looked at. The hands go to
   // the contacts of the model (scene/snowman.js), which move with the snow.
   shared_snow_warm: {
@@ -1330,8 +1330,8 @@ export const POSES = {
   shared_snow_base_b: snowHands("b", 0.1, 0.1, 0.14, "stir_pieces"),
   shared_snow_head_a: snowHands("a", -0.04, 0.25, 0.07, "knead"),
   shared_snow_head_b: snowHands("b", -0.04, 0.25, 0.07, "knead"),
-  shared_snow_lift_a: snowHands("a", -0.05, 0.27, 0.11, "knead"),
-  shared_snow_lift_b: snowHands("b", -0.05, 0.27, 0.11, "knead"),
+  shared_snow_lift_a: snowHands("a", -0.08, 0.27, 0.11, "knead"),
+  shared_snow_lift_b: snowHands("b", -0.08, 0.27, 0.11, "knead"),
   shared_snow_trim_a: snowHands("a", -0.02, 0.22, 0.04, "knead"),
   shared_snow_trim_b: snowHands("b", -0.02, 0.22, 0.04, "knead"),
   shared_snow_admire: {
@@ -1377,7 +1377,7 @@ export const POSES = {
     simple: simple(-0.1, both(-1.2), both(0.04), { rate: 3, busy: true, prop: { at: [0, 0.2, 0.14] } }),
   },
   shared_tree_admire: {
-    pose: pose([-0.04, 0, 0], [-0.22, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1], { kneel: true }),
+    pose: pose([-0.04, 0, 0], [-0.22, 0, 0.1], [[-0.9, 0.2], [-0.9, -0.2]], [-1, -1]),
     reach: [{ hand: 1, on: "self", at: [0.018, 0.2, 0.095] }, { hand: 0, on: "self", at: [-0.018, 0.2, 0.095] }],
     upright: true,
     cycle: { beats: [["bask", 3], ["clap", 1.2], ["hold", 0.9]] },

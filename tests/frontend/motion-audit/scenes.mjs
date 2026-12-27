@@ -265,7 +265,7 @@ for (const [a, b] of [["camp_lamp", "camp_unroll"], ["camp_shadow", "camp_guess"
 for (const [a, b] of [["frame_look", "frame_look"], ["frame_hold", "frame_listen"], ["frame_return", "frame_smile"]]) pair("photo_frame", a, b);
 
 // The snowman (PLAY-03) as the server says it stands during each step, for two and for one.
-const snow = (built, solo = false) => ({ room: "yard", extra: { snow: { built, solo, melt: 0, gone: false, hat: "straw", scarf: "blue", nose: "carrot" } } });
+const snow = (built, solo = false) => ({ room: "yard", extra: { snow: { built, solo, done: built === 6, melt: 0, gone: false, hat: "straw", scarf: "blue", nose: "carrot" } } });
 for (const [a, b, built] of [["snow_warm", "snow_warm", 0], ["snow_base_a", "snow_base_b", 1], ["snow_head_a", "snow_head_b", 2],
   ["snow_lift_a", "snow_lift_b", 3], ["snow_trim_a", "snow_trim_b", 4], ["snow_admire", "snow_admire", 6]]) pair("snowman", a, b, snow(built));
 for (const [step, built, name] of [["snow_base_a", 1, "base"], ["snow_head_a", 3, "head"], ["snow_trim_a", 5, "trim"]]) {

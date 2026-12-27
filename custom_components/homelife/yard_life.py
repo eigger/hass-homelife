@@ -426,6 +426,8 @@ class YardLifeMixin:
             return
         visit = self._yard_visits.setdefault(member.id, {"yard": yard.id})
         self._stop_yard_garden(member.id, now)
+        # A builder of a snowman may be the one: what they were at is counted first.
+        self._settle_snow(member.id)
         visit["until"] = slot + 1
         self._lift_lid(jar.id, slot, day, member.id, jangdok.COVER)
         self._give_yard_chore(member, visit, jar.id, slot, (jangdok.COVER,))

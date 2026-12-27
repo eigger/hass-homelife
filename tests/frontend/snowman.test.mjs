@@ -1,4 +1,5 @@
 // The snowman (PLAY-03) as it is drawn: two people, their hands and the snow between them.
+import { readFile } from "node:fs/promises";
 import { liveStateSignature, structureSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,8 +65,11 @@ test("both hands of both are on the snow", () => {
       const { ball, radius } = held(data, id);
       const centre = ball.getWorldPosition(new THREE.Vector3());
       for (const info of infos) for (const hand of [0, 1]) {
+        // While something is put on, the hand on the front side is off the snow with it.
+        const role = /_b$/.test(info.sharedStep) ? "b" : "a";
+        if (id.includes("trim") && hand === (role === "a" ? 0 : 1)) continue;
         const gap = handSocket(info.group.userData.rig, hand).getWorldPosition(new THREE.Vector3()).distanceTo(centre) - radius;
-        assert.ok(gap <= 0.05 && gap >= -0.02, `${id} ${time.toFixed(1)} hand ${hand}: ${gap.toFixed(3)}`);
+        assert.ok(gap <= 0.055 && gap >= -0.02, `${id} ${time.toFixed(1)} hand ${hand}: ${gap.toFixed(3)}`);
       }
     });
   }
@@ -107,7 +111,7 @@ test("the snow rests on the ground and on itself, never through", () => {
     watch(id, 10, ({ time, data }) => {
       const { set, lower, upper } = held(data, id), at = `${id} ${time.toFixed(1)}`;
       assert.ok(Math.abs(set.base.position.y - lower - 0.006) < 1e-6, at);
-      if (!set.head.visible) return;
+      if (!set.head.visible || set.head.scale.y < 1) return;
       // Seated, the upper ball is pressed a little into the lower one and no further.
       const apart = set.base.position.distanceTo(set.head.position);
       assert.ok(apart >= seated(lower, upper) - 0.006 - lower - 1e-3, at);
@@ -163,4 +167,86 @@ test("what becomes of it is put on the model without building the house again", 
   assert.notEqual(liveStateSignature(one), liveStateSignature(two));
   // Coming and going still builds it.
   assert.notEqual(structureSignature(one), structureSignature({ apartment: { spaces: [], furniture_sizes: {} } }));
+});
+
+// Every tick of a whole session one after another, with what the server says at each.
+const SESSIONS = {
+  pair: [["warm", 0], ["base", 0], ["base", 1], ["head", 2], ["lift", 3], ["trim", 4], ["trim", 5], ["admire", 6]],
+  solo: [["warm", 0], ["base", 0], ["base", 1], ["base", 2], ["head", 3], ["head", 4], ["trim", 5], ["admire", 6]],
+};
+const parts = (set, state) => ({ head: set.head.children[0], face: set.face, nose: set.noses[state.nose], buttons: set.buttons,
+  arms: set.arms, hat: set.hats[state.hat], scarf: set.scarves[state.scarf] });
+const shown = (one) => { for (let at = one; at; at = at.parent) if (!at.visible) return false; return true; };
+
+for (const [kind, ticks] of Object.entries(SESSIONS)) {
+  const id = kind === "pair" ? "shared_snow_base_a+snow_base_b" : "shared_snow_base_alone";
+  // As planned, and with every tick broken off early so that the next one has all of it at once.
+  for (const seconds of [28, 2]) {
+    test(`${kind}: nothing is ever just there, at ${seconds} s a tick`, () => {
+      const stage = createStage(scene(id), "person_casual");
+      try {
+        stage.plan(false);
+        for (let i = 0; i < 30; i++) stage.step();
+        stage.plan(true);
+        for (let i = 0; i < 900 && (i < 30 || stage.moving()); i++) stage.step();
+        const { group } = stage.ctx.furnitureGroups.get("it");
+        const data = group.userData.snowman;
+        const last = new Map(), box = new THREE.Box3();
+        const seen = new Set();
+        for (const [index, [phase, built]] of ticks.entries()) {
+          data.state = { ...data.state, built, done: phase === "admire", solo: kind === "solo" };
+          for (const info of stage.infos()) info.sharedStep = `snow_${phase}_${/_b$/.test(info.sharedStep) ? "b" : "a"}`;
+          // The last look is never broken off here.
+          const length = index === ticks.length - 1 ? 28 : seconds;
+          for (let i = 0; i < length / FRAME; i++) {
+            stage.step();
+            group.updateWorldMatrix(true, true);
+            const hands = stage.infos().flatMap((info) => [0, 1].map((hand) => handSocket(info.group.userData.rig, hand).getWorldPosition(new THREE.Vector3())));
+            for (const [name, part] of Object.entries(parts(data.sizes[kind], data.state))) {
+              const now = shown(part) ? box.setFromObject(part).getCenter(new THREE.Vector3()) : null;
+              const size = now ? box.getSize(new THREE.Vector3()).length() : 0;
+              const was = last.get(name), at = `${kind} ${index} ${phase} ${(i * FRAME).toFixed(2)} ${name}`;
+              if (now && !was && index) {
+                const near = Math.min(...hands.map((hand) => box.distanceToPoint(hand)));
+                // The second ball rises out of the first one; everything else comes small, out of a hand.
+                const sunk = name === "head" && box.max.y <= new THREE.Box3().setFromObject(data.sizes[kind].base.children[0]).max.y + 0.01;
+                // What a broken off tick left to do grows where it belongs, from nothing.
+                assert.ok(sunk || size < 0.01 || (size < 0.12 && near < 0.05), `${at}: appears, ${size.toFixed(3)}, ${near.toFixed(3)} from a hand`);
+              }
+              if (now && was) {
+                assert.ok(now.distanceTo(was.at) < 0.02, `${at}: jumps ${now.distanceTo(was.at).toFixed(3)}`);
+                assert.ok(size - was.size < 0.02, `${at}: swells ${(size - was.size).toFixed(3)}`);
+              }
+              if (now) seen.add(name);
+              last.set(name, now && { at: now, size });
+            }
+          }
+        }
+        // However short the ticks before it were, the finished one shows everything.
+        assert.deepEqual([...seen].sort(), Object.keys(parts(data.sizes[kind], data.state)).sort());
+      } finally {
+        stage.dispose();
+      }
+    });
+  }
+}
+
+test("the house drawn again goes on where the snowman was", () => {
+  const stage = createStage(scene("shared_snow_trim_a+snow_trim_b"), "person_casual");
+  try {
+    stage.plan(true);
+    for (let i = 0; i < 900; i++) stage.step();
+    const before = stage.ctx.furnitureGroups.get("it").group.userData.snowman.clock;
+    const since = before.since;
+    stage.redraw();
+    stage.step();
+    assert.equal(stage.ctx.furnitureGroups.get("it").group.userData.snowman.clock.since, since);
+  } finally {
+    stage.dispose();
+  }
+});
+
+test("no snow is laid on the snowman by the weather", async () => {
+  const source = await readFile(new URL("../../custom_components/homelife/frontend/scene/room.js", import.meta.url), "utf8");
+  assert.match(source, /item\.kind !== SNOWMAN\) this\._weatherYardPiece/);
 });

@@ -217,7 +217,7 @@ export function updateLeisureEffects(renderer, time = 0, motion = true, still = 
       for (const info of renderer.residentGroups.values()) {
         if (!info.walk && info.furnitureId === id && info.sharedStep) users.push(info);
       }
-      animateSnowman(entry.group, users, time, motion);
+      animateSnowman(entry.group, users, time, motion, still);
       continue;
     }
     if (data?.gifts) {

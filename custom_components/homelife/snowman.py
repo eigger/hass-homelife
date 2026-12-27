@@ -436,7 +436,8 @@ class SnowmanMixin:
             or (snow["winter"] == winter and snow["count"] >= PER_WINTER)
             # A clock set back a long way does not stop snowmen for good.
             or (snow["last_day"] is not None and abs(day - snow["last_day"]) < GAP_DAYS)
-            or snow["ready"] <= now
+            # A time far ahead is left by a clock that has since been set back.
+            or not now < snow["ready"] <= now + READY_SECONDS
             or not self._snow_may_be_out(now)
             or not self._snow_time_for(len(PAIR_STEPS), now)
         ):
@@ -651,6 +652,7 @@ class SnowmanMixin:
         return {
             "built": figure["built"],
             "solo": figure["solo"],
+            "done": figure["done"] is not None,
             "melt": round(figure["melt"], 2),
             "gone": figure["gone"] is not None,
             "chosen": {part: figure[part] for part in PARTS},

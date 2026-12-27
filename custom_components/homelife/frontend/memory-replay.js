@@ -138,13 +138,12 @@ const PARCEL_STAND = 0.52;
 const PARCEL_SPOTS = [[0, -PARCEL_STAND], [0.75, -0.2]];
 const OPEN_SPOTS = [{ x: 40, y: 64 }, { x: 60, y: 64 }];
 // How much of the snowman stands during each step, when two build it and when one does.
-const SNOW_BUILT = { warm: 0, base: 1, head: 2, lift: 3, trim: 5, admire: 6 };
-
-// The snowman as it was during these steps, dressed as the record says ("hat|scarf|nose|solo").
-function snowAt(cast, alone, chosen) {
+// The snowman as it was during a tick, `left` ticks before the last look, dressed as the record says
+// ("hat|scarf|nose|solo"). Every tick before that last one added one to it, up to six.
+function snowAt(left, alone, chosen) {
   const [hat, scarf, nose, solo] = String(chosen ?? "beanie|red|carrot|").split("|");
-  const built = Math.max(0, ...cast.map((part) => SNOW_BUILT[part.shared_step?.split("_")[1]] ?? 0));
-  return { built, solo: solo === "solo" || alone, melt: 0, gone: false, hat, scarf, nose };
+  const built = Math.max(0, 6 - left);
+  return { built, done: built === 6, solo: solo === "solo" || alone, melt: 0, gone: false, hat, scarf, nose };
 }
 
 const ROOM_SIZE = { width: 4, height: 3 };
@@ -356,7 +355,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
         furniture: pieces.map((item) => ({
           ...item, room_id: room.id,
           ...(item.kind === "christmas_tree" && { trimmed: trimmedFrom >= 0 && index > trimmedFrom }),
-          ...(item.kind === "snowman" && { snow: snowAt(cast, actors.length < 2, extra.snow) }),
+          ...(item.kind === "snowman" && { snow: snowAt(frames.length - 1 - index, actors.length < 2, extra.snow) }),
         })),
       },
     };

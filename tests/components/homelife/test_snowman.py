@@ -617,3 +617,11 @@ def test_snow_over_a_home_with_no_yard_is_not_noted(hass, monkeypatch):
     for _ in range(3):
         home.tick()
     assert "snowman" not in home.runtime._storage_data()
+
+
+def test_a_time_left_far_ahead_does_not_make_snow(hass, monkeypatch):
+    home = Home(hass, monkeypatch, sky="sunny")
+    home.runtime._snow["ready"] = home.now + 30 * 86400
+    for _ in range(12):
+        home.tick()
+    assert home.figure is None

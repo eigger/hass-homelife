@@ -3,7 +3,12 @@
 // it, facing each other, with their hands on the same ball. Standing they could not: their arms are
 // shorter than their heads are round. The server says how far it has got and how much has melted; what moves while somebody is
 // at it is worked out here, and their hands follow contact points that move with the snow.
+//
+// What is on the model at any moment is decided in one place, `animateSnowman`, by one rule:
+// nothing is ever just there. A ball grows where it is packed, and whatever it is dressed with
+// comes out of a builder's hand (PLACING), or at the least grows where it belongs (`ease`).
 import * as THREE from "../vendor/three.module.min.js";
+import { handSocket } from "./character-rig.js";
 import { adder } from "./holiday.js";
 import { stepSeconds } from "./step-clock.js";
 
@@ -23,8 +28,23 @@ const KNEEL = FLOOR + 0.065;
 const SHOULDER = { in: 0.012, up: 0.265, out: 0.115 };
 const ROCK = 0.02, ROCK_PACE = 2.2;
 // Seconds of the lift: up from where it was packed, a moment there, then pressed into place.
-const UP = [0.3, 1.8], DOWN = [2.6, 4.2], LOOSE = 0.012, RAISE = 0.02, PUT_ON = 3;
+const UP = [0.3, 1.8], DOWN = [2.6, 4.2], LOOSE = 0.012, RAISE = 0.04, HEAD_SECONDS = 8;
+const SETTLE = 0.12;
 const LOWER_DONE = 2, UPPER_DONE = 3, LIFTED = 4, FACED = 5, DRESSED = 6;
+
+// What it is dressed with, and how each part gets there: in which tick (the ticks built before
+// it), at which second of it, and in whose hand. The hat and the scarf are tossed on during the
+// last look, when both have sat back out of the way of the brim.
+export const PLACING = {
+  pair: { face: [LIFTED, 4, "a"], nose: [LIFTED, 9, "b"], buttons: [FACED, 4, "a"], arms: [FACED, 9, "b"],
+    hat: ["admire", 2.5, "a"], scarf: ["admire", 4.5, "b"] },
+  solo: { face: [FACED, 4, "a"], nose: [FACED, 9, "a"], buttons: [FACED, 14, "a"], arms: [FACED, 19, "a"],
+    hat: ["admire", 2.5, "a"], scarf: ["admire", 4.5, "a"] },
+};
+// Seconds a part is on its way, and a hand before that on its way to pick it up.
+const CARRY_SECONDS = 1.2, PICK_SECONDS = 1.2, BACK_SECONDS = 0.8, GROW_SECONDS = 0.6;
+// The hand on the side one looks at from the front, which puts things on.
+const FRONT_HAND = { a: 0, b: 1 };
 
 const smooth = (u) => u * u * (3 - 2 * u);
 const ramp = (s, from, to) => smooth(Math.max(0, Math.min(1, (s - from) / (to - from))));
@@ -67,6 +87,17 @@ function hats(add, r) {
   }));
 }
 
+// The middle of the meshes of a part, in its own frame.
+function middleOf(part) {
+  const box = new THREE.Box3(), one = new THREE.Box3();
+  for (const mesh of part.children) {
+    mesh.updateMatrix();
+    mesh.geometry.computeBoundingBox();
+    box.union(one.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix));
+  }
+  return box.getCenter(new THREE.Vector3());
+}
+
 function scarves(add, r) {
   return Object.fromEntries(Object.entries(SCARF_COLORS).map(([kind, color]) => {
     const scarf = new THREE.Group();
@@ -96,7 +127,8 @@ function noses(add, r) {
 
 export function buildSnowman(ctx, group) {
   const add = adder(ctx, group);
-  const data = group.userData.snowman = { state: null };
+  // The clocks outlast the model: the house drawn again (a lamp switched) goes on where it was.
+  const data = group.userData.snowman = { state: null, clock: ctx.snowClock ??= { shares: {} } };
   // Trodden snow where it is made.
   add(new THREE.CylinderGeometry(0.34, 0.36, 0.002, 30), SHADE, 0, FLOOR - 0.001, 0);
   const figure = data.figure = new THREE.Group();
@@ -112,14 +144,19 @@ export function buildSnowman(ctx, group) {
     set.scarves = scarves(add, head);
     for (const part of [set.noses, set.hats, set.scarves]) for (const one of Object.values(part)) set.head.add(one);
     // Buttons down the front and two twigs for arms.
-    set.trim = new THREE.Group();
-    for (const up of [0.45, 0, -0.45]) add(ball(base * 0.09, 8), COAL, 0, up * base, Math.sqrt(1 - up * up) * base, set.trim);
+    set.buttons = new THREE.Group();
+    for (const up of [0.45, 0, -0.45]) add(ball(base * 0.09, 8), COAL, 0, up * base, Math.sqrt(1 - up * up) * base, set.buttons);
+    set.arms = new THREE.Group();
     for (const side of [-1, 1]) {
-      // Short and raised: the builders stand on these two sides.
-      const arm = add(new THREE.CylinderGeometry(0.005, 0.007, base * 0.6, 6), TWIG, side * base * 0.98, base * 0.45, 0, set.trim);
+      // Short and raised: the builders are on these two sides.
+      const arm = add(new THREE.CylinderGeometry(0.005, 0.007, base * 0.6, 6), TWIG, side * base * 0.98, base * 0.45, 0, set.arms);
       arm.rotation.z = -side * 0.55;
     }
-    set.base.add(set.trim);
+    set.base.add(set.buttons, set.arms);
+    // The middle of each part as it sits, which it grows about and is carried by.
+    for (const part of [set.face, set.buttons, set.arms, ...[set.noses, set.hats, set.scarves].flatMap(Object.values)]) {
+      part.userData.middle = part === set.arms ? new THREE.Vector3(0, base * 0.45, 0) : middleOf(part);
+    }
   }
   data.sizes = sizes;
   // What is left when the snow is gone: the hat, the scarf and the nose on the ground.
@@ -140,13 +177,13 @@ export function buildSnowman(ctx, group) {
   for (const part of [data.leftHats, data.leftScarves, data.leftNoses]) for (const one of Object.values(part)) data.left.add(one);
   group.add(data.left);
   // Where the hands of the two go; moved with the snow.
-  group.userData.contacts = { a0: [-0.15, 0.2, 0.05], a1: [-0.15, 0.2, -0.05], b0: [0.15, 0.2, -0.05], b1: [0.15, 0.2, 0.05] };
+  group.userData.contacts = data.clock.contacts ??= { a0: [-0.15, 0.2, 0.05], a1: [-0.15, 0.2, -0.05], b0: [0.15, 0.2, -0.05], b1: [0.15, 0.2, 0.05] };
   const residentSeats = [1, -1].map((side) => ({ x: -side * SEAT, y: KNEEL, z: 0, yaw: side * Math.PI / 2 }));
-  animateSnowman(group, [], 0, false);
+  animateSnowman(group, [], 0, false, true);
   return { liveTarget: null, height: 0.42, residentAnchor: residentSeats[0], residentSeats };
 }
 
-const WHOLE = { built: FACED, solo: false, melt: 0, gone: false, hat: "beanie", scarf: "red", nose: "carrot" };
+const WHOLE = { built: DRESSED, done: true, solo: false, melt: 0, gone: false, hat: "beanie", scarf: "red", nose: "carrot" };
 const STEP = /^snow_(warm|base|head|lift|trim|admire)/;
 const PHASES = ["warm", "base", "head", "lift", "trim", "admire"];
 
@@ -164,20 +201,64 @@ function hold(contacts, role, at, r) {
   }
 }
 
+// A share of something on its way to `aim`: never more than so far in one frame, so whatever is
+// counted as done when a tick is broken off grows into place and does not jump there.
+function ease(clock, key, aim, dt) {
+  const was = clock.shares[key];
+  return clock.shares[key] = dt === null || was === undefined ? aim : Math.min(aim, was + dt / GROW_SECONDS);
+}
+
+const hand = new THREE.Vector3(), lift = new THREE.Vector3();
+
+// Put one part where it now is: hidden, in a hand, on its way or in place. `info` is who has it.
+function place(part, share, flight, info, toss) {
+  part.visible = share > 0.001;
+  if (!part.visible) return;
+  const { middle } = part.userData;
+  const size = share * (0.4 + 0.6 * flight);
+  // Scaled about its own middle, not about the middle of the ball.
+  part.scale.setScalar(size);
+  part.position.copy(middle).multiplyScalar(1 - size);
+  const rig = flight < 1 ? info?.group.userData.rig : null;
+  if (!rig) return;
+  handSocket(rig, FRONT_HAND[toss.role]).getWorldPosition(hand);
+  part.parent.worldToLocal(hand).sub(middle);
+  part.position.addScaledVector(hand, toss.high ? (1 - flight) ** 2 : 1 - flight);
+  // A toss goes up and in front, past both heads.
+  if (toss.high) part.position.addScaledVector(lift.set(0, 0.12, 0.3), 2 * flight * (1 - flight));
+}
+
 // `users` have arrived at this snowman; `data.state` is what the server says of it.
-export function animateSnowman(group, users, time, motion) {
+export function animateSnowman(group, users, time, motion, still = false) {
   const data = group.userData.snowman;
+  // The house put together in the middle of a frame leaves what is running as it stands.
+  if (!motion && !still && data.clock.time !== undefined) return;
   const state = data.state ?? WHOLE;
   let phase = null;
+  const roles = {};
   for (const info of users) {
     const name = STEP.exec(info.sharedStep ?? "")?.[1];
-    if (name && (!phase || PHASES.indexOf(name) > PHASES.indexOf(phase))) phase = name;
+    if (!name) continue;
+    roles[/_b$/.test(info.sharedStep) ? "b" : "a"] = info;
+    if (!phase || PHASES.indexOf(name) > PHASES.indexOf(phase)) phase = name;
   }
-  const seconds = stepSeconds(data, phase, time, motion);
-  const s = seconds ?? 30;
-  const kind = state.solo ? "solo" : "pair";
-  const [R, r] = RADII[kind];
   const built = state.built;
+  const kind = state.solo ? "solo" : "pair";
+  // A still picture (reduced motion) has everything of its moment and leaves the clocks alone.
+  const clock = motion ? data.clock : { kind, shares: {} };
+  if (motion) {
+    // The builders drawn again are not at it for a frame; what they were at has not ended by that.
+    if (phase) Object.assign(clock, { phase, roles, seen: time });
+    else if (time - clock.seen <= 0.5) phase = Object.assign(roles, clock.roles) && clock.phase;
+    // Another snowman, or one not looked at for a while, starts over.
+    if (clock.kind !== kind || !(time - clock.time <= 1)) Object.assign(clock, { kind, shares: {}, step: null });
+  }
+  // Each tick has its own clock: two of the same kind of work follow one another.
+  const seconds = stepSeconds(clock, phase && `${phase}:${built}`, time, motion);
+  const s = seconds ?? 60;
+  const dt = motion && clock.time !== undefined ? Math.max(0, Math.min(0.1, time - clock.time)) : null;
+  clock.time = time;
+  const [R, r] = RADII[kind];
   data.figure.visible = !state.gone;
   data.left.visible = Boolean(state.gone);
   for (const [part, chosen] of [[data.leftHats, state.hat], [data.leftScarves, state.scarf], [data.leftNoses, state.nose]]) {
@@ -191,45 +272,70 @@ export function animateSnowman(group, users, time, motion) {
   data.figure.scale.setScalar(size);
   data.figure.position.y = FLOOR * (1 - size);
 
-  // The balls swell to their new size rather than jump to it.
-  const aim = grown(built);
-  data.size = !motion || data.size === undefined || data.kind !== kind ? aim
-    : data.size + Math.max(-0.004, Math.min(0.004, aim - data.size));
-  data.kind = kind;
-  const lower = R * data.size;
-  // The second ball is packed on top of the first, and grows there.
-  const made = state.solo ? Math.min(2, Math.max(0, built - UPPER_DONE)) / 2
-    : built >= UPPER_DONE ? 1 : phase === "head" ? ramp(s, 0, 8) : 0;
-  const headGrown = built >= LIFTED && !state.solo ? 1 : 0.75 + 0.25 * made;
-  const upper = r * headGrown;
-  set.base.scale.setScalar(data.size);
-  set.head.scale.setScalar(headGrown);
-  set.head.visible = built >= UPPER_DONE || (phase === "head" && built >= LOWER_DONE);
+  const swell = ease(clock, "base", Math.min(LOWER_DONE, built), dt);
+  const lower = R * grown(swell);
+  // The second ball is heaped up on top of the first: a flat patch of snow that rounds.
+  const heaping = phase === "head" ? ramp(s, 0, HEAD_SECONDS) : 0;
+  const made = ease(clock, "head", state.solo ? Math.min(2, Math.max(0, built - UPPER_DONE) + heaping) / 2
+    : built >= UPPER_DONE ? 1 : built >= LOWER_DONE ? heaping : 0, dt);
+  const wide = 0.75 + 0.25 * made, tall = 0.15 + 0.85 * made;
+  const upper = r * wide;
+  set.base.scale.setScalar(lower / R);
+  set.head.scale.set(wide, tall, wide);
+  set.head.visible = made > 0.001;
 
   // Until it is lifted and pressed into place it only rests on the top of the lower one.
-  const home = seated(lower, upper), rest = home + LOOSE;
+  const home = seated(lower, r), rest = home + LOOSE, bed = FLOOR + lower * 1.86;
   let headY = state.solo || built >= LIFTED ? home : rest;
   if (phase === "lift" && !state.solo) headY = rest + RAISE * ramp(s, ...UP) - (LOOSE + RAISE) * ramp(s, ...DOWN);
+  // Broken off while held up, it is set down and not dropped there.
+  const down = dt === null || clock.shares.height === undefined ? headY
+    : clock.shares.height + Math.max(-SETTLE * dt, Math.min(SETTLE * dt, headY - clock.shares.height));
+  headY = clock.shares.height = down;
+  // It comes up out of the lower ball as it rounds.
+  headY = bed + (headY - bed) * made;
   const rocking = phase === "base" && motion ? Math.sin(time * ROCK_PACE) * ROCK : 0;
   set.base.position.set(rocking, FLOOR + lower, 0);
   set.base.rotation.set(0, 0, -rocking / lower);
   set.head.position.set(0, headY, 0);
+  data.figure.updateWorldMatrix(true, true);
 
-  // Its face goes on while their hands are still on it; the hat and the scarf only once both sit
-  // back to look, out of the way of the brim.
-  const faced = built >= FACED || (phase === "trim" && s > PUT_ON && built >= LIFTED);
-  const dressed = built >= DRESSED;
-  for (const [part, chosen] of [[set.hats, state.hat], [set.scarves, state.scarf]]) {
-    for (const [name, one] of Object.entries(part)) one.visible = dressed && name === chosen;
+  const parts = { face: set.face, nose: set.noses[state.nose], buttons: set.buttons, arms: set.arms,
+    hat: set.hats[state.hat], scarf: set.scarves[state.scarf] };
+  for (const one of [set.noses, set.hats, set.scarves].flatMap(Object.values)) one.visible = false;
+  let placing = null;
+  for (const [name, [tick, at, role]] of Object.entries(PLACING[kind])) {
+    const toss = tick === "admire";
+    const now = toss ? phase === "admire" : phase === "trim" && built === tick;
+    const there = toss ? built >= DRESSED && state.done && !now : built > tick;
+    const flight = now ? ramp(s, at - CARRY_SECONDS, at) : 1;
+    const share = ease(clock, name, there || (now && s >= at - CARRY_SECONDS) ? 1 : 0, dt);
+    place(parts[name], share, flight, roles[role], { role, high: toss });
+    if (now && !toss && s >= at - CARRY_SECONDS - PICK_SECONDS && s < at + BACK_SECONDS) placing = { role, at, part: parts[name] };
   }
-  for (const [name, one] of Object.entries(set.noses)) one.visible = faced && name === state.nose;
-  set.face.visible = set.trim.visible = faced;
 
   if (!["base", "head", "lift", "trim"].includes(phase)) return;
   const { contacts } = group.userData;
   const low = phase === "base";
   for (const role of ["a", "b"]) {
+    // Hands close on the patch about where the finished ball will be.
     hold(contacts, role, (low ? set.base : set.head).position, low ? lower : upper);
-    if (size !== 1) for (const hand of [0, 1]) for (let i = 0; i < 3; i++) contacts[`${role}${hand}`][i] *= size;
+  }
+  if (placing) reachFor(group, contacts[`${placing.role}${FRONT_HAND[placing.role]}`], placing, s);
+  if (size !== 1) for (const point of Object.values(contacts)) for (let i = 0; i < 3; i++) point[i] *= size;
+}
+
+// One hand leaves the snow, picks the part up from beside the knees and brings it to where it goes.
+function reachFor(group, point, { role, at, part }, s) {
+  const way = role === "a" ? -1 : 1;
+  const pick = [way * (SEAT - 0.08), 0.18, 0.12];
+  part.parent.localToWorld(lift.copy(part.userData.middle));
+  const spot = group.worldToLocal(lift).toArray();
+  const start = at - CARRY_SECONDS - PICK_SECONDS;
+  const down = ramp(s, start, at - CARRY_SECONDS), over = ramp(s, at - CARRY_SECONDS, at), back = ramp(s, at, at + BACK_SECONDS);
+  for (let i = 0; i < 3; i++) {
+    const held = point[i];
+    const carried = held + (pick[i] - held) * down * (1 - over) + (spot[i] - held) * over;
+    point[i] = carried + (held - carried) * back;
   }
 }
