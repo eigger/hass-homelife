@@ -581,7 +581,7 @@ class RoomRuntime(
         self._watch_visitor(plans, now)
         self._watch_nest(plans, now)
         self.conversations.tick(
-            self.apartment, self.events, plans, turn.urgent, now, turn.offered
+            self.apartment, self.events, plans, self._urgent, now, turn.offered
         )
         self._update_requests(now)
         if self.diagnostics_enabled:
@@ -757,11 +757,8 @@ class RoomRuntime(
         self._advance_events(now)
         self.conversations.clean(self.apartment, now)
         if self.conversations.active:
-            turn = ConversationTurn()
-            plans = self._evaluate_residents(
-                now, self._lit_rooms(), update_plan=False, conversation_turn=turn
-            )
-            if not self.conversations.valid(plans, turn.urgent, now):
+            plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+            if not self.conversations.valid(plans, self._urgent, now):
                 self.conversations.active = None
         self.store.async_delay_save(self._storage_data, 1)
         self._schedule_and_publish(now)

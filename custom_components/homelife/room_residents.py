@@ -849,6 +849,7 @@ class ResidentsMixin:
         conversation_turn=None,
         event_tick: bool = False,
         decisions=None,
+        lit_rooms: set[str] | None = None,
     ) -> list[dict]:
         """Advance social ties, needs, activity plans, seasons and memories to now."""
         if self.newsletters.observe(now) and schedule_save:
@@ -890,11 +891,11 @@ class ResidentsMixin:
         self._forget_departed()
         self._prune_event_props(now)
         if conversation_turn is None and not event_tick:
-            plans = self._plan_residents(now)
+            plans = self._plan_residents(now, lit_rooms)
         else:
             plans = self._evaluate_residents(
                 now,
-                self._lit_rooms(),
+                self._lit_rooms() if lit_rooms is None else lit_rooms,
                 update_plan=True,
                 conversation_turn=conversation_turn,
                 event_tick=event_tick,

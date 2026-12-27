@@ -206,6 +206,7 @@ PLAN-01부터는 PR마다 CI를 기다리므로 먼저 한다.
 - **로컬 테스트** — `test_choice_tick.py`, `test_lights_out.py`, `test_notices.py`, `test_requests.py`, `test_conversations.py`, `test_world_events.py`, `test_editing.py`, `test_choice_engine_matrix.py`
 - **끝** — 허용한 차이는 읽기가 계획과 다르던 경우뿐이며, PR에 목록이 있다.
 - **나눌 때** — `a`: `snapshot()`과 재결정 표, `b`: 나머지 읽기와 `update_plan` 삭제
+- **b에서 주의** — [설계의 재결정 표](RESIDENT-PLANNER-DESIGN.md#plan-02--계획과-읽기-분리)를 먼저 읽는다. `_evaluate_residents(update_plan=False)`를 직접 부르는 테스트(약 100곳)는 저장된 계획으로 바꾸면 대량으로 실패한다. runtime을 깊은 복사해 복사본에서 계획하는 테스트 도우미를 쓴다(`room_snapshot.EVENTS` 항목은 `is`로 비교하므로 같은 객체를 유지). `late_read`·`plan_read`를 `update_plan`으로 세는 `choice_engine.py`, `test_choice_refuge_matrix.py`, 조합 검사의 결함 주입 테스트는 다시 써야 한다. 같은 now에 두 번 계획하면 결과가 다를 수 있으니(외출, 빌린 책, 피난 직후) 발행당 계획 횟수를 늘리지 않는다.
 
 ### PLAN-03 · 입력, 자리, 기록, 표시 분리
 

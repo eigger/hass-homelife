@@ -276,7 +276,7 @@ def test_available_interest_only(hass, listener):
     assert chosen.cause == ("visit" if listener == "luna" else "work/w")
     plan = next(p for p in plans if p["id"] == listener)
     assert plan["activity"] == ("window" if listener == "luna" else "admire")
-    state.tick(h, runtime.events, plans, turn.urgent, now, turn.offered)
+    state.tick(h, runtime.events, plans, runtime._urgent, now, turn.offered)
     assert [d.pending for d in state.history] == [
         listener == "mori",
         listener == "luna",
