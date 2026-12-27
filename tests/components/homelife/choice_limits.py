@@ -34,8 +34,9 @@ LIMITS = {
     # The comfortable home without one of its furniture (choice_metrics.DROPS);
     # the keys are "furniture:resident".
     # Three runs say little of one resident: any change moves these by ten points or
-    # so, up or down. Over eight runs the nine of them averaged 55 before CHOICE-04
-    # and 54 after it, which is what to compare.
+    # so, up or down. Three sets of eight runs averaged 54.7, 54.6 and 52.1 over the
+    # nine before CHOICE-04 and 54.0, 57.0 and 56.2 after it: the rug for anna and
+    # the sofa for mori are likely a little worse for good.
     "dropped": {
         "taken_by_one": {
             "computer:anna": 56,

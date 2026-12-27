@@ -3153,7 +3153,8 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
             """The rooms where a friend was resting before this tick.
 
             Nobody linked to a real person draws anybody: a dated choice of a room
-            would say that they were at home (see family.py).
+            would say that they were at home (see family.py). Nor does whoever was
+            linked until just now, of whom nothing done is known any more.
             """
             return frozenset(
                 turns[who].key[1]
@@ -3161,6 +3162,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 if who != res.id
                 and who in turns
                 and who not in self.family_links
+                and who in self._done
                 and turns[who].activity in QUIET
                 and connected(res, friend)
             )

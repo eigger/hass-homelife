@@ -498,3 +498,62 @@ def test_no_pet_lies_down_on_a_rug_played_on(hass):
             and views["b"]["furniture_id"] == played
         ), n
     assert seen
+
+
+def test_nobody_draws_right_after_their_link_ends(hass):
+    """What they did while it held is known to nobody any more."""
+    now = _at(14)
+    a, b = _person("a", energy=90), _person("b", energy=90)
+    a.affinity["b"] = b.affinity["a"] = 9000
+    runtime = _home(hass, [a, b], HOUSE, now - TICK)
+    runtime._lit_rooms = lambda: set(HOUSE)
+    runtime._advance_world(now - TICK)
+    turns = runtime._activity_turns
+    turns["b"] = replace(turns["b"], key=("read", "study", *turns["b"].key[2:]))
+    runtime._forget_dated("b")
+    runtime._advance_world(now)
+    assert runtime._starts["a"].company == set()
+
+
+def test_all_of_a_resident_reaches_the_score(hass):
+    """The traits, habits, friends and day of a real plan, not just of a test's."""
+    now = _at(14)
+    a, b = _person("a", energy=90), _person("b", energy=90)
+    a.traits = dict.fromkeys(a.traits, 0.5) | {"sociability": 1.0, "activity": 0.2}
+    a.habits = {"sit": 100, "read": 50}
+    runtime = _home(hass, [a, b], HOUSE, now)
+    start = replace(
+        runtime._choice_start(a, int(now // TICK), None, False, frozenset, False),
+        company=frozenset({"home"}),
+    )
+    home = choice.Home(
+        rooms=frozenset(HOUSE),
+        spots=(
+            choice.Spot("sofa", "sofa", "home"),
+            choice.Spot("rug", "rug", "home"),
+            choice.Spot("desk", "desk", "study"),
+        ),
+        readable=frozenset(HOUSE),
+    )
+    seen = {}
+    for day in range(12):
+        pick = runtime._pick(
+            a,
+            replace(start, tick=start.tick + day * 86400 // TICK),
+            home,
+            now + day * 86400,
+            own_bed=None,
+            fun_only=False,
+            expected=False,
+            seed=0,
+        )
+        for one in pick.top:
+            seen.setdefault(one.candidate.activity, []).append(one)
+    who = choice.Chooser("a", a.kind, "home", traits=a.traits, habits=a.habits)
+    for name, habit in (("sit", 1.2), ("read", 1.1), ("play", 1.0)):
+        for one in seen[name]:
+            assert one.taste == choice._taste(who, name)
+            assert one.habit == pytest.approx(habit)
+            assert one.company == (1.25 if one.candidate.room_id == "home" else 1)
+    # The day moves on, and what they fancy with it.
+    assert {one.interest for one in seen["sit"]} == {1.0, 1.3}

@@ -400,6 +400,46 @@ def test_an_undated_chore_is_not_saved_between_dated_ones(hass, monkeypatch):
     ]
 
 
+def test_a_link_that_ended_leaves_no_order_behind(hass, monkeypatch):
+    """What is dated anew goes where its new time belongs, not where it was done."""
+    runtime, clock = _lived(hass, monkeypatch, "b")
+    day, slot = _local_day(NOON), int(clock["now"] // TICK)
+    runtime._chore_log.done = {
+        "dishes": [(day, slot - 90, "b"), (day, slot - 60, "a"), (day, slot - 30, "b")]
+    }
+    WAYS["unlinked"](runtime)
+    rows = runtime._storage_data()["chores"]["done"]["dishes"]
+    assert [at // TICK for _, at in rows] == [slot - 90, slot - 30, slot - 1]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["x", None, -1, 1.5, True, 10**20, [], float("nan"), float("inf")],
+)
+def test_a_broken_habit_is_left_out_alone(hass, bad):
+    def change(saved):
+        [row] = saved["apartment"]["residents"]
+        row["habits"] = {"sit": bad, "coffee": bad, "read": 7}
+        row["habit_progress"] = {"sit": "x", "read": 3.5}
+
+    runtime = _house(hass)
+    after = _again(hass, runtime, NOON, change)
+    member = after.apartment.residents["a"]
+    assert member.habits == {"read": 7}
+    assert member.habit_progress == {"read": 3.5}
+    for n in range(40):
+        after._advance_world(NOON + n * TICK)
+
+
+@pytest.mark.parametrize("raw", [None, [], "x", 3])
+def test_broken_habits_start_as_none(hass, raw):
+    def change(saved):
+        saved["apartment"]["residents"][0].update(habits=raw, habit_progress=raw)
+
+    after = _again(hass, _house(hass), NOON, change)
+    assert after.apartment.residents["a"].habits == {}
+
+
 def test_a_real_day_out_leaves_no_time_behind(hass, monkeypatch):
     """Out and home again, with a chore waiting for the return, and a restart."""
     runtime, clock = _lived(hass, monkeypatch)

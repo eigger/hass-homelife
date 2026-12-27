@@ -1,7 +1,8 @@
 """What ``main`` already gets wrong in the homes of ``choice_engine`` (CHOICE-02).
 
 Measured on c129632, with limits tightened in CHOICE-02-A to D and CHOICE-04.
-An unlisted case is faultless. Lower or remove limits, never raise them.
+An unlisted case is faultless. Lower or remove limits. One is raised only when the cause
+of every new fault is known and harmless and the sum of that fault falls.
 
 CHOICE-04 measured the table anew: short sleeps fell from 98 to 6 in all and wakings in
 another room from 156 to 149. Five cases have one more of the latter (or of a sleeper
