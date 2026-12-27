@@ -95,9 +95,7 @@ def test_remote_turn_holds_bathroom_for_following_steps(hass):
     }
 
     def both(now):
-        return runtime._evaluate_residents(now, {"bath", "bedroom"}, update_plan=True)[
-            0
-        ]
+        return runtime._evaluate_residents(now, {"bath", "bedroom"})[0]
 
     for tick in range(TOILET_PERIOD):
         now = start + tick * TICK
@@ -132,9 +130,7 @@ def test_removed_toilet_does_not_send_hands_to_another_room(hass):
     }
 
     def both(now):
-        return runtime._evaluate_residents(now, {"bath", "bedroom"}, update_plan=True)[
-            0
-        ]
+        return runtime._evaluate_residents(now, {"bath", "bedroom"})[0]
 
     for tick in range(TOILET_PERIOD):
         now = start + tick * TICK
@@ -213,9 +209,7 @@ def test_no_basin_in_toilet_room_does_not_cause_remote_detour(hass):
     }
 
     def both(now):
-        return runtime._evaluate_residents(now, {"bath", "bedroom"}, update_plan=True)[
-            0
-        ]
+        return runtime._evaluate_residents(now, {"bath", "bedroom"})[0]
 
     for tick in range(TOILET_PERIOD):
         now = start + tick * TICK

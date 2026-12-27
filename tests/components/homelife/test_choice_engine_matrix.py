@@ -115,15 +115,14 @@ def test_a_read_that_differs_from_its_plan_is_caught(hass, monkeypatch):
     assert not result.plan_read
     from custom_components.homelife.room_snapshot import SnapshotMixin
 
-    evaluate = SnapshotMixin._evaluate_all
+    read = SnapshotMixin._read_plan
 
-    def forgetful(self, now, lit, *, update_plan, **kwargs):
-        views = evaluate(self, now, lit, update_plan=update_plan, **kwargs)
-        if not update_plan:
-            views[0]["activity"] = "something else"
+    def forgetful(self, now):
+        views = read(self, now)
+        views[0]["activity"] = "something else"
         return views
 
-    monkeypatch.setattr(SnapshotMixin, "_evaluate_all", forgetful)
+    monkeypatch.setattr(SnapshotMixin, "_read_plan", forgetful)
     _, found = _found(hass, monkeypatch, CHORE_HOME)
     assert "plan_read" in found
 

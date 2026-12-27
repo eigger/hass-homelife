@@ -663,9 +663,7 @@ class RequestsMixin:
         env = self.perceive(now)
         infos = {
             item["id"]: item
-            for item in self._evaluate_residents(
-                now, self._lit_rooms(), update_plan=False
-            )
+            for item in self._planned(now)
             # Nothing is asked by somebody a real departure is taking out.
             if not (
                 (family := self.apartment.residents[item["id"]].family) and family.away

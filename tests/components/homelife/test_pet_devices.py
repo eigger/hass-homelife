@@ -26,7 +26,7 @@ from custom_components.homelife.pet_devices import (
 )
 from custom_components.homelife.world_events import WorldEvents
 
-from .helpers import _set_state
+from .helpers import _set_state, preview
 from .test_memo_board import views
 
 # A time outside the pretend feeding hours (8 and 18).
@@ -520,7 +520,7 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
     pet(runtime, "Mochi")
     item, (timed, food) = await timed_feeder(hass, runtime, FED, FOOD)
     box, status = await litter(hass, runtime)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     calls = []
     original = ServiceRegistry.async_call
 

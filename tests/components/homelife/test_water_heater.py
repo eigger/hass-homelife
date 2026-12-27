@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.homelife import water_heater
 from custom_components.homelife.water_heater import STALE_SECONDS, bath_roll, status
 
+from .helpers import evaluate
 from .test_pet_devices import add, clock, later, now, pet, rest  # noqa: F401
 
 HEATER = "water_heater.example"
@@ -50,9 +51,7 @@ def read(hass, unit="°C"):
 def plans(runtime, update=False):
     return {
         plan["id"]: (plan["activity"], plan["furniture_id"])
-        for plan in runtime._evaluate_residents(
-            now(), runtime._lit_rooms(), update_plan=update
-        )
+        for plan in evaluate(runtime, now(), runtime._lit_rooms(), plan=update)
     }
 
 

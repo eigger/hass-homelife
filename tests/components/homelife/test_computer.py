@@ -9,6 +9,8 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.room import RoomRuntime
 
+from .helpers import preview
+
 DAY = 86400 + 55 * 13  # 00:11 UTC, afternoon only under the fixture time zone.
 
 
@@ -42,10 +44,7 @@ def _person(resident_id, kind="person_casual", personality="calm"):
 
 
 def _evaluate(runtime, now):
-    return {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now, {"home"}, update_plan=False)
-    }
+    return {item["id"]: item for item in preview(runtime, now, {"home"})}
 
 
 def _computer_times(runtime, who="a", count=3):
@@ -163,7 +162,7 @@ def test_using_a_computer_calls_no_services(hass):
     hass.bus.async_listen("call_service", calls.append)
     times = _computer_times(runtime)
     assert times
-    runtime._evaluate_residents(times[0], {"home"}, update_plan=True)
+    runtime._evaluate_residents(times[0], {"home"})
     assert calls == []
 
 
@@ -189,11 +188,8 @@ def test_desk_fallback_reading_in_the_dark_gets_dark_coping(hass):
             break
     else:
         raise AssertionError("no time with a computer user and a desk reader")
-    runtime._evaluate_residents(now, {"home"}, update_plan=True)
-    dark = {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now + 55, set(), update_plan=True)
-    }
+    runtime._evaluate_residents(now, {"home"})
+    dark = {item["id"]: item for item in runtime._evaluate_residents(now + 55, set())}
     assert dark["a"]["activity"] == "computer"
     assert dark["b"]["coping"] == {"axis": "dark", "kind": "dark_switch"}
     assert dark["b"]["activity"] == "rest"
@@ -203,9 +199,7 @@ def test_calm_resident_still_uses_the_computer_in_a_room_with_a_desk(hass):
     """A computer is more than a reading corner: calm residents do not only read."""
     runtime = _runtime(hass, [_person("a")], ("desk", "computer"))
     activities = {
-        runtime._evaluate_residents(DAY + 55 * step, {"home"}, update_plan=True)[0][
-            "activity"
-        ]
+        runtime._evaluate_residents(DAY + 55 * step, {"home"})[0]["activity"]
         for step in range(600)
     }
     assert "computer" in activities

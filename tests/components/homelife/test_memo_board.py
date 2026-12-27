@@ -32,7 +32,7 @@ from custom_components.homelife.plants import CHECK
 from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.routine import next_routine_wake
 
-from .helpers import _advance, _set_state
+from .helpers import _advance, _set_state, preview
 from .test_air_quality import (
     CO2,
     CO2_B,
@@ -331,7 +331,7 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
     runtime.diagnostics_enabled = True
     person(runtime)
     await linked(hass, runtime, 41)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     original = ServiceRegistry.async_call
     calls = []
 

@@ -5,6 +5,7 @@ import pytest
 from custom_components.homelife import room_snapshot, routine
 
 from .choice_engine import _place
+from .helpers import evaluate, preview
 from .test_pet_bed import TICK, _at, _home, _person
 
 
@@ -32,8 +33,8 @@ def test_errand_without_a_visit(hass, monkeypatch, kind, expected):
     seen = []
     for step in range(12):
         now = start + step * TICK
-        [view] = runtime._evaluate_residents(now, set(rooms), update_plan=True)
-        [read] = runtime._evaluate_residents(now + 30, set(rooms), update_plan=False)
+        [view] = runtime._evaluate_residents(now, set(rooms))
+        [read] = preview(runtime, now + 30, set(rooms))
         assert _place(read) == _place(view)
         if not seen and view["activity"] != expected[0]:
             continue
@@ -54,7 +55,7 @@ def _brew(hass, monkeypatch):
     monkeypatch.setattr(room_snapshot, "resident_room", lambda *args: "home")
     for step in range(40):
         now = start + step * TICK
-        [view] = runtime._evaluate_residents(now, set(rooms), update_plan=True)
+        [view] = runtime._evaluate_residents(now, set(rooms))
         if view["coffee_stage"] == "brew":
             return runtime, now
     raise AssertionError("no coffee")
@@ -65,11 +66,9 @@ def test_sip_stays_in_the_brew_room_for_one_tick(hass, monkeypatch):
     monkeypatch.setattr(room_snapshot, "resident_room", lambda *args: "away")
     rooms = {"home", "away"}
     for plan, seconds in [(False, 0), (True, 0), (False, 30), (True, 30)]:
-        [view] = runtime._evaluate_residents(
-            now + TICK + seconds, rooms, update_plan=plan
-        )
+        [view] = evaluate(runtime, now + TICK + seconds, rooms, plan=plan)
         assert (view["current_room_id"], view["coffee_stage"]) == ("home", "sip")
-    [after] = runtime._evaluate_residents(now + 2 * TICK, rooms, update_plan=True)
+    [after] = runtime._evaluate_residents(now + 2 * TICK, rooms)
     assert after["coffee_stage"] is None
 
 
@@ -82,7 +81,7 @@ def test_no_sip_after_a_gap_or_a_replaced_machine(hass, monkeypatch, removed):
         runtime.apartment.furniture[item.id] = item
     at = now + TICK * (1 if removed else 3)
     for plan in (False, True, False):
-        [view] = runtime._evaluate_residents(at, {"home", "away"}, update_plan=plan)
+        [view] = evaluate(runtime, at, {"home", "away"}, plan=plan)
         assert view["coffee_stage"] is None
 
 
@@ -95,10 +94,10 @@ def test_mixed_rooms_ignore_furniture_insertion_order(hass, monkeypatch):
     }
     now = _at(12)
     runtime = _home(hass, [_person("a", energy=80)], rooms, now)
-    [preview] = runtime._evaluate_residents(now, set(rooms), update_plan=False)
+    [previewed] = preview(runtime, now, set(rooms))
     runtime.apartment.furniture = dict(reversed(runtime.apartment.furniture.items()))
-    [plan] = runtime._evaluate_residents(now, set(rooms), update_plan=True)
-    assert _place(preview) == _place(plan) == ("bath", "bathe", "bath_bathtub0")
+    [plan] = runtime._evaluate_residents(now, set(rooms))
+    assert _place(previewed) == _place(plan) == ("bath", "bathe", "bath_bathtub0")
 
 
 @pytest.mark.parametrize("hour", [12, 18])
@@ -107,13 +106,11 @@ def test_finish_the_bath_before_another_errand(hass, monkeypatch, hour):
     rooms = {"home": ("sofa",), "away": ("bathtub", "pet_bowl", "chair")}
     now = _at(hour) - TICK if hour == 18 else _at(hour)
     runtime = _home(hass, [_person("a", energy=80)], rooms, now)
-    [first] = runtime._evaluate_residents(now, set(rooms), update_plan=True)
+    [first] = runtime._evaluate_residents(now, set(rooms))
     assert first["activity"] == "bathe"
     runtime.apartment.set_bowl_level("away_pet_bowl1", 0)
     for commit, delay in ((False, 0), (True, 0), (False, 30), (True, 30)):
-        [view] = runtime._evaluate_residents(
-            now + TICK + delay, set(rooms), update_plan=commit
-        )
+        [view] = evaluate(runtime, now + TICK + delay, set(rooms), plan=commit)
         assert _place(view) == _place(first)
 
 
@@ -127,7 +124,7 @@ def test_second_tick_stays_with_the_first_bather(hass, monkeypatch, kind):
     runtime = _home(hass, [a, b], rooms, now)
 
     def look(at, plan):
-        views = runtime._evaluate_residents(at, set(rooms), update_plan=plan)
+        views = evaluate(runtime, at, set(rooms), plan=plan)
         return {v["id"]: (_place(v), v["shower_step"]) for v in views}
 
     first = look(now, True)

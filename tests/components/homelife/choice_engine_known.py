@@ -78,6 +78,5 @@ KNOWN = {
     "cold/living/utility/many/day": {"woken_away": 3},
     "hot/all/bedroom/pets/night": {"short_sleep": 1},
     "hot/all/bedroom/many/day": {"cut_short": 1},
-    "humid/all/utility/many/day": {"late_read": 1},
     "humid/turning/bedroom/many/day": {"woken_away": 3, "short_sleep": 1},
 }

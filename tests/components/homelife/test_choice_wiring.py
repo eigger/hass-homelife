@@ -14,6 +14,7 @@ from custom_components.homelife.room_snapshot import _Seats
 from custom_components.homelife.world_events import Scene
 
 from .choice_engine import _place
+from .helpers import preview
 from .test_coping import RUNNER
 from .test_pet_bed import TICK, _at, _home, _person
 
@@ -35,7 +36,7 @@ def _live(runtime, lit, start, ticks, *, before=None):
         if before:
             before(n, now)
         planned = {v["id"]: v for v in runtime._advance_world(now)}
-        read = runtime._evaluate_residents(now + 20, set(lit), update_plan=False)
+        read = runtime._read_plan(now + 20)
         assert {w: _place(v) for w, v in planned.items()} == {
             v["id"]: _place(v) for v in read
         }, n
@@ -297,7 +298,7 @@ def test_a_room_taken_away_during_the_tick(hass, kind, energy):
             if item.room_id != "b"
         }
         del runtime.apartment.spaces["b"]
-        [read] = runtime._evaluate_residents(now + 5, {"home"}, update_plan=False)
+        [read] = preview(runtime, now + 5, {"home"})
         [view] = runtime._advance_world(now + 10)
         assert read["current_room_id"] == view["current_room_id"] == "home"
 
@@ -378,7 +379,7 @@ def test_a_read_keeps_nothing_and_the_gone_are_forgotten(hass):
     runtime = _home(hass, [_person("a"), _person("b")], HOUSE, _at(12))
     runtime._lit_rooms = lambda: set(HOUSE)
     kept = ("_choices", "_done", "_starts", "_lain")
-    runtime._evaluate_residents(_at(12), set(HOUSE), update_plan=False)
+    preview(runtime, _at(12), set(HOUSE))
     assert not any(getattr(runtime, name) for name in kept)
     runtime._advance_world(_at(12))
     assert set(runtime._starts) == {"a", "b"}
@@ -424,9 +425,10 @@ def test_a_chosen_nap_is_over_at_an_alert(hass, monkeypatch):
     runtime, member, now = _napping(hass, monkeypatch)
     runtime.notice_state["hazards"]["binary_sensor.smoke"] = {"room_id": "home"}
     tick = int(now // TICK) + 1
-    assert not runtime._choice_start(member, tick, None, True, frozenset, False).napping
+    assert not runtime._choice_start(member, tick, None, True, frozenset).napping
     runtime.notice_state["hazards"].clear()
-    assert runtime._choice_start(member, tick, None, True, frozenset, False).napping
+    runtime._starts.clear()  # a plan keeps what a tick began with
+    assert runtime._choice_start(member, tick, None, True, frozenset).napping
 
 
 def test_since_when_somebody_lies_is_never_ahead_of_the_clock(hass):
@@ -526,7 +528,7 @@ def test_all_of_a_resident_reaches_the_score(hass):
     a.habits = {"sit": 100, "read": 50}
     runtime = _home(hass, [a, b], HOUSE, now)
     start = replace(
-        runtime._choice_start(a, int(now // TICK), None, False, frozenset, False),
+        runtime._choice_start(a, int(now // TICK), None, False, frozenset),
         company=frozenset({"home"}),
     )
     home = choice.Home(

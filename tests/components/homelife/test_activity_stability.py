@@ -165,9 +165,7 @@ def test_a_choice_is_kept_until_something_urgent(hass, monkeypatch):
 
     def plan(t):
         decisions = {}
-        [view] = runtime._evaluate_residents(
-            t, lit, update_plan=True, decisions=decisions
-        )
+        [view] = runtime._evaluate_residents(t, lit, decisions=decisions)
         return view["furniture_id"], [c["reason"] for c in decisions["a"].checks]
 
     assert plan(boundary - 5)[0] == "a"

@@ -14,6 +14,7 @@ from custom_components.homelife.room import RoomRuntime
 from . import choice_metrics
 from .choice_engine import _place
 from .day_sim import RESIDENTS, run_day
+from .helpers import preview
 from .test_choice_wiring import HOUSE
 from .test_pet_bed import TICK, _home, _person
 
@@ -71,7 +72,7 @@ def test_reading_goes_on_after_a_restart(hass, off):
     [view] = after._advance_world(NOON + off)
     assert _place(view) == _place(before)
     assert after._choices["a"].started == held.started
-    [read] = after._evaluate_residents(NOON + off, set(HOUSE), update_plan=False)
+    [read] = preview(after, NOON + off, set(HOUSE))
     assert _place(read) == _place(view)
 
 
@@ -266,17 +267,17 @@ def test_a_finished_chore_is_saved_at_once(hass, monkeypatch):
     runtime._advance_world(NOON)
     runtime._world_dirty = False
     monkeypatch.setattr(ChoreLog, "commit", lambda *args: set())
-    runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
+    runtime._evaluate_residents(NOON + TICK, set(HOUSE))
     assert not runtime._world_dirty
     monkeypatch.setattr(ChoreLog, "commit", lambda *args: {"a"})
-    runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=False)
+    preview(runtime, NOON + TICK, set(HOUSE))
     assert not runtime._world_dirty
-    runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
+    runtime._evaluate_residents(NOON + TICK, set(HOUSE))
     assert runtime._world_dirty
     # The time of the save itself would tell when somebody linked did it.
     runtime._world_dirty = False
     runtime.family_links["a"] = "person.anna"
-    runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
+    runtime._evaluate_residents(NOON + TICK, set(HOUSE))
     assert not runtime._world_dirty
 
 

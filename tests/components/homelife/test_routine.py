@@ -5,6 +5,8 @@ from custom_components.homelife.apartment import Apartment, ResidentMember
 from custom_components.homelife.room_perception import Reading
 from custom_components.homelife.routine import STEP, advance_needs, choose_activity
 
+from .helpers import preview
+
 
 def test_sleep_and_meals_come_before_leisure():
     assert choose_activity(5, 5, 5, 10) == "sleep"
@@ -633,8 +635,7 @@ def test_people_sleep_on_furniture_and_keep_daytime_routines(hass, monkeypatch):
     person.planned_activity = None
     runtime.apartment.openings = {}
     sofa_room_activities = {
-        runtime._evaluate_residents(now, set(), update_plan=False)[0]["activity"]
-        for now in range(43200, 44300, 55)
+        preview(runtime, now, set())[0]["activity"] for now in range(43200, 44300, 55)
     }
     assert "sit" in sofa_room_activities
 
@@ -785,7 +786,7 @@ def test_friends_share_breaks_and_use_free_furniture(hass):
     }
     runtime.apartment.openings = {}
     for slot in (786, 787, 788):
-        members = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
+        members = preview(runtime, slot * 55, {"home"})
         assert [(item["activity"], item["furniture_id"]) for item in members] == [
             ("read", "desk"),
             ("play", "rug"),
@@ -833,7 +834,7 @@ def test_empty_room_and_single_object_breaks(hass):
     for member in runtime.apartment.residents.values():
         member.energy = 70
     for slot in range(start, start + 24):
-        person, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=True)
+        person, pet = runtime._evaluate_residents(slot * 55, {"home"})
         activities.add(person["activity"])
         pet_activities.add(pet["idle_step"] or pet["activity"])
         if person["activity"] == "water_plant":
@@ -846,7 +847,7 @@ def test_empty_room_and_single_object_breaks(hass):
     for energy in (80, 100):
         runtime.apartment.residents["b"].energy = energy
         for slot in range(start, start + 24):
-            _, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
+            _, pet = preview(runtime, slot * 55, {"home"})
             shown = pet["idle_step"] or pet["activity"]
             assert shown in {"play", "groom", *IDLE_PET}
 
@@ -866,9 +867,7 @@ def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):
         "a": ResidentMember("a", "A", "person_casual", "home", affinity={"b": 4000}),
         "b": ResidentMember("b", "B", "cat", "home", energy=10, affinity={"a": 4000}),
     }
-    viewer, sleeper = runtime._evaluate_residents(
-        _due("tv", "tv"), {"home"}, update_plan=False
-    )
+    viewer, sleeper = preview(runtime, _due("tv", "tv"), {"home"})
     assert (viewer["activity"], viewer["furniture_id"], viewer["tv_id"]) == (
         "tv",
         "sofa",
@@ -893,7 +892,7 @@ def test_meal_uses_free_kitchen_stations_in_order(hass):
     }
     meals = []
     for slot in range(787, 790):
-        [member] = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=True)
+        [member] = runtime._evaluate_residents(slot * 55, {"home"})
         meals.append((member["activity"], member["furniture_id"]))
     assert meals == [
         ("cook", "fridge"),

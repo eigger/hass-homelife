@@ -18,6 +18,7 @@ from custom_components.homelife.mower import (
 )
 from custom_components.homelife.requests_rules import clean_settings
 
+from .helpers import preview
 from .test_memo_board import views
 from .test_pet_devices import clock, later, now, pet, rest  # noqa: F401
 
@@ -166,7 +167,7 @@ async def test_looking_changes_no_plan_and_leaks_nothing(hass, entry, clock, cap
     caplog.set_level(logging.DEBUG, logger="custom_components.homelife")
     pet(runtime, "a")
     pet(runtime, "person", "person_casual")
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     calls = []
     original = ServiceRegistry.async_call
 

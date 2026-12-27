@@ -16,7 +16,7 @@ from custom_components.homelife import requests_rules as rules
 from custom_components.homelife.apartment import Furniture
 from custom_components.homelife.diagnostic_world import observe
 
-from .helpers import _advance, _set_state
+from .helpers import _advance, _set_state, preview
 
 MOMENT = datetime(2026, 11, 4, 20, 0, tzinfo=UTC)  # early afternoon at home
 MICRO = "\u03bcg/m\u00b3"
@@ -405,9 +405,7 @@ async def test_good_air_changes_nothing(hass, entry, clock):
 
     def plans():
         return [
-            runtime._evaluate_residents(
-                MOMENT.timestamp() + 55 * slot, {"home"}, update_plan=False
-            )
+            preview(runtime, MOMENT.timestamp() + 55 * slot, {"home"})
             for slot in range(100)
         ]
 

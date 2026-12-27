@@ -15,6 +15,7 @@ from custom_components.homelife.apartment import Opening
 from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.world_events import Opportunity, WorldEvents
 
+from .helpers import preview
 from .test_pet_devices import clock, later, now, pet, rest  # noqa: F401
 
 PERSON = "ann"
@@ -162,7 +163,7 @@ async def test_only_the_server_clock_chooses_who_watched(hass, entry, clock):
         spots.add((views[who]["x"], views[who]["y"]))
     assert len(spots) == 2
     assert not [m for m in runtime.memories if m.get("kind") == "stray_friend"]
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     sample = observe(runtime, now(), plans, {})
     issues = query(sample, "validate_world", {})["items"]
     assert not [row for row in issues if row.get("event_id") == runtime._visit().id]
@@ -279,7 +280,7 @@ async def test_a_watcher_steps_away_from_a_spot_another_plan_takes(hass, entry, 
     home(runtime)
     offer(runtime)
     watch(clock, runtime)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     look = runtime._visitor_looks[PERSON]
     for plan in plans:
         if plan["id"] == CAT:

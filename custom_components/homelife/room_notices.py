@@ -105,7 +105,7 @@ class NoticesMixin:
     # -- Choosing who speaks (deterministic, so every browser agrees) ----------
 
     def _awake_residents(self, now: float) -> list[dict[str, Any]]:
-        infos = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+        infos = self._planned(now)
         return sorted(
             (
                 item

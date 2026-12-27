@@ -142,10 +142,9 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
     plans = []
     evaluate = runtime._evaluate_residents
 
-    def recording(now, lit, *, update_plan, **kwargs):
-        views = evaluate(now, lit, update_plan=update_plan, **kwargs)
-        if update_plan:
-            plans[:] = [dict(view) for view in views]
+    def recording(now, lit, **kwargs):
+        views = evaluate(now, lit, **kwargs)
+        plans[:] = [dict(view) for view in views]
         return views
 
     monkeypatch.setattr(runtime, "_evaluate_residents", recording)
@@ -153,15 +152,14 @@ def run(hass, monkeypatch, climate, scope, rooms, household, time):
     result = Result(ticks, chore_starts={}, hobbies={})
     previous, doing, slept = {}, {}, {}
     night = {}
-    lit = set(plan_of[rooms])
     for n in range(ticks):
         step[0] = n
         now = start + n * TICK
         runtime._advance_world(now)
         planned = {view["id"]: view for view in plans}
-        for late in runtime._evaluate_residents(now + 30, lit, update_plan=False):
+        for late in runtime._read_plan(now + 30):
             result.late_read += _place(planned[late["id"]]) != _place(late)
-        for read in runtime._evaluate_residents(now, lit, update_plan=False):
+        for read in runtime._read_plan(now):
             who = read["id"]
             plan = planned[who]
             result.plan_read += _place(plan) != _place(read)

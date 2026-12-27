@@ -31,7 +31,7 @@ def _count_decisions(runtime, monkeypatch):
     decide = runtime._evaluate_all
 
     def counted(*args, **kwargs):
-        calls.append(kwargs["update_plan"])
+        calls.append(args[0])
         return decide(*args, **kwargs)
 
     monkeypatch.setattr(runtime, "_evaluate_all", counted)
@@ -42,7 +42,7 @@ def test_a_snapshot_decides_once(hass, monkeypatch):
     runtime, now = _runtime(hass, monkeypatch)
     calls = _count_decisions(runtime, monkeypatch)
     _views(runtime, now)
-    assert calls == [True]
+    assert calls == [now]
 
 
 def test_reading_the_stored_plan_changes_nothing(hass, monkeypatch):

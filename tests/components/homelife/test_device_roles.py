@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.homelife.apartment import Furniture
 from custom_components.homelife.device_roles import resolve
 
+from .helpers import preview
 from .test_appliance_objects import _scene
 from .test_coping import NOON
 
@@ -296,7 +297,7 @@ def test_same_load_is_not_reassigned(hass, monkeypatch):
         bind={"m": ("sensor.a", "end", 5)},
     )
     cycle = runtime._cycles[KEY]
-    runtime._evaluate_residents(NOON, {"home"}, update_plan=False)
+    preview(runtime, NOON, {"home"})
     assert cycle.owner is None
     runtime._advance_world(NOON)
     owner = cycle.owner

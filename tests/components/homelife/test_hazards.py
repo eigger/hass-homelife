@@ -24,7 +24,7 @@ from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.room_notices import MAX_NOTICES, clean_notice_state
 from custom_components.homelife.routine import next_routine_wake
 
-from .helpers import _advance, _command
+from .helpers import _advance, _command, preview
 
 SENSOR = "binary_sensor.water_probe"
 NAME = "Very Private Probe Name"
@@ -317,10 +317,10 @@ async def test_a_look_changes_no_plan(hass, entry, clock):
     link(hass, runtime)
     now = dt_util.utcnow().timestamp()
     view(runtime, who)  # settle the household as any screen would
-    before = runtime._evaluate_residents(now, {"home"}, update_plan=False)
+    before = preview(runtime, now, {"home"})
     await change(hass, "on")
     assert view(runtime, who)["activity"] == "safety_look"
-    after = runtime._evaluate_residents(now, {"home"}, update_plan=False)
+    after = preview(runtime, now, {"home"})
     drop = ("needs", "daily_talk", "daily_story", "memory_recall")
     assert [{k: v for k, v in p.items() if k not in drop} for p in before] == [
         {k: v for k, v in p.items() if k not in drop} for p in after
@@ -346,9 +346,7 @@ async def test_nothing_of_it_leaks(hass, entry, clock):
     }
     now = dt_util.utcnow().timestamp()
     decisions = {}
-    plans = runtime._evaluate_residents(
-        now, runtime._lit_rooms(), update_plan=True, decisions=decisions
-    )
+    plans = runtime._evaluate_residents(now, runtime._lit_rooms(), decisions=decisions)
     sample = observe(runtime, now, plans, decisions)
     private = [
         saved["journal"],

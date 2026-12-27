@@ -40,6 +40,8 @@ from custom_components.homelife.room_perception import (
     normalize_temperature,
 )
 
+from .helpers import preview
+
 BASE = 1_767_268_800  # 2026-01-01 12:00 UTC
 
 
@@ -268,7 +270,7 @@ def test_device_reaction_does_not_shadow_lights_out_reaction_for_dark_coping(
         "_room_temperature_readings",
         lambda _now: {"home": Reading(22.0, SOURCE_REAL, 0, True)},
     )
-    runtime._evaluate_residents(BASE, {"home"}, update_plan=True)
+    runtime._evaluate_residents(BASE, {"home"})
     # Dark episode decayed even though air_conditioner device reaction ran
     assert mori.discomfort["dark"]["level"] < 40.0
 
@@ -320,10 +322,7 @@ def test_move_warmer_switches_room_on_same_tick_without_old_room_collision(
             "warm": Reading(22.0, SOURCE_REAL, 0, True),
         },
     )
-    plans = {
-        p["id"]: p
-        for p in runtime._evaluate_residents(BASE, {"home", "warm"}, update_plan=True)
-    }
+    plans = {p["id"]: p for p in runtime._evaluate_residents(BASE, {"home", "warm"})}
     assert plans["aa"]["current_room_id"] == "home"
     assert b.discomfort["cold"]["coping"] == "move_warmer"
     assert plans["b"]["current_room_id"] == "warm"
@@ -596,10 +595,7 @@ def test_social_peer_uses_effective_room_not_base_schedule(hass):
     # b's base schedule is "home", but b is currently reacting in "other"
     b.reaction = {"activity": "rest", "room_id": "other", "until": BASE + 300}
     runtime.apartment.residents = {"a": a, "b": b}
-    plans = {
-        p["id"]: p
-        for p in runtime._evaluate_residents(BASE, {"home", "other"}, update_plan=False)
-    }
+    plans = {p["id"]: p for p in preview(runtime, BASE, {"home", "other"})}
     assert plans["a"]["activity"] != "social"
 
 
