@@ -2,7 +2,7 @@
 
 import pytest
 
-from custom_components.homelife.room_snapshot import COOKING_KINDS
+from custom_components.homelife.planner.rules.meals import COOKING_KINDS
 
 from .test_pet_bed import TICK, _at, _evaluate, _home, _person, _runtime
 

@@ -7,8 +7,8 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
+from custom_components.homelife.planner.rules.meals import _coffee_stage
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import _coffee_stage
 from custom_components.homelife.routine import advance_needs
 
 from .helpers import evaluate

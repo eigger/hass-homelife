@@ -13,8 +13,8 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.planner.const import BOWL_LOW
+from custom_components.homelife.planner.rules.meals import BOWL_BITE
 from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import BOWL_BITE
 
 from .helpers import evaluate
 

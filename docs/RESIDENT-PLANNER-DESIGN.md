@@ -260,4 +260,5 @@ PR마다 같은 순서로 한다.
 | PLAN-04a | 완료 | [#339](https://github.com/eigger/hass-homelife/pull/339) | 빠른 비교 차이 0(16장면, 2,440틱). 전체 비교는 CI | Opus | 온보딩, 반응, 외출·귀가, 급한 잠·배고픔·심심함이 `planner/rules/`에 있다. 결정 함수 4,085 → 4,058줄 |
 | PLAN-04b | 완료 | [#340](https://github.com/eigger/hass-homelife/pull/340) | 빠른 비교 차이 0(16장면, 2,440틱). 전체 비교는 CI | 독립 리뷰는 PR 참조 | `planner/rules/comfort.py`에서 임시 상태로 온도 → 습도 → 공기 순으로 판단한다. 각 단계에서 이동한 방을 다음 단계에 사용하고 계산 후 `commit.comfort`로 반영한다. 독서 중 어둠 대응도 같은 방식으로 분리했다. 결정 함수 4,058 → 3,929줄 |
 | PLAN-05 | 완료 | [#341](https://github.com/eigger/hass-homelife/pull/341) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | `planner/rules/sleep.py`에서 급한 잠·낮잠 유지·어두운 방·일과의 잠과 자리 대체, 반려동물 침대, 로봇 충전, 기상 알람을 판단한다. 기존 잠자리와 주민 순서는 `planner/sleep_places.py`에서 조회한다. 결정 함수 3,929 → 3,620줄 |
-| PLAN-06~10 | 미착수 | | | | |
+| PLAN-06a | 완료 | [#343](https://github.com/eigger/hass-homelife/pull/343) | 빠른 비교 16장면 2,440틱 차이 0. 전체 비교는 CI | 독립 리뷰는 PR 참조 | 식사와 위생을 합쳐 이동할 코드가 600줄을 넘어 PR을 나눴다. `planner/rules/meals.py`에서 일과의 식사, 커피 추출과 다음 틱의 마실 자리, 반려동물 급식과 밥그릇을 판단한다. 결정 함수 3,620 → 3,411줄 |
+| PLAN-06b 위생, PLAN-07~10 | 미착수 | | | | |

@@ -64,6 +64,7 @@ class Tick:
     occupied_rooms: frozenset[str]
     # The home.
     rooms: frozenset[str]
+    furniture: Mapping[str, Any]
     room_items: Mapping[str, list]
     window_rooms: frozenset[str]
     purifier_rooms: frozenset[str]
@@ -283,6 +284,7 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
         exposure=exposure,
         occupied_rooms=occupied_rooms,
         rooms=frozenset(home.apartment.spaces),
+        furniture=home.apartment.furniture,
         room_items=room_items,
         window_rooms=frozenset(
             op.room_id
