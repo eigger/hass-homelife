@@ -8,7 +8,7 @@ import pytest
 from custom_components.homelife import choice
 
 from . import choice_limits, choice_metrics
-from .day_sim import Step
+from .day_sim import RESIDENTS, Step, run_day
 
 
 def _wrong(scene, runs):
@@ -71,6 +71,22 @@ async def test_a_lost_furniture_hands_no_more_to_one_activity(monkeypatch):
             ):
                 problems.append(problem)
     assert problems == []
+
+
+async def test_no_habit_grows_on_itself(monkeypatch):
+    """Doing something makes it likelier, but not ever more so: 14 days (CHOICE-04)."""
+    lines = await run_day(
+        monkeypatch, start="2027-01-11", days=14, friends=tuple(RESIDENTS)
+    )
+    for who, line in lines.items():
+        half = len(line) // 2
+        first, second = (
+            choice_metrics.shares([part]) for part in (line[:half], line[half:])
+        )
+        grown = {k: v - first.get(k, 0) for k, v in second.items()}
+        assert max(grown.values()) <= 6, (who, max(grown, key=grown.get), grown)
+        limit = 50 if who == "cat" else 40
+        assert max(second.values()) <= limit, (who, second)
 
 
 async def test_more_sweeping_is_caught(monkeypatch):

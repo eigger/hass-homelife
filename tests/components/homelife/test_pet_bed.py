@@ -707,7 +707,12 @@ def test_wand_with_rug_respects_room_and_urgent_needs(hass):
         if views["cat"].get("pet_step"):
             assert views["owner"]["seat_index"] is None
             owner.room_id = "away"
-            assert not _evaluate(runtime, now)["cat"].get("pet_step")
+            views = _evaluate(runtime, now)
+            if views["owner"]["current_room_id"] == "home":
+                # They came over to play on the rug: that is no other room.
+                owner.room_id = "home"
+                continue
+            assert not views["cat"].get("pet_step")
             owner.room_id = "home"
             owner.hunger = 10
             assert not _evaluate(runtime, now)["cat"].get("pet_step")

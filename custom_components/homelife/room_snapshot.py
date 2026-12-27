@@ -4,6 +4,7 @@ import math
 import zlib
 from dataclasses import fields, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
@@ -73,6 +74,7 @@ from .choice import (
     NAP_FROM,
     NAP_UNTIL,
     PET_LEISURE,
+    QUIET,
 )
 from .const import MOVEMENT_SECONDS, PET_KINDS, READING_KINDS, ROOM_ID
 from .device_roles import LINK_DOMAINS as SHOWN_ONLY
@@ -3147,12 +3149,31 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 and not shower["warm"]
             )
 
+        def company_of(res):
+            """The rooms where a friend was resting before this tick.
+
+            Nobody linked to a real person draws anybody: a dated choice of a room
+            would say that they were at home (see family.py). Nor does whoever was
+            linked until just now, of whom nothing done is known any more.
+            """
+            return frozenset(
+                turns[who].key[1]
+                for who, friend in present.items()
+                if who != res.id
+                and who in turns
+                and who not in self.family_links
+                and who in self._done
+                and turns[who].activity in QUIET
+                and connected(res, friend)
+            )
+
         def choice_start(res):
             return self._choice_start(
                 res,
                 slot_base,
                 turns.get(res.id),
                 activity_before[res.id] in ("sleep", "nap", "charge"),
+                partial(company_of, res),
                 update_plan,
             )
 
@@ -3787,6 +3808,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                         seats,
                         lit_rooms=lit_rooms,
                         lux=lux_readings,
+                        picks=picks,
                         warm=warm_blankets,
                         occupied=occupied_rooms,
                         wet=weather in WATCH_WEATHER,
@@ -3868,6 +3890,9 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                                                 "taste",
                                                 "distance",
                                                 "noise",
+                                                "habit",
+                                                "company",
+                                                "interest",
                                             )
                                         },
                                     }

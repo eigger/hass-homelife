@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.homelife import choice, room_snapshot
+from custom_components.homelife import choice, feelings, room_snapshot
 from custom_components.homelife.choice import (
     Choice,
     Chooser,
@@ -405,25 +405,125 @@ def test_needs_move_the_score_within_their_bounds():
 def test_taste_distance_and_base():
     found = {(c.activity, c.room_id): c for c in candidates(_who(), _home())}
     read = found["read", "bed"]
-    calm = score(read, _who(personality="calm"), {}, NOW)
-    plain = score(read, _who(), {}, NOW).taste
-    assert choice.LEANING[0] <= plain <= choice.LEANING[1]
-    assert calm.taste == pytest.approx(1.6 * plain)
-    assert calm.distance == 0.9
+    plain = score(read, _who(), {}, NOW)
+    # The traits in the middle leave only the resident's own favourites.
+    assert plain.taste == choice._leaning("anna", "read")
+    assert plain.distance == 0.9
     assert score(found["sit", "home"], _who(), {}, NOW).distance == 1
     assert score(found["sweep", "home"], _who(), {}, NOW).base == 0.4
     assert score(found["window", "home"], _who(), {}, NOW).base == 0.8
-    for tastes in choice.TASTES.values():
-        assert all(0.7 <= value <= 1.6 for value in tastes.values())
+
+
+def test_tastes_follow_the_traits_within_their_bounds():
+    def taste(name, **traits):
+        return choice._taste(_who(traits=traits), name)
+
+    for activity in choice.HALF_LIFE:
+        for one in range(32):
+            ends = {
+                key: float(one >> n & 1) for n, key in enumerate(feelings.TRAIT_KEYS)
+            }
+            assert 0.6 <= taste(activity, **ends) <= 1.6
+    assert taste("play", activity=0.8) > taste("play", activity=0.3)
+    assert taste("read", activity=0.3) > taste("read", activity=0.8)
+    assert taste("coffee", sociability=0.8) > taste("coffee", sociability=0.4)
+
+
+def test_every_personality_keeps_what_it_likes():
+    likes = {
+        name: {
+            activity: choice._taste(_who(id="", traits=traits), activity)
+            / choice._leaning("", activity)
+            for activity in ("read", "play", "sit", "coffee")
+        }
+        for name, traits in feelings.PRESET_TRAITS.items()
+    }
+    best = {a: max(likes, key=lambda name: likes[name][a]) for a in likes["calm"]}
+    assert best == {
+        "read": "calm",
+        "play": "playful",
+        "sit": "social",
+        "coffee": "social",
+    }
+
+
+def test_habits_draw_a_little_and_never_more():
+    def habit(activity, **habits):
+        return choice._habit(_who(habits=habits), activity)
+
+    assert habit("read") == 1
+    assert habit("read", read=9000, sit=4500) == choice.HABIT == 1.2
+    assert habit("sit", read=9000, sit=4500) == pytest.approx(1.1)
+    assert habit("play", read=9000) == 1
+    # A first quarter of an hour is no habit yet.
+    assert habit("read", read=1) == pytest.approx(1.01)
+    # Neither sleep, sweeping nor meals are a pastime.
+    for other in ("sleep", "sweep", "cook"):
+        assert habit(other, **{other: 9000}) == 1
+        assert habit("read", read=20, **{other: 9000}) == 1.2
+
+
+def test_a_friend_draws_the_sociable_more_than_the_independent():
+    read = choice.Candidate("read", "bed", "desk", "desk")
+
+    def company(room="bed", what=read, **traits):
+        who = _who(company=frozenset((room,)), traits=traits)
+        return score(what, who, {}, NOW).company
+
+    assert company(sociability=0.8, independence=0.3) == choice.COMPANY == 1.25
+    assert company(sociability=0.4, independence=0.6) == pytest.approx(1.075)
+    assert company(sociability=0.0, independence=1.0) == 1
+    assert company(room="home", sociability=1.0) == 1
+    nap = choice.Candidate("nap", "bed", "bed", "bed")
+    assert company(what=nap, sociability=1.0, independence=0.0) == 1
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_two_interests_a_day(kind):
+    who = _who(kind)
+    days = [tuple(choice.interests(replace(who, day=day))) for day in range(60)]
+    assert all(len(set(day)) == 2 for day in days)
+    # Each comes round, and nobody shares another's.
+    assert set().union(*days) == set(
+        choice.PET_INTERESTING if who.pet else choice.INTERESTING
+    )
+    other = replace(who, id="ben")
+    assert days != [tuple(choice.interests(replace(other, day=d))) for d in range(60)]
+    for what in candidates(who, _home()):
+        expected = 1.3 if what.activity in choice.interests(who) else 1
+        assert score(what, who, {}, NOW).interest == expected
+
+
+def test_nothing_that_cannot_be_done_becomes_possible():
+    """What draws a resident only orders what is left after the refusals."""
+    plain = _who("person_casual", energy=90)
+    eager = replace(
+        plain,
+        traits=dict.fromkeys(feelings.TRAIT_KEYS, 1.0),
+        habits={"read": 9000},
+        company=frozenset(ROOMS),
+    )
+    for home in (_home(), _home(readable=frozenset()), _home(avoid=frozenset({"bed"}))):
+        for day in range(8):
+            assert candidates(replace(eager, day=day), home) == candidates(plain, home)
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_score_is_the_product_of_its_factors(kind):
-    who = _who(kind, personality="calm", energy=30, fun=20)
+    who = _who(
+        kind,
+        personality="calm",
+        energy=30,
+        fun=20,
+        traits={"sociability": 0.8, "curiosity": 0.9},
+        habits={"sit": 30, "play": 10},
+        company=frozenset({"bed"}),
+    )
     done = {a: NOW - 1800 for a in choice.MINUTES}
     for what in candidates(who, _home()):
         s = score(what, who, done, NOW)
         product = s.base * s.need * s.recent * s.taste * s.distance * s.noise
+        product *= s.habit * s.company * s.interest
         # Only the tie-break between two places is on top.
         assert product <= s.score <= product * 1.001
 
@@ -702,7 +802,13 @@ def test_the_seed_changes_the_day():
 
 def _days(kind, personality="", days=3, every=2 * 3600, away=4):
     """Awake ticks of 15 hours a day; something else takes over every two hours."""
-    who = Chooser("anna", kind, "home", personality)
+    who = Chooser(
+        "anna",
+        kind,
+        "home",
+        personality,
+        traits=feelings.complete_traits({}, "anna", personality, kind),
+    )
     home = _home()
     energy, fun = 90.0, 80.0
     current, done, lines = None, {}, []
@@ -714,7 +820,7 @@ def _days(kind, personality="", days=3, every=2 * 3600, away=4):
                 done = note(done, "cook", now)
                 line.append(("cook", None, "front"))
                 continue
-            who = replace(who, energy=energy, fun=fun)
+            who = replace(who, energy=energy, fun=fun, day=day)
             pick = choose(who, home, current, done, now)
             current = pick.choice
             who = replace(who, room_id=current.room_id)
@@ -793,3 +899,15 @@ def test_short_pastimes_end_on_interruption(activity):
     current = Choice(activity, "home", None, None, NOW, NOW + 420, NOW, NOW)
     assert choose(who, _home(), current, {}, NOW + TICK).kept
     assert not choose(who, _home(), current, {}, NOW + 2 * TICK).kept
+
+
+def test_nobody_goes_back_to_a_nap_they_would_not_begin():
+    """Up at 65 and at 64.9 a tick later, they lay down for one more tick."""
+    nap = _under_way("nap", "bed", "bed", "bed")
+    ago = NOW - 2 * TICK
+    nap = replace(nap, started=ago, ends=NOW + 1200, seen=ago, decided=ago)
+    for energy, back in ((64.9, False), (choice.NAP_FROM, False), (59, True)):
+        assert choose(_who(energy=energy), _home(), nap, {}, NOW).kept is back
+    # Without a break they sleep on until rested.
+    nap = replace(nap, seen=NOW - TICK)
+    assert choose(_who(energy=64.9), _home(), nap, {}, NOW).kept

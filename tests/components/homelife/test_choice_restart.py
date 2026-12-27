@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from homeassistant.util import dt as dt_util
 
-from custom_components.homelife import choice, chores
+from custom_components.homelife import choice, chores, family
 from custom_components.homelife.chores import ChoreLog
 from custom_components.homelife.room import RoomRuntime
 
@@ -385,6 +385,101 @@ def test_of_two_only_the_linked_one_is_left_out(hass, monkeypatch):
     assert "family_away" not in saved["choices"]["b"]["done"]
     assert set(saved["chores"]["eating"]) == {"b"}
     assert saved["chores"]["done"] == {"dishes": [[1, None], [1, (SLOT + 1) * TICK]]}
+
+
+def test_an_undated_chore_is_not_saved_between_dated_ones(hass, monkeypatch):
+    """Its place among the others would say when it was done."""
+    runtime, _ = _lived(hass, monkeypatch, "b")
+    runtime._chore_log.done = {
+        "dishes": [(1, SLOT, "b"), (1, SLOT + 1, "a"), (1, SLOT + 2, "b")]
+    }
+    assert runtime._storage_data()["chores"]["done"]["dishes"] == [
+        [1, None],
+        [1, SLOT * TICK],
+        [1, (SLOT + 2) * TICK],
+    ]
+
+
+def test_a_link_that_ended_leaves_no_order_behind(hass, monkeypatch):
+    """What is dated anew goes where its new time belongs, not where it was done."""
+    runtime, clock = _lived(hass, monkeypatch, "b")
+    day, slot = _local_day(NOON), int(clock["now"] // TICK)
+    runtime._chore_log.done = {
+        "dishes": [(day, slot - 90, "b"), (day, slot - 60, "a"), (day, slot - 30, "b")]
+    }
+    WAYS["unlinked"](runtime)
+    rows = runtime._storage_data()["chores"]["done"]["dishes"]
+    assert [at // TICK for _, at in rows] == [slot - 90, slot - 30, slot - 1]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["x", None, -1, 1.5, True, 10**20, [], float("nan"), float("inf")],
+)
+def test_a_broken_habit_is_left_out_alone(hass, bad):
+    def change(saved):
+        [row] = saved["apartment"]["residents"]
+        row["habits"] = {"sit": bad, "coffee": bad, "read": 7}
+        row["habit_progress"] = {"sit": "x", "read": 3.5}
+
+    runtime = _house(hass)
+    after = _again(hass, runtime, NOON, change)
+    member = after.apartment.residents["a"]
+    assert member.habits == {"read": 7}
+    assert member.habit_progress == {"read": 3.5}
+    for n in range(40):
+        after._advance_world(NOON + n * TICK)
+
+
+@pytest.mark.parametrize("raw", [None, [], "x", 3])
+def test_broken_habits_start_as_none(hass, raw):
+    def change(saved):
+        saved["apartment"]["residents"][0].update(habits=raw, habit_progress=raw)
+
+    after = _again(hass, _house(hass), NOON, change)
+    assert after.apartment.residents["a"].habits == {}
+
+
+def test_a_real_day_out_leaves_no_time_behind(hass, monkeypatch):
+    """Out and home again, with a chore waiting for the return, and a restart."""
+    runtime, clock = _lived(hass, monkeypatch)
+    # Nobody leaves a home without a front door.
+    runtime.apartment.add_opening("home", "north", 1, "entry_door")
+    presence = runtime._presence["a"] = family.Presence()
+    runtime._hand_out_presence()
+    log = runtime._chore_log
+    log.done, log.claims = {}, {}
+    seen = []
+    presence.observe(True, clock["now"])
+    for n in range(400):
+        clock["now"] += TICK
+        if n in (20, 160):
+            presence.observe(n == 160, clock["now"])
+        views = runtime._advance_world(clock["now"])
+        # Nobody is planned while they are away.
+        seen.append(views[0]["activity"] if views else "away")
+        assert _times(runtime) == [], (n, seen[-1])
+    # They really were out, and the washing was done once they were back.
+    assert "away" in seen and "away" not in seen[-100:]
+    assert "laundry" in seen[seen.index("away") :]
+    assert log.done["home_washer3"]
+    after = _again(hass, runtime, clock["now"])
+    assert after.family_links == {"a": "person.anna"}
+    assert _times(after) == [] or all(
+        0 <= clock["now"] - at <= 2 * TICK for at in _times(after)
+    )
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_chore_done_on_this_very_slot_is_over(held):
+    """Without its turn it would look like one still to come, and be begun again."""
+    raw = {"done": {"w": [[7, NOON]]}}
+    if held:
+        raw["claims"] = {"w": ["a", "w", NOON - TICK]}
+    log = ChoreLog.restore(raw, NOON, lambda at: 7, NOON - 43200, ("a",), ("w",))
+    assert log.done["w"] == [(7, SLOT if held else SLOT - 1, None)]
+    assert log.holds("laundry", "w", "a", SLOT) is held
+    assert not log.open("laundry", "w", SLOT, 7)
 
 
 @pytest.mark.parametrize("before", [0, 1])

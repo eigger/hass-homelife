@@ -356,6 +356,19 @@ class ResidentMember:
         )
 
 
+def _clean_counts(raw, kind: type) -> dict:
+    """What was saved of each activity's practice, without what is no such number.
+
+    ``kind`` is ``int`` for whole counts; ``float`` takes any number.
+    """
+    kinds = (int,) if kind is int else (int, float)
+    return {
+        activity: value
+        for activity, value in (raw.items() if isinstance(raw, dict) else ())
+        if type(value) in kinds and 0 <= value <= 10000
+    }
+
+
 _HEX_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -669,9 +682,9 @@ class Apartment:
             fun=feelings.clean_number(item.get("fun"), 80.0, 0.0, 100.0),
             needs_updated_at=item.get("needs_updated_at"),
             planned_activity=item.get("planned_activity"),
-            habit_progress=dict(item.get("habit_progress", {})),
+            habit_progress=_clean_counts(item.get("habit_progress"), float),
             personality=item.get("personality", ""),
-            habits=dict(item.get("habits", {})),
+            habits=_clean_counts(item.get("habits"), int),
             affinity=dict(item.get("affinity", {})),
             social_updated_at=item.get("social_updated_at"),
             joined_at=item.get("joined_at"),

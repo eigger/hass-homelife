@@ -124,8 +124,12 @@ def test_the_brush_waits_for_company_and_calm(hass):
         if not _evaluate(runtime, now)["cat"].get("pet_step"):
             continue
         owner.room_id = "away"
-        assert not _evaluate(runtime, now)["cat"].get("pet_step")
+        views = _evaluate(runtime, now)
         owner.room_id = "home"
+        if views["owner"]["current_room_id"] == "home":
+            # They came over to play on the rug: that is no other room.
+            continue
+        assert not views["cat"].get("pet_step")
         owner.hunger = 10
         assert not _evaluate(runtime, now)["cat"].get("pet_step")
         owner.hunger = 90

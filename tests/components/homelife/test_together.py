@@ -511,6 +511,9 @@ def test_the_live_planner_teaches_gives_and_hopes(hass):
     gift = journal(runtime, "resident_gift")[0]
     assert home.works[gift["work_id"]]["owner"] == gift["peer_id"]
     assert any(m.get("kind") == "gift" for m in runtime.memories)
+    # However long the gift took, writing is the only hobby.
+    writing = mori.creative.skill["writing"]
+    mori.creative.skill.update(dict.fromkeys(mori.creative.skill, 0), writing=writing)
     mori.creative.ambition = {
         "kind": "author",
         "target": 2,
@@ -520,7 +523,7 @@ def test_the_live_planner_teaches_gives_and_hopes(hass):
     runtime._advance_world(now + 110, schedule_save=False)
     assert len(journal(runtime, "resident_ambition")) == 1
     assert sum(m.get("kind") == "ambition_author" for m in runtime.memories) == 1
-    # Writing is the only hobby, so nothing new and different is chosen yet.
+    # So nothing new and different is chosen yet.
     assert mori.creative.ambition is None
     assert mori.creative.dreamed == ["author"]
 

@@ -2,8 +2,9 @@
 
 import pytest
 
-from custom_components.homelife import feelings, room
+from custom_components.homelife import choice, feelings, room
 from custom_components.homelife.apartment import Furniture, ResidentMember
+from custom_components.homelife.const import MOVEMENT_SECONDS
 
 from .test_coping import HOMEBODY, NOON, _lit, _person, _readings, _runtime
 
@@ -137,7 +138,9 @@ def test_cold_day_cat_leaves_sofa_and_eats(hass, monkeypatch):
         else:
             sitting = 0
         now = wakes[-1]
-    assert 0 < longest < feelings.COPING_HOLD
+    # The longest a seat is chosen for, and a blanket taken on it just before the end.
+    limit = 60 * choice.MINUTES["sit"][1] + feelings.BLANKET_SECONDS + MOVEMENT_SECONDS
+    assert 0 < longest <= limit
     assert {"sit", "eat_bowl", "sleep", "play"} <= activities
 
 
