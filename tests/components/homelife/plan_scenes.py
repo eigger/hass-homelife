@@ -29,6 +29,8 @@ from .test_choice_refuge_matrix import AXES, BEDS, ENERGY, HOURS, KINDS, _house
 from .test_pet_bed import TICK, _at, _home
 
 LIVED = 48
+# Seconds a hundred ticks of a household take, measured; only used to share out shards.
+SECONDS = {"solo": 0.23, "pets": 0.4, "many": 0.57}
 
 
 class Home:
@@ -43,13 +45,23 @@ class Home:
         self.move = move
         self.record = record
         # CPU seconds the integration took; the frozen clock leaves this one running.
-        self.runtime = self._quiet(build())
+        self.runtime = self._index(self._quiet(build()))
 
     @staticmethod
     def _quiet(runtime):
-        # Nothing is scheduled, published or stored while a scene runs.
-        runtime._schedule_and_publish = lambda now: None
+        # Nothing is scheduled, published or stored while a scene runs. The server
+        # brings the notices up to date as it publishes, so that part stays.
+        runtime._schedule_and_publish = runtime._refresh_notices
         runtime.store.async_delay_save = lambda *args, **kwargs: None
+        return runtime
+
+    @staticmethod
+    def _index(runtime):
+        """Find the sensors of each room, as the server does when it starts."""
+        runtime._room_sensor_sources, runtime._area_sensor_sources = (
+            runtime._find_sensor_sources()
+        )
+        runtime._hazards_ready = True
         return runtime
 
     def tick(self, now):
@@ -67,6 +79,7 @@ class Home:
         saved = json.dumps(self.runtime._storage_data())
         self.runtime = self._quiet(self.build())
         self.runtime._restore_world(json.loads(saved), now)
+        self._index(self.runtime)
 
 
 @dataclass(frozen=True)
@@ -149,7 +162,7 @@ def _engine(climate, scope, rooms, household, time, *, ticks=None, restart_every
     name = "/".join(("engine", climate, scope, rooms, household, time))
     if restart_every:
         name += "/restart"
-    return Scene(name, ticks / 100 * len(HOUSEHOLDS[household]), play)
+    return Scene(name, ticks / 100 * SECONDS[household], play)
 
 
 def _refuge(hour, bed, *, ticks=50):
@@ -194,7 +207,7 @@ def _refuge(hour, bed, *, ticks=50):
 
             _ticks(Home(build, move, record), start, ticks)
 
-    return Scene(f"refuge/{hour}/{bed}", ticks * 50 / 100, play)
+    return Scene(f"refuge/{hour}/{bed}", ticks / 10, play)
 
 
 def _lived(n, *, focus=None, ticks=600):
@@ -212,7 +225,7 @@ def _lived(n, *, focus=None, ticks=600):
         )
 
     name = f"lived/{focus}-{n}" if focus else f"lived/{n}"
-    return Scene(name, ticks / 100 * 6, play)
+    return Scene(name, ticks / 100 * (0.52 if focus else 0.65), play)
 
 
 def scenes(*, quick=False):
@@ -236,8 +249,8 @@ def scenes(*, quick=False):
         ]
     return [
         *(_engine(*combo) for combo in combos),
-        # A restart every couple of hours, over every third home.
-        *(_engine(*combo, restart_every=131) for combo in combos[::6]),
+        # A restart every couple of hours; every seventh home takes all households.
+        *(_engine(*combo, restart_every=131) for combo in combos[::7]),
         *(_refuge(hour, bed) for hour, bed in product(HOURS, BEDS)),
         *(_lived(n) for n in range(LIVED)),
         *(_lived(n, focus=focus) for focus in FOCUS for n in range(4)),

@@ -76,6 +76,7 @@ DEVICES = {
     "bathtub": ("water_heater", ("ready", "off")),
     "umbrella_stand": ("sensor", ("on", "off")),
 }
+HAZARDS = ("smoke", "moisture")
 WHO = ("person_casual", "person_cozy", "mori", "robot", "cat", "dog")
 SEATS = ("sofa", "armchair", "chair", "rug", "floor_table", "tea_table", "pyeongsang")
 STOVES = ("kitchen_counter", "induction", "oven", "rice_cooker", "microwave")
@@ -218,6 +219,13 @@ class Lived:
                 runtime.apartment.bindings[f"furniture:{item.id}"] = (
                     f"{domain}.{item.id}"
                 )
+        # A window that reports being opened, and safety sensors on two other things.
+        runtime.apartment.bindings["opening:window"] = "binary_sensor.window"
+        plain = [f.id for f in furniture.values() if f.kind not in DEVICES]
+        for item_id, hazard in zip(plain, HAZARDS, strict=False):
+            runtime.apartment.bindings[f"furniture:{item_id}"] = (
+                f"binary_sensor.{hazard}"
+            )
         runtime.onboarding.light_id = "light.main"
         runtime.onboarding.state = OnboardingStep.DONE
         runtime.request_settings["presence_entity"] = "person.home"
@@ -295,6 +303,19 @@ class Lived:
                 "turn": None,
                 "spot": None,
             }
+        if n % 35 == 20:
+            state = rng.choice(("on", "off", "off"))
+            hass.states.async_set(
+                "binary_sensor.window", state, {"device_class": "window"}
+            )
+            if state == "on":
+                runtime._window_opened("binary_sensor.window", now, f"window:{now}")
+        if n % 55 == 40:
+            hazard = rng.choice(HAZARDS)
+            state = rng.choice(("on", "off", "off", "unavailable"))
+            hass.states.async_set(
+                f"binary_sensor.{hazard}", state, {"device_class": hazard}
+            )
         roll = rng.random()
         who = rng.choice(ids)
         member = residents[who]

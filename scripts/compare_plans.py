@@ -143,10 +143,11 @@ def first_difference(base, head):
                 if a is None or b is None:
                     return name, tick, "one side played fewer ticks"
                 a, b = json.loads(a), json.loads(b)
-                part = next(
-                    k for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)
-                )
-                return name, tick, part
+                # The same parts in another order are not a difference.
+                if a != b:
+                    keys = sorted(a.keys() | b.keys())
+                    part = next(k for k in keys if a.get(k) != b.get(k))
+                    return name, tick, part
     return None
 
 
