@@ -13,6 +13,7 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -197,8 +198,33 @@ def explain(sides, found, work, env):
     return "\n".join(line[:400] for line in lines)
 
 
-def report_coverage(tree, hit):
-    """Every deciding line was run, or is in ``UNREACHED``; no entry there is stale."""
+# What the scenes must go on showing. Running every deciding line does not mean a
+# scene gets as far as what it decides: a home nobody watches starts no machine.
+SHOWN = frozenset(
+    re.findall(
+        r"\w+",
+        """
+    admire airflow answer_door bathe charge chase_vacuum check_mail
+    check_meter check_panel coffee cold_rest computer cook create
+    dance_together device_start drink eat_bowl enjoy_mist family_away
+    family_leave family_return flee_vacuum fold_laundry fresh_air greet
+    groom hot_rest laundry load_dishwasher look_calendar mirror music nap
+    outing_away outing_prepare outing_return peek_fridge pet_alert pet_bask
+    pet_breeze pet_groove pet_watch_tv pet_welcome play read refill_bowl
+    rest safety_look shower sit sleep snack stuffy sweep take_umbrella
+    tired_rest toilet tv unload_dishes unload_laundry vacuum vacuum_help
+    wake_alarm warm_hands wash wash_dishes watch_machine water_plant
+    welcome_home window
+    """,
+    )
+)
+
+
+def report_coverage(tree, hit, seen):
+    """Every deciding line was run, or is in ``UNREACHED``; no entry there is stale.
+
+    Every activity in ``SHOWN`` was on a screen.
+    """
     sites = [s for s in planner_map.sites(tree) if s.kind in DECIDING]
     missed = [s for s in sites if f"{s.path}:{s.line}" not in hit]
     unknown = [s for s in missed if (s.text, s.condition) not in UNREACHED]
@@ -213,13 +239,16 @@ def report_coverage(tree, hit):
         print(f"  listed in UNREACHED but not found unrun: {text}  if {condition}")
     for site in unknown:
         print(f"  add a scene or a reason: {site.text}  if {site.condition}")
-    return not unknown and not stale
+    gone = sorted(SHOWN - seen)
+    if gone:
+        print(f"  no scene shows any more: {', '.join(gone)}")
+    return not unknown and not stale and not gone
 
 
-def hits(folder):
+def hits(folder, kind="hit"):
     return {
         line
-        for file in folder.rglob("hit-*.json")
+        for file in folder.rglob(f"{kind}-*.json")
         for line in json.loads(file.read_text())
     }
 
@@ -248,7 +277,8 @@ def main(argv=None):
             source=args.base_dir,
         )
         if args.report:
-            return 0 if report_coverage(work / "base", hits(args.report)) else 1
+            hit, seen = hits(args.report), hits(args.report, "seen")
+            return 0 if report_coverage(work / "base", hit, seen) else 1
         export(work / "head", source=args.head_dir)
         covered = work / "lines.json"
         covered.write_text(json.dumps(deciding_lines(work / "base")))
@@ -262,11 +292,13 @@ def main(argv=None):
         sides = {name: (work / name, work / f"out-{name}") for name in ("base", "head")}
         play(sides, workers=args.workers, env=env, covered=covered)
         outs = [sides["base"][1], sides["head"][1]]
-        hit = hits(outs[0])
+        hit, seen = hits(outs[0]), hits(outs[0], "seen")
         if args.coverage:
             args.coverage.mkdir(parents=True, exist_ok=True)
-            name = f"hit-{(args.shard or 'all').replace('/', '-of-')}.json"
-            (args.coverage / name).write_text(json.dumps(sorted(hit)))
+            part = (args.shard or "all").replace("/", "-of-")
+            for kind, found in (("hit", hit), ("seen", seen)):
+                path = args.coverage / f"{kind}-{part}.json"
+                path.write_text(json.dumps(sorted(found)))
         played = len(list(outs[0].glob("*.jsonl")))
         ticks = sum(len(f.read_text().splitlines()) for f in outs[0].glob("*.jsonl"))
         print(f"{played} scenes, {ticks} ticks")
@@ -281,7 +313,7 @@ def main(argv=None):
             return 1
         print("no difference")
         if not (args.quick or args.shard or args.only):
-            return 0 if report_coverage(work / "base", hit) else 1
+            return 0 if report_coverage(work / "base", hit, seen) else 1
     return 0
 
 

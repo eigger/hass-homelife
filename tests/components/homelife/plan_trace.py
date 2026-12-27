@@ -64,6 +64,8 @@ def _watch():
 
 
 HIT = _watch()
+# Every activity a screen showed: the coverage report holds it against a list.
+SEEN = set()
 
 
 def _plain(value):
@@ -101,6 +103,7 @@ class Recorder:
         self.file = (OUT / f"{name.replace('/', '_')}.jsonl").open("w")
 
     def __call__(self, screen, saved):
+        SEEN.update(r["activity"] for r in screen["apartment"]["residents"])
         parts = _parts(screen, saved)
         digests = {
             name: blake2b(_text(part).encode(), digest_size=8).hexdigest()
@@ -129,3 +132,4 @@ async def test_play(hass, monkeypatch, freezer, scene):
         record.close()
         worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
         (OUT / f"hit-{worker}.json").write_text(json.dumps(sorted(HIT)))
+        (OUT / f"seen-{worker}.json").write_text(_text(SEEN))

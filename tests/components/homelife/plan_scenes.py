@@ -34,35 +34,49 @@ SECONDS = {"solo": 0.23, "pets": 0.4, "many": 0.57}
 
 
 class Home:
-    """One running home, driven as the server drives it.
+    """One running home, started and driven as the server does it.
 
-    ``build`` makes a runtime with its sensors patched in; a restart builds another
-    one and gives it what was saved.
+    ``build`` makes a runtime with its world and its sensors patched in. It is started
+    by the server's own ``async_start``, so every listener and index the server has is
+    there; a restart builds another one and gives it what was saved. ``watched`` is a
+    home with a panel open.
     """
 
-    def __init__(self, build, move, record):
+    def __init__(self, build, move, record, start, *, watched=False):
         self.build = build
         self.move = move
         self.record = record
-        # CPU seconds the integration took; the frozen clock leaves this one running.
-        self.runtime = self._index(self._quiet(build()))
+        self.watched = watched
+        move(start)
+        self.runtime = self._start(self._quiet(build()), start)
 
     @staticmethod
     def _quiet(runtime):
-        # Nothing is scheduled, published or stored while a scene runs. The server
-        # brings the notices up to date as it publishes, so that part stays.
+        # Nothing is published or stored, and no timer wakes the home between ticks.
+        # The server brings the notices up to date as it publishes, so that part stays.
         runtime._schedule_and_publish = runtime._refresh_notices
         runtime.store.async_delay_save = lambda *args, **kwargs: None
         return runtime
 
-    @staticmethod
-    def _index(runtime):
-        """Find the sensors of each room, as the server does when it starts."""
-        runtime._room_sensor_sources, runtime._area_sensor_sources = (
-            runtime._find_sensor_sources()
-        )
-        runtime._hazards_ready = True
+    def _start(self, runtime, now):
+        runtime.async_start()
+        if self.watched:
+            runtime._observed_at = now
         return runtime
+
+    def close(self):
+        """Let go of everything the home listens to, as ``async_stop`` does."""
+        runtime = self.runtime
+        runtime._stopped = True
+        runtime._stop_welcome()
+        runtime._stop_family()
+        for unsubscribe in runtime._registry_listeners:
+            unsubscribe()
+        runtime._registry_listeners.clear()
+        for name in ("_light_listener", "_timer", "_publish_timer"):
+            if cancel := getattr(runtime, name):
+                cancel()
+                setattr(runtime, name, None)
 
     def tick(self, now):
         """The server's tick, and then what a panel reads of it."""
@@ -70,6 +84,7 @@ class Home:
         began = time.thread_time()
         self.runtime._tick(datetime.fromtimestamp(now, UTC))
         screen = self.runtime.snapshot(now)
+        # CPU seconds of the integration; the frozen clock leaves this one running.
         self.record.seconds += time.thread_time() - began
         self.record(screen, self.runtime._storage_data())
 
@@ -77,9 +92,10 @@ class Home:
         """Start over from nothing but what was saved."""
         self.move(now)
         saved = json.dumps(self.runtime._storage_data())
-        self.runtime = self._quiet(self.build())
-        self.runtime._restore_world(json.loads(saved), now)
-        self._index(self.runtime)
+        self.close()
+        runtime = self._quiet(self.build())
+        runtime._restore_world(json.loads(saved), now)
+        self.runtime = self._start(runtime, now)
 
 
 @dataclass(frozen=True)
@@ -97,6 +113,7 @@ def _ticks(home, start, ticks, restart_every=0, each=None):
         if each:
             each(home, n, now)
         home.tick(now)
+    home.close()
 
 
 def _readings(rooms, values):
@@ -150,7 +167,7 @@ def _engine(climate, scope, rooms, household, time, *, ticks=None, restart_every
             monkeypatch.setattr(runtime, "_lit_rooms", lambda: set(rooms_of))
             return runtime
 
-        home = Home(build, move, record)
+        home = Home(build, move, record, start)
         _ticks(
             home,
             start,
@@ -205,7 +222,7 @@ def _refuge(hour, bed, *, ticks=50):
                 monkeypatch.setattr(runtime, "_lit_rooms", lambda: set(rooms))
                 return runtime
 
-            _ticks(Home(build, move, record), start, ticks)
+            _ticks(Home(build, move, record, start), start, ticks)
 
     return Scene(f"refuge/{hour}/{bed}", ticks / 10, play)
 
@@ -215,7 +232,13 @@ def _lived(n, *, focus=None, ticks=600):
 
     def play(hass, monkeypatch, move, record):
         drawn = Lived(n, focus)
-        home = Home(lambda: drawn.build(hass, monkeypatch, drawn.start), move, record)
+        home = Home(
+            lambda: drawn.build(hass, monkeypatch, drawn.start),
+            move,
+            record,
+            drawn.start,
+            watched=drawn.watched,
+        )
         _ticks(
             home,
             drawn.start,

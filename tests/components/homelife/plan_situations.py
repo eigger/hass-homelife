@@ -21,7 +21,6 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
-from custom_components.homelife.family import Presence
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
 from custom_components.homelife.room_perception import Reading
@@ -145,8 +144,13 @@ class Lived:
             self.kinds += ["dining_table"]
         if focus:
             self.kinds = list(FOCUS[focus])
+        # A ball and somebody to fetch it.
+        if n % 4 == 2:
+            self.kinds += ["pet_ball"]
         self.people = ["mori", "person_casual"]
         self.people += rng.sample([w for w in WHO if w not in self.people], n % 4)
+        if n % 4 == 2 and "cat" not in self.people:
+            self.people.append("cat")
         # A crowd of people gets in each other's way at a seat, a cup and a bowl.
         if n % 6 == 3:
             self.people += ["person_cozy", "person_casual", "person_cozy"]
@@ -168,6 +172,8 @@ class Lived:
         self.climate = {room: CLIMATE[0] for room, *_ in ROOMS}
         self.bad_air = set()
         self.restart_every = 233 if n % 4 == 1 else 0
+        # A panel open: time spent together is noted and residents talk about it.
+        self.watched = n % 5 != 2
 
     def build(self, hass, monkeypatch, start):
         rng = random.Random(f"layout:{self.date}:{len(self.kinds)}")
@@ -177,6 +183,11 @@ class Lived:
         count = {}
         for kind in self.kinds:
             room = next((r for r, found in PLACES.items() if kind in found), None)
+            # A paper blown in lands on a desk by the window it came through.
+            if kind == "desk" and len(self.kinds) % 2:
+                room = "home"
+            if kind == "pet_ball":
+                room = "home"
             room = "home" if self.focus else room or rng.choice(list(spaces))
             i = count[room] = count.get(room, -1) + 1
             item_id = f"{kind}{len(furniture)}"
@@ -203,6 +214,12 @@ class Lived:
                 hunger=needs[1],
                 fun=needs[2],
                 needs_updated_at=start,
+                # Some moved in a year or two ago to the day: a birthday.
+                joined_at=(
+                    start - (365 if len(self.kinds) % 2 else 730) * 86400
+                    if len(self.kinds) % 3 == 0
+                    else None
+                ),
                 traits=["early_bird", "homebody"] if self.traits and i % 2 else [],
             )
         runtime.apartment = Apartment(
@@ -229,6 +246,18 @@ class Lived:
         runtime.onboarding.light_id = "light.main"
         runtime.onboarding.state = OnboardingStep.DONE
         runtime.request_settings["presence_entity"] = "person.home"
+        runtime.request_settings["welcome_home"] = True
+        # One of the people is somebody of the household, followed in and out.
+        linked = next(w for w in sorted(residents) if w.startswith("person_"))
+        runtime.family_links = {linked: "person.linked"}
+        for entity in ("person.home", "person.linked"):
+            if hass.states.get(entity) is None:
+                hass.states.async_set(entity, "home")
+        # Bound entities say something before the server first looks at them.
+        for key, entity in sorted(runtime.apartment.bindings.items()):
+            item = furniture.get(key.partition(":")[2])
+            if item and item.kind in DEVICES and hass.states.get(entity) is None:
+                _switch(hass, entity, DEVICES[item.kind][1][-1], start)
         for index, name in enumerate(
             ("_room_humidity_readings", "_room_temperature_readings")
         ):
@@ -260,8 +289,10 @@ class Lived:
         residents = runtime.apartment.residents
         ids = sorted(residents)
         hour = dt_util.as_local(dt_util.utc_from_timestamp(now)).hour
-        if n == 0:
-            hass.states.async_set("person.home", "home")
+        if n % 140 == 70:
+            away = rng.random() < 0.5
+            for entity in ("person.home", "person.linked"):
+                hass.states.async_set(entity, "not_home" if away else "home")
         if n % 40 == 0:
             self.weather = rng.choice(WEATHER)
         if n % 25 == 0:
@@ -308,8 +339,6 @@ class Lived:
             hass.states.async_set(
                 "binary_sensor.window", state, {"device_class": "window"}
             )
-            if state == "on":
-                runtime._window_opened("binary_sensor.window", now, f"window:{now}")
         if n % 55 == 40:
             hazard = rng.choice(HAZARDS)
             state = rng.choice(("on", "off", "off", "unavailable"))
@@ -332,23 +361,16 @@ class Lived:
             member.outing = {"at": now, "book": "due", "read": 0.0}
         elif roll < 0.052:
             member.outing = {"at": now - 86400, "book": "held", "read": 0.0}
-        elif roll < 0.057 and member.kind.startswith("person_"):
-            presence = runtime._presence.setdefault(who, Presence())
-            if presence.away:
-                presence.reading, presence.away = True, False
-                presence.returned = presence.arrived = now
-            else:
-                presence.reading, presence.away = False, True
-                presence.left, presence.returned = now, None
-                presence.since = now - 3600
-            member.family = presence
         elif roll < 0.064:
             # Somebody comes home after a long while out: the house welcomes them.
             runtime._welcome.observe(True, False, now - 7200)
             runtime._welcome.observe(False, True, now - 30)
         elif roll < 0.072:
-            with suppress(HomeAssistantError):
-                runtime.async_throw_ball("home", rng.randint(5, 95), rng.randint(5, 95))
+            # A throw while somebody is out raises (RESIDENT-PLANNER-DESIGN §8).
+            with suppress(HomeAssistantError, TypeError):
+                runtime.async_throw_ball(
+                    "home", rng.randint(20, 80), rng.randint(20, 80)
+                )
         elif roll < 0.075:
             member.reaction = {
                 "activity": rng.choice(("play", "read", "greet")),
