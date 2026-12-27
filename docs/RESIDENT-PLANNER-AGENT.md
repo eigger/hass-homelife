@@ -242,7 +242,7 @@ PLAN-01부터는 PR마다 CI를 기다리므로 먼저 한다.
 
 - **읽을 곳** — 기기: `_appliance_reaction`, `_notice_context`, `_notice_reaction`, `_member_device_reaction`, `_resident_device_reaction`, `_pet_vacuum_reaction`, `_error_robot`, `error_helper`, `welcoming` 분기. 집안일: `_chore_options`, `_supply_job`, `wanted_in`, `comfortable_job`, `jar_to_cover`, `chore_item`, `chore_log`
 - **할 일** — `rules/devices.py`, `rules/chores.py`
-- **주의** — PLAN-05에서 어두운 방의 잠과 일과의 잠 사이에 `devices.vacuum_help`를 등록했다. `decide.first`가 해당 순서에서만 청소기를 조회하므로 입력을 옮길 때도 이 순서를 지킨다. 마중은 주민 한 명만 한다(`greeted`). 틱 도중에 바뀌는 값이다. 집안일의 시작 조건과 이어 하기 조건이 달라지면 한 틱 만에 끊긴다.
+- **주의** — PLAN-05에서 어두운 방의 잠과 일과의 잠 사이에 `devices.vacuum_help`를 등록했다. `decide.first`가 해당 순서에서만 청소기를 조회하므로 입력을 옮길 때도 이 순서를 지킨다. 마중은 주민 한 명만 한다(`greeted`). 틱 도중에 바뀌는 값이다. PLAN-06b에서 욕조 심부름은 `hygiene.Turns.continuing_tub`으로, 기기 반응과 커피가 욕실 방문보다 앞서는 판정은 `hygiene.preempted`로 옮겼다. 집안일의 시작 조건과 이어 하기 조건이 달라지면 한 틱 만에 끊긴다.
 - **로컬 테스트** — `test_device_reactions.py`, `test_appliance_objects.py`, `test_notice_objects.py`, `test_robot_vacuum.py`, `test_family.py`, `test_welcome.py`, `test_choice_errands.py`, `test_plant_objects.py`, `test_jangdok.py`, `test_housework.py`
 - **나눌 때** — `a`: 기기 반응, `b`: 집안일
 

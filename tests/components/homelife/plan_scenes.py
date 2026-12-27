@@ -182,6 +182,32 @@ def _engine(climate, scope, rooms, household, time, *, ticks=None, restart_every
     return Scene(name, ticks / 100 * SECONDS[household], play)
 
 
+def _shared_counter():
+    """Two cooking reactions name the same counter. Only one can reserve it."""
+
+    def play(hass, monkeypatch, move, record):
+        start = _at(12)
+
+        def build():
+            members = [
+                ResidentMember(
+                    who, who, "person_cozy", "home", energy=80, hunger=80, fun=80
+                )
+                for who in ("a", "b")
+            ]
+            for member in members:
+                member.reaction = {
+                    "activity": "cook",
+                    "furniture_id": "kitchen_counter0",
+                    "until": start + 3 * TICK,
+                }
+            return _home(hass, members, {"home": ("kitchen_counter",)}, start)
+
+        _ticks(Home(build, move, record, start), start, 3)
+
+    return Scene("shared-counter", 0.02, play)
+
+
 def _refuge(hour, bed, *, ticks=50):
     """The flights of ``test_choice_refuge_matrix`` from one hour and bed."""
 
@@ -271,6 +297,7 @@ def scenes(*, quick=False):
             *(_lived(n, ticks=100) for n in range(4)),
         ]
     return [
+        _shared_counter(),
         *(_engine(*combo) for combo in combos),
         # A restart every couple of hours; every seventh home takes all households.
         *(_engine(*combo, restart_every=131) for combo in combos[::7]),

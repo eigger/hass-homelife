@@ -11,12 +11,12 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
-from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.hygiene_clock import (
     MIRROR_SPREAD,
     MIRROR_STEPS,
     _mirror_step,
 )
+from custom_components.homelife.room import RoomRuntime
 
 from .helpers import evaluate
 

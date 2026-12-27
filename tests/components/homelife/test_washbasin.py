@@ -13,8 +13,7 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.planner.const import WASH_SPREAD
-from custom_components.homelife.room import RoomRuntime
-from custom_components.homelife.room_snapshot import (
+from custom_components.homelife.planner.hygiene_clock import (
     MIRROR_SPREAD,
     WASH_RETRY,
     WASH_STEPS,
@@ -23,6 +22,7 @@ from custom_components.homelife.room_snapshot import (
     _wash_tick,
     _wash_window,
 )
+from custom_components.homelife.room import RoomRuntime
 
 from .helpers import evaluate
 

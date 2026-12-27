@@ -81,7 +81,7 @@ from .direct_play import throw_site
 from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
-from .planner import commit, decide
+from .planner import commit, decide, hygiene_clock
 from .planner import present as present_view
 from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
@@ -112,15 +112,14 @@ from .planner.const import (
     REFILL_WATER,
     RUG_KINDS,
     THERMOMETER,
-    TOILET_PERIOD,
     VACUUM_HELP,
     WAKE_ALARM,
-    WASH_SPREAD,
     WASHBASIN,
     WATER_PURIFIER,
 )
 from .planner.proposal import Who
 from .planner.rules import comfort as comfort_rule
+from .planner.rules import hygiene
 from .planner.rules import meals as meal_rule
 from .planner.rules import sleep as sleep_rule
 from .planner.seats import _Look, _Seats
@@ -162,74 +161,6 @@ WINDOW_STAND_BACK = 0.55
 # Allow the widest resident (fox) to turn and watch without overlapping a peer.
 WATCH_RADIUS = 0.25
 CAT_NOTICE_DISTANCE = 1.6
-
-
-# Getting ready at a full-length mirror: three plan ticks, always in this order.
-MIRROR_STEPS = ("brush", "turn", "straighten")
-# A resident's turn at the mirror comes round this often (in plan ticks of 55 s):
-# about every two hours in the morning, every six hours through the rest of the day.
-# Residents' turns are spread apart by this many ticks per unit of their seed, so
-# housemates (whose seeds are close) do not all want the one mirror together.
-# It is 1 mod 4, so a turn keeps the phase of the resident's own slot modulo 4
-# and still never meets the room-visit tick.
-MIRROR_SPREAD = 37
-MIRROR_PERIODS = {"morning": 128, "day": 384}
-
-
-def _mirror_step(slot: int, hour: int) -> str | None:
-    """The grooming step of this plan tick, or None when it is not mirror time.
-
-    Derived from the resident's own slot and the local hour alone, so the same
-    time always gives the same answer and nothing needs to be remembered. The
-    turn starts two ticks into the period, which keeps its three ticks clear of
-    the room visit that falls on ``slot % 4 == 1``.
-    """
-    if 6 <= hour < 10:
-        period = MIRROR_PERIODS["morning"]
-    elif 10 <= hour < 22:
-        period = MIRROR_PERIODS["day"]
-    else:
-        return None
-    offset = slot % period - 2
-    return MIRROR_STEPS[offset] if 0 <= offset < len(MIRROR_STEPS) else None
-
-
-# Washing up at a washbasin: a short turn on plan ticks 10, 11 and 12 of every WASH_RETRY
-# (in the resident's own spread slot), only inside one of the windows of the day, and
-# only for persons. What is washed depends on the window: the morning is face, teeth and
-# a towel; after lunch hands and a towel; before bed teeth and a towel. A resident washes
-# once per window: a turn that ran to its towel is done, but one that was interrupted, or
-# that found no free basin, is simply tried again WASH_RETRY ticks later (about a quarter
-# of an hour), until the window ends. Nobody waits at a basin. The turn clock is 10 mod 16
-# while the mirror's turn is 2 mod 128, so one resident's wash and mirror never share a
-# tick (a morning has both); 10, 11 and 12 are 2, 3 and 0 mod 4, so a turn also keeps clear
-# of the room-visit tick (``slot % 4 == 1``), as the mirror does.
-TOILET_RETRY = 16
-TOILET_START = 6
-TOILET_STEPS = ("use", "flush", "hands")
-
-WASH_ACTIVITY = "wash"
-WASH_WINDOWS = ((6, 10, "morning"), (12, 14, "midday"), (21, 24, "night"))
-WASH_STEPS = {
-    "morning": ("face", "teeth", "dry"),
-    "midday": ("hands", "dry"),
-    "night": ("teeth", "dry"),
-}
-WASH_RETRY = 16
-WASH_START = 10
-
-
-def _wash_window(hour: int) -> str | None:
-    """The window of the day a wash turn may start in at this local hour, if any."""
-    return next(
-        (name for start, end, name in WASH_WINDOWS if start <= hour < end), None
-    )
-
-
-def _wash_tick(slot: int) -> int | None:
-    """Which tick of a wash turn this slot of the resident's own clock is, if any."""
-    offset = slot % WASH_RETRY - WASH_START
-    return offset if 0 <= offset < 3 else None
 
 
 # Air objects. A humidifier is one kind for both roles: a bound entity whose device_class
@@ -2313,33 +2244,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             bool(washbasins) and getattr(self, "_wash_slot", None) == slot_base
         )
 
-        toilets = tick.toilets
         toilet_log = kept(self, "_toilet_log")
         toilet_frozen = getattr(self, "_toilet_slot", None) == slot_base
-
-        def toilet_turn(res):
-            if not toilets or not res.kind.startswith("person_"):
-                return None
-            record = toilet_log.get(res.id)
-            if toilet_frozen:
-                return record if record and record["slot"] == slot_base else None
-            if (
-                record
-                and record["slot"] == slot_base - 1
-                and res.planned_activity == "toilet"
-                and record["step"] in ("use", "flush")
-            ):
-                return {
-                    **record,
-                    "step": "flush" if record["step"] == "use" else "hands",
-                }
-            clock = slot_base + WASH_SPREAD * sum(ord(ch) for ch in res.id)
-            cycle = clock // TOILET_PERIOD
-            if clock % TOILET_RETRY == TOILET_START and not (
-                record and record["cycle"] == cycle and record["done"]
-            ):
-                return {"step": "use", "toilet": None, "cycle": cycle, "done": False}
-            return None
 
         # Toy balls. ``ball_log`` (not saved) is the record of the slot's first plan tick:
         # {"slot", "pairs": {pet ID: {"step", "person", "ball"}}}. A slot with a record
@@ -2395,36 +2301,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
         feeding = tick.feeding
         notices = tick.notices
-
-        def wash_turn(res) -> tuple[int, str | None, tuple[int, str]] | None:
-            """The step of a wash turn this person is due now, if any, as (step number,
-            basin it continues at or None, window): a recorded step of this slot, else
-            the step after the one planned on the tick before, else a turn starting on
-            the clock in a window the person has not washed in yet."""
-            if not washbasins or not res.kind.startswith("person_"):
-                return None
-            entry = wash_state.get(res.id)
-            if wash_frozen:
-                if entry and entry["slot"] == slot_base:
-                    return entry["step"], entry["basin"], entry["window"]
-                return None
-            if (
-                entry
-                and entry["slot"] == slot_base - 1
-                and res.planned_activity == WASH_ACTIVITY
-                and entry["step"] + 1 < len(WASH_STEPS[entry["window"][1]])
-            ):
-                return entry["step"] + 1, entry["basin"], entry["window"]
-            window = _wash_window(local_hour(now))
-            key = (local_day, window)
-            if (
-                window
-                and _wash_tick(slot_base + WASH_SPREAD * sum(ord(ch) for ch in res.id))
-                == 0
-                and not (entry and entry["window"] == key and entry["done"])
-            ):
-                return 0, None, key
-            return None
 
         def base_room(res) -> tuple[str, bool]:
             """Where a resident is before coping moves them, and whether a held
@@ -2620,57 +2496,19 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         welcoming = self._welcome.active(now)
         greeted = False
 
-        def continuing_turn(res) -> bool:
-            """Whether the resident is in the middle of a turn at the mirror or a basin."""
-            if (turn := wash_turn(res)) is not None and turn[0] > 0:
-                return True
-            return (
-                res.planned_activity == "mirror"
-                and _mirror_step(
-                    slot_base + MIRROR_SPREAD * sum(ord(ch) for ch in res.id),
-                    local_hour(now),
-                )
-                in MIRROR_STEPS[1:]
-            )
-
         shower_log = kept(self, "_shower_log")
         shower_frozen = getattr(self, "_shower_slot", None) == slot_base
 
-        def bathing(who) -> bool:
-            """Whether the bath of this turn started on the tick before."""
-            bath = self._baths.get(who)
-            return bool(bath and 0 < slot_base - bath[1] < BATH_TICKS)
-
-        def drying(who):
-            """The towel keeps its place in line on the plan and its reads."""
-            record = shower_log.get(who)
-            return record and (
-                (record["slot"] == slot_base - 1 and record["step"] == "shower")
-                or (
-                    shower_frozen
-                    and record["slot"] == slot_base
-                    and record["step"] == "dry"
-                )
-            )
-
-        def washed(who) -> bool:
-            """Whether an ordinary bath or shower is over for today. The one under way,
-            on its own tick or the next of its turn, is not."""
-            bath = self._baths.get(who)
-            if (
-                bath
-                and bath[0] == local_day
-                and not 0 <= slot_base - bath[1] < BATH_TICKS
-            ):
-                return True
-            shower = shower_log.get(who)
-            return bool(
-                shower
-                and shower["step"] == "dry"
-                and shower["day"] == local_day
-                and shower["slot"] != slot_base
-                and not shower["warm"]
-            )
+        bathroom = hygiene.Turns(
+            tick,
+            toilet_log,
+            toilet_frozen,
+            wash_state,
+            wash_frozen,
+            shower_log,
+            shower_frozen,
+            self._baths,
+        )
 
         def company_of(res):
             """The rooms where a friend was resting before this tick.
@@ -2809,11 +2647,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             present.values(),
             key=lambda item: (
                 not self._onboarding_pinned(item),
-                not continuing_turn(item),
+                not bathroom.continuing_turn(item),
                 not (
-                    toilet_turn(item) is not None and toilet_turn(item)["step"] != "use"
+                    bathroom.toilet_turn(item) is not None
+                    and bathroom.toilet_turn(item)["step"] != "use"
                 ),
-                not (drying(item.id) or bathing(item.id)),
+                not (bathroom.drying(item.id) or bathroom.bathing(item.id)),
                 not meal_rule.continuing_meal(tick, item, bowls),
                 not (
                     choice_start(item).napping
@@ -2941,49 +2780,17 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 tick, member, slot, self._coffee_brews.get(member.id)
             )
 
-            # Getting ready: this tick is a step of the resident's turn at a
-            # mirror. A turn starts at its first step; the later steps only
-            # continue a turn that was under way on the previous tick.
-            mirror_step = _mirror_step(
-                slot_base + MIRROR_SPREAD * seed, local_hour(now)
-            )
-            # Washing up: a step of a turn at a washbasin (see ``wash_turn``). The two
-            # clocks never meet on one tick; should they ever, the wash goes first.
-            wash = wash_turn(member)
-            wants_wash = bool(
-                wash is not None
-                and routine == "rest"
-                and not pinned
-                and reaction is None
-            )
-            wants_mirror = bool(
-                mirror_step
-                and not wants_wash
-                and routine == "rest"
-                and not pinned
-                and reaction is None
-                and member.kind.startswith("person_")
-                and (
-                    mirror_step == MIRROR_STEPS[0]
-                    or member.planned_activity == "mirror"
+            wash, mirror_step, toilet, wants_wash, wants_mirror, wants_toilet = (
+                bathroom.due(
+                    member,
+                    seed,
+                    routine,
+                    pinned,
+                    reaction,
+                    urgent_sleep,
+                    urgent_food,
+                    urgent_fun,
                 )
-            )
-            toilet = toilet_turn(member)
-            wants_toilet = bool(
-                toilet
-                and routine == "rest"
-                and not (
-                    pinned
-                    or reaction
-                    or urgent_sleep
-                    or urgent_food
-                    or urgent_fun
-                    or wants_wash
-                    or wants_mirror
-                    or member.refuge
-                )
-                and not feelings.active_temperature_axis(member)
-                and not feelings.active_humidity_axis(member)
             )
             # Meals, sleep and work in progress are not spent away for the air.
             air_free = (
@@ -3081,20 +2888,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             chore_item = self.apartment.furniture.get(
                 chore_log.under_way(member.id, slot_base)
             )
-            # Only a deliberate trip to a tub claims a second tick away
-            # from home. An incidental bath keeps its ordinary turn.
-            tub = None
-            if bathing(member.id) and prior and prior.activity == "bathe":
-                tub_id = self._baths[member.id][2]
-                tub = self.apartment.furniture.get(tub_id)
-                if (
-                    tub
-                    and tub.kind == "bathtub"
-                    and tub.room_id == prior.key[1]
-                    and tub.room_id in errand_rooms
-                    and not seats.full(tub, member.id)
-                ):
-                    chore_item = tub
+            chore_item, bath_job = bathroom.continuing_tub(
+                member, seats, prior, errand_rooms, chore_item
+            )
             if (
                 (routine == "rest" or (routine == "play" and chore_item))
                 and member.kind not in PET_KINDS
@@ -3132,8 +2928,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                             and comfortable_job(member, room)
                         ):
                             continue
-                        if chore_item and chore_item is tub:
-                            job = ("bathe", tub)
+                        if chore_item and bath_job and chore_item is bath_job[1]:
+                            job = bath_job
                             break
                         free = [i for i in items if not seats.full(i, member.id)]
                         held, _, due = _chore_options(
@@ -3152,7 +2948,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                             },
                             real_pots=real_pots,
                             taken=taken,
-                            washed=washed(member.id) or not human,
+                            washed=bathroom.washed(member.id) or not human,
                         )
                         # A linked plant or a running washer invalidates its
                         # turn. A replacement needs a fresh start of its own.
@@ -3384,94 +3180,46 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     current_room_id = errand_room or (
                         pick.choice.room_id if pick else current_room_id
                     )
-            # A one-tick room visit can start a shower. Stay for the following
-            # towel only if neither room has a higher-priority reason to do otherwise.
-            shower_before = shower_log.get(member.id)
-            shower_booth = (
-                self.apartment.furniture.get(shower_before["booth"])
-                if shower_before
-                else None
-            )
 
-            def shower_room_preempted(
+            def preempted(
                 room_id,
-                machine=machine,
+                *,
+                darkness=True,
                 member=member,
+                machine=machine,
                 dark_bedtime=dark_bedtime,
                 dark_sleep_below=dark_sleep_below,
             ):
                 items, windows, lit = self._room_context(room_id, lit_rooms)
-                return bool(
-                    self._resident_device_reaction(items, windows, now)
-                    or meal_rule.sipping(machine, items)
-                    or (
-                        not lit
-                        and dark_bedtime
-                        and member.energy < dark_sleep_below
-                        and any(i.kind == "bed" for i in items)
-                    )
+                return hygiene.preempted(
+                    member,
+                    machine,
+                    items,
+                    lit,
+                    self._resident_device_reaction(items, windows, now),
+                    darkness and dark_bedtime,
+                    dark_sleep_below,
                 )
 
-            if (
-                shower_before
-                and shower_booth
-                and shower_booth.kind == "shower_booth"
-                and shower_booth.room_id in self.apartment.spaces
-                and drying(member.id)
-                and (
-                    shower_before["step"] == "dry"
-                    or member.planned_activity == "shower"
-                )
-                and routine == "rest"
-                and not (
-                    pinned
-                    or reaction
-                    or urgent_sleep
-                    or urgent_food
-                    or urgent_fun
-                    or wants_wash
-                    or wants_mirror
-                    or member.refuge
-                )
-                and not feelings.active_temperature_axis(member)
-                and not feelings.active_humidity_axis(member)
-                and not seats.full(shower_booth, member.id)
-                and not shower_room_preempted(current_room_id)
-                and not shower_room_preempted(shower_booth.room_id)
-            ):
-                current_room_id = shower_booth.room_id
-                if toilet and toilet["step"] == "use":
-                    wants_toilet = False
-            # Only visit a toilet when ordinary room priorities allow it; a hand
-            # wash also needs a free basin in that same room before moving there.
-            if wants_toilet:
-                candidates = [
-                    i
-                    for i in toilets
-                    if (toilet["toilet"] is None or i.id == toilet["toilet"])
-                    and (toilet["step"] == "hands" or not seats.full(i, member.id))
-                    and (
-                        toilet["step"] != "hands"
-                        or any(
-                            basin.room_id == i.room_id
-                            and not seats.full(basin, member.id)
-                            for basin in washbasins
-                        )
-                    )
-                ]
-                chosen = None
-                if not shower_room_preempted(current_room_id):
-                    chosen = next(
-                        (i for i in candidates if i.room_id == current_room_id), None
-                    )
-                    chosen = chosen or next(
-                        (i for i in candidates if not shower_room_preempted(i.room_id)),
-                        None,
-                    )
-                if chosen and not shower_room_preempted(chosen.room_id):
-                    current_room_id = chosen.room_id
-                else:
-                    wants_toilet = False
+            current_room_id, wants_toilet = bathroom.shower_room(
+                member,
+                seats,
+                current_room_id,
+                toilet,
+                wants_toilet,
+                wants_wash,
+                wants_mirror,
+                routine,
+                pinned,
+                reaction,
+                urgent_sleep,
+                urgent_food,
+                urgent_fun,
+                preempted,
+            )
+            current_room_id, wants_toilet = hygiene.toilet_room(
+                tick, member, seats, current_room_id, toilet, wants_toilet, preempted
+            )
             current_room_id = meal_rule.bowl_room(
                 tick,
                 member,
@@ -3483,65 +3231,20 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 pinned=pinned,
                 reaction=reaction,
             )
-            if (
-                wants_mirror
-                and not member.refuge
-                and not feelings.active_temperature_axis(member)
-                and not feelings.active_humidity_axis(member)
-            ):
-                # The turn goes to a room with a free mirror: this one if it
-                # has one, else the first that does (like a short visit). Only
-                # the plan is moved: shared-time accounting keeps the room rule
-                # of the schedule, as it does for a refuge from the climate.
-                mirrors = [
-                    item
-                    for item in self.apartment.indoor_furniture()
-                    if item.kind == "full_length_mirror"
-                    and item.room_id in self.apartment.spaces
-                    and not seats.full(item, member.id)
-                ]
-                if mirrors and all(item.room_id != current_room_id for item in mirrors):
-                    current_room_id = mirrors[0].room_id
-            if (
-                wants_wash
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and not member.refuge
-                and not feelings.active_temperature_axis(member)
-                and not feelings.active_humidity_axis(member)
-            ):
-                # The turn goes to a room with a free washbasin (the one it began at,
-                # for a later step): this one if it has one, else the first room that
-                # does. Only the plan is moved: shared-time accounting keeps the room
-                # rule of the schedule, as for a mirror turn or a refuge.
-                basins = [
-                    item
-                    for item in washbasins
-                    if (wash[1] is None or item.id == wash[1])
-                    and not seats.full(item, member.id)
-                ]
-
-                def wash_preempted(room_id, machine=machine):
-                    items, windows, _ = self._room_context(room_id, lit_rooms)
-                    return bool(
-                        self._resident_device_reaction(items, windows, now)
-                        or meal_rule.sipping(machine, items)
-                    )
-
-                if (
-                    basins
-                    and all(item.room_id != current_room_id for item in basins)
-                    and not wash_preempted(current_room_id)
-                ):
-                    destination = next(
-                        (
-                            item.room_id
-                            for item in basins
-                            if not wash_preempted(item.room_id)
-                        ),
-                        None,
-                    )
-                    if destination is not None:
-                        current_room_id = destination
+            current_room_id = hygiene.grooming_room(
+                tick,
+                member,
+                seats,
+                current_room_id,
+                wash,
+                wants_mirror,
+                wants_wash,
+                urgent_sleep,
+                urgent_food,
+                urgent_fun,
+                self.apartment.indoor_furniture,
+                lambda room_id: preempted(room_id, darkness=False),
+            )
             current_room_id, place, committed_sleep = sleep_places.keep(
                 member,
                 seats,
@@ -3632,53 +3335,16 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             cover_jar = None
             # The step of a calendar glance ("special" when the event lasts all day).
             calendar_step = None
-            # A free mirror in this room, for the turn this tick belongs to.
-            mirror = None
-            if wants_mirror:
-                mirror = next(
-                    (
-                        item
-                        for item in room_items
-                        if item.kind == "full_length_mirror"
-                        and not seats.full(item, member.id)
-                    ),
-                    None,
-                )
-            # A free washbasin in this room, for the step this tick belongs to.
-            basin = None
-            if wants_wash:
-                basin = next(
-                    (
-                        item
-                        for item in room_items
-                        if item.kind == WASHBASIN
-                        and (wash[1] is None or item.id == wash[1])
-                        and not seats.full(item, member.id)
-                    ),
-                    None,
-                )
-            toilet_target = None
-            if wants_toilet:
-                if toilet["step"] == "hands":
-                    toilet_target = next(
-                        (
-                            i
-                            for i in room_items
-                            if i.kind == WASHBASIN and not seats.full(i, member.id)
-                        ),
-                        None,
-                    )
-                else:
-                    toilet_target = next(
-                        (
-                            i
-                            for i in room_items
-                            if i.kind == "toilet"
-                            and (toilet["toilet"] is None or i.id == toilet["toilet"])
-                            and not seats.full(i, member.id)
-                        ),
-                        None,
-                    )
+            targets = hygiene.targets(
+                member,
+                seats,
+                room_items,
+                wash,
+                toilet,
+                wants_wash,
+                wants_mirror,
+                wants_toilet,
+            )
             welcome_door = None
             outing = outings.stage(member, now)
             outing_step = None
@@ -3714,7 +3380,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 nap_held=nap_held,
                 dark_bedtime=dark_bedtime,
                 dark_sleep_below=dark_sleep_below,
-                washing=mirror is not None or basin is not None,
+                washing=targets.mirror is not None or targets.basin is not None,
+                hygiene=targets,
                 routine=routine,
                 machine=machine,
             )
@@ -3734,28 +3401,10 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     if not climate_coped:
                         self._coping_abandoned(member, climate_axis)
                     coping = {"axis": climate_axis, "kind": proposal.coping_kind}
-            else:
-                if toilet_target is not None:
-                    reason = "toilet"
-                    activity, target_item = "toilet", toilet_target
+                if proposal.rule in ("toilet", "wash", "mirror"):
                     seats.take(target_item, member.id)
-                elif basin is not None:
-                    reason = "wash"
-                    # Washing up at a free basin. With none (or taken) this is
-                    # skipped, the resident goes on with the normal pick without
-                    # waiting, and the next try is a retry interval later. Taken
-                    # here, before darkness coping, like the mirror.
-                    activity, target_item = WASH_ACTIVITY, basin
-                    seats.take(basin, member.id)
-                elif mirror is not None:
-                    reason = "mirror"
-                    # Getting ready at a free mirror. With none (or taken) this
-                    # is skipped and the resident goes on with the normal pick,
-                    # without waiting. Taken here, before darkness coping, so
-                    # nothing can replace it unjudged.
-                    activity, target_item = "mirror", mirror
-                    seats.take(mirror, member.id)
-                elif (
+            else:
+                if (
                     welcoming
                     and ((human and not greeted) or member.kind in PET_KINDS)
                     and not family.just_arrived(member, now)
@@ -4106,119 +3755,30 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         break
             if decision:
                 decision.choice("pet_care", activity, target_item)
-            # Warm water may turn an idle evening into a bath; nothing else is replaced.
-            record = shower_log.get(member.id)
             day_turn = (local_day, slot_base // 2)
-            if (
-                leisure_pick
-                and reason == "leisure"
-                and member.kind.startswith("person_")
-                and activity in water_heater.IDLE
-                and (target_item is None or target_item.kind in RUG_KINDS)
-                and hour in water_heater.BATH_HOURS
-                and leisure_step is None
-                and care_step is None
-                and not event_start
-                and not (pinned or reaction or coping or climate_axis)
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and not (
-                    member.creative.goal and member.creative.goal.since_us is not None
-                )
-                and (
-                    tub := self._warm_bath(
-                        member.id,
-                        room_items,
-                        seats,
-                        now,
-                        *day_turn,
-                        bool(
-                            record
-                            and record["step"] == "dry"
-                            and record["day"] == local_day
-                        ),
-                    )
-                )
-            ):
-                activity, target_item = "bathe", tub
-                warm_bath(self, member.id, day_turn)
-            # The booth takes an ordinary bath choice, without adding another daily
-            # clock. A towel follows only a shower planned on the previous tick.
-            # The first plan of a slot freezes its stage, including no stage.
+            bath_plan = hygiene.bath(
+                bathroom,
+                who,
+                seats,
+                activity=activity,
+                target_item=target_item,
+                leisure_pick=leisure_pick,
+                reason=reason,
+                hour=hour,
+                leisure_step=leisure_step,
+                care_step=care_step,
+                event_start=event_start,
+                coping=coping,
+                ready_bath=self._warm_bath,
+            )
             shower_step = None
-            record = shower_log.get(member.id)
-            shower_candidate = None
-            if (
-                leisure_pick
-                and member.kind.startswith("person_")
-                and not (urgent_sleep or urgent_food or urgent_fun)
-            ):
-                if shower_frozen:
-                    if record and record["slot"] == slot_base:
-                        shower_candidate = (record["booth"], record["step"])
-                elif (
-                    record
-                    and record["slot"] == slot_base - 1
-                    and record["step"] == "shower"
-                    and member.planned_activity == "shower"
-                ):
-                    shower_candidate = (record["booth"], "dry")
-                elif (
-                    activity == "bathe"
-                    and target_item
-                    and target_item.kind == "shower_booth"
-                    # Nobody leaves the tub half way because the booth came free.
-                    and not bathing(member.id)
-                    and (
-                        not record
-                        or (
-                            not (record["step"] == "dry" and record["day"] == local_day)
-                            and slot_base - record["slot"] >= 16
-                        )
-                    )
-                ):
-                    shower_candidate = (target_item.id, "shower")
-            if shower_candidate:
-                booth = next(
-                    (
-                        i
-                        for i in room_items
-                        if i.id == shower_candidate[0]
-                        and i.kind == "shower_booth"
-                        and not seats.full(i, member.id)
-                    ),
-                    None,
-                )
-                if booth:
-                    activity, target_item, shower_step = (
-                        "shower",
-                        booth,
-                        shower_candidate[1],
-                    )
-                    seats.take(booth, member.id)
-            # A completed turn stays complete on reads and replans too. Check
-            # only after resolving a recorded stage so the towel remains visible.
-            if (
-                activity == "bathe"
-                and target_item
-                and target_item.kind == "shower_booth"
-            ):
-                completed_today = bool(
-                    record and record["step"] == "dry" and record["day"] == local_day
-                )
-                target_item = (
-                    None
-                    if completed_today
-                    else next(
-                        (
-                            i
-                            for i in room_items
-                            if i.kind == "bathtub" and not seats.full(i, member.id)
-                        ),
-                        None,
-                    )
-                )
-                if target_item is None:
-                    activity = "rest"
+            if bath_plan:
+                activity, shower_step = bath_plan.activity, bath_plan.step
+                target_item = self.apartment.furniture.get(bath_plan.target_id)
+                if bath_plan.record is not None:
+                    warm_bath(self, member.id, bath_plan.record)
+                if shower_step:
+                    seats.take(target_item, member.id)
             if decision:
                 decision.choice("bath", activity, target_item)
             # Rain or evening at open jars. Whoever is free puts the lid on, from another
@@ -4677,7 +4237,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     booth=target_item.id,
                     step=shower_step,
                     day=local_day,
-                    warm=record["warm"]
+                    warm=shower_log[member.id]["warm"]
                     if shower_step == "dry"
                     else self._warm_baths.get(member.id) == day_turn,
                 )
@@ -4846,14 +4406,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             wash_step = None
             if (
                 wash is not None
-                and activity == WASH_ACTIVITY
+                and activity == hygiene_clock.WASH_ACTIVITY
                 and target_item is not None
                 and target_item.kind == WASHBASIN
             ):
                 # Taken after everything that could still replace the wash: the step
                 # shown is the step the record keeps (a re-plan of a recorded slot
                 # shows the record, and never rewrites it).
-                wash_step = WASH_STEPS[wash[2][1]][wash[0]]
+                wash_step = hygiene_clock.WASH_STEPS[wash[2][1]][wash[0]]
                 if not wash_frozen:
                     write_wash(
                         wash_state,
@@ -4862,7 +4422,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         step=wash[0],
                         basin=target_item.id,
                         slot=slot_base,
-                        done=wash[0] == len(WASH_STEPS[wash[2][1]]) - 1,
+                        done=wash[0] == len(hygiene_clock.WASH_STEPS[wash[2][1]]) - 1,
                     )
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.

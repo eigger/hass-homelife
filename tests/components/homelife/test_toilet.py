@@ -2,7 +2,7 @@
 
 from custom_components.homelife.apartment import Apartment, Furniture, Space
 from custom_components.homelife.planner.const import TOILET_PERIOD, WASH_SPREAD
-from custom_components.homelife.room_snapshot import TOILET_RETRY, TOILET_START
+from custom_components.homelife.planner.hygiene_clock import TOILET_RETRY, TOILET_START
 from tests.components.homelife.test_shower_booth import TICK, home, plan
 
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from ... import feelings, kimjang, meals, pet_care
 from ...apartment import BOWL_FULL
 from ...const import PET_KINDS
+from ..checks import sipping
 from ..commit import bowl_entry
 from ..const import BOWL_LOW
 from ..proposal import Proposal, SeatsView, Who
@@ -39,10 +40,6 @@ def brew_machine(tick, member, slot, brew):
     ):
         machine = None
     return machine
-
-
-def sipping(machine, items):
-    return machine is not None and machine in items
 
 
 def sip_visit(
