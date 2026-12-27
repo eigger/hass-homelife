@@ -86,7 +86,7 @@ jobs:
       with:
         fetch-depth: 0
         persist-credentials: false
-    - uses: eigger/hass-repo-standards/actions/python-environment@39463345df66063305065891c32b184c41cfadc4 # the SHA .hass-standards.json reviewed
+    - uses: eigger/hass-repo-standards/actions/python-environment@v1.3.3
       with:
         domain: homelife
         python-version: '3.14'
