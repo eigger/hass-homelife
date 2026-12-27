@@ -532,3 +532,29 @@ def test_the_screen_is_told_of_it_and_the_hat_can_be_chosen(hass, monkeypatch):
 def test_it_is_not_furniture():
     # What may be placed by hand, over the socket or by an edit, is what has a size here.
     assert "snowman" not in apartment.FURNITURE_SIZES
+
+
+def test_a_home_without_snow_is_as_it_was(hass, monkeypatch):
+    calls = async_mock_service(hass, "light", "turn_on")
+    home = Home(hass, monkeypatch, sky="rainy", celsius=8)
+    for _ in range(12):
+        home.tick()
+    view = home.runtime.snapshot(home.now)["apartment"]
+    assert "event_props" not in view
+    assert home.runtime._snowman_data() is None
+    assert "snowman" not in home.runtime._storage_data()
+    assert not home.journal() and not calls
+
+
+def test_a_clock_that_goes_back_melts_nothing(hass, monkeypatch):
+    home = Home(hass, monkeypatch)
+    home.start()
+    home.finish()
+    home.weather("sunny", 3)
+    home.tick()
+    before = home.figure["melt"]
+    home.tick(-7200)
+    home.weather("sunny", 3)
+    assert home.figure["melt"] == before
+    home.tick()
+    assert before <= home.figure["melt"] < 1
