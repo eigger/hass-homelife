@@ -85,13 +85,13 @@ from .planner import commit, decide
 from .planner import present as present_view
 from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
+from .planner.commit import errand as write_errand
 from .planner.commit import (
     kept,
     serving,
     warm_bath,
     washes,
 )
-from .planner.commit import errand as write_errand
 from .planner.commit import shower as write_shower
 from .planner.commit import sleep as write_sleep
 from .planner.commit import toilet as write_toilet
@@ -650,42 +650,6 @@ FLOOR_TIDY = ("floor_clear", "floor_wipe")
 MEAL_TABLES = frozenset({"dining_table", "floor_table"})
 # What is watched from the seats of the room instead of having its own.
 SCREEN_KINDS = ("game_console", "home_theater")
-
-
-COOKING_KINDS = frozenset(
-    {"induction", "rice_cooker", "oven", "toaster", "microwave", "fruit_basket"}
-)
-
-# Rice with kimchi needs no cooking. Offered only while there is kimchi to take.
-MEAL_KINDS = COOKING_KINDS | {kimjang.KIMCHI_FRIDGE}
-
-
-def _new_meal(items, seats, who, slot, turn, seed, room_id, *, cooks, kimchi):
-    """Begin a meal where the food is: at an appliance, else the fridge and counter.
-
-    Only people (``cooks``) use the appliances, and only they are served from them.
-    The appliance rotates from meal to meal.
-    """
-    before = slot - 1  # Nothing of it is committed yet: this slot is its first.
-    free = [item for item in items if not seats.full(item, who)]
-    sources = [
-        item
-        for item in free
-        if cooks
-        and item.kind in MEAL_KINDS
-        and (kimchi or item.kind != kimjang.KIMCHI_FRIDGE)
-    ]
-    if sources:
-        source = sources[(turn + seed) % len(sources)]
-        return meals.Meal(
-            before, 0, turn, room_id, (source.id,), source.id, source.kind
-        )
-    prep = tuple(
-        item.id
-        for kind in ("fridge", "kitchen_counter")
-        if (item := next((i for i in free if i.kind == kind), None))
-    )
-    return meals.Meal(before, 0, turn, room_id, prep)
 
 
 def _comfortable_leisure_spot(
@@ -2610,22 +2574,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 and feelings.coping_paused(who, axis, now)
             )
 
-        def kimchi_left(who) -> bool:
-            """Whether a portion is left besides those others are carrying to a table."""
-            if event is kimjang and event_run and event_phase == kimjang.LAST:
-                # The new kimchi is on its way in: it is there from the next tick on.
-                return False
-            waiting = {
-                other
-                for other, meal in {**previous_meals, **cooking}.items()
-                if other != who
-                and other in present
-                and meals.current(meal, slot_base)
-                and meal.kind == kimjang.KIMCHI_FRIDGE
-                and not meal.taken
-            }
-            return kimjang.portions(self.apartment) > len(waiting)
-
         # Utility rooms need an errand, not an incidental one-tick visit.
         homes = {member.room_id for member in present.values()}
         by_room = {}
@@ -3447,6 +3395,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
 
             def shower_room_preempted(
                 room_id,
+                machine=machine,
                 member=member,
                 dark_bedtime=dark_bedtime,
                 dark_sleep_below=dark_sleep_below,
@@ -3571,7 +3520,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     and not seats.full(item, member.id)
                 ]
 
-                def wash_preempted(room_id):
+                def wash_preempted(room_id, machine=machine):
                     items, windows, _ = self._room_context(room_id, lit_rooms)
                     return bool(
                         self._resident_device_reaction(items, windows, now)
@@ -4669,7 +4618,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 "create": (target_item.kind,) if target_item else ("desk",),
                 "admire": ("desk",),
                 "computer": ("computer",),
-                "cook": ("kitchen_counter", "fridge", "dining_table"),
                 feelings.DRINK_ACTIVITY: (
                     WATER_PURIFIER,
                     "kitchen_counter",
@@ -4678,121 +4626,42 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 ),
             }
             meal = meal_kind = meal_spot = None
-            # Somebody pottering at the counter for something to do is not at a meal.
-            if activity in ("cook", meal_rule.EAT_BOWL) and not (
-                pinned or reaction or coping or leisure_pick
-            ):
-                meal = previous_meals.get(member.id)
-                if not meals.under_way(meal, slot_base, member.hunger, slept_tonight):
-                    meal = None
-                if meal and (
-                    meal.room not in self.apartment.spaces
-                    or (member.refuge and meal.room != current_room_id)
-                ):
-                    # The meal goes along: what it has taken and how far it is stay.
-                    meal = replace(
-                        meal,
-                        room=current_room_id,
-                        prep=(),
-                        source=None,
-                        table="" if member.kind in PET_KINDS else None,
-                        kind=meal.kind if meal.taken else None,
-                    )
-                    if not meal.taken and member.kind not in PET_KINDS:
-                        # Nothing taken yet: the food may come from what is here.
-                        found = _new_meal(
-                            room_items,
-                            seats,
-                            member.id,
-                            slot_base,
-                            meal.turn,
-                            seed,
-                            current_room_id,
-                            cooks=human,
-                            kimchi=kimchi_left(member.id),
-                        )
-                        meal = replace(meal, source=found.source, kind=found.kind)
-                if meal and activity == "cook" and meal.room != current_room_id:
-                    # Finish it even if the ordinary room visit just ended.
-                    current_room_id = meal.room
-                    room_items, _, room_lit = self._room_context(
+            if meal_rule.eating(activity, pinned, reaction, coping, leisure_pick):
+                course = meal_rule.meal_step(
+                    tick,
+                    replace(who, room_id=current_room_id, items=room_items),
+                    seats,
+                    activity=activity,
+                    target_item=target_item,
+                    slept_tonight=slept_tonight,
+                    seed=seed,
+                    human=human,
+                    kimchi=meal_rule.kimchi_left(
+                        tick,
+                        member.id,
+                        cooking,
+                        kimjang.portions(self.apartment),
+                        event,
+                        event_run,
+                        event_phase,
+                    ),
+                    turn=meal_turns.get(member.id, 0),
+                )
+                meal = course.record.meal
+                meal_kind, meal_spot = meal.kind, course.record.spot
+                if current_room_id != course.room_id:
+                    current_room_id = course.room_id
+                    room_items, windows, room_lit = self._room_context(
                         current_room_id, lit_rooms
                     )
-                if meal and not meal.taken and meal.source:
-                    source = self.apartment.furniture.get(meal.source)
-                    if (
-                        source is None
-                        or source.kind != meal.kind
-                        or source.room_id != meal.room
-                    ):
-                        meal = replace(meal, prep=(), source=None, kind=None)
-                if meal is None:
-                    turn = meal_turns.get(member.id, 0)
-                    if member.kind in PET_KINDS:
-                        # At its bowl, or wherever it is: never at a table.
-                        meal = meals.Meal(
-                            slot_base - 1, 0, turn, current_room_id, table=""
-                        )
-                    else:
-                        if not member.refuge:
-                            kitchen = self._kitchen_of(
-                                current_room_id,
-                                space_ids,
-                                cooks=human,
-                                kimchi=kimchi_left(member.id),
-                            )
-                            if kitchen != current_room_id:
-                                current_room_id = kitchen
-                                room_items, room_windows, room_lit = self._room_context(
-                                    current_room_id, lit_rooms
-                                )
-                        meal = _new_meal(
-                            room_items,
-                            seats,
-                            member.id,
-                            slot_base,
-                            turn,
-                            seed,
-                            current_room_id,
-                            cooks=human,
-                            kimchi=kimchi_left(member.id),
-                        )
-                    meal_turns[member.id] = turn + 1
-                step = meal.step(slot_base)
-                meal = replace(meal, last=slot_base, done=step)
-                meal_kind = meal.kind
-                if activity == "cook":
-                    at = meal.prep[step - 1] if step <= len(meal.prep) else None
-                    station = next(
-                        (
-                            item
-                            for item in room_items
-                            if item.id == at and not seats.full(item, member.id)
-                        ),
-                        None,
-                    )
-                    if station:
-                        target_item = station
-                    else:
-                        # At the table it began at, else standing up.
-                        table = next(
-                            (
-                                item
-                                for item in room_items
-                                if item.kind == "dining_table"
-                                and meal.table in (None, item.id)
-                                and not seats.full(item, member.id)
-                            ),
-                            None,
-                        )
-                        meal = replace(meal, table=table.id if table else "")
-                        activity, target_item = "snack", table
-                        if table:
-                            seat_index = seats.take(table, member.id)
-                        elif source := self.apartment.furniture.get(meal.source or ""):
-                            meal_spot = (source.x, min(84, source.y + 14))
-                        else:
-                            meal_spot = (34 + seed % 33, 38 + seed * 3 % 30)
+                    if course.record.next_turn is not None:
+                        room_windows = windows
+                if course.record.next_turn is not None:
+                    meal_turns[member.id] = course.record.next_turn
+                activity = course.activity
+                target_item = self.apartment.furniture.get(course.target_id)
+                if activity == "snack" and target_item is not None:
+                    seat_index = seats.take(target_item, member.id)
                 cooking[member.id] = meal
             if (
                 activity != "shower"
@@ -4869,7 +4738,18 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 if activity in ("hot_rest", "tired_rest") and target_item is None
                 else activity
             )
-            if reservation in exclusive:
+            if reservation == "cook":
+                station = meal_rule.reserve_cook(
+                    replace(who, room_id=current_room_id, items=room_items),
+                    seats,
+                    target_item,
+                    coping,
+                )
+                activity = station.activity
+                target_item = self.apartment.furniture.get(station.target_id)
+                if target_item is not None:
+                    seat_index = seats.take(target_item, member.id)
+            elif reservation in exclusive:
                 if target_item is None or seats.full(target_item, member.id):
                     target_item = next(
                         (
@@ -4882,19 +4762,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     )
                 if target_item is None:
                     activity = {
-                        "cook": "snack",
                         "hot_rest": "hot_rest",
                         "tired_rest": "tired_rest",
                     }.get(activity, "cold_rest" if comfort == "cold" else "rest")
                 else:
                     seat_index = seats.take(target_item, member.id)
-                    if (
-                        activity == "cook"
-                        and target_item.kind == "dining_table"
-                        and not reaction
-                        and not coping
-                    ):
-                        activity = "snack"
             if decision:
                 decision.choice("reservation", activity, target_item)
             # An idle dog can curl up on a free cushion without changing its activity.
@@ -5162,7 +5034,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     "dryer",
                     "dishwasher",
                     WATER_PURIFIER,
-                    *MEAL_KINDS,
+                    *meal_rule.MEAL_KINDS,
                     "bathtub",
                     "coffee_machine",
                     "full_length_mirror",
@@ -5774,35 +5646,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         }
         destinations.update(res.room_id for res in self.apartment.residents.values())
         return [key for key in self.apartment.indoor_spaces() if key in destinations]
-
-    def _kitchen_of(
-        self, room_id: str, space_ids: list[str], *, cooks: bool, kimchi: bool
-    ) -> str:
-        """Where a meal begun in ``room_id`` is had: there, if it has food or a table.
-
-        Otherwise the first room with an appliance (for people), else the first with a
-        fridge or counter, else the first with a table.
-        """
-        kinds: dict[str, set[str]] = {}
-        for item in self.apartment.indoor_furniture():
-            kinds.setdefault(item.room_id, set()).add(item.kind)
-        wanted = (
-            (MEAL_KINDS if kimchi else COOKING_KINDS) if cooks else frozenset(),
-            {"fridge", "kitchen_counter"},
-            {"dining_table"},
-        )
-        here = kinds.get(room_id, set())
-        if any(here & group for group in wanted):
-            return room_id
-        return next(
-            (
-                other
-                for group in wanted
-                for other in space_ids
-                if kinds.get(other, set()) & group
-            ),
-            room_id,
-        )
 
     def _room_context(self, room_id: str, lit_rooms: set[str]):
         """Furniture, windows and light of one room."""

@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.homelife import outings
+from custom_components.homelife import feelings, outings
 from custom_components.homelife.planner import decide
 from custom_components.homelife.planner.proposal import Proposal, Who
-from custom_components.homelife.planner.rules import fixed, urgent
+from custom_components.homelife.planner.rules import fixed, meals, urgent
 
 NOBODY_SITS = SimpleNamespace(full=lambda item, who=None: False)
 ALL_TAKEN = SimpleNamespace(full=lambda item, who=None: True)
@@ -106,3 +106,110 @@ def test_bored_at_once_takes_what_is_free():
     assert (found.target_id, found.leisure) == ("r", True)
     idle = urgent.fun(_tick(), who, ALL_TAKEN)
     assert (idle.activity, idle.target_id) == ("play", None)
+
+
+def test_coffee_follows_routine_but_never_claims_a_busy_machine():
+    machine = _item("maker", "coffee_machine")
+    who = _who([machine], machine=machine, slot=1)
+    assert decide.first(_tick(), who, ALL_TAKEN).rule == "continue_coffee"
+    routine = replace(who, routine="cook")
+    assert decide.first(_tick(), routine, ALL_TAKEN) == Proposal(
+        "routine", "cook", "home"
+    )
+    assert (
+        decide.first(_tick(), replace(routine, urgent_food=True), ALL_TAKEN).rule
+        == "urgent_food"
+    )
+    cup = meals.coffee(_tick(), who, ALL_TAKEN)
+    assert (cup.activity, cup.target_id, cup.step, cup.record) == (
+        "coffee",
+        None,
+        "sip",
+        machine,
+    )
+    cup = meals.coffee(_tick(), replace(who, slot=2), ALL_TAKEN)
+    assert (cup.activity, cup.target_id, cup.step) == (
+        feelings.DRINK_ACTIVITY,
+        None,
+        None,
+    )
+
+
+def test_a_bowl_taken_before_the_pour_and_a_bowl_just_filled():
+    bowl = _item("bowl", "pet_bowl")
+    assert meals.refill(_who(), ALL_TAKEN, bowl) == Proposal("refill", "rest", "home")
+    food = meals.Bowls({"bowl": 15}, {"bowl": "anna"}, {}, 5)
+    assert not food.bowl_has_food(bowl, "cat")
+    cat = SimpleNamespace(id="cat", kind="cat")
+    who = _who([bowl], member=cat)
+    tick = SimpleNamespace(feeding=None)
+    assert meals.pet_meal(tick, who, NOBODY_SITS, food, "cook", None) is None
+    food = replace(food, pours={}, slot=6)
+    result = meals.pet_meal(tick, who, NOBODY_SITS, food, "cook", None)
+    assert (result.activity, result.target_id, result.record) == ("eat_bowl", "bowl", 5)
+    assert food.levels["bowl"] == 15
+
+    feeder = _item("auto", "pet_feeder")
+    tick.feeding = "feed"
+    who = replace(who, items=[bowl, feeder])
+    result = meals.pet_meal(tick, who, NOBODY_SITS, food, "cook", None)
+    assert result == Proposal("pet_meal", "eat_bowl", "home", "auto", step="feed")
+    assert food.levels["bowl"] == 15
+
+
+def test_cooking_at_the_table_becomes_a_snack_unless_for_a_reaction():
+    table = _item("table", "dining_table")
+    who = _who([table])
+    assert meals.reserve_cook(who, NOBODY_SITS, None, None) == Proposal(
+        "reservation", "snack", "home", "table"
+    )
+    reacting = replace(who, reaction={"activity": "cook"})
+    assert meals.reserve_cook(reacting, NOBODY_SITS, table, None).activity == "cook"
+    assert meals.reserve_cook(who, ALL_TAKEN, table, None) == Proposal(
+        "reservation", "snack", "home"
+    )
+
+
+def test_a_new_meal_in_another_room_keeps_its_table_and_turn():
+    table = _item("table", "dining_table")
+    home = _who()
+    home.member.hunger = 20
+    home.member.refuge = None
+    tick = SimpleNamespace(
+        previous_meals={},
+        furniture={"table": table},
+        rooms={"home", "kitchen"},
+        room_items={"kitchen": [table]},
+        space_ids=["home", "kitchen"],
+        slot_base=5,
+    )
+
+    def step(turn):
+        return meals.meal_step(
+            tick,
+            home,
+            NOBODY_SITS,
+            activity="cook",
+            target_item=None,
+            slept_tonight=False,
+            seed=0,
+            human=True,
+            kimchi=False,
+            turn=turn,
+        )
+
+    start = step(3)
+    assert (start.activity, start.room_id, start.target_id) == (
+        "snack",
+        "kitchen",
+        "table",
+    )
+    assert start.record.next_turn == 4
+    assert tick.previous_meals == {}
+    tick.previous_meals["anna"] = start.record.meal
+    tick.slot_base += 1
+    following = step(4)
+    assert (following.room_id, following.target_id) == ("kitchen", "table")
+    assert following.record.next_turn is None
+    assert following.record.meal.done == 2
+    assert start.record.meal.done == 1

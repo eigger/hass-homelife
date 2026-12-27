@@ -1,16 +1,15 @@
 """Meals, including coffee and the food in pet bowls."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from ... import feelings, meals, pet_care
+from ... import feelings, kimjang, meals, pet_care
 from ...apartment import BOWL_FULL
 from ...const import PET_KINDS
 from ..commit import bowl_entry
 from ..const import BOWL_LOW
 from ..proposal import Proposal, SeatsView, Who
 from ..tick import Tick
-
 
 COFFEE_SEATS = ("armchair", "sofa", "chair", "dining_table")
 
@@ -292,23 +291,263 @@ def pet_meal(
             ),
             None,
         )
-        if feeder is not None:
-            return Proposal(
-                rule="pet_meal",
-                activity=EAT_BOWL,
-                room_id=who.room_id,
-                target_id=feeder.id,
-                step=feeding,
-            )
         if bowl is not None:
-            level = bowls.levels[bowl.id]
-            if member.id not in bowls.logged(bowl.id)["eaters"]:
-                level = max(0, level - BOWL_BITE)
+            level = None
+            if feeder is None:
+                level = bowls.levels[bowl.id]
+                if member.id not in bowls.logged(bowl.id)["eaters"]:
+                    level = max(0, level - BOWL_BITE)
             return Proposal(
                 rule="pet_meal",
                 activity=EAT_BOWL,
                 room_id=who.room_id,
                 target_id=bowl.id,
+                step=feeding if feeder is not None else None,
                 record=level,
             )
     return None
+
+
+COOKING_KINDS = frozenset(
+    {"induction", "rice_cooker", "oven", "toaster", "microwave", "fruit_basket"}
+)
+
+# Rice with kimchi needs no cooking. Offered only while there is kimchi to take.
+MEAL_KINDS = COOKING_KINDS | {kimjang.KIMCHI_FRIDGE}
+
+
+def _new_meal(items, seats, who, slot, turn, seed, room_id, *, cooks, kimchi):
+    """Begin a meal where the food is: at an appliance, else the fridge and counter.
+
+    Only people (``cooks``) use the appliances, and only they are served from them.
+    The appliance rotates from meal to meal.
+    """
+    before = slot - 1  # Nothing of it is committed yet: this slot is its first.
+    free = [item for item in items if not seats.full(item, who)]
+    sources = [
+        item
+        for item in free
+        if cooks
+        and item.kind in MEAL_KINDS
+        and (kimchi or item.kind != kimjang.KIMCHI_FRIDGE)
+    ]
+    if sources:
+        source = sources[(turn + seed) % len(sources)]
+        return meals.Meal(
+            before, 0, turn, room_id, (source.id,), source.id, source.kind
+        )
+    prep = tuple(
+        item.id
+        for kind in ("fridge", "kitchen_counter")
+        if (item := next((i for i in free if i.kind == kind), None))
+    )
+    return meals.Meal(before, 0, turn, room_id, prep)
+
+
+def _kitchen_of(tick, room_id: str, *, cooks: bool, kimchi: bool) -> str:
+    """Where a meal begun in ``room_id`` is had: there, if it has food or a table.
+
+    Otherwise the first room with an appliance (for people), else the first with a
+    fridge or counter, else the first with a table.
+    """
+    kinds = {
+        room: {item.kind for item in items} for room, items in tick.room_items.items()
+    }
+    wanted = (
+        (MEAL_KINDS if kimchi else COOKING_KINDS) if cooks else frozenset(),
+        {"fridge", "kitchen_counter"},
+        {"dining_table"},
+    )
+    here = kinds.get(room_id, set())
+    if any(here & group for group in wanted):
+        return room_id
+    return next(
+        (
+            other
+            for group in wanted
+            for other in tick.space_ids
+            if kinds.get(other, set()) & group
+        ),
+        room_id,
+    )
+
+
+def kimchi_left(tick, who, cooking, portions, event, event_run, event_phase) -> bool:
+    """Whether a portion is left besides those others are carrying to a table."""
+    if event is kimjang and event_run and event_phase == kimjang.LAST:
+        # The new kimchi is on its way in: it is there from the next tick on.
+        return False
+    waiting = {
+        other
+        for other, meal in {**tick.previous_meals, **cooking}.items()
+        if other != who
+        and other in tick.present
+        and meals.current(meal, tick.slot_base)
+        and meal.kind == kimjang.KIMCHI_FRIDGE
+        and not meal.taken
+    }
+    return portions > len(waiting)
+
+
+@dataclass(frozen=True, slots=True)
+class MealStep:
+    meal: meals.Meal
+    next_turn: int | None
+    spot: tuple[int, int] | None
+
+
+def eating(activity, pinned, reaction, coping, leisure_pick):
+    # Somebody pottering at the counter for something to do is not at a meal.
+    return activity in ("cook", EAT_BOWL) and not (
+        pinned or reaction or coping or leisure_pick
+    )
+
+
+def meal_step(
+    tick: Tick,
+    who: Who,
+    seats: SeatsView,
+    *,
+    activity,
+    target_item,
+    slept_tonight,
+    seed,
+    human,
+    kimchi,
+    turn,
+) -> Proposal:
+    member, room_items, current_room_id = who.member, who.items, who.room_id
+    slot_base = tick.slot_base
+    next_turn = meal_spot = None
+    meal = tick.previous_meals.get(member.id)
+    if not meals.under_way(meal, slot_base, member.hunger, slept_tonight):
+        meal = None
+    if meal and (
+        meal.room not in tick.rooms or (member.refuge and meal.room != current_room_id)
+    ):
+        # The meal goes along: what it has taken and how far it is stay.
+        meal = replace(
+            meal,
+            room=current_room_id,
+            prep=(),
+            source=None,
+            table="" if member.kind in PET_KINDS else None,
+            kind=meal.kind if meal.taken else None,
+        )
+        if not meal.taken and member.kind not in PET_KINDS:
+            # Nothing taken yet: the food may come from what is here.
+            found = _new_meal(
+                room_items,
+                seats,
+                member.id,
+                slot_base,
+                meal.turn,
+                seed,
+                current_room_id,
+                cooks=human,
+                kimchi=kimchi,
+            )
+            meal = replace(meal, source=found.source, kind=found.kind)
+    if meal and activity == "cook" and meal.room != current_room_id:
+        # Finish it even if the ordinary room visit just ended.
+        current_room_id = meal.room
+        room_items = tick.room_items.get(current_room_id, ())
+    if meal and not meal.taken and meal.source:
+        source = tick.furniture.get(meal.source)
+        if source is None or source.kind != meal.kind or source.room_id != meal.room:
+            meal = replace(meal, prep=(), source=None, kind=None)
+    if meal is None:
+        if member.kind in PET_KINDS:
+            # At its bowl, or wherever it is: never at a table.
+            meal = meals.Meal(slot_base - 1, 0, turn, current_room_id, table="")
+        else:
+            if not member.refuge:
+                kitchen = _kitchen_of(
+                    tick,
+                    current_room_id,
+                    cooks=human,
+                    kimchi=kimchi,
+                )
+                if kitchen != current_room_id:
+                    current_room_id = kitchen
+                    room_items = tick.room_items.get(current_room_id, ())
+            meal = _new_meal(
+                room_items,
+                seats,
+                member.id,
+                slot_base,
+                turn,
+                seed,
+                current_room_id,
+                cooks=human,
+                kimchi=kimchi,
+            )
+        next_turn = turn + 1
+    step = meal.step(slot_base)
+    meal = replace(meal, last=slot_base, done=step)
+    if activity == "cook":
+        at = meal.prep[step - 1] if step <= len(meal.prep) else None
+        station = next(
+            (
+                item
+                for item in room_items
+                if item.id == at and not seats.full(item, member.id)
+            ),
+            None,
+        )
+        if station:
+            target_item = station
+        else:
+            # At the table it began at, else standing up.
+            table = next(
+                (
+                    item
+                    for item in room_items
+                    if item.kind == "dining_table"
+                    and meal.table in (None, item.id)
+                    and not seats.full(item, member.id)
+                ),
+                None,
+            )
+            meal = replace(meal, table=table.id if table else "")
+            activity, target_item = "snack", table
+            if not table:
+                if source := tick.furniture.get(meal.source or ""):
+                    meal_spot = (source.x, min(84, source.y + 14))
+                else:
+                    meal_spot = (34 + seed % 33, 38 + seed * 3 % 30)
+    return Proposal(
+        "meal",
+        activity,
+        current_room_id,
+        target_item.id if target_item else None,
+        record=MealStep(meal, next_turn, meal_spot),
+    )
+
+
+def reserve_cook(who: Who, seats: SeatsView, target_item, coping) -> Proposal:
+    member, reaction, room_items = who.member, who.reaction, who.items
+    activity = "cook"
+    if target_item is None or seats.full(target_item, member.id):
+        target_item = next(
+            (
+                item
+                for kind in ("kitchen_counter", "fridge", "dining_table")
+                for item in room_items
+                if item.kind == kind and not seats.full(item, member.id)
+            ),
+            None,
+        )
+    if target_item is None:
+        activity = "snack"
+    else:
+        if (
+            activity == "cook"
+            and target_item.kind == "dining_table"
+            and not reaction
+            and not coping
+        ):
+            activity = "snack"
+    return Proposal(
+        "reservation", activity, who.room_id, target_item.id if target_item else None
+    )
