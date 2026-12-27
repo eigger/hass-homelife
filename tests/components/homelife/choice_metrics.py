@@ -40,10 +40,13 @@ DROPS = (("computer",), ("rug",), ("sofa", "dining_table"))
 MOVED_AT_LEAST = 3.0
 
 
-async def simulate(monkeypatch, scene, without=(), **more):
-    """The timelines of every run of one home; ``more`` goes to ``run_day``."""
+async def simulate(monkeypatch, scene, without=(), dates=None, **more):
+    """The timelines of every run (``RUNS`` or ``dates``) of one home.
+
+    ``more`` goes to ``run_day``.
+    """
     runs = []
-    for seed, start in RUNS:
+    for seed, start in dates or RUNS:
         with monkeypatch.context() as patch:
             runs.append(
                 await run_day(
@@ -76,6 +79,8 @@ async def played(monkeypatch, scene, without=()):
 
 def label(step):
     """The activity; a rest or a game on the bare floor is told apart."""
+    if step.idle_step:
+        return step.idle_step
     if step.activity in ("rest", "play") and step.furniture_id is None:
         return f"{step.activity}(-)"
     return step.activity

@@ -49,7 +49,7 @@ const MOVES = 0.25;
 // Known gaps and the item of docs/RESIDENT-ACTION-DESIGN.md that closes each one.
 const GAPS = {};
 // Poses of their own that move only a little.
-const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar", "warm_floor"];
+const CALM = ["wash:dry", "wash:hands", "mirror:straighten", "ball:wait", "exercise_stretch", "exercise_yoga", "look_calendar", "warm_floor", "muse"];
 // Motions this bare person cannot show: they need a partner, a seat, a station, a book or the scene.
 const ELSEWHERE = {
   "a partner (social-motion.js)": ["shared_meal", "shared_tea", "social", "pet_stroke", "pet_brush", "pet_clip_leash"],
@@ -64,13 +64,14 @@ const ELSEWHERE = {
   // Only the name differs out of doors; the brush itself is checked in floor-care.test.mjs.
   "the same activity as sweep": ["sweep_yard"],
   "a privacy screen or water (shower effects)": ["toilet", "toilet_flush", "shower"],
+  "without furniture, the pose of exercise_stretch, rest and warm_floor (resident-idle.test.mjs)": ["stretch", "stroll", "floor_sit"],
   "the step it is sent with": ["wash"],
   "no body: out of the house": ["outing_away", "family_away"],
   "the same activity as read": ["read_borrowed"],
   "an instrument or a song to hear (music.test.mjs)": ["music_practice", "music_recital", "music_listening"],
 };
-// Only pets, or only the robot, do these.
-const OTHERS = /^(cat_|dog_|pet_(welcome|breeze|bask|groove|watch_tv|wave|pounce|nuzzle|bed|alert|care_|gather$|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$)/;
+// Only pets, the robot or Mori do these.
+const OTHERS = /^(cat_|dog_|pet_(welcome|breeze|bask|groove|watch_tv|wave|pounce|nuzzle|bed|alert|care_|gather$|brushed$|leash_)|ball_(chase|fetch|roll)$|eat_bowl$|groom$|(flee|chase)_vacuum$|charge$|look_around$)/;
 
 test("every named activity has a motion of its own, or is a known gap", () => {
   const calm = CALM.map((key) => key.replace(":", "_"));

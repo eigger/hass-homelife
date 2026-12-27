@@ -158,7 +158,8 @@ def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
     ],
 )
 def test_candidates_of_every_kind(kind, expected):
-    assert _activities(_who(kind)) == expected
+    who = _who(kind)
+    assert _activities(who) == expected | set(choice.idle_of(who))
 
 
 def test_a_pet_uses_only_pet_furniture_and_never_sweeps():
@@ -204,6 +205,12 @@ def test_where_to_doze():
     assert nap[0].furniture_id == "blanket"
 
 
+@pytest.fixture
+def furnished_only(monkeypatch):
+    """Without what needs no furniture (CHOICE-05, test_choice_idle.py)."""
+    monkeypatch.setattr(choice, "IDLE_BELOW", 0)
+
+
 # --- what is left out -----------------------------------------------------------
 
 
@@ -230,6 +237,7 @@ def test_what_is_taken_or_closed_is_left_out(field):
     )
 
 
+@pytest.mark.usefixtures("furnished_only")
 def test_with_nothing_to_do_the_resident_rests_one_tick():
     home = Home(rooms=frozenset(("home",)))
     done = {"sweep": NOW - 60}
@@ -247,6 +255,7 @@ def test_with_every_room_uncomfortable_none_is_left_out():
     assert candidates(_who(), home) == candidates(_who(), _home())
 
 
+@pytest.mark.usefixtures("furnished_only")
 def test_sweeping_is_not_what_is_left_when_there_is_nothing_else():
     home = Home(rooms=frozenset(("home",)))
     first = choose(_who(), home, None, {}, NOW).choice
@@ -529,7 +538,8 @@ def test_the_score_is_the_product_of_its_factors(kind):
 
 
 def test_the_values_of_the_design():
-    assert choice.BASE == {"window": 0.8, "sweep": 0.4, "groom": 0.4, "rest": 0.4}
+    little = dict.fromkeys(("sweep", "groom", "rest", *choice.IDLE), 0.4)
+    assert {"window": 0.8, **little} == choice.BASE
     cat = _who("cat")
     floor = next(
         c for c in candidates(cat, _home()) if c == choice.Candidate("play", "home")
@@ -608,6 +618,7 @@ def test_the_last_two_are_passed_over_while_a_third_is_left():
     assert not picked & {"computer", "play"}
 
 
+@pytest.mark.usefixtures("furnished_only")
 @pytest.mark.parametrize(
     ("furniture", "offered", "expected"),
     [
@@ -623,7 +634,7 @@ def test_the_last_two_need_a_third(furniture, offered, expected):
     home = _home(
         spots=tuple(s for s in SPOTS if s.id in furniture), windows=frozenset()
     )
-    assert _activities(_who(), home) == offered
+    assert _activities(_who(), home) - choice.IDLE == offered
     # Sitting is the newest, so sweeping wins at first and sitting later.
     done = {"sit": NOW - 60, "computer": NOW - 5 * 3600}
     done["sweep"] = NOW - (4 if "computer" not in offered else 6) * 3600
@@ -640,8 +651,9 @@ def test_a_choice_lasts_its_time(activity):
     low, high = choice.MINUTES[activity]
     seen = set()
     for n in range(300):
-        who = _who("cat" if activity == "groom" else "person_casual", energy=40)
-        home = _home()
+        pet = activity in ("groom", "look_around")
+        who = _who("cat" if pet else "person_casual", energy=40)
+        home = Home(rooms=frozenset(("home",))) if activity in choice.IDLE else _home()
         done = {a: NOW + n * 700 for a in choice.MINUTES if a != activity}
         pick = choose(who, home, None, done, NOW + n * 700)
         if pick.choice.activity == activity:
@@ -679,6 +691,7 @@ def test_five_minutes_left_is_exactly_enough_to_go_back():
         assert choose(_who(), _home(), away, {}, at).kept == kept
 
 
+@pytest.mark.usefixtures("furnished_only")
 def test_three_hours_after_sweeping_is_exactly_enough_to_sweep_again():
     home = Home(rooms=frozenset(("home",)))
     for ago, activity in ((3 * 3600, "sweep"), (3 * 3600 - 0.5, "rest")):
@@ -714,15 +727,20 @@ def test_the_same_input_gives_the_same_answer_and_changes_nothing(kind):
 def _first_answers():
     """One fresh answer of every activity, and the rest of having nothing to do."""
     found = {}
-    for n in range(3000):
+    bare = Home(rooms=frozenset(("home",)))
+    names = list(choice.MINUTES)
+    for n in range(4000):
         at = NOW + n * 600
-        who = _who("cat" if n % 2 else "person_casual", energy=40)
-        done = {a: at - 60 for a in choice.MINUTES if a != list(choice.MINUTES)[n % 11]}
-        pick = choose(who, _home(), None, done, at).choice
-        found.setdefault(pick.activity, (who, _home(), pick, at))
-    home = Home(rooms=frozenset(("home",)))
-    rest = choose(_who(), home, None, {"sweep": NOW - 60}, NOW).choice
-    found["nothing"] = (_who(), home, rest, NOW)
+        who = _who("cat" if n // len(names) % 2 else "person_casual", energy=40)
+        wanted = names[n % len(names)]
+        home = bare if wanted in choice.IDLE else _home()
+        done = {a: at - 60 for a in names if a != wanted}
+        pick = choose(who, home, None, done, at).choice
+        found.setdefault(pick.activity, (who, home, pick, at))
+    bored = _who(fun_only=True)
+    play = choose(bored, bare, None, {}, NOW).choice
+    assert play.fallback
+    found["nothing"] = (bored, bare, play, NOW)
     return found
 
 

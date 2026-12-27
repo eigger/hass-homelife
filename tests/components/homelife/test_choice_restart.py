@@ -400,6 +400,18 @@ def test_an_undated_chore_is_not_saved_between_dated_ones(hass, monkeypatch):
     ]
 
 
+def test_the_order_of_chores_does_not_say_which_was_finished_first(hass, monkeypatch):
+    """An undated chore first among the names would be older than the dated next one."""
+    runtime, _ = _lived(hass, monkeypatch, "b")
+    rows = {"wipe": [(1, SLOT, "a")], "dishes": [(1, SLOT + 1, "b")]}
+    saved = []
+    for order in (list(rows), list(reversed(rows))):
+        runtime._chore_log.done = {key: list(rows[key]) for key in order}
+        saved.append(json.dumps(runtime._storage_data()["chores"]["done"]))
+    assert saved[0] == saved[1]
+    assert list(json.loads(saved[0])) == ["dishes", "wipe"]
+
+
 def test_a_link_that_ended_leaves_no_order_behind(hass, monkeypatch):
     """What is dated anew goes where its new time belongs, not where it was done."""
     runtime, clock = _lived(hass, monkeypatch, "b")
@@ -429,6 +441,32 @@ def test_a_broken_habit_is_left_out_alone(hass, bad):
     assert member.habit_progress == {"read": 3.5}
     for n in range(40):
         after._advance_world(NOON + n * TICK)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["x", None, -1, True, 7 * 86400 + 1, 10**400, [], float("nan"), float("inf")],
+)
+def test_a_broken_closeness_is_left_out_alone(hass, bad):
+    def change(saved):
+        rows = saved["apartment"]["residents"]
+        rows[0]["affinity"] = {"b": bad, "c": 7 * 86400}
+
+    runtime = _house(hass, *"abc")
+    after = _again(hass, runtime, NOON, change)
+    assert after.apartment.residents["a"].affinity == {"c": 7 * 86400}
+    # One such value used to stop the plan of the whole home.
+    for n in range(40):
+        after._advance_world(NOON + n * TICK)
+
+
+@pytest.mark.parametrize("raw", [None, [], "x", 3])
+def test_a_broken_list_of_friends_starts_empty(hass, raw):
+    def change(saved):
+        saved["apartment"]["residents"][0]["affinity"] = raw
+
+    after = _again(hass, _house(hass), NOON, change)
+    assert after.apartment.residents["a"].affinity == {}
 
 
 @pytest.mark.parametrize("raw", [None, [], "x", 3])
@@ -547,10 +585,22 @@ def test_the_day_of_a_chore_is_kept_and_checked():
 
 @pytest.mark.parametrize("scene", choice_metrics.SCENES)
 async def test_restarts_do_not_change_what_the_days_are_spent_on(monkeypatch, scene):
-    """Four a day, off for five minutes each: within 5 points for every activity."""
-    without = await choice_metrics.played(monkeypatch, scene)
+    """Four a day, off for five minutes each: within 5 points for every activity.
+
+    Three runs alone move by up to 6 either way, on any version; twelve by about 3.
+    """
+    days = ("03-22", "04-12", "05-03", "05-24", "06-14", "07-05", "08-02", "08-23")
+    more = [(n, f"2027-{day}") for n, day in enumerate((*days, "09-13"), 4)]
+    without = [
+        *await choice_metrics.played(monkeypatch, scene),
+        *await choice_metrics.simulate(monkeypatch, scene, dates=more),
+    ]
     runs = await choice_metrics.simulate(
-        monkeypatch, scene, restart_hours=6, off_minutes=5
+        monkeypatch,
+        scene,
+        dates=(*choice_metrics.RUNS, *more),
+        restart_hours=6,
+        off_minutes=5,
     )
     for who in RESIDENTS:
         a, b = (choice_metrics.shares([r[who] for r in rs]) for rs in (without, runs))

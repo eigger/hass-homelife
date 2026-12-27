@@ -33,6 +33,21 @@ CHOICE_KINDS = frozenset(
 )
 
 
+# What a rest on the bare floor has none of. Talking to a friend does not end it.
+NOT_IDLE = (
+    "furniture_id",
+    "opening_id",
+    "coping",
+    "event_id",
+    "shared_step",
+    "pet_step",
+    "ball_step",
+    "household_step",
+    "exercise_step",
+    "listening_to",
+)
+
+
 @dataclass(slots=True)
 class Start:
     """A resident as the tick began."""
@@ -390,6 +405,25 @@ class ChoiceMixin:
         held = self._choices.get(member.id)
         return choice.choose(who, home, held, start.done, now, seed)
 
+    @staticmethod
+    def _show_idle(picks, plans) -> None:
+        """Name what is done without furniture, where nothing else took its place.
+
+        Only for a view that is still the plain rest its choice was planned as: an
+        event, a friend's game or a reaction shows its own.
+        """
+        for view in plans:
+            pick = picks.get(view["id"])
+            view["idle_step"] = (
+                pick.choice.activity
+                if pick
+                and pick.choice.activity in choice.IDLE
+                and view["activity"] == "rest"
+                and view["current_room_id"] == pick.choice.room_id
+                and not any(view.get(key) for key in NOT_IDLE)
+                else None
+            )
+
     def _keep_choices(self, picks, plans, now, readings) -> None:
         """Note what everybody was really shown doing, and the choices they hold.
 
@@ -399,7 +433,7 @@ class ChoiceMixin:
         at = now // MOVEMENT_SECONDS * MOVEMENT_SECONDS
         residents = self.apartment.residents
         for view in plans:
-            who, activity = view["id"], view["activity"]
+            who, activity = view["id"], view.get("idle_step") or view["activity"]
             pick = picks.get(who)
             if pick is not None:
                 taken = pick.choice

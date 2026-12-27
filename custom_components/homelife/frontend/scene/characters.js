@@ -27,7 +27,7 @@ import { addChoreParts, STOOLS, choreProgress, resumeChore, addCrate } from "./c
 import { mealClock, resumeMeal } from "./work-motion.js";
 import { buildTool, cleaningTool, sweepFacing } from "./floor-care.js";
 import { addBreath, addTongue } from "./social-motion.js";
-import { planResidentUpdates, residentOutfit } from "../resident-diff.js";
+import { idleStep, planResidentUpdates, residentOutfit } from "../resident-diff.js";
 import { destinations, onFurniture, onLastLeg, settlesAt, yieldToResident } from "../resident-traffic.js";
 import { crossesResident, finishRoute, residentRadius, residentRoute } from "../resident-routing.js";
 import { residentSeatAnchor } from "../resident-seats.js";
@@ -442,6 +442,14 @@ function buildQuilt(ctx, built, shape = PERSON_QUILT) {
   return quilt;
 }
 
+// The existing pose each thing done without furniture is shown with (CHOICE-05); null is standing at
+// rest. A pet's are steps of its bed and tree, set apart below.
+function idlePose(step, kind, onFloor) {
+  if (!step || PET_KINDS.has(kind)) return null;
+  if (step === "floor_sit") return onFloor ? "warm_floor" : null;
+  return { stretch: "exercise_stretch", muse: "muse", look_around: "window" }[step] ?? null;
+}
+
 export class SceneCharacterMethods {
   _buildCharacterGroup(kind, color, x, z, sitting = false, sleeping = false, readingBook = false, parent = this.houseRoot, outfit = null, floorSit = false) {
     const g = new THREE.Group();
@@ -697,7 +705,8 @@ export class SceneCharacterMethods {
       const rx = space.x + (space.width * member.x) / 100 - cx;
       const rz = space.y + (space.height * member.y) / 100 - cz;
       // Resting on a heated floor, one sits down where the whole body fits; a pet basking on it too.
-      const resting = member.activity === "warm_floor" && !PET_KINDS.has(member.kind) ? "sit"
+      const idle = idleStep(member);
+      const resting = (member.activity === "warm_floor" && !PET_KINDS.has(member.kind)) || idle === "floor_sit" ? "sit"
         : member.sun_spot || (member.activity === "pet_bask" && member.furniture_kind !== "heater") || (member.activity === "warm_floor" && sleeping) ? "bask" : null;
       // The server moves a sunbather with the light: a spot is only kept while it names the same one.
       const sunKey = member.sun_spot ? `${member.x},${member.y}` : null;
@@ -1113,6 +1122,12 @@ export class SceneCharacterMethods {
       if (!route) onto = off = null;
       if (finish && start && !atSamePose && !backOn && !onto) steps = finishRoute(world, steps, goal, finish);
       const walks = Boolean(start && steps && !atSamePose && !backOn && (off || onto || finish || steps.length > 1 || Math.hypot(steps[0].x - start.x, steps[0].y - start.y) > 0.02));
+      // With no piece to face, one stays turned the way one came (CHOICE-05), unless that is a wall.
+      if (idle && !resting && !furniture && !sleeping) {
+        const last = walks ? steps.at(-2) ?? start : null;
+        const came = last ? Math.atan2(goal.x - last.x, goal.y - last.y) : (existing ? existing.finalRotation : previousResidents.get(change.id)?.yaw) ?? yaw;
+        if (insideWalls(goalSpace, [{ x: goal.x + Math.sin(came) * 0.4, y: goal.y + Math.cos(came) * 0.4, radius: 0.13 }])) yaw = came;
+      }
       // No way there on foot: the old body shrinks away while a new one grows at the destination.
       const appears = Boolean(was) && !walks && !atSamePose && !backOn && Math.hypot(oldPosition.x - goal.x, oldPosition.y - goal.y) > 0.3;
       if (appears && built === existing) {
@@ -1229,7 +1244,7 @@ export class SceneCharacterMethods {
       const waiting = member.activity === "toilet" && !validLeisure;
       // A palm on the boards is for one who sits there; with no room to sit one just stands.
       const standing = member.activity === "warm_floor" && !(floorSit && route) && !PET_KINDS.has(member.kind);
-      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : browsing ?? member.activity);
+      built.activity = sharedPose ?? leisureActivity ?? (petCare ? `pet_care_${petCare}` : null) ?? (waiting ? "toilet_wait" : standing ? "rest" : browsing ?? idlePose(idle, member.kind, floorSit && Boolean(route)) ?? member.activity);
       built.privacyHeld = false;
       built.computerMode = member.activity === "computer" ? member.computer_mode ?? "type" : null;
       built.coffeeStage = member.activity === "coffee" ? member.coffee_stage ?? "sip" : null;
@@ -1239,7 +1254,7 @@ export class SceneCharacterMethods {
       built.toiletFlushed = toiletFlushed;
       built.showerStep = member.activity === "shower" ? member.shower_step : null;
       built.washStep = validLeisure && member.activity === "toilet" && member.toilet_step === "hands" ? "hands" : member.activity === "wash" ? member.wash_step ?? "hands" : null;
-      const bedStep = onPetBed ? member.pet_bed_step ?? null : null;
+      const bedStep = onPetBed ? member.pet_bed_step ?? null : idle === "stretch" && PET_KINDS.has(member.kind) ? "stretch" : null;
       if (bedStep !== "circle" || was?.petBedStep !== "circle") built.bedCircleTime = 0;
       else if (built !== was) built.bedCircleTime = was.bedCircleTime;
       built.petBedStep = bedStep;
@@ -1254,7 +1269,8 @@ export class SceneCharacterMethods {
       built.needs = member.needs;
       built.comfort = member.comfort;
       built.coping = member.coping;
-      built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step) : null;
+      built.catTreeStep = onCatTree ? (member.cat_prop_step ?? member.cat_tree_step)
+        : idle === "look_around" && PET_KINDS.has(member.kind) ? "perch" : null;
       built.petStep = validLeisure ? member.pet_step : null;
       built.careStep = careStep;
       built.petPartner = member.pet_partner_id;

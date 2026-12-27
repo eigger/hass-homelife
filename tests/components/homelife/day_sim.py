@@ -67,6 +67,8 @@ class Step:
     furniture_kind: str | None
     energy: float
     hunger: float
+    # What a rest on the bare floor is shown as (CHOICE-05).
+    idle_step: str | None = None
 
     @property
     def asleep(self) -> bool:
@@ -247,6 +249,7 @@ async def run_day(
                     view["furniture_kind"],
                     self.apartment.residents[view["id"]].energy,
                     self.apartment.residents[view["id"]].hunger,
+                    view["idle_step"],
                 )
             )
         if until is not None and until(finished.values()):

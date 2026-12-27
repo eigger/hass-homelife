@@ -19,6 +19,7 @@ from .const import (
     SOIL_THRESHOLD_RANGE,
     VALID_ROTATIONS,
 )
+from .routine import MAX_OFFLINE
 from .yard import YARD, indoors_allows, yard_allows
 
 _LOGGER = logging.getLogger(__name__)
@@ -356,16 +357,17 @@ class ResidentMember:
         )
 
 
-def _clean_counts(raw, kind: type) -> dict:
+def _clean_counts(raw, kind: type, most: int = 10000) -> dict:
     """What was saved of each activity's practice, without what is no such number.
 
-    ``kind`` is ``int`` for whole counts; ``float`` takes any number.
+    ``kind`` is ``int`` for whole counts; ``float`` takes any number. Nothing over
+    ``most`` is kept either.
     """
     kinds = (int,) if kind is int else (int, float)
     return {
         activity: value
         for activity, value in (raw.items() if isinstance(raw, dict) else ())
-        if type(value) in kinds and 0 <= value <= 10000
+        if type(value) in kinds and 0 <= value <= most
     }
 
 
@@ -685,7 +687,7 @@ class Apartment:
             habit_progress=_clean_counts(item.get("habit_progress"), float),
             personality=item.get("personality", ""),
             habits=_clean_counts(item.get("habits"), int),
-            affinity=dict(item.get("affinity", {})),
+            affinity=_clean_counts(item.get("affinity"), float, MAX_OFFLINE),
             social_updated_at=item.get("social_updated_at"),
             joined_at=item.get("joined_at"),
             memory_marks=[

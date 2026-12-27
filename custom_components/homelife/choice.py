@@ -48,13 +48,29 @@ NAP_UNTIL = 65
 # With less than this a nap goes before anything that comes up soon.
 NAP_FIRST = 45
 
+# What needs no furniture, by who can be seen doing it (CHOICE-05). The planner calls it
+# a rest and shows it by its own name; needs and habits count it as the rest it is.
+IDLE_PERSON = ("stretch", "stroll", "muse", "floor_sit")
+IDLE_PET = ("stretch", "stroll", "look_around")
+IDLE_OTHER = ("stroll", "look_around", "floor_sit")
+IDLE = frozenset((*IDLE_PERSON, *IDLE_PET, *IDLE_OTHER))
+# It is offered only to somebody with fewer kinds of thing than this to do at a piece of
+# furniture or a window: with enough of those nobody needs it.
+IDLE_BELOW = 2
+
 # Score (§3.3).
-BASE = {"window": 0.8, "sweep": 0.4, "groom": 0.4, "rest": 0.4}
+BASE = {
+    "window": 0.8,
+    "sweep": 0.4,
+    "groom": 0.4,
+    "rest": 0.4,
+    **dict.fromkeys(IDLE, 0.4),
+}
 # Bare-floor play of a pet: something to do when nothing stands there.
 FLOOR_PLAY_BASE = 0.4
 # Raised by boredom, raised by tiredness; anything else counts as hardly needed.
 FUN_NEEDS = frozenset(("play", "read", "computer", "window"))
-ENERGY_NEEDS = frozenset(("sit", "rest", "nap"))
+ENERGY_NEEDS = frozenset(("sit", "rest", "nap", "floor_sit"))
 NEUTRAL_NEED = 0.7
 # How far each trait, from its middle of 0.5, moves the liking for an activity.
 TASTES = {
@@ -67,6 +83,11 @@ TASTES = {
     "window": {"activity": -0.5, "curiosity": 0.5},
     "sweep": {"sensitivity": 0.5},
     "groom": {"sensitivity": 0.5},
+    "stretch": {"activity": 0.8},
+    "stroll": {"activity": 0.8, "curiosity": 0.5},
+    "muse": {"activity": -0.5, "independence": 0.8},
+    "floor_sit": {"activity": -0.8},
+    "look_around": {"curiosity": 0.8},
 }
 TASTE_BOUNDS = (0.6, 1.6)
 # Two of the same personality still lean a little differently, for good.
@@ -106,6 +127,11 @@ HALF_LIFE = {
     "coffee": 180,
     "cook": 180,
     "sweep": 480,
+    "floor_sit": 40,
+    "stroll": 45,
+    "muse": 60,
+    "look_around": 60,
+    "stretch": 90,
 }
 JUST_DONE = 0.05
 # Sweeping is an occasional chore, not what is left when there is nothing else.
@@ -124,7 +150,15 @@ MINUTES = {
     "cook": (4, 8),
     "rest": (4, 10),
     "nap": (10, 25),
+    "floor_sit": (8, 18),
+    "stroll": (4, 10),
+    "muse": (4, 10),
+    "look_around": (4, 8),
+    # One tick: held any longer it is a statue.
+    "stretch": (0.9, 0.9),
 }
+# Not gone back to once interrupted, however much of it was left.
+BRIEF = frozenset(("window", "groom", "coffee", "stretch", "stroll", "look_around"))
 # An interrupted choice is taken up again with at least this much of it left.
 RESUME_SECONDS = 300
 NOISE_SECONDS = 600
@@ -265,6 +299,13 @@ def activity_of(furniture_kind: str, who: Chooser) -> str | None:
     return LEISURE_ACTIVITIES.get(furniture_kind)
 
 
+def idle_of(who: Chooser) -> tuple[str, ...]:
+    """What this resident can be seen doing with no furniture at all."""
+    if who.pet:
+        return IDLE_PET
+    return IDLE_PERSON if who.kind.startswith("person_") else IDLE_OTHER
+
+
 def _nap_kinds(who: Chooser) -> tuple[str, ...]:
     if who.pet:
         return ("pet_bed", "electric_blanket", *RUGS, "bed", "sofa")
@@ -297,6 +338,7 @@ def candidates(who: Chooser, home: Home) -> list[Candidate]:
         else:
             found.append(Candidate("sweep", here))
         found.append(Candidate("rest", here))
+        found += [Candidate(activity, here) for activity in idle_of(who)]
         if nap := _nap_spot(who, home, here):
             found.append(nap)
     return sorted(
@@ -372,6 +414,8 @@ def blocked(what: Candidate | Choice, who: Chooser, home: Home) -> str | None:
         return "not_tired"
     if who.fun_only and what.activity not in FUN_ONLY:
         return "not_fun"
+    if what.activity in IDLE and what.activity not in idle_of(who):
+        return "not_able"
     # On the bare floor as well.
     if what.activity == "nap" and what.room_id in home.alarmed:
         return "alert"
@@ -539,6 +583,20 @@ def _without_last_two(
     return [c for c in found if c.activity not in last]
 
 
+def _worth(
+    found: list[Candidate], done: Mapping[str, float], now: float
+) -> list[Candidate]:
+    """What is worth taking up. Unlike ``blocked``, this never ends a run by itself."""
+    placed = {c.activity for c in found if c.furniture_id or c.activity == "window"}
+    idle = len(placed - {"nap"}) < IDLE_BELOW
+    return [
+        c
+        for c in found
+        if (idle or c.activity not in IDLE)
+        and (c.activity != "sweep" or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP)
+    ]
+
+
 def _ended(current: Choice, who: Chooser, home: Home, now: float) -> str | None:
     """Why ``current`` is not carried on with, or ``None``."""
     carried = now - current.seen < 2 * MOVEMENT_SECONDS
@@ -554,8 +612,7 @@ def _ended(current: Choice, who: Chooser, home: Home, now: float) -> str | None:
     if not carried and current.activity == "nap" and who.energy >= NAP_FROM:
         return "not_tired"
     if not carried and (
-        current.activity in ("window", "groom", "coffee")
-        or current.ends - now < RESUME_SECONDS
+        current.activity in BRIEF or current.ends - now < RESUME_SECONDS
     ):
         return "interrupted"
     return None
@@ -581,15 +638,7 @@ def choose(
     if current is not None and ended is None:
         seen = max(now, current.seen)
         return Pick(replace(current, seen=seen, decided=now), kept=True)
-    # What is worth taking up. Unlike ``blocked``, this never ends a run by itself.
-    found = _without_last_two(
-        [
-            c
-            for c in candidates(who, home)
-            if c.activity != "sweep" or now - done.get("sweep", -SWEEP_GAP) >= SWEEP_GAP
-        ],
-        done,
-    )
+    found = _without_last_two(_worth(candidates(who, home), done, now), done)
     ranked = sorted(
         (score(c, who, done, now, seed, home) for c in found),
         key=lambda s: (

@@ -65,6 +65,7 @@ export class SceneRoomMethods {
         y: info.group.position.z - (info.playShift?.z ?? 0) - (info.chaseShift?.z ?? 0) - (info.group.userData.rig?.workShift?.z ?? 0) + this.worldOrigin.cz,
         roomId: info.currentRoomId,
         furnitureId: onFurniture(info),
+        yaw: info.finalRotation,
         chore: choreProgress(info),
         meal: mealClock(info),
         seat: seatState(info),

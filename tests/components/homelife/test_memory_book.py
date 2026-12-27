@@ -12,7 +12,7 @@ from .helpers import _command, _room
 from .test_kimjang import FRIDGE, KINDS, MAT, at, friends, hold
 from .test_pet_bed import _runtime
 from .test_storage import _seed_world, _setup
-from .test_yard_life import Home
+from .test_yard_life import Home, fixed_ids  # noqa: F401  (who does what hangs on ids)
 
 
 def row(event, at=100.0, who="a", name="Ann", **more):

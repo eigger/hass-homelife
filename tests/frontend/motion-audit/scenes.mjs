@@ -106,7 +106,8 @@ solo("airflow", "fan", {}, HELPERS);
 solo("fresh_air", "curtain", {}, ANYONE);
 solo("clean_air", "air_purifier", { activity: "fresh_air" }, ANYONE);
 solo("warm_hands", "heater", {}, ANYONE);
-solo("warm_floor", null, {}, HELPERS);
+// Sitting on the bare floor (CHOICE-05) is the same staging under another name: resident-idle.test.mjs.
+solo("warm_floor", null, {}, HELPERS, { also: ["floor_sit"] });
 for (const key of ["cold_rest", "hot_rest"]) solo(key, null, {}, ANYONE);
 solo("tired_rest", null);
 solo("stuffy", null);
@@ -169,6 +170,10 @@ for (const [step, piece] of Object.entries(HOUSEHOLD)) {
     ["piano", "guitar", "sow", "water", "harvest"].includes(step) ? MAKERS : PERSON,
     { room: ["check_jars", "cover_jars"].includes(step) ? "yard" : "living" });
 }
+
+// ---------------------------------------------------------------- without furniture (CHOICE-05)
+for (const [step, kinds] of [["stretch", [...PERSON, ...PETS]], ["stroll", ANYONE], ["muse", PERSON],
+  ["look_around", ["mori", "robot", ...PETS]]]) solo(step, null, { activity: "rest", idle_step: step }, kinds);
 
 // ---------------------------------------------------------------- pets
 solo("groom", null, {}, PETS);
