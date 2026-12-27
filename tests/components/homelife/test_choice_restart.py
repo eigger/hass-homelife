@@ -587,9 +587,10 @@ def test_the_day_of_a_chore_is_kept_and_checked():
 async def test_restarts_do_not_change_what_the_days_are_spent_on(monkeypatch, scene):
     """Four a day, off for five minutes each: within 5 points for every activity.
 
-    Three runs alone move by up to 5.5 either way; twelve together by 2.8.
+    Three runs alone move by up to 6 either way, on any version; twelve by about 3.
     """
-    more = ((4, "2027-03-22"), (5, "2027-04-12"), (6, "2027-05-03"))
+    days = ("03-22", "04-12", "05-03", "05-24", "06-14", "07-05", "08-02", "08-23")
+    more = [(n, f"2027-{day}") for n, day in enumerate((*days, "09-13"), 4)]
     without = [
         *await choice_metrics.played(monkeypatch, scene),
         *await choice_metrics.simulate(monkeypatch, scene, dates=more),

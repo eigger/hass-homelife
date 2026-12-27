@@ -122,6 +122,8 @@ def test_an_empty_room_is_lived_in(hass, kind):
     for before, after in pairwise(line):
         if before["idle_step"] != after["idle_step"] or not after["idle_step"]:
             continue
+        # Held for a second tick, a stretch is a statue.
+        assert after["idle_step"] != "stretch"
         moved = (before["x"], before["y"]) != (after["x"], after["y"])
         assert moved is (after["idle_step"] == "stroll")
 

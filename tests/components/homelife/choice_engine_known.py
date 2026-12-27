@@ -10,8 +10,9 @@ moved) than before, each somebody hungry or in dry or hot air at another time of
 
 CHOICE-05 measured it again: wakings in another room fell from 149 to 143 and short sleeps
 from 6 to 4. Three faults rose from 0, 1 and 0 to one more, each of a kind ``main`` has in
-other homes: a chore of one tick given up for a project, a pet that moves on in its sleep,
-and a late read of a nap that the heat ends within the tick. Over 360 homes (energies from
+other homes: a chore of one tick given up for a project (elsewhere for the computer or a cool drink),
+a pet that moves on in its sleep, and a late read of a nap that damp air ends within the
+tick. Over 360 homes (energies from
 -15 to +14 of these, all over hot, cold or dry) ``main`` has 3 chores cut short and 21 late
 reads, and this has 9 and 22.
 """
