@@ -1,17 +1,10 @@
-"""Needs that cannot wait: sleep, then food, then fun."""
+"""Needs that cannot wait: food, then fun."""
 
 from ...choice import FUN_ONLY, LEISURE_ACTIVITIES, PET_LEISURE
 from ...const import PET_KINDS, READING_KINDS
 from ..checks import armchair_activity
 from ..proposal import Proposal, SeatsView, Who
 from ..tick import Tick
-
-
-def sleep(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:
-    """Worn out. Where they lie down is found later."""
-    if not who.urgent_sleep:
-        return None
-    return Proposal(rule="urgent_sleep", activity="sleep", room_id=who.room_id)
 
 
 def food(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:

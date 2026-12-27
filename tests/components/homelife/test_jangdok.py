@@ -172,6 +172,21 @@ def _covers(views):
     return [who for who, v in views.items() if v["household_step"] == jangdok.COVER]
 
 
+def test_a_sleeper_does_not_settle_the_lids_for_the_next_resident(hass, monkeypatch):
+    runtime, now = _opened(
+        hass,
+        monkeypatch,
+        [_person("a", energy=90), _person("b", energy=90)],
+        (JARS, "bed"),
+    )
+    runtime.apartment.residents["a"].energy = 5
+    _weather(monkeypatch, runtime, "rainy")
+    views = _tick(runtime, now + TICK)
+    assert views["a"]["activity"] == "sleep"
+    assert _covers(views) == ["b"]
+    assert _open(runtime, now + TICK) == [False]
+
+
 def test_somebody_comes_from_another_room(hass, monkeypatch):
     now = _at(11)
     runtime = _elsewhere(hass, monkeypatch, now, [_person("a", energy=90)])
