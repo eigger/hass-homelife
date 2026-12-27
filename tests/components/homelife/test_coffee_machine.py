@@ -11,6 +11,8 @@ from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_snapshot import _coffee_stage
 from custom_components.homelife.routine import advance_needs
 
+from .helpers import evaluate
+
 DAY = 86400 + 55 * 13
 
 
@@ -45,8 +47,7 @@ def _person(resident_id, kind="person_casual", personality="calm"):
 
 def _evaluate(runtime, now, lit=("home",), update_plan=False):
     return {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now, set(lit), update_plan=update_plan)
+        item["id"]: item for item in evaluate(runtime, now, set(lit), plan=update_plan)
     }
 
 

@@ -8,6 +8,7 @@ from custom_components.homelife import creativity as art
 from custom_components.homelife import together
 from custom_components.homelife.apartment import Apartment, ResidentMember
 
+from .helpers import preview
 from .test_produce import finish, household, morning, run_days, unlit_kitchen
 
 DESK = "starter_desk"
@@ -533,13 +534,13 @@ def test_views_show_a_lesson_and_change_nothing(hass):
     now = live(runtime, morning(), lambda: getattr(runtime, "_lessons", None))
     state = deepcopy(home.dump())
     running = deepcopy(runtime._lessons)
-    views = runtime._evaluate_residents(now, runtime._lit_rooms(), update_plan=False)
+    views = preview(runtime, now, runtime._lit_rooms())
     roles = {v["id"]: v["lesson"]["role"] for v in views if "lesson" in v}
     assert roles == {"mori": "teacher", ADA: "learner"}
     peers = {v["id"]: v["social_peer_id"] for v in views}
     assert peers == {"mori": ADA, ADA: "mori"}
     for _ in range(3):
-        runtime._evaluate_residents(now + 500, runtime._lit_rooms(), update_plan=False)
+        preview(runtime, now + 500, runtime._lit_rooms())
     assert home.dump() == state and runtime._lessons == running
 
 

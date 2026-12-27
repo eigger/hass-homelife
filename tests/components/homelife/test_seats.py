@@ -13,6 +13,7 @@ from custom_components.homelife.apartment import (
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_snapshot import _Seats
 
+from .helpers import preview
 from .test_routine import _due
 
 NOON_UTC = 43200  # 12:00 UTC; friends pair on this plan slot.
@@ -68,10 +69,7 @@ def _napper(resident_id):
 
 def _plan(runtime, now=NOON_UTC):
     """A plan tick: this is what remembers who sits where."""
-    return {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now, {"home"}, update_plan=True)
-    }
+    return {item["id"]: item for item in runtime._evaluate_residents(now, {"home"})}
 
 
 def _view(runtime, now=NOON_UTC):
@@ -207,10 +205,7 @@ def test_leisure_sofa_nap_runs_through_evaluation(hass, monkeypatch):
     # Plan slot 1680 (resident "a" adds 97) is a quiet break; the test clock
     # is behind UTC, so this is the afternoon and the routine is leisure.
     # Evaluate without advancing the needs, which would make "a" sleepy.
-    view = {
-        item["id"]: item
-        for item in runtime._evaluate_residents(DAY_BREAK, {"home"}, update_plan=False)
-    }
+    view = {item["id"]: item for item in preview(runtime, DAY_BREAK, {"home"})}
     assert (view["a"]["activity"], view["a"]["furniture_id"]) == ("nap", "sofa")
     assert view["a"]["seat_index"] is None
     # The napper holds the whole sofa, so nobody else sits there.
@@ -319,9 +314,7 @@ def test_reading_follows_lights_and_rearranged_desks(hass, monkeypatch):
     home.lights = {"l": left, "r": right}
 
     def pick(turn=0):
-        [view] = runtime._evaluate_residents(
-            READ_TIME + turn * 110, runtime._lit_rooms(), update_plan=False
-        )
+        [view] = preview(runtime, READ_TIME + turn * 110, runtime._lit_rooms())
         assert view["activity"] == "read"
         return view["furniture_id"]
 
@@ -342,7 +335,7 @@ def test_daylight_preference_requires_current_bright_reading(hass, monkeypatch):
 
     def pick(value, age=0):
         _lux(monkeypatch, runtime, {"home": value}, age=age)
-        [view] = runtime._evaluate_residents(READ_TIME, set(), update_plan=False)
+        [view] = preview(runtime, READ_TIME, set())
         return view["furniture_id"]
 
     assert pick(300) == "left"
@@ -373,7 +366,7 @@ def test_bound_and_placed_lamps_only_attract_readers_when_on(hass, monkeypatch):
     runtime.light = "off"
 
     def pick():
-        [view] = runtime._evaluate_residents(READ_TIME, {"home"}, update_plan=False)
+        [view] = preview(runtime, READ_TIME, {"home"})
         return view["furniture_id"]
 
     hass.states.async_set("switch.floor", "on")

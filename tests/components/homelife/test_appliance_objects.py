@@ -516,7 +516,7 @@ def test_folding_a_real_dryer_load_is_not_a_days_chore(hass, monkeypatch):
     )
     seen = []
     for n in range(int(UNLOAD_WINDOW // TICK) + 3):
-        views = runtime._evaluate_residents(NOON + n * TICK, {"home"}, update_plan=True)
+        views = runtime._evaluate_residents(NOON + n * TICK, {"home"})
         seen.append(views[0]["activity"])
         if n == 0:
             assert not runtime._chore_log.claims

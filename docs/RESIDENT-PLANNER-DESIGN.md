@@ -157,18 +157,19 @@ PLAN-04~09 동안에는 옮긴 규칙과 남은 함수가 함께 돈다. `decide
 
 ### PLAN-02 · 계획과 읽기 분리
 
-600줄을 넘어 둘로 나눴다. **a**는 저장된 계획(`_plan`, `_read_plan`)과 `snapshot()`이고, **b**는 나머지 읽기와 `update_plan` 삭제다. 아래 표는 사전 점검에서 정리한 재결정 조건이다.
+600줄을 넘어 둘로 나눴다. **a**는 저장된 계획(`_plan`, `_read_plan`)과 `snapshot()`이고, **b**는 나머지 읽기(`_planned`)와 `update_plan` 삭제다. 아래 표는 재결정 조건이다.
 
-| 변경 | 화면에 반영되는 시점 | 재결정 | b에서 할 일 |
+| 변경 | 화면에 반영되는 시점 | 재결정 | 지키는 것 |
 |---|---|---|---|
-| 새 틱 | `_tick` | 예 | 틱 뒤 발행에서 다시 계획하는 지금 횟수를 유지한다. 틱이 계획 뒤에 역할과 방문을 확정한다 |
-| 집 편집, 상호작용, 가족 연결, 설정 변경 | `_changed` → 발행 | 예 | `_changed` 전에 `_update_requests`를 부르는 3곳(주민 삭제 등)은 옛 계획에서 `KeyError`가 난다 |
-| 위험 센서 | 발행 | 예 | 계획은 `_update_hazards` 뒤, 창문 알림(말하는 주민) 앞 |
-| 조명·기기·센서·날씨·HA 등록 정보 | 발행(5초 간격) | 구독자가 있으면 예 | 구독자가 없으면 지금처럼 계획하지 않고, 필요한 호출자가 만든다 |
-| 사건 시작·끝 | `_changed`, 틱 | 예 | 새 방문 제안은 틱만 한다(`conversation_turn`을 넘기지 않는다) |
-| 대화 | 읽을 때 `annotate` | 아니오 | |
-| 기기 현재 값, 남은 시간, 외형 | `present` | 아니오 | |
-| 재시작·초기화·마지막 주민 삭제 | 호출한 쪽이 계획 | 예 | 저장된 계획을 비운다. 거절되는 공 던지기 승인은 계획을 만들지 않는다 |
+| 새 틱 | `_tick` | 예 | `test_choice_tick.py` |
+| 집 편집, 상호작용, 가족 연결, 설정, 조명·기기·센서 | 발행의 `snapshot()` | 구독자가 있으면 예 | `test_stored_plan.py`, `test_lights_out.py` |
+| 같은 변경, 구독자 없음 | 다음 틱 | 아니오. 읽기는 마지막 계획을 본다 | |
+| 진행 중인 대화가 있는 편집 | `_changed` | 예 | `test_conversations.py` |
+| 조명이 꺼짐, 센서 변화에 따른 부탁 확인 | 호출한 쪽 | 예(`_advance_world`) | `test_lights_out.py`, `test_requests.py` |
+| 사건 시작·끝 | `_changed`, 틱 | 예. 새 역할은 틱만 맡긴다 | `test_world_events.py`, `test_stored_plan.py` |
+| 알림의 말하는 주민 | 알림이 생길 때 | 아니오. 결정을 더 하면 같은 순간의 두 번째 계획이 휴식을 한 번 더 셈해 결과가 달라진다 | 비교 도구 |
+| 대화, 기기 현재 값, 남은 시간, 외형 | 읽을 때 | 아니오 | `test_conversations.py` |
+| 재시작·초기화 | 첫 읽기 | 계획이 없으면 읽는 쪽이 만든다. 거절되는 공 던지기 승인은 만들지 않는다 | `test_stored_plan.py`, `test_direct_play.py` |
 
 
 - `_advance_world`가 만든 계획을 저장하고, 읽기용으로 `_evaluate_residents`를 부르는 8곳(`room.py` 3곳, `room_notices.py`, `room_lighting.py`, `room_requests.py`, `room_residents.py`, `room_snapshot.py`)이 그것을 쓰게 한다.
@@ -255,5 +256,6 @@ PR마다 같은 순서로 한다.
 | PLAN-00 | 완료 | [#332](https://github.com/eigger/hass-homelife/pull/332) | 해당 없음(테스트만) | Opus | 없음 |
 | PLAN-CI | 완료 | [#334](https://github.com/eigger/hass-homelife/pull/334) | 해당 없음(CI와 테스트만) | Opus | 백엔드 대기 3회 실측 5분 58초·5분 37초·6분 37초. 목표 6분을 넘은 회차는 러너 속도 차이(같은 묶음이 228초와 368초) 때문. 물리 코어가 2개라 worker를 늘려도 빨라지지 않았다 |
 | PLAN-01 | 완료 | [#335](https://github.com/eigger/hass-homelife/pull/335) | 같은 커밋끼리 293개 상황, 248,471틱에서 차이 0. 결정 대입이 있는 109줄 중 103줄 실행 | Opus | 실행하지 못한 6줄(행동 4, 가구 2)과 이유는 `scripts/compare_plans.py`의 `UNREACHED`. 죽은 코드라는 증명은 아니므로 옮길 때 테스트로 비교한다. 장면은 실제 `async_start()`로 시작하고, 화면에 나와야 하는 행동 73개는 `SHOWN`이 지킨다. 한 틱 계산 시간은 로컬에서 약 3ms |
-| PLAN-02a | 완료 | | 빠른 비교 차이 0 | Opus | `snapshot()`이 저장된 계획을 읽는다. 나머지 읽기 7곳과 `update_plan` 삭제는 b |
-| PLAN-02b~10 | 미착수 | | | | |
+| PLAN-02a | 완료 | [#336](https://github.com/eigger/hass-homelife/pull/336) | 차이는 읽기와 계획이 다르던 18장면 | Opus | `snapshot()`이 저장된 계획을 읽는다 |
+| PLAN-02b | 완료 | | 알림의 말하는 주민만 다름(전체 비교 25장면) | Opus | 읽기 7곳이 저장된 계획을 읽고 `update_plan`이 없다. 알림은 다시 계획하지 않고 마지막 계획으로 말하는 주민을 고른다 |
+| PLAN-03~10 | 미착수 | | | | |

@@ -13,6 +13,7 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.welcome import ACTIONS, Welcome
 
+from .helpers import preview
 from .test_appliance_objects import NOON, _scene
 from .test_coping import HOMEBODY, _person
 from .test_creativity import creative_home, find_work
@@ -111,7 +112,7 @@ def test_people_and_pets(hass, monkeypatch):
     w.until = NOON + 20
 
     def plans(now=NOON):
-        return runtime._evaluate_residents(now, {"home", "hall"}, update_plan=False)
+        return preview(runtime, now, {"home", "hall"})
 
     views = plans()
     w.lock(views, NOON)

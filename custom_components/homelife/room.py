@@ -285,9 +285,10 @@ class RoomRuntime(
             and self.events.cooldowns.get("parcel", 0) <= now
             and not any(s.kind != "rainbow" for s in self.events.active)
         ):
-            self._evaluate_residents(
-                now, self._lit_rooms(), update_plan=False, parcel_candidates=sites
-            )
+            self._planned(now)
+            if self._plan and (parcel := self._plan[2]):
+                room, box = parcel
+                sites.append(Opportunity("parcel", room, room, box))
         if self._bad_weather():
             return sites
         return sites + [
@@ -371,7 +372,7 @@ class RoomRuntime(
         if not rooms:
             return
         self._advance_events(now)
-        plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+        plans = self._planned(now)
         sites = self._event_opportunities(now) or []
         for room in rooms:
             site = paper_candidate(self.apartment, room, self._placed_lamp(), plans)
@@ -756,9 +757,13 @@ class RoomRuntime(
         self._prune_event_props(now)
         self._advance_events(now)
         self.conversations.clean(self.apartment, now)
-        if self.conversations.active:
-            plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
-            if not self.conversations.valid(plans, self._urgent, now):
-                self.conversations.active = None
+        # A publish to somebody makes the new plan itself.
+        if self.conversations.active and not _subscribers(self.hass):
+            self._advance_world(now)
         self.store.async_delay_save(self._storage_data, 1)
         self._schedule_and_publish(now)
+        if self.conversations.active:
+            plans = self._planned(now)
+            urgent = self._plan[1] if self._plan else set()
+            if not self.conversations.valid(plans, urgent, now):
+                self.conversations.active = None

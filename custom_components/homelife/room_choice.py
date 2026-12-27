@@ -218,7 +218,12 @@ class ChoiceMixin:
         )
 
     def _choice_start(
-        self, member, tick, prior, asleep_before, company, update_plan
+        self,
+        member,
+        tick,
+        prior,
+        asleep_before,
+        company,
     ) -> Start:
         """``prior`` is where the last plan before this tick had them, if anywhere.
 
@@ -263,8 +268,7 @@ class ChoiceMixin:
             slept=bool(asleep_before and prior),
             lain=self._lain.get(member.id),
         )
-        if update_plan:
-            self._starts[member.id] = start
+        self._starts[member.id] = start
         return start
 
     def _alarmed(self) -> frozenset[str]:

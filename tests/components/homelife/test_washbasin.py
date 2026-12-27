@@ -24,6 +24,8 @@ from custom_components.homelife.room_snapshot import (
     _wash_window,
 )
 
+from .helpers import evaluate
+
 TICK = 55
 BASIN = "washbasin0"
 MORNING = WASH_STEPS["morning"]
@@ -81,8 +83,7 @@ def _person(resident_id, kind="person_casual", personality="calm"):
 
 def _evaluate(runtime, now, lit=("home",), update_plan=False):
     return {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now, set(lit), update_plan=update_plan)
+        item["id"]: item for item in evaluate(runtime, now, set(lit), plan=update_plan)
     }
 
 

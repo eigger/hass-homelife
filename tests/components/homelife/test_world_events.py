@@ -405,7 +405,7 @@ def test_weekly_house_profiles(hass, population):
         kinds.append(scene.kind)
         runtime._advance_events(now + 5)
         plans = runtime._evaluate_residents(
-            now + 5, runtime._lit_rooms(), update_plan=True, event_tick=True
+            now + 5, runtime._lit_rooms(), event_tick=True
         )
         events.confirm(now + 5, plans)
         shared += len(scene.witnesses) > 1

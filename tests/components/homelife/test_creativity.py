@@ -10,6 +10,8 @@ from custom_components.homelife import creativity as art
 from custom_components.homelife.apartment import Apartment, CeilingLight, Furniture
 from custom_components.homelife.room import RoomRuntime
 
+from .helpers import preview
+
 DESK = "starter_desk"
 # Books need more than one resident or skill; test_together.py covers them.
 GALLERY_TASKS = [
@@ -200,7 +202,7 @@ def test_only_committed_plan_settles(hass):
     runtime = RoomRuntime(hass)
     runtime.apartment = home = Apartment.starter()
     member, goal = start(home)
-    runtime._evaluate_residents(150, set(), update_plan=False)
+    preview(runtime, 150, set())
     assert goal.progress_us == 0
     runtime._plan_residents(160)
     assert goal.progress_us == 60_000_000
@@ -244,7 +246,7 @@ def test_planned_projects(hass, kind):
     assert goal.kind == kind
     assert goal.desk == DESK and goal.since_us == now * art.SECOND
     before = deepcopy(state)
-    view = runtime._evaluate_residents(now + 1, {"home"}, update_plan=False)[0]
+    view = preview(runtime, now + 1, {"home"})[0]
     assert view["project"]["goal"]["stage"] == task.stages[0]
     assert view["activity"] == "create" and state == before
     assert not runtime._readers(now, {"home"})
@@ -515,7 +517,7 @@ def test_a_started_picture_is_resumed_at_a_desk_in_another_room(hass):
     assert view["current_room_id"] == "kitchen" and view["furniture_id"] == DESK
     # A read replays the committed desk and changes nothing.
     before = deepcopy(member.creative)
-    seen = runtime._evaluate_residents(now + 1, set(), update_plan=False)[0]
+    seen = preview(runtime, now + 1, set())[0]
     assert seen["furniture_id"] == DESK and member.creative == before
 
 

@@ -13,6 +13,8 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.room import RoomRuntime
 
+from .helpers import evaluate
+
 TICK = 55
 
 
@@ -45,10 +47,7 @@ def home(hass, kinds, people=("a",)):
 
 
 def plan(runtime, now, update=True):
-    return {
-        v["id"]: v
-        for v in runtime._evaluate_residents(now, {"bath"}, update_plan=update)
-    }
+    return {v["id"]: v for v in evaluate(runtime, now, {"bath"}, plan=update)}
 
 
 def test_booth_round_trips():
@@ -148,10 +147,7 @@ def test_shower_on_short_visit_finishes_towel_in_bathroom(hass):
     for tick in range(80):
         now = start + tick * TICK
         view = {
-            v["id"]: v
-            for v in runtime._evaluate_residents(
-                now, {"a_bath", "z_home"}, update_plan=True
-            )
+            v["id"]: v for v in runtime._evaluate_residents(now, {"a_bath", "z_home"})
         }["a"]
         if view["shower_step"] == "shower":
             break
@@ -160,16 +156,12 @@ def test_shower_on_short_visit_finishes_towel_in_bathroom(hass):
     assert view["current_room_id"] == "a_bath"
     dry = {
         v["id"]: v
-        for v in runtime._evaluate_residents(
-            now + TICK, {"a_bath", "z_home"}, update_plan=True
-        )
+        for v in runtime._evaluate_residents(now + TICK, {"a_bath", "z_home"})
     }["a"]
     assert (dry["current_room_id"], dry["shower_step"]) == ("a_bath", "dry")
     following = {
         v["id"]: v
-        for v in runtime._evaluate_residents(
-            now + 2 * TICK, {"a_bath", "z_home"}, update_plan=True
-        )
+        for v in runtime._evaluate_residents(now + 2 * TICK, {"a_bath", "z_home"})
     }["a"]
     assert following["shower_step"] is None and following["activity"] != "bathe"
 

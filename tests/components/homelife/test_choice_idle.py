@@ -17,6 +17,7 @@ from custom_components.homelife.room_snapshot import _meal_soon
 from . import choice_metrics
 from .choice_engine import _place
 from .day_sim import FURNITURE, RESIDENTS, run_day
+from .helpers import preview
 from .test_choice_selector import NOW, TICK, _who
 from .test_choice_wiring import _live
 from .test_pet_bed import _at, _home, _person
@@ -141,7 +142,7 @@ def test_a_later_look_shows_the_same_thing_at_the_same_spot(hass, kind):
 
         planned = seen(runtime._advance_world(now))
         for late in (0, 30):
-            read = runtime._evaluate_residents(now + late, {"home"}, update_plan=False)
+            read = preview(runtime, now + late, {"home"})
             assert seen(read) == planned, (n, late)
 
 

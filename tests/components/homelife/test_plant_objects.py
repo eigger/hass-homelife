@@ -26,7 +26,7 @@ from custom_components.homelife.plants import (
 from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.routine import next_routine_wake
 
-from .helpers import _advance, _command, _set_state
+from .helpers import _advance, _command, _set_state, preview
 
 SENSOR = "sensor.soil_probe"
 NAME = "Very Private Soil Name"
@@ -303,9 +303,7 @@ async def test_no_pretend_watering_of_a_linked_pot(hass, entry, clock):
     def waterings():
         seen = 0
         for slot in range(400):
-            plans = runtime._evaluate_residents(
-                MOMENT.timestamp() + 55 * slot, {"home"}, update_plan=False
-            )
+            plans = preview(runtime, MOMENT.timestamp() + 55 * slot, {"home"})
             seen += sum(plan["activity"] == "water_plant" for plan in plans)
         return seen
 
@@ -352,7 +350,7 @@ async def test_look_is_screen_only(hass, entry, clock):
     runtime.diagnostics_enabled = True
     who = person(runtime)
     await linked(hass, runtime, 40)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     saved = json.dumps(runtime._storage_data())
     await change(hass, 10)
     assert doing(runtime, CHECK) == [who]

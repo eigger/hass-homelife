@@ -1,11 +1,14 @@
 """Shared test helpers for HomeLife integration tests."""
 
+from copy import deepcopy
 from datetime import timedelta
+from unittest.mock import MagicMock
 
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.homelife.const import DOMAIN
+from custom_components.homelife.room_snapshot import EVENTS
 
 LIGHT = "light.study"
 
@@ -43,3 +46,30 @@ async def _advance(hass, freezer, seconds):
 def _layout(apartment):
     """The floor plan without the residents, whose clocks move with time."""
     return {key: value for key, value in apartment.items() if key != "residents"}
+
+
+def preview(runtime, now, lit_rooms, **kwargs):
+    """What a plan made now would say, on a throwaway copy of the home.
+
+    The home itself keeps its records and its stored plan.
+    """
+    memo = {id(runtime.hass): runtime.hass, id(runtime.store): MagicMock()}
+    memo.update({id(event): event for event in EVENTS})
+    clone = object.__new__(type(runtime))
+    memo[id(runtime)] = clone
+    for name, value in runtime.__dict__.items():
+        # A test that records plans does not record a preview.
+        if name == "_evaluate_residents":
+            continue
+        shared = name == "hass" or any(
+            part in name for part in ("listener", "timer", "task", "lock")
+        )
+        clone.__dict__[name] = value if shared else deepcopy(value, memo)
+    return clone._evaluate_residents(now, lit_rooms, **kwargs)
+
+
+def evaluate(runtime, now, lit_rooms, *, plan, **kwargs):
+    """Plan the home, or only preview what a plan would say."""
+    if plan:
+        return runtime._evaluate_residents(now, lit_rooms, **kwargs)
+    return preview(runtime, now, lit_rooms, **kwargs)

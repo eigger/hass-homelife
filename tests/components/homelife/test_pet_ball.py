@@ -16,6 +16,8 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.room import RoomRuntime
 
+from .helpers import evaluate
+
 TICK = 55
 BALL = "pet_ball0"
 PAIR = {"chase": "throw", "fetch": "wait"}
@@ -75,8 +77,7 @@ def _pet(resident_id, kind="dog", energy=90, fun=30):
 
 def _evaluate(runtime, now, lit=("home",), update_plan=False):
     return {
-        item["id"]: item
-        for item in runtime._evaluate_residents(now, set(lit), update_plan=update_plan)
+        item["id"]: item for item in evaluate(runtime, now, set(lit), plan=update_plan)
     }
 
 

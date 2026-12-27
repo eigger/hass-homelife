@@ -15,6 +15,8 @@ from custom_components.homelife.apartment import (
 )
 from custom_components.homelife.room import RoomRuntime
 
+from .helpers import preview
+
 PLANTER = "planter"
 STOVE = "stove"
 OVEN = "oven"
@@ -389,7 +391,7 @@ def test_reads_do_not_change_outcomes(hass):
         for now in range(morning(), morning() + int(1.5 * 86400), 55):
             runtime._advance_world(now, schedule_save=False)
             for _ in range(reads):
-                runtime._evaluate_residents(now, set(), update_plan=False)
+                preview(runtime, now, set())
         results.append(
             (
                 home.pantry,
@@ -448,9 +450,7 @@ def test_a_lit_stove_replaces_a_dark_one_at_once(hass):
     assert mori.creative.goal is goal and goal.since_us is not None
     assert goal.dark_at is None
     state = mori.creative.goal
-    view = runtime._evaluate_residents(
-        goal.since_us // art.SECOND + 1, {"home"}, update_plan=False
-    )[0]
+    view = preview(runtime, goal.since_us // art.SECOND + 1, {"home"})[0]
     assert view["furniture_id"] == "near" and mori.creative.goal is state
 
 

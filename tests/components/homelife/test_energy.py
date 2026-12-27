@@ -34,7 +34,7 @@ from custom_components.homelife.energy import (
 from custom_components.homelife.room import PUBLISH_DEBOUNCE
 from custom_components.homelife.routine import next_routine_wake
 
-from .helpers import _advance, _set_state
+from .helpers import _advance, _set_state, preview
 from .test_memo_board import person, views
 
 GRID = "sensor.example_grid_power"
@@ -582,7 +582,7 @@ async def test_quiet_private_and_no_service_call(hass, entry, clock, caplog):
     meter = add(runtime, "energy_meter")
     await put(hass, 4321)
     await link(hass, runtime, meter, GRID)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     calls = []
     original = ServiceRegistry.async_call
 

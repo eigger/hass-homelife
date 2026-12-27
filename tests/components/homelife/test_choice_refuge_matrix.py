@@ -76,10 +76,9 @@ def _run(
     plans = []
     evaluate = runtime._evaluate_residents
 
-    def recording(now, lit, *, update_plan, **kwargs):
-        views = evaluate(now, lit, update_plan=update_plan, **kwargs)
-        if update_plan:
-            plans.append(dict(views[0]))
+    def recording(now, lit, **kwargs):
+        views = evaluate(now, lit, **kwargs)
+        plans.append(dict(views[0]))
         return views
 
     monkeypatch.setattr(runtime, "_evaluate_residents", recording)
@@ -91,7 +90,7 @@ def _run(
         plans.clear()
         runtime._advance_world(now)
         held = dict(member.refuge or {})
-        [read] = runtime._evaluate_residents(now, set(rooms), update_plan=False)
+        [read] = runtime._read_plan(now)
         seen.append((before, held, plans[-1], read, dict(member.refuge or {})))
     return seen
 

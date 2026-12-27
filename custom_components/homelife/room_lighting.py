@@ -529,10 +529,9 @@ class LightingMixin:
 
     def _readers(self, now: float, lit_rooms: set[str]) -> list[dict]:
         """Find readers under the given lighting."""
-        self._advance_world(now)
         return [
             item
-            for item in self._evaluate_residents(now, lit_rooms, update_plan=False)
+            for item in self._advance_world(now, lit_rooms=lit_rooms)
             if item["activity"] == "read"
             and item["furniture_kind"] in (*READING_KINDS, "armchair")
             and item["current_room_id"] in lit_rooms

@@ -12,7 +12,7 @@ from custom_components.homelife.diagnostic_world import observe
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_perception import MISSING, room_occupancy
 
-from .helpers import _command, _room
+from .helpers import _command, _room, preview
 
 
 def test_aggregate():
@@ -75,9 +75,7 @@ async def test_area_motion_and_privacy(hass, entry, hass_ws_client):
     saved = runtime._storage_data()
     assert saved["request_settings"]["room_occupancy"] is True
     decisions = {}
-    plans = runtime._evaluate_residents(
-        now, runtime._lit_rooms(), update_plan=True, decisions=decisions
-    )
+    plans = runtime._evaluate_residents(now, runtime._lit_rooms(), decisions=decisions)
     sample = observe(runtime, now, plans, decisions)
     for data in (snapshot, saved, runtime.decision_history, json.loads(sample.payload)):
         assert key not in json.dumps(data)
@@ -134,9 +132,7 @@ def test_presence_never_stacks_two_on_one_desk(hass):
             key: Furniture(key, key, "desk", 40, 40) for key in home.spaces
         }
         home.lights = {}
-        plans = runtime._evaluate_residents(
-            584 * 55, set(home.spaces), update_plan=True
-        )
+        plans = runtime._evaluate_residents(584 * 55, set(home.spaces))
         desks = [v["furniture_id"] for v in plans if v["furniture_id"]]
         assert desks and len(desks) == len(set(desks))
 
@@ -147,15 +143,12 @@ def test_slot_replay_and_urgent_needs(hass):
     now = 584 * 55
     hass.states.async_set(key, "on", {"device_class": "occupancy"})
     runtime._plan_residents(now)
-    plans = runtime._evaluate_residents(now, runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now, runtime._lit_rooms())
     assert (
         next(row for row in plans if row["id"] == "a")["current_room_id"] == "kitchen"
     )
     hass.states.async_set(key, "off", {"device_class": "occupancy"})
-    assert (
-        runtime._evaluate_residents(now, runtime._lit_rooms(), update_plan=False)
-        == plans
-    )
+    assert preview(runtime, now, runtime._lit_rooms()) == plans
     runtime.apartment.residents["a"].hunger = 1
     urgent = next(row for row in runtime._plan_residents(now + 1) if row["id"] == "a")
     assert urgent["activity"] == "snack"

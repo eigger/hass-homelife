@@ -14,6 +14,7 @@ from custom_components.homelife import nest
 from custom_components.homelife.diagnostic_world import observe, query
 from custom_components.homelife.world_events import Opportunity
 
+from .helpers import preview
 from .test_pet_devices import clock, later, now, pet, rest  # noqa: F401
 
 PERSON = "ann"
@@ -136,7 +137,7 @@ async def test_late_spring_is_too_late(hass, entry, clock):
 async def test_the_first_flight_waits_for_company_then_goes_anyway(hass, entry, spring):
     runtime = entry.runtime_data
     ripen(spring, runtime)
-    plans = runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False)
+    plans = preview(runtime, now(), runtime._lit_rooms())
     assert runtime._nest_sites(plans, now())
     assert not runtime._nest_sites([], now())
     later(spring, nest.PATIENCE)
@@ -197,7 +198,7 @@ async def test_watchers_see_the_flight_once_and_only_they_remember(hass, entry, 
     sample = observe(
         runtime,
         now(),
-        runtime._evaluate_residents(now(), runtime._lit_rooms(), update_plan=False),
+        preview(runtime, now(), runtime._lit_rooms()),
         {},
     )
     issues = query(sample, "validate_world", {})["items"]

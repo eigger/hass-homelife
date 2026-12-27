@@ -697,10 +697,8 @@ async def test_fetch_evidence_matches_untraced_plans(hass, freezer):
     for step in range(80):
         now = ball._at(12) + step * ball.TICK
         decisions = {}
-        plans = traced._evaluate_residents(
-            now, {"home"}, update_plan=True, decisions=decisions
-        )
-        assert plans == control._evaluate_residents(now, {"home"}, update_plan=True)
+        plans = traced._evaluate_residents(now, {"home"}, decisions=decisions)
+        assert plans == control._evaluate_residents(now, {"home"})
         assert traced._storage_data() == control._storage_data()
         dog = decisions["d"]
         if dog.plan["ball_step"] == "fetch":
@@ -721,9 +719,7 @@ async def test_fetch_evidence_matches_untraced_plans(hass, freezer):
                 == "duplicate_occupancy"
             )
             replay = {}
-            traced._evaluate_residents(
-                now, {"home"}, update_plan=True, decisions=replay
-            )
+            traced._evaluate_residents(now, {"home"}, decisions=replay)
             assert any(c["reason"] == "keep_ball_step" for c in replay["d"].checks)
             break
     else:

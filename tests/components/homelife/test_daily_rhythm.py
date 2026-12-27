@@ -67,7 +67,7 @@ def _lay(runtime, **places):
 
 
 def _plan(runtime, now):
-    return _by_id(runtime._evaluate_residents(now, set(), update_plan=True))
+    return _by_id(runtime._evaluate_residents(now, set()))
 
 
 def _spot(view):
@@ -473,7 +473,7 @@ def test_who_is_awake_and_rested_at_night_stays_up(hass, monkeypatch):
     runtime, _visit = _house(hass, monkeypatch, [BED], [member])
     # A nap that ran past 22:00 above the threshold is not a night's sleep: with the
     # light on (a dark room still sends one to bed) they get up.
-    views = _by_id(runtime._evaluate_residents(EVENING, {"home"}, update_plan=True))
+    views = _by_id(runtime._evaluate_residents(EVENING, {"home"}))
     assert views["a"]["activity"] not in SLEEPING
     assert "a" not in runtime._night_sleep
 
@@ -483,9 +483,7 @@ def test_a_rested_sleeper_in_a_dark_room_gets_up_with_the_light(hass, monkeypatc
     member.needs_updated_at = EVENING
     runtime, _visit = _house(hass, monkeypatch, [BED], [member])
     assert _asleep(runtime, EVENING)
-    views = _by_id(
-        runtime._evaluate_residents(EVENING + TICK, {"home"}, update_plan=True)
-    )
+    views = _by_id(runtime._evaluate_residents(EVENING + TICK, {"home"}))
     assert views["a"]["activity"] not in SLEEPING
 
 
@@ -550,9 +548,7 @@ def test_an_onboarding_pin_only_interrupts_the_night(hass, monkeypatch):
 def test_somebody_back_from_a_night_out_goes_back_to_sleep(hass, monkeypatch):
     runtime, member = _abed(hass, monkeypatch)
     member.family = Presence(reading=False, away=True, left=EVENING)
-    assert (
-        runtime._evaluate_residents(EVENING + 10 * TICK, set(), update_plan=True) == []
-    )
+    assert runtime._evaluate_residents(EVENING + 10 * TICK, set()) == []
     member.family = Presence(reading=True)
     assert _asleep(runtime, EVENING + 20 * TICK)
 

@@ -86,8 +86,9 @@ class StorageMixin:
         self._cycles = {}
         self._device_edges = {}
         self._media = {}
-        # The last plan and who in it cannot stop to talk.
-        self._plan, self._urgent = ([], set()), set()
+        # The last plan: its views, who cannot stop to talk and a free parcel spot.
+        self._plan = None
+        self._urgent, self._parcel = set(), None
         self._device_recent = {}
         self._device_positions = {}
         self._device_starts = {}
@@ -98,7 +99,6 @@ class StorageMixin:
         self._coffee_brews = {}
         self._activity_input = (None, {}, None)
         self._activity_before = {}
-        self._ended_refuges = set()
         self.decision_history: dict[str, list[dict]] = {}
         minimal = preset == WorldPreset.MINIMAL
         self.world_id: str | None = uuid4().hex

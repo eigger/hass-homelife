@@ -49,9 +49,7 @@ def _ticks(runtime, steps=600, lit=("home",)):
     return [
         {
             item["id"]: item
-            for item in runtime._evaluate_residents(
-                DAY + 55 * step, set(lit), update_plan=True
-            )
+            for item in runtime._evaluate_residents(DAY + 55 * step, set(lit))
         }
         for step in range(steps)
     ]
@@ -227,7 +225,7 @@ def test_reading_in_the_dark_in_an_armchair_gets_dark_coping(hass):
     for step in range(400):
         # The book is taken up under a lamp, which then goes out.
         lit = {"home"} if step % 20 < 2 else set()
-        [v] = runtime._evaluate_residents(DAY + 55 * step, lit, update_plan=True)
+        [v] = runtime._evaluate_residents(DAY + 55 * step, lit)
         coping = v["coping"]["kind"] if v["coping"] else None
         copings.add((v["activity"], coping))
     assert ("rest", "dark_switch") in copings

@@ -153,9 +153,7 @@ async def replay_plans(clone, args):
             )
         if now == stop:
             break
-        plans = planner._evaluate_residents(
-            now, set(planner.apartment.indoor_spaces()), update_plan=True
-        )
+        plans = planner._evaluate_residents(now, set(planner.apartment.indoor_spaces()))
         key = target(next(v for v in plans if v["id"] == who))
         if key != current:
             if current and now - since < TRAVEL_SECONDS:

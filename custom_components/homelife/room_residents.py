@@ -75,13 +75,15 @@ class ResidentsMixin:
                 self._throw
                 or expected[0] not in self.apartment.residents
                 or expected[1] not in self.apartment.furniture
+                # A rejected approval must not make a first plan either.
+                or self._plan is None
                 or any(
                     member.planned_activity is None
                     for member in self.apartment.residents.values()
                 )
             ):
                 raise HomeAssistantError("ball_unavailable")
-            plans = self._evaluate_residents(now, self._lit_rooms(), update_plan=False)
+            plans = self._read_plan(now)
         if self._throw:
             raise HomeAssistantError("ball_unavailable")
         site = direct_play.throw_site(
@@ -673,7 +675,13 @@ class ResidentsMixin:
                     else None,
                 )
 
-    def _share_growth(self, awake, urgent, views, now, update_plan):
+    def _share_growth(
+        self,
+        awake,
+        urgent,
+        views,
+        now,
+    ):
         """Lessons, presents and ambitions, decided after everyone's plan is known.
 
         Only a committed plan changes anything; a view replays running lessons.
@@ -699,9 +707,6 @@ class ResidentsMixin:
         if talk:
             talkers = {talk.fact.who, talk.listener}
             pairs = [p for p in pairs if not talkers & {p[0].id, p[1].id}]
-        if not update_plan:
-            together.show_lessons(lessons, pairs, views)
-            return
         rooms = {view["id"]: view["current_room_id"] for view in views}
         for teacher, learner, area, before in together.teach(
             lessons, pairs, now, day, creativity.FIELDS
@@ -856,6 +861,7 @@ class ResidentsMixin:
             self.store.async_delay_save(self._storage_data, 1)
         self._record_season(now, schedule_save=schedule_save)
         if not self.apartment.residents:
+            self._plan = ([], set(), None)
             self._prune_event_props(now)
             return []
         living = {
@@ -896,7 +902,6 @@ class ResidentsMixin:
             plans = self._evaluate_residents(
                 now,
                 self._lit_rooms() if lit_rooms is None else lit_rooms,
-                update_plan=True,
                 conversation_turn=conversation_turn,
                 event_tick=event_tick,
                 decisions=decisions,

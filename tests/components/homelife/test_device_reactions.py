@@ -11,6 +11,7 @@ from custom_components.homelife.apartment import Furniture, ResidentMember
 from custom_components.homelife.device_roles import resolve
 from custom_components.homelife.room_snapshot import _ambient_due
 
+from .helpers import evaluate
 from .test_appliance_objects import NOON, _scene, _watch_time
 from .test_coping import HOMEBODY, _person
 from .test_device_roles import device
@@ -25,7 +26,7 @@ def due(activity, ident="m"):
 
 
 def plans(runtime, now=NOON, commit=False):
-    return runtime._evaluate_residents(now, {"home"}, update_plan=commit)
+    return evaluate(runtime, now, {"home"}, plan=commit)
 
 
 def transition(runtime, entity, value, now):

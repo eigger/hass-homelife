@@ -267,9 +267,7 @@ def test_available_interest_only(hass, listener):
     state.clean(h, NOW + 1801)
     for now in range(NOW + 1810, NOW + 14400, 55):
         turn = ConversationTurn()
-        plans = runtime._evaluate_residents(
-            now, {"home"}, update_plan=True, conversation_turn=turn
-        )
+        plans = runtime._evaluate_residents(now, {"home"}, conversation_turn=turn)
         if listener in turn.offered:
             break
     chosen = turn.offered[listener]

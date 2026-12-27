@@ -311,7 +311,7 @@ async def test_authority_boundary_no_service_calls_from_resident_code(
             now = _now()
             runtime._advance_world(now)
             runtime._plan_residents(now)
-            runtime._evaluate_residents(now, runtime._lit_rooms(), update_plan=True)
+            runtime._evaluate_residents(now, runtime._lit_rooms())
             runtime.snapshot(now)
             runtime._tick(dt_util.utcnow())
         await hass.async_block_till_done()
