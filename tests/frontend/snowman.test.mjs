@@ -1,11 +1,12 @@
 // The snowman (PLAY-03) as it is drawn: two people, their hands and the snow between them.
+import { snowAt } from "../../custom_components/homelife/frontend/memory-replay.js";
 import { readFile } from "node:fs/promises";
 import { liveStateSignature, structureSignature } from "../../custom_components/homelife/frontend/scene/state-signature.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { handSocket } from "../../custom_components/homelife/frontend/scene/character-rig.js";
-import { grown, RADII, seated } from "../../custom_components/homelife/frontend/scene/snowman.js";
+import { grown, PLACING, RADII, seated } from "../../custom_components/homelife/frontend/scene/snowman.js";
 import { SNOWMAN_PARTS } from "../../custom_components/homelife/frontend/view/requests.js";
 import * as THREE from "../../custom_components/homelife/frontend/vendor/three.module.min.js";
 import { scenes } from "./motion-audit/scenes.mjs";
@@ -249,4 +250,20 @@ test("the house drawn again goes on where the snowman was", () => {
 test("no snow is laid on the snowman by the weather", async () => {
   const source = await readFile(new URL("../../custom_components/homelife/frontend/scene/room.js", import.meta.url), "utf8");
   assert.match(source, /item\.kind !== SNOWMAN\) this\._weatherYardPiece/);
+});
+
+test("a replay has built what had been built, however its frames were sampled", () => {
+  const frames = (...names) => names.map((name) => [{ shared_step: `snow_${name}_a` }, { shared_step: `snow_${name}_b` }]);
+  const built = (list, alone) => list.map((_, index) => snowAt(list, index, alone).built);
+  assert.deepEqual(built(frames("warm", "base", "head", "lift", "trim", "admire"), false), [0, 0, 2, 3, 4, 6]);
+  assert.deepEqual(built(frames("warm", "base", "head", "trim", "admire"), true), [0, 0, 3, 5, 6]);
+  // Gone on with another day: only the last look was left.
+  assert.deepEqual(built(frames("warm", "admire"), false), [6, 6]);
+  assert.equal(snowAt(frames("admire"), 0, false, "straw|blue|button|").done, true);
+});
+
+test("the hat and the scarf are on before a replay stops", () => {
+  for (const places of Object.values(PLACING)) {
+    for (const part of ["hat", "scarf"]) assert.ok(places[part][1] < 3, part);
+  }
 });

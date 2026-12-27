@@ -37,9 +37,9 @@ const LOWER_DONE = 2, UPPER_DONE = 3, LIFTED = 4, FACED = 5, DRESSED = 6;
 // last look, when both have sat back out of the way of the brim.
 export const PLACING = {
   pair: { face: [LIFTED, 4, "a"], nose: [LIFTED, 9, "b"], buttons: [FACED, 4, "a"], arms: [FACED, 9, "b"],
-    hat: ["admire", 2.5, "a"], scarf: ["admire", 4.5, "b"] },
+    hat: ["admire", 1.6, "a"], scarf: ["admire", 2.6, "b"] },
   solo: { face: [FACED, 4, "a"], nose: [FACED, 9, "a"], buttons: [FACED, 14, "a"], arms: [FACED, 19, "a"],
-    hat: ["admire", 2.5, "a"], scarf: ["admire", 4.5, "a"] },
+    hat: ["admire", 1.6, "a"], scarf: ["admire", 2.6, "a"] },
 };
 // Seconds a part is on its way, and a hand before that on its way to pick it up.
 const CARRY_SECONDS = 1.2, PICK_SECONDS = 1.2, BACK_SECONDS = 0.8, GROW_SECONDS = 0.6;

@@ -625,3 +625,11 @@ def test_a_time_left_far_ahead_does_not_make_snow(hass, monkeypatch):
     for _ in range(12):
         home.tick()
     assert home.figure is None
+
+
+def test_who_goes_on_with_it_does_not_restyle_it():
+    figure = {"started": 1000.0, "who": ["a", "b"], "hat": None, "scarf": None}
+    figure["nose"] = None
+    first = snowman.look_of(figure)
+    for who in (["b", "a"], ["c", "d"], ["a"]):
+        assert snowman.look_of({**figure, "who": who}) == first

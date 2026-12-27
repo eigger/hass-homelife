@@ -442,5 +442,5 @@ PLAY 작업 ID는 아니다. 사용자가 본 두 증상의 원인과 고친 것
 | PLAY-00 | 완료 | [#306](https://github.com/eigger/hass-homelife/pull/306) | 단위 테스트와 CI | PR 설명 | PR 설명 | 기준 목록 1,475건의 원인 확인과 수정, 섞인 종류의 둘 장면, 의상별 검사 |
 | PLAY-01 | 완료 | [#307](https://github.com/eigger/hass-homelife/pull/307) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 메인 등이 꺼진 거실의 조리 속도, 실제 집 확인 |
 | PLAY-02 | 완료 | [#310](https://github.com/eigger/hass-homelife/pull/310) | 단위 테스트와 CI | 해당 없음(새 동작 없음) | PR 설명 | 실제 집 확인, 대피 중 반복 청소 |
-| PLAY-03 | 완료 | [#328](https://github.com/eigger/hass-homelife/pull/328) | 서버·화면 테스트, 동작 검사(새 결함 0), CI | PR 설명 | PR 설명 | 실제 집 확인. 장식을 붙이는 손은 그동안 눈덩이를 떠난다 |
+| PLAY-03 | 완료 | [#328](https://github.com/eigger/hass-homelife/pull/328) | 서버·화면 테스트, 동작 검사(새 결함 0), CI | PR 설명 | PR 설명 | 실제 집 확인. 장식을 붙이는 손은 그동안 눈덩이를 떠난다. 3회차 지적 수정분은 사용자 결정으로 재리뷰 없이 머지. 인사·선택 반응과 겹치는 장면은 미확인, 휴대폰에서 꾸미기 카드를 펼치면 회전·이동 버튼이 가려진다(접으면 안 가린다) |
 | PLAY-04~21 | 미착수 | | | | | 다음은 PLAY-04 |

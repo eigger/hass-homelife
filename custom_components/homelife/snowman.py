@@ -106,7 +106,8 @@ def pick(part: str, seed: str) -> str:
 
 
 def look_of(figure: dict) -> dict[str, str]:
-    seed = f"{int(figure['started'])}:{':'.join(figure['who'])}"
+    # Only what never changes: who goes on with it on another day does not restyle it.
+    seed = str(int(figure["started"]))
     return {part: figure.get(part) or pick(part, seed) for part in PARTS}
 
 

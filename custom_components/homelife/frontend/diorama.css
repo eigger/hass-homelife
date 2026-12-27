@@ -1104,7 +1104,9 @@
   pointer-events: auto;
 }
 .snowman-card {
-  width: min(320px, calc(100% - 32px));
+  /* Folded it is only as wide as its title, clear of the buttons that turn and move the house. */
+  width: max-content;
+  max-width: min(320px, calc(100% - 32px));
   box-sizing: border-box;
   margin-top: 6px;
   padding: 8px 10px;

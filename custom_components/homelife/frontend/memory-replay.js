@@ -138,12 +138,20 @@ const PARCEL_STAND = 0.52;
 const PARCEL_SPOTS = [[0, -PARCEL_STAND], [0.75, -0.2]];
 const OPEN_SPOTS = [{ x: 40, y: 64 }, { x: 60, y: 64 }];
 // How much of the snowman stands during each step, when two build it and when one does.
-// The snowman as it was during a tick, `left` ticks before the last look, dressed as the record says
-// ("hat|scarf|nose|solo"). Every tick before that last one added one to it, up to six.
-function snowAt(left, alone, chosen) {
+// What had been built before a tick of each kind, for two and for one alone. A kept scene has its
+// repeated ticks sampled together, so this goes by what was done and not by counting frames.
+const SNOW_BEFORE = { pair: { base: 0, head: 2, lift: 3, trim: 4, admire: 6 }, solo: { base: 0, head: 3, trim: 5, admire: 6 } };
+
+// The snowman as it was during this frame, dressed as the record says ("hat|scarf|nose|solo").
+export function snowAt(frames, index, alone, chosen) {
   const [hat, scarf, nose, solo] = String(chosen ?? "beanie|red|carrot|").split("|");
-  const built = Math.max(0, 6 - left);
-  return { built, done: built === 6, solo: solo === "solo" || alone, melt: 0, gone: false, hat, scarf, nose };
+  const one = solo === "solo" || alone;
+  const before = SNOW_BEFORE[one ? "solo" : "pair"];
+  // Warming their hands, they have what the tick after it starts from.
+  const step = frames.slice(index).flatMap((cast) => cast.map((part) => part.shared_step?.split("_")[1]))
+    .find((name) => name in before);
+  const built = before[step] ?? 0;
+  return { built, done: built === 6, solo: one, melt: 0, gone: false, hat, scarf, nose };
 }
 
 const ROOM_SIZE = { width: 4, height: 3 };
@@ -355,7 +363,7 @@ export function buildReplay(cardId, record, card, { residents = [], sizes = {} }
         furniture: pieces.map((item) => ({
           ...item, room_id: room.id,
           ...(item.kind === "christmas_tree" && { trimmed: trimmedFrom >= 0 && index > trimmedFrom }),
-          ...(item.kind === "snowman" && { snow: snowAt(frames.length - 1 - index, actors.length < 2, extra.snow) }),
+          ...(item.kind === "snowman" && { snow: snowAt(frames, index, actors.length < 2, extra.snow) }),
         })),
       },
     };
