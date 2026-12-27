@@ -9,7 +9,7 @@ from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.homelife.apartment import Apartment
+from custom_components.homelife.apartment import Apartment, Furniture
 from custom_components.homelife.const import DOMAIN
 from custom_components.homelife.room import RoomRuntime
 from custom_components.homelife.room_onboarding import OnboardingStep
@@ -124,6 +124,7 @@ async def test_reset_world_replaces_and_persists_both_presets(
     assert hass_storage["homelife.world"]["data"]["world_id"] == tutorial["world_id"]
 
 
+@pytest.mark.freeze_time("2026-01-15 20:00:00+00:00")
 async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_client):
     """Everything the world keeps comes back after a reload."""
     await _set_state(hass, STATE_OFF)
@@ -135,6 +136,12 @@ async def test_world_round_trip_survives_a_reload(hass, hass_storage, hass_ws_cl
         client, "add_furniture", room_id="home", kind="sofa", x=45, y=75
     )
     assert added["success"]
+    # Ann's new ID decides which room she is in on the next plan, and a blanket takes a
+    # seat: where there is none she learns, rightly, that it does not work.
+    for room_id in runtime.apartment.indoor_spaces():
+        for x in (30, 70):
+            seat = Furniture(f"{room_id}_seat{x}", room_id, "chair", x, 50)
+            runtime.apartment.furniture[seat.id] = seat
     await _command(client, "add_resident", name="Ann", kind="cat", room_id="home")
     ann = runtime.apartment.residents[
         next(i for i in runtime.apartment.residents if i != "mori")
