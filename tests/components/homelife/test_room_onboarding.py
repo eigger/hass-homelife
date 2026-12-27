@@ -411,10 +411,9 @@ def test_armchair_readers_are_detected_before_lights_out(hass, monkeypatch):
     from custom_components.homelife.room import RoomRuntime
 
     runtime = RoomRuntime(hass)
-    monkeypatch.setattr(runtime, "_advance_world", lambda now: None)
     monkeypatch.setattr(
         runtime,
-        "_evaluate_residents",
+        "_advance_world",
         lambda *args, **kwargs: [
             {
                 "activity": "read",

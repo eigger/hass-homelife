@@ -169,7 +169,7 @@ PLAN-04~09 동안에는 옮긴 규칙과 남은 함수가 함께 돈다. `decide
 | 사건 시작·끝 | `_changed`, 틱 | 예. 새 역할은 틱만 맡긴다 | `test_world_events.py`, `test_stored_plan.py` |
 | 알림의 말하는 주민 | 알림이 생길 때 | 아니오. 결정을 더 하면 같은 순간의 두 번째 계획이 휴식을 한 번 더 셈해 결과가 달라진다 | 비교 도구 |
 | 대화, 기기 현재 값, 남은 시간, 외형 | 읽을 때 | 아니오 | `test_conversations.py` |
-| 재시작·초기화 | 첫 읽기 | 계획이 없으면 읽는 쪽이 만든다. 거절되는 공 던지기 승인은 만들지 않는다 | `test_stored_plan.py`, `test_direct_play.py` |
+| 재시작·초기화 | 첫 읽기 | 계획이 없으면 읽는 쪽이 만든다. 거절되는 공 던지기 승인은 만들지 않는다 | `test_stored_plan.py`, `test_pet_ball.py` |
 
 
 - `_advance_world`가 만든 계획을 저장하고, 읽기용으로 `_evaluate_residents`를 부르는 8곳(`room.py` 3곳, `room_notices.py`, `room_lighting.py`, `room_requests.py`, `room_residents.py`, `room_snapshot.py`)이 그것을 쓰게 한다.

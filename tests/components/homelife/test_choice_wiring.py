@@ -36,7 +36,7 @@ def _live(runtime, lit, start, ticks, *, before=None):
         if before:
             before(n, now)
         planned = {v["id"]: v for v in runtime._advance_world(now)}
-        read = preview(runtime, now + 20, set(lit))
+        read = runtime._read_plan(now + 20)
         assert {w: _place(v) for w, v in planned.items()} == {
             v["id"]: _place(v) for v in read
         }, n
@@ -425,9 +425,10 @@ def test_a_chosen_nap_is_over_at_an_alert(hass, monkeypatch):
     runtime, member, now = _napping(hass, monkeypatch)
     runtime.notice_state["hazards"]["binary_sensor.smoke"] = {"room_id": "home"}
     tick = int(now // TICK) + 1
-    assert not runtime._choice_start(member, tick, None, True, frozenset, False).napping
+    assert not runtime._choice_start(member, tick, None, True, frozenset).napping
     runtime.notice_state["hazards"].clear()
-    assert runtime._choice_start(member, tick, None, True, frozenset, False).napping
+    runtime._starts.clear()  # a plan keeps what a tick began with
+    assert runtime._choice_start(member, tick, None, True, frozenset).napping
 
 
 def test_since_when_somebody_lies_is_never_ahead_of_the_clock(hass):
@@ -527,7 +528,7 @@ def test_all_of_a_resident_reaches_the_score(hass):
     a.habits = {"sit": 100, "read": 50}
     runtime = _home(hass, [a, b], HOUSE, now)
     start = replace(
-        runtime._choice_start(a, int(now // TICK), None, False, frozenset, False),
+        runtime._choice_start(a, int(now // TICK), None, False, frozenset),
         company=frozenset({"home"}),
     )
     home = choice.Home(
