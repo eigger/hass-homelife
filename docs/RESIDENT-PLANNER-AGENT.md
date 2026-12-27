@@ -39,6 +39,14 @@ PLAN-00~10과 그 사이에 먼저 하는 PLAN-CI의 작업 지시서다. 설계
 
 > HomeLife의 **<ID> <작업 이름>** 하나만 구현해 주세요. `docs/RESIDENT-PLANNER-AGENT.md`의 §2~§5와 §6의 <ID> 카드, `docs/RESIDENT-PLANNER-DESIGN.md`의 §2·§3과 §4의 해당 절만 읽고 시작하세요. 최신 `origin/main`에서 만든 새 워크트리에서 작업합니다. 다른 PLAN 작업, 새 행동, 관련 없는 정리는 하지 마세요. 리뷰를 통과하고 필수 CI가 성공하면 squash 머지까지 해 주세요. 사용자가 승인했습니다. 중간에 계속할지 묻지 말고, 결과는 §7 형식의 마지막 메시지로만 보고해 주세요.
 
+<a id="compare"></a>
+
+### 비교 도구
+
+- `scripts/planner_map.py` — 결정 함수의 구간, 행동·방·가구를 정하는 줄, 상태 쓰기. `--activity nap`처럼 거른다.
+- `scripts/compare_plans.py <기준 커밋>` — 기준 커밋과 작업 트리의 `custom_components`를 작업 트리의 테스트 도구로 돌려 매 틱의 화면·저장 데이터를 비교한다. 상황은 `tests/components/homelife/plan_scenes.py`와 `plan_situations.py`에 있고, 통합 코드를 부르는 곳은 `plan_scenes.py`의 `Home` 하나다. 함수 모양을 바꾸면 여기를 고친다.
+- 결정하는 줄이 하나도 실행되지 않으면 CI의 `compare plans coverage`가 실패한다. 상황을 더하거나, 못 지나가는 이유를 `UNREACHED`에 적는다.
+
 <a id="common"></a>
 
 ## 3. 공통 절차
@@ -63,7 +71,7 @@ PLAN-00~10과 그 사이에 먼저 하는 PLAN-CI의 작업 지시서다. 설계
 
 ### 옮기기
 
-1. 비교 도구로 옮기기 전 결과가 기준과 같은지 확인한다.
+1. 비교 도구로 옮기기 전 결과가 기준과 같은지 확인한다. `python scripts/compare_plans.py origin/main --quick`(Python 3.14와 테스트 요구 사항이 있는 환경, 1분 안). 전체 비교와 [실행하지 않은 줄](#compare) 검사는 PR 제목에 `PLAN-`이 있으면 CI의 `compare plans` 작업이 한다.
 2. 행동 하나를 옮기고 큰 함수에서 **바로 지운다**. 복사본, 재수출, 옛 이름을 남기지 않는다.
 3. 관련 테스트와 빠른 비교를 돌린다. 다르면 다음으로 넘어가지 않고 처음 달라진 틱부터 고친다.
 4. 카드의 행동을 모두 옮길 때까지 반복한다. 행동 단위로 커밋한다.
