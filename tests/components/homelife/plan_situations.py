@@ -7,6 +7,7 @@ ones. Nothing here reads what the integration decided, except to name who is the
 """
 
 import random
+import zlib
 from contextlib import suppress
 from datetime import datetime, timedelta
 
@@ -16,6 +17,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.homelife.apartment import (
     FURNITURE_SIZES,
     Apartment,
+    CeilingLight,
     Furniture,
     Opening,
     ResidentMember,
@@ -66,7 +68,7 @@ DEVICES = {
     "heater": ("switch", ("on", "off")),
     "thermostat": ("climate", ("heat", "off")),
     "air_conditioner": ("climate", ("cool", "off")),
-    "humidifier": ("humidifier", ("on", "off")),
+    "humidifier": ("humidifier", ("unavailable", "on", "off")),
     "robot_vacuum": ("vacuum", ("cleaning", "returning", "docked", "error")),
     "doorbell": ("binary_sensor", ("on", "off")),
     "mailbox": ("binary_sensor", ("on", "off")),
@@ -97,8 +99,16 @@ FOCUS = {
     "coffee": ("coffee_machine",),
     "pets": ("sofa", "pet_bowl"),
     "bowl": ("pet_bowl", "fridge", "sofa"),
-    "tank": ("humidifier", "sofa"),
+    "tank": ("humidifier", "humidifier", "sofa"),
+    "kimchi": ("dining_table", "fridge", "kimchi_fridge", "sofa"),
+    "yard": ("sofa",),
+    "snow": ("sofa",),
 }
+# What stands in a home's yard.
+YARD = (
+    "planter_box", "jangdokdae", "pyeongsang", "hammock", "chair", "dog_cushion",
+    "drying_rack", "azalea_pot", "dining_table", "plant", "planter_box",
+)  # fmt: skip
 
 
 def _switch(hass, entity, state, now):
@@ -107,6 +117,8 @@ def _switch(hass, entity, state, now):
     if state == "timestamp":
         attributes["device_class"] = "timestamp"
         state = dt_util.utc_from_timestamp(now - 30).isoformat()
+    elif entity.startswith("humidifier.") and entity.endswith("0"):
+        attributes["device_class"] = "dehumidifier"
     elif state == "ready":
         attributes.update(current_temperature=60, temperature=55)
         state = "eco"
@@ -130,6 +142,13 @@ class Lived:
         self.date = DATES[n % len(DATES)]
         self.hour = (6, 9, 15, 19, 22)[n % 5]
         self.start = _start(self.date, self.hour)
+        if focus == "tank":
+            # A tank is looked after in two turns out of 400, a turn being two ticks
+            # and each unit's turns its own: begin where one of the two units' come.
+            unit = zlib.crc32(f"humidifier{(n + 1) % 2}".encode()) % 400
+            self.start += (unit - int(self.start // 110)) % 400 * 110
+            # Some ticks ahead of it, so that somebody has settled in by then.
+            self.start -= 10 * 110
         # Some homes have nearly everything, some only a little.
         share = (0.9, 0.55, 0.3)[n % 3]
         kinds = sorted(FURNITURE_SIZES)
@@ -166,9 +185,17 @@ class Lived:
                 tuple(rng.choice((5, 20, 45, 90)) for _ in range(3))
                 for _ in self.people
             ]
+        self.yard = focus in ("yard", "snow") if focus else n % 3 == 1
+        if focus in ("yard", "snow", "tank"):
+            # Rested and fed enough to go out, or to take up a chore.
+            self.needs = [
+                tuple(rng.choice((45, 70, 90)) for _ in range(3)) for _ in self.people
+            ]
         self.traits = n % 2 == 0
         self.lit = {room for room, *_ in ROOMS}
         self.weather = rng.choice(WEATHER)
+        if focus in ("yard", "snow"):
+            self.weather = "snowy" if focus == "snow" else "sunny"
         self.climate = {room: CLIMATE[0] for room, *_ in ROOMS}
         self.bad_air = set()
         self.restart_every = 233 if n % 4 == 1 else 0
@@ -194,8 +221,17 @@ class Lived:
             furniture[item_id] = Furniture(
                 item_id, room, kind, 10 + 16 * (i % 6), 12 + 18 * (i // 6 % 5)
             )
+        if self.yard:
+            spaces["yard"] = Space("yard", "yard", 0, 6, 6, 3)
+            for i, kind in enumerate(YARD):
+                item_id = f"yard_{kind}{i}"
+                furniture[item_id] = Furniture(
+                    item_id, "yard", kind, 8 + 14 * (i % 7), 25 + 50 * (i // 7)
+                )
+        # The window looks north, west or east from one home to the next.
+        side = ("north", "west", "east")[len(self.kinds) % 3]
         openings = {
-            "window": Opening("window", "home", "north", 2, "window"),
+            "window": Opening("window", "home", side, 2, "window"),
             "patio": Opening("patio", "home", "south", 4, "patio_door"),
             "bedwindow": Opening("bedwindow", "bed", "north", 1, "window"),
         }
@@ -228,17 +264,47 @@ class Lived:
             furniture=furniture,
             openings=openings,
             residents=residents,
+            lights={
+                room: CeilingLight(room, room, 50, 50, on=True)
+                for room, *_ in ROOMS
+                if room != "home"
+            },
             bowls={f.id: 2 for f in furniture.values() if f.kind == "pet_bowl"},
         )
+        if self.yard:
+            # Friends, so that what two do together is open to them.
+            for one in residents.values():
+                for other in residents.values():
+                    if one is not other:
+                        one.affinity[other.id] = 9999
+        if "kimchi_fridge" in self.kinds:
+            runtime.apartment.pantry["kimjang:2026"] = {
+                "id": "kimjang:2026",
+                "result": "kimchi",
+                "year": 2026,
+                "created_at": start - 86400,
+                "left": 6,
+                "makers": [{"id": w, "name": w} for w in list(residents)[:2]],
+                "crop": None,
+                "grower": None,
+                "grower_name": None,
+            }
         for item in furniture.values():
-            if item.kind in DEVICES:
+            # A humidifier nothing is connected to: its tank is looked after by hand.
+            if item.kind == "humidifier" and item.id.endswith(("1", "3", "5", "7")):
+                continue
+            if item.kind in DEVICES and item.room_id != "yard":
                 domain, _ = DEVICES[item.kind]
                 runtime.apartment.bindings[f"furniture:{item.id}"] = (
                     f"{domain}.{item.id}"
                 )
         # A window that reports being opened, and safety sensors on two other things.
         runtime.apartment.bindings["opening:window"] = "binary_sensor.window"
-        plain = [f.id for f in furniture.values() if f.kind not in DEVICES]
+        plain = [
+            f.id
+            for f in furniture.values()
+            if f.kind not in DEVICES and f.room_id != "yard"
+        ]
         for item_id, hazard in zip(plain, HAZARDS, strict=False):
             runtime.apartment.bindings[f"furniture:{item_id}"] = (
                 f"binary_sensor.{hazard}"
@@ -250,6 +316,9 @@ class Lived:
         # One of the people is somebody of the household, followed in and out.
         linked = next(w for w in sorted(residents) if w.startswith("person_"))
         runtime.family_links = {linked: "person.linked"}
+        self._sky(hass)
+        if hass.states.get("light.main") is None:
+            hass.states.async_set("light.main", "on")
         for entity in ("person.home", "person.linked"):
             if hass.states.get(entity) is None:
                 hass.states.async_set(entity, "home")
@@ -257,7 +326,8 @@ class Lived:
         for key, entity in sorted(runtime.apartment.bindings.items()):
             item = furniture.get(key.partition(":")[2])
             if item and item.kind in DEVICES and hass.states.get(entity) is None:
-                _switch(hass, entity, DEVICES[item.kind][1][-1], start)
+                states = DEVICES[item.kind][1]
+                _switch(hass, entity, states[0 if self.focus == "tank" else -1], start)
         for index, name in enumerate(
             ("_room_humidity_readings", "_room_temperature_readings")
         ):
@@ -278,8 +348,13 @@ class Lived:
             },
         )
         monkeypatch.setattr(runtime, "_weather_condition", lambda: self.weather)
-        monkeypatch.setattr(runtime, "_lit_rooms", lambda: set(self.lit))
         return runtime
+
+    def _sky(self, hass):
+        temperature = -3 if self.weather == "snowy" else 18
+        hass.states.async_set(
+            "weather.home", self.weather, {"temperature": temperature}
+        )
 
     def happen(self, hass, home, n, now):
         """Change the world a little before tick ``n``."""
@@ -294,7 +369,10 @@ class Lived:
             for entity in ("person.home", "person.linked"):
                 hass.states.async_set(entity, "not_home" if away else "home")
         if n % 40 == 0:
-            self.weather = rng.choice(WEATHER)
+            drawn = rng.choice(WEATHER)
+            if self.focus not in ("yard", "snow"):
+                self.weather = drawn
+                self._sky(hass)
         if n % 25 == 0:
             roll = rng.random()
             night = hour >= 22 or hour < 7
@@ -304,7 +382,10 @@ class Lived:
                 self.lit = {r for r, *_ in ROOMS}
             else:
                 self.lit = set(rng.sample([r for r, *_ in ROOMS], 2))
-            runtime.light = "on" if "home" in self.lit else "off"
+            # The lamp through its entity, as the server hears it; then the rest.
+            hass.states.async_set("light.main", "on" if "home" in self.lit else "off")
+            for fixture in runtime.apartment.lights.values():
+                fixture.on = fixture.room_id in self.lit
         if n % 30 == 15:
             bad = rng.choice(CLIMATE)
             self.climate = {
@@ -313,7 +394,8 @@ class Lived:
         if n % 50 == 30:
             self.bad_air = {r for r, *_ in ROOMS if rng.random() < 0.3}
         for key, entity in sorted(runtime.apartment.bindings.items()):
-            if rng.random() < 0.025:
+            # In a tank home nothing is heard from either unit.
+            if rng.random() < 0.025 and self.focus != "tank":
                 item = runtime.apartment.furniture.get(key.partition(":")[2])
                 if item and item.kind in DEVICES:
                     _switch(hass, entity, rng.choice(DEVICES[item.kind][1]), now)

@@ -207,10 +207,10 @@ SHOWN = frozenset(
     admire airflow answer_door bathe charge chase_vacuum check_mail
     check_meter check_panel coffee cold_rest computer cook create
     dance_together device_start drink eat_bowl enjoy_mist family_away
-    family_leave family_return flee_vacuum fold_laundry fresh_air greet
+    family_leave family_return empty_tank flee_vacuum fold_laundry fresh_air greet
     groom hot_rest laundry load_dishwasher look_calendar mirror music nap
     outing_away outing_prepare outing_return peek_fridge pet_alert pet_bask
-    pet_breeze pet_groove pet_watch_tv pet_welcome play read refill_bowl
+    pet_breeze pet_groove pet_watch_tv pet_welcome play read refill_bowl refill_water
     rest safety_look shower sit sleep snack stuffy sweep take_umbrella
     tired_rest toilet tv unload_dishes unload_laundry vacuum vacuum_help
     wake_alarm warm_hands wash wash_dishes watch_machine water_plant
