@@ -581,7 +581,7 @@ class RoomRuntime(
         self._watch_visitor(plans, now)
         self._watch_nest(plans, now)
         self.conversations.tick(
-            self.apartment, self.events, plans, self._urgent, now, turn.offered
+            self.apartment, self.events, plans, self._plan[1], now, turn.offered
         )
         self._update_requests(now)
         if self.diagnostics_enabled:

@@ -234,10 +234,10 @@ async def test_only_what_is_shown_changes(hass, entry, clock):
     runtime = entry.runtime_data
     ready(hass, runtime)
     rest(runtime)
-    evaluate = runtime._evaluate_residents
+    read = runtime._read_plan
 
     def nap(*args, **kwargs):
-        plans = evaluate(*args, **kwargs)
+        plans = read(*args, **kwargs)
         for plan in plans:
             if plan["id"] == "a":
                 plan.update(napping(runtime))
@@ -245,7 +245,7 @@ async def test_only_what_is_shown_changes(hass, entry, clock):
 
     with (
         patch.object(ServiceRegistry, "async_call") as call,
-        patch.object(runtime, "_evaluate_residents", nap),
+        patch.object(runtime, "_read_plan", nap),
     ):
         runtime.snapshot(now())  # whatever time alone changes is settled first
         saved = json.dumps(runtime._storage_data(), default=str, sort_keys=True)

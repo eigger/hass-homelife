@@ -2315,10 +2315,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         views = deepcopy(plan)
         for view in views:
             # Mood and memories settle after a view is made.
-            fresh = self._member_view(self.apartment.residents[view["id"]])
+            member = self.apartment.residents[view["id"]]
+            fresh = self._member_view(member)
             # The plan's "comfort" is its own word for the room, not the need.
             del fresh["comfort"]
-            view.update(fresh)
+            view.update(fresh, needs=self._needs_view(member))
         self.conversations.annotate(views, urgent, now)
         return views
 
@@ -2340,6 +2341,13 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         if getattr(self, "_night_sleep", None) is None:
             self._night_sleep = {}
         self._night_sleep[resident_id] = self._night_of(now)
+
+    @staticmethod
+    def _needs_view(member) -> dict[str, int]:
+        return {
+            need: round(getattr(member, need))
+            for need in ("energy", "hunger", "fun", "comfort")
+        }
 
     def _resident_members_snapshot(
         self, now: float, lit_rooms: set[str]
@@ -6380,12 +6388,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     "memory_recall": self._recall_memory(member)
                     if daily_talk
                     else None,
-                    "needs": {
-                        "energy": round(member.energy),
-                        "hunger": round(member.hunger),
-                        "fun": round(member.fun),
-                        "comfort": round(member.comfort),
-                    },
+                    "needs": self._needs_view(member),
                 }
             )
             if (

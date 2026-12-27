@@ -127,3 +127,22 @@ def test_only_a_tick_takes_on_somebody_for_a_parcel(hass, monkeypatch):
     assert "event_id" not in view
     runtime._tick(datetime.fromtimestamp(now + 2, UTC))
     assert scene.roles == {"lead": "mori"}
+
+
+async def test_a_restarted_home_without_residents_keeps_ticking(hass, monkeypatch):
+    before = RoomRuntime(hass)
+    before.apartment.residents.clear()
+    saved = before._storage_data()
+    runtime = RoomRuntime(hass)
+    runtime._restore_world(saved, local())
+    monkeypatch.setattr(room, "async_track_point_in_utc_time", lambda *args: None)
+    runtime._tick(dt_util.utcnow())
+    assert runtime._resident_members_snapshot(local(), set()) == []
+
+
+def test_a_first_read_has_the_needs_the_plan_settled(hass, monkeypatch):
+    runtime, now = _runtime(hass, monkeypatch, _person("a", "mori", energy=80))
+    member = runtime.apartment.residents["a"]
+    runtime._advance_world(now)
+    member.comfort = 12
+    assert runtime._read_plan(now)[0]["needs"]["comfort"] == 12
