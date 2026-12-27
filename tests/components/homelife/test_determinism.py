@@ -27,3 +27,12 @@ def test_the_product_draws_nothing_the_tests_do_not_fix():
     )
     root = Path(custom_components.homelife.__file__).parent
     assert not [p.name for p in root.rglob("*.py") if other.search(p.read_text())]
+
+
+def test_no_test_draws_for_itself():
+    """A test file binds ``uuid4`` before the fixture runs, so its own calls stay random."""
+    own = re.compile(
+        r"\buuid[14]\(\)|\brandom\.(random|randint|randrange|choice|shuffle|sample|uniform)\("
+    )
+    root = Path(__file__).parent
+    assert not [p.name for p in root.rglob("*.py") if own.search(p.read_text())]

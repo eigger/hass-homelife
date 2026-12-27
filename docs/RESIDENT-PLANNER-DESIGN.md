@@ -54,17 +54,21 @@
 ```python
 class Rule(Protocol):
     name: str
-    def propose(self, tick: Tick, member: Member, seats: SeatsView) -> Proposal | None: ...
+
+    def propose(
+        self, tick: Tick, member: Member, seats: SeatsView
+    ) -> Proposal | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class Proposal:
-    rule: str                   # 정한 규칙. explain_behavior의 이유로도 쓴다
+    rule: str  # 정한 규칙. explain_behavior의 이유로도 쓴다
     activity: str
     room_id: str
     target_id: str | None = None
     seat: int | None = None
-    step: str | None = None     # 여러 단계 행동의 현재 단계
-    open_to_joint: bool = False # 함께 하는 일이 바꿔도 되는가
+    step: str | None = None  # 여러 단계 행동의 현재 단계
+    open_to_joint: bool = False  # 함께 하는 일이 바꿔도 되는가
     record: object | None = None  # 확정하면 commit이 남길 기록
 ```
 
