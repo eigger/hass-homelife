@@ -22,3 +22,16 @@ BATH_TICKS = 2
 TOILET_PERIOD = 256
 # Ticks per unit of a resident's seed, so housemates do not all wash together.
 WASH_SPREAD = 37
+
+THERMOMETER = "thermometer"
+FAN = "fan"
+# A circulator is a fan of its own kind: the same coping option and airflow reaction.
+CIRCULATOR = "circulator"
+FAN_KINDS = (FAN, CIRCULATOR)
+AC_KINDS = ("air_conditioner", "wall_air_conditioner")
+# How long (seconds) a resident looks at a thermometer before just waiting it out.
+THERMOMETER_GLANCE = 60.0
+HEATER = "heater"
+WATER_PURIFIER = "water_purifier"
+# Where a drink to cope with the weather is poured, the purifier before the counter.
+DRINK_KINDS = frozenset({WATER_PURIFIER, "kitchen_counter"})

@@ -1,7 +1,7 @@
 """The order of the rules. The first answer stands."""
 
 from .proposal import Proposal, SeatsView, Who
-from .rules import fixed, urgent
+from .rules import comfort, fixed, urgent
 from .tick import Tick
 
 # The only place the priority is written. What no rule here answers is still
@@ -13,6 +13,7 @@ RULES = (
     urgent.sleep,
     urgent.food,
     urgent.fun,
+    comfort.climate,
 )
 
 

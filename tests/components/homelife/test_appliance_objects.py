@@ -13,7 +13,8 @@ from custom_components.homelife.appliances import (
     appliance_phase,
     door_open,
 )
-from custom_components.homelife.room_snapshot import SnapshotMixin, _ambient_due
+from custom_components.homelife.planner.rules.comfort import coping_target
+from custom_components.homelife.room_snapshot import _ambient_due
 
 from .test_coping import HOMEBODY, NOON, _by_id, _person, _readings, _runtime
 
@@ -439,13 +440,13 @@ def test_water_purifier_is_preferred_for_a_drink_only_when_present():
     counter = Furniture("c", "home", "kitchen_counter", 70, 20)
     purifier = Furniture("p", "home", "water_purifier", 80, 20)
     for kind in ("water_drink", "cool_drink", "warm_drink"):
-        assert SnapshotMixin._coping_target(kind, [counter]) == ("drink", counter)
-        assert SnapshotMixin._coping_target(kind, [counter, purifier]) == (
+        assert coping_target(kind, [counter]) == ("drink", counter)
+        assert coping_target(kind, [counter, purifier]) == (
             "drink",
             purifier,
         )
-        assert SnapshotMixin._coping_target(kind, [purifier]) == ("drink", purifier)
-        assert SnapshotMixin._coping_target(kind, []) is None
+        assert coping_target(kind, [purifier]) == ("drink", purifier)
+        assert coping_target(kind, []) is None
 
 
 def test_a_resident_goes_to_the_water_purifier_to_drink(hass, monkeypatch):

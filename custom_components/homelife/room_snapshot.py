@@ -107,16 +107,21 @@ from .planner.const import (
     CAT_TREE,
     ELECTRIC_BLANKET,
     EMPTY_TANK,
+    FAN_KINDS,
+    HEATER,
     HUMIDIFIER,
     NO_REAL_STATE,
     PET_BALL,
     PET_BED,
     REFILL_WATER,
+    THERMOMETER,
     TOILET_PERIOD,
     WASH_SPREAD,
     WASHBASIN,
+    WATER_PURIFIER,
 )
 from .planner.proposal import Who
+from .planner.rules import comfort as comfort_rule
 from .planner.seats import _Look, _Seats
 from .planner.tick import gather
 from .plants import PLANT, SOIL_KINDS
@@ -249,18 +254,9 @@ REFILL_BOWL = "refill_bowl"
 # unknown) a person occasionally does that chore in a short, deterministic window of the
 # shared clock: TANK_TURNS turns of two plan slots in every TANK_PERIOD turns (about twice
 # a day), at a point that depends only on the unit's ID. Nothing is saved or controlled.
-THERMOMETER = "thermometer"
-FAN = "fan"
-# A circulator is a fan of its own kind: the same coping option and airflow reaction.
-CIRCULATOR = "circulator"
-FAN_KINDS = (FAN, CIRCULATOR)
-AC_KINDS = ("air_conditioner", "wall_air_conditioner")
-# How long (seconds) a resident looks at a thermometer before just waiting it out.
-THERMOMETER_GLANCE = 60.0
 # Air objects are not seats and not leisure destinations.
 AIR_KINDS = (THERMOMETER, HUMIDIFIER, *FAN_KINDS)
 # Warmth and charging objects (O-11c) are not seats and not leisure destinations either.
-HEATER = "heater"
 CHARGING_STATION = "charging_station"
 WARM_KINDS = (HEATER, ELECTRIC_BLANKET, CHARGING_STATION)
 # A robot vacuum's dock is where the placed object stands; the robot body is drawn by the scene.
@@ -340,9 +336,6 @@ UNLOAD_ACTIVITIES = {
 }
 # Chore activities that take a whole furniture piece (one person at a time).
 CHORE_ACTIVITIES = frozenset(UNLOAD_ACTIVITIES.values()) | {PEEK_FRIDGE}
-WATER_PURIFIER = "water_purifier"
-# Where a drink to cope with the weather is poured, the purifier before the counter.
-DRINK_KINDS = frozenset({WATER_PURIFIER, "kitchen_counter"})
 
 
 # Notice objects (O-11d). Each reads a bound entity's state (a time, an on/off, a number, a
@@ -2326,7 +2319,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 seats.done(departed)
         tanks = tick.tanks
         warm_blankets = tick.warm_blankets
-        heat_phases = tick.heat_phases
 
         # Pet bowls. ``levels`` is this evaluation's view of the food left: it takes in
         # what the residents evaluated so far eat or pour, for reads as well as plan
@@ -2649,17 +2641,12 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 room_id = start.room_id
             if res_pinned or res_reaction is not None:
                 return room_id, False
-            if not res.refuge and (held := self._air_refuge(res, air_readings, now)):
-                return held, False
-            if res.refuge:
-                refuge = feelings.sticky_refuge(
-                    res, temp_readings, lit_rooms, decision_at, humidity_readings
-                )
-            else:
-                refuge = feelings.refuge_room(res)
-            if refuge in self.apartment.spaces:
-                return refuge, False
-            return room_id, bool(res.refuge)
+            return comfort_rule.refuge(
+                tick,
+                res,
+                room_id,
+                self._air_refuge(res, air_readings, now) if not res.refuge else None,
+            )
 
         error_helpers: dict[str, str | None] = {}
 
@@ -3891,18 +3878,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 )
             ):
                 current_room_id = place.room_id
-            if refuge_ended:
-                # The hold ended (or its room is gone): the room that was left
-                # is not an order any more, or the resident would be sent back
-                # there every tick.
-                held = member.discomfort.get(member.refuge["axis"])
-                if held:
-                    held["refuge"] = None
-                member.refuge = None
-                self._world_dirty = True
-            room_items, room_windows, room_lit = self._room_context(
-                current_room_id, lit_rooms
-            )
             felt = [
                 member.discomfort[axis]
                 for axis in (
@@ -3936,121 +3911,28 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     and start.slept
                     and not any(entry.get("coping") for entry in felt)
                 )
-            temp_axis = None
-            temp_felt = None
-            humidity_axis = None
-            humidity_felt = None
-            if not pinned:
-                if feelings.apply_temperature(
-                    member, temp_readings.get(current_room_id), now
-                ):
-                    self._world_dirty = True
-                temp_felt = feelings.active_temperature_axis(member)
-                temp_axis = temp_felt
-                if temp_axis:
-                    if (
-                        temp_axis == "hot"
-                        and not curled_up
-                        and feelings.pace_heat(member, now, heat_phases[member.id])
-                    ):
-                        self._world_dirty = True
-                    if curled_up or feelings.coping_paused(
-                        member, temp_axis, decision_at
-                    ):
-                        temp_axis = None
-                if temp_axis and reaction is None:
-                    self._choose_temperature_coping(
-                        member,
-                        temp_axis,
-                        current_room_id,
-                        room_items,
-                        temp_readings,
-                        now,
-                        heat_phase=heat_phases[member.id],
-                    )
-                    new_refuge = member.discomfort.get(temp_axis, {}).get("refuge")
-                    if (
-                        new_refuge in self.apartment.spaces
-                        and new_refuge != current_room_id
-                    ):
-                        current_room_id = new_refuge
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
-                        )
-                    if feelings.coping_paused(member, temp_axis, decision_at):
-                        temp_axis = None
-                # Humidity is felt too, but temperature is the louder complaint.
-                if feelings.apply_humidity(
-                    member, humidity_readings.get(current_room_id), now
-                ):
-                    self._world_dirty = True
-                humidity_axis = feelings.active_humidity_axis(member)
-                # Humidity cannot be fixed, so coping with it is bounded.
-                if (
-                    humidity_axis
-                    and not temp_felt
-                    and not curled_up
-                    and feelings.pace_humidity(member, humidity_axis, now)
-                ):
-                    self._world_dirty = True
-                humidity_felt = humidity_axis
-                if curled_up or feelings.coping_paused(
-                    member, humidity_axis, decision_at
-                ):
-                    humidity_axis = None
-                if humidity_axis and not temp_felt and reaction is None:
-                    self._choose_temperature_coping(
-                        member,
-                        humidity_axis,
-                        current_room_id,
-                        room_items,
-                        humidity_readings,
-                        now,
-                        weather=weather,
-                    )
-                    new_refuge = member.discomfort.get(humidity_axis, {}).get("refuge")
-                    if (
-                        new_refuge in self.apartment.spaces
-                        and new_refuge != current_room_id
-                    ):
-                        current_room_id = new_refuge
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
-                        )
-            stuffy_felt = False
-            if not pinned:
-                if self._feel_air(member, current_room_id, air_readings, now):
-                    self._world_dirty = True
-                entry = member.discomfort.get("stuffy")
-                stuffy_felt = bool(entry and entry["active"])
-                # Cold, heat and damp are the louder complaints.
-                if (
-                    stuffy_felt
-                    and not (temp_felt or humidity_felt)
-                    and reaction is None
-                ):
-                    moved = self._cope_with_air(
-                        member,
-                        current_room_id,
-                        room_items,
-                        air_readings,
-                        (temp_readings, humidity_readings),
-                        now,
-                        air_free and not member.refuge,
-                    )
-                    if moved != current_room_id:
-                        current_room_id = moved
-                        room_items, room_windows, room_lit = self._room_context(
-                            current_room_id, lit_rooms
-                        )
+            response = comfort_rule.prepare(
+                tick,
+                member,
+                current_room_id,
+                pinned=pinned,
+                reaction=reaction,
+                refuge_ended=refuge_ended,
+                curled_up=curled_up,
+                air_free=air_free,
+                air_left=self._air_left.get(member.id),
+                air_moved=self._air_moved.get(member.id, -1e12),
+            )
+            commit.comfort(self, member, response.record)
+            current_room_id = response.room_id
+            room_items, room_windows, room_lit = self._room_context(
+                current_room_id, lit_rooms
+            )
+            climate_axis, comfort = response.climate_axis, response.comfort
             tv_id = None
-            climate_axis = temp_axis or (None if temp_felt else humidity_axis)
             # Discomfort first felt on this very tick is coped with before the nap.
             if nap_held and (climate_axis or member.refuge):
                 urgent_sleep = False
-            comfort = (
-                temp_felt or humidity_felt or ("stuffy" if stuffy_felt else "cozy")
-            )
             coping: dict[str, str] | None = None
             # Whether the chosen way of coping really ran (None: no climate coping).
             climate_coped: bool | None = None
@@ -4132,6 +4014,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     urgent_sleep=urgent_sleep,
                     urgent_food=urgent_food,
                     urgent_fun=urgent_fun,
+                    climate_axis=climate_axis,
                     slot=slot,
                 ),
                 seats,
@@ -4146,32 +4029,11 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 target_item = self.apartment.furniture.get(proposal.target_id)
                 welcome_door = self.apartment.openings.get(proposal.opening_id)
                 outing_step, leisure_pick = proposal.step, proposal.leisure
-            elif climate_axis:
-                reason = "climate"
-                fallback = f"{climate_axis}_rest"
-                kind = member.discomfort[climate_axis].get("coping") or fallback
-                if kind == "check_thermometer" and (
-                    now - member.discomfort[climate_axis].get("coping_at", now)
-                    >= THERMOMETER_GLANCE
-                ):
-                    # The glance is short; after it the resident waits it out.
-                    kind = fallback
-                chosen = self._coping_target(
-                    kind,
-                    room_items,
-                    bool(room_windows),
-                    {
-                        item.id: self._humidifier_role(item)
-                        for item in room_items
-                        if item.kind == HUMIDIFIER
-                    },
-                )
-                climate_coped = chosen is not None
-                if chosen is None:
-                    self._coping_abandoned(member, climate_axis)
-                    kind, chosen = fallback, self._coping_target(fallback, room_items)
-                activity, target_item = chosen
-                coping = {"axis": climate_axis, "kind": kind}
+                if proposal.coping_kind is not None:
+                    climate_coped = proposal.climate_coped
+                    if not climate_coped:
+                        self._coping_abandoned(member, climate_axis)
+                    coping = {"axis": climate_axis, "kind": proposal.coping_kind}
             elif (
                 not room_lit
                 and dark_bedtime
@@ -5142,19 +5004,21 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     reason == "library_book" and self._daylit(current_room_id, hour)
                 )
             ):
-                current_room_id, room_items, room_lit, activity, target_item, coping = (
-                    self._cope_with_darkness(
-                        member,
-                        now,
-                        lux=lux_readings.get(current_room_id),
-                        lit_rooms=lit_rooms,
-                        room_id=current_room_id,
-                        room_items=room_items,
-                        room_lit=room_lit,
-                        activity=activity,
-                        target_item=target_item,
-                    )
+                dark = comfort_rule.darkness(
+                    tick, member, current_room_id, room_lit, activity, target_item
                 )
+                if dark:
+                    commit.comfort(self, member, dark.record)
+                    if dark.room_id != current_room_id:
+                        current_room_id = dark.room_id
+                        room_items, _, room_lit = self._room_context(
+                            current_room_id, lit_rooms
+                        )
+                    activity, target_item, coping = (
+                        dark.activity,
+                        dark.target,
+                        dark.coping,
+                    )
 
             if decision:
                 decision.choice("darkness", activity, target_item)
@@ -6462,110 +6326,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
         ]
         return items, windows, room_id in lit_rooms
 
-    def _choose_temperature_coping(
-        self,
-        member,
-        axis,
-        room_id,
-        room_items,
-        readings,
-        now,
-        weather=None,
-        *,
-        heat_phase=0,
-    ) -> None:
-        """Pick, once per episode, how this resident copes with being cold or hot."""
-        entry = member.discomfort[axis]
-        held = now - entry.get("coping_at", 0.0) < feelings.COPING_HOLD
-        if entry.get("coping") and (held or entry.get("refuge")):
-            return
-        kinds = {item.kind for item in room_items}
-        windows = self._room_context(room_id, set())[1]
-        options: dict[str, str | None] = {}
-        if axis == "cold":
-            options["cold_rest"] = None
-            if kinds & {"sofa", "chair", "armchair"}:
-                options["blanket"] = None
-            if kinds & DRINK_KINDS and member.kind not in PET_KINDS:
-                options["warm_drink"] = None
-            if "bed" in kinds:
-                options["bed_rest"] = None
-            if HEATER in kinds:
-                options["heater"] = None
-            if ELECTRIC_BLANKET in kinds and kinds & {"bed", "sofa"}:
-                options["electric_blanket"] = None
-            if THERMOMETER in kinds:
-                options["check_thermometer"] = None
-            if other := feelings.better_room(
-                "cold", room_id, readings, member.preferences
-            ):
-                options["move_warmer"] = other
-        elif axis == "hot":
-            options["hot_rest"] = None
-            if kinds & DRINK_KINDS:
-                options["cool_drink"] = None
-            if kinds.intersection(AC_KINDS):
-                options["air_conditioner"] = None
-            if kinds & set(FAN_KINDS):
-                options["fan"] = None
-            if THERMOMETER in kinds:
-                options["check_thermometer"] = None
-            if other := feelings.better_room(
-                "hot", room_id, readings, member.preferences
-            ):
-                options["move_cooler"] = other
-        elif axis == "humid":
-            options["humid_rest"] = None
-            if windows and weather not in feelings.WET_WEATHER:
-                options["window_air"] = None
-            if kinds.intersection(AC_KINDS):
-                options["ac_dry"] = None
-            if any(
-                self._humidifier_role(item) == "dehumidifier"
-                for item in room_items
-                if item.kind == HUMIDIFIER
-            ):
-                options["dehumidifier"] = None
-            if other := feelings.better_room(
-                "humid", room_id, readings, member.preferences
-            ):
-                options["move_drier"] = other
-        else:
-            options["dry_rest"] = None
-            if kinds & DRINK_KINDS:
-                options["water_drink"] = None
-            if any(
-                self._humidifier_role(item) == "humidifier"
-                for item in room_items
-                if item.kind == HUMIDIFIER
-            ):
-                options["humidifier"] = None
-            if other := feelings.better_room(
-                "dry", room_id, readings, member.preferences
-            ):
-                options["move_moister"] = other
-        avoid = entry.get("avoid")
-        if avoid in options and len(options) > 1:
-            del options[avoid]
-        key = f"{member.id}:{axis}:{int(entry['since'])}:{int(now // feelings.COPING_HOLD)}"
-        if entry.get("rerolls"):
-            key += f":r{entry['rerolls']}"
-        kind = feelings.choose_coping(
-            entry["level"], member.traits, member.coping_value, options, key
-        )
-        start = now
-        if kind == "hot_rest" and not entry["coping_at"] and not entry.get("rerolls"):
-            start += heat_phase * feelings.HEAT_COPE_SECONDS
-        entry.update(coping=kind, coping_at=start, refuge=options[kind])
-        entry.pop("learned", None)
-        entry.pop("ran", None)
-        entry.pop("abandoned", None)
-        if options[kind]:
-            feelings.hold_refuge(member, options[kind], room_id, axis, now)
-        else:
-            member.refuge = None
-        self._world_dirty = True
-
     def _note_coping_ran(self, member, axis: str, ran: bool) -> None:
         """Mark whether the chosen way of coping really ran, or the fallback did.
 
@@ -6612,86 +6372,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             return "dehumidifier"
         return "humidifier"
 
-    @staticmethod
-    def _coping_target(
-        kind: str, room_items, has_window: bool = False, roles: dict | None = None
-    ):
-        """Return (activity, furniture) for a coping option, or None if it cannot be done here.
-
-        ``roles`` maps humidifier IDs to their role (see ``_humidifier_role``).
-        """
-
-        def first(*kinds):
-            return next(
-                (item for kind in kinds for item in room_items if item.kind == kind),
-                None,
-            )
-
-        if kind in ("humid_rest", "dry_rest"):
-            return "rest", None
-        if kind in ("move_drier", "move_moister"):
-            return "rest", None
-        if kind == "window_air":
-            return ("window", None) if has_window else None
-        if kind == "ac_dry":
-            unit = first(*AC_KINDS)
-            return ("rest", unit) if unit else None
-        if kind in ("humidifier", "dehumidifier"):
-            unit = next(
-                (
-                    item
-                    for item in room_items
-                    if item.kind == HUMIDIFIER
-                    and (roles or {}).get(item.id, "humidifier") == kind
-                ),
-                None,
-            )
-            return ("rest", unit) if unit else None
-        if kind == "check_thermometer":
-            gauge = first(THERMOMETER)
-            return ("rest", gauge) if gauge else None
-        if kind == "water_drink":
-            counter = first(WATER_PURIFIER, "kitchen_counter")
-            return (feelings.DRINK_ACTIVITY, counter) if counter else None
-        if kind in ("blanket", "move_warmer", "move_cooler"):
-            seat = first("armchair", "sofa", "chair")
-            if seat or kind != "blanket":
-                return ("sit", seat) if seat else ("rest", None)
-            return None
-        if kind in ("warm_drink", "cool_drink"):
-            counter = first(WATER_PURIFIER, "kitchen_counter")
-            return (feelings.DRINK_ACTIVITY, counter) if counter else None
-        if kind == "bed_rest":
-            bed = first("bed")
-            return ("sleep", bed) if bed else None
-        if kind == "air_conditioner":
-            unit = first(*AC_KINDS)
-            return ("hot_rest", unit) if unit else None
-        if kind == "fan":
-            unit = first(*FAN_KINDS)
-            return ("hot_rest", unit) if unit else None
-        if kind == "heater":
-            unit = first(HEATER)
-            return ("warm_hands", unit) if unit else None
-        if kind == "electric_blanket":
-            blanket = first(ELECTRIC_BLANKET)
-            spots = [item for item in room_items if item.kind in ("bed", "sofa")]
-            if not blanket or not spots:
-                return None
-            # Under the blanket: the bed or sofa it lies on (else the nearest one).
-            spot = min(
-                spots,
-                key=lambda item: (
-                    (item.x - blanket.x) ** 2 + (item.y - blanket.y) ** 2,
-                    item.kind != "bed",
-                    item.id,
-                ),
-            )
-            return ("sleep", spot) if spot.kind == "bed" else ("nap", spot)
-        if kind in ("cold_rest", "hot_rest"):
-            return kind, None
-        return None
-
     def _daylit(self, room_id: str, hour: int) -> bool:
         """A room with no lamp of its own has daytime light; a lamp there decides.
 
@@ -6708,102 +6388,6 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             )
             and not self._furniture_light_sources(room_id)
         )
-
-    def _cope_with_darkness(
-        self,
-        member,
-        now,
-        *,
-        lux=None,
-        lit_rooms,
-        room_id,
-        room_items,
-        room_lit,
-        activity,
-        target_item,
-    ):
-        """Track the discomfort of wanting to read in the dark and act on it.
-
-        A real lux reading in an unlit room says how dark it really is; daylight
-        enough to read by is no discomfort at all.
-        """
-        wants_light = activity == "read"
-        pressure = feelings.dark_pressure(
-            room_lit, wants_light, member.preferences, member.traits, lux
-        )
-        if feelings.apply_pressures(member, {"dark": pressure}, now):
-            self._world_dirty = True
-        entry = member.discomfort.get("dark")
-        coping = None
-        if entry and entry["active"] and wants_light and not room_lit:
-            if not entry.get("coping"):
-                options = {"dark_switch": None}
-                if refuge := self._lit_reading_room(room_id, lit_rooms):
-                    options["move_lit"] = refuge
-                avoid = entry.get("avoid")
-                if avoid in options and len(options) > 1:
-                    del options[avoid]
-                key = f"{member.id}:dark:{int(entry['since'])}"
-                if entry.get("rerolls"):
-                    key += f":r{entry['rerolls']}"
-                kind = feelings.choose_coping(
-                    entry["level"], member.traits, member.coping_value, options, key
-                )
-                entry.update(coping=kind, coping_at=now, refuge=options[kind])
-                entry.pop("learned", None)
-                if options[kind]:
-                    feelings.hold_refuge(member, options[kind], room_id, "dark", now)
-                else:
-                    member.refuge = None
-                self._world_dirty = True
-            if entry.get("coping") == "move_lit" and entry.get("refuge") in lit_rooms:
-                room_id = entry["refuge"]
-                room_items, _windows, room_lit = self._room_context(room_id, lit_rooms)
-                target_item = next(
-                    (
-                        item
-                        for kind in ("desk", "bookcase", "armchair", "chair", "sofa")
-                        for item in room_items
-                        if item.kind == kind
-                    ),
-                    None,
-                )
-                activity = "read" if target_item else "rest"
-                coping = {"axis": "dark", "kind": "move_lit"}
-            else:
-                activity, target_item = "rest", None
-                coping = {"axis": "dark", "kind": "dark_switch"}
-        elif (
-            entry
-            and entry["active"]
-            and entry.get("coping") == "move_lit"
-            and wants_light
-            and room_lit
-        ):
-            coping = {"axis": "dark", "kind": "move_lit"}
-        return room_id, room_items, room_lit, activity, target_item, coping
-
-    def _lit_reading_room(self, here: str, lit_rooms: set[str]) -> str | None:
-        """A lit room with somewhere to read, preferring desks and bookcases."""
-        best: tuple[int, str] | None = None
-        for room_id in sorted(lit_rooms):
-            if room_id == here or room_id not in self.apartment.spaces:
-                continue
-            kinds = {
-                item.kind
-                for item in self.apartment.indoor_furniture()
-                if item.room_id == room_id
-            }
-            rank = (
-                0
-                if kinds & {"desk", "bookcase"}
-                else 1
-                if kinds & {"armchair", "chair", "sofa"}
-                else None
-            )
-            if rank is not None and (best is None or rank < best[0]):
-                best = (rank, room_id)
-        return best[1] if best else None
 
     @callback
     def _apartment_snapshot(self, now: float) -> dict:

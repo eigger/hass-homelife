@@ -20,13 +20,14 @@ class Who:
     urgent_food: bool
     urgent_fun: bool
     slot: int
+    climate_axis: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Proposal:
     """What one rule says a resident does this tick.
 
-    Later plans add what their rules need (a seat, a record to commit).
+    A climate choice also reports whether it needed its fallback.
     """
 
     rule: str  # also the reason explain_behavior shows
@@ -35,6 +36,8 @@ class Proposal:
     target_id: str | None = None
     opening_id: str | None = None  # the door they are shown at
     step: str | None = None
+    coping_kind: str | None = None
+    climate_coped: bool | None = None
     leisure: bool = False  # a free pick that a later pastime may still replace
 
 

@@ -63,6 +63,11 @@ class Tick:
     exposure: Mapping[str, Any]
     occupied_rooms: frozenset[str]
     # The home.
+    rooms: frozenset[str]
+    room_items: Mapping[str, list]
+    window_rooms: frozenset[str]
+    purifier_rooms: frozenset[str]
+    humidifier_roles: Mapping[str, str]
     space_ids: Any
     real_pots: Any
     bowl_items: Mapping[str, Any]
@@ -152,6 +157,27 @@ def _timing(home, now: float) -> tuple[dict[str, Any], dict, Any]:
     return timing, present, outside
 
 
+def _humidifiers(home, slot_base: int) -> tuple[dict[str, str], dict[str, str]]:
+    """Read the roles and find the units due for their shared chore window."""
+    humidifier_roles = {}
+    tanks: dict[str, str] = {}
+    for item in home.apartment.indoor_furniture():
+        if item.kind != HUMIDIFIER:
+            continue
+        humidifier_roles[item.id] = home._humidifier_role(item)
+        entity_id = home.apartment.bindings.get(f"furniture:{item.id}")
+        state = home.hass.states.get(entity_id) if entity_id else None
+        if (state is None or state.state in NO_REAL_STATE) and _tank_due(
+            item.id, slot_base // 2
+        ):
+            tanks[item.id] = (
+                EMPTY_TANK
+                if humidifier_roles[item.id] == "dehumidifier"
+                else REFILL_WATER
+            )
+    return humidifier_roles, tanks
+
+
 def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
     """Read everything one plan of ``home`` starts from."""
     temp_readings = home._room_temperature_readings(now)
@@ -186,21 +212,10 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
             key=lambda item: item.id,
         )
 
-    # Humidifiers with no usable real state do their chore in a shared window.
-    tanks: dict[str, str] = {}
-    for item in indoor():
-        if item.kind != HUMIDIFIER:
-            continue
-        entity_id = home.apartment.bindings.get(f"furniture:{item.id}")
-        state = home.hass.states.get(entity_id) if entity_id else None
-        if (state is None or state.state in NO_REAL_STATE) and _tank_due(
-            item.id, slot_base // 2
-        ):
-            tanks[item.id] = (
-                EMPTY_TANK
-                if home._humidifier_role(item) == "dehumidifier"
-                else REFILL_WATER
-            )
+    room_items: dict[str, list] = {}
+    for item in sorted(indoor(), key=lambda item: item.id):
+        room_items.setdefault(item.room_id, []).append(item)
+    humidifier_roles, tanks = _humidifiers(home, slot_base)
     # Electric blankets a pet may curl up on: switched on, or not connected to anything.
     warm_blankets = frozenset(
         item.id
@@ -267,6 +282,17 @@ def gather(home, now: float, lit_rooms: set[str], *, event_tick: bool) -> Tick:
         weather=weather,
         exposure=exposure,
         occupied_rooms=occupied_rooms,
+        rooms=frozenset(home.apartment.spaces),
+        room_items=room_items,
+        window_rooms=frozenset(
+            op.room_id
+            for op in home.apartment.openings.values()
+            if op.kind in ("window", "patio_door")
+        ),
+        purifier_rooms=frozenset(
+            item.room_id for item in home._running_purifiers(indoor())
+        ),
+        humidifier_roles=humidifier_roles,
         space_ids=space_ids,
         real_pots=real_pots,
         bowl_items=of_kind("pet_bowl"),
