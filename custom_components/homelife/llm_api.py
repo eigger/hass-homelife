@@ -123,7 +123,7 @@ _TOOLS = (
     ),
     (
         "get_resident",
-        "Read one resident by exact ID from get_world. Includes assigned and current room, activity, targets, needs (0-100) and player reaction.",
+        "Read one resident by exact ID from get_world. Includes assigned and current room, activity, idle_step (what a rest without furniture is spent on, else null), targets, needs (0-100) and player reaction.",
         {**_REVISION, **_RESIDENT},
     ),
     (
