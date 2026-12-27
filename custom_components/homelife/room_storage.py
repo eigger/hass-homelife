@@ -29,6 +29,7 @@ from .memory_book import MemoryBook
 from .newsletter import Newsletters
 from .outings import FAMILY_PLANS
 from .requests_rules import clean_settings, default_settings
+from .room_choice import local_midnight
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
 from .room_relationship import clean_rhythm
@@ -206,9 +207,8 @@ class StorageMixin:
         self._chore_log = ChoreLog.restore(
             saved.get("chores"),
             now,
-            lambda at: (
-                dt_util.as_local(datetime.fromtimestamp(at, UTC)).date().toordinal()
-            ),
+            lambda at: local_midnight(at)[0],
+            local_midnight(now)[1],
             self.apartment.residents,
             self.apartment.furniture,
         )

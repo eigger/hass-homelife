@@ -99,7 +99,7 @@ def test_nothing_later_than_the_clock_is_restored(hass):
     runtime._choices["a"] = choice.Choice(
         "read", "study", "study_desk0", "desk", NOON, NOON + 1200, NOON, NOON
     )
-    runtime._chore_log.done = {"dishes": [(1, SLOT)]}
+    runtime._chore_log.done = {"dishes": [(1, SLOT, "a")]}
     after = _again(hass, runtime, NOON - 3600)
     assert after._done == {"a": {"read": NOON - 7200}}
     assert not after._choices
@@ -207,8 +207,8 @@ def test_the_chore_log_comes_back_as_it_was(hass):
     log.eating = {"b": (SLOT - 5, True)}
     log.claims = {"home_washer3": ("a", "home_washer3", SLOT - 1)}
     log.done = {
-        "dishes": [(day - 1, SLOT - 900), (day, SLOT - 300)],
-        "home_plant4": [(day, SLOT - 100)],
+        "dishes": [(day - 1, SLOT - 900, None), (day, SLOT - 300, None)],
+        "home_plant4": [(day, SLOT - 100, None)],
     }
     after = _again(hass, runtime, NOON)._chore_log
     for name in ("meals", "eating", "claims", "done"):
@@ -265,61 +265,145 @@ def test_a_finished_chore_is_saved_at_once(hass, monkeypatch):
     runtime = _house(hass)
     runtime._advance_world(NOON)
     runtime._world_dirty = False
-    monkeypatch.setattr(ChoreLog, "commit", lambda *args: False)
+    monkeypatch.setattr(ChoreLog, "commit", lambda *args: set())
     runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
     assert not runtime._world_dirty
-    monkeypatch.setattr(ChoreLog, "commit", lambda *args: True)
+    monkeypatch.setattr(ChoreLog, "commit", lambda *args: {"a"})
     runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=False)
     assert not runtime._world_dirty
     runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
     assert runtime._world_dirty
+    # The time of the save itself would tell when somebody linked did it.
+    runtime._world_dirty = False
+    runtime.family_links["a"] = "person.anna"
+    runtime._evaluate_residents(NOON + TICK, set(HOUSE), update_plan=True)
+    assert not runtime._world_dirty
 
 
-def _dated(hass):
-    """Two residents with every kind of dated record."""
-    runtime = _house(hass, "a", "b", extra=("washer", "washer"))
-    held = choice.Choice(**READING, furniture_kind="desk")
+# What may become of the link of "a" to a real person.
+WAYS = {
+    "linked": lambda runtime: None,
+    "unlinked": lambda runtime: runtime.async_set_family_link("a", None),
+    "relinked": lambda runtime: runtime.async_set_family_link("a", "person.ben"),
+    "dropped": lambda runtime: (
+        setattr(runtime.apartment.residents["a"], "kind", "cat"),
+        runtime._sync_family(),
+    ),
+}
+
+
+def _times(runtime):
+    """Every time in what is saved of the choices and the chores."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            for one in value:
+                walk(one)
+        # Days are counted in hundreds of thousands, seconds in billions.
+        elif type(value) in (int, float) and value > 1e8:
+            found.append(value)
+
+    saved = json.loads(json.dumps(runtime._storage_data()))
+    walk([saved["choices"], saved["chores"]])
+    return found
+
+
+def _lived(hass, monkeypatch, *others):
+    """An afternoon with "a", linked all along, and with every kind of record."""
+    clock = {"now": NOON}
+    monkeypatch.setattr(
+        dt_util, "utcnow", lambda: datetime.fromtimestamp(clock["now"], UTC)
+    )
+    for name in ("_changed", "_watch_family"):
+        monkeypatch.setattr(RoomRuntime, name, lambda self, now=None: None)
+    runtime = _house(hass, "a", *others, extra=("washer", "plant"))
+    runtime.family_links["a"] = "person.anna"
+    log, day = runtime._chore_log, _local_day(NOON)
+    for n in range(100):
+        clock["now"] = NOON + n * TICK
+        runtime._advance_world(clock["now"])
+    slot = int(clock["now"] // TICK)
+    log.done = {
+        "dishes": [(day - 1, SLOT - 700, "a")],
+        "home_washer3": [(day, SLOT + 10, "a"), (day, SLOT + 30, "a")],
+        "home_plant4": [(day, slot, "a")],
+    }
+    log.meals, log.eating["a"] = [(slot - 3, "a")], (slot, True)
+    log.claims = {"home_plant4": ("a", "home_plant4", slot - 1)}
+    assert runtime._done["a"] and runtime._choices["a"]
+    return runtime, clock
+
+
+@pytest.mark.parametrize("restarts", [(), (0,), (300,), (300, 7200)])
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("order", ["restart_first", "link_first"])
+def test_no_time_of_somebody_linked_is_saved(hass, monkeypatch, way, restarts, order):
+    """Whatever becomes of the link and whenever it restarts, none of its time shows.
+
+    Alone at home, every time there is belongs to them. The only ones saved are those
+    of a restart or of the end of the link itself.
+    """
+    runtime, clock = _lived(hass, monkeypatch)
+    assert _times(runtime) == []
+    known = []
+
+    def restart():
+        nonlocal runtime
+        for off in restarts:
+            clock["now"] += off
+            runtime = _again(hass, runtime, clock["now"])
+            known.append(clock["now"])
+
+    def change():
+        clock["now"] += 600
+        WAYS[way](runtime)
+        known.append(clock["now"])
+
+    midnight = NOON - 12 * 3600
+    for step in (restart, change) if order == "restart_first" else (change, restart):
+        step()
+        for at in _times(runtime):
+            assert any(0 <= then - at <= 2 * TICK for then in (*known, midnight)), at
+    # What was done counts for its day all the same.
+    slot, day = int(clock["now"] // TICK) + 1, _local_day(clock["now"])
     log = runtime._chore_log
-    for who, washer in (("a", "home_washer3"), ("b", "home_washer4")):
-        runtime._done[who] = {"read": NOON, "family_away": NOON}
-        runtime._choices[who] = held
-        runtime._lain[who] = NOON, {}
-        log.eating[who] = (SLOT, True)
-        log.meals.append((SLOT, who))
-        log.claims[washer] = (who, washer, SLOT)
-    return runtime
+    assert not log.open("laundry", "home_washer3", slot, day)
+    assert not log.open("water_plant", "home_plant4", slot, day)
 
 
-def _tells(runtime, who):
-    """Whether what is saved of the choices and the chores names ``who``."""
-    saved = runtime._storage_data()
-    return f'"{who}"' in json.dumps([saved["choices"], saved["chores"]])
-
-
-def test_nothing_dated_is_saved_of_somebody_linked(hass):
-    """When they were last seen at anything says when that person left or came home."""
-    runtime = _dated(hass)
-    assert _tells(runtime, "a")
-    runtime.family_links["a"] = "person.anna"
-    assert not _tells(runtime, "a")
-    assert _tells(runtime, "b")
+def test_of_two_only_the_linked_one_is_left_out(hass, monkeypatch):
+    runtime, clock = _lived(hass, monkeypatch, "b")
+    runtime._chore_log.done = {"dishes": [(1, SLOT, "a"), (1, SLOT + 1, "b")]}
+    runtime._chore_log.eating["b"] = (SLOT, True)
     # Being out is never saved, of nobody.
-    assert "family_away" not in json.dumps(runtime._storage_data()["choices"])
+    runtime._done["b"]["family_away"] = clock["now"]
+    saved = runtime._storage_data()
+    assert set(saved["choices"]) == {"b"}
+    assert "family_away" not in saved["choices"]["b"]["done"]
+    assert set(saved["chores"]["eating"]) == {"b"}
+    assert saved["chores"]["done"] == {"dishes": [[1, None], [1, (SLOT + 1) * TICK]]}
 
 
-@pytest.mark.parametrize("way", ["unlinked", "dropped"])
-def test_the_end_of_a_link_leaves_nothing_of_its_time(hass, way):
-    runtime = _dated(hass)
-    runtime.family_links["a"] = "person.anna"
-    if way == "unlinked":
-        runtime._changed = lambda now: None
-        runtime.async_set_family_link("a", None)
-    else:
-        runtime.apartment.residents["a"].kind = "cat"
-        assert runtime._sync_family()
-    assert not runtime.family_links
-    assert not _tells(runtime, "a") and "a" not in runtime._lain
-    assert _tells(runtime, "b")
+@pytest.mark.parametrize("before", [0, 1])
+def test_a_chore_without_a_time_waits_as_long_as_it_might_have_to(before):
+    """Today: from now on. The day before: from midnight, so not into the afternoon."""
+    today, midnight = 700000, NOON - 12 * 3600
+    log = ChoreLog.restore(
+        {"done": {"w": [[today - before, None], [today + 1, None], ["x", None]]}},
+        NOON,
+        lambda at: today if at >= midnight else today - 1,
+        midnight,
+        (),
+        ("w",),
+    )
+    [(day, at, who)] = log.done["w"]
+    assert (day, who) == (today - before, None)
+    assert at * TICK < (midnight if before else NOON)
+    assert log.open("laundry", "w", SLOT, today) is bool(before)
+    assert log.open("laundry", "w", SLOT + 400, today)
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -350,18 +434,19 @@ def test_the_day_of_a_chore_is_kept_and_checked():
             {"done": {"dishes": rows}, "meals": [[n, "a"] for n in range(9)]},
             now,
             lambda at: days.get(int(at // TICK), 7),
+            NOON - 12 * 3600,
             (),
             (),
         )
 
-    assert restored((8, SLOT)).done["dishes"] == [(8, SLOT)]
-    assert restored((7, SLOT)).done["dishes"] == [(7, SLOT)]
+    assert restored((8, SLOT)).done["dishes"] == [(8, SLOT, None)]
+    assert restored((7, SLOT)).done["dishes"] == [(7, SLOT, None)]
     for wrong in (99, -1, "x", None, True):
-        assert restored((wrong, SLOT)).done["dishes"] == [(7, SLOT)]
+        assert restored((wrong, SLOT)).done["dishes"] == [(7, SLOT, None)]
     log = restored(*((7, SLOT - n) for n in range(30)))
     assert len(log.done["dishes"]) == chores.MAX_TIMES
     # The latest of them.
-    assert log.done["dishes"][-1] == (7, SLOT)
+    assert log.done["dishes"][-1] == (7, SLOT, None)
     assert len(log.meals) == chores.MEALS_PER_LOAD
 
 

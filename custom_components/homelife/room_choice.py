@@ -13,6 +13,9 @@ home was off for has passed, and nothing is made up for it.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime
+
+from homeassistant.util import dt as dt_util
 
 from . import choice, feelings
 from .chores import past_time
@@ -82,6 +85,12 @@ def _bands(member) -> tuple:
     return feelings.comfort_band(preferences), feelings.humidity_band(preferences)
 
 
+def local_midnight(now: float) -> tuple[int, float]:
+    """The local day of ``now`` and when it began."""
+    local = dt_util.as_local(datetime.fromtimestamp(now, UTC))
+    return local.date().toordinal(), dt_util.start_of_local_day(local).timestamp()
+
+
 class ChoiceMixin:
     """The selector's state for a room runtime."""
 
@@ -100,7 +109,8 @@ class ChoiceMixin:
         """
         for kept in (self._choices, self._done, self._starts, self._lain):
             kept.pop(who, None)
-        self._chore_log.forget(who)
+        now = dt_util.utcnow().timestamp()
+        self._chore_log.forget(who, now, *local_midnight(now))
 
     def _choices_data(self) -> dict[str, dict]:
         """What to save of every resident who may be dated.
