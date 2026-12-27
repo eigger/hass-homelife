@@ -26,10 +26,16 @@ jobs:
       env:
         BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       run: python .github/scripts/backend_changes.py >> "$GITHUB_OUTPUT"
+  # One run of the tests takes close to the twenty minutes the shared workflow allows, so
+  # three jobs share them (--shard, see tests/components/homelife/conftest.py).
   current:
     name: HA current
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
       domain: homelife
@@ -37,11 +43,15 @@ jobs:
       requirements: requirements_test.txt
       test-profile: ha
       ha-components: frontend http light lovelace panel_custom websocket_api
-      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal
+      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --shard ${{ matrix.shard }}/3
   minimum:
     name: HA minimum
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.backend != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     uses: eigger/hass-repo-standards/.github/workflows/python-tests.yml@v1.3.3
     with:
       domain: homelife
@@ -49,7 +59,7 @@ jobs:
       requirements: requirements_test_min.txt
       test-profile: ha
       ha-components: frontend http light lovelace panel_custom websocket_api
-      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal
+      pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --shard ${{ matrix.shard }}/3
       expected-ha-version: 2026.9.3
 
   # A skipped reusable workflow emits only its caller name. Keep the four
