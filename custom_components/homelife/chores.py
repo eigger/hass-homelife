@@ -57,8 +57,9 @@ class ChoreLog:
     """What has been eaten and done, and who is doing a chore right now."""
 
     def __init__(self) -> None:
-        # Slots of the meals since the dishes were last done, up to what is needed.
-        self.meals: list[int] = []
+        # (slot, resident ID) of the meals since the dishes were last done, up to what
+        # is needed.
+        self.meals: list[tuple[int, str]] = []
         # Resident ID -> (slot last seen at a meal, whether that meal is counted).
         self.eating: dict[str, tuple[int, bool]] = {}
         # Key -> (resident, item, first slot) of the turn begun last.
@@ -87,7 +88,9 @@ class ChoreLog:
         claim = self.claims.get(key_of(activity, item_id))
         if claim and 0 <= slot - claim[2] <= 1:
             return False
-        if activity in DISHES and sum(at < slot for at in self.meals) < MEALS_PER_LOAD:
+        if activity in DISHES and (
+            sum(at < slot for at, _ in self.meals) < MEALS_PER_LOAD
+        ):
             return False
         limit, hours = DAILY[activity]
         times = self.done.get(key_of(activity, item_id), ())
@@ -102,7 +105,7 @@ class ChoreLog:
         Returns whether a chore was finished, which is worth saving.
         """
         finished = False
-        self.meals = [min(at, slot) for at in self.meals]
+        self.meals = [(min(at, slot), who) for at, who in self.meals]
         shown = set()
         for view in plans:
             who, activity = view["id"], view["activity"]
@@ -116,7 +119,7 @@ class ChoreLog:
                 if activity == EATING and not counted:
                     counted = True
                     if len(self.meals) < MEALS_PER_LOAD:
-                        self.meals.append(slot)
+                        self.meals.append((slot, who))
                 self.eating[who] = (slot, counted)
             item_id = view["furniture_id"]
             if activity not in PACED or item_id not in furniture:
@@ -127,7 +130,7 @@ class ChoreLog:
             if claim and claim[:2] == (who, item_id) and slot - claim[2] == 1:
                 # The last slot of the turn is reached: the chore is done.
                 if activity in DISHES:
-                    self.meals = [at for at in self.meals if at >= slot]
+                    self.meals = [meal for meal in self.meals if meal[0] >= slot]
                 times = self.done.setdefault(key, [])
                 if (day, slot) not in times:
                     times.append((day, slot))
@@ -161,10 +164,25 @@ class ChoreLog:
         }
         return finished
 
+    def forget(self, who: str) -> None:
+        """Drop everything that says when ``who`` did something."""
+        self.meals = [meal for meal in self.meals if meal[1] != who]
+        self.eating.pop(who, None)
+        for key in [key for key, claim in self.claims.items() if claim[0] == who]:
+            del self.claims[key]
+
     def dump(self, undated: Collection[str] = ()) -> dict:
-        """What to save, in seconds. Nothing is dated by who is in ``undated``."""
+        """What to save, in seconds. Nothing is dated by who is in ``undated``.
+
+        A meal and the note that it is counted are saved or left out together, so that
+        none is counted twice.
+        """
         return {
-            "meals": [at * MOVEMENT_SECONDS for at in self.meals],
+            "meals": [
+                [at * MOVEMENT_SECONDS, who]
+                for at, who in self.meals
+                if who not in undated
+            ],
             "done": {
                 key: [[day, at * MOVEMENT_SECONDS] for day, at in times]
                 for key, times in self.done.items()
@@ -201,7 +219,12 @@ class ChoreLog:
 
         slot = int(now // MOVEMENT_SECONDS)
         log.meals = [
-            at for value in part("meals", list) if (at := _past_slot(value, now))
+            (at, row[1])
+            for row in part("meals", list)
+            if isinstance(row, list)
+            and len(row) == 2
+            and isinstance(row[1], str)
+            and (at := _past_slot(row[0], now)) is not None
         ][-MEALS_PER_LOAD:]
         for who, row in part("eating", dict).items():
             if (
@@ -222,7 +245,8 @@ class ChoreLog:
                 and row[1] in furniture
                 and key in ("dishes", row[1])
                 and (at := _past_slot(row[2], now)) is not None
-                and slot - at <= 1
+                # One begun on this very slot is not begun yet: it is planned again.
+                and slot - at == 1
             ):
                 log.claims[key] = row[0], row[1], at
         for key, rows in part("done", dict).items():

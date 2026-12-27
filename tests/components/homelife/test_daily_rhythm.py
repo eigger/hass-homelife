@@ -826,7 +826,7 @@ def _kitchen(hass, monkeypatch, *names):
     for member in residents:
         member.hunger, member.fun = 95, 90
     runtime, _visit = _house(hass, monkeypatch, [DISHWASHER], residents)
-    runtime._chore_log.meals = [0, 0]
+    runtime._chore_log.meals = [(0, "a"), (0, "a")]
     return runtime
 
 

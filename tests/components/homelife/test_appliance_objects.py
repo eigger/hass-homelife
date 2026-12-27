@@ -161,7 +161,7 @@ def _scene(hass, monkeypatch, items, residents=None, bind=None):
 
 def _after_meals(runtime):
     """Enough has been eaten that the dishes are due; reads do not use it up."""
-    runtime._chore_log.meals = [0, 0]
+    runtime._chore_log.meals = [(0, "a"), (0, "a")]
     return runtime
 
 

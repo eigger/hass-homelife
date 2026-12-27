@@ -170,7 +170,8 @@ def test_broken_records_start_as_none(hass, raw):
         [],
         "x",
         {"meals": None, "done": [], "eating": 3, "claims": "x"},
-        {"meals": ["x", None, True, float("nan"), -5, NOON + TICK]},
+        {"meals": ["x", None, 5, [5], [5, 1], ["x", "a"], [NOON + TICK, "a"]]},
+        {"claims": {"home_washer3": ["a", "home_washer3", NOON]}},
         {"done": {"gone": [[1, 5]], "dishes": 3}},
         {"done": {"dishes": [None, [], [1], [1, "x"], [1, NOON + TICK]]}},
         {"eating": {"gone": [5, True], "a": [5], "b": None}},
@@ -202,9 +203,9 @@ def test_the_chore_log_comes_back_as_it_was(hass):
     runtime = _house(hass, "a", "b", extra=("washer", "plant"))
     log = runtime._chore_log
     day = _local_day(NOON)
-    log.meals = [SLOT - 400, SLOT - 200]
+    log.meals = [(SLOT - 400, "b"), (SLOT - 200, "a")]
     log.eating = {"b": (SLOT - 5, True)}
-    log.claims = {"home_washer3": ("a", "home_washer3", SLOT)}
+    log.claims = {"home_washer3": ("a", "home_washer3", SLOT - 1)}
     log.done = {
         "dishes": [(day - 1, SLOT - 900), (day, SLOT - 300)],
         "home_plant4": [(day, SLOT - 100)],
@@ -274,20 +275,94 @@ def test_a_finished_chore_is_saved_at_once(hass, monkeypatch):
     assert runtime._world_dirty
 
 
+def _dated(hass):
+    """Two residents with every kind of dated record."""
+    runtime = _house(hass, "a", "b", extra=("washer", "washer"))
+    held = choice.Choice(**READING, furniture_kind="desk")
+    log = runtime._chore_log
+    for who, washer in (("a", "home_washer3"), ("b", "home_washer4")):
+        runtime._done[who] = {"read": NOON, "family_away": NOON}
+        runtime._choices[who] = held
+        runtime._lain[who] = NOON, {}
+        log.eating[who] = (SLOT, True)
+        log.meals.append((SLOT, who))
+        log.claims[washer] = (who, washer, SLOT)
+    return runtime
+
+
+def _tells(runtime, who):
+    """Whether what is saved of the choices and the chores names ``who``."""
+    saved = runtime._storage_data()
+    return f'"{who}"' in json.dumps([saved["choices"], saved["chores"]])
+
+
 def test_nothing_dated_is_saved_of_somebody_linked(hass):
     """When they were last seen at anything says when that person left or came home."""
-    runtime = _house(hass, "a", "b", extra=("washer",))
-    runtime._advance_world(NOON)
-    for who in ("a", "b"):
-        runtime._done[who]["family_away"] = NOON
-        runtime._chore_log.eating[who] = (SLOT, True)
-    runtime._chore_log.claims = {"home_washer3": ("a", "home_washer3", SLOT)}
+    runtime = _dated(hass)
+    assert _tells(runtime, "a")
     runtime.family_links["a"] = "person.anna"
-    saved = runtime._storage_data()
-    assert set(saved["choices"]) == {"b"}
-    assert "family_away" not in saved["choices"]["b"]["done"]
-    assert set(saved["chores"]["eating"]) == {"b"}
-    assert not saved["chores"]["claims"]
+    assert not _tells(runtime, "a")
+    assert _tells(runtime, "b")
+    # Being out is never saved, of nobody.
+    assert "family_away" not in json.dumps(runtime._storage_data()["choices"])
+
+
+@pytest.mark.parametrize("way", ["unlinked", "dropped"])
+def test_the_end_of_a_link_leaves_nothing_of_its_time(hass, way):
+    runtime = _dated(hass)
+    runtime.family_links["a"] = "person.anna"
+    if way == "unlinked":
+        runtime._changed = lambda now: None
+        runtime.async_set_family_link("a", None)
+    else:
+        runtime.apartment.residents["a"].kind = "cat"
+        assert runtime._sync_family()
+    assert not runtime.family_links
+    assert not _tells(runtime, "a") and "a" not in runtime._lain
+    assert _tells(runtime, "b")
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_meal_cut_by_a_restart_counts_once(hass, linked):
+    runtime = _house(hass, extra=("kitchen_counter",))
+    if linked:
+        runtime.family_links["a"] = "person.anna"
+    view = {
+        "id": "a",
+        "kind": "person_casual",
+        "activity": chores.EATING,
+        "furniture_id": None,
+    }
+    day = _local_day(NOON)
+    runtime._chore_log.commit([view], SLOT, day, {"a"}, ())
+    after = _again(hass, runtime, NOON + TICK)._chore_log
+    after.commit([view], SLOT + 1, day, {"a"}, ())
+    assert len(after.meals) == 1
+
+
+def test_the_day_of_a_chore_is_kept_and_checked():
+    """The day can begin within a slot; a day that does not fit is worked out anew."""
+    days = {SLOT: 7, SLOT + 1: 8}
+
+    def restored(*rows, now=NOON + TICK):
+        rows = [[day, slot * TICK] for day, slot in rows]
+        return ChoreLog.restore(
+            {"done": {"dishes": rows}, "meals": [[n, "a"] for n in range(9)]},
+            now,
+            lambda at: days.get(int(at // TICK), 7),
+            (),
+            (),
+        )
+
+    assert restored((8, SLOT)).done["dishes"] == [(8, SLOT)]
+    assert restored((7, SLOT)).done["dishes"] == [(7, SLOT)]
+    for wrong in (99, -1, "x", None, True):
+        assert restored((wrong, SLOT)).done["dishes"] == [(7, SLOT)]
+    log = restored(*((7, SLOT - n) for n in range(30)))
+    assert len(log.done["dishes"]) == chores.MAX_TIMES
+    # The latest of them.
+    assert log.done["dishes"][-1] == (7, SLOT)
+    assert len(log.meals) == chores.MEALS_PER_LOAD
 
 
 @pytest.mark.parametrize("scene", choice_metrics.SCENES)

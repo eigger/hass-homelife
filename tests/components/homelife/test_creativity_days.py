@@ -39,6 +39,12 @@ async def test_first_work_within_three_days(monkeypatch, seed, start_hour):
     assert await authors(monkeypatch, seed, start_hour, 3) >= CREATORS
 
 
+@pytest.mark.parametrize("seed", range(1, 5))
+async def test_restarts_leave_the_first_work_within_three_days(monkeypatch, seed):
+    done = await authors(monkeypatch, seed, 0, 3, restart_hours=6, off_minutes=5)
+    assert done >= CREATORS
+
+
 # A lamp that is off leaves its room dark by day, so a first dish cooked there can
 # take a fourth day. The seeds from 14 on are those that did among 1 to 56.
 @pytest.mark.parametrize("seed", [*range(1, 9), 14, 16, 20, 22, 32, 36, 40, 44])

@@ -151,6 +151,8 @@ class FamilyMixin:
         links = clean_links(self.family_links, residents)
         changed = links != self.family_links
         if changed:
+            for who in self.family_links.keys() - links.keys():
+                self._forget_dated(who)
             self.family_links = links
             self._watch_family()
         self._hand_out_presence()
@@ -258,6 +260,7 @@ class FamilyMixin:
         # What was recorded with times before the link goes with it (see
         # diagnostic_world.observe).
         self.decision_history.pop(resident_id, None)
+        self._forget_dated(resident_id)
         links = dict(self.family_links)
         if entity_id is None:
             links.pop(resident_id, None)

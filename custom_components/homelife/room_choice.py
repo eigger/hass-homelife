@@ -92,6 +92,16 @@ class ChoiceMixin:
         # Since when somebody has been lying asleep, and what their room was like.
         self._lain: dict[str, tuple[float, dict[str, float]]] = {}
 
+    def _forget_dated(self, who: str) -> None:
+        """Drop everything kept here that says when ``who`` did something.
+
+        For when a link to a real person is made or ends: what was noted while it held
+        must not be saved once it is gone.
+        """
+        for kept in (self._choices, self._done, self._starts, self._lain):
+            kept.pop(who, None)
+        self._chore_log.forget(who)
+
     def _choices_data(self) -> dict[str, dict]:
         """What to save of every resident who may be dated.
 
