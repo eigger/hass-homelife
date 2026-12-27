@@ -13,7 +13,7 @@ from custom_components.homelife.apartment import (
     Space,
 )
 from custom_components.homelife.planner.const import WASH_SPREAD
-from custom_components.homelife.planner.rules.hygiene import (
+from custom_components.homelife.planner.hygiene_clock import (
     MIRROR_SPREAD,
     WASH_RETRY,
     WASH_STEPS,

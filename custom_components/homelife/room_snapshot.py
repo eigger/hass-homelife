@@ -81,7 +81,7 @@ from .direct_play import throw_site
 from .hazards import is_hazard
 from .paper import plan_paper
 from .parcel import plan_parcel
-from .planner import commit, decide
+from .planner import commit, decide, hygiene_clock
 from .planner import present as present_view
 from .planner.checks import armchair_activity
 from .planner.commit import bath as write_bath
@@ -2888,20 +2888,9 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             chore_item = self.apartment.furniture.get(
                 chore_log.under_way(member.id, slot_base)
             )
-            # Only a deliberate trip to a tub claims a second tick away
-            # from home. An incidental bath keeps its ordinary turn.
-            tub = None
-            if bathroom.bathing(member.id) and prior and prior.activity == "bathe":
-                tub_id = self._baths[member.id][2]
-                tub = self.apartment.furniture.get(tub_id)
-                if (
-                    tub
-                    and tub.kind == "bathtub"
-                    and tub.room_id == prior.key[1]
-                    and tub.room_id in errand_rooms
-                    and not seats.full(tub, member.id)
-                ):
-                    chore_item = tub
+            chore_item, bath_job = bathroom.continuing_tub(
+                member, seats, prior, errand_rooms, chore_item
+            )
             if (
                 (routine == "rest" or (routine == "play" and chore_item))
                 and member.kind not in PET_KINDS
@@ -2939,8 +2928,8 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                             and comfortable_job(member, room)
                         ):
                             continue
-                        if chore_item and chore_item is tub:
-                            job = ("bathe", tub)
+                        if chore_item and bath_job and chore_item is bath_job[1]:
+                            job = bath_job
                             break
                         free = [i for i in items if not seats.full(i, member.id)]
                         held, _, due = _chore_options(
@@ -3766,119 +3755,30 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         break
             if decision:
                 decision.choice("pet_care", activity, target_item)
-            # Warm water may turn an idle evening into a bath; nothing else is replaced.
-            record = shower_log.get(member.id)
             day_turn = (local_day, slot_base // 2)
-            if (
-                leisure_pick
-                and reason == "leisure"
-                and member.kind.startswith("person_")
-                and activity in water_heater.IDLE
-                and (target_item is None or target_item.kind in RUG_KINDS)
-                and hour in water_heater.BATH_HOURS
-                and leisure_step is None
-                and care_step is None
-                and not event_start
-                and not (pinned or reaction or coping or climate_axis)
-                and not (urgent_sleep or urgent_food or urgent_fun)
-                and not (
-                    member.creative.goal and member.creative.goal.since_us is not None
-                )
-                and (
-                    tub := self._warm_bath(
-                        member.id,
-                        room_items,
-                        seats,
-                        now,
-                        *day_turn,
-                        bool(
-                            record
-                            and record["step"] == "dry"
-                            and record["day"] == local_day
-                        ),
-                    )
-                )
-            ):
-                activity, target_item = "bathe", tub
-                warm_bath(self, member.id, day_turn)
-            # The booth takes an ordinary bath choice, without adding another daily
-            # clock. A towel follows only a shower planned on the previous tick.
-            # The first plan of a slot freezes its stage, including no stage.
+            bath_plan = hygiene.bath(
+                bathroom,
+                who,
+                seats,
+                activity=activity,
+                target_item=target_item,
+                leisure_pick=leisure_pick,
+                reason=reason,
+                hour=hour,
+                leisure_step=leisure_step,
+                care_step=care_step,
+                event_start=event_start,
+                coping=coping,
+                ready_bath=self._warm_bath,
+            )
             shower_step = None
-            record = shower_log.get(member.id)
-            shower_candidate = None
-            if (
-                leisure_pick
-                and member.kind.startswith("person_")
-                and not (urgent_sleep or urgent_food or urgent_fun)
-            ):
-                if shower_frozen:
-                    if record and record["slot"] == slot_base:
-                        shower_candidate = (record["booth"], record["step"])
-                elif (
-                    record
-                    and record["slot"] == slot_base - 1
-                    and record["step"] == "shower"
-                    and member.planned_activity == "shower"
-                ):
-                    shower_candidate = (record["booth"], "dry")
-                elif (
-                    activity == "bathe"
-                    and target_item
-                    and target_item.kind == "shower_booth"
-                    # Nobody leaves the tub half way because the booth came free.
-                    and not bathroom.bathing(member.id)
-                    and (
-                        not record
-                        or (
-                            not (record["step"] == "dry" and record["day"] == local_day)
-                            and slot_base - record["slot"] >= 16
-                        )
-                    )
-                ):
-                    shower_candidate = (target_item.id, "shower")
-            if shower_candidate:
-                booth = next(
-                    (
-                        i
-                        for i in room_items
-                        if i.id == shower_candidate[0]
-                        and i.kind == "shower_booth"
-                        and not seats.full(i, member.id)
-                    ),
-                    None,
-                )
-                if booth:
-                    activity, target_item, shower_step = (
-                        "shower",
-                        booth,
-                        shower_candidate[1],
-                    )
-                    seats.take(booth, member.id)
-            # A completed turn stays complete on reads and replans too. Check
-            # only after resolving a recorded stage so the towel remains visible.
-            if (
-                activity == "bathe"
-                and target_item
-                and target_item.kind == "shower_booth"
-            ):
-                completed_today = bool(
-                    record and record["step"] == "dry" and record["day"] == local_day
-                )
-                target_item = (
-                    None
-                    if completed_today
-                    else next(
-                        (
-                            i
-                            for i in room_items
-                            if i.kind == "bathtub" and not seats.full(i, member.id)
-                        ),
-                        None,
-                    )
-                )
-                if target_item is None:
-                    activity = "rest"
+            if bath_plan:
+                activity, shower_step = bath_plan.activity, bath_plan.step
+                target_item = self.apartment.furniture.get(bath_plan.target_id)
+                if bath_plan.record is not None:
+                    warm_bath(self, member.id, bath_plan.record)
+                if shower_step:
+                    seats.take(target_item, member.id)
             if decision:
                 decision.choice("bath", activity, target_item)
             # Rain or evening at open jars. Whoever is free puts the lid on, from another
@@ -4337,7 +4237,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                     booth=target_item.id,
                     step=shower_step,
                     day=local_day,
-                    warm=record["warm"]
+                    warm=shower_log[member.id]["warm"]
                     if shower_step == "dry"
                     else self._warm_baths.get(member.id) == day_turn,
                 )
@@ -4506,14 +4406,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             wash_step = None
             if (
                 wash is not None
-                and activity == hygiene.WASH_ACTIVITY
+                and activity == hygiene_clock.WASH_ACTIVITY
                 and target_item is not None
                 and target_item.kind == WASHBASIN
             ):
                 # Taken after everything that could still replace the wash: the step
                 # shown is the step the record keeps (a re-plan of a recorded slot
                 # shows the record, and never rewrites it).
-                wash_step = hygiene.WASH_STEPS[wash[2][1]][wash[0]]
+                wash_step = hygiene_clock.WASH_STEPS[wash[2][1]][wash[0]]
                 if not wash_frozen:
                     write_wash(
                         wash_state,
@@ -4522,7 +4422,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                         step=wash[0],
                         basin=target_item.id,
                         slot=slot_base,
-                        done=wash[0] == len(hygiene.WASH_STEPS[wash[2][1]]) - 1,
+                        done=wash[0] == len(hygiene_clock.WASH_STEPS[wash[2][1]]) - 1,
                     )
             if coping is not None and activity != planned:
                 # The place for the chosen way of coping was taken.

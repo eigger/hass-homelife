@@ -2,80 +2,13 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
 
-from ... import feelings
+from ... import feelings, water_heater
+from .. import hygiene_clock as clock
 from ..checks import sipping
-from ..const import BATH_TICKS, TOILET_PERIOD, WASH_SPREAD, WASHBASIN
-from ..proposal import Proposal, SeatsView, Who
+from ..const import BATH_TICKS, RUG_KINDS, TOILET_PERIOD, WASH_SPREAD, WASHBASIN
+from ..proposal import HygieneTargets, Proposal, SeatsView, Who
 from ..tick import Tick
-
-# Getting ready at a full-length mirror: three plan ticks, always in this order.
-MIRROR_STEPS = ("brush", "turn", "straighten")
-# A resident's turn at the mirror comes round this often (in plan ticks of 55 s):
-# about every two hours in the morning, every six hours through the rest of the day.
-# Residents' turns are spread apart by this many ticks per unit of their seed, so
-# housemates (whose seeds are close) do not all want the one mirror together.
-# It is 1 mod 4, so a turn keeps the phase of the resident's own slot modulo 4
-# and still never meets the room-visit tick.
-MIRROR_SPREAD = 37
-MIRROR_PERIODS = {"morning": 128, "day": 384}
-
-
-def _mirror_step(slot: int, hour: int) -> str | None:
-    """The grooming step of this plan tick, or None when it is not mirror time.
-
-    Derived from the resident's own slot and the local hour alone, so the same
-    time always gives the same answer and nothing needs to be remembered. The
-    turn starts two ticks into the period, which keeps its three ticks clear of
-    the room visit that falls on ``slot % 4 == 1``.
-    """
-    if 6 <= hour < 10:
-        period = MIRROR_PERIODS["morning"]
-    elif 10 <= hour < 22:
-        period = MIRROR_PERIODS["day"]
-    else:
-        return None
-    offset = slot % period - 2
-    return MIRROR_STEPS[offset] if 0 <= offset < len(MIRROR_STEPS) else None
-
-
-# Washing up at a washbasin: a short turn on plan ticks 10, 11 and 12 of every WASH_RETRY
-# (in the resident's own spread slot), only inside one of the windows of the day, and
-# only for persons. What is washed depends on the window: the morning is face, teeth and
-# a towel; after lunch hands and a towel; before bed teeth and a towel. A resident washes
-# once per window: a turn that ran to its towel is done, but one that was interrupted, or
-# that found no free basin, is simply tried again WASH_RETRY ticks later (about a quarter
-# of an hour), until the window ends. Nobody waits at a basin. The turn clock is 10 mod 16
-# while the mirror's turn is 2 mod 128, so one resident's wash and mirror never share a
-# tick (a morning has both); 10, 11 and 12 are 2, 3 and 0 mod 4, so a turn also keeps clear
-# of the room-visit tick (``slot % 4 == 1``), as the mirror does.
-TOILET_RETRY = 16
-TOILET_START = 6
-TOILET_STEPS = ("use", "flush", "hands")
-
-WASH_ACTIVITY = "wash"
-WASH_WINDOWS = ((6, 10, "morning"), (12, 14, "midday"), (21, 24, "night"))
-WASH_STEPS = {
-    "morning": ("face", "teeth", "dry"),
-    "midday": ("hands", "dry"),
-    "night": ("teeth", "dry"),
-}
-WASH_RETRY = 16
-WASH_START = 10
-
-
-def _wash_window(hour: int) -> str | None:
-    """The window of the day a wash turn may start in at this local hour, if any."""
-    return next(
-        (name for start, end, name in WASH_WINDOWS if start <= hour < end), None
-    )
-
-
-def _wash_tick(slot: int) -> int | None:
-    """Which tick of a wash turn this slot of the resident's own clock is, if any."""
-    offset = slot % WASH_RETRY - WASH_START
-    return offset if 0 <= offset < 3 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,9 +40,11 @@ class Turns:
                 **record,
                 "step": "flush" if record["step"] == "use" else "hands",
             }
-        clock = self.tick.slot_base + WASH_SPREAD * sum(ord(ch) for ch in res.id)
-        cycle = clock // TOILET_PERIOD
-        if clock % TOILET_RETRY == TOILET_START and not (
+        personal_slot = self.tick.slot_base + WASH_SPREAD * sum(
+            ord(ch) for ch in res.id
+        )
+        cycle = personal_slot // TOILET_PERIOD
+        if personal_slot % clock.TOILET_RETRY == clock.TOILET_START and not (
             record and record["cycle"] == cycle and record["done"]
         ):
             return {"step": "use", "toilet": None, "cycle": cycle, "done": False}
@@ -130,15 +65,15 @@ class Turns:
         if (
             entry
             and entry["slot"] == self.tick.slot_base - 1
-            and res.planned_activity == WASH_ACTIVITY
-            and entry["step"] + 1 < len(WASH_STEPS[entry["window"][1]])
+            and res.planned_activity == clock.WASH_ACTIVITY
+            and entry["step"] + 1 < len(clock.WASH_STEPS[entry["window"][1]])
         ):
             return entry["step"] + 1, entry["basin"], entry["window"]
-        window = _wash_window(self.tick.local_clock.hour)
+        window = clock._wash_window(self.tick.local_clock.hour)
         key = (self.tick.local_day, window)
         if (
             window
-            and _wash_tick(
+            and clock._wash_tick(
                 self.tick.slot_base + WASH_SPREAD * sum(ord(ch) for ch in res.id)
             )
             == 0
@@ -153,11 +88,12 @@ class Turns:
             return True
         return (
             res.planned_activity == "mirror"
-            and _mirror_step(
-                self.tick.slot_base + MIRROR_SPREAD * sum(ord(ch) for ch in res.id),
+            and clock._mirror_step(
+                self.tick.slot_base
+                + clock.MIRROR_SPREAD * sum(ord(ch) for ch in res.id),
                 self.tick.local_clock.hour,
             )
-            in MIRROR_STEPS[1:]
+            in clock.MIRROR_STEPS[1:]
         )
 
     def bathing(self, who) -> bool:
@@ -211,8 +147,8 @@ class Turns:
         # Getting ready: this tick is a step of the resident's turn at a
         # mirror. A turn starts at its first step; the later steps only
         # continue a turn that was under way on the previous tick.
-        mirror_step = _mirror_step(
-            slot_base + MIRROR_SPREAD * seed, self.tick.local_clock.hour
+        mirror_step = clock._mirror_step(
+            slot_base + clock.MIRROR_SPREAD * seed, self.tick.local_clock.hour
         )
         # Washing up: a step of a turn at a washbasin (see ``wash_turn``). The two
         # clocks never meet on one tick; should they ever, the wash goes first.
@@ -227,7 +163,10 @@ class Turns:
             and not pinned
             and reaction is None
             and member.kind.startswith("person_")
-            and (mirror_step == MIRROR_STEPS[0] or member.planned_activity == "mirror")
+            and (
+                mirror_step == clock.MIRROR_STEPS[0]
+                or member.planned_activity == "mirror"
+            )
         )
         toilet = self.toilet_turn(member)
         wants_toilet = bool(
@@ -301,6 +240,23 @@ class Turns:
                 wants_toilet = False
 
         return current_room_id, wants_toilet
+
+    def continuing_tub(self, member, seats, prior, errand_rooms, chore_item):
+        # Only a deliberate trip to a tub claims a second tick away
+        # from home. An incidental bath keeps its ordinary turn.
+        tub = None
+        if self.bathing(member.id) and prior and prior.activity == "bathe":
+            tub_id = self.baths[member.id][2]
+            tub = self.tick.furniture.get(tub_id)
+            if (
+                tub
+                and tub.kind == "bathtub"
+                and tub.room_id == prior.key[1]
+                and tub.room_id in errand_rooms
+                and not seats.full(tub, member.id)
+            ):
+                chore_item = tub
+        return chore_item, ("bathe", tub) if tub else None
 
 
 def toilet_room(tick, member, seats, current_room_id, toilet, wants_toilet, preempted):
@@ -415,13 +371,6 @@ def preempted(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Targets:
-    toilet: Any
-    basin: Any
-    mirror: Any
-
-
 def targets(
     member, seats, room_items, wash, toilet, wants_wash, wants_mirror, wants_toilet
 ):
@@ -472,7 +421,7 @@ def targets(
                 None,
             )
 
-    return Targets(toilet_target, basin, mirror)
+    return HygieneTargets(toilet_target, basin, mirror)
 
 
 def toilet(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:
@@ -491,3 +440,141 @@ def mirror(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:
     if who.hygiene and (item := who.hygiene.mirror) is not None:
         return Proposal("mirror", "mirror", who.room_id, item.id)
     return None
+
+
+def bath(
+    bathroom: Turns,
+    who: Who,
+    seats: SeatsView,
+    *,
+    activity,
+    target_item,
+    leisure_pick,
+    reason,
+    hour,
+    leisure_step,
+    care_step,
+    event_start,
+    coping,
+    ready_bath,
+) -> Proposal | None:
+    """Resolve the leisure candidate, including a recorded towel or tub fallback."""
+    member, room_items = who.member, who.items
+    tick = bathroom.tick
+    now, local_day, slot_base = tick.now, tick.local_day, tick.slot_base
+    record = bathroom.shower_log.get(member.id)
+    original = target_item
+    warm_turn = None
+    # Warm water may turn an idle evening into a bath; nothing else is replaced.
+    day_turn = (local_day, slot_base // 2)
+    if (
+        leisure_pick
+        and reason == "leisure"
+        and member.kind.startswith("person_")
+        and activity in water_heater.IDLE
+        and (target_item is None or target_item.kind in RUG_KINDS)
+        and hour in water_heater.BATH_HOURS
+        and leisure_step is None
+        and care_step is None
+        and not event_start
+        and not (who.pinned or who.reaction or coping or who.climate_axis)
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+        and not (member.creative.goal and member.creative.goal.since_us is not None)
+        and (
+            tub := ready_bath(
+                member.id,
+                room_items,
+                seats,
+                now,
+                *day_turn,
+                bool(record and record["step"] == "dry" and record["day"] == local_day),
+            )
+        )
+    ):
+        activity, target_item = "bathe", tub
+        warm_turn = day_turn
+    # The booth takes an ordinary bath choice, without adding another daily
+    # clock. A towel follows only a shower planned on the previous tick.
+    # The first plan of a slot freezes its stage, including no stage.
+    shower_step = None
+    shower_candidate = None
+    if (
+        leisure_pick
+        and member.kind.startswith("person_")
+        and not (who.urgent_sleep or who.urgent_food or who.urgent_fun)
+    ):
+        if bathroom.shower_frozen:
+            if record and record["slot"] == slot_base:
+                shower_candidate = (record["booth"], record["step"])
+        elif (
+            record
+            and record["slot"] == slot_base - 1
+            and record["step"] == "shower"
+            and member.planned_activity == "shower"
+        ):
+            shower_candidate = (record["booth"], "dry")
+        elif (
+            activity == "bathe"
+            and target_item
+            and target_item.kind == "shower_booth"
+            # Nobody leaves the tub half way because the booth came free.
+            and not bathroom.bathing(member.id)
+            and (
+                not record
+                or (
+                    not (record["step"] == "dry" and record["day"] == local_day)
+                    and slot_base - record["slot"] >= 16
+                )
+            )
+        ):
+            shower_candidate = (target_item.id, "shower")
+    if shower_candidate:
+        booth = next(
+            (
+                i
+                for i in room_items
+                if i.id == shower_candidate[0]
+                and i.kind == "shower_booth"
+                and not seats.full(i, member.id)
+            ),
+            None,
+        )
+        if booth:
+            activity, target_item, shower_step = (
+                "shower",
+                booth,
+                shower_candidate[1],
+            )
+
+    # A completed turn stays complete on reads and replans too. Check
+    # only after resolving a recorded stage so the towel remains visible.
+    if activity == "bathe" and target_item and target_item.kind == "shower_booth":
+        completed_today = bool(
+            record and record["step"] == "dry" and record["day"] == local_day
+        )
+        target_item = (
+            None
+            if completed_today
+            else next(
+                (
+                    i
+                    for i in room_items
+                    if i.kind == "bathtub" and not seats.full(i, member.id)
+                ),
+                None,
+            )
+        )
+        if target_item is None:
+            activity = "rest"
+
+    if target_item is original and shower_step is None and warm_turn is None:
+        return None
+    return Proposal(
+        reason,
+        activity,
+        who.room_id,
+        target_item.id if target_item else None,
+        step=shower_step,
+        record=warm_turn,
+        leisure=leisure_pick,
+    )

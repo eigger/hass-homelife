@@ -11,7 +11,7 @@ from custom_components.homelife.apartment import (
     ResidentMember,
     Space,
 )
-from custom_components.homelife.planner.rules.hygiene import (
+from custom_components.homelife.planner.hygiene_clock import (
     MIRROR_SPREAD,
     MIRROR_STEPS,
     _mirror_step,

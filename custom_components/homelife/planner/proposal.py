@@ -6,6 +6,13 @@ from typing import Any, Protocol
 
 
 @dataclass(frozen=True, slots=True)
+class HygieneTargets:
+    toilet: Any
+    basin: Any
+    mirror: Any
+
+
+@dataclass(frozen=True, slots=True)
 class Who:
     """One resident as the rules see them this tick. Rules read it only."""
 
@@ -25,7 +32,7 @@ class Who:
     dark_bedtime: bool = False
     dark_sleep_below: float = 0
     washing: bool = False
-    hygiene: Any = None
+    hygiene: HygieneTargets | None = None
     help_robot: Any = None
     routine: str | None = None
     machine: Any = None
