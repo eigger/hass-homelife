@@ -4,12 +4,13 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright";
+import { sharder } from "./shard.mjs";
 
-// CI splits this file over several jobs: BROWSER_SHARD=2/3 runs every third test from the second.
+// CI splits this file over several jobs that take about as long: BROWSER_SHARD=2/3 runs the second.
 const [shard, shards] = (process.env.BROWSER_SHARD || "1/1").split("/").map(Number);
 assert.ok(shard >= 1 && shard <= shards, `BROWSER_SHARD ${process.env.BROWSER_SHARD}`);
-let position = 0;
-const test = (name, run) => nodeTest(name, { skip: position++ % shards !== shard - 1 }, run);
+const jobOf = sharder(JSON.parse(await readFile(new URL("shard_weights.json", import.meta.url))), shards);
+const test = (name, run) => nodeTest(name, { skip: jobOf(name) !== shard }, run);
 
 // Software rendering takes most of the time here. Tests that only look at poses, places and the
 // page itself draw one frame in twelve: every frame still moves the scene, and shaders still

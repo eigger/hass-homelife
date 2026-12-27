@@ -9,9 +9,11 @@
 # <!-- hass-standards:domain-fixtures:end -->
 
 import importlib
+import json
 import pkgutil
 import random
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -22,6 +24,7 @@ import custom_components.homelife
 from custom_components.homelife.const import DOMAIN
 
 from .helpers import _set_state
+from .shards import split
 
 # Every run reads the same ids and starts at the same moment: what a resident does follows
 # from both, so a test that drew them afresh failed now and then (#308, #312, #320).
@@ -31,6 +34,10 @@ from .helpers import _set_state
 # before the move out of reach; a move forward would fire them in the middle of a test.
 START = datetime(2026, 12, 4, 20, tzinfo=UTC)
 START_SPREAD = timedelta(days=3)
+
+SHARD_WEIGHTS = json.loads(
+    Path(__file__).with_name("shard_weights.json").read_text(encoding="utf-8")
+)
 
 # Found rather than listed, so that a module that starts to draw ids is covered too.
 ID_MODULES = [
@@ -89,22 +96,30 @@ def pytest_addoption(parser):
         help="draw other ids and another start time (0 is what every PR runs)",
     )
     parser.addoption(
-        "--shard", type=_shard, metavar="N/COUNT", help="run every COUNTth test, from N"
+        "--shard",
+        type=_shard,
+        metavar="N/COUNT",
+        help="run the Nth of COUNT parts that take about as long (see shards.py)",
     )
 
 
 def pytest_collection_modifyitems(config, items):
     """Start the longest simulations first, so parallel workers do not wait for one at the end.
 
-    CI jobs share the tests: dealt out in turn, the slow ones of a file are shared too.
+    CI jobs share the tests by the time each takes.
     """
-    items.sort(key=lambda item: item.get_closest_marker("timeout") is None)
+    keys = [f"{item.path.name}::{item.nodeid.split('::', 1)[1]}" for item in items]
+    weight = {item: SHARD_WEIGHTS.get(key, 0) for item, key in zip(items, keys)}
     if shard := config.getoption("--shard", None):
         n, count = shard
+        jobs = split(keys, SHARD_WEIGHTS, count)
         config.hook.pytest_deselected(
-            items=[item for i, item in enumerate(items) if i % count != n - 1]
+            items=[item for item, job in zip(items, jobs) if job != n - 1]
         )
-        items[:] = items[n - 1 :: count]
+        items[:] = [item for item, job in zip(items, jobs) if job == n - 1]
+    items.sort(
+        key=lambda item: (-weight[item], item.get_closest_marker("timeout") is None)
+    )
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
