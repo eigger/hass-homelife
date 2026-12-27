@@ -43,5 +43,5 @@ jobs:
       python-versions: '["3.14"]'
       requirements: requirements_test.txt
       test-profile: ha
-      ha-components: frontend http light lovelace panel_custom websocket_api
+      ha-components: bluetooth frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --shard ${{ matrix.shard }}/3 --seed ${{ matrix.seed }}
