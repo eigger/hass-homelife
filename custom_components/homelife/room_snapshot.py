@@ -4984,14 +4984,14 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
             planned = activity
             slept_on = None
             if activity in ("sleep", "nap"):
-                settled = sleep_rule.settle(
+                sleep_plan = sleep_rule.settle(
                     tick,
                     replace(rest, activity=activity, target=target_item, coping=coping),
                     seats,
                 )
-                current_room_id, activity = settled.room_id, settled.activity
-                target_item = self.apartment.furniture.get(settled.target_id)
-                record = settled.record
+                current_room_id, activity = sleep_plan.room_id, sleep_plan.activity
+                target_item = self.apartment.furniture.get(sleep_plan.target_id)
+                record = sleep_plan.record
                 start.rose, slept_on = record.rose, record.slept_on
                 if record.whole:
                     seats.take(record.whole, member.id, whole=True)
@@ -5000,7 +5000,7 @@ class SnapshotMixin(ChoiceMixin, SnowmanMixin, YardMixin):
                 if activity == "charge":
                     planned = activity
                 if decision:
-                    decision.choice(settled.rule, activity, target_item)
+                    decision.choice(sleep_plan.rule, activity, target_item)
             elif decision:
                 decision.choice("meal_or_charge", activity, target_item)
             reservation = (
