@@ -5,6 +5,7 @@ import zlib
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from functools import partial
+from hashlib import blake2b
 from typing import Any
 
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
@@ -69,6 +70,7 @@ from .appliances import (
 )
 from .choice import (
     FUN_ONLY,
+    IDLE,
     LEISURE_ACTIVITIES,
     NAP_FIRST,
     NAP_FROM,
@@ -1424,6 +1426,24 @@ def _pair_friends(awake):
 
 
 IDLE_PET = ("play", "rest", "groom")
+# Seconds until a meal below which nobody lies down for a nap.
+NAP_WORTH = 900
+
+
+def _meal_soon(member) -> bool:
+    """Whether they get up to eat before a nap would be worth lying down for."""
+    left = member.hunger - MEAL_BELOW
+    return 0 <= left < HUNGER_LOSS * NAP_WORTH / 3600
+
+
+def _stroll_spot(who: str, slot: int) -> tuple[int, int]:
+    """Where somebody walking about their room is: round it, a corner each tick."""
+    corner = (sum(map(ord, who)) + slot) % 4
+    aside = blake2b(f"{who}\x1f{slot}".encode(), digest_size=2).digest()
+    return (
+        (20 if corner in (0, 3) else 66) + aside[0] % 15,
+        (24 if corner in (0, 1) else 64) + aside[1] % 13,
+    )
 
 
 def _pet_play_candidate(member, activity, furniture_kind, cat_phase) -> bool:
@@ -3832,9 +3852,11 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                             else {}
                         ).get("bed"),
                         fun_only=routine == "play",
-                        expected=human
-                        and NAP_FIRST <= start.energy < NAP_FROM
-                        and hobby_soon(member, rooms, hour),
+                        expected=NAP_FIRST <= start.energy < NAP_FROM
+                        and (
+                            _meal_soon(member)
+                            or (human and hobby_soon(member, rooms, hour))
+                        ),
                         seed=simulation_seed,
                     )
                     if (
@@ -4618,6 +4640,8 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 elif pick and pick.choice.room_id == current_room_id:
                     reason = "keep_choice" if pick.kept else "leisure"
                     activity = pick.choice.activity
+                    if activity in IDLE:
+                        activity = "rest"
                     target_item = self.apartment.furniture.get(pick.choice.furniture_id)
                     leisure_pick = True
                 else:
@@ -6181,8 +6205,15 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 furniture_id = None
                 furniture_kind = None
             else:
-                x = 34 + ((seed + slot) % 33)
-                y = 38 + ((seed * 3 + slot) % 30)
+                # Somebody at one thing on the bare floor stays where they began it.
+                held = pick.choice if pick and activity == "rest" else None
+                if held and held.activity == "stroll":
+                    x, y = _stroll_spot(member.id, slot_base)
+                else:
+                    still = held and held.activity in IDLE
+                    at = seed + int(held.started // MOVEMENT_SECONDS) if still else slot
+                    x = 34 + ((seed + at) % 33)
+                    y = 38 + ((seed * 3 + at) % 30)
                 furniture_id = None
                 furniture_kind = None
 
@@ -6737,6 +6768,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
             checkpoint(decisions, scene.kind + "_event", result)
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
+        self._show_idle(picks, result)
         if update_plan:
             finished = chore_log.commit(
                 [

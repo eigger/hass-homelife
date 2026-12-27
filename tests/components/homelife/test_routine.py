@@ -815,6 +815,7 @@ def test_empty_room_and_single_object_breaks(hass):
     from homeassistant.util import dt as dt_util
 
     from custom_components.homelife.apartment import Furniture
+    from custom_components.homelife.choice import IDLE_PET
     from custom_components.homelife.room import RoomRuntime
 
     runtime = RoomRuntime(hass)
@@ -834,18 +835,20 @@ def test_empty_room_and_single_object_breaks(hass):
     for slot in range(start, start + 24):
         person, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=True)
         activities.add(person["activity"])
-        pet_activities.add(pet["activity"])
+        pet_activities.add(pet["idle_step"] or pet["activity"])
         if person["activity"] == "water_plant":
             assert person["furniture_id"] == "pot"
     assert "water_plant" in activities and len(activities) > 1
-    assert pet_activities == {"play", "groom"}
+    assert "play" in pet_activities and len(pet_activities) > 1
+    assert pet_activities <= {"play", "groom", *IDLE_PET}
 
     # A well-rested pet stays available for play even in an empty room.
     for energy in (80, 100):
         runtime.apartment.residents["b"].energy = energy
         for slot in range(start, start + 24):
             _, pet = runtime._evaluate_residents(slot * 55, {"home"}, update_plan=False)
-            assert pet["activity"] in {"play", "groom"}
+            shown = pet["idle_step"] or pet["activity"]
+            assert shown in {"play", "groom", *IDLE_PET}
 
 
 def test_tv_seat_keeps_screen_and_excludes_sleeping_peer(hass):

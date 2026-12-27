@@ -203,7 +203,8 @@ class ChoreLog:
         A meal and the note that it is counted are saved or left out together, so that
         none is counted twice. What is not dated comes first, and the rest by its time
         and not as it was done: whatever ``forget`` dated anew would otherwise still
-        say between which two others it was done.
+        say between which two others it was done. The chores themselves go by name, not
+        by which was finished first.
         """
         return {
             "meals": [
@@ -219,7 +220,7 @@ class ChoreLog:
                     ),
                     key=lambda row: (row[1] is not None, row[1] or 0, row[0]),
                 )
-                for key, times in self.done.items()
+                for key, times in sorted(self.done.items())
             },
             "eating": {
                 who: [at * MOVEMENT_SECONDS, counted]

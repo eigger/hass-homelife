@@ -1,4 +1,4 @@
-import { residentVisual } from "./resident-diff.js";
+import { idleStep, residentVisual } from "./resident-diff.js";
 function activeDiscomfort(member, axis) {
   return member.discomfort?.[axis]?.active === true;
 }
@@ -51,6 +51,7 @@ export function residentActivityKey(member, renderer = null) {
   if (member?.ball_step) return `act_ball_${member.ball_step}`;
   // Play happens at many places; the rug is only named when that is where it is.
   if (member?.activity === "play" && ["rug", "runner_rug"].includes(member.furniture_kind) && !member.off_rug) return "place_play_rug";
+  if (idleStep(member)) return `act_${member.idle_step}`;
   return `act_${member?.activity}`;
 }
 
@@ -261,7 +262,7 @@ export function residentThought(member) {
   if (member.activity === "fresh_air") return member.furniture_kind === "air_purifier" ? "clean_air" : "fresh_air";
   if (["warm_floor", "warm_hands", "refill_water", "empty_tank"].includes(member.activity)) return member.activity;
   if (member.activity === "social") return "social";
-  return "resting";
+  return idleStep(member) ?? "resting";
 }
 
 // Which wording fits a meal, so nobody reads as eating "their own name's" dish: the

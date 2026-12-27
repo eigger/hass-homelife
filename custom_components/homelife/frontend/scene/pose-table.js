@@ -426,6 +426,14 @@ export const POSES = {
     cycle: { beats: [["ponder", 3], ["hold", 1]] },
     simple: simple(0.28, [-0.5, -2.1], null, { busy: true }),
   },
+  // Lost in thought on one's feet (CHOICE-05): the hand of shared_think, without a board to bend to.
+  muse: {
+    pose: pose([0.06, 0, 0], [0.14, 0.15, 0.08], [[-0.25, 0], [-1.2, 0]], [-0.4, -1.9]),
+    upright: true,
+    reach: [{ hand: 1, on: "self", at: [0.025, 0.272, 0.085] }],
+    cycle: { beats: [["ponder", 3], ["hold", 1]] },
+    simple: simple(0.28, [-0.5, -2.1], null, { busy: true }),
+  },
   shared_clear: {
     pose: pose([0.26, 0, 0], [0.32, 0, 0], [[-0.6, 0], [-0.6, 0]], [-0.5, -0.5]),
     prop: { hand: null, offset: [0, 0.21, 0.125] },
