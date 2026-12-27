@@ -21,6 +21,12 @@ class Who:
     urgent_fun: bool
     slot: int
     climate_axis: str | None = None
+    nap_held: bool = False
+    dark_bedtime: bool = False
+    dark_sleep_below: float = 0
+    washing: bool = False
+    help_robot: Any = None
+    routine: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +44,7 @@ class Proposal:
     step: str | None = None
     coping_kind: str | None = None
     climate_coped: bool | None = None
+    record: Any = None
     leisure: bool = False  # a free pick that a later pastime may still replace
 
 
@@ -45,3 +52,5 @@ class SeatsView(Protocol):
     """What a rule may ask of the seat ledger."""
 
     def full(self, item, who: str | None = None) -> bool: ...
+    def empty(self, item, who: str | None = None) -> bool: ...
+    def lent_away(self, item, who: str | None = None) -> bool: ...

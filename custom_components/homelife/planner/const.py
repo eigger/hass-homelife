@@ -35,3 +35,8 @@ HEATER = "heater"
 WATER_PURIFIER = "water_purifier"
 # Where a drink to cope with the weather is poured, the purifier before the counter.
 DRINK_KINDS = frozenset({WATER_PURIFIER, "kitchen_counter"})
+
+CHARGING_STATION = "charging_station"
+VACUUM_HELP = "vacuum_help"
+WAKE_ALARM = "wake_alarm"
+RUG_KINDS = ("rug", "runner_rug")

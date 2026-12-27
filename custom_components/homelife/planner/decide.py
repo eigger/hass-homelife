@@ -1,7 +1,9 @@
 """The order of the rules. The first answer stands."""
 
+from dataclasses import replace
+
 from .proposal import Proposal, SeatsView, Who
-from .rules import comfort, fixed, urgent
+from .rules import comfort, devices, fixed, sleep, urgent
 from .tick import Tick
 
 # The only place the priority is written. What no rule here answers is still
@@ -10,16 +12,23 @@ RULES = (
     fixed.onboarding,
     fixed.reaction,
     fixed.outing,
-    urgent.sleep,
+    sleep.urgent,
+    sleep.nap,
     urgent.food,
     urgent.fun,
     comfort.climate,
+    sleep.dark,
+    devices.vacuum_help,
+    sleep.routine,
 )
 
 
-def first(tick: Tick, who: Who, seats: SeatsView) -> Proposal | None:
+def first(tick: Tick, who: Who, seats: SeatsView, *, vacuum=None) -> Proposal | None:
     """The answer of the first rule that has one."""
-    return next(
-        (found for rule in RULES if (found := rule(tick, who, seats)) is not None),
-        None,
-    )
+    for rule in RULES:
+        # Until device inputs are gathered, query the vacuum only at its turn.
+        if rule is devices.vacuum_help and vacuum is not None:
+            who = replace(who, help_robot=vacuum(who))
+        if (found := rule(tick, who, seats)) is not None:
+            return found
+    return None

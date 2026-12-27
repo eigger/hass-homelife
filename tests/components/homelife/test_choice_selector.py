@@ -23,8 +23,9 @@ from custom_components.homelife.choice import (
 )
 from custom_components.homelife.const import MOVEMENT_SECONDS as TICK
 from custom_components.homelife.planner import seats as ledger
+from custom_components.homelife.planner import sleep_places
 from custom_components.homelife.planner.checks import armchair_activity
-from custom_components.homelife.planner.rules import urgent
+from custom_components.homelife.planner.rules import sleep, urgent
 
 NOW = float(1_800_000_000 // TICK * TICK)
 ROOMS = ("home", "bed", "util")
@@ -73,8 +74,8 @@ def _activities(who, home=None):
 def test_the_furniture_rules_are_the_games():
     assert choice.LEISURE_ACTIVITIES == room_snapshot.LEISURE_ACTIVITIES
     assert choice.PET_LEISURE == urgent.PET_LEISURE
-    assert choice.NAP_UNTIL == room_snapshot.NAP_UNTIL
-    assert choice.SLEEP_FURNITURE == room_snapshot.HUMAN_SLEEP_FURNITURE
+    assert choice.NAP_UNTIL == sleep.NAP_UNTIL
+    assert choice.SLEEP_FURNITURE == sleep_places.HUMAN_SLEEP_FURNITURE
     for kind in ("person_casual", "mori", "cat", "dog"):
         for personality in ("", "calm"):
             who = _who(kind, personality=personality)
@@ -94,7 +95,7 @@ def test_the_furniture_rules_are_the_games():
 @pytest.mark.parametrize("kind", KINDS)
 def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
     """What the game's own seat ledger says, for every one who could be on it."""
-    assert choice.SLEEP_FURNITURE[:2] == room_snapshot.MORI_SLEEP_FURNITURE
+    assert choice.SLEEP_FURNITURE[:2] == sleep_places.MORI_SLEEP_FURNITURE
     assert choice.RUGS == room_snapshot.RUG_KINDS
     # Only on a sofa can one be taken without being full.
     lie = {*choice.SLEEP_FURNITURE, *choice._nap_kinds(_who("cat"))}
@@ -122,7 +123,7 @@ def test_taken_furniture_is_judged_as_the_game_does(kind, furniture, state):
             apartment = SimpleNamespace(furniture={"it": item}, spaces={"home"})
             kinds = choice._nap_kinds(who)
             allowed = (
-                room_snapshot._sleep_spot(apartment, seats, "anna", "home", kinds)
+                sleep_places._sleep_spot(apartment, seats, "anna", "home", kinds)
                 is not None
             )
         else:
