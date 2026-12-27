@@ -773,7 +773,7 @@ def test_a_chore_is_done_on_its_second_slot_only():
     _commit(log, 41, _view("a", "load_dishwasher", "d"))
     # Planned again, the slot counts it once.
     _commit(log, 41, _view("a", "load_dishwasher", "d"))
-    assert log.done == {"dishes": [(DAY_ONE, 41)]}
+    assert log.done == {"dishes": [(DAY_ONE, 41, "a")]}
     assert not log.meals
     assert not log.open("wash_dishes", "c", 50, DAY_ONE)
 
@@ -826,7 +826,7 @@ def _kitchen(hass, monkeypatch, *names):
     for member in residents:
         member.hunger, member.fun = 95, 90
     runtime, _visit = _house(hass, monkeypatch, [DISHWASHER], residents)
-    runtime._chore_log.meals = [0, 0]
+    runtime._chore_log.meals = [(0, "a"), (0, "a")]
     return runtime
 
 

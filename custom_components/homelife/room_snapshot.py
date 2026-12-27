@@ -6713,7 +6713,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
         if update_plan:
-            chore_log.commit(
+            finished = chore_log.commit(
                 [
                     view
                     for view in result
@@ -6724,6 +6724,10 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 self.apartment.residents,
                 self.apartment.furniture,
             )
+            # That something was done is worth saving. When somebody linked to a real
+            # person did it is not told by a save either: it rides the next one.
+            if finished - self.family_links.keys():
+                self._world_dirty = True
             for bowl_id in bowl_meals.keys() | pours.keys():
                 entry = logged(bowl_id)
                 entry["eaters"] = entry["eaters"] | bowl_meals.get(bowl_id, set())

@@ -29,6 +29,7 @@ from .memory_book import MemoryBook
 from .newsletter import Newsletters
 from .outings import FAMILY_PLANS
 from .requests_rules import clean_settings, default_settings
+from .room_choice import local_midnight
 from .room_notices import clean_last_seen, clean_notice_state, clean_notices
 from .room_onboarding import Onboarding, OnboardingStep
 from .room_relationship import clean_rhythm
@@ -202,7 +203,15 @@ class StorageMixin:
         self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
-        self._reset_choices()
+        self._restore_choices(saved.get("choices"), now)
+        self._chore_log = ChoreLog.restore(
+            saved.get("chores"),
+            now,
+            lambda at: local_midnight(at)[0],
+            local_midnight(now)[1],
+            self.apartment.residents,
+            self.apartment.furniture,
+        )
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
                 asleep = advance_needs(
@@ -392,6 +401,8 @@ class StorageMixin:
             "household_prefs": {
                 axis: dict(stat) for axis, stat in self.household_prefs.items()
             },
+            "choices": self._choices_data(),
+            "chores": self._chore_log.dump(self.family_links),
             "last_seen": dict(self.last_seen),
             "user_rhythm": list(self.user_rhythm),
             "rhythm_date": self.rhythm_date,

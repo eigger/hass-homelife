@@ -161,7 +161,7 @@ def _scene(hass, monkeypatch, items, residents=None, bind=None):
 
 def _after_meals(runtime):
     """Enough has been eaten that the dishes are due; reads do not use it up."""
-    runtime._chore_log.meals = [0, 0]
+    runtime._chore_log.meals = [(0, "a"), (0, "a")]
     return runtime
 
 
@@ -523,4 +523,4 @@ def test_folding_a_real_dryer_load_is_not_a_days_chore(hass, monkeypatch):
     assert seen[0] == "fold_laundry"
     # Only the folding chosen as a chore later is written down.
     done = runtime._chore_log.done.get("m", [])
-    assert all(at * TICK > NOON + UNLOAD_WINDOW for _, at in done)
+    assert all(at * TICK > NOON + UNLOAD_WINDOW for _, at, _ in done)

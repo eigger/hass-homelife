@@ -5,11 +5,13 @@ daily rhythm can look for patterns that no single plan shows. Extend the checks 
 rather than building another home.
 """
 
+import json
 from contextlib import suppress
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from custom_components.homelife import diagnostic_planner
+from custom_components.homelife.const import WorldPreset
 from custom_components.homelife.room_perception import Reading
 
 LIVING = "home"
@@ -125,6 +127,24 @@ def _home(needs, extra=(), only=None, friends=(), without=()):
     )
 
 
+def restart(planner, saved: str, now: float) -> None:
+    """Start over with nothing but what was saved, as Home Assistant does."""
+    # The replay goes on with this very dictionary of residents.
+    residents = planner.apartment.residents
+    given = {
+        key: getattr(planner, key)
+        for key in ("_simulation_seed", "light", "weather", "temperature")
+    }
+    planner.__dict__.clear()
+    planner._initialize_world(WorldPreset.MINIMAL)
+    # A replay makes no requests, so there are none to trim either.
+    planner.__dict__.update(given, _observed_at=None, _trim_requests=lambda: None)
+    planner._restore_world(json.loads(saved), now)
+    residents.clear()
+    residents.update(planner.apartment.residents)
+    planner.apartment.residents = residents
+
+
 class _Enough(Exception):
     """Ends a replay whose ``until`` is met."""
 
@@ -144,6 +164,8 @@ async def run_day(
     journal: list | None = None,
     humidity: dict | None = None,
     until=None,
+    restart_hours: int | None = None,
+    off_minutes: float = 0,
     **home,
 ) -> dict[str, list[Step]]:
     """Plan ``days`` days from ``start_hour``.
@@ -164,6 +186,9 @@ async def run_day(
     far (nothing ever leaves them) and ends the replay early once it is true; ``days``
     is then the longest it may take.
 
+    ``restart_hours`` restarts Home Assistant that often, and it is off for
+    ``off_minutes`` each time: nobody is planned or recorded meanwhile.
+
     Call it once per test: a second call would record into the first one too.
 
     ``needs`` overrides a resident's (energy, hunger, fun, comfort) at the start;
@@ -174,8 +199,26 @@ async def run_day(
     }
     original = diagnostic_planner._Planner._evaluate_residents
     finished = {}
+    # When it was last started, and what was saved and shown as it went off.
+    power = {"on": None, "saved": None, "plans": None}
+
+    def running(self, now) -> bool:
+        if power["on"] is None:
+            power["on"] = now
+        if power["saved"] is None:
+            if restart_hours is None or now - power["on"] < restart_hours * 3600:
+                return True
+            power["saved"] = now, json.dumps(self._storage_data())
+        at, saved = power["saved"]
+        if now - at < off_minutes * 60:
+            return False
+        restart(self, saved, now)
+        power.update(on=now, saved=None)
+        return True
 
     def record(self, now, lit_rooms, **kwargs):
+        if not running(self, now):
+            return power["plans"]
         hour = diagnostic_planner._local(now).hour
         if main_lamp:
             self.onboarding.light_id = "light.main"
@@ -185,7 +228,7 @@ async def run_day(
             self.light = on if main_lamp else "unavailable"
         if props:
             self._prune_event_props(now)
-        plans = original(self, now, lit_rooms, **kwargs)
+        plans = power["plans"] = original(self, now, lit_rooms, **kwargs)
         if props:
             self._add_event_props(now, plans)
         if journal is not None:
