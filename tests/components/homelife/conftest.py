@@ -109,14 +109,16 @@ def pytest_collection_modifyitems(config, items):
     CI jobs share the tests by the time each takes.
     """
     keys = [f"{item.path.name}::{item.nodeid.split('::', 1)[1]}" for item in items]
-    weight = {item: SHARD_WEIGHTS.get(key, 0) for item, key in zip(items, keys)}
+    weight = {
+        item: SHARD_WEIGHTS.get(key, 0) for item, key in zip(items, keys, strict=True)
+    }
     if shard := config.getoption("--shard", None):
         n, count = shard
         jobs = split(keys, SHARD_WEIGHTS, count)
         config.hook.pytest_deselected(
-            items=[item for item, job in zip(items, jobs) if job != n - 1]
+            items=[item for item, job in zip(items, jobs, strict=True) if job != n - 1]
         )
-        items[:] = [item for item, job in zip(items, jobs) if job == n - 1]
+        items[:] = [item for item, job in zip(items, jobs, strict=True) if job == n - 1]
     items.sort(
         key=lambda item: (-weight[item], item.get_closest_marker("timeout") is None)
     )

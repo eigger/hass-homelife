@@ -15,7 +15,9 @@ def split(keys, weights, count):
     """
     loads = [0.0] * count
     jobs = [0] * len(keys)
-    for i in sorted(range(len(keys)), key=lambda i: (-weights.get(keys[i], DEFAULT), i)):
+    for i in sorted(
+        range(len(keys)), key=lambda i: (-weights.get(keys[i], DEFAULT), i)
+    ):
         jobs[i] = loads.index(min(loads))
         loads[jobs[i]] += weights.get(keys[i], DEFAULT)
     return jobs
