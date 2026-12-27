@@ -202,7 +202,16 @@ class StorageMixin:
         self.world_id = world_id if isinstance(world_id, str) and world_id else None
         self.apartment = apartment
         self.onboarding = onboarding
-        self._reset_choices()
+        self._restore_choices(saved.get("choices"), now)
+        self._chore_log = ChoreLog.restore(
+            saved.get("chores"),
+            now,
+            lambda at: (
+                dt_util.as_local(datetime.fromtimestamp(at, UTC)).date().toordinal()
+            ),
+            self.apartment.residents,
+            self.apartment.furniture,
+        )
         for member in self.apartment.residents.values():
             if not self._onboarding_pinned(member):
                 asleep = advance_needs(
@@ -392,6 +401,8 @@ class StorageMixin:
             "household_prefs": {
                 axis: dict(stat) for axis, stat in self.household_prefs.items()
             },
+            "choices": self._choices_data(),
+            "chores": self._chore_log.dump(self.family_links),
             "last_seen": dict(self.last_seen),
             "user_rhythm": list(self.user_rhythm),
             "rhythm_date": self.rhythm_date,

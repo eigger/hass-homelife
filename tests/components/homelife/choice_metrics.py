@@ -40,8 +40,8 @@ DROPS = (("computer",), ("rug",), ("sofa", "dining_table"))
 MOVED_AT_LEAST = 3.0
 
 
-async def simulate(monkeypatch, scene, without=()):
-    """The timelines of every run of one home."""
+async def simulate(monkeypatch, scene, without=(), **more):
+    """The timelines of every run of one home; ``more`` goes to ``run_day``."""
     runs = []
     for seed, start in RUNS:
         with monkeypatch.context() as patch:
@@ -54,6 +54,7 @@ async def simulate(monkeypatch, scene, without=()):
                     friends=tuple(RESIDENTS),
                     without=without,
                     **SCENES[scene],
+                    **more,
                 )
             )
     return runs

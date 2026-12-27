@@ -6713,7 +6713,7 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
         separate_targets(self.apartment, result, self._placed_lamp())
         self._share_growth(awake, urgent, result, now, update_plan)
         if update_plan:
-            chore_log.commit(
+            if chore_log.commit(
                 [
                     view
                     for view in result
@@ -6723,7 +6723,8 @@ class SnapshotMixin(ChoiceMixin, YardMixin):
                 local_day,
                 self.apartment.residents,
                 self.apartment.furniture,
-            )
+            ):
+                self._world_dirty = True
             for bowl_id in bowl_meals.keys() | pours.keys():
                 entry = logged(bowl_id)
                 entry["eaters"] = entry["eaters"] | bowl_meals.get(bowl_id, set())

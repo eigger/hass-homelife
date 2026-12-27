@@ -1,9 +1,13 @@
 """When the pretend chores are due: the dishes after meals, the rest once or twice a day.
 
-Kept in memory only: a restart forgets it, so a chore may be repeated once. Everything a
-plan looks at is what happened before its slot (or who holds a turn under way), so a
-later look at the same slot agrees with the plan that wrote it.
+Saved with the world, so that a restart neither repeats a chore nor forgets a meal.
+Everything a plan looks at is what happened before its slot (or who holds a turn under
+way), so a later look at the same slot agrees with the plan that wrote it.
 """
+
+from collections.abc import Callable, Collection
+
+from .const import MOVEMENT_SECONDS
 
 # Chores that are only done when due. Baths have their own daily limit, and reactions to
 # real appliances, plants with a sensor, pet bowls and humidifiers are not touched.
@@ -28,6 +32,20 @@ MEAL_ACTIVITIES = frozenset(("cook", EATING))
 # Eating again within this many slots is still the same meal (about half an hour): a
 # meal interrupted and taken up again, or followed at once by a shared one, counts once.
 MEAL_GAP = 30 * 60 // 55
+# More than are ever done of one thing in a day, with the evening before.
+MAX_TIMES = 8
+
+
+def past_time(value, now: float) -> float | None:
+    """A saved time, or ``None`` for anything else and for what lies ahead."""
+    if type(value) not in (int, float) or not 0 <= value <= now:
+        return None
+    return float(value)
+
+
+def _past_slot(value, now: float) -> int | None:
+    at = past_time(value, now)
+    return None if at is None else int(at // MOVEMENT_SECONDS)
 
 
 def key_of(activity: str, item_id: str) -> str:
@@ -78,8 +96,12 @@ class ChoreLog:
             slot - at >= hours * HOUR_SLOTS for _, at in before
         )
 
-    def commit(self, plans, slot: int, day: int, residents, furniture) -> None:
-        """Take note of one committed plan. Planning a slot again changes nothing."""
+    def commit(self, plans, slot: int, day: int, residents, furniture) -> bool:
+        """Take note of one committed plan. Planning a slot again changes nothing.
+
+        Returns whether a chore was finished, which is worth saving.
+        """
+        finished = False
         self.meals = [min(at, slot) for at in self.meals]
         shown = set()
         for view in plans:
@@ -109,6 +131,7 @@ class ChoreLog:
                 times = self.done.setdefault(key, [])
                 if (day, slot) not in times:
                     times.append((day, slot))
+                    finished = True
             elif not claim or not 0 <= slot - claim[2] <= 1:
                 self.claims[key] = (who, item_id, slot)
         for key, (who, item_id, first) in list(self.claims.items()):
@@ -136,3 +159,89 @@ class ChoreLog:
                 ]
             )
         }
+        return finished
+
+    def dump(self, undated: Collection[str] = ()) -> dict:
+        """What to save, in seconds. Nothing is dated by who is in ``undated``."""
+        return {
+            "meals": [at * MOVEMENT_SECONDS for at in self.meals],
+            "done": {
+                key: [[day, at * MOVEMENT_SECONDS] for day, at in times]
+                for key, times in self.done.items()
+            },
+            "eating": {
+                who: [at * MOVEMENT_SECONDS, counted]
+                for who, (at, counted) in self.eating.items()
+                if who not in undated
+            },
+            "claims": {
+                key: [who, item_id, first * MOVEMENT_SECONDS]
+                for key, (who, item_id, first) in self.claims.items()
+                if who not in undated
+            },
+        }
+
+    @classmethod
+    def restore(
+        cls,
+        raw,
+        now: float,
+        local_day: Callable[[float], int],
+        residents: Collection[str],
+        furniture: Collection[str],
+    ) -> ChoreLog:
+        """What was saved, without whatever of it cannot be read."""
+        log = cls()
+        if not isinstance(raw, dict):
+            return log
+
+        def part(name, kind):
+            value = raw.get(name)
+            return value if isinstance(value, kind) else kind()
+
+        slot = int(now // MOVEMENT_SECONDS)
+        log.meals = [
+            at for value in part("meals", list) if (at := _past_slot(value, now))
+        ][-MEALS_PER_LOAD:]
+        for who, row in part("eating", dict).items():
+            if (
+                who in residents
+                and isinstance(row, list)
+                and len(row) == 2
+                and isinstance(row[1], bool)
+                and (at := _past_slot(row[0], now)) is not None
+            ):
+                log.eating[who] = at, row[1]
+        for key, row in part("claims", dict).items():
+            if (
+                isinstance(row, list)
+                and len(row) == 3
+                and isinstance(row[0], str)
+                and isinstance(row[1], str)
+                and row[0] in residents
+                and row[1] in furniture
+                and key in ("dishes", row[1])
+                and (at := _past_slot(row[2], now)) is not None
+                and slot - at <= 1
+            ):
+                log.claims[key] = row[0], row[1], at
+        for key, rows in part("done", dict).items():
+            if key != "dishes" and key not in furniture or not isinstance(rows, list):
+                continue
+            times = set()
+            for row in rows:
+                if not isinstance(row, list) or len(row) != 2:
+                    continue
+                if (at := _past_slot(row[1], now)) is None:
+                    continue
+                day = local_day(at * MOVEMENT_SECONDS)
+                # The day it was done on, which can begin within the slot.
+                if type(row[0]) is int and row[0] == day + 1:
+                    day = min(row[0], local_day(now))
+                # Done on this very slot, with nobody known to be at it: it is over.
+                if at == slot and key not in log.claims:
+                    at -= 1
+                times.add((day, at))
+            if times:
+                log.done[key] = sorted(times, key=lambda one: one[1])[-MAX_TIMES:]
+        return log

@@ -3,14 +3,19 @@
 What a resident is as a tick begins (needs, the room they are in, whether the tick is
 theirs to spend) is settled by the first plan of the tick and held for its later plans
 and reads. The places left are gathered for every resident in turn, so that what an
-earlier one took is left out. Kept in memory only, and no read changes anything.
+earlier one took is left out. No read changes anything.
+
+What is lately done and the choice being carried out are saved, so that a restart does
+not begin everybody's day anew. They are kept with the time they happened: whatever the
+home was off for has passed, and nothing is made up for it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 
 from . import choice, feelings
+from .chores import past_time
 from .const import MOVEMENT_SECONDS
 
 # Furniture the selector looks at.
@@ -86,6 +91,93 @@ class ChoiceMixin:
         self._starts: dict[str, Start] = {}
         # Since when somebody has been lying asleep, and what their room was like.
         self._lain: dict[str, tuple[float, dict[str, float]]] = {}
+
+    def _choices_data(self) -> dict[str, dict]:
+        """What to save of every resident who may be dated.
+
+        Of somebody linked to a real person nothing is: the last thing done before a
+        gap, or the first after it, says when that person went out or came home (see
+        family.py). They start over, as a new resident does.
+        """
+        saved = {}
+        for who in self.apartment.residents:
+            if who in self.family_links:
+                continue
+            row = {}
+            # Only what is chosen here is looked up again; the rest is nobody's concern.
+            if done := {
+                activity: at
+                for activity, at in self._done.get(who, {}).items()
+                if activity in choice.HALF_LIFE
+            }:
+                row["done"] = done
+            if held := self._choices.get(who):
+                row["choice"] = asdict(held)
+            if row:
+                saved[who] = row
+        return saved
+
+    def _restore_choices(self, raw, now: float) -> None:
+        """Take up what was saved, leaving out whatever of it cannot be read."""
+        self._reset_choices()
+        for who, row in raw.items() if isinstance(raw, dict) else ():
+            if who not in self.apartment.residents or not isinstance(row, dict):
+                continue
+            done = row.get("done")
+            if done := {
+                activity: at
+                for activity, value in (done.items() if isinstance(done, dict) else ())
+                if activity in choice.HALF_LIFE
+                and (at := past_time(value, now)) is not None
+            }:
+                self._done[who] = done
+            if held := self._saved_choice(row.get("choice"), now):
+                self._choices[who] = held
+
+    def _saved_choice(self, row, now: float) -> choice.Choice | None:
+        """A saved choice, if it is one that could have been made in this home."""
+        if not isinstance(row, dict):
+            return None
+        activity, room, item_id = (
+            row.get(key) for key in ("activity", "room_id", "furniture_id")
+        )
+        if (
+            not isinstance(activity, str)
+            or activity not in choice.MINUTES
+            or not isinstance(room, str)
+            or room not in self.apartment.indoor_spaces()
+        ):
+            return None
+        kind = None
+        if item_id is not None:
+            item = (
+                self.apartment.furniture.get(item_id)
+                if isinstance(item_id, str)
+                else None
+            )
+            if item is None or item.room_id != room:
+                return None
+            kind = item.kind
+        started, seen, decided = (
+            past_time(row.get(key), now) for key in ("started", "seen", "decided")
+        )
+        longest = 60 * choice.MINUTES[activity][1]
+        if started is None or seen is None or decided is None or seen < started:
+            return None
+        ends = past_time(row.get("ends"), started + longest)
+        if ends is None or ends <= started:
+            return None
+        return choice.Choice(
+            activity,
+            room,
+            item_id,
+            kind,
+            started,
+            ends,
+            seen,
+            decided,
+            row.get("fallback") is True,
+        )
 
     def _choice_start(self, member, tick, prior, asleep_before, update_plan) -> Start:
         """``prior`` is where the last plan before this tick had them, if anywhere."""
