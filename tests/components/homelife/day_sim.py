@@ -5,6 +5,7 @@ daily rhythm can look for patterns that no single plan shows. Extend the checks 
 rather than building another home.
 """
 
+from contextlib import suppress
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -124,6 +125,10 @@ def _home(needs, extra=(), only=None, friends=(), without=()):
     )
 
 
+class _Enough(Exception):
+    """Ends a replay whose ``until`` is met."""
+
+
 async def run_day(
     monkeypatch,
     *,
@@ -138,6 +143,7 @@ async def run_day(
     props: bool = False,
     journal: list | None = None,
     humidity: dict | None = None,
+    until=None,
     **home,
 ) -> dict[str, list[Step]]:
     """Plan ``days`` days from ``start_hour``.
@@ -153,6 +159,10 @@ async def run_day(
     away the props of events, as the server's tick does. ``journal`` collects what
     was written in the journal. ``humidity`` overrides the relative humidity of
     rooms (the others stay at 50 %).
+
+    ``until`` is asked after every tick with all works and pantry items finished so
+    far (nothing ever leaves them) and ends the replay early once it is true; ``days``
+    is then the longest it may take.
 
     Call it once per test: a second call would record into the first one too.
 
@@ -196,6 +206,8 @@ async def run_day(
                     self.apartment.residents[view["id"]].hunger,
                 )
             )
+        if until is not None and until(finished.values()):
+            raise _Enough
         return plans
 
     monkeypatch.setattr(diagnostic_planner._Planner, "_evaluate_residents", record)
@@ -218,18 +230,19 @@ async def run_day(
     clone = _home(needs or {}, **home)
     if start:
         clone.observed_at = f"{start}T00:00:00+00:00"
-    await diagnostic_planner.replay_plans(
-        clone,
-        {
-            "mode": "full",
-            "resident_id": "anna",
-            "weather": "cloudy",
-            "temperature": 22,
-            "seed": seed,
-            "steps": 96 * days,
-            "start_hour": start_hour,
-        },
-    )
+    with suppress(_Enough):
+        await diagnostic_planner.replay_plans(
+            clone,
+            {
+                "mode": "full",
+                "resident_id": "anna",
+                "weather": "cloudy",
+                "temperature": 22,
+                "seed": seed,
+                "steps": 96 * days,
+                "start_hour": start_hour,
+            },
+        )
     if works is not None:
         works.extend(finished.values())
     return timelines

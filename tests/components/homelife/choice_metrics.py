@@ -59,6 +59,20 @@ async def simulate(monkeypatch, scene, without=()):
     return runs
 
 
+_PLAYED = {}
+
+
+async def played(monkeypatch, scene, without=()):
+    """``simulate`` as the game is, played once for all the tests that look at it.
+
+    A test that changes the game itself has to call ``simulate``.
+    """
+    key = (scene, without)
+    if key not in _PLAYED:
+        _PLAYED[key] = await simulate(monkeypatch, scene, without)
+    return _PLAYED[key]
+
+
 def label(step):
     """The activity; a rest or a game on the bare floor is told apart."""
     if step.activity in ("rest", "play") and step.furniture_id is None:

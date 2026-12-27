@@ -30,7 +30,7 @@ def _wrong(scene, runs):
 
 @pytest.mark.parametrize("scene", choice_metrics.SCENES)
 async def test_a_home_grows_no_more_lopsided(monkeypatch, scene):
-    runs = await choice_metrics.simulate(monkeypatch, scene)
+    runs = await choice_metrics.played(monkeypatch, scene)
     assert _wrong(scene, runs) == []
 
 
@@ -38,7 +38,7 @@ async def test_each_home_is_the_home_it_is_meant_to_be(monkeypatch):
     """A yardstick is worth nothing if the damp or the lamps are never applied."""
     seen = {}
     for scene in choice_metrics.SCENES:
-        runs = await choice_metrics.simulate(monkeypatch, scene)
+        runs = await choice_metrics.played(monkeypatch, scene)
         steps = [s for run in runs for s in run["anna"]]
         seen[scene] = (
             sum(s.room_id == "home" for s in steps),
@@ -50,10 +50,10 @@ async def test_each_home_is_the_home_it_is_meant_to_be(monkeypatch):
 
 
 async def test_a_lost_furniture_hands_no_more_to_one_activity(monkeypatch):
-    whole = await choice_metrics.simulate(monkeypatch, "comfort")
+    whole = await choice_metrics.played(monkeypatch, "comfort")
     problems = []
     for kinds in choice_metrics.DROPS:
-        without = await choice_metrics.simulate(monkeypatch, "comfort", without=kinds)
+        without = await choice_metrics.played(monkeypatch, "comfort", without=kinds)
         # The furniture was there to be used, and now it is not.
         assert choice_metrics.uses(whole, kinds)
         assert not choice_metrics.uses(without, kinds)
