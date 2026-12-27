@@ -399,7 +399,7 @@
 | CHOICE-02-D | 완료 | [#318](https://github.com/eigger/hass-homelife/pull/318) | 여가 연결 전과 참여 횟수 비교, 동작 검사 | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
 | CHOICE-03 | 완료 | [#321](https://github.com/eigger/hass-homelife/pull/321) | 새 검사, 세 환경의 재시작 비교, Ruff, PR CI | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
 | CHOICE-04 | 완료 | [#322](https://github.com/eigger/hass-homelife/pull/322) | 새 검사, 세 환경·156조합·14일 모의, Ruff, PR CI | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
-| CHOICE-05 | 완료 | [PRNUM](PRURL) | 새 검사, 다섯 환경·156조합, 동작 검사와 화면 확인, Ruff, PR CI | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
+| CHOICE-05 | 완료 | [#323](https://github.com/eigger/hass-homelife/pull/323) | 새 검사, 다섯 환경·156조합, 동작 검사와 화면 확인, Ruff, PR CI | 독립 리뷰(결과는 PR 설명) | 실제 집 확인 |
 
 ### CHOICE-02-A 검증 기록
 
