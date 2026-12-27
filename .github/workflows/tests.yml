@@ -44,7 +44,7 @@ jobs:
       python-versions: '["3.14"]'
       requirements: requirements_test.txt
       test-profile: ha
-      ha-components: frontend http light lovelace panel_custom websocket_api
+      ha-components: bluetooth frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --durations=30 --shard ${{ matrix.shard }}/6
   minimum:
     name: HA minimum
@@ -60,7 +60,7 @@ jobs:
       python-versions: '["3.14"]'
       requirements: requirements_test_min.txt
       test-profile: ha
-      ha-components: frontend http light lovelace panel_custom websocket_api
+      ha-components: bluetooth frontend http light lovelace panel_custom websocket_api
       pytest-args: tests/components/homelife/ -v -n auto --dist worksteal --durations=30 --shard ${{ matrix.shard }}/6
       expected-ha-version: 2026.9.3
 
@@ -92,7 +92,7 @@ jobs:
         python-version: '3.14'
         requirements: requirements_test.txt
         test-profile: ha
-        ha-components: frontend http light lovelace panel_custom websocket_api
+        ha-components: bluetooth frontend http light lovelace panel_custom websocket_api
     - run: python scripts/compare_plans.py "$BASE" --shard ${{ matrix.shard }}/6 --coverage coverage
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
