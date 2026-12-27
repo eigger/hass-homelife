@@ -4,7 +4,7 @@
 
 주민의 행동을 **결정하는 곳은 하나로 모으고, 행동별 규칙은 나눈다.** 새 기능을 더하는 작업이 아니다. 주민이 하는 일은 그대로 두고, 한 행동을 고칠 때 다른 행동이 깨지지 않는 구조로 바꾼다.
 
-**상태** — 확정. 구현 전이며 다음 작업은 PLAN-00이다. 수치는 2026-12-27의 `main`(`0b5b802`)에서 쟀다.
+**상태** — 확정. PLAN-00을 마쳤고 다음 작업은 PLAN-CI, 그다음 PLAN-01이다. 수치는 2026-12-27의 `main`(`0b5b802`)에서 쟀다.
 
 ## 1. 지금의 문제
 
@@ -54,17 +54,21 @@
 ```python
 class Rule(Protocol):
     name: str
-    def propose(self, tick: Tick, member: Member, seats: SeatsView) -> Proposal | None: ...
+
+    def propose(
+        self, tick: Tick, member: Member, seats: SeatsView
+    ) -> Proposal | None: ...
+
 
 @dataclass(frozen=True, slots=True)
 class Proposal:
-    rule: str                   # 정한 규칙. explain_behavior의 이유로도 쓴다
+    rule: str  # 정한 규칙. explain_behavior의 이유로도 쓴다
     activity: str
     room_id: str
     target_id: str | None = None
     seat: int | None = None
-    step: str | None = None     # 여러 단계 행동의 현재 단계
-    open_to_joint: bool = False # 함께 하는 일이 바꿔도 되는가
+    step: str | None = None  # 여러 단계 행동의 현재 단계
+    open_to_joint: bool = False  # 함께 하는 일이 바꿔도 되는가
     record: object | None = None  # 확정하면 commit이 남길 기록
 ```
 
@@ -233,4 +237,5 @@ PR마다 같은 순서로 한다.
 
 | ID | 상태 | PR | 비교 결과 | 리뷰 | 남은 것 |
 |---|---|---|---|---|---|
-| PLAN-00~10 | 미착수 | | | | |
+| PLAN-00 | 완료 | [#332](https://github.com/eigger/hass-homelife/pull/332) | 해당 없음(테스트만) | Opus | 없음 |
+| PLAN-01~10 | 미착수 | | | | |
