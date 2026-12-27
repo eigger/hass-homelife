@@ -9,3 +9,7 @@ def armchair_activity(item, member) -> str:
     if item.kind == "armchair" and member.personality == "calm":
         return "read" if member.kind not in PET_KINDS else "sit"
     return LEISURE_ACTIVITIES[item.kind]
+
+
+def sipping(machine, items):
+    return machine is not None and machine in items

@@ -25,6 +25,7 @@ class Who:
     dark_bedtime: bool = False
     dark_sleep_below: float = 0
     washing: bool = False
+    hygiene: Any = None
     help_robot: Any = None
     routine: str | None = None
     machine: Any = None
